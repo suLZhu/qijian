@@ -10,8 +10,8 @@ import {workflowConversation} from './workflowChatReply.mjs'
 import {currentLargeChats, largeChatEnabled, largeChatPending, isChatQuota, saveLargeChats, noteActiveConversationIds, readChatStorage, reserveChatMarker, stripChatSnapshot} from './largeChatStore.mjs'
 import {isHeavyLocalKey, readHeavyLocal, writeHeavyLocal} from './idbStateStore.mjs'
 import {bootLog} from './bootLog.mjs'
-import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,parsePulseDecision,pulseQuietUntil,pulseMessageTooSoon,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
-import {readLife,setCheckpoint,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,detectGoodnight,detectStopCheck,sentinelEvent,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,wakeReason,ideaDue,IDEA_PERMISSION,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,migrateLegacyLifeToWorkflows,followupCandidate,recordFollowup,setFollowupPrefs} from './autonomyLife.mjs'
+import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,parsePulseDecision,classifyPulseDecision,pulseQuietUntil,pulseMessageTooSoon,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
+import {readLife,setCheckpoint,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,detectGoodnight,detectStopCheck,sentinelEvent,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,wakeReason,ideaDue,IDEA_PERMISSION,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,migrateLegacyLifeToWorkflows,followupCandidate,recordFollowup,recordFollowupDecision,setFollowupPrefs} from './autonomyLife.mjs'
 import {migrateWorkflowsToAlarms,WORKFLOW_RETIRED_NOTE} from './workflowRetirement.mjs'
 import {scheduleAutonomyWake} from './autonomyWake.mjs'
 import {subscriptionNeedsRefresh,refreshSubscriptionToken} from './subscriptionRefresh.mjs'
@@ -3120,11 +3120,19 @@ export default function App() {
               const mountedToolNames=eligibleTools.map(tool=>toolRoutes.get(tool.function.name)?.name??tool.function.name)
               const outcome=runWorldbookTool(call.function.name,args,{entries:worldEntriesRef.current,person:target,permission,actor:target,mountedToolNames})
               if(outcome.entries){
+                const previousEntries=worldEntriesRef.current
                 worldEntriesRef.current=outcome.entries as WorldEntry[]
                 setWorldEntries(outcome.entries as WorldEntry[])
-                void writeHeavyLocal('ai-home.worldEntries',JSON.stringify(outcome.entries)).catch(()=>{})
-              }
-              resultContent=JSON.stringify(outcome.result)
+                try{
+                  // 回执报「已持久化」前先真落盘；失败回滚并如实报 ok:false。
+                  await writeHeavyLocal('ai-home.worldEntries',JSON.stringify(outcome.entries))
+                  resultContent=JSON.stringify(outcome.result)
+                }catch(error){
+                  worldEntriesRef.current=previousEntries
+                  setWorldEntries(previousEntries)
+                  resultContent=JSON.stringify({ok:false,error:'世界书落盘失败，未持久化：'+(error instanceof Error?error.message:String(error))})
+                }
+              }else resultContent=JSON.stringify(outcome.result)
             }else if(workflowTool){
               abortController.signal.throwIfAborted()
               if(!assistantsRef.current.some(assistant=>assistant.id===target))throw Error('当前助手已不存在')
@@ -3682,7 +3690,11 @@ export default function App() {
     const cached=messages&&followCache.current.get(messages)
     if(cached&&cached.id===id&&now-cached.at<30000){
       const c=cached.candidate
-      return c?{...c,due:now>=c.nextAt}:null
+      if(!c)return null
+      // 判断退避刚记录时缓存还没过期：以退避时间为准，不重复打模型。
+      const retryAt=readLife(id).followup.seen[c.messageId]?.retryAt||0
+      const nextAt=Math.max(c.nextAt,retryAt)
+      return {...c,nextAt,due:now>=nextAt}
     }
     const candidate=followupCandidate(id,messages,now,undefined,{quietUntil:pulseQuietUntil(readPulse(id),now,loadChatInjection(id,timeZone).timeZone)})
     if(messages)followCache.current.set(messages,{at:now,id,candidate})
@@ -3779,7 +3791,7 @@ export default function App() {
           try{
             const status=await sendRef.current(prompt,[],{assistantId:target,conversationId:conversation.id,insertUser:false,preserveDraft:true,
               agent:{id:runId,messageId:runId+'-reply',signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,deliverToChat:true,taskDetails:'工作流「'+wf.name+'」触发\n'+wf.steps.map((st:any)=>'· '+st.text).join('\n'),contextNote:'自主生活',onResult:(value:any)=>{result=value}}})
-            if(status!=='ok'||!result?.answer)throw Error('工作流回合未完成')
+            if(status!=='ok'||!String(result?.answer||'').trim())throw Error('工作流回合未完成（空白回复按失败，不删一次性任务）')
           }catch(error){
             finishLifeWorkflow(target,wf.id,{summary:error instanceof Error?error.message:'这次没跑成，稍后重试',failed:true});throw error
           }
@@ -3800,12 +3812,17 @@ export default function App() {
           const response=await autonomousModelRef.current(target,{stream:false,temperature:0.7,max_tokens:600,messages:[
             {role:'system',content:'你是'+(card?.name||target)+'。'+[card?.description,card?.language].filter(Boolean).join('；').slice(0,800)+' 你之前问了他一个问题，他到现在没回。读原问句和上下文，你自己决定追不追、追什么：追就结合上下文问具体的，像惦记着这件事，不要模板催促、不要责备、不要提系统或定时。回多少字你自己定。不追就只回 {"follow":false}。追就只回 {"follow":true,"text":"你的追问"}。只输出 JSON。'},
             {role:'user',content:JSON.stringify({question:candidate.question,askedHoursAgo:Math.round((Date.now()-candidate.askedAt)/360000)/10,alreadyFollowed:candidate.count,context:candidate.context})},
-          ]},undefined,'自主生活 · 追问',signal,{timeZone:loadChatInjection(target,timeZone).timeZone,timeEnabled:false})
-          if(!response.ok)throw Error('追问模型请求失败')
-          const result=await response.json()
+          ]},undefined,'自主生活 · 追问',signal,{timeZone:loadChatInjection(target,timeZone).timeZone,timeEnabled:false}).catch((error:any)=>{
+            recordFollowupDecision(target,candidate.messageId,'failed');throw error
+          })
+          if(!response.ok){recordFollowupDecision(target,candidate.messageId,'failed');throw Error('追问模型请求失败')}
+          const result=await response.json().catch(()=>null)
           let parsed:any=null
           try{parsed=JSON.parse(String(result?.choices?.[0]?.message?.content||'').replace(/^```json?|```$/g,''))}catch{}
           const text=parsed?.follow&&typeof parsed.text==='string'?parsed.text.trim():''
+          // follow:false/空文本记判断退避；解析不出按失败退避，
+          // 都不让 15 秒 tick 反复打模型。
+          if(!text)recordFollowupDecision(target,candidate.messageId,parsed&&typeof parsed==='object'?'declined':'failed')
           if(text){
             recordFollowup(target,candidate.messageId)
             const runId='followup-'+target+'-'+Date.now()
@@ -3835,7 +3852,7 @@ export default function App() {
             // 工具过程在同一条回复的工具轨迹里展开（原工作流通知形态）。
             const status=await sendRef.current(prompt,[],{assistantId:target,conversationId:conversation.id,insertUser:false,preserveDraft:true,
               agent:{id:runId,messageId:runId+'-reply',signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,deliverToChat:true,taskDetails:routineTaskDetails(routines),contextNote:'工作流',onResult:(value:any)=>{result=value}}})
-            if(status!=='ok'||!result?.answer)throw Error('own-time 回合未完成')
+            if(status!=='ok'||!String(result?.answer||'').trim())throw Error('own-time 回合未完成（空白回复按失败，不消费闹钟）')
           }catch(error){
             failRoutines(target,routines.map(r=>r.id));failCheckpoint(target,peekCheckpoint(target));throw error
           }
@@ -3883,16 +3900,31 @@ export default function App() {
         {role:'user',content:JSON.stringify(context)},
       ]},undefined,'自主生活 · 情绪脉冲',signal,{timeZone:time,timeEnabled:false})
       if(!response.ok){failCheckpoint(target,dueCheckpoint);throw Error('自主生活模型请求失败')}
-      const result=await response.json()
-      ackCheckpoint(target,dueCheckpoint)
-      if(dueCheckpoint)pendingAlarmLineRef.current.set(target,{details:checkpointTaskDetails(dueCheckpoint),at:Date.now()})
-      if(hiddenBlocked(target))return {actions:[]}
+      const result=await response.json().catch(()=>null)
       const output=result?.choices?.[0]?.message?.content
-      if(pulseBusy(target)||lastPulseUserAt(target)!==since)
-        return {actions:input.eligible.includes('call')?parsePulseDecision(output,['call']):[]}
-      if(pulseMessageTooSoon(lastPulseUserAt(target)))
-        return {actions:parsePulseDecision(output,eligible.filter(t=>t!=='message'))}
-      return output
+      // checkpoint 只在真投递（有有效动作）或明确静默（actions:[]）
+      // 时 ack 消费；空/坏产出、被忙碌/间隔过滤掉，一律 fail 退避。
+      const settleCheckpoint=(actions:any[],explicitSilent=false)=>{
+        if(!dueCheckpoint)return
+        if(actions.length||explicitSilent){
+          ackCheckpoint(target,dueCheckpoint)
+          pendingAlarmLineRef.current.set(target,{details:checkpointTaskDetails(dueCheckpoint),at:Date.now()})
+        }else failCheckpoint(target,dueCheckpoint)
+      }
+      if(hiddenBlocked(target)){settleCheckpoint([]);return {actions:[]}}
+      if(pulseBusy(target)||lastPulseUserAt(target)!==since){
+        const actions=input.eligible.includes('call')?parsePulseDecision(output,['call']):[]
+        settleCheckpoint(actions)
+        return {actions}
+      }
+      if(pulseMessageTooSoon(lastPulseUserAt(target))){
+        const actions=parsePulseDecision(output,eligible.filter(t=>t!=='message'))
+        settleCheckpoint(actions)
+        return {actions}
+      }
+      const classified=classifyPulseDecision(output,eligible)
+      settleCheckpoint(classified.actions,classified.kind==='silent')
+      return classified.kind==='invalid'?{actions:[]}:output
     },
     apply:(action,{assistantId:target,signal,turnId,quiet,canFallback})=>{
       signal.throwIfAborted()
@@ -3992,11 +4024,15 @@ export default function App() {
       void scheduleAutonomyWake(assistantsRef.current.map(a=>({assistantId:a.id,wakeAt:nextWakeAt(a.id),reason:readLife(a.id).checkpoint?.reason||''})).filter(e=>e.wakeAt>Date.now()))
     }
     sync();window.addEventListener(LIFE_EVENT,sync);window.addEventListener(PULSE_EVENT,sync)
+    let lastForegroundDay=''
     const onVisibility=()=>{
       for(const a of assistantsRef.current){
         // 切到别的 App 只是 hidden，不等于息屏睡着，不能误判停查岗。
         if(!document.hidden){
-          sentinelEvent(a.id,{type:'new-day'})
+          // 只真实跨天才发 new-day；morning 判断在 new-day 之后，
+          // sleeping 状态不被 new-day 提前翻掉。
+          const today=new Date().toDateString()
+          if(today!==lastForegroundDay){lastForegroundDay=today;sentinelEvent(a.id,{type:'new-day'})}
           if(readLife(a.id).sentinel.state==='sleeping'&&sentinelEvent(a.id,{type:'morning'}).action==='morning')
             setCheckpoint(a.id,{goal:'早上查天气提醒穿衣',reason:'他醒了，查今天天气，天气不好提醒多穿',wakeInMinutes:1})
         }
@@ -5432,20 +5468,22 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
   const [mcpShowToken, setMcpShowToken] = useState(false)
   const [mcpOwnerMap,setMcpOwnerMap]=useState<Record<string,string[]>>({})
   const [mcpGroupOpen,setMcpGroupOpen]=useState<Record<string,boolean>>(()=>({[people[0]||'']:true}))
+  // 绑定读取失败绝不当空表：否则保存时整表覆盖，把已有绑定全清掉。
+  // 失败抛错中止保存；页面初载失败只提示、不动现有显示。
   const loadMcpOwners=useCallback(async()=>{
-    try{
-      const entries=await Promise.all(people.map(async id=>{
-        const r=await apiFetch('/api/mcp/bindings?person='+encodeURIComponent(id),{credentials:'include'})
-        const d=await r.json().catch(()=>({}))
-        return [id,Array.isArray(d.connectionIds)?d.connectionIds:[]] as const
-      }))
-      setMcpOwnerMap(Object.fromEntries(entries))
-      return Object.fromEntries(entries) as Record<string,string[]>
-    }catch{return {} as Record<string,string[]>}
+    const entries=await Promise.all(people.map(async id=>{
+      const r=await apiFetch('/api/mcp/bindings?person='+encodeURIComponent(id),{credentials:'include'})
+      const d=await r.json().catch(()=>null)
+      if(!r.ok||!d||!Array.isArray(d.connectionIds))throw new Error('读取 MCP 助手绑定失败，已中止保存，未改动现有绑定')
+      return [id,d.connectionIds] as const
+    }))
+    setMcpOwnerMap(Object.fromEntries(entries))
+    return Object.fromEntries(entries) as Record<string,string[]>
   },[people.join('\0')])
-  useEffect(()=>{if(tab==='mcp')void loadMcpOwners()},[tab,loadMcpOwners,mcp.connections.length])
+  useEffect(()=>{if(tab==='mcp')void loadMcpOwners().catch(error=>mcp.setError(error instanceof Error?error.message:String(error)))},[tab,loadMcpOwners,mcp.connections.length])
   const mcpOwnerOf=(id:string)=>{const owners=people.filter(person=>(mcpOwnerMap[person]||[]).includes(id));return owners.length===people.length&&people.length?'all':owners.length===1?owners[0]:owners.length?'multi':'none'}
   const applyMcpOwner=async(id:string,owner:string)=>{
+    if(owner==='multi')return // 多人绑定保持现状，不静默改成公用/清空
     const current=await loadMcpOwners()
     await Promise.all(people.map(async person=>{
       const ids=current[person]||[]
@@ -5511,7 +5549,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
   const startEditMcp = (service: McpLibraryItem) => {
     setMcpFormOpen(true)
     setMcpEdit(service.id)
-    setMcpDraft({ name: service.name, url: service.url, token: '', owner: mcpOwnerOf(service.id)==='none'||mcpOwnerOf(service.id)==='multi'?'all':mcpOwnerOf(service.id) })
+    setMcpDraft({ name: service.name, url: service.url, token: '', owner: mcpOwnerOf(service.id) })
     document.querySelector('.resource-form')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }
   const setMcpEnabled = async (service: McpLibraryItem, enabled: boolean) => {
@@ -5553,7 +5591,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
       {service.provider==='latent'?<button type="button" className="mcp-latent-link" disabled={!latentLocal} onClick={openLatentForm}>重新连接</button>:<button data-icon-action="" type="button" className="mcp-card-edit" aria-label={'编辑 '+service.name} title="编辑" onClick={()=>{
         if(service.provider==='notion'||service.provider==='gmail'||service.provider==='douyin'){
           const owner=mcpOwnerOf(service.id)
-          setMcpOwnerEdit({id:service.id,name:service.name,provider:service.provider,owner:owner==='multi'?'all':owner==='none'?'':owner})
+          setMcpOwnerEdit({id:service.id,name:service.name,provider:service.provider,owner})
         }else startEditMcp(service)
       }}><IconEdit size={16}/></button>}
       <button data-icon-action="" type="button" className="mcp-card-delete" aria-label={'删除 '+service.name} title="删除" onClick={()=>void removeMcp(service)}><IconClose size={16}/></button>
@@ -5583,7 +5621,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
         <div className="worldbook-form-head"><button type="button" data-icon-action="" className="worldbook-back" aria-label="关闭 MCP 服务表单" onClick={() => setMcpOwnerEdit(null)}><IconClose size={16}/></button><b>编辑 MCP 服务</b></div>
         <form className="resource-form" onSubmit={e=>{e.preventDefault();const target=mcpOwnerEdit;if(!target.owner)return;void applyMcpOwner(target.id,target.owner).then(()=>setMcpOwnerEdit(null)).catch(error=>mcp.setError(error instanceof Error?error.message:String(error)))}}>
           <label>服务名称<input value={mcpOwnerEdit.name} readOnly aria-label="服务名称"/></label>
-          <div className="mcp-owner-field"><span>给谁用</span><SoftSelect ariaLabel="MCP 分组" value={mcpOwnerEdit.owner} onChange={v=>setMcpOwnerEdit({...mcpOwnerEdit,owner:v})} options={[...(mcpOwnerEdit.owner?[]:[{value:'',label:'选谁用'}]),...people.map(id=>({value:id,label:displayName(id)})),{value:'all',label:'公用'}]}/></div>
+          <div className="mcp-owner-field"><span>给谁用</span><SoftSelect ariaLabel="MCP 分组" value={mcpOwnerEdit.owner} onChange={v=>setMcpOwnerEdit({...mcpOwnerEdit,owner:v})} options={[...(mcpOwnerEdit.owner==='multi'?[{value:'multi',label:'多人绑定（保持）'}]:[]),...people.map(id=>({value:id,label:displayName(id)})),{value:'all',label:'公用'},{value:'none',label:'未绑定'}]}/></div>
           <div className="resource-form-actions">
             <button type="submit" disabled={!mcpOwnerEdit.owner}>保存修改</button>
             {mcpOwnerEdit.provider==='notion'?<button type="button" className="ghost" disabled={!notionNative||Boolean(notionPhase)} onClick={linkNotion}>重新授权</button>
@@ -5598,7 +5636,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
           <label>服务名称<input value={mcpDraft.name} onChange={e=>setMcpDraft({...mcpDraft,name:e.target.value})} placeholder="例如：记事本服务" required/></label>
           <label>主机地址<input value={mcpDraft.url} onChange={e=>setMcpDraft({...mcpDraft,url:e.target.value})} placeholder="https://example.com/mcp" type="url" required/></label>
           <label>Token（可选）<span className="mcp-token-field"><MaskedInput revealed={mcpShowToken} value={mcpDraft.token} onChange={e=>setMcpDraft({...mcpDraft,token:e.target.value})} placeholder={mcpEdit?'留空表示不修改':'需要鉴权时再填'}/><button data-icon-action="" type="button" className="mcp-token-eye" aria-label={mcpShowToken?'隐藏 Token':'显示 Token'} onClick={()=>setMcpShowToken(v=>!v)}>{mcpShowToken?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button></span></label>
-          <div className="mcp-owner-field"><SoftSelect ariaLabel="MCP 分组" value={mcpDraft.owner} onChange={v=>setMcpDraft({...mcpDraft,owner:v})} options={[...people.map(id=>({value:id,label:displayName(id)})),{value:'all',label:'公用'}]}/></div>
+          <div className="mcp-owner-field"><SoftSelect ariaLabel="MCP 分组" value={mcpDraft.owner} onChange={v=>setMcpDraft({...mcpDraft,owner:v})} options={[...(mcpDraft.owner==='none'?[{value:'none',label:'未绑定（保持）'}]:mcpDraft.owner==='multi'?[{value:'multi',label:'多人绑定（保持）'}]:[]),...people.map(id=>({value:id,label:displayName(id)})),{value:'all',label:'公用'},...(mcpDraft.owner==='none'?[]:[{value:'none',label:'未绑定'}])]}/></div>
           <div className="resource-form-actions"><button type="submit" disabled={mcpBusy}>{mcpBusy?'正在保存…':(mcpEdit?'保存修改':'添加服务')}</button><button type="button" className="ghost" disabled={mcpBusy||mcpTest.busy||!mcpDraft.url.trim()} onClick={()=>void testMcp()}>{mcpTest.busy?'测试中…':'测试链接'}</button></div>
           {mcpTest.message&&<small className={'mcp-test'+(mcpTest.ok===false?' bad':mcpTest.ok?' ok':'')}>{mcpTest.ok?<IconCheck className="ui-icon-inline" size={13}/>:<IconClose className="ui-icon-inline" size={13}/>} {mcpTest.message}</small>}
           <small>选「公用」则两位助手都可用；选某位助手则只绑定给他。</small>

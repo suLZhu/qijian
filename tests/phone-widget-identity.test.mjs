@@ -12,9 +12,10 @@ const registry={
   // 与 registry.tsx 同口径（225 第23条）：有 html 内容永不因标题变棋盘。
   custom:{sizes:['2×2','4×2','4×4'],normalizeState:state=>{
     const hasHtml=hasMeaningfulWidgetHtml(state.config?.html,state.config?.js)
-    return !hasHtml&&(state.game==='gomoku'||isGomokuTitle(state.title))
-      ? {title:state.title,...(state.emoji?{emoji:state.emoji}:{}),game:'gomoku',...(state.config===undefined?{}:{config:state.config})}
-      : {title:state.title,...(state.emoji?{emoji:state.emoji}:{}),config:normalizeSandboxConfig(state.config)}
+    if(!hasHtml&&(state.game==='gomoku'||isGomokuTitle(state.title)))
+      return {title:state.title,...(state.emoji?{emoji:state.emoji}:{}),game:'gomoku',...(state.config===undefined?{}:{config:state.config})}
+    try{return {title:state.title,...(state.emoji?{emoji:state.emoji}:{}),config:normalizeSandboxConfig(state.config)}}
+    catch{return {title:state.title,...(state.emoji?{emoji:state.emoji}:{}),broken:true,...(state.config===undefined?{}:{config:state.config})}}
   }},
 }
 const stub=(id,title,opts={})=>({id,type:'custom',size:'2×2',hidden:false,x:0,y:0,

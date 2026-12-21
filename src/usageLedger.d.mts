@@ -10,3 +10,5 @@ export declare function groupUsageRows(rows: UsageRow[]): Array<{key: string; ve
 export declare const MEDIA_USAGE_CHANGED: string
 export declare function readMediaUsage(storage:Storage,person:string):unknown[]
 export declare function recordMediaUsage(storage:Storage,person:string,usage:unknown):void
+export declare function mediaUsageKey(person:string):string
+export declare function readMediaUsageState(storage:Storage,person:string):{rows:unknown[];corrupt:boolean;corruptBackupKey?:string}

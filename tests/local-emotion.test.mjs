@@ -38,7 +38,7 @@ test('new faces: shy, helpless, puzzled, smirk and sleepy cues are recognised',(
 })
 
 test('everyday affectionate replies update instead of freezing',()=>{
-  for(const [text,tag] of [['哈哈哈哈你也太可爱了','雀跃'],['爱你，晚安','偏爱'],['抱抱，不难过了','渴慕'],['笨蛋，又熬夜','戏谑'],['我喜欢和你聊天','偏爱'],['😘','偏爱'],['🥺你都不理我','思念'],['好累啊今天','困倦'],['想亲你','渴慕'],['好呀，那我们明天去','平淡']])
+  for(const [text,tag] of [['哈哈哈哈你也太可爱了','雀跃'],['爱你，晚安','偏爱'],['抱抱，不难过了','渴慕'],['笨蛋，又熬夜','戏谑'],['我喜欢和你聊天','偏爱'],['😘','偏爱'],['🥺你都不理我','委屈'],['好累啊今天','困倦'],['想亲你','渴慕'],['好呀，那我们明天去','平淡']])
     assert.equal(classifyLocalTurnEmotion(text)?.primaryEmotion,tag,text)
 })
 test('no-cue replies settle to calm after three, stale emotion decays',()=>{

@@ -74,8 +74,9 @@ function normalized(raw) {
     afterMinutes: Math.max(15, Math.min(7 * 24 * 60, Math.round(Number(fu.afterMinutes) || 180))),
     maxTimes: Math.max(0, Math.min(10, Math.round(Number.isFinite(fu.maxTimes) ? fu.maxTimes : 2))),
     seen: fu.seen && typeof fu.seen === 'object' ? Object.fromEntries(Object.entries(fu.seen).slice(-30)
-      .filter(([k, v]) => k && v && stamp(v.lastAt)).map(([k, v]) => [String(k).slice(0, 180),
-        { count: Math.floor(clamp(v.count, 99)), lastAt: stamp(v.lastAt) }])) : {},
+      .filter(([k, v]) => k && v && (stamp(v.lastAt) || stamp(v.retryAt) || stamp(v.decidedAt))).map(([k, v]) => [String(k).slice(0, 180),
+        { count: Math.floor(clamp(v.count, 99)), lastAt: stamp(v.lastAt),
+        retryAt: stamp(v.retryAt), decidedAt: stamp(v.decidedAt) }])) : {},
   }
   return p
 }
@@ -324,9 +325,15 @@ export function sentinelEvent(id, event = {}, now = Date.now(), storage = fallba
     case 'morning':
       if (s.state === 'sleeping') { s.state = 'daily'; s.stoppedByUser = false; s.stoppedAt = 0; action = 'morning' }
       break
-    case 'new-day':
-      s.stoppedByUser = false; s.stoppedAt = 0; if (s.state === 'sleeping') s.state = 'daily'
+    case 'new-day': {
+      // 只真实跨天才清「别查」：回前台反复发 new-day 不许当晚就失效。
+      // sleeping 不在这里翻 daily，否则抢在 morning 判断前、早安永不触发。
+      const stoppedDay = s.stoppedAt ? dayKey(s.stoppedAt) : ''
+      if (!s.stoppedByUser || (stoppedDay && stoppedDay < dayKey(now))) {
+        s.stoppedByUser = false; s.stoppedAt = 0
+      }
       break
+    }
   }
   save(id, life, storage)
   return { life, action }
@@ -522,6 +529,8 @@ export function claimLifeWorkflow(id, workflowId, now = Date.now(), storage = fa
   return save(id, life, storage) ? claimed : null
 }
 export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0, trial = false, failed = false } = {}, now = Date.now(), storage = fallbackStorage()) {
+  // 空白产出按失败：不删一次性、不推进 daily 排程，退避重试。
+  if (!trial && !clean(summary, 400)) failed = true
   const life = readLife(id, storage)
   const w = life.workflows.find(item => item.id === workflowId)
   if (!w) return null
@@ -625,7 +634,7 @@ export function followupCandidate(id, messages = [], now = Date.now(), storage =
   if (seen.count >= prefs.maxTimes) return null
   // 间隔逐次拉长：afterMinutes × 2^count；quiet 时段顺延到结束再追。
   const nextAt = Math.max(Math.max(askedAt, seen.lastAt) + prefs.afterMinutes * Math.pow(2, seen.count) * MIN,
-    Number(quietUntil) || 0)
+    seen.retryAt || 0, Number(quietUntil) || 0)
   return { messageId: question.id, question: question.content.trim().slice(0, 600), askedAt,
     count: seen.count, maxTimes: prefs.maxTimes, afterMinutes: prefs.afterMinutes,
     nextAt, due: now >= nextAt,
@@ -635,7 +644,23 @@ export function recordFollowup(id, messageId, now = Date.now(), storage = fallba
   if (!messageId) return null
   const life = readLife(id, storage)
   const seen = life.followup.seen[messageId] || { count: 0, lastAt: 0 }
-  life.followup.seen[messageId] = { count: seen.count + 1, lastAt: now }
+  life.followup.seen[messageId] = { count: seen.count + 1, lastAt: now, retryAt: 0, decidedAt: now }
+  const keys = Object.keys(life.followup.seen)
+  if (keys.length > 30) for (const k of keys.slice(0, keys.length - 30)) delete life.followup.seen[k]
+  return save(id, life, storage) ? life.followup.seen[messageId] : null
+}
+
+// 追问判断记录：follow:false/空文本/解析失败/HTTP 失败都记判断并退避，
+// 不消费 maxTimes 次数，也不让 15 秒 tick 反复打模型。
+// kind: 'declined'（明确不追/空）退避一个 afterMinutes；
+// 'failed'（解析/HTTP 失败）退避 15 分钟。
+export function recordFollowupDecision(id, messageId, kind = 'declined', now = Date.now(), storage = fallbackStorage()) {
+  if (!messageId) return null
+  const life = readLife(id, storage)
+  const seen = life.followup.seen[messageId] || { count: 0, lastAt: 0 }
+  const backoff = kind === 'failed' ? 15 * MIN : life.followup.afterMinutes * MIN
+  life.followup.seen[messageId] = { count: seen.count, lastAt: seen.lastAt || 0,
+    retryAt: now + backoff, decidedAt: now }
   const keys = Object.keys(life.followup.seen)
   if (keys.length > 30) for (const k of keys.slice(0, keys.length - 30)) delete life.followup.seen[k]
   return save(id, life, storage) ? life.followup.seen[messageId] : null

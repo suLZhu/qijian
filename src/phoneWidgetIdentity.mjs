@@ -36,6 +36,9 @@ function widgetConfigPatch(config){
     value[key]=config[key]
   }
   if(value.html!==undefined&&!value.html.trim())throw Error('缺少微件 HTML')
+  // 新 patch 坏了直接拒绝，不能靠 normalize 的 broken 兜底覆盖旧内容。
+  for(const [key,limit] of [['html',8000],['css',5000],['js',10000]])
+    if(value[key]!==undefined&&value[key].length>limit)throw Error('微件 '+key+' 格式或长度无效')
   return Object.keys(value).length ? value : undefined
 }
 
@@ -111,13 +114,14 @@ export function changePhoneWidget(items,order,request,config,game,registry,makeI
   const contentWins=hasMeaningfulWidgetHtml(patch?.html)
   if(game&&game!==currentGame&&!contentWins)throw Error('更新不可更换内置互动类型，请另行新建')
   if(currentGame&&patch&&!contentWins)throw Error('内置棋盘不接受网页代码')
-  const state={...row.state,...(title!==undefined?{title}:{}),...(emoji!==undefined?{emoji}:{}),...(patch?{config:{...row.state.config,...patch}}:{})}
-  if(contentWins)delete state.game
+  const baseConfig=row.state.config&&typeof row.state.config==='object'&&!Array.isArray(row.state.config)?row.state.config:{}
+  const state={...row.state,...(title!==undefined?{title}:{}),...(emoji!==undefined?{emoji}:{}),...(patch?{config:{...baseConfig,...patch}}:{})}
+  if(contentWins){delete state.game;delete state.broken}
   const normalized=registry.custom.normalizeState?.(state)??state
   if(!contentWins&&(normalized.game==='gomoku'?'gomoku':undefined)!==currentGame)throw Error('更新不可更换内置互动类型，请另行新建')
   // Changing content must not pass through layout reflow, nor replace other row objects.
   const merged={...row.state,...normalized}
-  if(contentWins)delete merged.game
+  if(contentWins){delete merged.game;delete merged.broken}
   const next=items.map(item=>item===row?{...row,state:merged}:item)
   return {id:row.id,items:next}
 }

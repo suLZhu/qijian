@@ -260,12 +260,15 @@ async function quota({ channelId, token, accountId }, subscriptionFetch) {
     const windows = []
     for (const [label, entry] of entries) {
       const used = codex ? entry?.used_percent : entry?.utilization
-      if (!Number.isFinite(used) || used < 0 || used > 100) continue
+      // used>100 是超额用满，clamp 显示剩余 0，不整条丢弃冒充没数据。
+      if (!Number.isFinite(used) || used < 0) continue
       const reset = codex ? (Number.isFinite(entry.reset_at) && entry.reset_at > 0 ? entry.reset_at * 1000 : NaN) : Date.parse(entry.resets_at)
       const seconds=entry.limit_window_seconds
       const title=codex&&seconds===18000?'5 小时':codex&&seconds===604800?'每周':label
-      windows.push({ label:title, remaining: 100 - used, reset: Number.isFinite(reset) && Math.abs(reset) <= 8.64e15 ? new Date(reset).toISOString() : null })
+      windows.push({ label:title, remaining: Math.max(0, 100 - used), reset: Number.isFinite(reset) && Math.abs(reset) <= 8.64e15 ? new Date(reset).toISOString() : null })
     }
+    // 已知渠道一个窗口都没解析出来 = 接口形状变了/数据坏了，不报成功。
+    if (!windows.length) return result(502, { error: '额度接口没有返回可解析的用量窗口' })
     return result(200, { windows })
   } catch (error) { return result(502, { error: error.message || '查询额度失败' }) }
 }

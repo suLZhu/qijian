@@ -14,7 +14,9 @@ const validTime = x => { const t = Date.parse(x || ''); return Number.isFinite(t
 export function deriveEventThreads(rows, { person} = {}) {
 const threads = new Map()
 for (const row of Array.isArray(rows)? rows: []) {
-if (!row || row.deletedAt || row.nonFactual || row.supersededBy || row.factState === 'retracted' || row.factState === 'superseded') continue
+// supersede 只退役事实本身，事件节点是时间线证据，保留不丢；
+// 删除/撤回/虚构仍排除。
+if (!row || row.deletedAt || row.nonFactual || row.factState === 'retracted') continue
 if (person && row.person!== person) continue
 const event = row.event && typeof row.event === 'object'? row.event: null
 const id = trim(event?.id) || trim(row.eventId)
@@ -26,20 +28,25 @@ threads.set(id, thread)
 }
 if (trim(event?.title)) thread.title = trim(event.title)
 thread.recordIds.push(row.id)
-const node = event?.node && typeof event.node === 'object'? event.node: null
-if (node && trim(node.text)) {
+const nodeRows = Array.isArray(event?.nodes) && event.nodes.length ? event.nodes
+: event?.node && typeof event.node === 'object' ? [event.node] : []
+for (const node of nodeRows) {
+if (!node || !trim(node.text)) continue
 thread.nodes.push({
 at: validTime(node.at)? new Date(validTime(node.at)).toISOString()
 : (row.occurredAt || row.createdAt || ''),
 text: trim(node.text), kind: trim(node.kind) || 'progress',
-status: event.status === 'done'? 'done': 'open', recordId: row.id,
+status: node.status === 'done' || node.kind === 'done' ? 'done'
+: node.status === 'open' ? 'open' : event.status === 'done'? 'done': 'open', recordId: row.id,
+...(row.supersededBy || row.factState === 'superseded' ? { superseded: true } : {}),
 })
 }
 }
 const out = [...threads.values()].filter(thread => thread.nodes.length)
 for (const thread of out) {
-thread.nodes.sort((a, b) => validTime(a.at) - validTime(b.at))
-thread.latest = thread.nodes.at(-1)
+thread.nodes.sort((a, b) => validTime(a.at) - validTime(b.at) || Number(!!a.superseded) - Number(!!b.superseded))
+// superseded 节点保留在时间线，但状态/最新进展以未退役节点为准。
+thread.latest = [...thread.nodes].reverse().find(node => !node.superseded) || thread.nodes.at(-1)
 thread.startedAt = thread.nodes[0].at
 thread.updatedAt = thread.latest.at
 thread.status = thread.latest.kind === 'done' || thread.latest.status === 'done'? 'done': 'open'
@@ -124,8 +131,8 @@ else out.push({ id: 'midterm:' + folded, title: text.slice(0, 60), status: 'open
 }
 }
 for (const thread of out) {
-thread.nodes.sort((a, b) => validTime(a.at) - validTime(b.at))
-thread.latest = thread.nodes.at(-1)
+thread.nodes.sort((a, b) => validTime(a.at) - validTime(b.at) || Number(!!a.superseded) - Number(!!b.superseded))
+thread.latest = [...thread.nodes].reverse().find(node => !node.superseded) || thread.nodes.at(-1)
 thread.startedAt = thread.nodes[0].at
 thread.updatedAt = thread.latest.at
 thread.status = thread.latest.kind === 'done' || thread.latest.status === 'done' ? 'done' : 'open'

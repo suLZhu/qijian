@@ -4,6 +4,7 @@
 // ai-home.tokenLedger.v1，随整体备份走（ai-home.* 白名单），恢复后
 // seen 与消息同源，不重复折算；新机无账本时存量一次性折算补齐历史。
 import { usageSite } from './usageLedger.mjs'
+import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
 
 export const TOKEN_LEDGER_KEY = 'ai-home.tokenLedger.v1'
 export const TOKEN_LEDGER_CHANGED = 'qijian:token-ledger'
@@ -136,26 +137,46 @@ function hookFlushOnHide() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAll() })
 }
 
+const validLedgerShape = raw => !!raw && typeof raw === 'object' && !Array.isArray(raw) &&
+  raw.version === 1 && raw.rows && typeof raw.rows === 'object' && !Array.isArray(raw.rows) &&
+  Array.isArray(raw.seen)
+
 export function loadTokenLedger(storage) {
   const cache = cacheFor(storage)
-  try {
-    const rawText = storage?.getItem(TOKEN_LEDGER_KEY) || null
-    if (cache?.ledger && (cache.dirty || cache.raw === rawText)) return cache.ledger
-    const raw = JSON.parse(rawText || 'null')
-    const ledger = (!raw || typeof raw !== 'object' || raw.version !== 1)
-      ? emptyTokenLedger()
-      : {
-        version: 1,
-        migratedAt: text(raw.migratedAt),
-        rows: raw.rows && typeof raw.rows === 'object' ? raw.rows : {},
-        seen: Array.isArray(raw.seen) ? raw.seen.filter(s => typeof s === 'string') : [],
-      }
-    if (cache) { cache.raw = rawText; cache.ledger = ledger; cache.dirty = false }
-    return ledger
-  } catch { return cache?.ledger || emptyTokenLedger() }
+  const rawText = (() => { try { return storage?.getItem(TOKEN_LEDGER_KEY) ?? null } catch { return null } })()
+  if (cache?.ledger && (cache.dirty || cache.raw === rawText)) return cache.ledger
+  const parsed = parseStoredJson(rawText, validLedgerShape)
+  let ledger
+  if (parsed.status === 'corrupt') {
+    // 账本损坏绝不当空账覆盖：保留原文备份键，标记 corrupt 禁止写回，
+    // 页面明示。用量本体还在聊天/media 里，人工处理后可重新折算。
+    const backupKey = preserveCorruptRaw(storage, TOKEN_LEDGER_KEY, rawText)
+    ledger = { ...emptyTokenLedger(), corrupt: true, corruptBackupKey: backupKey }
+  } else if (parsed.status === 'empty') {
+    ledger = emptyTokenLedger()
+  } else {
+    const raw = parsed.value
+    ledger = {
+      version: 1,
+      migratedAt: text(raw.migratedAt),
+      rows: raw.rows,
+      seen: raw.seen.filter(s => typeof s === 'string'),
+    }
+  }
+  if (cache) { cache.raw = rawText; cache.ledger = ledger; cache.dirty = false }
+  return ledger
 }
 
 export function saveTokenLedger(storage, ledger) {
+  // 损坏状态禁止写回：账本本身标 corrupt，或盘上原文已损坏，都不许
+  // 用空账/新账覆盖原文（原文已另存备份键）。
+  if (ledger?.corrupt) throw Error('Token 账本数据损坏，已保留原文并暂停写入')
+  let current = null
+  try { current = storage?.getItem(TOKEN_LEDGER_KEY) ?? null } catch { /* 读不到不拦正常写 */ }
+  if (current && parseStoredJson(current, validLedgerShape).status === 'corrupt') {
+    preserveCorruptRaw(storage, TOKEN_LEDGER_KEY, current)
+    throw Error('Token 账本数据损坏，已保留原文并暂停写入')
+  }
   const rawText = JSON.stringify(ledger)
   storage?.setItem(TOKEN_LEDGER_KEY, rawText)
   const cache = cacheFor(storage)
@@ -234,6 +255,7 @@ export function recordTokenLedgerUsage(storage, assistantId, usage, fallbackId =
     const entries = ledgerEntriesFromUsage(assistantId, usage, baseId)
     if (!entries.length) return 0
     const ledger = loadTokenLedger(storage)
+    if (ledger.corrupt) return 0
     const added = ingestTokenEntries(ledger, entries)
     if (added) {
       scheduleLedgerFlush(storage)
@@ -248,6 +270,7 @@ export function recordTokenLedgerUsage(storage, assistantId, usage, fallbackId =
 // 只恢复聊天分类、账本比消息旧这类错位也能补齐，不丢历史。
 export function foldTokenLedgerStock(storage, { conversationsByAssistant = {}, mediaByAssistant = {}, agentMessagesByAssistant = {}, vendors = [], notify = true } = {}) {
   const ledger = loadTokenLedger(storage)
+  if (ledger.corrupt) return { ledger, added: 0, corrupt: true }
   const seen = new Set(ledger.seen)
   let added = 0
   const assistants = new Set([
@@ -282,6 +305,7 @@ export async function foldTokenLedgerStockAsync(storage, sources = {}, yieldFn) 
   const { conversationsByAssistant = {}, mediaByAssistant = {}, agentMessagesByAssistant = {}, vendors = [], notify = true } = sources
   const give = yieldFn || (() => new Promise(resolve => setTimeout(resolve, 0)))
   const ledger = loadTokenLedger(storage)
+  if (ledger.corrupt) return { ledger, added: 0, corrupt: true }
   const seen = new Set(ledger.seen)
   const vendorNames = vendors instanceof Map ? vendors : new Map((vendors || []).map(v => [v.id, v.name]))
   let added = 0

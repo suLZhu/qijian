@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useState} from 'react'
 import {readChatImage} from './chatAttachment'
 import {chatStickerSource} from './chatStickerDisplay.mjs'
+import {parseStoredJson,preserveCorruptRaw} from './corruptBackup.mjs'
 
 export const IMAGE_STICKERS_KEY='ai-home.imageStickers'
 export const STICKER_LIMIT=50
@@ -9,13 +10,29 @@ const mimePattern=/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2
 export function isImageSticker(value:unknown):value is string{
   return typeof value==='string'&&value.length<=180_000&&mimePattern.test(value)
 }
+// 表情包损坏不当空覆盖：读坏保留原文备份键，写入口一律拒绝。
+export function imageStickersCorrupt():boolean{
+  try{
+    const raw=localStorage.getItem(IMAGE_STICKERS_KEY)
+    const parsed=parseStoredJson(raw,value=>Array.isArray(value))
+    if(parsed.status!=='corrupt')return false
+    preserveCorruptRaw(localStorage,IMAGE_STICKERS_KEY,raw)
+    return true
+  }catch{return false}
+}
 function readStored():string[]{
   try{
-    const data=JSON.parse(localStorage.getItem(IMAGE_STICKERS_KEY)||'[]')
-    return Array.isArray(data)?data.filter((row):row is string=>typeof row==='string'):[]
+    const raw=localStorage.getItem(IMAGE_STICKERS_KEY)
+    const parsed=parseStoredJson(raw,value=>Array.isArray(value))
+    if(parsed.status==='corrupt'){
+      preserveCorruptRaw(localStorage,IMAGE_STICKERS_KEY,raw)
+      return []
+    }
+    return parsed.status==='ok'?(parsed.value as unknown[]).filter((row):row is string=>typeof row==='string'):[]
   }catch{return []}
 }
 function writeStored(rows:string[]){
+  if(imageStickersCorrupt())throw Error('表情包数据损坏，原文已保留，暂停写入以免覆盖')
   localStorage.setItem(IMAGE_STICKERS_KEY,JSON.stringify(rows))
   window.dispatchEvent(new Event(updated))
 }
@@ -82,7 +99,7 @@ export async function importImageStickers(files:File[]){
       if(stored.includes(prepared)){errors.push(file.name+' 已经存在');continue}
       if(visible(stored).length>=STICKER_LIMIT){errors.push('表情包已满，请先移除不常用的图片');break}
       try{writeStored([...stored,prepared]);added++}
-      catch{errors.push('本机存储空间不足，剩余表情未导入');break}
+      catch(error){errors.push(error instanceof Error&&/损坏/.test(error.message)?error.message:'本机存储空间不足，剩余表情未导入');break}
     }catch(error){errors.push(file.name+'：'+(error instanceof Error?error.message:'导入失败'))}
   }
   return {added,errors}

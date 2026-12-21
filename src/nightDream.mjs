@@ -6,6 +6,7 @@ import { claimDreamJob, completeNightDreamNote, queueDreamJob } from './dreamSto
 import { DREAM_RETRY_MS, dreamScheduledDay } from './dreamRules.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { inMemoryPartition } from './memorySchema.mjs'
+import { isOrganizeRefusal } from './memoryOrganizeRound.mjs'
 
 const sensitive = /密码|验证码|身份证|银行卡|密钥|api[ _-]?key|token|https?:|私密|病历|用药/iu
 const DAY = 86400000
@@ -111,13 +112,19 @@ export function buildDreamMessages({ name, persona, userContext, material, day }
 export function parseDreamReply(raw) {
   const text = String(raw || '').trim()
   if (!text) return null
+  // 拒绝文本/非 JSON 绝不当梦：返回 null 走 queueDreamJob 重试，
+  // 不把「抱歉，我无法…」存成梦记。提示词已要求只输出 JSON。
+  if (isOrganizeRefusal(text)) return null
   let value = null
   const start = text.indexOf('{'), end = text.lastIndexOf('}')
   if (start >= 0 && end > start) {
     try { value = JSON.parse(text.slice(start, end + 1)) } catch { value = null }
   }
-  const monologue = String(value?.monologue || value?.dream || value?.content || (value ? '' : text)).trim()
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const monologue = String(value.monologue || value.dream || value.content || '').trim()
   if (monologue.length < 12) return null
+  // JSON 里塞的短拒绝文本同样不当梦（长梦里偶然出现「对不起」不误杀）。
+  if (monologue.length < 200 && isOrganizeRefusal(monologue)) return null
   const summary = String(value?.summary || '').trim() ||
     (monologue.match(/[^。！？!?\n]+[。！？!?]?/u)?.[0] || monologue).trim()
   return {

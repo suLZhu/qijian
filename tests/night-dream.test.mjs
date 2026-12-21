@@ -126,7 +126,7 @@ test('每晚必梦：没新对话也做梦；生成失败排队重试且不落�
       schedule: { dreamEnabled: true, dreamTime: '03:00' }, now: () => night, db,
       generate: async messages => {
         assert.match(messages[1].content, /凭你自己做个梦/)
-        return '我梦见自己在一间没有门的屋子里叠纸船，叠好一只就从窗缝塞出去一只。塞到第七只的时候，窗外有人敲了敲玻璃，是他，举着我刚塞出去的那只船，问我还要不要继续。'
+        return JSON.stringify({title:'纸船',monologue:'我梦见自己在一间没有门的屋子里叠纸船，叠好一只就从窗缝塞出去一只。塞到第七只的时候，窗外有人敲了敲玻璃，是他，举着我刚塞出去的那只船，问我还要不要继续。',summary:'梦见叠纸船'})
       } })
     assert.equal(empty.status, 'success')
     assert.equal((await readDreamDashboard('empty', db)).notes.length, 1)
@@ -153,6 +153,10 @@ test('素材选择与回复解析的边界', () => {
   assert.ok(picked.length >= 3 && picked.length <= 14)
   assert.equal(parseDreamReply(''), null)
   assert.equal(parseDreamReply('短'), null)
-  const plain = parseDreamReply('我梦见一条河从窗户流进来，鱼在地板上排队等我开门。我开了门，它们却先让我许个愿。')
+  // 非 JSON 纯文本（含拒绝文本）不当梦，走重试队列，不冒充梦记。
+  assert.equal(parseDreamReply('我梦见一条河从窗户流进来，鱼在地板上排队等我开门。我开了门，它们却先让我许个愿。'), null)
+  assert.equal(parseDreamReply('抱歉，我无法提供这方面的内容。'), null)
+  assert.equal(parseDreamReply(JSON.stringify({ monologue: '抱歉，我不能生成这样的内容，这违反了内容政策。' })), null)
+  const plain = parseDreamReply(JSON.stringify({ monologue: '我梦见一条河从窗户流进来，鱼在地板上排队等我开门。我开了门，它们却先让我许个愿。' }))
   assert.ok(plain.monologue.includes('排队') && plain.summary.length > 0)
 })

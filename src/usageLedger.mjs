@@ -1,4 +1,5 @@
 import { recordTokenLedgerUsage } from './tokenLedger.mjs'
+import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
 
 // Keep only a site name, never the URL path, query, auth info or keys.
 export function usageSite(endpoint) {
@@ -91,8 +92,19 @@ export function groupUsageRows(rows) {
 }
 
 export const MEDIA_USAGE_CHANGED = 'qijian:media-usage'
+export const mediaUsageKey=person=>'ai-home.mediaUsage.'+person
+// 损坏与无数据分开：读坏保留原文备份键并标 corrupt，禁止当空表覆盖。
+export function readMediaUsageState(storage,person){
+  const key=mediaUsageKey(person)
+  let raw=null
+  try{raw=storage?.getItem(key)??null}catch{raw=null}
+  const parsed=parseStoredJson(raw,value=>Array.isArray(value))
+  if(parsed.status==='corrupt')
+    return {rows:[],corrupt:true,corruptBackupKey:preserveCorruptRaw(storage,key,raw)}
+  return {rows:parsed.status==='ok'?parsed.value:[],corrupt:false}
+}
 export function readMediaUsage(storage,person){
-  try{const rows=JSON.parse(storage.getItem('ai-home.mediaUsage.'+person)||'[]');return Array.isArray(rows)?rows:[]}catch{return []}
+  return readMediaUsageState(storage,person).rows
 }
 export function recordMediaUsage(storage,person,usage){
   try{
@@ -100,9 +112,13 @@ export function recordMediaUsage(storage,person,usage){
     // 重新生成挪过来的原用量自带 id（或调用方按原消息键补），seen 挡双加。
     const stamped=usage&&typeof usage==='object'&&!usage.ledgerId&&!usage.ledgerRunId
       ?{...usage,ledgerId:crypto.randomUUID()}:usage
-    const rows=readMediaUsage(storage,person)
-    rows.push({role:'assistant',usage:stamped})
-    storage.setItem('ai-home.mediaUsage.'+person,JSON.stringify(rows))
+    const state=readMediaUsageState(storage,person)
+    if(!state.corrupt){
+      const rows=state.rows
+      rows.push({role:'assistant',usage:stamped})
+      storage.setItem(mediaUsageKey(person),JSON.stringify(rows))
+    }
+    // mediaUsage 损坏时只跳过该表写回（原文保留），账本照常入账不丢数。
     recordTokenLedgerUsage(storage,person,stamped)
     if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(MEDIA_USAGE_CHANGED,{detail:person}))
   }catch{/* storage unavailable */}

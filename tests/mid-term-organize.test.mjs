@@ -63,7 +63,7 @@ test('注入：三天重点+近24小时详细，预算封顶',()=>{
 
 test('解析容错：代码块/尾逗号可收，结构坏掉整轮拒绝',()=>{
   const parsed=parseOrganizeReply('好的：\n```json\n{"midTerm":{"days":[]},"traits":[],"facts":[],}\n```')
-  assert.deepEqual(parsed,{days:[],traits:[],facts:[]})
+  assert.deepEqual(parsed,{days:[],traits:[],facts:[],traitsMissing:false})
   assert.equal(parseOrganizeReply('{"midTerm":{"days":"x"}}'),null)
   assert.equal(parseOrganizeReply('抱歉，我无法提供这方面的内容。'),null)
   assert.equal(isOrganizeRefusal('抱歉，我无法提供这方面的内容。'),true)

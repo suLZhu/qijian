@@ -36,6 +36,7 @@ export function pulseQuietUntil(state:PulseState,now?:number,timeZone?:string):n
 export function pulseActivityCounts(state:PulseState,timeZone?:string,now?:number):PulseCounts
 export function scorePulse(previous:PulseState,environment?:PulseEnvironment,now?:number):PulseState
 export function parsePulseDecision(decision:unknown,eligible?:ReadonlyArray<PulseActionType>):PulseAction[]
+export function classifyPulseDecision(decision:unknown,eligible?:ReadonlyArray<PulseActionType>):{kind:'silent'|'actions'|'invalid';actions:PulseAction[]}
 export function createPulseRuntime(options:{
   storage?:PulseStorage;
   now?:()=>number;

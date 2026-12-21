@@ -2,7 +2,7 @@ import { journalStore, journalStores } from './memoryJournal.mjs'
 import { DREAM_TABLES } from './dreamStore.mjs'
 import { warmupLocalMemory, memoryTombstoneOf } from './memoryDatabase.mjs'
 import { MEMORY_SCOPE, memoryScope, memoryIdempotencyKey } from './memorySchema.mjs'
-import { normalizeEmotionState } from './emotionState.mjs'
+import { normalizeEmotionState, decayedEmotion } from './emotionState.mjs'
 
 export const EMOTION_UPDATED = 'aihome:emotion-updated'
 
@@ -44,7 +44,9 @@ export async function saveTurnEmotion(input, db) {
   })
 }
 
-export async function readLatestEmotion(assistantId, db, partition) {
+// 统一衰减入口：带 turnOrder 在读取侧衰减，召回/脉冲/widget/查岗
+// 共用同一口径，不再各自拿未衰减的旧情绪。now 可注入供测试。
+export async function readLatestEmotion(assistantId, db, partition, now = Date.now()) {
   if (!assistantId) return null
   db ??= await warmupLocalMemory()
   const scope = memoryScope(assistantId,partition)
@@ -52,7 +54,10 @@ export async function readLatestEmotion(assistantId, db, partition) {
     const tx = db.transaction('emotionStates')
     const range = IDBKeyRange.bound([...scope,0],[...scope,Number.MAX_SAFE_INTEGER])
     const cursor = tx.objectStore('emotionStates').index('scopeByTurn').openCursor(range,'prev')
-    cursor.onsuccess=()=>resolve(cursor.result?.value?.state || null)
+    cursor.onsuccess=()=>{
+      const row=cursor.result?.value
+      resolve(row?.state ? decayedEmotion(normalizeEmotionState(row.state), row.turnOrder, now) : null)
+    }
     tx.onabort=()=>reject(tx.error || new Error('读取回合情绪失败'))
   })
 }

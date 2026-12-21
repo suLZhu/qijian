@@ -60,9 +60,9 @@ test('乱序写入不会覆盖更新回合，四维分区独立，重试幂等',
   for (const [field,value] of [['workspaceId','other'],['userId','other'],['personaVersion','2']]) {
     const partition = {...scope,[field]:value}
     await saveTurnEmotion({...turn,partition,state:old})
-    assert.deepEqual(await readLatestEmotion(turn.assistantId,undefined,partition),old)
+    assert.deepEqual(await readLatestEmotion(turn.assistantId,undefined,partition,1000),old)
   }
-  assert.deepEqual(await readLatestEmotion(turn.assistantId),state)
+  assert.deepEqual(await readLatestEmotion(turn.assistantId,undefined,undefined,1000),state)
   assert.equal(await readLatestEmotion('different-assistant'),null)
 })
 
@@ -128,9 +128,9 @@ test('本机记忆备份保存回合情绪，合并恢复可回滚',async()=>{
   assert.deepEqual(prior.state,state)
   const newer = {...prior,turnOrder:401,state:{...state,primaryEmotion:'偏爱'}}
   const undo = await restoreTurnEmotions([newer])
-  assert.equal((await readLatestEmotion('isolated')).primaryEmotion,'偏爱')
+  assert.equal((await readLatestEmotion('isolated',undefined,undefined,1000)).primaryEmotion,'偏爱')
   await undo()
-  assert.deepEqual(await readLatestEmotion('isolated'),state)
+  assert.deepEqual(await readLatestEmotion('isolated',undefined,undefined,1000),state)
   await assert.rejects(restoreTurnEmotions([newer,newer]),/重复/)
 })
 
@@ -156,7 +156,7 @@ test('阶段 1 数据库原地升级情绪索引，保留已有记忆和分区',
   try {
     assert.deepEqual(await memoryTransaction('upgraded',undefined,db),[record])
     await saveTurnEmotion({assistantId:'upgraded',sessionId:'s',assistantMessageId:'m',turnOrder:1,state},db)
-    assert.deepEqual(await readLatestEmotion('upgraded',db),state)
+    assert.deepEqual(await readLatestEmotion('upgraded',db,undefined,1000),state)
   } finally { db.close() }
 })
 

@@ -20,6 +20,15 @@ export function readPhoneLayout(person:string){
   const raw=readHeavyLocal(phoneLayoutKey(person));return raw?importPhoneLayout(raw,[],phoneWidgets):defaultPhoneLayout
 }
 export function mountPhoneWidget(person:string,request:PhoneWidgetRequest,config?:unknown,game?:'gomoku'){
+  // 桌面布局读坏时禁止在默认布局上继续写、覆盖原文。
+  const rawLayout=readHeavyLocal(phoneLayoutKey(person))
+  if(rawLayout){
+    try{importPhoneLayout(rawLayout,[],phoneWidgets)}catch{
+      const backupKey=phoneLayoutKey(person)+'.corrupt-backup'
+      if(!readHeavyLocal(backupKey))void writeHeavyLocal(backupKey,rawLayout).catch(()=>{})
+      throw Error('小手机桌面数据损坏，原文已保留，暂停改动以免覆盖')
+    }
+  }
   const items=readPhoneLayout(person)
   const result=changePhoneWidget(items,readOrder(person),request,config,game,phoneWidgets)
   void writeHeavyLocal(phoneLayoutKey(person),serializePhoneLayoutForStorage(result.items)).catch(()=>{})
@@ -90,7 +99,14 @@ export function resolveDesktopSlot(assistants:DesktopAssistant[],owner:string,sl
 // ── 小手机多空间状态（IndexedDB 大镜像层，强制 indexed） ──────────────
 let migratingMiniPhone=false
 export function readMiniPhoneState(assistants:DesktopAssistant[]):MiniPhoneState{
-  const state=normalizeMiniPhone(readHeavyLocal(MINI_PHONE_KEY),assistants)
+  const raw=readHeavyLocal(MINI_PHONE_KEY)
+  const state=normalizeMiniPhone(raw,assistants)
+  if(state.broken){
+    // 读坏保留原文备份键，不迁移、不自动写回空房间覆盖。
+    const backupKey=MINI_PHONE_KEY+'.corrupt-backup'
+    if(raw&&!readHeavyLocal(backupKey))void writeHeavyLocal(backupKey,raw).catch(()=>{})
+    return state
+  }
   // 现有桌面数据迁移不丢：已有自定义应用一次性迁进自己房间 items。
   if(!migratingMiniPhone){
     let changed=false
@@ -118,6 +134,7 @@ export function ensureMiniPhoneAppItem(assistants:DesktopAssistant[],person:stri
   saveMiniPhoneState(state)
 }
 export function saveMiniPhoneState(state:MiniPhoneState){
+  if(state.broken)return // 损坏状态禁止自动写回，原文保留待恢复
   void writeHeavyLocal(MINI_PHONE_KEY,JSON.stringify(state)).catch(()=>{})
   window.dispatchEvent(new CustomEvent(MINI_PHONE_UPDATED))
 }
@@ -378,6 +395,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     })}
   </nav>
   return <div ref={rootRef} className="phone-space phone-launcher mini-phone">
+    {mini.broken&&<p role="alert">小手机数据损坏：原文已保留在备份键，暂停改动桌面，不会用空房间覆盖。</p>}
     {error&&<p role="alert">{error}</p>}
     <div className="mini-phone-stage">
       <div key={mini.activeSpaceId} className={'mini-space-canvas'+(selected?'':' phone-launcher-home')}

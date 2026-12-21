@@ -5,7 +5,8 @@ export const sampleWidget=Object.freeze({
   js:`qijian.get("note").then(value=>qijian.render("note",value||"")); qijian.onAction(async (action, fields)=>{if(action==="save"){await qijian.set("note",fields.note||""); qijian.render("status","已保存");}});`,
 })
 export function normalizeSandboxConfig(input){
-  if(!input || typeof input!=='object')return {...sampleWidget}
+  // config 缺失/损坏绝不拿便利贴样本冒充原组件：抛错由上层走 broken 恢复。
+  if(!input || typeof input!=='object' || Array.isArray(input))throw Error('微件配置损坏或缺失')
   const out={}
   for(const [key,limit] of [['html',8000],['css',5000],['js',10000]]){
     if(input[key]!==undefined&&(typeof input[key]!=='string'||input[key].length>limit))throw Error('微件 '+key+' 格式或长度无效')

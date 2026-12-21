@@ -140,9 +140,9 @@ test('220 Notion/Gmail/抖音像普通MCP：行内无下拉，编辑里只选给
   assert.match(app, /service\.provider==='notion'\|\|service\.provider==='gmail'\|\|service\.provider==='douyin'[\s\S]*?setMcpOwnerEdit/)
   assert.match(app, /mcpOwnerEdit\.name\} readOnly/)
   assert.match(app, /mcp-owner-field"><span>给谁用<\/span><SoftSelect ariaLabel="MCP 分组" value=\{mcpOwnerEdit\.owner\}[\s\S]*?\{value:'all',label:'公用'\}/)
-  // 未绑定不默认公用：编辑表单占位「选谁用」，未选不保存
-  assert.match(app, /owner:owner==='multi'\?'all':owner==='none'\?'':owner/)
-  assert.match(app, /\.\.\.\(mcpOwnerEdit\.owner\?\[\]:\[\{value:'',label:'选谁用'\}\]\)/)
+  // 未绑定/多人不静默改公用：原样保留 owner，未绑定显式可选
+  assert.match(app, /setMcpOwnerEdit\(\{id:service\.id,name:service\.name,provider:service\.provider,owner\}\)/)
+  assert.match(app, /\{value:'none',label:'未绑定'\}/)
   assert.match(app, /if\(!target\.owner\)return/)
   assert.doesNotMatch(app, /status==='unbound'\?'未绑定'/)
 })

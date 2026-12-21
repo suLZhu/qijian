@@ -28,7 +28,7 @@ type Props = {
 }
 type Credential = {token:string; refreshToken?:string; expiresIn?:number; idToken?:string}
 type QuotaWindow = {label:string; remaining:number; reset:string|null}
-type SyncState = {loading:boolean; status:string; windows?:QuotaWindow[]}
+type SyncState = {loading:boolean; status:string; windows?:QuotaWindow[]; windowsAt?:number; quotaStale?:boolean}
 type OAuthJob = NonNullable<ReturnType<typeof resumeOAuthLogin>>
 const marks:Record<string,IconComponent>={gpt:IconChat,claude:IconSparkles,grok:IconStar,gemini:IconSparkles}
 const catalogRoutes:Record<string,string>={gpt:'codex',claude:'claude',grok:'grok'}
@@ -179,6 +179,7 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
         persist({...current,...catalog,lastVerified:gotModels.length?stamp():current.lastVerified})
       }
       const problem=[models,quota].find(x=>x.status==='rejected')
+        ||(quota.status==='fulfilled'&&!gotWindows?.length?{reason:Error('额度接口没有返回用量窗口')}:undefined)
       if(gotWindows?.length){
         // 额度小字缓存：供应商列表栏直接显示剩多少，不必点开才知道。
         try{
@@ -188,8 +189,11 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
           localStorage.setItem(key,JSON.stringify(cache))
         }catch{/* 缓存失败列表如实写点开看额度 */}
       }
-      setStatus(id,{loading:false,...(gotWindows&&{windows:gotWindows}),status:problem?shortError(problem.reason):'已自动同步'})
-    }catch(e){if(live.current&&!signal.aborted)setStatus(id,{loading:false,status:shortError(e)})}
+      // 查询失败时旧额度只能标「上次查询」展示，不冒充本次结果。
+      setStatus(id,{loading:false,
+        ...(gotWindows?.length?{windows:gotWindows,windowsAt:Date.now(),quotaStale:false}:{quotaStale:true}),
+        status:problem?shortError(problem.reason):'已自动同步'})
+    }catch(e){if(live.current&&!signal.aborted)setStatus(id,{loading:false,quotaStale:true,status:shortError(e)})}
     finally{
       if(requests.current.get(id)===controller){
         requests.current.delete(id)
@@ -397,8 +401,10 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
         </header>}
         {accounts.map(a=>{
           const state=sync[a.id]
-          const cachedWindows:QuotaWindow[]=(()=>{try{const c=JSON.parse(localStorage.getItem('ai-home.subscriptionQuota.v1')||'{}');return Array.isArray(c?.[a.id]?.windows)?c[a.id].windows:[]}catch{return []}})()
-          const windows=state?.windows?.length?state.windows:cachedWindows
+          const cachedQuota=(()=>{try{const c=JSON.parse(localStorage.getItem('ai-home.subscriptionQuota.v1')||'{}');return Array.isArray(c?.[a.id]?.windows)?{windows:c[a.id].windows as QuotaWindow[],at:Number(c[a.id].at)||0}:{windows:[] as QuotaWindow[],at:0}}catch{return {windows:[] as QuotaWindow[],at:0}}})()
+          const windows=state?.windows?.length?state.windows:cachedQuota.windows
+          const windowsAt=state?.windows?.length?(state.windowsAt||0):cachedQuota.at
+          const quotaStale=!!windows.length&&(!state?.windows?.length||state.quotaStale)
           const duplicate=channel.id==='grok'&&(windows.length||state?.status==='已自动同步')?grokMergeSource(subscriptions,a):undefined
           const available=normalizeModelIds(a.modelSource==='candidate'?a.pickedModels:[...a.availableModels,...a.pickedModels])
           return <article className="sub-account-card" data-subscription-id={a.id} key={a.id}>
@@ -419,6 +425,7 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
               <button type="button" disabled={!!authBusy||!!oauth||!!device} onClick={()=>void mergeGrok(a,duplicate)}>合并重复记录</button>
             </div>}
             {a.loggedIn&&!windows.length&&<p className="sub-state sub-quota-missing">{state?.loading?'正在查询额度…':'额度未查到：接口没有返回用量数据，点下方刷新额度重试。'}</p>}
+            {a.loggedIn&&windows.length>0&&quotaStale&&<p className="sub-state">{state?.quotaStale&&state?.status&&state.status!=='已自动同步'?'本次额度查询未成功，以下为上次查询结果':'以下为上次查询的额度'}{windowsAt?'（'+new Date(windowsAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})+'）':''}</p>}
             {a.loggedIn&&windows.length>0&&<div className="sub-quotas" aria-label="订阅用量">
               {windows.map((w,i)=>{
                 const remaining=Math.max(0,Math.min(100,w.remaining))

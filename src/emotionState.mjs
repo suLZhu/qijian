@@ -119,12 +119,20 @@ export function classifyLocalTurnEmotion(assistantText) {
       hits.push({tag,clause:sentence,at:hits.length})
     }
   }
-  for(const [tag,emoji] of EMOJI_CUES) if(raw.includes(emoji)) hits.push({tag,clause:raw,at:hits.length})
-  if(!hits.length)return null
-  // The last explicit cue is the turn's landing emotion; an earlier distinct
-  // cue becomes the secondary instead of discarding the whole turn.
-  const primary=hits[hits.length-1]
+  // emoji 只作次情绪/无文本 cue 时的主情绪，绝不覆盖文本情绪；
+  // 引号里的 emoji 同样剥掉（unquoted），不拿引用内容当他的情绪。
+  const emojiHits=[]
+  for(const [tag,emoji] of EMOJI_CUES){
+    const at=unquoted.lastIndexOf(emoji)
+    if(at>=0)emojiHits.push({tag,clause:unquoted,at})
+  }
+  emojiHits.sort((a,b)=>a.at-b.at)
+  if(!hits.length&&!emojiHits.length)return null
+  // The last explicit text cue is the turn's landing emotion; an earlier
+  // distinct cue (or an emoji) becomes the secondary.
+  const primary=hits.length?hits[hits.length-1]:emojiHits[emojiHits.length-1]
   const secondary=[...hits].reverse().find(hit=>hit.tag!==primary.tag)
+    || [...emojiHits].reverse().find(hit=>hit.tag!==primary.tag)
   const clause=primary.clause.split(/[，,；;]/u).find(part=>LOCAL_EMOTION_CUES.some(([tag,pattern])=>tag===primary.tag&&pattern.test(part)))||primary.clause
   return normalizeEmotionState({primaryEmotion:primary.tag,
     ...(secondary?{secondaryEmotion:secondary.tag}:{}),

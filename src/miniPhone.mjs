@@ -173,7 +173,16 @@ function cleanSpace(id, raw) {
 // 助手增删时未绑定的房间按顺序补位，不串房。初始 items 完全为空。
 export function normalizeMiniPhone(raw, assistants = []) {
   let data = raw
-  if (typeof raw === 'string') { try { data = JSON.parse(raw) } catch { data = null } }
+  // 区分无数据与读坏：null/空串/空对象 = 无数据（空房间）；
+  // 有内容但解析不出或形状不对 = broken，保留原文、禁止自动写回覆盖。
+  let broken = false
+  if (typeof raw === 'string') {
+    if (!raw.trim()) data = null
+    else { try { data = JSON.parse(raw) } catch { data = null; broken = true } }
+  }
+  if (data && typeof data === 'object' && data.broken === true) broken = true
+  if (data != null && (typeof data !== 'object' || Array.isArray(data) ||
+    (Object.keys(data).length && !(data.spaces && typeof data.spaces === 'object' && !Array.isArray(data.spaces))))) broken = true
   const source = data && typeof data === 'object' && data.spaces && typeof data.spaces === 'object' ? data : {}
   const spaces = {}
   for (const id of SPACE_IDS) spaces[id] = cleanSpace(id, source.spaces?.[id])
@@ -195,6 +204,7 @@ export function normalizeMiniPhone(raw, assistants = []) {
     activeSpaceId: SPACE_IDS.includes(source.activeSpaceId) ? source.activeSpaceId : 'public',
     openFolderId: str(source.openFolderId, 80) || null,
     spaces,
+    ...(broken ? { broken: true, brokenRaw: typeof raw === 'string' ? raw : (data?.brokenRaw ?? null) } : {}),
   }
 }
 export function spaceForAssistant(state, assistantId) {
@@ -289,6 +299,7 @@ export function ensureAppItems(state, assistantId, widgets) {
 // 旧 add_note/create_folder/update_item/move_item/reorder 兼容映射。
 // 返回 {state,result,changed}。
 export function applyMiniPhoneOperation(state, assistantId, args = {}, { widgets = [], now = new Date().toISOString() } = {}) {
+  if (state?.broken) throw Error('小手机数据损坏，原文已保留，暂停改动桌面以免覆盖')
   const next = cloneState(state)
   const space = ownSpace(next, assistantId, args)
   const operation = str(args.operation, 32) || 'view'

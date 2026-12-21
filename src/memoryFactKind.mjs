@@ -79,6 +79,28 @@ function candidateEvidence(candidate) {
 // 纯函数落表：输入现有 rows + 候选数组，输出 {rows, created, superseded,
 // skipped:[{candidate, reason}]}。不写库；调用方在 memoryTransaction 内
 // 把 created/superseded 写回（或整表替换 rows 中变化的行）。
+// 同文进展 status 变化（open→done 等）不是重复：给已有记录补一个
+// 事件节点保留时间线，返回更新后的记录（调用方经 superseded 通道落盘）。
+function appendEventNode(existing, candidate, occurredAt, stamp) {
+  const ev = candidate?.event
+  if (!existing?.event || !ev || !trim(ev.title)) return null
+  const eventId = trim(ev.id) || ('event:' + fold(ev.title))
+  if (existing.event.id && existing.event.id !== eventId) return null
+  const status = ev.status === 'done' ? 'done' : 'open'
+  if ((existing.event.status === 'done' ? 'done' : 'open') === status) return null
+  const prior = (Array.isArray(existing.event.nodes) && existing.event.nodes.length
+    ? existing.event.nodes : existing.event.node ? [existing.event.node] : [])
+    .map(node => ({ ...node, status: node.status || (node.kind === 'done' ? 'done' : 'open') }))
+  const node = {
+    at: validTime(ev.at) ? new Date(validTime(ev.at)).toISOString() : occurredAt,
+    text: (trim(ev.nodeText) || trim(candidate.content ?? candidate.text)).slice(0, 500),
+    kind: status === 'done' ? 'done' : trim(ev.nodeKind) || 'progress',
+    status,
+  }
+  return { ...existing, updatedAt: stamp,
+    event: { ...existing.event, status, node, nodes: [...prior, node] } }
+}
+
 export function applyHighValueCandidates(rows, candidates, { person, now = Date.now(), idFactory } = {}) {
   const stamp = new Date(now).toISOString()
   const nextId = idFactory || (() => crypto.randomUUID())
@@ -94,7 +116,13 @@ export function applyHighValueCandidates(rows, candidates, { person, now = Date.
     const evidence = candidateEvidence(candidate)
     if (!evidence) { skipped.push({ candidate, reason: 'no-evidence' }); continue }
     const candidateId = trim(candidate.id) || null
-    if (candidateId && seenCandidateIds.has(candidateId)) { skipped.push({ candidate, reason: 'duplicate' }); continue }
+    if (candidateId && seenCandidateIds.has(candidateId)) {
+      const existing = out.find(row => row.candidateId === candidateId)
+      const updated = existing && appendEventNode(existing, candidate,
+        evidence.at ? new Date(evidence.at).toISOString() : stamp, stamp)
+      if (updated) { out[out.indexOf(existing)] = updated; superseded.push(updated); continue }
+      skipped.push({ candidate, reason: 'duplicate' }); continue
+    }
     const factKey = trim(candidate.factKey) || null
     // 同 factKey 的当前真实事实（只认 fact 类型；玩笑/假设不参与替代链）。
     const current = factKey && kind === 'fact'
@@ -102,7 +130,12 @@ export function applyHighValueCandidates(rows, candidates, { person, now = Date.
           row.factState !== 'superseded' && row.factState !== 'retracted' && !row.deletedAt &&
           ['active', 'archived'].includes(row.lifecycle))
       : null
-    if (current && fold(current.content) === fold(content)) { skipped.push({ candidate, reason: 'duplicate' }); continue }
+    if (current && fold(current.content) === fold(content)) {
+      const updated = appendEventNode(current, candidate,
+        evidence.at ? new Date(evidence.at).toISOString() : stamp, stamp)
+      if (updated) { out[out.indexOf(current)] = updated; superseded.push(updated); continue }
+      skipped.push({ candidate, reason: 'duplicate' }); continue
+    }
     const occurredAt = evidence.at ? new Date(evidence.at).toISOString() : stamp
     const sensitive = candidate.sensitive === true || candidate.sensitivity === 'sensitive'
     const record = normalizeMemory({

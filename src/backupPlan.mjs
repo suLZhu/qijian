@@ -11,6 +11,7 @@
 import { BACKUP_KINDS, isDiagnosticLocalKey, parseBackup } from './backups.mjs'
 import { attachBackupManifest, canonicalJson, verifyBackupManifest } from './backupManifest.mjs'
 import { yieldToMain } from './perfYield.mjs'
+import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
 
 export const BACKUP_CATEGORIES = [
   { id: 'chat', label: '聊天', kinds: ['chat'] },
@@ -274,11 +275,25 @@ export function writeBundleIndex(storage, entries) {
 }
 
 export function readBackupPlanState(storage) {
+  // state 损坏 fail-closed：绝不默认 enabled:true 擅自启用自动备份；
+  // 原文保留备份键，lastError 明示，等用户在备份中心重新开关。
+  const rawText = (() => { try { return storage?.getItem(BACKUP_PLAN_STATE_KEY) ?? null } catch { return null } })()
+  const parsed = parseStoredJson(rawText, v => !!v && typeof v === 'object' && !Array.isArray(v))
+  if (parsed.status === 'corrupt') {
+    preserveCorruptRaw(storage, BACKUP_PLAN_STATE_KEY, rawText)
+    return { enabled: false, corrupt: true, lastDailyDate: '', lastWeeklyAt: 0, hashes: {},
+      lastError: { at: 0, mode: '', message: '自动备份状态数据损坏，已暂停自动备份（原文已保留），请在备份中心确认后重新开启' },
+      failureNotifiedDate: '', fingerprint: '' }
+  }
   try {
-    const raw = JSON.parse(storage?.getItem(BACKUP_PLAN_STATE_KEY) || '{}')
-    // 旧自动快照开关关着的人，升级后自动备份也保持关，不擅自打开。
+    const raw = parsed.status === 'ok' ? parsed.value : {}
+    // 旧自动快照开关关着的人，升级后自动备份也保持关，不擅自打开；
+    // 旧开关数据损坏同样 fail-closed，不擅自打开。
     let legacyEnabled = true
-    try { legacyEnabled = JSON.parse(storage?.getItem('qijian.autoSnapshot.v1') || '{}').enabled !== false } catch { /* 忽略 */ }
+    const legacyRaw = (() => { try { return storage?.getItem('qijian.autoSnapshot.v1') ?? null } catch { return null } })()
+    const legacyParsed = parseStoredJson(legacyRaw, v => !!v && typeof v === 'object' && !Array.isArray(v))
+    if (legacyParsed.status === 'corrupt') legacyEnabled = false
+    else if (legacyParsed.status === 'ok') legacyEnabled = legacyParsed.value.enabled !== false
     return {
       enabled: raw.enabled !== undefined ? raw.enabled !== false : legacyEnabled,
       lastDailyDate: String(raw.lastDailyDate || ''),
@@ -293,10 +308,17 @@ export function readBackupPlanState(storage) {
       failureNotifiedDate: String(raw.failureNotifiedDate || ''),
       fingerprint: String(raw.fingerprint || ''),
     }
-  } catch { return { enabled: true, lastDailyDate: '', lastWeeklyAt: 0, hashes: {}, lastError: null, failureNotifiedDate: '', fingerprint: '' } }
+  } catch { return { enabled: false, corrupt: true, lastDailyDate: '', lastWeeklyAt: 0, hashes: {}, lastError: null, failureNotifiedDate: '', fingerprint: '' } }
 }
 export function writeBackupPlanState(storage, state) {
-  try { storage?.setItem(BACKUP_PLAN_STATE_KEY, JSON.stringify(state)) } catch { /* 配额满时下次重试 */ }
+  try {
+    // 覆盖损坏原文前先保留备份键（用户重新开关即恢复路径）。
+    const current = storage?.getItem(BACKUP_PLAN_STATE_KEY) ?? null
+    if (parseStoredJson(current, v => !!v && typeof v === 'object' && !Array.isArray(v)).status === 'corrupt')
+      preserveCorruptRaw(storage, BACKUP_PLAN_STATE_KEY, current)
+    const { corrupt, ...rest } = state || {}
+    storage?.setItem(BACKUP_PLAN_STATE_KEY, JSON.stringify(rest))
+  } catch { /* 配额满时下次重试 */ }
 }
 
 // 到期判断：每周全量优先（距上次 ≥7 天或从未存过且已有每日记录/文件），

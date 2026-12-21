@@ -42,7 +42,13 @@ export const phoneWidgets:Record<string,WidgetDefinition>={
     const cfg=raw?.config as {html?:unknown,js?:unknown}|undefined
     const hasHtml=hasMeaningfulWidgetHtml(cfg?.html,cfg?.js)
     if(!hasHtml&&(raw?.game==='gomoku'||isGomokuTitle(title)))return {title,...(emoji?{emoji}:{}),game:'gomoku',...(raw?.config===undefined?{}:{config:raw.config})}
-    return {title,...(emoji?{emoji}:{}),config:normalizeSandboxConfig(raw?.config)}
+    try{
+      return {title,...(emoji?{emoji}:{}),config:normalizeSandboxConfig(raw?.config)}
+    }catch{
+      // config 读坏：原样保留 config 并标 broken 走恢复页，
+      // 不换成便利贴样本、写回时也不覆盖原文。
+      return {title,...(emoji?{emoji}:{}),broken:true,...(raw?.config===undefined?{}:{config:raw.config})}
+    }
   },render:({person,id,state,onEvent})=>{
     const kind=widgetRenderKind(state)
     if(kind==='gomoku')return <GomokuGame key={person+':'+id} person={person} id={id} onEvent={onEvent}/>

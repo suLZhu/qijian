@@ -4,7 +4,7 @@ export type TokenLedgerRow = {
   calls: number; promptTokens: number; completionTokens: number
   cachedTokens: number; reasoningTokens: number; totalTokens: number; lastAt: string
 }
-export type TokenLedger = { version: 1; migratedAt: string; rows: Record<string, TokenLedgerRow>; seen: string[] }
+export type TokenLedger = { version: 1; migratedAt: string; rows: Record<string, TokenLedgerRow>; seen: string[]; corrupt?: boolean; corruptBackupKey?: string }
 export type TokenLedgerEntry = {
   id: string; assistantId: string; channelKey: string; channel: string; site: string
   subscription: boolean; identified: boolean; model: string
@@ -29,7 +29,7 @@ export declare function foldTokenLedgerStock(storage: Storage, sources: {
   agentMessagesByAssistant?: Record<string, Array<{ usage?: unknown; runId?: string }>>
   vendors?: VendorName[]
   notify?: boolean
-}): { ledger: TokenLedger; added: number }
+}): { ledger: TokenLedger; added: number; corrupt?: boolean }
 export declare function tokenLedgerRows(ledger: TokenLedger, assistantId?: string): TokenLedgerRow[]
 export declare function flushTokenLedger(storage: Storage): boolean
 export declare function foldTokenLedgerStockAsync(storage: Storage, sources?: {
@@ -38,4 +38,4 @@ export declare function foldTokenLedgerStockAsync(storage: Storage, sources?: {
   agentMessagesByAssistant?: Record<string, Array<{ usage?: unknown; runId?: string }>>
   vendors?: VendorName[]
   notify?: boolean
-}, yieldFn?: () => Promise<void>): Promise<{ ledger: TokenLedger; added: number }>
+}, yieldFn?: () => Promise<void>): Promise<{ ledger: TokenLedger; added: number; corrupt?: boolean }>

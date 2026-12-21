@@ -203,6 +203,15 @@ function decisionArray(raw){
   }
   return raw&&Array.isArray(raw.actions)?raw.actions:null
 }
+// 产出分类：明确静默（actions:[]）/有真动作/坏产出（解析不出或
+// 动作全无效）。checkpoint 闹钟只在前两类 ack，坏产出退避重试。
+export function classifyPulseDecision(raw,eligible=ACTION_TYPES){
+  const requested=decisionArray(raw)
+  if(requested===null)return {kind:'invalid',actions:[]}
+  if(requested.length===0)return {kind:'silent',actions:[]}
+  const actions=parsePulseDecision({actions:requested},eligible)
+  return actions.length?{kind:'actions',actions}:{kind:'invalid',actions:[]}
+}
 export function parsePulseDecision(raw,eligible=ACTION_TYPES){
   const output=[],seen=new Set()
   for(const a of (decisionArray(raw)||[]).slice(0,ACTION_TYPES.length)){
@@ -228,7 +237,7 @@ export function parsePulseDecision(raw,eligible=ACTION_TYPES){
 function eligibleActions(p,dominant,now,freshCall=true){
   // Numbers are descriptive, not requirements for ordinary life/chat.
   const types=['status','game']
-  if(p.allowMessages&&p.counts.message<(p.dailyMessageCap||30))types.push('message')
+  if(p.allowMessages&&p.counts.message<(p.dailyMessageCap??30))types.push('message')
   // Ringing remains separately authorized and interruptive; do not broaden it
   // as a side effect of making ordinary messages easier to send.
   if(freshCall&&p.allowCalls&&dominant==='missing'&&p.drives.missing>=95&&

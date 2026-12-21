@@ -1,4 +1,5 @@
-import { readMediaUsage, MEDIA_USAGE_CHANGED } from './usageLedger.mjs'
+import { readMediaUsage, readMediaUsageState, MEDIA_USAGE_CHANGED } from './usageLedger.mjs'
+import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
 import {
   foldTokenLedgerStockAsync, loadTokenLedger, tokenLedgerRows,
   TOKEN_LEDGER_CHANGED, type TokenLedgerRow,
@@ -18,13 +19,21 @@ type Mode = 'perToken' | 'perCall'
 type Price = { mode: Mode; price: string; inputPrice?: string; outputPrice?: string; cachePrice?: string; amount?: string }
 type Conv = { id?: string; messages?: unknown[] }
 
+// 价格损坏不当空覆盖：保留原文备份键，页面明示且禁止改价写回。
+let pricingCorrupt = false
 function loadPricing(): Record<string, Record<string, Price>> {
   try {
     const raw = localStorage.getItem(PRICING_KEY)
-    const v = raw ? JSON.parse(raw) : {}
-    if (!v || typeof v !== 'object') return {}
+    const parsed = parseStoredJson(raw, v => !!v && typeof v === 'object' && !Array.isArray(v))
+    if (parsed.status === 'corrupt') {
+      pricingCorrupt = true
+      preserveCorruptRaw(localStorage, PRICING_KEY, raw)
+      return {}
+    }
+    pricingCorrupt = false
+    const v = parsed.status === 'ok' ? parsed.value : {}
     const out: Record<string, Record<string, Price>> = {}
-    for (const [person, value] of Object.entries<any>(v)) {
+    for (const [person, value] of Object.entries<any>(v as Record<string, unknown>)) {
       if (value && typeof value === 'object' && typeof value.price === 'string' && typeof value.mode === 'string') {
         out[person] = { '*': { mode: value.mode, price: value.price } }
       } else if (value && typeof value === 'object') {
@@ -39,7 +48,13 @@ function loadPricing(): Record<string, Record<string, Price>> {
 // 免得同一模型两处价格对不上。账本里改价后以账本为准。
 function seedFromModelPricing(model: string): Price | undefined {
   try {
-    const all = JSON.parse(localStorage.getItem('ai-home.modelPricing') || '{}')
+    const rawSeed = localStorage.getItem('ai-home.modelPricing')
+    const parsedSeed = parseStoredJson(rawSeed, v => !!v && typeof v === 'object' && !Array.isArray(v))
+    if (parsedSeed.status === 'corrupt') {
+      preserveCorruptRaw(localStorage, 'ai-home.modelPricing', rawSeed)
+      return undefined
+    }
+    const all = (parsedSeed.status === 'ok' ? parsedSeed.value : {}) as Record<string, any>
     const value = all?.[model]
     if (!value) return undefined
     const perThousand = (raw: unknown) => {
@@ -94,7 +109,6 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
     window.addEventListener(MEDIA_USAGE_CHANGED, bump)
     const now = Date.now()
     if (now - lastStockFoldAt > 5 * 60 * 1000) {
-      lastStockFoldAt = now
       const assistants = new Set([...Object.keys(conversations), person])
       const mediaByAssistant: Record<string, unknown[]> = {}
       const agentMessagesByAssistant: Record<string, { usage?: unknown; runId?: string }[]> = {}
@@ -105,7 +119,11 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
       void foldTokenLedgerStockAsync(localStorage, {
         conversationsByAssistant: conversations as Record<string, unknown[]>,
         mediaByAssistant, agentMessagesByAssistant, vendors, notify: false,
-      }).then(result => { if (alive && result.added) setLedger({ ...result.ledger, rows: { ...result.ledger.rows } }) }).catch(() => { /* 折算失败账面照常显示 */ })
+      }).then(result => {
+        // 折算成功后才盖时间：失败/损坏不盖，下次打开还会重试。
+        if (!result.corrupt) lastStockFoldAt = Date.now()
+        if (alive) setLedger({ ...result.ledger, rows: { ...result.ledger.rows } })
+      }).catch(() => { /* 折算失败账面照常显示，下次打开重试 */ })
     }
     return () => {
       alive = false
@@ -123,6 +141,7 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
     return map[priceKeyOf(row)] || map['*'] || seedFromModelPricing(row.model) || { mode: 'perToken', price: '' }
   }
   const patchPrice = (row: TokenLedgerRow, next: Partial<Price>) => {
+    if (pricingCorrupt) return // 价格原文损坏保留中，禁止用空表覆盖
     const key = priceKeyOf(row)
     const map = { ...(pricing[person] || {}) }
     map[key] = { ...priceFor(row), ...next }
@@ -141,7 +160,7 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
     return acc
   }, { calls: 0, tokens: 0, prompt: 0, completion: 0, cached: 0, cost: 0 })
   const hasPricedSource = rows.some(row => row.identified && !row.subscription)
-  const hitRate = totals.prompt && totals.cached ? (totals.cached / totals.prompt * 100).toFixed(1) + '%' : '—'
+  const hitRate = totals.prompt ? (totals.cached / totals.prompt * 100).toFixed(1) + '%' : '—'
   const latest = rows.length
     ? [...rows].sort((a, b) => b.lastAt.localeCompare(a.lastAt))[0]
     : undefined
@@ -160,7 +179,13 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
     return [...byChannel.values()]
   }, [rows])
 
+  const mediaCorrupt = (() => { try { return readMediaUsageState(localStorage, person).corrupt } catch { return false } })()
   return <div className="qj-usage-ledger" aria-label="Token 累计账">
+    {(ledger.corrupt || pricingCorrupt || mediaCorrupt) && <p className="qj-usage-note" role="alert">
+      {ledger.corrupt && 'Token 账本数据损坏：原文已保留在备份键，账本暂停写入，不会用空账覆盖。'}
+      {pricingCorrupt && '价格数据损坏：原文已保留在备份键，暂停改价写入。'}
+      {mediaCorrupt && '媒体用量记录损坏：原文已保留在备份键，该表暂停写入。'}
+    </p>}
     <div className="qj-usage-metrics">
       <div><small>累计花费（估算）</small><b>{hasPricedSource ? '≈ ¥' + totals.cost.toFixed(2) : '—'}</b></div>
       <div><small>累计条数</small><b>{fmt(totals.calls)}</b></div>

@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type PointerEvent} from 'react'
 import {IconCheck,IconPlus,IconTrash} from './icons'
 import {confirmDialog} from './uiDialog'
-import {importImageStickers,removeImageStickers,STICKER_LIMIT,useImageStickers} from './imageStickers'
+import {imageStickersCorrupt,importImageStickers,removeImageStickers,STICKER_LIMIT,useImageStickers} from './imageStickers'
 import './EmojiPicker.css'
 
 export function StickerManager(){
@@ -72,6 +72,7 @@ export function StickerManager(){
         <h3>表情包管理</h3><button className="qj-action chat-sticker-manager-upload" type="button" disabled={busy||images.length>=STICKER_LIMIT} onClick={()=>input.current?.click()}><IconPlus size={15}/>{busy?'导入中…':'上传图片'}</button>
       </>}
     </header>
+    {imageStickersCorrupt()&&<p role="alert">表情包数据损坏：原文已保留在备份键，暂停导入/删除写入，不会用空表覆盖。</p>}
     <input type="file" hidden multiple ref={input} aria-label="上传表情包图片" accept="image/png,image/jpeg,image/webp,image/gif" onChange={event=>{
       const files=Array.from(event.target.files||[]);event.target.value='';void upload(files)
     }}/>

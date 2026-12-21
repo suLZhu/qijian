@@ -38,8 +38,10 @@ export function hasMeaningfulWidgetHtml(html,js){
 // 判 'broken' 显示恢复页，绝不拿棋盘冒充账本。
 export function widgetRenderKind(state){
   const cfg=state?.config
+  if(state?.broken===true)return 'broken'
   if(hasMeaningfulWidgetHtml(cfg?.html,cfg?.js))return 'custom'
-  if(state?.game!=='gomoku')return 'custom'
+  // config 损坏/缺失（非棋盘）走 broken 恢复，不渲染便利贴样本冒充。
+  if(state?.game!=='gomoku')return 'broken'
   const title=String(state?.title||'').trim()
   if(!title||isGomokuTitle(title))return 'gomoku'
   return 'broken'

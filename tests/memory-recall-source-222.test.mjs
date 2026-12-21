@@ -116,7 +116,8 @@ test('已完成事件被提起只算回顾，中期摘要不重开；新同类�
   ]
   const threads = deriveEventThreads(rows, { person: 'p1' })
   assert.equal(threads[0].status, 'done')
-  assert.ok(!threads[0].nodes.some(n => n.text.includes('不应计数')))
+  assert.ok(threads[0].nodes.some(n => n.text.includes('旧节点') && n.superseded), 'supersede 后节点保留在时间线')
+  assert.equal(threads[0].latest.text, '搬家完成', '状态以未退役节点为准')
   const merged = mergeMidTermEvents(threads, [{ date: '2026-12-19', events: [{ text: '搬家这事又聊到了', at: T }] }])
   assert.equal(merged.find(t => t.id === 'ev1').status, 'done')
   const ctx = eventProgressContext(rows, 'p1', '搬家后来怎么样了', {})

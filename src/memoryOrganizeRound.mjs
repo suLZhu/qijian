@@ -40,6 +40,7 @@ return now - state.lastRunAt >= ORGANIZE_INTERVAL_MS
 export function profileDueInRound(person, { now = Date.now(), storage, manual = false} = {}) {
 if (manual) return true
 const state = readProfileState(person, storage)
+if (state?.nextAttemptAt > now) return false
 if (!state?.bootstrapped) return true
 return now - (state.lastRunAt || 0) >= PROFILE_INTERVAL_MS
 }
@@ -170,7 +171,7 @@ nodeText: clip(eventRaw?.nodeText ?? eventRaw?.text, 200) || content,
 evidenceIds: ids.slice(0, 8),
 })
 }
-return { days, traits, facts}
+return { days, traits, facts, traitsMissing: value.traits === undefined }
 }
 
 export const isOrganizeRefusal = raw => {
@@ -215,7 +216,7 @@ return memoryTransaction(person, (rows, store) => {
 const seenContent = new Set(rows.map(row => clip(row.content, 400)).filter(Boolean))
 const candidates = []
 for (const { fact, refs} of usable) {
-if (seenContent.has(fact.content)) continue
+if (seenContent.has(fact.content) && !fact.event) continue
 seenContent.add(fact.content)
 const firstUser = refs.find(ref => ref.role === 'user') || refs[0]
 candidates.push({
@@ -329,11 +330,25 @@ const factCount = await applyFactCandidates(person, parsed.facts, evidence, now(
 const cursor = Math.max(state.cursor || 0,...chatEvidence.map(ref => ref.at), 0)
 writeMidTermState(person, {...nextState, bootstrapped: true, cursor, lastRunAt: now(), nextAttemptAt: 0, emptyStreak: 0, lastStatus: 'success', lastError: '', lastSuccessAt: now()}, storage)
 if (profileDue) {
+// 画像子产出缺失/为空/全被证据校验剔除：不推进画像游标、不标
+// bootstrapped，退避后用同一批证据重试，绝不把「没提炼出来」
+// 冒充「已打底」。中期摘要/事实照常落盘，不连带丢弃。
+if (parsed.traitsMissing || !parsed.traits.length || !traitCount) {
+writeProfileState(person, {...profileState, nextAttemptAt: now() + 3600000,
+lastTraitCount: 0, lastError: '画像未产出可用条目，已保留证据待重试'}, storage)
+} else {
+// 画像游标只推进到本轮实际取到的记忆证据：记忆证据有 48/30 上限，
+// 游标若跟聊天证据跳到最新，未取的旧记忆会被 since 过滤永久跳过。
+// 打底按新近取（导入上限 40、总上限 48）：接近上限说明可能还有
+// 更旧的没取，游标不动，下轮增量按最早一批逐步补齐，不跳过未取记忆。
+const memoryCursor = !memoryEvidence.length || (!profileState.bootstrapped && memoryEvidence.length >= 40)
+? (profileState.cursor || 0)
+: Math.max(profileState.cursor || 0,...memoryEvidence.map(ref => ref.at))
 writeProfileState(person, {
-bootstrapped: true, lastRunAt: now(),
-cursor: Math.max(profileState.cursor || 0,...evidence.map(ref => ref.at), 0),
-lastTraitCount: traitCount, nextAttemptAt: 0,
+bootstrapped: true, lastRunAt: now(), cursor: memoryCursor,
+lastTraitCount: traitCount, nextAttemptAt: 0, lastError: '',
 }, storage)
+}
 }
 return { status: 'success', days: dayCount, traits: traitCount, facts: factCount,
 evidence: evidence.length, bootstrap, profileDue, retried}

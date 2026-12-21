@@ -48,4 +48,5 @@ export function isQuestionText(text:unknown):boolean
 export function setFollowupPrefs(id:string,prefs?:any,storage?:any):any
 export function followupCandidate(id:string,messages?:any[],now?:number,storage?:any,options?:{quietUntil?:number}):any
 export function recordFollowup(id:string,messageId:string,now?:number,storage?:any):any
+export function recordFollowupDecision(id:string,messageId:string,kind?:string,now?:number,storage?:any):any
 export function migrateLegacyLifeToWorkflows(id:string,now?:number,storage?:any):any

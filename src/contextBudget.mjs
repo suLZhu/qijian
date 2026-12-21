@@ -22,7 +22,8 @@ export function takeWithinBudget(items, maxChars = 8000, perItemChars = 2000) {
   for (const item of Array.isArray(items) ? items : []) {
     const text = clipContextText(item, perItemChars)
     if (!text) continue
-    if (used + text.length > maxChars) break
+    // 超预算只跳过这一条，后面更小的条目仍可装下，不整段截断。
+    if (used + text.length > maxChars) continue
     out.push(text)
     used += text.length
   }
