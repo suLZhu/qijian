@@ -26,7 +26,7 @@ test('A2 画像空产出不推进游标不标 bootstrapped；游标不越过未�
   let store = fakeStorage()
   let result = await runOrganizeRound({ person: 'audit-profile-1', conversations, memories: [], now: () => T0, storage: store, timeZone: TZ,
     generate: async () => dayReply(undefined) })
-  assert.equal(result.status, 'success', '中期照常落盘')
+  assert.equal(result.status, 'partial', '漏 12-18 属部分产出不冒充成功，中期照常落盘')
   let profile = readProfileState('audit-profile-1', store)
   assert.ok(!profile?.bootstrapped, 'traits 缺失不标 bootstrapped')
   assert.ok(!profile?.cursor, 'traits 缺失不推进游标')

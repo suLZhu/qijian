@@ -141,7 +141,7 @@ export function updateMemoryRecord(record: MemoryRecord, input: { title: string;
 }
 
 export function createMemoryRecord(person: string, input: { title: string; content: string; keywords?: string; category?: string; scope?: MemoryScope; privacyLevel?:MemoryPrivacyLevel }) {
-  return request<{ record: MemoryRecord; duplicate: boolean }>('/api/memory/records', {
+  return request<{ record: MemoryRecord; duplicate: boolean; recovered?: boolean; previousLifecycle?: string }>('/api/memory/records', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ person, ...input }),

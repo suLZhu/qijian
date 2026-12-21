@@ -99,11 +99,14 @@ export function collectLocalMemoryMaterial(conversations, since=null) {
   }
   return result.sort((a,b)=>(Date.parse(a.at||a.createdAt)||0)-(Date.parse(b.at||b.createdAt)||0))
 }
+const EXPLICIT_REMEMBER = /^(?:请记住|帮我记住|帮我记一下|请记一下|记一下|记住|记忆一下)[：:，,\s]\s*\S/u
+export const hasExplicitRemember = text => EXPLICIT_REMEMBER.test(String(text || '').trim())
 export function pendingStats(messages, lastRunAt) {
   const list = Array.isArray(messages) ? messages : []
   const since = lastRunAt ? new Date(lastRunAt).getTime() : 0
   let pendingMessages = 0
   let pendingChars = 0
+  let explicitRemember = 0
   let oldest = 0
   for (const m of list) {
     if (!isOrganizeMessage(m)) continue
@@ -117,14 +120,18 @@ export function pendingStats(messages, lastRunAt) {
     if(at&&(!oldest||at<oldest))oldest=at
     pendingMessages += 1
     pendingChars += text.length
+    if (m.role === 'user' && hasExplicitRemember(text)) explicitRemember += 1
   }
   const daysSinceLast = lastRunAt ? (Date.now() - new Date(lastRunAt).getTime()) / 86400000 : oldest ? (Date.now()-oldest)/86400000 : 0
-  return { pendingMessages, pendingChars, daysSinceLast }
+  return { pendingMessages, pendingChars, daysSinceLast, explicitRemember }
 }
 
 export function localTrigger(cfg, stats) {
   if (!cfg.enabled) return 'disabled'
   if (!stats.pendingMessages) return 'no_new_messages'
+  // 显式「请记住：…」不等条数/字数/天数阈值，下一轮检查就整理，
+  // 不再被规则阈值压住最长约 3 天。
+  if (stats.explicitRemember > 0) return 'explicit'
   if (stats.pendingMessages >= cfg.minMessages) return 'messages'
   if (stats.pendingChars >= cfg.minChars) return 'chars'
   if (stats.daysSinceLast >= cfg.minDays) return 'days'
@@ -166,7 +173,7 @@ export async function runLocalMemoryMaintenance(person, config, now = Date.now()
 
 // Distinct progress: a local scan never consumes pending material for manual AI.
 export const localRuleSince = cfg => cfg.lastRuleRunAt || cfg.lastRunAt
-const marked = /^(?:请记住|帮我记住|帮我记一下|记忆一下)[：:]\s*(.+)$/u
+const marked = /^(?:请记住|帮我记住|帮我记一下|请记一下|记一下|记住|记忆一下)[：:，,\s]\s*(.+)$/u
 const preference = /^我(?:一直|平时|每天|通常)?(?:更喜欢|不喜欢|喜欢|偏爱|习惯)[^，,！!？?；;。]{2,100}[。！!]?$/u
 const excluded = /(?:别记|不要记|不用记|忘掉|删掉|假如|如果|假设|比如|例子|开玩笑|角色扮演|歌词|台词|密码|口令|验证码|身份证|手机号|密钥|api[ _-]?key|token|https?:|私密|亲密|病历|用药)/iu
 

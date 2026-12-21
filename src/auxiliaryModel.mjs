@@ -4,6 +4,15 @@ import { summarizeRouteReport } from './routeFallback.mjs'
 import { recordMediaUsage } from './usageLedger.mjs'
 import { appendDiagLog, buildDiagSnapshot, loadDiagLogs, saveDiagLogs } from './requestDiag.mjs'
 
+// 整理模型槽位失效（供应商被删/停用）回退助手自己的模型，不整轮抛错
+// 让中期/画像永久停摆；回退事实由调用方记录明示。
+export function resolveAuxiliarySlot(preferred, vendors) {
+  if (!preferred?.model) return { slot: undefined, vendor: undefined, fallback: false }
+  const vendor = (vendors || []).find(v => v.id === preferred.vendorId && v.enabled !== false)
+  if (vendor) return { slot: preferred, vendor, fallback: false }
+  return { slot: undefined, vendor: undefined, fallback: true }
+}
+
 export async function observeAuxiliaryRequest({ storage, person, trigger, body, request, identify }) {
   const started = Date.now()
   let response

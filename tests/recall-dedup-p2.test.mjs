@@ -83,15 +83,15 @@ assert.equal(pre.context, '')
 assert.equal(pre.diagnostic.outcome, 'no-hit')
 })
 
-test('P2-2 昨天有命中但未过注入门槛：与没命中区分', () => {
+test('P2-2 昨天单强词命中注入（批1 单强词），与没命中区分', () => {
 const idx = dayIndex([
 { id: 'y1', role: 'user', at: T(12, 9), content: '随口提了一句胶片'},
 { id: 'n1', role: 'user', at: T(12, 10), content: '无关合成闲聊一'},
 { id: 'n2', role: 'user', at: T(12, 11), content: '无关合成闲聊二'},
 ])
 const pre = historyPreflight(idx, '昨天胶片', [], { now: NOW})
-assert.equal(pre.context, '')
-assert.equal(pre.diagnostic.outcome, 'below-threshold')
+assert.match(pre.context, /胶片/, '单强词胶片明确问昨天可注入')
+assert.equal(pre.diagnostic.outcome, 'injected')
 assert.ok(pre.diagnostic.searched >= 1)
 })
 

@@ -36,7 +36,7 @@ test('整理模型返回空 days 不推进游标，证据保留重试', async ()
   ] }]
   const empty = await runOrganizeRound({ person: 'p2', now: () => now, storage, timeZone: 'Asia/Shanghai',
     generate: async () => JSON.stringify({ midTerm: { days: [] }, traits: [], facts: [] }), conversations })
-  assert.equal(empty.status, 'failed')
+  assert.equal(empty.status, 'empty', '空产出明示 empty，不冒充成功')
   assert.equal(readMidTermState('p2', storage).cursor, 0, '游标不推进')
   assert.equal(readMidTermState('p2', storage).lastStatus, 'empty')
   const retry = await runOrganizeRound({ person: 'p2', now: () => now + 4 * 3600000, storage, timeZone: 'Asia/Shanghai',

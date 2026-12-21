@@ -162,7 +162,8 @@ test('221 整合：facts 带 kind/factKey/sensitive/event 落表，玩笑不进�
     {title:'工资玩笑',content:'他开玩笑说工资一个月一百万',kind:'joke',factKey:'salary',keywords:'工资',evidenceIds:['u2']},
     {title:'无证据',content:'没有他说证据的事实',kind:'fact',evidenceIds:['a1']},
   ])
-  assert.equal(first.status,'success');assert.equal(first.facts,2,'无他说证据不落表')
+  // days 为空属部分产出：事实照常落表，但不冒充 success、不推进游标。
+  assert.equal(first.status,'partial');assert.equal(first.facts,2,'无他说证据不落表')
   let rows=await memoryTransaction(person)
   const salary=rows.find(row=>row.factKey==='salary'&&row.factKind==='fact')
   assert.equal(salary.lifecycle,'active');assert.equal(salary.sensitive,true);assert.equal(salary.privacyLevel,'L2_personal')

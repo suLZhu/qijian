@@ -236,28 +236,56 @@ function MemoryModelCard({person, options, onIndex, vectorKeySource}:{person:str
 
 // 中期滚动摘要查看/纠正（221 G1）：按天 detail+重点，带来源原文；
 // 手动改过的字段标「已纠正」，整理轮不再覆盖，可恢复自动。
-function MidTermCard({person,sourceConversations}:{person:string;sourceConversations?:MemorySourceConversation[]}){
+function MidTermCard({person,sourceConversations,onOrganize}:{person:string;sourceConversations?:MemorySourceConversation[];onOrganize?:()=>Promise<{status:string;reason?:string;slotFallback?:boolean}|null>}){
   const [days,setDays]=useState<MidTermDay[]>(()=>listMidTermDays(person))
   const [editing,setEditing]=useState('')
   const [draftDetail,setDraftDetail]=useState('')
   const [draftHighlights,setDraftHighlights]=useState('')
   const [notice,setNotice]=useState('')
+  const [busy,setBusy]=useState(false)
+  const [,setTick]=useState(0)
   const refresh=()=>setDays(listMidTermDays(person))
+  // 面板开着也刷新整理状态（后台补跑完成/失败能看见，不用重进页面）。
+  useEffect(()=>{const timer=window.setInterval(()=>{refresh();setTick(v=>v+1)},3000);return ()=>window.clearInterval(timer)},[person])
+  const organize=async()=>{
+    if(!onOrganize||busy)return
+    setBusy(true);setNotice('')
+    try{
+      const result=await onOrganize()
+      refresh()
+      setNotice(!result?'整理正在进行，稍等。'
+        :result.status==='success'?'整理完成。'
+        :result.status==='no-material'?'还没有足够的新聊天可整理。'
+        :result.status==='partial'||result.status==='empty'?'这次产出不完整（'+(result.reason||'缺摘要')+'），证据已保留，会自动重试。'
+        :result.status==='partial-accepted'||result.status==='empty-accepted'?'多次产出不完整，已接受并跳过这段证据（'+(result.reason||'')+'）。'
+        :'这次没整理成（'+(result.reason||result.status)+'），已有摘要不受影响。')
+      if(result?.slotFallback)setNotice(prev=>prev+'（整理模型槽位已失效，本轮已回退助手自己的模型。）')
+    }catch(cause){setNotice(cause instanceof Error?cause.message:'整理启动失败')}
+    finally{setBusy(false)}
+  }
+  const organizeButton=onOrganize?<div className="memory-auto-actions"><button type="button" disabled={busy} onClick={()=>void organize()}>{busy?'整理中…':'立即整理中期摘要'}</button></div>:null
   const sourceText=(ref:MidTermDay['sourceRefs'][number])=>{
     const message=sourceConversations?.find(conv=>conv.id===ref.sessionId)?.messages.find(row=>row.id===ref.messageId)
     return message?{role:message.role,text:String(message.content||'').slice(0,160)}:null
   }
   const organizeState=readMidTermState(person)
-  const organizeNote=organizeState.lastStatus==='failed'||organizeState.lastStatus==='empty'
-    ? '上次整理没成功：'+(organizeState.lastError||'原因未知')+'。证据已保留，会自动重试。'
+  const nextRetry=organizeState.nextAttemptAt>Date.now()?'下次自动重试：'+new Date(organizeState.nextAttemptAt).toLocaleString()+'。':''
+  const organizeNote=organizeState.lastStatus==='partial-accepted'||organizeState.lastStatus==='empty-accepted'
+    ? '整理产出多次不完整，已有界接受：'+(organizeState.lastError||'')+'。缺失的摘要可以手动纠正补上。'
+    : organizeState.lastStatus==='failed'||organizeState.lastStatus==='empty'||organizeState.lastStatus==='partial'
+    ? '上次整理没完整成功：'+(organizeState.lastError||'原因未知')+'。证据已保留，会自动重试。'+nextRetry
+    : organizeState.backlog?'还有积压聊天待整理，正在分批续跑。'
     : organizeState.lastSuccessAt?'上次整理成功：'+new Date(organizeState.lastSuccessAt).toLocaleString():''
   if(!days.length)return <section className="memory-auto" aria-label="中期摘要">
     <p className="tool-dash-note">还没有中期摘要。整理轮跑过之后，最近几天的详细摘要与每日重点会出现在这里，并固定注入聊天。</p>
     {organizeNote&&<p className="tool-dash-note" role="status">{organizeNote}</p>}
+    {notice&&<p className="tool-dash-note" role="status">{notice}</p>}
+    {organizeButton}
   </section>
   return <section className="memory-auto memory-midterm" aria-label="中期摘要">
     {organizeNote&&<p className="tool-dash-note" role="status">{organizeNote}</p>}
     {notice&&<p className="tool-dash-note" role="status">{notice}</p>}
+    {organizeButton}
     {[...days].reverse().map(day=><article key={day.date} className="memory-midterm-day">
       <div className="memory-midterm-head"><b>{day.date}</b>
         {(day.manual.detail||day.manual.highlights)&&<small>已手动纠正，整理不会覆盖</small>}
@@ -324,16 +352,17 @@ function LocalAutoCard({ person, personMessages, onRun }: {
     return ()=>window.clearInterval(timer)
   },[person])
 
-  const pending = trigger === 'disabled' ? '自动整理已关闭，仍可手动整理。'
+  const pending = trigger === 'disabled' ? '自动整理已关闭（模型整理轮也不自动跑），仍可手动整理。'
     : busy === 'run' ? '正在整理，稍等…'
     : trigger === 'no_new_messages' ? '上次整理之后还没有新对话。'
+    : trigger === 'explicit' ? '有「请记住」待整理，下次检查立即运行，不等阈值。'
     : trigger === 'messages' || trigger === 'chars' || trigger === 'days' ? '已达到整理条件，下次自动检查时运行。'
     : `再攒够任意一项就会整理：${Math.max(0, cfg.minMessages - stats.pendingMessages)} 条对话 / ${Math.max(0, cfg.minChars - stats.pendingChars)} 字 / ${Math.max(0, cfg.minDays - stats.daysSinceLast).toFixed(1)} 天`
 
   return <section className="memory-auto" aria-label="自动整理">
     <div className="memory-auto-head">
       <div>
-        <small>自动整理只在本机运行。明确偏好或「请记住：…」默认直接进入记忆池，不调用模型。</small>
+        <small>自动整理只在本机运行，开关同时管住中期摘要/画像的模型整理轮（关掉不自动跑，手动仍可）。明确偏好或「请记住：…」不等阈值，下一轮检查就直接进入记忆池。</small>
       </div>
       <label className="memory-auto-switch">
         <span className="memory-auto-state">{cfg.enabled ? '已开启' : '已关闭'}</span>
@@ -416,7 +445,7 @@ export function MemoryPanel({ person, view: fixedView, onJumpToSource, personMes
   vectorKeySource?: string
   canRestoreFixed?: () => boolean
   onDream?: () => Promise<unknown>
-  onProfile?: () => Promise<{status:string;traits?:number;reason?:string}|null>
+  onProfile?: () => Promise<{status:string;traits?:number;reason?:string;slotFallback?:boolean}|null>
   onTidyMemories?: (records: unknown[]) => Promise<{ merged: number; archived: number; scanned: number }>
 }) {
   const [localView,setView]=useState<(typeof memoryTabs)[number][0]>('records')
@@ -448,7 +477,7 @@ export function MemoryPanel({ person, view: fixedView, onJumpToSource, personMes
               {local?<LocalAutoCard key={person} person={person} personMessages={personMessages || []} onRun={onRunOrganize}/>:<AutoOrganizeCard person={person}/>}
             </MemoryConfigFold>
             {local&&<MemoryConfigFold label="整理与向量模型"><MemoryModelCard person={person} options={modelOptions??[]} onIndex={onIndexVectors} vectorKeySource={vectorKeySource}/></MemoryConfigFold>}
-            {local&&<MemoryConfigFold label="中期摘要" hint="近24小时详细 · 三天重点 · 七天索引"><MidTermCard key={person} person={person} sourceConversations={sourceConversations}/></MemoryConfigFold>}
+            {local&&<MemoryConfigFold label="中期摘要" hint="近24小时详细 · 三天重点 · 七天索引"><MidTermCard key={person} person={person} sourceConversations={sourceConversations} onOrganize={onProfile}/></MemoryConfigFold>}
             {local&&<MemoryConfigFold label="夜梦回响" hint="每晚做梦"><DreamPanel key={person} person={person} conversations={sourceConversations} onRun={onDream} section="dream"/></MemoryConfigFold>}
           </section>
           {local&&<section className="memory-config-group" aria-label="画像">

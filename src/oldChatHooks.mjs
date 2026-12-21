@@ -4,6 +4,7 @@ import {buildTimeContext} from './timeContext.mjs'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
 import {asksForOlderChat} from './contextCompression.mjs'
 import {memoryHistoryAllowed} from './memoryContinuity.mjs'
+import {asksExplicitRecall,stripRecallCues} from './explicitRecall.mjs'
 
 const MIN_AGE=86400000 // 放松：一天前的跨窗原话即可钩回
 const MAX_SCAN=30000
@@ -13,7 +14,7 @@ const followUp=/^(?:(?:那|你|再|帮我|可以|请|先)\s*){0,5}(?:搜(?:一�
 const stayHere=/只(?:能|可以)在(?:这个|本|这)窗|(?:别|不要|不许).{0,6}(?:带|转|传|透露|说).{0,8}(?:别窗|其他窗口|另一个窗口)|不可跨窗/u
 const otherWindowFollowUp=/^(?:(?:好像|我记得)?(?:我们|我|你)?在?(?:别的|另一个|其他|上个)(?:窗口|对话)(?:聊过|说过|提过)?[，,。\s]*)?(?:要不)?(?:你|再|帮我|可以|先|请|去){0,5}(?:查一查|查一下|搜一搜|搜一下|找一找|翻一下|看看)[吧吗嘛呢？?。！!\s]*$/u
 const isFollowUp=text=>followUp.test(text)||otherWindowFollowUp.test(text)
-const retrospective=/以前|之前|先前|上次|上回|上个窗口|另一个窗口|另一窗|那个旧窗|那次|七月|去年|前些天|前阵子/u
+const retrospective=/以前|之前|先前|上次|上回|上个窗口|另一个窗口|另一窗|那个旧窗|那次|七月|去年|前些天|前阵子|昨天|昨儿|昨晚|前天|上周|上星期|那天|那晚/u
 const redirection=/(?:记忆纠错|记忆更新|不用记|不想提|别提|别记|不要记|别翻|忘了它|不能说|请勿透露)/u
 const filler=/^(?:一(?:下|些|个)|小?东西|这(?:个|事|会儿)|人家|别人|他们|有人|做一个|搞一个|之前|今天|旧的|昨天|当时|突然|有人在|听说过|那时候|真不错|多少钱|应该吧|挺好看|在上班|打个招呼|我自己|待会儿)$/u
 const ignoredWords=/(?:今天|昨天|刚才|最近|现在|那天|之前|后来|突然|刚刚|又|看到|看见|刷到|听说|别人|有人|人家|有人在|正在|真的|挺|那个|这个|我也|我要|我想|想要|以前|我们|你们|他们|要不要|有意思|很好看)/gu
@@ -38,13 +39,13 @@ export function chooseChatLookupQuery(input,history=[]){
 export function recurringTopicHooks(query){
   const text=normalize(query).trim()
   if(!text||text.length>240||sensitive.test(text)||redirection.test(text)||!chooseChatLookupQuery(text))return []
-  const subject=text.replace(/(?:我们|我|你)?(?:以前|之前|上次|上回|前些天|前阵子|在另一窗|在另一个窗口)(?:我|你|在|跟|和){0,6}(?:说过|提过|讲过|聊过|聊的|说|讲)?(?:的那个|那个|的)?|(?:写的|是)?哪(?:几|[一二三四五六七八九十]|[1-9])个字|还记得|记不记得|原话是什么/gu,' ')
+  const subject=stripRecallCues(text.replace(/(?:我们|我|你)?(?:以前|之前|上次|上回|前些天|前阵子|在另一窗|在另一个窗口)(?:我|你|在|跟|和){0,6}(?:说过|提过|讲过|聊过|聊的|说|讲)?(?:的那个|那个|的)?|(?:写的|是)?哪(?:几|[一二三四五六七八九十]|[1-9])个字|还记得|记不记得|原话是什么/gu,' '))
   const split=subject.replace(ignoredWords,' ').match(/[\p{Script=Han}]+|[a-z][a-z0-9_-]{3,}/gu)||[]
   const result=new Set()
   for(const word of split){
     if(filler.test(word))continue
     if(/^[a-z]/.test(word)){result.add(word.slice(0,32));continue}
-    for(let length=Math.min(6,word.length);length>=3&&result.size<40;length--)
+    for(let length=Math.min(6,word.length);length>=2&&result.size<40;length--)
       for(let i=0;i+length<=word.length&&result.size<40;i++){
         const part=word.slice(i,i+length)
         if(!filler.test(part))result.add(part)
@@ -56,7 +57,8 @@ export function recurringTopicHooks(query){
 export async function findOldChatHook(conversations,query,ledger,{sessionId='',now=Date.now(),timeZone,signal,deadlineMs=800}={}){
   const hooks=recurringTopicHooks(query)
   if(!hooks.length||!Array.isArray(ledger)||signal?.aborted)return ''
-  const requireOld=!asksForOlderChat(query)&&!retrospective.test(query)
+  const explicit=asksExplicitRecall(query)
+  const requireOld=!explicit&&!asksForOlderChat(query)&&!retrospective.test(query)
   const deadline=performance.now()+deadlineMs
   const known=ledger.filter(row=>row.life?.v===1)
   const sourceIds=new Set(known.flatMap(row=>(row.life?.points||[]).map(p=>JSON.stringify([p.sessionId,p.messageId]))))
@@ -77,7 +79,7 @@ export async function findOldChatHook(conversations,query,ledger,{sessionId='',n
       const normalized=normalize(raw)
       const matched=hooks.filter(hook=>normalized.includes(hook))
       const score=matched.reduce((max,x)=>Math.max(max,x.length),0)
-      if(score<3||(best&&(score<best.score||score===best.score&&at<=best.at)))continue
+      if(score<(explicit?2:3)||(best&&(score<best.score||score===best.score&&at<=best.at)))continue
       if(sourceIds.has(JSON.stringify([window.id,message.id]))||!memoryHistoryAllowed(message,window.id,ledger))continue
       best={at,score,text:raw.slice(0,145)}
     }

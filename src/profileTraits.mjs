@@ -10,6 +10,7 @@ import { applyProfileTraits, readDreamDashboard} from './dreamStore.mjs'
 import { TRAIT_KINDS, TRAIT_SUBJECTS} from './dreamRules.mjs'
 import { isPrivateMemory} from './memoryPrivacy.mjs'
 import { isRepeatedMentionLegacy} from './repeatedMentions.mjs'
+import { sanitizeBackgroundItem, validateBackgroundOutput} from './backgroundOutput.mjs'
 
 const DAY = 86400000
 const SENSITIVE = /密码|验证码|身份证|银行卡|密钥|手机号|住址|病历|用药|api[ _-]?key|token|https?:\/\//iu
@@ -111,18 +112,17 @@ index? '\n' + index: '暂无，这是首次打底。',
 }
 
 export function parseProfileReply(raw) {
-const text = String(raw || '').trim()
-const start = text.indexOf('{'), end = text.lastIndexOf('}')
-if (start < 0 || end <= start) return null
-let value
-try { value = JSON.parse(text.slice(start, end + 1))} catch { return null}
-if (!value ||!Array.isArray(value.traits)) return null
+// 统一后台校验：空/拒绝/截断/思考泄漏/工具残片整轮拒绝，不落坏画像。
+const checked = validateBackgroundOutput(raw)
+if (!checked.ok) return null
+const value = checked.value
+if (!Array.isArray(value.traits)) return null
 const traits = []
 for (const row of value.traits.slice(0, 12)) {
 const subject = row?.subject, kind = row?.kind
 if (!TRAIT_SUBJECTS.includes(subject) ||!TRAIT_KINDS.includes(kind)) continue
 if ((subject === 'relationship')!== (kind === 'procedure')) continue
-const statement = typeof row.statement === 'string'? row.statement.trim().slice(0, 220): ''
+const statement = typeof row.statement === 'string'? sanitizeBackgroundItem(row.statement.trim()).slice(0, 220): ''
 const ids = row.evidenceIds?? row.evidenceMessageIds
 if (!statement ||!Array.isArray(ids) ||!ids.length || ids.some(id => typeof id!== 'string')) continue
 traits.push({ subject, kind, statement,
@@ -158,15 +158,33 @@ if (!Array.isArray(traitsIndex)) {
 traitsIndex = await readDreamDashboard(person, db).then(data => data.traits).catch(() => [])
 }
 const messages = buildProfileMessages({ name, existingTraits: traitsIndex, evidence, bootstrap})
-const proposals = parseProfileReply(await generate(messages))
+const rawReply = await generate(messages)
+const checked = validateBackgroundOutput(rawReply)
+if (!checked.ok) throw Error(checked.reason)
+const proposals = parseProfileReply(rawReply)
 if (!proposals) throw Error('画像提议没有解析出来')
-const count = await applyProfileTraits(person, { traits: proposals, evidence, now: now()}, db)
+const count = proposals.length? await applyProfileTraits(person, { traits: proposals, evidence, now: now()}, db): 0
 const cursor = Math.max(state.cursor || 0,...evidence.map(ref => ref.at))
-writeProfileState(person, { bootstrapped: true, lastRunAt: now(), cursor, lastTraitCount: count, nextAttemptAt: 0}, storage)
+// 空产出/全被证据校验剔除不冒充打底成功：不推进游标退避重试；
+// 连续 3 次仍空才有界接受并明示（纯闲聊确实无画像可提炼）。
+if (!count) {
+const streak = (state.emptyStreak || 0) + 1
+if (streak < 3) {
+writeProfileState(person, {...state, emptyStreak: streak, nextAttemptAt: now() + 3600000,
+lastTraitCount: 0, lastStatus: 'empty', lastError: '画像未产出可用条目，已保留证据待重试（第' + streak + '次）'}, storage)
+return { status: 'empty', traits: 0, evidence: evidence.length, bootstrap, attempt: streak}
+}
+writeProfileState(person, { bootstrapped: true, lastRunAt: now(), cursor, lastTraitCount: 0,
+nextAttemptAt: 0, emptyStreak: 0, lastStatus: 'empty-accepted',
+lastError: '连续 3 次画像未产出可用条目，已接受并跳过这段证据'}, storage)
+return { status: 'empty-accepted', traits: 0, evidence: evidence.length, bootstrap}
+}
+writeProfileState(person, { bootstrapped: true, lastRunAt: now(), cursor, lastTraitCount: count, nextAttemptAt: 0, emptyStreak: 0, lastStatus: 'success', lastError: ''}, storage)
 return { status: 'success', traits: count, evidence: evidence.length, bootstrap}
 } catch (error) {
 // 失败不推进游标、不写模板，退避一小时后可重试；手动触发不受退避限制。
-writeProfileState(person, {...state, nextAttemptAt: now() + 3600000, lastErrorAt: now()}, storage)
+writeProfileState(person, {...state, nextAttemptAt: now() + 3600000, lastErrorAt: now(), lastStatus: 'failed',
+lastError: error instanceof Error? error.message.slice(0, 200): '画像整理未完成'}, storage)
 return { status: 'failed', reason: error instanceof Error? error.message: '画像整理未完成', bootstrap}
 } finally { inFlight.delete(person)}
 }

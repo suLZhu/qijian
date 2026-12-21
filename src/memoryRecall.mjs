@@ -5,6 +5,7 @@ import { hasDirectMemoryTopic } from './memoryFade.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 import { isSensitiveMemory, sensitiveRecallAllowed } from './memoryFactKind.mjs'
 import { numericTokens, parseNaturalTimeRange } from './historyIndex.mjs'
+import { asksExplicitRecall } from './explicitRecall.mjs'
 
 const DAY = 86400000
 // 反复提及权重半衰期衰减（220 清单 23）：repeatWeightAt 起每 14 天减半，
@@ -60,7 +61,7 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
   const text = String(query).normalize('NFKC').toLowerCase().slice(0, 500)
   // 明确时间问句（昨天/前天/上周…）只在该范围内找，不拿今天的同词条目替代。
   const timeRange = parseNaturalTimeRange(text, now)
-  const subject=text.replace(/(?:就是|我|你)?(?:以前|之前|上次|上回|前阵子|前些天)(?:我|你|跟|和|还|又){0,7}(?:说过|讲过|提过|聊过|聊的|提的|说的)?(?:的那个|那个|的)?|你(?:还)?记得(?:我)?|是什么来着|是什么|什么来着|那个/gu,' ')
+  const subject=text.replace(/(?:就是|我|你)?(?:以前|之前|上次|上回|前阵子|前些天|昨天|昨儿|昨晚|前天|上周|上星期|那天|那晚)(?:我|你|跟|和|还|又){0,7}(?:说过|讲过|提过|聊过|聊的|提的|说的)?(?:的那个|那个|的)?|你(?:还)?记得(?:我)?|是什么来着|是什么|什么来着|那个|昨天|昨儿|昨晚|前天|上周|上星期|那天|那晚/gu,' ')
   const words = subject.match(/[\p{L}\p{N}]+/gu) || []
   const terms = [...new Set(words.flatMap(word => {
     if (word.length < 2) return []
@@ -87,7 +88,8 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     // 强相关不再无条件豁免冷却：同一旧事刚注入过、他又没明确问旧事时，
     // 连轮重复注入正是「老重复提旧事」的来源；明确问（记得/上次/以前）
     // 或记录在注入后更新过，照常浮现。
-    const explicitAsk = /记得|记不记得|上次|上回|以前|之前|那次|当时/u.test(text)
+    // 显式问旧事统一词表：昨天/前天/上周/那天与记得/上次同级豁免冷却。
+    const explicitAsk = asksExplicitRecall(text)
     const updatedAfterRecall = (Date.parse(record.updatedAt || '') || 0) > lastRecalled
     const recentlyInjected = lastRecalled > 0 && now - lastRecalled < 2 * 3600000 && !explicitAsk && !updatedAfterRecall
     const penalty = (Date.parse(record.cooldownUntil) > now ? 0.25 : 1) * recallCooldownFactor(record, now, strong && explicitAsk)
@@ -175,13 +177,14 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
   // 单个词面沾边不凑数；时间权重与重要度参与排序。
   pick('facts', quotas.facts, item => {
     if (item.direct) return Math.max(1,factual(item)) * item.timeFactor
-    if (!(item.keyword>0||item.matches>=2||item.exactNumeric||item.similarity>=0.6||item.emotionScore>=0.5)) return 0
+    if (!(item.keyword>0||item.matches>=2||item.exactNumeric||item.similarity>=0.6||item.emotionScore>=0.5||(asksExplicitRecall(text)&&item.matches>=1))) return 0
     return (factual(item) + (item.exactNumeric?2:0) + item.emotionScore*0.4) * item.timeFactor * item.importance
   }, item => ({keywords:item.keyword, lexical:item.matches, emotions:[...cues,...moods], primaryMatch:item.primary, secondaryMatch:item.secondary}))
   // 调试用过滤原因：没选上的候选为什么没选上（G3 面板消费）。
   const filtered = candidates.filter(item => !seen.has(item.record.id)).map(item => {
     const best = bestScore.get(item.record.id)
-    const reason = timeRange && !(item.time>=timeRange.from && item.time<timeRange.to) ? '不在问句指定时间范围内'
+    const reason = item.recentlyInjected ? '刚注入过，冷却中（明确问旧事可豁免）'
+      : timeRange && !(item.time>=timeRange.from && item.time<timeRange.to) ? '不在问句指定时间范围内'
       : isSensitiveMemory(item.record) && item.keyword===0 ? '敏感记忆：话题未明确命中，不进主动/近期通道'
       : item.slow && !item.direct ? '慢层（归档/淡忘）且无直达话题'
       : budgetSkipped.has(item.record.id) ? '召回预算不足'

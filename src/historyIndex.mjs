@@ -3,6 +3,7 @@
 // (sessionId/messageId/at/role)，注入分 inject/searchable 两级；
 // 不引入 SQLite/CLI/MCP。隐私过滤由调用方在 sync 时完成，
 // 被过滤掉的消息不会进入索引，删除后增量同步即移除。
+import {asksExplicitRecall,asksTimeRecall,stripRecallCues} from './explicitRecall.mjs'
 
 const SYNONYMS=[
 ['约定','说好','答应','安排','定好'],['猫','猫咪','小猫'],['纸箱','箱子'],
@@ -35,8 +36,13 @@ if(seg.length<=6&&seg.length>=2)out.add(seg)
 }
 return [...out].filter(t=>!STOP.has(t))
 }
+const GENERIC_TERMS=new Set(['找到','事情','什么','怎么','后来','记得','昨天','前天','上周','那天','今天','明天','刚才','现在','真的','觉得','知道','时候','东西','一下','我们','你们','这个','那个','有没','没有','消息','聊了','说了'])
 function expandQuery(query){
-const q=norm(query);const terms=new Map()
+const rawQ=norm(query)
+// 显式/时间问法词不是话题：剥掉后查实质词（「昨天耳机」查耳机不查昨天）；
+// 剥完没词了（就查「昨天」本身）才用原查询。
+const stripped=stripRecallCues(rawQ)
+const q=historyTokens(stripped).length?stripped:rawQ;const terms=new Map()
 for(const t of historyTokens(q))terms.set(t,Math.max(terms.get(t)||0,t.length>=3||(isNumericTerm(t)&&t.length>=2)?2:1))
 for(const group of SYNONYMS){
 if(group.some(w=>q.includes(w)))for(const w of group){
@@ -118,12 +124,16 @@ return{size:docs.size,added,removed}
 }
 function search(query,{limit=6,role,from,to,excludeSessionId,excludeIds}={}){
 const terms=expandQuery(query);if(!terms.size)return[]
-const scores=new Map();const matched=new Map()
+const scores=new Map();const matched=new Map();const strongKeys=new Set()
 for(const[term,weight]of terms){
 const set=postings.get(term);if(!set)continue
 const idf=Math.log(1+docs.size/(1+set.size))
-for(const key of set){scores.set(key,(scores.get(key)||0)+weight*idf);matched.set(key,(matched.get(key)||0)+1)}
+// 单强词：低频实质词（耳机这类）单独命中也够格；泛词（找到/事情）不算。
+const strongTerm=term.length>=2&&!GENERIC_TERMS.has(term)&&set.size<=Math.max(3,docs.size*0.03)&&(term.length>=3||idf>=0.6||isNumericTerm(term))
+for(const key of set){scores.set(key,(scores.get(key)||0)+weight*idf);matched.set(key,(matched.get(key)||0)+1);if(strongTerm)strongKeys.add(key)}
 }
+// 单强词注入只开放给显式问旧事/带时间范围/短续问，普通长闲聊不因一个词翻旧账。
+const singleStrongGate=asksExplicitRecall(query)||from!=null||to!=null||String(query||'').trim().length<=14
 const q=norm(query).trim()
 const hits=[]
 for(const[key,score]of scores){
@@ -139,7 +149,8 @@ if(exact)s+=6
 hits.push({sessionId:doc.sessionId,conversationId:doc.sessionId,title:doc.title,id:doc.id,
 role:doc.role,at:doc.at,content:doc.content.slice(0,1200),score:Math.round(s*100)/100,
 evidence:{sessionId:doc.sessionId,messageId:doc.id,at:doc.at,role:doc.role},
-matchedTerms:matched.get(key)||0,visibility:s>=2&&((matched.get(key)||0)>=2||exact)?'inject':'searchable'})
+matchedTerms:matched.get(key)||0,strongTerm:strongKeys.has(key),
+visibility:(s>=2&&((matched.get(key)||0)>=2||exact))||(singleStrongGate&&strongKeys.has(key)&&s>=0.6)?'inject':'searchable'})
 }
 hits.sort((a,b)=>b.score-a.score||String(b.at).localeCompare(String(a.at)))
 return hits.slice(0,Math.min(20,Math.max(1,limit)))
@@ -179,7 +190,16 @@ const at=merged.findIndex(x=>x.id===h.id&&x.sessionId===h.sessionId)
 if(at<0)merged.push(h)
 else if(h.score>merged[at].score)merged[at]=h
 }
-const chosen=merged.filter(h=>h.visibility==='inject').slice(0,5)
+let chosen=merged.filter(h=>h.visibility==='inject').slice(0,5)
+// 泛问昨天兜底：「昨天我们聊了什么」「昨天丢的那个听歌的东西有消息吗」
+// 关键词查不到（原文里没有「昨天」二字/同义零重叠）时，按时间范围取
+// 那天的原文注入，让模型自己对上指代；只开放给明确问过去的问句。
+let timeFallback=false
+if(!chosen.length&&range&&asksTimeRecall(text)&&/什么|吗|呢|怎么|后来|记得|聊了|说了|发生|有消息|找到了|那件|那个/u.test(text)){
+const byTime=index.searchByTime({from:range.from,to:range.to,limit:20})
+.filter(h=>!excludeIds?.has(h.id)).slice(0,6).reverse()
+if(byTime.length){chosen=byTime.map(h=>({...h,visibility:'inject',timeFallback:true}));timeFallback=true}
+}
 let used=0;const lines=[]
 for(const h of chosen){
 const line='· ['+(h.role==='user'?'用户':'助手')+(h.at?' '+String(h.at).slice(0,10):'')+'] '+h.content.slice(0,500)
@@ -190,8 +210,8 @@ return{
 context:lines.length?'\n'+lines.join('\n'):'',
 hits:chosen,
 diagnostic:{searched:merged.length,injected:lines.length,chars:used,budget,
-outcome:lines.length?'injected':chosen.length?'budget':merged.length?'below-threshold':'no-hit',
-fallbackUsed:extra.length>0,
+outcome:lines.length?(timeFallback?'time-fallback':'injected'):chosen.length?'budget':merged.length?'below-threshold':'no-hit',
+fallbackUsed:extra.length>0,timeFallback,
 timeRange:range,anchors:chosen.slice(0,lines.length).map(h=>h.evidence)},
 }
 }

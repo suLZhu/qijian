@@ -371,7 +371,8 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
     setCreating(true)
     try {
       const result = await createMemoryRecord(person, draft)
-      setNotice(result.duplicate ? '相同内容的记忆已存在，未重复创建。' : '已保存并直接生效（你亲手记录的不需要审批）。')
+      setNotice(result.recovered ? '相同内容之前在' + ({candidate:'待确认',rejected:'已拒绝',archived:'已归档',trash:'回收站'} as Record<string,string>)[result.previousLifecycle||''] + '里，已恢复并直接生效。'
+        : result.duplicate ? '相同内容的记忆已存在且已生效，未重复创建。' : '已保存并直接生效（你亲手记录的不需要审批）。')
       setDraft({ title: '', content: '', keywords: '', category: '其他' })
       await refresh()
     } catch (err) { setActionError(err instanceof Error ? err.message : '保存记忆失败') }

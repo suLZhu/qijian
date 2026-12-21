@@ -14,7 +14,7 @@ const jobs = {queued:'未完成',running:'运行中',success:'已完成',failed:
 
 export function DreamPanel({person,conversations=[],onRun,onProfile,diagnostic=false,section='all'}:{
   person:string;conversations?:MemorySourceConversation[];onRun?:()=>Promise<unknown>;
-  onProfile?:()=>Promise<{status:string;traits?:number;reason?:string}|null>;diagnostic?:boolean;
+  onProfile?:()=>Promise<{status:string;traits?:number;reason?:string;slotFallback?:boolean}|null>;diagnostic?:boolean;
   /** 画像生成独立于夜梦：'dream' 只梦、'traits' 只画像、'all' 诊断页全显。 */
   section?:'all'|'dream'|'traits'
 }) {
@@ -56,8 +56,11 @@ export function DreamPanel({person,conversations=[],onRun,onProfile,diagnostic=f
       setData(await readDreamDashboard(person))
       if(!result||result.status==='no-material')setProfileNotice('还没有足够的新聊天或已导入记忆可整理，攒一攒再来。')
       else if(result.status==='success')setProfileNotice(result.traits?'整理完成，新增/更新 '+result.traits+' 项，待确认的在下面。':'整理完成，这次没有新的画像条目。')
+      else if(result.status==='partial'||result.status==='empty')setProfileNotice('这次产出不完整（'+(result.reason||'缺摘要/画像')+'），证据已保留，会自动重试。')
+      else if(result.status==='partial-accepted'||result.status==='empty-accepted')setProfileNotice('多次产出不完整，已接受并跳过这段证据（'+(result.reason||'')+'）。')
       else if(result.status==='failed')setProfileNotice('这次没整理成（'+(result.reason||'模型未完成')+'），已有画像不受影响，稍后会自动重试。')
       else setProfileNotice('画像整理正在进行，稍等。')
+      if(result?.slotFallback)setProfileNotice(prev=>prev+'（整理模型槽位已失效，本轮已回退助手自己的模型。）')
     }catch(cause){setError(cause instanceof Error?cause.message:'画像整理启动失败')}
     finally{setProfileBusy(false)}
   }

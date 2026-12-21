@@ -788,6 +788,27 @@ export async function localHandle(path, init) {
             store.put(promoted)
             return json(200,{record:promoted,duplicate:true})
           }
+          // 手动新增撞候选/已拒绝/已归档/回收站同文：他亲手补记就是要它
+          // 生效，恢复原条目为 active 并明示，不假成功说「已存在」却不召回。
+          // 异步模型写入（幂等键）不走恢复，避免重放复活被拒条目。
+          const recoverable = !idempotencyKey && b.createdBy !== 'model' &&
+            (duplicate.deletedAt || duplicate.lifecycle !== 'active' ||
+             duplicate.factState === 'retracted' || duplicate.factState === 'superseded')
+          if (recoverable) {
+            const ts = nowISO()
+            const recovered = reviseMemory(duplicate, {...duplicate,
+              title, content,
+              keywords: String(b.keywords || duplicate.keywords || '').slice(0, 500),
+              category: String(b.category || duplicate.category || '其他').slice(0, 40),
+              lifecycle: 'active', deletedAt: null, factState: 'current',
+              supersededBy: undefined, manualArchive: false,
+              tier: duplicate.tier === 'archived' || duplicate.tier === 'fading' ? 'hot' : duplicate.tier,
+              activityTier: duplicate.activityTier === 'archived' || duplicate.activityTier === 'fading' ? 'hot' : duplicate.activityTier,
+              updatedAt: ts}, 'manual-recover', ts)
+            store.put(recovered)
+            return json(200, { record: recovered, duplicate: true, recovered: true,
+              previousLifecycle: duplicate.deletedAt? 'trash': duplicate.lifecycle })
+          }
           return json(200, { record: duplicate, duplicate: true })
         }
         if (b.embedding !== undefined && (!Array.isArray(b.embedding) || !b.embedding.length || b.embedding.length > 4096 || !b.embedding.every(Number.isFinite))) return json(400, { error: '记忆向量格式无效' })

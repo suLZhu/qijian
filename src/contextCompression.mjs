@@ -9,6 +9,7 @@
 // 纯函数放这里，React/网络/存储都不依赖，可直接单测。
 
 import { conversationTextWithVoice } from './assistantVoiceDelivery.mjs'
+import { asksExplicitRecall } from './explicitRecall.mjs'
 
 export const CONTEXT_LIMITS = {
   maxMessages: 24,   // 超过这个条数就考虑压缩
@@ -71,10 +72,11 @@ export function clipLeanHistoryContent(content) {
 }
 
 // Detail questions are common without an explicit verb like “search”.
-export const asksForCurrentDetail=text=>/(?:哪(?:几|[一二三四五六七八九十]|[1-9])个字|(?:上次|刚才|之前|前面|以前|那次).{0,20}(?:写的|叫什么|用什么颜色)|原话是什么|写的是什么来着)/u.test(String(text||'').slice(0,180))
+export const asksForCurrentDetail=text=>/(?:哪(?:几|[一二三四五六七八九十]|[1-9])个字|(?:上次|刚才|之前|前面|以前|那次|昨天|前天|那天).{0,20}(?:写的|叫什么|用什么颜色)|原话是什么|写的是什么来着)/u.test(String(text||'').slice(0,180))
 
 export function asksForOlderChat(text) {
-  return asksForCurrentDetail(text)||/还记得|记不记得|你记得|记得不|回忆|翻.{0,5}(?:记录|以前|原话|聊天)|查.{0,6}(?:记录|以前|原话|聊天|前情)|前情|说过什么|原话|(?:之前|以前|上次|上回|前阵子).{0,12}(?:约定|说过|提过|聊过|聊的|讲过|提的)|那次.{0,8}(?:说|聊|约|发生)|\b(?:remember|recall|search chat|last time)\b/iu.test(String(text||'').slice(0,500))
+  // 统一词表：昨天/前天/上周/那天明确问过去，与记得/上次同级触发 lookup 与未完成提示。
+  return asksForCurrentDetail(text)||asksExplicitRecall(text)||/回忆|翻.{0,5}(?:记录|以前|原话|聊天)|查.{0,6}(?:记录|以前|原话|聊天|前情)|前情|说过什么|原话|(?:之前|以前|上次|上回|前阵子).{0,12}(?:约定|说过|提过|聊过|聊的|讲过|提的)|那次.{0,8}(?:说|聊|约|发生)|\b(?:remember|recall|search chat|last time)\b/iu.test(String(text||'').slice(0,500))
 }
 
 function textLen(message) {

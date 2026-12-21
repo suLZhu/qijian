@@ -3,6 +3,7 @@
 // （highlights）固定注入动态尾，7 天事件索引（events）供召回检索。
 // 摘要带来源日期/消息 ID 可看原文；顾惟手动纠正的字段标记 manual，
 // 整理轮更新时不覆盖。数据小（7 天封顶），同步存 localStorage 供注入直读。
+import { sanitizeBackgroundItem, sanitizeBackgroundText } from './backgroundOutput.mjs'
 export const MID_TERM_KEY = 'ai-home.midTermMemory.'
 export const MID_TERM_DAYS = 7
 export const MID_TERM_BUDGET_TOKENS = 900
@@ -85,6 +86,9 @@ lastRunAt: Number.isFinite(value.lastRunAt)? value.lastRunAt: 0,
 nextAttemptAt: Number.isFinite(value.nextAttemptAt)? value.nextAttemptAt: 0,
 lastCheckAt: Number.isFinite(value.lastCheckAt)? value.lastCheckAt: 0,
 emptyStreak: Number.isFinite(value.emptyStreak)? Math.max(0, Math.trunc(value.emptyStreak)): 0,
+incompleteStreak: Number.isFinite(value.incompleteStreak)? Math.max(0, Math.trunc(value.incompleteStreak)): 0,
+backlog: value.backlog === true,
+missingDates: (Array.isArray(value.missingDates)? value.missingDates: []).filter(isDateKey).slice(0, 7),
 lastStatus: typeof value.lastStatus === 'string'? value.lastStatus.slice(0, 40): '',
 lastError: typeof value.lastError === 'string'? value.lastError.slice(0, 200): '',
 lastSuccessAt: Number.isFinite(value.lastSuccessAt)? value.lastSuccessAt: 0,
@@ -119,12 +123,17 @@ export function applyMidTermDayUpdate(state, update, now = Date.now()) {
 const incoming = normalizeMidTermDay(update, update?.date)
 if (!incoming) return state
 const existing = state.days?.[incoming.date]
+// 错误摘要可更正：模型显式给空 detail/highlights/events 表示清空该字段
+// （更正旧错），不再无条件保留旧值；字段缺失才保留。manual 纠正仍优先。
 const merged = {
 ...incoming,
-detail: existing?.manual.detail? existing.detail: (incoming.detail || existing?.detail || ''),
+detail: existing?.manual.detail? existing.detail
+: (update.detailProvided? incoming.detail: (incoming.detail || existing?.detail || '')),
 highlights: existing?.manual.highlights? existing.highlights
-: (incoming.highlights.length? incoming.highlights: existing?.highlights || []),
-events: incoming.events.length? incoming.events: existing?.events || [],
+: (update.highlightsProvided? incoming.highlights
+: (incoming.highlights.length? incoming.highlights: existing?.highlights || [])),
+events: update.eventsProvided? incoming.events
+: (incoming.events.length? incoming.events: existing?.events || []),
 sourceRefs: cleanRefs([...(existing?.sourceRefs || []),...incoming.sourceRefs]),
 manual: existing?.manual || incoming.manual,
 ...(existing?.manualEditedAt? { manualEditedAt: existing.manualEditedAt}: {}),
@@ -192,32 +201,78 @@ return kept
 // 固定注入文本（动态尾）：近 24 小时详细 + 最近 3 天每日重点。
 // 内容只随整理轮更新而变、按天稳定；总 token 不超 budgetTokens。
 const foldPhrase = text => String(text || '').normalize('NFKC').toLowerCase().replace(/[。！？.!?\s]+$/u, '').trim()
+// 旧值按句剔除 + 敏感句剔除：含被撤回短语的那一句删掉，同日其他事保留，
+// 不再整天 detail 连带全删（改述旧值仍靠更正通道/召回新值，见整理指令）。
+function cleanSummaryText(text, blocked) {
+const sentences = String(text || '').match(/[^。！？；;\n]+[。！？；;]?/gu) || []
+const kept = sentences.filter(sentence => !blocked.some(phrase => foldPhrase(sentence).includes(phrase)))
+return sanitizeBackgroundText(kept.join('')).text
+}
+function fitLine(line, budgetTokens) {
+if (estimateMidTermTokens(line) <= budgetTokens) return line
+let lo = 0, hi = line.length
+while (lo < hi) {
+const mid = Math.ceil((lo + hi) / 2)
+if (estimateMidTermTokens(line.slice(0, mid) + '…') <= budgetTokens) lo = mid
+else hi = mid - 1
+}
+return lo > 8? line.slice(0, lo) + '…': ''
+}
 export function buildMidTermContext(person, { now = Date.now(), timeZone, storage, budgetTokens = MID_TERM_BUDGET_TOKENS, blockedPhrases = []} = {}) {
 const blocked = (Array.isArray(blockedPhrases)? blockedPhrases: []).map(foldPhrase).filter(phrase => phrase.length >= 5)
-const cleanLine = line => !blocked.some(phrase => foldPhrase(line).includes(phrase))
 const days = listMidTermDays(person, { now, timeZone, storage})
 if (!days.length) return ''
 const today = midTermDayKey(now, timeZone)
 const yesterday = shiftDayKey(today, -1)
-const detailDays = days.filter(day => day.date === today || day.date === yesterday)
+const detailOf = date => {
+const day = days.find(row => row.date === date)
+return day? cleanSummaryText(day.detail, blocked): ''
+}
+const todayDetail = detailOf(today), yesterdayDetail = detailOf(yesterday)
 const highlightFloor = shiftDayKey(today, -2)
-const highlightDays = days.filter(day => day.date >= highlightFloor && day.highlights.length)
-if (!detailDays.some(day => day.detail && cleanLine(day.detail)) &&!highlightDays.some(day => day.highlights.some(cleanLine))) return ''
+const highlightDays = days.filter(day => day.date >= highlightFloor)
+.map(day => ({ date: day.date, items: day.highlights
+.map(item => blocked.some(phrase => foldPhrase(item).includes(phrase))? '': sanitizeBackgroundItem(item))
+.filter(Boolean)}))
+.filter(day => day.items.length)
+if (!todayDetail && !yesterdayDetail && !highlightDays.length) return ''
 
-const header = '【中期记忆：最近几天的滚动摘要，背景参考；他当下说的话优先，摘要可能滞后于刚聊的内容；只是背景，不要主动复述摘要里的事，除非与当前话题相关】'
+const header = '【中期记忆：最近几天的滚动摘要，背景参考；他当下说的话优先，摘要可能滞后于刚聊的内容；他明确问起昨天/最近的事时可以依据摘要回答，没问到不要主动复述】'
 const budget = Math.max(120, budgetTokens) - estimateMidTermTokens(header) - 8
 const detailBudget = Math.floor(budget * 0.55)
-const detailLines = detailDays.filter(day => day.detail && cleanLine(day.detail))
-.map(day => (day.date === today? '今天': '昨天') + '（' + day.date + '）：' + day.detail)
-// 详细段优先保今天：从新到旧装预算，展示仍按日期升序。
-const keptDetail = fitLines([...detailLines].reverse(), detailBudget).reverse()
-const highlightLines = highlightDays.map(day => ({date: day.date, items: day.highlights.filter(cleanLine)}))
-.filter(day => day.items.length).map(day => day.date + '：' + day.items.join('；'))
-const keptHighlights = fitLines([...highlightLines].reverse(), budget - detailBudget).reverse()
+// 昨天保底：今天 detail 再长也给昨天留至少四成详细预算（截断昨天原文
+// 而不是整段丢弃），昨天是「记不住最近」的主战场。
+const detailLines = []
+if (todayDetail && yesterdayDetail) {
+const yesterdayLine = fitLine('昨天（' + yesterday + '）：' + yesterdayDetail, Math.max(40, Math.floor(detailBudget * 0.42)))
+const todayLine = fitLine('今天（' + today + '）：' + todayDetail, Math.max(40, detailBudget - estimateMidTermTokens(yesterdayLine)))
+if (yesterdayLine) detailLines.push(yesterdayLine)
+if (todayLine) detailLines.push(todayLine)
+} else if (yesterdayDetail) {
+const line = fitLine('昨天（' + yesterday + '）：' + yesterdayDetail, detailBudget)
+if (line) detailLines.push(line)
+} else if (todayDetail) {
+const line = fitLine('今天（' + today + '）：' + todayDetail, detailBudget)
+if (line) detailLines.push(line)
+}
+// 重点同样保昨天：先装昨天行，再装今天/前天，展示按日期升序。
+const highlightBudget = budget - detailBudget
+const highlightLines = new Map()
+let highlightUsed = 0
+const order = [yesterday, today, shiftDayKey(today, -2)]
+for (const date of order) {
+const day = highlightDays.find(row => row.date === date)
+if (!day) continue
+const room = highlightBudget - highlightUsed
+if (room < 24) break
+const line = fitLine(day.date + '：' + day.items.join('；'), date === yesterday? Math.max(32, Math.floor(highlightBudget * 0.45)): room)
+if (line) { highlightLines.set(date, line); highlightUsed += estimateMidTermTokens(line) + 1 }
+}
+const keptHighlights = [...highlightLines.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([, line]) => line)
 
 const parts = [header]
 if (keptHighlights.length) parts.push('最近三天重点：\n' + keptHighlights.join('\n'))
-if (keptDetail.length) parts.push('近24小时详细：\n' + keptDetail.join('\n'))
+if (detailLines.length) parts.push('近24小时详细：\n' + detailLines.join('\n'))
 const text = parts.join('\n')
 return estimateMidTermTokens(text) <= budgetTokens? text: fitLines(text.split('\n'), budgetTokens).join('\n')
 }

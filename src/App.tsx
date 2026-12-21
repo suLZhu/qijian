@@ -58,7 +58,7 @@ import { DREAM_UPDATED } from './dreamRunner.mjs'
 import {activatePreviouslyImportedMemories} from './operitImport.mjs'
 import {runNightDream,peekDreamTraceNote,takeDreamTrace,markDreamTraceConsumed} from './nightDream.mjs'
 import {runOrganizeRound,organizeRoundPrecheck} from './memoryOrganizeRound.mjs'
-import {buildMidTermContext} from './midTermMemory.mjs'
+import {buildMidTermContext,readMidTermState,midTermDayKey} from './midTermMemory.mjs'
 import { collectDreamEvidence, isDreamQuery, proceduralContext, dreamScheduledDay} from './dreamRules.mjs'
 import { readDreamDashboard } from './dreamStore.mjs'
 import { nextEmotionForReply } from './emotionState.mjs'
@@ -115,8 +115,8 @@ const MemorySpace = lazy(() => import('./MemorySpace').then(module => ({ default
 const MemoryPanel = lazy(() => import('./MemoryPanel').then(module => ({ default: module.MemoryPanel })))
 import {vectorIndexKey,hasIndexedMemory,indexLocalMemoryVectors,canVectorizeMemoryQuery} from './localVectorIndex.mjs'
 import { readMemoryModels, memoryModelOptions, embeddingTarget, embedText, cosine, type MemoryModelSlot } from './memoryModels.mjs'
-import { LOCAL_MEMORY_RULES_CHANGED, collectLocalMemoryMaterial, localRuleSince, localTrigger, pendingStats, runLocalMemoryMaintenance, runRuleOrganize, readLocalAuto } from './memoryLocalOrganize.mjs'
-import { observeAuxiliaryRequest } from './auxiliaryModel.mjs'
+import { LOCAL_MEMORY_RULES_CHANGED, collectLocalMemoryMaterial, hasExplicitRemember, localRuleSince, localTrigger, pendingStats, runLocalMemoryMaintenance, runRuleOrganize, readLocalAuto } from './memoryLocalOrganize.mjs'
+import { observeAuxiliaryRequest, resolveAuxiliarySlot } from './auxiliaryModel.mjs'
 import { selectMemoryRecall } from './memoryRecall.mjs'
 import { readVectorConfig, resolveVectorTarget, vectorModelKey, embedQuery, rerankDocuments, vectorStore, sharedVectorIndexer, syncVectorIndex, messageVectorItems, memoryVectorItems, runHistoryPreRetrieval, buildRecallDebugRecord, appendRecallDebug } from './vectorRecall.mjs'
 import {chooseChatLookupQuery,findOldChatHook} from './oldChatHooks.mjs'
@@ -1725,9 +1725,10 @@ export default function App() {
         if(Date.now()-(localDreamCheckedAt.current.get(assistant.id)||0)>=240000){
           localDreamCheckedAt.current.set(assistant.id,Date.now())
           await runAssistantDream(assistant.id,false)
-          // 画像独立触发：预检便宜，未到期/退避中不拉记忆不调模型。
-          await runAssistantOrganize(assistant.id,false)
         }
+        // 整理轮独立触发不被做梦的 4 分钟门挡：预检便宜（积压/跨天
+        // 立即到期），未到期/退避/开关关闭不拉记忆不调模型。
+        await runAssistantOrganize(assistant.id,false)
       }
     }
   })
@@ -1757,19 +1758,26 @@ export default function App() {
       for(const {id} of assistants){
         if(document.hidden||Object.keys(sendAbortRef.current).some(key=>key.startsWith('['+JSON.stringify(id)+',')))continue
         const now=Date.now()
-        if(now-(localOrganizeAt.current.get(id)||0)<300000)continue
         const cfg=readLocalAuto(id)
         if(!cfg.enabled)continue
-        // 225 记账：未达阈值也记扫描时间+会话引用，30s tick 不再全扫；
-        // 会话没变直接跳过，新消息来了最多等 5 分钟窗口再判（整理本就低频）。
-        localOrganizeAt.current.set(id,now)
         const convRef=conversationsRef.current[id]
         if(localOrganizeScanRef.current.get(id)===convRef)continue
-        localOrganizeScanRef.current.set(id,convRef)
         const since=localRuleSince(cfg)
+        // 5 分钟窗口内先廉价扫各窗尾部有没有「请记住」，没有就不全扫素材。
+        if(now-(localOrganizeAt.current.get(id)||0)<300000){
+          const sinceMs=since?Date.parse(since)||0:0
+          const explicitRecent=conversationsWithCircle(conversationsRef.current[id]||[],assistantsRef.current)
+            .some(conv=>(conv.messages||[]).slice(-30).some((m:any)=>m.role==='user'&&hasExplicitRemember(m.content)&&(!sinceMs||Date.parse(m.at||'')>sinceMs)))
+          if(!explicitRecent)continue
+        }
         const material=collectLocalMemoryMaterial(conversationsWithCircle(conversationsRef.current[id]||[],assistantsRef.current),since)
         const trigger=localTrigger(cfg,pendingStats(material,since))
-        if(trigger!=='messages'&&trigger!=='chars'&&trigger!=='days')continue
+        // 显式「请记住」不等 5 分钟窗口，下一轮 tick 就整理；其余阈值
+        // 触发仍走 5 分钟节流。未达阈值记扫描引用，30s tick 不再全扫。
+        if(trigger!=='explicit'&&now-(localOrganizeAt.current.get(id)||0)<300000)continue
+        localOrganizeAt.current.set(id,now)
+        localOrganizeScanRef.current.set(id,convRef)
+        if(trigger!=='explicit'&&trigger!=='messages'&&trigger!=='chars'&&trigger!=='days')continue
         try {await organizeAssistantLocally(id,cfg,AbortSignal.timeout(35000),true,material)}
         catch { /* Preserve the watermark on failure; a later tick can retry. */ }
       }
@@ -2007,6 +2015,22 @@ export default function App() {
     const continuityScope=directMemoryTurn&&!privateTurn&&!isPrivateMemory(activeMemorySession)&&isLocalMode()
     // 中期滚动摘要固定注入动态尾（221 G1）：按助手跨窗共享，私密窗不注入。
     let midTermContext=isLocalMode()&&!privateTurn&&!isPrivateMemory(activeMemorySession)?buildMidTermContext(target,{timeZone:injection.timeZone}):''
+    // 打开首问跨天补跑或明示：明确问过去且中期摘要还没整理到今天，
+    // 后台立即补一轮（不阻塞本轮回复），同时明示摘要可能缺昨天，
+    // 不许把「摘要里没有」说成「没发生」。
+    let organizeStaleNotice=''
+    if(lookBack&&isLocalMode()&&!privateTurn&&!options.agent){
+      const organizeState=readMidTermState(target)
+      const yesterdayKey=midTermDayKey(historyClock-86400000,injection.timeZone)
+      // 游标已覆盖到昨天且无缺天/积压就不误报；刚查过没材料也不重复提示。
+      const stale=(!organizeState.bootstrapped||organizeState.backlog||organizeState.missingDates.length>0||
+        midTermDayKey(organizeState.cursor||0,injection.timeZone)<yesterdayKey)&&
+        !(organizeState.lastStatus==='no-material'&&historyClock-organizeState.lastCheckAt<600000)
+      if(stale){
+        organizeStaleNotice='【中期摘要状态】最近几天的聊天还没整理完'+(organizeState.missingDates.length?'（缺 '+organizeState.missingDates.join('、')+' 的摘要）':'')+'，已在后台补整理。摘要里没有不等于没发生；先依据本轮召回的原文与记忆回答，查不到就明说还没整理完，不要编造。'
+        if(readLocalAuto(target).enabled)void runAssistantOrganize(target,false).catch(()=>{})
+      }
+    }
     const handoff=continuityScope?availableHandoff(localStorage,target,sendConversationId,history,historyClock):null
     const factAction=continuityScope&&!attachments.length&&userMessage.id&&userMessage.at?parseLocalFactTurn(text):null
     let memoryActionContext=''
@@ -2027,9 +2051,14 @@ export default function App() {
         sourceAllowed:row=>!hasPrivateMemorySource(row,conversationsRef.current[target]||[]),
       }),550,null)}catch{/* a failed local write cannot interrupt an ordinary chat */}
     }
-    const ledgerResult=isLocalMode()?await settleWithin(memoryContinuityLedger(target).catch(()=>null),650,null):[]
+    // 账本超时降级继续召回：明确问旧事多等一会儿；仍超时用空账本
+    // 继续（私密门仍在各路单独过滤），并明示检索未完成，不再整轮
+    // 召回全关、历史全丢。撤回/替代过滤这一轮可能不全，提示里说明。
+    const ledgerResult=isLocalMode()?await settleWithin(memoryContinuityLedger(target).catch(()=>null),lookBack?2000:1000,null):[]
     const ledger=ledgerResult||[]
-    const memoryHistoryReady=ledgerResult!==null
+    const ledgerDegraded=isLocalMode()&&ledgerResult===null
+    const memoryHistoryReady=true
+    if(ledgerDegraded)genDebug('memory_ledger_degraded',{person:target,explicitAsk:lookBack})
     // 旧摘要不能带回已纠正/撤回的旧值：账本就绪后按当前状态重算中期摘要，
     // 含旧值原文的摘要行整行剔除（新值走记忆召回/纠正回执，不靠摘要复述）。
     if(midTermContext&&ledger.some((row:any)=>row.factState==='retracted'||row.factState==='superseded'))
@@ -2089,7 +2118,7 @@ export default function App() {
       lifeContext,
       wantsFactHistory?pastFactContext(ledger.filter(row=>!hasPrivateMemorySource(row,conversationsRef.current[target]||[])||(privateTurn&&isPrivateMemory(row))),target,text,{sessionId:sendConversationId,privacyContext}):'',
     ].filter(Boolean).join('\n\n')
-    let memorySearchIncomplete=''
+    let memorySearchIncomplete=ledgerDegraded?MEMORY_SEARCH_INCOMPLETE_NOTICE:''
     let recallLogged = false
     if (memoryHistoryReady && text.length >= 2 && !privateTurn) {
       try {
@@ -2396,7 +2425,7 @@ export default function App() {
       }
       const historyIncompleteNotice=historyPre.diagnostic?.outcome==='incomplete'&&(lookupQuery||lookBack)&&!historyPre.context
         ? '【历史检索状态】本轮旧聊天检索未完成（超时或语义路未就绪），没有查完。不得据此断言某事没有发生或不存在；相关时说明这次没查完。' : ''
-      const localRecallContext=[detailContext,historyPre.context,omittedContext,acrossWindow,historyIncompleteNotice||oldChatStatus].filter(Boolean).join('\n\n')
+      const localRecallContext=[detailContext,historyPre.context,omittedContext,acrossWindow,organizeStaleNotice,historyIncompleteNotice||oldChatStatus].filter(Boolean).join('\n\n')
       if(!options.agent&&memoryHistoryReady&&text.length>=2){
         const historyHits=(historyPre.hits||[]).map((hit:any)=>({id:hit.id,title:String(hit.title||''),channel:(hit.lanes||['keyword']).join('+'),score:hit.score??null,reason:hit.similarity?('语义相似 '+Number(hit.similarity).toFixed(3)):''}))
         const debugRecord=buildRecallDebugRecord({person:target,conversationId:sendConversationId,messageId:assistantMessageId,query:text,
@@ -3565,24 +3594,31 @@ export default function App() {
   // 失败中性重试后退避，不模板、不推进游标、不动已有摘要/画像。
   async function runAssistantOrganize(target:string,manual=false) {
     if(!isLocalMode()||profileActive.current.has(target))return null
-    if(!organizeRoundPrecheck(target,{manual}))return {status:'not-due'}
+    // 「自动整理」开关管住模型整理轮：关掉不自动跑，手动仍可。
+    const autoEnabled=readLocalAuto(target).enabled
+    if(!manual&&!autoEnabled)return {status:'disabled'}
+    if(!organizeRoundPrecheck(target,{manual,enabled:autoEnabled,timeZone:loadChatInjection(target,timeZone).timeZone}))return {status:'not-due'}
     profileActive.current.add(target)
     try{
       const memories=await fetchMemoryRecordsWithin(target,'active',{timeoutMs:6000}).catch(()=>[])
       const slot=readMemoryModels(target).organize
-      const result=await runOrganizeRound({person:target,manual,name:displayName(target),
+      const slotResolved=resolveAuxiliarySlot(slot.model?slot:undefined,vendors)
+      if(slotResolved.fallback)genDebug('memory_organize_slot_fallback',{assistantId:target,slotModel:slot.model})
+      const result=await runOrganizeRound({person:target,manual,enabled:autoEnabled,name:displayName(target),
         conversations:conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),
         memories,timeZone:loadChatInjection(target,timeZone).timeZone,
         generate:async(messages)=>{
           const response=await requestAuxiliaryModel(target,{stream:false,temperature:0.3,max_tokens:3600,
-            messages:messages as CircleRequestPart['messages']},slot.model?slot:undefined,'记忆维护 · 中期与画像整理',undefined,
+            messages:messages as CircleRequestPart['messages']},slotResolved.slot,'记忆维护 · 中期与画像整理',undefined,
             {timeZone:loadChatInjection(target,timeZone).timeZone,timeEnabled:false})
           if(!response.ok)throw Error('整理模型请求未完成（HTTP '+response.status+'）')
           const payload=await response.json()
-          return payload?.choices?.[0]?.message?.content??payload?.choices?.[0]?.text??payload?.output_text??''
+          // 透传 finish_reason：length=产出被截断，校验层走分批/压缩重试。
+          return {content:payload?.choices?.[0]?.message?.content??payload?.choices?.[0]?.text??payload?.output_text??'',
+            finishReason:payload?.choices?.[0]?.finish_reason??payload?.choices?.[0]?.finishReason}
         }})
       genDebug('memory_organize_round',{assistantId:target,...result})
-      return result
+      return slotResolved.fallback?{...result,slotFallback:true}:result
     }finally{
       profileActive.current.delete(target)
       window.dispatchEvent(new CustomEvent(DREAM_UPDATED,{detail:target}))
@@ -3615,8 +3651,10 @@ export default function App() {
 
   async function requestAuxiliaryModel(target: string, body: {stream:boolean; temperature?:number; max_tokens?:number; messages:CircleRequestPart['messages'];tools?:CircleRequestPart['tools'];tool_choice?:'auto'}, preferred?: MemoryModelSlot, trigger = '辅助模型', signal?:AbortSignal,timing?:{timeZone:string;timeEnabled:boolean}): Promise<Response> {
     const base = resolveModelConfig(bindings[target]?.modelProfileId || defaultModelId || '', modelProfiles, modelConfig[target] || {endpoint:'',model:''}, vendors)
-    const chosen = preferred?.model ? vendors.find(v => v.id === preferred.vendorId && v.enabled !== false) : undefined
-    if (preferred?.model && !chosen) throw new Error('记忆整理模型的供应商不存在或已停用。')
+    const slotCheck = resolveAuxiliarySlot(preferred, vendors)
+    const chosen = slotCheck.vendor
+    // 槽位供应商不存在/已停用：回退助手自己的模型继续，不整轮抛错停摆。
+    if (slotCheck.fallback) genDebug('auxiliary_slot_fallback',{assistantId:target,trigger,slotModel:preferred?.model})
     const activeModel = chosen ? {...base, vendorId:chosen.id, endpoint:chosen.endpoint, model:preferred!.model} : base
     const activeVendor = activeModel.vendorId ? vendors.find(v => v.id === activeModel.vendorId) : undefined
     const activeChatUrl = activeVendor ? chatRequestUrl(activeVendor) : ''
@@ -4117,16 +4155,17 @@ export default function App() {
       // 私聊与群聊记忆相通：两位成员的私聊原文、长期记忆、生活线都进群聊；
       // 只保留私密等级（L3）门与销毁/删除标记。
       const circleMembers=assistantsRef.current.slice(0,2)
-      const circleLedgers=isLocalMode()?await Promise.all(circleMembers.map(m=>settleWithin(memoryContinuityLedger(m.id).catch(()=>null),650,null))):circleMembers.map(()=>[])
-      const circleLedger:any[]|null=circleLedgers.some(rows=>rows===null)?null:(circleLedgers as any[][]).flat()
+      const circleLedgers=isLocalMode()?await Promise.all(circleMembers.map(m=>settleWithin(memoryContinuityLedger(m.id).catch(()=>null),1000,null))):circleMembers.map(()=>[])
+      // 账本超时降级：空账本继续召回并明示，不整轮关闭群聊记忆。
+      const circleLedgerDegraded=circleLedgers.some(rows=>rows===null)
+      const circleLedger:any[]=(circleLedgers as (any[]|null)[]).flatMap(rows=>rows||[])
       const currentUser=history.findLast(row=>row.authorId===null)
       const safeHistory=history.filter(row=>row===currentUser&&!isPrivateMemory(row)||
-        (circleLedger!==null&&!isPrivateMemory(row)&&memoryHistoryAllowed({id:row.id,role:row.authorId===null?'user':'assistant',content:row.text},'',circleLedger)))
+        (!isPrivateMemory(row)&&memoryHistoryAllowed({id:row.id,role:row.authorId===null?'user':'assistant',content:row.text},'',circleLedger)))
       const query=circleMemoryQuery(safeHistory)
       // 共享历史池：两位私聊（带标记）+ 群聊，自动预检与历史工具共用。
       let circleIndex:any=null
       const syncCircleIndex=()=>{
-        if(circleLedger===null)return null
         if(!circleIndex){
           circleIndex=historyIndexFor('__circle_shared__')
           circleIndex.sync(conversationsForCircle(conversationsRef.current,circleMembers),{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed({...msg,content:msg.rawContent??msg.content},conv.id,circleLedger),allowEpoch:historyAllowEpoch(circleLedger)})
@@ -4134,7 +4173,7 @@ export default function App() {
         return circleIndex
       }
       let historyContext=''
-      if(currentUser?.text&&currentUser.text.trim().length>=2&&circleLedger!==null){
+      if(currentUser?.text&&currentUser.text.trim().length>=2){
         try{
           const index=syncCircleIndex()
           const pre=historyPreflight(index,currentUser.text,safeHistory.slice(-6).map(row=>({content:row.text})),{now:Date.now(),excludeIds:new Set(history.map(row=>row.id))})
@@ -4142,7 +4181,7 @@ export default function App() {
         }catch{historyContext=''}
       }
       let memoryContext=''
-      if(query&&circleLedger!==null){
+      if(query){
         const local=isLocalMode()
         const memoryModel=readMemoryModels(target).embed
         const embedTarget=readVectorConfig(target).enabled&&memoryModel.model&&navigator.onLine!==false&&canVectorizeMemoryQuery(query)?embeddingTarget(vendors,memoryModel):null
@@ -4157,7 +4196,7 @@ export default function App() {
         timed.throwIfAborted()
         memoryContext=[...circleMembers.map(m=>lifeMemoryContext(circleLedger,m.id,currentUser?.text||'',{surface:'group'})),
           circleMemoryContext(records,target,query,{vector,cosine,model:rankModel,members:circleMembers.map(m=>m.id)}),
-          candidateResults.some(result=>!result.complete&&result.reason!=='cancelled')?MEMORY_SEARCH_INCOMPLETE_NOTICE:''].filter(Boolean).join('\n\n')
+          circleLedgerDegraded||candidateResults.some(result=>!result.complete&&result.reason!=='cancelled')?MEMORY_SEARCH_INCOMPLETE_NOTICE:''].filter(Boolean).join('\n\n')
       }
       const prefs=loadChatDisplay()
       const leanHistory=prefs.historyMode==='lean'
@@ -4180,7 +4219,7 @@ export default function App() {
       timed.throwIfAborted()
       const deniedNames=new Set(circlePolicies?.filter(row=>row?.mode==='deny').map(row=>row.tool)||[])
       // 历史检索与私聊同款常驻挂载、免确认：私聊群聊相通，群里也能翻旧话。
-      const historyTools=prefs.toolsEnabled&&prefs.toolRoundLimit>1&&circleLedger!==null?[
+      const historyTools=prefs.toolsEnabled&&prefs.toolRoundLimit>1?[
         {type:'function',function:{name:'search_history',description:'自主搜索相通的全部聊天历史：你和另一位成员各自的私聊、以及三人群聊（跨窗口）。结果带【私聊·…】/【群聊·…】出处标记与证据锚点，分清是谁对谁说的。没命中不等于没发生，可换关键词重试，禁止编造。只读免确认。',parameters:{type:'object',properties:{query:{type:'string',description:'关键词或短句'},limit:{type:'number',description:'默认6最多20'},role:{type:'string',enum:['user','assistant'],description:'只查用户或助手说过的话'}},required:['query'],additionalProperties:false}}},
         {type:'function',function:{name:'read_context',description:'查看 search_history 命中消息前后若干轮对话。',parameters:{type:'object',properties:{sessionId:{type:'string'},messageId:{type:'string'},radius:{type:'number',description:'前后轮数，默认2最多10'}},required:['sessionId','messageId'],additionalProperties:false}}},
         {type:'function',function:{name:'search_by_time',description:'按时间范围查询相通的私聊与群聊历史，可带关键词。时间可用自然表达如昨天上午、上周、七月，或 ISO 日期。',parameters:{type:'object',properties:{when:{type:'string',description:'自然时间表达或起始ISO日期'},until:{type:'string',description:'可选结束ISO日期'},query:{type:'string'},limit:{type:'number'}},required:['when'],additionalProperties:false}}},
@@ -4189,7 +4228,7 @@ export default function App() {
         description:'联网搜索，不限制：想查什么随时自己搜，不设次数和题材限制，不用先问用户。传入不含私人聊天或密钥的短关键词；返回标题、来源链接和摘要，引用时带来源。搜不到或失败就如实说，不要编造。',
         parameters:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false}}},{type:'function',function:{name:CAPABILITIES_TOOL,description:'查看栖间能力清单。不知道能做什么先调它，不要说没功能。',parameters:{type:'object',properties:{category:{type:'string'}},additionalProperties:false}}},...(mcp&&circlePolicies?mcp.tools:[])].filter(tool=>!deniedNames.has(mcp?.routes.get(tool.function.name)?.name??tool.function.name))
       const groupMidTermContext=isLocalMode()?buildMidTermContext(target,{timeZone,budgetTokens:600,
-        blockedPhrases:(circleLedger||[]).filter((row:any)=>row.person===target&&(row.factState==='retracted'||row.factState==='superseded'))
+        blockedPhrases:circleLedger.filter((row:any)=>row.person===target&&(row.factState==='retracted'||row.factState==='superseded'))
           .flatMap((row:any)=>[row.content,row.source?.coreQuote]).filter(Boolean)}):''
       const reply=await runCircleToolTurn({messages:[
         {role:'system',content:'你是三人群聊里的'+member.name+'。'+(style?'表达参考：'+style+'。':'')+'\n'+circleIdentityContext(member,assistantsRef.current.slice(0,2))+'\n'+
