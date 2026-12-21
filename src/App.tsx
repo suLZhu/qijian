@@ -122,7 +122,7 @@ import { validateBackgroundOutput, validateBackgroundText, readStreamChunkWithId
 import { readVectorConfig, resolveVectorTarget, vectorModelKey, embedQuery, rerankDocuments, vectorStore, sharedVectorIndexer, syncVectorIndex, messageVectorItems, memoryVectorItems, runHistoryPreRetrieval, buildRecallDebugRecord, appendRecallDebug, semanticHits } from './vectorRecall.mjs'
 import {chooseChatLookupQuery,findOldChatHook} from './oldChatHooks.mjs'
 import {lifeMemorySelection,updateLifeMemory} from './lifeMemory.mjs'
-import {readInjectionCooldown,recordInjectionCooldown} from './injectionCooldown.mjs'
+import {readInjectionCooldown,recordInjectionCooldown,scopedCooldownIds,scopedCooldownMap,groupCooldownMap} from './injectionCooldown.mjs'
 import {asksExplicitRecall} from './explicitRecall.mjs'
 import { availableHandoff,changeLocalMemoryFact,formatMemoryHandoff,memoryContinuityLedger,memoryHistoryAllowed,historyAllowEpoch,parseLocalFactTurn,pastFactContext,rememberMemoryHandoff } from './memoryContinuity.mjs'
 import { createMemoryRecallContext, allowsPrivateRecall, canRecallMemory, isPrivateMemory, hasPrivateMemorySource } from './memoryPrivacy.mjs'
@@ -1819,10 +1819,10 @@ export default function App() {
     const showSendError=(message:string)=>{if(!options.agent)setChatError(message,sendScope)}
     // 统一注入冷却（批3）：私聊/群聊共用一份账本；自主回合不读不写，
     // 不烧用户冷却。记账失败必须可见（诊断+聊天提示），不吞。
-    const injectionCooldownMap=options.agent?null:readInjectionCooldown(localStorage)
+    const injectionCooldownMap=options.agent?null:scopedCooldownMap(readInjectionCooldown(localStorage),target)
     const accountInjection=(ids:string[],surface:string)=>{
       if(options.agent||options.onAnswer||options.regenerate||!ids.length)return
-      const result=recordInjectionCooldown(localStorage,ids)
+      const result=recordInjectionCooldown(localStorage,scopedCooldownIds(target,ids))
       if(!result.ok){
         genDebug('injection_cooldown_accounting_failed',{person:target,surface,ids,error:result.error})
         showSendError('注入冷却记账失败（'+surface+'）：'+(result.error||'本地存储不可用')+'，本轮内容可能重复出现。')
@@ -4318,10 +4318,10 @@ export default function App() {
         return circleIndex
       }
       // 统一注入冷却与私聊共用账本：群里注入过的私聊不再重复，反之亦然。
-      const circleCooldownMap=readInjectionCooldown(localStorage)
+      const circleCooldownMap=groupCooldownMap(readInjectionCooldown(localStorage),circleMembers.map(m=>m.id))
       const circleAccount=(ids:string[],surface:string)=>{
         if(!ids.length)return
-        const result=recordInjectionCooldown(localStorage,ids)
+        const result=recordInjectionCooldown(localStorage,circleMembers.flatMap(m=>scopedCooldownIds(m.id,ids)))
         if(!result.ok)genDebug('injection_cooldown_accounting_failed',{person:target,surface:'group-'+surface,ids,error:result.error})
       }
       // 群聊语义预检与私聊同款：向量+rerank（敏感门同表）+关键词四路，
