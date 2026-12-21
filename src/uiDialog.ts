@@ -15,6 +15,8 @@ export type DialogOptions = {
   inputMaxLength?: number
   inputAllowEmpty?: boolean
   layout?: 'conversation-delete' | 'tool-detail'
+  // 多选一：每个选项一个按钮，resolve 选项 value；取消 resolve false。
+  choices?: { label: string; value: string; danger?: boolean }[]
 }
 
 type DialogResult = boolean | string

@@ -144,23 +144,26 @@ test('升级门在打开新版前保存旧库，原库版本保持不变',async(
   assert.ok(tx.objectStore(OUTBOX))
 })
 
-test('恢复前聊天写入失败时，保留当前私有库和恢复标记都保持一致',async()=>{
+test('拼代自愈：先装记忆表再写聊天，聊天写失败保留 committed 标记、重启补完',async()=>{
   const bridge=mockDirectory()
   storage.removeItem(DIRECTORY_STATE_KEY)
   await saveFixedDirectory({bridge,storage,manual:true})
   const candidate=await findFixedRestore({bridge})
-  await call('/api/memory/records',{person,title:'仍在设备',content:'恢复失败不应覆盖'})
-  const before=await memoryTransaction(person)
-  const old=storage.getItem('ai-home.conversations')
-  let fail=true
+  await call('/api/memory/records',{person,title:'仍在设备',content:'恢复后不应还在'})
   const restricted={...storage,setItem(key,value){
-    if (fail && key==='ai-home.conversations') { fail=false; throw Error('quota') }
+    if (key==='ai-home.conversations') throw Error('quota')
     storage.setItem(key,value)
   }}
-  await assert.rejects(applyFixedRestore(candidate,{bridge,storage:restricted}),/空间不足/)
-  assert.equal(storage.getItem('ai-home.conversations'),old)
+  // 聊天持续写不进：记忆已是新代，pending committed+标记保留，明示重启补完，
+  // 不清标记装没事、也不回滚成新聊天+旧记忆拼代。
+  await assert.rejects(applyFixedRestore(candidate,{bridge,storage:restricted}),/聊天尚未写完.*重启/)
+  assert.equal(storage.getItem(FIXED_RESTORE_PENDING),'1')
+  assert.ok(!(await memoryTransaction(person)).some(row=>row.title==='仍在设备'),'记忆表已装新代')
+  // 重启补完：resume 写新聊天、清标记。
+  const db=await warmupLocalMemory()
+  assert.equal(await resumeFixedRestore(storage,db),true)
   assert.equal(storage.getItem(FIXED_RESTORE_PENDING),null)
-  assert.deepEqual(await memoryTransaction(person),before)
+  assert.ok(JSON.parse(storage.getItem('ai-home.conversations'))[person].length>=0)
   await flushFixedDirectory({bridge,storage})
 })
 

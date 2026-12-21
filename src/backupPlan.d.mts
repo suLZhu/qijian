@@ -4,6 +4,10 @@ export const BACKUP_PLAN_STATE_KEY: string
 export const BACKUP_PLAN_INDEX_KEY: string
 export const RETENTION: { dailyKeepDays: number; weeklyKeepWeeks: number; maxTotalBytes: number }
 export function categoryOfLocalKey(key: string): string
+export const SNAPSHOT_KEY: string
+export function snapshotFieldCategory(field: string): string
+export function parseSnapshotValue(raw: any): any
+export function cropSnapshotToCategory(raw: string, categoryId: string): string
 export function splitFullPayload(payload: any): Record<string, any>
 export function mergeCategoryPayloads(payloads: any[]): any
 export function categoryHash(categoryPayload: any): Promise<string>

@@ -11,14 +11,15 @@ import { buildBackupPayload, savePreRestoreBackup } from './backupService.mjs'
 import { attachBackupManifest, verifyBackupManifest } from './backupManifest.mjs'
 import {
   BACKUP_CATEGORIES, RETENTION, backupTextUnconfirmed, bundleIndexEntry, bundleModeFromName, bundleRestoreLabel, categoryOfLocalKey,
-  decodeBundle, decodeBundleCategory, formatBytes, mergeCategoryPayloads, parseBundle,
+  cropSnapshotToCategory, decodeBundle, decodeBundleCategory, formatBytes, mergeCategoryPayloads, parseBundle,
   readBackupPlanState, readBundleIndex, runBackupPlan, saveVerifiedBackupFile, writeBackupPlanState, writeBundleIndex,
 } from './backupPlan.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from './backupRestore.mjs'
 import { prepareBackupAttachments } from './backupAttachments.mjs'
 import { prepareBackupStorage } from './backupStorage.mjs'
 import { prepareBackupMcp } from './backupMcp.mjs'
-import { confirmDialog } from './uiDialog'
+import { chooseDialog, confirmDialog } from './uiDialog'
+import { vectorStore } from './vectorRecall.mjs'
 import {
   BACKUP_DIR_LABEL, BACKUP_KINDS, backupKind, backupFileName, kindFromFileName,
   localKeysForRestore, parseBackup, summarizeBackup,
@@ -182,21 +183,35 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     }
   }
 
-  async function applyRestore(payload: any, kindId: string, sourceName: string, assistant = backupAssistant, opts: { label?: string; categoryId?: string } = {}) {
+  async function applyRestore(payload: any, kindId: string, sourceName: string, assistant = backupAssistant, opts: { label?: string; categoryId?: string; allAssistants?: boolean; completeBundle?: boolean } = {}) {
     const kind = backupKind(kindId)
     if (!kind) throw new Error('未知的恢复类型')
     const scoped = isAssistantBackupKind(kindId)
     if (scoped && !assistant) throw new Error('请先在「分项备份」里选择助手，再恢复聊天或记忆')
+    // 完整性清单在裁剪前校验原文件（裁剪后 payload 无清单，不能假装未确认）。
+    const integrity = await verifyBackupManifest(payload)
     if (scoped && assistant) payload = scopeAssistantBackup(payload,kindId,assistant.id,{name:assistant.name})
     else if (Object.hasOwn(payload,'assistant')) throw new Error('这是一份按助手备份的文件，请使用对应的分项恢复')
     const target = scoped ? assistant : undefined
     const restoreLocalMode = isLocalMode()
     const converted = prepareBackupMcp(prepareBackupStorage(payload, kindId, localKeysForRestore(payload, kindId), restoreLocalMode), kindId, restoreLocalMode)
+    // 按助手裁剪出的快照分片/记忆镜像/画像键不在分项 kind 键表里，
+    // 显式带回（已只含本人），恢复侧字段级合并，不串代另一位。
+    if (target) {
+      for (const key of ['ai-home.local.state', 'ai-home.memory', 'ai-home.memoryEntries', 'ai-home.profileTraits.' + target.id])
+        if (typeof payload.data?.local?.[key] === 'string') converted.local[key] = payload.data.local[key]
+    }
     // 单类恢复：跨模式转换可能合成别类的键/段，写回前按分类再裁一遍，
-    // 保证点「聊天」格绝不顺手覆盖记忆/设置/世界书。
+    // 保证点「聊天」格绝不顺手覆盖记忆/设置/世界书。快照键按字段裁
+    // （旧束整包快照在「设置」格里，聊天/记忆字段同样不顺带）。
     if (opts.categoryId) {
       const serverFields: Record<string, string[]> = { chat: ['attachments'], memory: ['memory'], settings: ['keys', 'records'], world: ['mcp'] }
-      for (const key of Object.keys(converted.local)) if (categoryOfLocalKey(key) !== opts.categoryId) delete converted.local[key]
+      for (const key of Object.keys(converted.local)) {
+        if (key === 'ai-home.local.state') {
+          const cropped = cropSnapshotToCategory(converted.local[key], opts.categoryId)
+          if (cropped === '{}') delete converted.local[key]; else converted.local[key] = cropped
+        } else if (categoryOfLocalKey(key) !== opts.categoryId) delete converted.local[key]
+      }
       for (const field of Object.keys(converted.server)) if (!(serverFields[opts.categoryId] || []).includes(field)) delete converted.server[field]
     }
     const local = converted.local
@@ -208,46 +223,86 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       if (Object.values(records.tables).some((rows: any) => rows.length)) throw new Error('此备份包含服务器任务，本机模式尚不支持迁移；请在服务器模式恢复')
     }
     const summary = summarizeBackup(payload)
-    // 完整性清单先校验再问：坏文件直接拒绝，不进确认框。
-    const integrity = await verifyBackupManifest(payload)
+    const albumCount = Array.isArray(payload.data?.albums?.rows) ? payload.data.albums.rows.length : 0
     const details = [
       Object.keys(local).length ? Object.keys(local).length + ' 项本地设置' : '',
       summary.memoryCount ? summary.memoryCount + ' 条记忆' : '',
+      albumCount ? albumCount + ' 张相册照片' : '',
       summary.apiKeys ? summary.apiKeys + ' 把 API Key' : '',
       integrity.verified ? '完整性清单校验通过' : '未确认（旧备份无完整性清单，未校验）',
     ].filter(Boolean).join(' · ') || '空内容'
-    const ok = await confirmDialog({
-      title: '恢复' + (opts.label || kind.label),
-      message: (target
-        ? '从「' + sourceName + '」恢复「' + target.name + '」的' + kind.label + '？\n'
-          + (kindId === 'chat' ? '会替换这位助手当前的聊天记录。' : '只合并这位助手的记忆和独立配置。')
-          + '其他助手不受影响。'
-        : '用「' + sourceName + '」覆盖当前' + (opts.label || kind.label) + '？') + '\n包含：' + details + (memoryBackup !== undefined ? '\n本机记忆按助手和编号合并。' : '') + (restoreLocalMode ? '' : '\n服务器上的对应数据也会被写回。') + (converted.crossMode ? '\n跨模式恢复会保留当前连接模式，并迁移记忆、图片和 MCP 配置。' : '') + (native ? '\n恢复前会先自动存一份当前数据的保险备份。' : '\n当前环境无法存恢复前保险备份，请确认已有手动备份。'),
-      confirmLabel: '恢复',
-      danger: true,
-    })
-    if (!ok) return
+    // 完整恢复语义：整份本机备份且段落齐全时给选择——并集（备份后
+    // 新建保留）或回到那一天（备份里没有的删掉）。段落不齐的旧备份
+    // 只能并集并明示缺段不动；服务器模式同样只并集明示。
+    const wholeRestore = kindId === 'full' && !opts.categoryId
+    const replaceable = wholeRestore && opts.completeBundle !== false && restoreLocalMode && !converted.crossMode
+      && payload.data?.albums !== undefined && payload.data?.dreaming !== undefined
+      && payload.data?.emotionStates !== undefined && payload.data?.indexed !== undefined
+      && typeof local['ai-home.local.state'] === 'string'
+    const scopeLine = target
+      ? '只恢复「' + target.name + '」一位助手，其他助手不受影响。'
+      : opts.allAssistants ? '恢复全部助手的这一类数据。'
+      : opts.categoryId ? '这一类是全局数据，不分助手。'
+      : '恢复全部助手与全局数据。'
+    const semanticsLine = replaceable
+      ? '两种方式：\n· 并集恢复（推荐）：备份内容合并进来，备份之后新建的聊天/记忆/照片保留。\n· 回到那一天：以这份备份为准，备份之后新建的内容会被删掉。已永久销毁的记忆两种方式都不会复活；Latent 服务器上的活副本不在恢复范围内，不受影响。'
+      : wholeRestore
+        ? '这是并集恢复：备份内容合并进来，备份之后新建的内容保留，不会回到备份那一天的原样。'
+          + (opts.completeBundle === false ? '这份文件只有变化的分类，未包含的分类保持现状。'
+            : restoreLocalMode ? '这份备份段落不齐（旧备份可能没有相册/梦记等段），缺的段保持现状不动。' : '服务器段同样合并写回。')
+          + '已永久销毁的记忆不会复活；Latent 活副本不受影响。'
+        : (kindId === 'chat' && target ? '会替换这位助手当前的聊天记录。' : '这一类按并集恢复，备份之后新建的内容保留，其他分类保持现状。')
+    const message = '从「' + sourceName + '」恢复' + (opts.label || kind.label) + '？\n'
+      + scopeLine + '\n' + semanticsLine + '\n包含：' + details
+      + (converted.crossMode ? '\n跨模式恢复会保留当前连接模式，并迁移记忆、图片和 MCP 配置。' : '')
+      + (native ? '\n恢复前会先自动存一份当前数据的保险备份。' : '\n当前环境无法存恢复前保险备份，请确认已有手动备份。')
+    let restoreMode: 'merge' | 'replace' = 'merge'
+    if (replaceable) {
+      const choice = await chooseDialog({
+        title: '恢复' + (opts.label || kind.label), message, danger: true,
+        choices: [
+          { label: '并集恢复', value: 'merge' },
+          { label: '回到那一天', value: 'replace', danger: true },
+        ],
+      })
+      if (choice !== 'merge' && choice !== 'replace') return
+      restoreMode = choice
+    } else {
+      const ok = await confirmDialog({
+        title: '恢复' + (opts.label || kind.label), message,
+        confirmLabel: '恢复', danger: true,
+      })
+      if (!ok) return
+    }
     if (isLocalMode() !== restoreLocalMode) throw new Error('连接模式已变化，请重新选择备份')
-    // 先立恢复标记：App 的聊天防抖落盘看到标记会丢弃旧 pending，
-    // 不会在恢复写盘后把旧内存聊天写回覆盖。
     try {
       sessionStorage.setItem('ai-home.afterRestorePage', 'settings')
       sessionStorage.setItem('ai-home.afterRestoreSection', 'data')
     } catch { /* sessionStorage 不可用时仍可正常恢复，只是回到默认页 */ }
-    // 恢复前保险：当前整体数据先存一份并读回校验，存不好就不恢复。
     if (native) await savePreRestoreBackup(people)
-    const prepared = await prepareBackupAttachments(kindId, payload.data?.indexed, converted.server, restoreLocalMode)
+    // 分类恢复时 indexed 段同样按类裁：附件归聊天、主题素材归设置。
+    const indexedForRestore = opts.categoryId === 'chat'
+      ? (payload.data?.indexed?.attachments !== undefined ? { attachments: payload.data.indexed.attachments } : undefined)
+      : opts.categoryId === 'settings'
+        ? (payload.data?.indexed?.customAssets !== undefined ? { customAssets: payload.data.indexed.customAssets } : undefined)
+        : opts.categoryId ? undefined : payload.data?.indexed
+    const prepared = await prepareBackupAttachments(kindId, indexedForRestore, converted.server, restoreLocalMode)
+    const memoryCategory = !opts.categoryId || opts.categoryId === 'memory'
     await executeBackupRestore({
       storage: localStorage,
       local,
+      mode: restoreMode,
+      snapshotMerge: !!opts.categoryId || scoped,
+      clearVectors: restoreMode === 'replace' ? () => vectorStore().clearAll() : undefined,
       markPending: needsRestoredSnapshotSync(local, kindId, restoreLocalMode, converted.crossMode),
       memoryBackup,
-      memoryTombstones: restoreLocalMode && kind.serverMemory ? payload.data?.memoryTombstones : undefined,
-      dreamBackup: restoreLocalMode && kind.serverMemory ? payload.data?.dreaming : undefined,
-      emotionBackup: restoreLocalMode && kind.serverMemory ? payload.data?.emotionStates : undefined,
+      memoryTombstones: restoreLocalMode && kind.serverMemory && memoryCategory ? payload.data?.memoryTombstones : undefined,
+      dreamBackup: restoreLocalMode && kind.serverMemory && memoryCategory ? payload.data?.dreaming : undefined,
+      emotionBackup: restoreLocalMode && kind.serverMemory && memoryCategory ? payload.data?.emotionStates : undefined,
+      albumBackup: (kindId === 'full' || kindId === 'memory') && memoryCategory ? payload.data?.albums : undefined,
       chatAssistant:kindId === 'chat' ? target?.id : undefined,
       useIndexedChats:restoreLocalMode && (kindId==='chat'||kindId==='full'),
-      applyIndexed: () => applyBackupIndexed(kindId, prepared.indexed, undefined, {preserveExisting:!!target}),
+      applyIndexed: () => applyBackupIndexed(kindId, prepared.indexed, undefined, {preserveExisting:!!target, replace: restoreMode === 'replace'}),
       syncServer: async () => {
         if (restoreLocalMode) return
         const server = converted.server
@@ -284,8 +339,6 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         }
       },
     })
-    // 恢复需要整页刷新才能让所有 useState 从新的 localStorage / 快照重新初始化。
-    // 刷新前把用户当前所在的设置页记到 sessionStorage，避免每次恢复都被默认首页接管。
     try {
       sessionStorage.setItem('ai-home.afterRestorePage', 'settings')
       sessionStorage.setItem('ai-home.afterRestoreSection', 'data')
@@ -312,6 +365,31 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     setMessage('已导入 ' + summary.vendors + ' 个供应商、' + summary.models + ' 个模型。到「供应商」或聊天模型面板选用即可。')
   }
 
+  // 束分项恢复：聊天/记忆必须先选一位助手或明说全部，绝不默认覆盖
+  // 全部助手；设置/世界书是全局数据，确认框明示。
+  async function applyBundleCategory(payload: any, categoryId: string, sourceName: string) {
+    const label = BACKUP_CATEGORIES.find(c => c.id === categoryId)?.label || categoryId
+    if (categoryId === 'chat' || categoryId === 'memory') {
+      const choice = await chooseDialog({
+        title: '恢复「' + label + '」恢复谁的？',
+        message: '这份分类备份里有全部助手的' + label + '。选一位只恢复他/她，其他助手不受影响；选「全部助手」则全部恢复。',
+        choices: [
+          ...assistants.map(assistant => ({ label: assistant.name, value: assistant.id })),
+          { label: '全部助手', value: '__all__', danger: true },
+        ],
+      })
+      if (choice === '__all__') {
+        await applyRestore(payload, 'full', sourceName, undefined, { label, categoryId, allAssistants: true })
+      } else {
+        const assistant = assistants.find(item => item.id === choice)
+        if (!assistant) return
+        await applyRestore(payload, categoryId, sourceName, assistant, { label, categoryId })
+      }
+      return
+    }
+    await applyRestore(payload, 'full', sourceName, undefined, { label, categoryId })
+  }
+
   async function handleRestoreText(text: string, kindId: string, sourceName: string) {
     const bundle = parseBundle(text)
     if (bundle) {
@@ -320,13 +398,12 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       const categoryId = categoryByKind[kindId]
       if (categoryId) {
         const payload = await decodeBundleCategory(bundle, categoryId)
-        const label = BACKUP_CATEGORIES.find(c => c.id === categoryId)?.label || categoryId
-        await applyRestore(payload, 'full', sourceName, undefined, { label, categoryId })
+        await applyBundleCategory(payload, categoryId, sourceName)
       } else {
         const merged = mergeCategoryPayloads(await decodeBundle(bundle))
         await attachBackupManifest(merged)
         const complete = bundleRestoreLabel(bundle.categories) === '全部'
-        await applyRestore(merged, 'full', sourceName, undefined, { label: complete ? '全部（完整恢复）' : '恢复本次变化（仅这份文件里有变化的分类，其他保持现状）' })
+        await applyRestore(merged, 'full', sourceName, undefined, { label: complete ? '全部（完整恢复）' : '恢复本次变化（仅这份文件里有变化的分类，其他保持现状）', completeBundle: complete })
       }
       return
     }
@@ -505,13 +582,12 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       if (!bundle) throw new Error('这不是新版分类备份文件')
       if (categoryId) {
         const payload = await decodeBundleCategory(bundle, categoryId)
-        const label = BACKUP_CATEGORIES.find(c => c.id === categoryId)?.label || categoryId
-        await applyRestore(payload, 'full', entry.name, undefined, { label, categoryId })
+        await applyBundleCategory(payload, categoryId, entry.name)
       } else {
         const merged = mergeCategoryPayloads(await decodeBundle(bundle))
         await attachBackupManifest(merged)
         const complete = bundleRestoreLabel(bundle.categories) === '全部'
-        await applyRestore(merged, 'full', entry.name, undefined, { label: complete ? '全部（完整恢复）' : '恢复本次变化（仅本行有变化的分类，其他保持现状）' })
+        await applyRestore(merged, 'full', entry.name, undefined, { label: complete ? '全部（完整恢复）' : '恢复本次变化（仅本行有变化的分类，其他保持现状）', completeBundle: complete })
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '恢复失败')

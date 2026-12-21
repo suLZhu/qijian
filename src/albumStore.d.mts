@@ -5,3 +5,5 @@ export function listAlbum(person:string):Promise<AlbumPhoto[]>
 export function albumAsset(row:AlbumPhoto):Promise<Blob|null>
 export function addAlbumPhoto(person:string,blob:Blob,options?:{note?:string;date?:string}):Promise<AlbumPhoto>
 export function editAlbumPhoto(person:string,id:string,patch:{note?:string;date?:string;pinned?:boolean;trash?:boolean}):Promise<void>
+export function exportAlbumSnapshot(db?:any):Promise<{rows:any[];assets:any[]}>
+export function restoreAlbumSnapshot(snapshot:any,options?:{replace?:boolean},db?:any):Promise<()=>Promise<void>>

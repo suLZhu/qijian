@@ -246,17 +246,23 @@ async function loadHeavyLocalCache() {
 async function migrateOrLoad(storage) {
   const raw = storage?.getItem(STATE_KEY) ?? null
   const stored = parseState(raw)
-  await loadHeavyLocalCache().catch(() => {})
+  if (idbStateAvailable() || memoryFallbackAllowed()) {
+    // 镜像缓存加载失败 = spill 键（群聊/世界书/记忆镜像…）可能只在 IDB
+    // 里读不到。绝不吞掉装没事：向上抛，warmup 标 backupSafe:false，
+    // 备份导出据此拒绝出包，不生成看似完整实则缺项的文件。
+    try { await loadHeavyLocalCache() }
+    catch (error) { throw new Error('大体积数据预热失败：' + String(error?.message || error), { cause: error }) }
+  }
   if (!idbStateAvailable() && !memoryFallbackAllowed()) {
     // 浏览器无 IndexedDB：不迁移、旧数据原样保留，错误可见。
     if (hasHeavyStateFields(stored)) {
       const error = new Error('此设备 IndexedDB 不可用，大体积数据仍保存在原位置，未迁移')
       noteError(storage, error)
       cachedState = stored; cachedStorage = storage; cachedLightRaw = raw
-      return { ok: false, migrated: false, error: error.message }
+      return { ok: false, migrated: false, backupSafe: true, error: error.message }
     }
     cachedState = stored; cachedStorage = storage; cachedLightRaw = raw
-    return { ok: true, migrated: false }
+    return { ok: true, migrated: false, backupSafe: true }
   }
   const heavyRecord = await idbGet(HEAVY_RECORD)
   const storedHeavy = object(heavyRecord?.fields) ? heavyRecord.fields : null
@@ -278,13 +284,15 @@ async function migrateOrLoad(storage) {
       try { storage.setItem(STATE_MARKER_KEY, 'indexed') } catch { /* 标记写不进下次幂等重迁 */ }
       noteError(storage, null)
       cachedState = { ...light, ...fields }; cachedStorage = storage; cachedLightRaw = lightRaw
-      return { ok: true, migrated: true }
+      return { ok: true, migrated: true, backupSafe: true }
     } catch (error) {
       // 回滚路径：localStorage 旧快照未动（或仅标记未写），GET 继续返回
       // 完整旧数据；下次启动/读取自动重试。IDB 里可能已有副本，不冲突。
       noteError(storage, error)
-      cachedState = stored; cachedStorage = storage; cachedLightRaw = raw
-      return { ok: false, migrated: false, error: String(error?.message || error) }
+      // 备份仍安全：镜像缓存已加载，LS 旧快照完整，IDB 里独有的大字段
+      // 并进缓存供导出叠回，不缺项。
+      cachedState = { ...(storedHeavy || {}), ...stored }; cachedStorage = storage; cachedLightRaw = raw
+      return { ok: false, migrated: false, backupSafe: true, error: String(error?.message || error) }
     }
   }
   cachedState = stored || storedHeavy ? { ...(stored || {}), ...(storedHeavy || {}) } : null
@@ -293,7 +301,7 @@ async function migrateOrLoad(storage) {
     try { storage?.setItem(STATE_MARKER_KEY, 'indexed') } catch { /* 忽略 */ }
     noteError(storage, null)
   }
-  return { ok: true, migrated: false }
+  return { ok: true, migrated: false, backupSafe: true }
 }
 
 // 启动预热 + 老数据自动迁移。永不抛错：失败返回 {ok:false,error}，
@@ -309,7 +317,7 @@ export function warmupIdbState(storage = defaultStorage()) {
       lastWarmup = await migrateOrLoad(storage)
     } catch (error) {
       noteError(storage, error)
-      lastWarmup = { ok: false, migrated: false, error: String(error?.message || error) }
+      lastWarmup = { ok: false, migrated: false, backupSafe: false, error: String(error?.message || error) }
       if (!cachedState) cachedState = parseState(storage?.getItem(STATE_KEY))
     }
     return lastWarmup
@@ -377,7 +385,7 @@ export async function writeLocalState(state, storage = defaultStorage(), options
     }
     noteError(storage, null)
     cachedState = skipHeavy ? { ...light, ...cachedHeavy } : state; cachedStorage = storage; cachedLightRaw = lightRaw
-    lastWarmup = { ok: true, migrated: true }
+    lastWarmup = { ok: true, migrated: true, backupSafe: true }
     return { updatedAt, storage: 'indexed' }
   })
   run.then(value => job.waiters.forEach(w => w.resolve(value)), error => job.waiters.forEach(w => w.reject(error)))
@@ -467,9 +475,14 @@ export function stripMirroredHeavyFields(state, storage = defaultStorage()) {
 }
 // 备份导出：把 IDB 里的镜像键与完整快照叠回 local 收集结果，
 // 保证导出文件与旧格式 100% 同构（完整 ai-home.local.state 字符串）。
+export function heavyLocalEntries() { return [...heavyLocalCache.entries()] }
 export async function overlayIdbBackupLocal(local, storage = defaultStorage()) {
   if (!object(local) || storage !== defaultStorage()) return local
-  await warmupIdbState(storage)
+  const status = await warmupIdbState(storage)
+  if (status && status.backupSafe === false) {
+    throw new Error('大体积数据预热失败（' + (status.error || '原因不明')
+      + '），已拒绝生成可能缺项的备份；请重启应用后重试，旧备份未动')
+  }
   for (const [key, value] of heavyLocalCache) local[key] = value
   if (cachedState && (stateStorageMigrated(storage) || hasHeavyStateFields(cachedState))) {
     local[STATE_KEY] = JSON.stringify(cachedState)
@@ -557,4 +570,5 @@ export function __resetIdbStateForTests() {
   cachedStorage = null
   warmupPromise = null
   lastWarmup = null
+  dbPromise = null
 }

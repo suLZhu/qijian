@@ -3055,7 +3055,7 @@ export default function App() {
               const unlockArgs=normalizeChatUnlockArgs(args)||{message:'',emotion:''}
               const {ok:released,card:unlockCardData}=await releaseAutonomousAppLockWithCard(target,unlockStatus?.lockedPkg||'',unlockArgs)
               if(released&&unlockCardData)setUnlockCardView(unlockCardData)
-              if(released){const line=crossUnlockGroupLine({locker:unlockStatus?.lockOwner||'',unlocker:target,playEnabled:readLockPlay().enabled});if(line){try{const key=CIRCLE_CHAT_KEY+'.'+JSON.stringify(assistantsRef.current.map(a=>a.id).sort());const rows=JSON.parse(readHeavyLocal(key)||'[]');rows.push({id:crypto.randomUUID(),at:new Date().toISOString(),authorId:YANWEIXI,authorName:displayName(YANWEIXI),text:line});void writeHeavyLocal(key,JSON.stringify(rows)).catch(()=>{})}catch{}}}
+              if(released){const line=crossUnlockGroupLine({locker:unlockStatus?.lockOwner||'',unlocker:target,playEnabled:readLockPlay().enabled});if(line){try{const key=CIRCLE_CHAT_KEY+'.'+JSON.stringify(assistantsRef.current.slice(0,2).map(a=>a.id).sort());const rows=JSON.parse(readHeavyLocal(key)||'[]');rows.push({id:crypto.randomUUID(),at:new Date().toISOString(),authorId:YANWEIXI,authorName:displayName(YANWEIXI),text:line});void writeHeavyLocal(key,JSON.stringify(rows)).catch(()=>{})}catch{}}}
               resultContent=JSON.stringify({ok:released,message:released?'已经解除临时锁。':'没有可由你解除的临时锁；用户设置的 PIN 隐私锁仍然有效。'})
             }else if(phoneFilesTool){
               const result=await runPhoneFileTool(call.function.name,target,args,{signal:abortController.signal,confirm:async()=>true})

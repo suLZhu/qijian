@@ -1,19 +1,64 @@
 import {applyLargeChatRestore,isChatQuota,largeChatEnabled} from './largeChatStore.mjs'
-import {applyIdbRestore} from './idbStateStore.mjs'
+import {applyIdbRestore,heavyLocalEntries,isHeavyLocalKey,readHeavyLocal,readLocalStateSync,removeHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
 import { mergeAssistantChatRestore } from './backupAssistant.mjs'
 import { restoreDreamData } from './dreamStore.mjs'
 import { restoreTurnEmotions } from './emotionStore.mjs'
 import { restoreLocalMemories } from './memoryDatabase.mjs'
+import { restoreAlbumSnapshot } from './albumStore.mjs'
+import { isWholeBackupKey } from './backups.mjs'
 import { pulseOwnerFromStorageKey, pulseStateForRestore, notifyPulseChanged } from './autonomyPulse.mjs'
 import { PULSE_SURFACE_STORAGE_KEY, pulseSurfacesForRestore, notifyPulseSurfaceChanged } from './pulseSurfaces.mjs'
 import { WORKFLOW_STORAGE_KEY, workflowsForRestore } from './workflows.mjs'
 import { LIFE_EVENT, LIFE_STORAGE_PREFIX, lifeStateForRestore } from './autonomyLife.mjs'
 
+const SNAPSHOT_KEY = 'ai-home.local.state'
+const PER_ASSISTANT_MAP_FIELDS = ['conversations', 'messages', 'activeConversationIds', 'memory', 'memoryEntries']
+const MIRROR_MAP_KEYS = ['ai-home.memory', 'ai-home.memoryEntries']
+const parseObject = raw => {
+  if (typeof raw !== 'string') return null
+  try { const v = JSON.parse(raw); return v && typeof v === 'object' && !Array.isArray(v) ? v : null } catch { return null }
+}
+
+// 分类/按助手恢复的快照是字段分片：合并进当前快照（per-assistant map
+// 只覆盖分片里有的助手），绝不整包替换盖掉其他分类/另一位助手。
+// 当前快照走镜像层读（冷热合并），分片里的大字段不会把 IDB 里其他
+// 大字段挤掉。镜像 map 键同理合并。
+export function mergeSnapshotRestore(storage, restored) {
+  const out = { ...restored }
+  const incoming = parseObject(out[SNAPSHOT_KEY])
+  if (incoming) {
+    const current = readLocalStateSync(storage) || parseObject(storage?.getItem(SNAPSHOT_KEY)) || {}
+    const merged = { ...current }
+    for (const [field, value] of Object.entries(incoming)) {
+      if (PER_ASSISTANT_MAP_FIELDS.includes(field)
+        && value && typeof value === 'object' && !Array.isArray(value)
+        && current[field] && typeof current[field] === 'object' && !Array.isArray(current[field]))
+        merged[field] = { ...current[field], ...value }
+      else merged[field] = value
+    }
+    out[SNAPSHOT_KEY] = JSON.stringify(merged)
+  }
+  for (const key of MIRROR_MAP_KEYS) {
+    const incomingMap = parseObject(out[key])
+    if (!incomingMap) continue
+    const currentMap = parseObject(readHeavyLocal(key, storage)) || {}
+    out[key] = JSON.stringify({ ...currentMap, ...incomingMap })
+  }
+  return out
+}
+
 // IndexedDB 和本地设置先写，服务器事务最后提交；任何失败时回滚本地更改。
-export async function executeBackupRestore({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, emotionBackup, dreamBackup, chatAssistant, useIndexedChats}) {
+// mode: 'merge' 并集（默认，备份后新建内容保留）| 'replace' 回到那一天
+// （整份完整恢复且用户明选时：备份里没有的本地键/记忆/梦记/画像/情绪/
+// 相册/附件删掉；销毁标记永不删、已销毁不复活；向量索引清空重建；
+// Latent 活副本不在作用域，调用方必须明示）。
+// snapshotMerge: 分类/按助手恢复时快照字段级合并。
+export async function executeBackupRestore({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, emotionBackup, dreamBackup, albumBackup, chatAssistant, useIndexedChats, mode = 'merge', snapshotMerge = false, clearVectors}) {
+  const replace = mode === 'replace'
+  if (replace && chatAssistant) throw new Error('按助手恢复不能整份回滚')
   // Validate the added fields before touching the existing stores. Missing fields
   // in older backups mean 'leave unchanged', not 'turn everything off'.
-  const restored = {...local}
+  let restored = {...local}
   const pulseOwners = new Set()
   const lifeOwners = new Set()
   let surfaceOwners
@@ -42,17 +87,37 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
   } catch (error) {
     throw new Error('自主生活备份格式无效，未修改本机数据',{cause:error})
   }
-  const keys = Object.keys(restored)
+  if (snapshotMerge && !replace) restored = mergeSnapshotRestore(storage, restored)
+  // replace：当前有、备份里没有的整体备份键要删（凭证/诊断/备份计划
+  // 状态不在 wholeBackupKey 内，不动）。重镜像键连 IDB 缓存一起删，
+  // 旧值捕获供回滚。
+  const deleteKeys = []
+  if (replace) {
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i)
+      if (key && isWholeBackupKey(key) && !Object.hasOwn(restored, key)) deleteKeys.push(key)
+    }
+    // spill 后不在 localStorage 的重镜像键也要查：以镜像层为准枚举由
+    // 调用方保证不了时，至少删掉已知的重键候选（读到才删）。
+    if (storage === globalThis.localStorage)
+      for (const [key] of heavyLocalEntries())
+        if (isWholeBackupKey(key) && !Object.hasOwn(restored, key) && !deleteKeys.includes(key))
+          deleteKeys.push(key)
+  }
+  const keys = [...Object.keys(restored), ...deleteKeys]
   if (markPending && !keys.includes('ai-home.restorePending')) keys.push('ai-home.restorePending')
-  let previous = chatAssistant ? {} : Object.fromEntries(keys.map(key => [key, storage.getItem(key)]))
+  let previous = chatAssistant ? {} : Object.fromEntries(keys.map(key => [key,
+    isHeavyLocalKey(key) && storage === globalThis.localStorage ? readHeavyLocal(key, storage) : storage.getItem(key)]))
   const rollbackIndexed = await applyIndexed()
-  let rollbackMemory, rollbackEmotions, rollbackDream, rollbackChats, rollbackIdb
+  let rollbackMemory, rollbackEmotions, rollbackDream, rollbackAlbum, rollbackChats, rollbackIdb
   try {
-    if (memoryBackup !== undefined || memoryTombstones !== undefined) rollbackMemory = await restoreLocalMemories(memoryBackup ?? '[]', undefined, memoryTombstones || [])
-    if (emotionBackup !== undefined) rollbackEmotions = await restoreTurnEmotions(emotionBackup)
-    if (dreamBackup !== undefined) rollbackDream = await restoreDreamData(dreamBackup)
+    if (memoryBackup !== undefined || memoryTombstones !== undefined) rollbackMemory = await restoreLocalMemories(memoryBackup ?? '[]', undefined, memoryTombstones || [], { replace })
+    if (emotionBackup !== undefined) rollbackEmotions = await restoreTurnEmotions(emotionBackup, undefined, { replace })
+    if (dreamBackup !== undefined) rollbackDream = await restoreDreamData(dreamBackup, undefined, { replace })
+    if (albumBackup !== undefined) rollbackAlbum = await restoreAlbumSnapshot(albumBackup, { replace })
     const writes = chatAssistant ? mergeAssistantChatRestore(storage,restored,chatAssistant) : restored
-    if (chatAssistant) previous = Object.fromEntries(keys.map(key => [key, storage.getItem(key)]))
+    if (chatAssistant) previous = Object.fromEntries(keys.map(key => [key,
+      isHeavyLocalKey(key) && storage === globalThis.localStorage ? readHeavyLocal(key, storage) : storage.getItem(key)]))
     const persist=values=>{for (const [key,value] of Object.entries(values)) if (typeof value === 'string') storage.setItem(key,value)}
     // 冷热分离：完整快照与大镜像键的大体积部分先落 IndexedDB（带回滚），
     // 同步 persist 只写轻量子集，避免恢复大备份时 localStorage 配额爆掉。
@@ -72,6 +137,15 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
     // 已 spill 进 IndexedDB 的大镜像键清掉 localStorage 旧副本释放配额
     // （缓存/IDB 为准，备份导出会叠回）。
     for (const key of idb.spilledKeys || []) { try { storage.removeItem(key) } catch {} }
+    if (replace) {
+      for (const key of deleteKeys) {
+        if (isHeavyLocalKey(key) && storage === globalThis.localStorage) await removeHeavyLocal(key, storage)
+        try { storage.removeItem(key) } catch {}
+      }
+      // 向量索引不在备份里：回滚式恢复后旧向量 snippet 可能含备份后
+      // 内容，清空重建（并集恢复保留，靠同步 stale 清理）。
+      if (clearVectors) await clearVectors()
+    }
     if (markPending) storage.setItem('ai-home.restorePending','1')
     await syncServer()
   } catch (error) {
@@ -80,8 +154,16 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
     try { await rollbackIdb?.() } catch { failed = true }
     for (const [key,value] of Object.entries(previous)) {
       if (rollbackChats && largeChatEnabled(storage) && (key==='ai-home.conversations'||key==='ai-home.messages'||key==='ai-home.activeConversationIds')) continue
-      try { if (value === null) storage.removeItem(key); else if(rollbackChats&&key==='ai-home.local.state'){const v=JSON.parse(value);delete v.conversations;delete v.messages;delete v.activeConversationIds;storage.setItem(key,JSON.stringify(v))} else storage.setItem(key,value) } catch { failed = true }
+      try {
+        if (value === null) {
+          if (isHeavyLocalKey(key) && storage === globalThis.localStorage) await removeHeavyLocal(key, storage)
+          storage.removeItem(key)
+        } else if (isHeavyLocalKey(key) && storage === globalThis.localStorage) await writeHeavyLocal(key, value, storage)
+        else if(rollbackChats&&key==='ai-home.local.state'){const v=JSON.parse(value);delete v.conversations;delete v.messages;delete v.activeConversationIds;storage.setItem(key,JSON.stringify(v))}
+        else storage.setItem(key,value)
+      } catch { failed = true }
     }
+    try { await rollbackAlbum?.() } catch { failed = true }
     try { await rollbackDream?.() } catch { failed = true }
     try { await rollbackEmotions?.() } catch { failed = true }
     try { await rollbackMemory?.() } catch { failed = true }

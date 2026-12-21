@@ -10,7 +10,7 @@ const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.chatStorage.v1','ai-home.local.sta
 // 诊断/调试数据不进常规备份：记忆调试面板存的是原始查询与召回片段
 // （ai-home.memoryDebug.v1.<person>），请求诊断/工具调试/生成打点存的是
 // 原始请求与工具返回片段。它们只是本机排查材料，恢复时也不带回
-// （localKeysForRestore 同走 wholeBackupKey，老备份里的诊断键同样被滤掉），
+// （localKeysForRestore 同走 isWholeBackupKey，老备份里的诊断键同样被滤掉），
 // 正常聊天与记忆键不受影响。
 const DIAGNOSTIC_LOCAL_KEY_PREFIXES = ['ai-home.memoryDebug.', 'ai-home.requestDiag', 'ai-home.toolDebug', 'ai-home.genDebug', 'ai-home.bootDiag']
 export const isDiagnosticLocalKey = key => DIAGNOSTIC_LOCAL_KEY_PREFIXES.some(prefix => String(key || '').startsWith(prefix))
@@ -32,7 +32,7 @@ const audienceKey=key=>{
     return Array.isArray(pair)&&pair.length===2&&pair.every(x=>typeof x==='string'&&x)}catch{return false}
 }
 const qijianBackupKey=key=>QIJIAN_BACKUP_KEYS.has(key)||canonicalOwnerKey(key,'qijian.autonomyLife.v1.')||audienceKey(key)
-const wholeBackupKey=key=>!excludedLocalKey(key)&&(key.startsWith('ai-home.')||
+export const isWholeBackupKey=key=>!excludedLocalKey(key)&&(key.startsWith('ai-home.')||
   key===PULSE_SURFACE_STORAGE_KEY||!!pulseOwnerFromStorageKey(key)||qijianBackupKey(key))
 
 export const BACKUP_KINDS = [
@@ -59,7 +59,7 @@ export function collectBackupLocal(storage, kindId) {
   if (kind.all) {
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i)
-      if (!key || !wholeBackupKey(key)) continue
+      if (!key || !isWholeBackupKey(key)) continue
       out[key] = backupValue(key, storage.getItem(key) || '')
     }
     return out
@@ -86,7 +86,7 @@ export function localKeysForRestore(payload, kindId) {
     const source = payload.data.local && typeof payload.data.local === 'object' ? payload.data.local : {}
     // A category restore must never overwrite unrelated settings, even with a malformed file.
     if (kind.all) return sanitizeRestore(Object.fromEntries(Object.entries(source).filter(([key,value]) =>
-      wholeBackupKey(key) && typeof value === 'string')))
+      isWholeBackupKey(key) && typeof value === 'string')))
     return sanitizeRestore(Object.fromEntries(Object.entries(source).filter(([key,value]) => typeof value === 'string' && ((kind.keys || []).includes(key) || (kind.keyPrefixes || []).some(prefix => key.startsWith(prefix))))))
   }
   if (payload.kind === 'full' && kindId !== 'full') {

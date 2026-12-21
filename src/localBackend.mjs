@@ -10,6 +10,7 @@ import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { INTIMATE_MEMORY_LEVEL, isPrivateMemory, memoryPrivacyLevel } from './memoryPrivacy.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 import { cleanupRepeatedMentions, repeatedBlockedControl } from './repeatedMentions.mjs'
+import { propagateDestroy, readDestroyedIntercept, interceptDestroyedResult, textMatchesFingerprints } from './destroyPropagation.mjs'
 import { emotionTurnId } from './emotionStore.mjs'
 import { inMemoryPartition, memoryIdempotencyKey, memoryKey, normalizeMemory, reviseMemory } from './memorySchema.mjs'
 import { eligibleForRecall, recordMemoryRecall, softArchiveMemory, tierForMemory } from './memoryActivity.mjs'
@@ -152,7 +153,7 @@ export async function exportLocalAttachments() {
 }
 
 // 原子合并：只改备份提供的 id，返回这些 id 的旧值供后续操作失败时回滚。
-export async function applyLocalAttachments(records, {preserveExisting = false} = {}) {
+export async function applyLocalAttachments(records, {preserveExisting = false, replace = false} = {}) {
   if (!Array.isArray(records) || records.some(r => !r || !/^[0-9a-f-]{36}$/i.test(r.id) || typeof r.data !== 'string' || r.data.length > 32 * 1024 * 1024 || typeof r.mime !== 'string')) throw new Error('附件备份数据无效')
   if (new Set(records.map(r => r.id)).size !== records.length) throw new Error('附件备份包含重复编号')
   const db = await openAttDb()
@@ -169,6 +170,18 @@ export async function applyLocalAttachments(records, {preserveExisting = false} 
         }
         previous.push({id:record.id, value:existing ?? null})
         putAttachment(store, record)
+      }
+    }
+    if (replace) {
+      // 回到那一天：备份里没有的附件删掉，旧值进 previous 供回滚。
+      const incomingIds = new Set(records.map(r => r.id))
+      const all = store.getAll()
+      all.onsuccess = () => {
+        for (const existing of all.result || []) {
+          if (incomingIds.has(existing.id)) continue
+          previous.push({id:existing.id, value:existing})
+          store.delete(existing.id)
+        }
       }
     }
     tx.oncomplete = () => resolve(previous)
@@ -887,7 +900,10 @@ export async function localHandle(path, init) {
       const {person, action, confirmId} = await readBody(init)
       const id = decodeURIComponent(memRec[1])
       if (typeof person !== 'string' || !person || !['trash','restore','destroy'].includes(action)) return json(400,{error:'无效的记忆删除请求'})
-      return await memoryTransaction(person,(rows,store,controls,saveControl)=>{
+      // 销毁前先留副本供传播清理（向量/中期/画像/梦记/死状态/Latent 拦截）。
+      const destroying = action === 'destroy'
+        ? (await memoryTransaction(person)).find(row => row.id === id) : null
+      const response = await memoryTransaction(person,(rows,store,controls,saveControl)=>{
         const record = rows.find(row=>row.id === id)
         if (!record) return json(404,{error:'记忆不存在'})
         if (action === 'destroy') {
@@ -904,6 +920,12 @@ export async function localHandle(path, init) {
         }
         return json(200,{ok:true})
       })
+      if (action === 'destroy' && destroying && response.status === 200) {
+        const propagation = await propagateDestroy(person, destroying, { storage: store() })
+        return json(200,{ok:true,destroyed:true,propagation,latentLiveCopy:true,
+          notice:'本机副本已清理（向量/中期摘要/画像/梦记/旧记忆状态）。Latent 服务器上若有同一事实的活副本，栖间没有删除工具，已在本机登记拦截、不会再召回带回；要彻底删需在 Latent 服务端处理。此前导出的备份与固定目录旧快照仍可能保留副本。'})
+      }
+      return response
     }
     if (p === '/api/memory/source' && method === 'POST') {
       const {person, sessionId, action, quote} = await readBody(init)
@@ -1293,6 +1315,10 @@ export async function localHandle(path, init) {
             const problem=latentAppendProblem(b.arguments)
             if(problem)return json(400,{error:problem})
           }
+          // 已销毁内容不许再写回 Latent 活副本。
+          if (['latent_append','latent_supersede','latent_correct'].includes(callName)
+            && textMatchesFingerprints(JSON.stringify(b.arguments || {}), readDestroyedIntercept(person, store())))
+            return json(409,{error:'这条内容已被用户永久销毁，已拦截写入 Latent，不再保存。'})
         }
         const tools = await mcpTools(row.url, accessToken, poolId, accessHeaders, init?.signal, row.provider)
         if (mcpMatch[2] === 'tools') {
@@ -1316,7 +1342,11 @@ export async function localHandle(path, init) {
         const args = row.provider === 'latent'
           ? sanitizeLatentArguments(normalizedArgs, b.context)
           : normalizedArgs
-        const result = await localMcpPool.use(poolId, JSON.stringify([row.url,accessToken,accessHeaders || {},row.provider]), {url:row.url,token:accessToken,headers:accessHeaders || {},provider:row.provider}, client => client.rpc('tools/call', {name, arguments: args}))
+        const rawResult = await localMcpPool.use(poolId, JSON.stringify([row.url,accessToken,accessHeaders || {},row.provider]), {url:row.url,token:accessToken,headers:accessHeaders || {},provider:row.provider}, client => client.rpc('tools/call', {name, arguments: args}))
+        // Latent 活副本拦截：已销毁片段不带回模型面前，占位明示。
+        const result = row.provider === 'latent'
+          ? interceptDestroyedResult(rawResult, readDestroyedIntercept(person, store())).result
+          : rawResult
         return json(200, { result })
       } catch (e) { return json(502, { error: e.message || 'MCP 调用失败' }) }
     }

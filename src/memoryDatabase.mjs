@@ -271,7 +271,7 @@ export async function memoryTransaction(person, mutate, db, partition, controlId
   })
 }
 
-export async function restoreLocalMemories(raw, db, tombstones = []) {
+export async function restoreLocalMemories(raw, db, tombstones = [], { replace = false } = {}) {
   const incoming = legacyRecords({getItem: () => raw})
   if (!Array.isArray(tombstones)) throw new Error('记忆销毁标记格式无效')
   const incomingTombstones = tombstones.map(normalizeTombstone)
@@ -327,8 +327,10 @@ export async function restoreLocalMemories(raw, db, tombstones = []) {
         controls.put(control); noteControl(controlKey, beforeControl, control); priorControls.set(controlKey, control)
       }
     }
+    const incomingKeys = new Set()
     for (const row of incoming) {
       const normalized = normalizeMemory(row)
+      incomingKeys.add(JSON.stringify(memoryKey(normalized)))
       const key = JSON.stringify(memoryKey(normalized))
       if (destroyed.has(key)) {
         // Never resurrect: also drop a live copy if one somehow exists.
@@ -338,14 +340,23 @@ export async function restoreLocalMemories(raw, db, tombstones = []) {
       }
       const before = prior.get(key)
       // An older backup must not un-trash or un-reject a newer local state.
-      if (before && String(before.updatedAt||'') >= String(normalized.updatedAt||'') &&
+      // replace（回到那一天，用户明选）除外：以备份为准，但销毁标记仍胜。
+      if (!replace && before && String(before.updatedAt||'') >= String(normalized.updatedAt||'') &&
           ((before.deletedAt && !normalized.deletedAt) ||
            (before.lifecycle === 'rejected' && normalized.lifecycle !== 'rejected'))) continue
-      const after = mergeRestoredMemory(before,before ? reviseMemory(before, {
+      const after = replace ? normalized : mergeRestoredMemory(before,before ? reviseMemory(before, {
         ...normalized,
         history:[...new Map([...before.history,...normalized.history].map(revision=>[JSON.stringify(revision),revision])).values()],
       }, 'restore', new Date().toISOString()) : normalized)
       if (JSON.stringify(after) !== JSON.stringify(before)) { store.put(after); noteItem(key, before, after) }
+    }
+    if (replace) {
+      // 回到那一天：备份里没有的记忆删掉；销毁标记（controls）永不删，
+      // 已销毁的不会因回滚复活。删除进 changes，失败可回滚。
+      for (const [key, before] of prior) {
+        if (incomingKeys.has(key) || destroyed.has(key)) continue
+        store.delete(memoryKey(before)); noteItem(key, before, undefined)
+      }
     }
     return [...changes.values()]
   })

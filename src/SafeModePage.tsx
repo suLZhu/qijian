@@ -6,7 +6,7 @@ import './StartupErrorBoundary.css'
 import { isLocalMode } from './apiBase.mjs'
 import { localKeysForRestore, parseBackup, backupFileName, BACKUP_DIR_LABEL } from './backups.mjs'
 import { attachBackupManifest, verifyBackupManifest } from './backupManifest.mjs'
-import { bundleModeFromName, decodeBundle, mergeCategoryPayloads, parseBundle, saveVerifiedBackupFile } from './backupPlan.mjs'
+import { bundleModeFromName, decodeBundle, isCompleteBackupName, isCompleteBundleCategories, mergeCategoryPayloads, parseBundle, saveVerifiedBackupFile } from './backupPlan.mjs'
 import { buildBackupPayload, savePreRestoreBackup } from './backupService.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from './backupRestore.mjs'
 import { applyBackupIndexed } from './backupIndexed.mjs'
@@ -17,7 +17,8 @@ import { snapshotTierFromName, SNAPSHOT_TIERS } from './autoSnapshot.mjs'
 import { exitSafeMode, lastCrash, safeModeState } from './safeMode.mjs'
 import { backupFilesAvailable, deleteBackupFile, listBackupFiles, listBackupFilesStrict, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
-import { confirmDialog } from './uiDialog'
+import { chooseDialog, confirmDialog } from './uiDialog'
+import { vectorStore } from './vectorRecall.mjs'
 import { UiDialogHost } from './UiDialogHost'
 import './UiDialog.css'
 
@@ -30,6 +31,15 @@ function peopleIds(): string[] {
   } catch { return [] }
 }
 
+// 安全模式只列完整恢复点：每周全量/手动全量/旧快照/整体备份。
+// 每日增量只有变化的分类、分项备份只有一部分，列在这里当整体恢复
+// 会误伤——它们去备份中心恢复，安全模式不列、不恢复。
+function completeFiles(): BackupFile[] {
+  return (listBackupFiles() as BackupFile[])
+    .filter(file => isCompleteBackupName(file.name))
+    .sort((a, b) => Number(b.modifiedAt) - Number(a.modifiedAt))
+}
+
 export default function SafeModePage() {
   const [files, setFiles] = useState<BackupFile[]>([])
   const [busy, setBusy] = useState('')
@@ -40,7 +50,7 @@ export default function SafeModePage() {
   const native = backupFilesAvailable()
 
   useEffect(() => {
-    if (native) setFiles((listBackupFiles() as BackupFile[]).slice().sort((a, b) => Number(b.modifiedAt) - Number(a.modifiedAt)))
+    if (native) setFiles(completeFiles())
   }, [native])
 
   async function exportBackup() {
@@ -57,7 +67,7 @@ export default function SafeModePage() {
           validate: async (text: string) => { const parsed = parseBackup(text); if (parsed?.manifest) await verifyBackupManifest(parsed) },
         })
         setMessage('已保存到 ' + BACKUP_DIR_LABEL + savedName)
-        setFiles((listBackupFiles() as BackupFile[]).slice().sort((a, b) => Number(b.modifiedAt) - Number(a.modifiedAt)))
+        setFiles(completeFiles())
       } else {
         const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }))
         const anchor = document.createElement('a')
@@ -73,33 +83,55 @@ export default function SafeModePage() {
   async function restore(file: BackupFile) {
     if (busy) return
     if (!isLocalMode()) { setError('服务器模式请正常打开后在备份中心恢复，安全模式只恢复本机数据。'); return }
-    if (!await confirmDialog({title:'恢复备份',message:'用「' + file.name + '」覆盖当前整体数据？\n恢复前会先自动存一份当前数据的保险备份。',confirmLabel:'恢复'})) return
+    if (!isCompleteBackupName(file.name)) { setError('这份不是完整恢复点（每日增量/分项备份），安全模式不恢复；请正常打开后在备份中心恢复。'); return }
     setBusy(file.name); setError(''); setMessage('')
     try {
       const read = readBackupFile(file.name)
       if (!read?.ok) throw new Error(read?.error || '读取备份失败')
       const bundle = parseBundle(String(read.content || ''))
+      if (bundle && !isCompleteBundleCategories(bundle.categories))
+        throw new Error('这份束文件分类不齐（每日增量），不是完整恢复点，安全模式不恢复；请正常打开后在备份中心恢复本次变化。')
       const payload = bundle
         ? await attachBackupManifest(mergeCategoryPayloads(await decodeBundle(bundle)))
         : parseBackup(String(read.content || ''))
-      if (payload.kind !== 'full') throw new Error('安全模式只恢复整体备份/自动备份，这份是分项备份。')
+      if (payload.kind !== 'full') throw new Error('安全模式只恢复完整备份，这份是分项备份。')
       const integrity = await verifyBackupManifest(payload)
       const converted = prepareBackupMcp(prepareBackupStorage(payload, 'full', localKeysForRestore(payload, 'full'), true), 'full', true)
       const local = converted.local
       const memoryBackup = local[LEGACY_MEMORY_KEY]
       delete local[LEGACY_MEMORY_KEY]
+      const replaceable = !converted.crossMode && payload.data?.albums !== undefined
+        && payload.data?.dreaming !== undefined && payload.data?.emotionStates !== undefined
+        && payload.data?.indexed !== undefined && typeof local['ai-home.local.state'] === 'string'
+      const message = '用「' + file.name + '」恢复全部助手与全局数据？\n'
+        + (replaceable
+          ? '两种方式：\n· 并集恢复（推荐）：备份内容合并进来，备份之后新建的保留。\n· 回到那一天：以这份备份为准，备份之后新建的会被删掉。'
+          : '这是并集恢复：备份内容合并进来，备份之后新建的保留，不会回到备份那一天的原样；这份旧备份缺的段（相册/梦记等）保持现状。')
+        + '\n已永久销毁的记忆不会复活；Latent 活副本不受影响。恢复前会先自动存一份当前数据的保险备份。'
+      let restoreMode: 'merge' | 'replace' = 'merge'
+      if (replaceable) {
+        const choice = await chooseDialog({ title: '恢复备份', message, danger: true, choices: [
+          { label: '并集恢复', value: 'merge' },
+          { label: '回到那一天', value: 'replace', danger: true },
+        ] })
+        if (choice !== 'merge' && choice !== 'replace') return
+        restoreMode = choice
+      } else if (!await confirmDialog({ title: '恢复备份', message, confirmLabel: '恢复', danger: true })) return
       await savePreRestoreBackup(peopleIds())
       const prepared = await prepareBackupAttachments('full', payload.data?.indexed, converted.server, true)
       await executeBackupRestore({
         storage: localStorage,
         local,
+        mode: restoreMode,
+        clearVectors: restoreMode === 'replace' ? () => vectorStore().clearAll() : undefined,
         markPending: needsRestoredSnapshotSync(local, 'full', true, converted.crossMode),
         memoryBackup,
         memoryTombstones: payload.data?.memoryTombstones,
         dreamBackup: payload.data?.dreaming,
         emotionBackup: payload.data?.emotionStates,
+        albumBackup: payload.data?.albums,
         useIndexedChats: true,
-        applyIndexed: () => applyBackupIndexed('full', prepared.indexed),
+        applyIndexed: () => applyBackupIndexed('full', prepared.indexed, undefined, { replace: restoreMode === 'replace' }),
         syncServer: async () => {},
       })
       setMessage('已恢复' + (integrity.verified ? '（完整性清单校验通过）' : '（旧备份无清单，未校验）') + '，正在正常打开…')
@@ -120,19 +152,19 @@ export default function SafeModePage() {
       <button type="button" onClick={() => void navigator.clipboard?.writeText('栖间安全模式错误：' + (crash?.message || reason || '') + '\n' + (crash?.stack || '')).catch(() => {})}>复制错误</button>
     </div>
     {native && files.length > 0 && <>
-      <p>本机备份与自动备份（{BACKUP_DIR_LABEL}），点恢复覆盖当前数据：</p>
+      <p>完整恢复点（{BACKUP_DIR_LABEL}），点恢复全部数据。每日增量与分项备份不在这里列，请正常打开后在备份中心恢复：</p>
       <div className="startup-error-actions">
         {files.slice(0, 10).map(file => {
           const tier = SNAPSHOT_TIERS.find(item => item.id === snapshotTierFromName(file.name))
           const bundleMode = bundleModeFromName(file.name)
-          const label = tier ? tier.label + '快照 ' : bundleMode === 'weekly' ? '每周全量 ' : bundleMode === 'daily' ? '每日增量 ' : bundleMode === 'manual' ? '手动备份 ' : ''
+          const label = tier ? tier.label + '快照 ' : bundleMode === 'weekly' ? '每周全量 ' : bundleMode === 'manual' ? '手动全量 ' : '整体备份 '
           return <button key={file.name} type="button" disabled={!!busy} onClick={() => void restore(file)}>
             {busy === file.name ? '恢复中…' : '恢复 ' + label + new Date(file.modifiedAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}
           </button>
         })}
       </div>
     </>}
-    {native && !files.length && <p>本机还没有备份文件，先导出一份整体备份再试正常打开。</p>}
+    {native && !files.length && <p>本机还没有完整恢复点（每日增量不算），先导出一份整体备份再试正常打开。</p>}
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
   </main></>

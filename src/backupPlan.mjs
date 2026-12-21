@@ -41,15 +41,42 @@ export function categoryOfLocalKey(key) {
   if (inKind(text, CHAT) || text.startsWith('ai-home.companionCircle.') || text === 'ai-home.chatNotebook.v1'
     || text === 'ai-home.drawer.conversationPins' || text === 'ai-home.chatDrafts') return 'chat'
   if (inKind(text, MEMORY) || text.startsWith('ai-home.memory')
+    || text.startsWith('ai-home.profileTraits.')
     || text.startsWith('ai-home.fixedMemory')) return 'memory'
   if (inKind(text, WORLD) || inKind(text, MCP) || text.startsWith('ai-home.skills.')
     || text.startsWith('ai-home.toolPolicies.') || text.startsWith('ai-home.toolMount.')
     || text === 'ai-home.chatPool' || text === 'ai-home.toolCalls.v1') return 'world'
   return 'settings'
 }
+// 快照键 ai-home.local.state 是整包状态：旧实现整键归「设置」，恢复
+// 「记忆」格不带快照内记忆（启动又被旧快照盖回镜像）、恢复「设置」格
+// 连带旧聊天旧记忆串代。现在按字段拆到各自分类，每类只带自己的
+// 部分快照；拼回时字段级合并。未知字段归设置（与未知键同口径）。
+export const SNAPSHOT_KEY = 'ai-home.local.state'
+const SNAPSHOT_FIELD_CATEGORY = {
+  conversations: 'chat', messages: 'chat', activeConversationIds: 'chat',
+  memory: 'memory', memoryEntries: 'memory',
+  worldEntries: 'world', worldbook: 'world', characters: 'world',
+  projects: 'world', mcpConnections: 'world', chatPool: 'world',
+}
+export const snapshotFieldCategory = field => SNAPSHOT_FIELD_CATEGORY[field] || 'settings'
+export function parseSnapshotValue(raw) {
+  if (typeof raw !== 'string') return null
+  try { const v = JSON.parse(raw); return v && typeof v === 'object' && !Array.isArray(v) ? v : null } catch { return null }
+}
+// 把一份（可能整包的）快照裁到某分类的字段；旧束「设置」格里的整包
+// 快照恢复时也走这里，聊天/记忆/世界书字段绝不顺带覆盖。
+export function cropSnapshotToCategory(raw, categoryId) {
+  const snapshot = parseSnapshotValue(raw)
+  if (!snapshot) return raw
+  const out = {}
+  for (const [field, value] of Object.entries(snapshot))
+    if (snapshotFieldCategory(field) === categoryId) out[field] = value
+  return JSON.stringify(out)
+}
 const SERVER_CATEGORY = { attachments: 'chat', memory: 'memory', keys: 'settings', records: 'settings', mcp: 'world' }
 const INDEXED_CATEGORY = { attachments: 'chat', customAssets: 'settings' }
-const EXTRA_CATEGORY = { dreaming: 'memory', memoryTombstones: 'memory', emotionStates: 'memory' }
+const EXTRA_CATEGORY = { dreaming: 'memory', memoryTombstones: 'memory', emotionStates: 'memory', albums: 'memory' }
 
 function emptyCategoryPayload(source) {
   return {
@@ -69,7 +96,23 @@ export function splitFullPayload(payload) {
   if (data.storageMode !== undefined) for (const c of BACKUP_CATEGORIES) out[c.id].data.storageMode = data.storageMode
   const local = data.local && typeof data.local === 'object' ? data.local : {}
   // 诊断原始查询/片段（记忆调试等）不进束文件，哪怕上游 payload 混了进来。
-  for (const key of Object.keys(local).sort()) if (!isDiagnosticLocalKey(key)) out[categoryOfLocalKey(key)].data.local[key] = local[key]
+  for (const key of Object.keys(local).sort()) {
+    if (isDiagnosticLocalKey(key)) continue
+    if (key === SNAPSHOT_KEY) {
+      const snapshot = parseSnapshotValue(local[key])
+      if (snapshot) {
+        for (const category of BACKUP_CATEGORIES) {
+          const part = {}
+          for (const [field, value] of Object.entries(snapshot))
+            if (snapshotFieldCategory(field) === category.id) part[field] = value
+          if (Object.keys(part).length) out[category.id].data.local[key] = JSON.stringify(part)
+        }
+        continue
+      }
+      // 快照解析不了：原样归设置，拼回不丢（恢复时裁剪/校验再拦）。
+    }
+    out[categoryOfLocalKey(key)].data.local[key] = local[key]
+  }
   const server = data.server && typeof data.server === 'object' ? data.server : {}
   for (const [field, value] of Object.entries(server)) {
     out[SERVER_CATEGORY[field] || 'settings'].data.server[field] = value
@@ -100,7 +143,15 @@ export function mergeCategoryPayloads(payloads) {
   const merged = emptyCategoryPayload(list[0])
   for (const payload of list) {
     const data = payload.data || {}
-    Object.assign(merged.data.local, data.local || {})
+    for (const [key, value] of Object.entries(data.local || {})) {
+      if (key === SNAPSHOT_KEY) {
+        const incoming = parseSnapshotValue(value)
+        const existing = parseSnapshotValue(merged.data.local[key])
+        if (incoming && existing) { merged.data.local[key] = JSON.stringify({ ...existing, ...incoming }); continue }
+        if (incoming && merged.data.local[key] !== undefined && !existing) continue // 已有不可解析原文不被部分快照盖掉
+      }
+      merged.data.local[key] = value
+    }
     Object.assign(merged.data.server, data.server || {})
     if (data.indexed) Object.assign((merged.data.indexed ||= {}), data.indexed)
     for (const [field, value] of Object.entries(data)) {
@@ -267,11 +318,23 @@ export function bundleIndexEntry(name, bundle) {
     categories: Object.fromEntries(Object.entries(bundle.categories || {}).map(([id, entry]) => [id, Number(entry?.gzBytes) || 0])),
   }
 }
+const validBundleIndex = value => Array.isArray(value)
+  && value.every(entry => entry && typeof entry === 'object' && typeof entry.name === 'string' && entry.name)
 export function readBundleIndex(storage) {
-  try { const raw = JSON.parse(storage?.getItem(BACKUP_PLAN_INDEX_KEY) || '[]'); return Array.isArray(raw) ? raw : [] } catch { return [] }
+  // 索引损坏不当空：原文保留到 .corrupt-backup，返回空表供按文件重建，
+  // 重建写回前 writeBundleIndex 还会再确认保留，损坏原文不被静默抹掉。
+  const rawText = (() => { try { return storage?.getItem(BACKUP_PLAN_INDEX_KEY) ?? null } catch { return null } })()
+  const parsed = parseStoredJson(rawText, validBundleIndex)
+  if (parsed.status === 'corrupt') { preserveCorruptRaw(storage, BACKUP_PLAN_INDEX_KEY, rawText); return [] }
+  return parsed.status === 'ok' ? parsed.value : []
 }
 export function writeBundleIndex(storage, entries) {
-  try { storage?.setItem(BACKUP_PLAN_INDEX_KEY, JSON.stringify(entries || [])) } catch { /* 索引丢了可由文件重建 */ }
+  try {
+    const current = storage?.getItem(BACKUP_PLAN_INDEX_KEY) ?? null
+    if (parseStoredJson(current, validBundleIndex).status === 'corrupt')
+      preserveCorruptRaw(storage, BACKUP_PLAN_INDEX_KEY, current)
+    storage?.setItem(BACKUP_PLAN_INDEX_KEY, JSON.stringify(entries || []))
+  } catch { /* 索引丢了可由文件重建 */ }
 }
 
 export function readBackupPlanState(storage) {

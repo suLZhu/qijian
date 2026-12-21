@@ -4,6 +4,7 @@
 // 标了私密等级（L3_intimate）的记录/消息——那是亲密召回规则，私聊里
 // 也要用户主动邀请才放行，不因相通而在群里翻出来；销毁/删除标记照常生效。
 import {CIRCLE_CHAT_KEY} from './circleMemory.mjs'
+import {readHeavyLocal} from './idbStateStore.mjs'
 
 export function circleGroupKey(assistants){
 return JSON.stringify((Array.isArray(assistants)?assistants:[]).slice(0,2).map(a=>a?.id).filter(Boolean).sort())
@@ -22,12 +23,17 @@ return messages.length?{id:'circle:'+groupKey,title:'三人群聊',messages}:nul
 // 群聊原文未变时复用同一合成会话对象：避免每轮同步都整包 parse+重建消息，
 // 历史索引也能对未变内容走相等短路。原文一变（增删改）立即重建。
 let circleCache={key:'',raw:null,value:null}
-export function readCircleConversation(assistants,storage=globalThis.localStorage){
+export function readCircleConversation(assistants,storage){
 try{
 const groupKey=circleGroupKey(assistants)
 if(!groupKey||groupKey==='[]')return null
 const key=CIRCLE_CHAT_KEY+'.'+groupKey
-const raw=storage?.getItem(key)||'[]'
+// 群聊键是重镜像键：超 256KB spill 到 IndexedDB 后 localStorage 副本被删，
+// 整理/索引/向量/反复提及必须走镜像层读（预热后同步缓存），直读
+// localStorage 会恒读 []、相通静默失效。显式传入假 storage（测试）时尊重它；
+// 传的正是全局 localStorage 时同样走镜像层。
+const raw=(storage===undefined||storage===globalThis.localStorage
+?readHeavyLocal(key):storage?.getItem(key))||'[]'
 if(circleCache.key===key&&circleCache.raw===raw)return circleCache.value
 const value=circleConversationFor(JSON.parse(raw),groupKey)
 circleCache={key,raw,value}

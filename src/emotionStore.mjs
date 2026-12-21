@@ -116,7 +116,7 @@ export async function exportEmotionMemorySnapshot(db) {
   })
 }
 
-export async function restoreTurnEmotions(rows, db) {
+export async function restoreTurnEmotions(rows, db, { replace = false } = {}) {
   if (!Array.isArray(rows)) throw new Error('回合情绪备份格式无效')
   const seen = new Set()
   const incoming = rows.map(row=>{
@@ -148,10 +148,30 @@ export async function restoreTurnEmotions(rows, db) {
     tx.onabort=()=>reject(failure || tx.error || new Error('回合情绪恢复事务失败'))
   })
   const changes = await transaction(incoming,(store,{key,row},before,changed)=>{
-    if (before?.turnOrder >= row.turnOrder) return
+    if (!replace && before?.turnOrder >= row.turnOrder) return
+    if (JSON.stringify(before) === JSON.stringify(row)) return
     changed.push({key,row,before})
     store.put(row)
   })
+  if (replace) {
+    const incomingKeys = new Set(incoming.map(entry => JSON.stringify(entry.key)))
+    const deletions = await new Promise((resolve,reject)=>{
+      const tx = db.transaction('emotionStates','readwrite')
+      const store = tx.objectStore('emotionStates')
+      const read = store.getAll(); const changed = []
+      read.onsuccess=()=>{
+        for (const row of read.result||[]) {
+          const key=[...MEMORY_SCOPE.map(name=>row[name]),row.id]
+          if (incomingKeys.has(JSON.stringify(key))) continue
+          changed.push({key,row:undefined,before:row})
+          store.delete(key)
+        }
+      }
+      tx.oncomplete=()=>resolve(changed)
+      tx.onabort=()=>reject(tx.error||new Error('回合情绪回滚式恢复失败'))
+    })
+    changes.push(...deletions)
+  }
   return () => transaction(changes,(store,{key,row,before},current)=>{
     if (JSON.stringify(current) !== JSON.stringify(row)) throw new Error('恢复期间回合情绪已改变')
     if (before) store.put(before)

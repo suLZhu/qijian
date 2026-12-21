@@ -1,5 +1,6 @@
 import {CHAT_KEYS, currentLargeChats, largeChatEnabled, readChatStorage, warmupLargeChats} from './largeChatStore.mjs'
-import {overlayIdbBackupLocal} from './idbStateStore.mjs'
+import {overlayIdbBackupLocal, heavyLocalEntries, warmupIdbState} from './idbStateStore.mjs'
+import {exportAlbumSnapshot} from './albumStore.mjs'
 import { exportEmotionMemorySnapshot } from './emotionStore.mjs'
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
 import {apiFetch, isLocalMode} from './apiBase.mjs'
@@ -118,6 +119,10 @@ export async function buildBackupPayload(kindId, people, options = {}) {
   const payload = makeBackupEnvelope(kindId, local, server)
   payload.data.storageMode = localMode ? 'local' : 'server'
   if (kindId === 'full' || kindId === 'chat') payload.data.indexed = await (options.collectIndexed || collectBackupIndexed)(kindId,undefined,ids)
+  // 相册随普通完整/记忆备份走（行+原件）；收集失败直接抛错拒绝出包，
+  // 不生成缺相册却自称完整的备份。旧备份没有 albums 段，恢复时不动相册。
+  if (kindId === 'full' || kindId === 'memory')
+    payload.data.albums = await (options.collectAlbum || exportAlbumSnapshot)()
   if (dreaming !== undefined) payload.data.dreaming = dreaming
   if (memoryTombstones !== undefined) payload.data.memoryTombstones = memoryTombstones
   if (emotionStates !== undefined) payload.data.emotionStates = emotionStates
@@ -164,10 +169,39 @@ export async function savePreRestoreBackup(people, options = {}) {
   return saveVerifiedFullBackup(people, '恢复前保险', '恢复', options)
 }
 
-// 225 便宜指纹：不收集全库，只看 localStorage 各键长度+头中尾抽样哈希、
-// 聊天会话/消息计数与每会话末条 id/时间、记忆库条数。任一变化指纹就变；
-// 同长度同抽样的极端编辑可能漏判一天，每周全量仍兜底（不走指纹跳过）。
+// 每日指纹：localStorage 各键长度+抽样、spill 镜像键、聊天消息指纹、
+// 记忆库各表内容哈希。旧版只看记忆 4 表条数：改记忆正文/确认画像/
+// 梦记/相册这类纯记忆库编辑条数不变，指纹盲区最长约 7 天（到周全量）。
+// 现在各表逐行哈希关键字段（正文/状态/时间，不含 embedding/blob 本体，
+// 相册原件由行 digest 代表），任一内容变化指纹就变。取不到完整指纹
+// 返回 ''，调用方走全量判变化，绝不误跳过。
 const fnv = text => { let h = 5381; for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) >>> 0; return h.toString(36) }
+const fnvInto = (h, text) => { for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) >>> 0; return h }
+const sampleOf = value => value.length <= 12288 ? value
+  : value.slice(0, 4096) + value.slice((value.length >> 1) - 2048, (value.length >> 1) + 2048) + value.slice(-4096)
+export const MEMORY_FINGERPRINT_TABLES = ['items', 'memoryControls', 'dreamNotes', 'emotionStates',
+  'userProfiles', 'assistantProfiles', 'procedures', 'dreamJobs', 'memoryRelations', 'albums']
+export function memoryRowFingerprintText(table, row) {
+  if (!row || typeof row !== 'object') return ''
+  const { embedding, history, blob, ...rest } = row
+  return table + ':' + JSON.stringify(rest) + (Array.isArray(embedding) ? ':emb' + embedding.length : '')
+}
+export async function memoryTablesFingerprint(db) {
+  const names = MEMORY_FINGERPRINT_TABLES.filter(n => db.objectStoreNames.contains(n))
+  if (!names.length) throw new Error('记忆库表缺失')
+  const rowsByTable = await new Promise((resolve, reject) => {
+    const tx = db.transaction(names, 'readonly')
+    const reqs = names.map(n => tx.objectStore(n).getAll())
+    tx.oncomplete = () => resolve(Object.fromEntries(names.map((n, i) => [n, reqs[i].result || []])))
+    tx.onabort = () => reject(tx.error || new Error('记忆库指纹读取失败'))
+  })
+  return names.map(name => {
+    let h = 5381
+    const rows = [...rowsByTable[name]].sort((a, b) => String(a?.id || '').localeCompare(String(b?.id || '')))
+    for (const row of rows) h = fnvInto(h, memoryRowFingerprintText(name, row) + '\n')
+    return name + '=' + rows.length + ':' + h.toString(36)
+  }).join(',')
+}
 export async function cheapBackupFingerprint(storage = localStorage) {
   const parts = []
   try {
@@ -177,31 +211,38 @@ export async function cheapBackupFingerprint(storage = localStorage) {
     for (const key of keys) {
       if (key.startsWith('qijian.backupPlan') || key === 'ai-home.requestDiag.v1') continue
       const value = storage.getItem(key) || ''
-      const sample = value.length <= 12288 ? value
-        : value.slice(0, 4096) + value.slice((value.length >> 1) - 2048, (value.length >> 1) + 2048) + value.slice(-4096)
-      parts.push(key + ':' + value.length + ':' + fnv(sample))
+      parts.push(key + ':' + value.length + ':' + fnv(sampleOf(value)))
+    }
+  } catch { return '' }
+  try {
+    // spill 镜像键不在 localStorage 里：预热后把缓存键也纳入，
+    // 群聊/世界书/记忆镜像变化不再是指纹盲区。预热不安全则无指纹。
+    if (storage === globalThis.localStorage) {
+      const status = await warmupIdbState(storage)
+      if (status && status.backupSafe === false) return ''
+      for (const [key, value] of heavyLocalEntries().sort((a, b) => a[0].localeCompare(b[0])))
+        parts.push('heavy:' + key + ':' + value.length + ':' + fnv(sampleOf(value)))
     }
   } catch { return '' }
   try {
     const chats = currentLargeChats()?.conversations
     if (chats) for (const [person, list] of Object.entries(chats)) {
-      let messages = 0
-      const tails = (list || []).map(c => { messages += c.messages?.length || 0; const last = c.messages?.at(-1); return c.id + '/' + (c.messages?.length || 0) + '/' + (last?.id || '') + '/' + (last?.at || '') })
-      parts.push('chat:' + person + ':' + messages + ':' + fnv(tails.join('|')))
+      let messages = 0, h = 5381
+      for (const c of list || []) {
+        h = fnvInto(h, String(c.id) + '/' + (c.messages?.length || 0) + ';')
+        for (const m of c.messages || []) {
+          messages++
+          const content = typeof m?.content === 'string' ? m.content : ''
+          h = fnvInto(h, String(m?.id || '') + ':' + content.length + ':' + content.slice(0, 24) + content.slice(-24) + ';')
+        }
+      }
+      parts.push('chat:' + person + ':' + messages + ':' + h.toString(36))
     }
-  } catch { /* 聊天缓存未热时 LS 键长度已覆盖 */ }
+  } catch { /* 聊天缓存未热时 LS/镜像键已覆盖 */ }
   try {
     const { warmupLocalMemory } = await import('./memoryDatabase.mjs')
     const db = await warmupLocalMemory()
-    const counts = await new Promise(resolve => {
-      const names = ['items', 'memoryControls', 'dreamNotes', 'emotionStates'].filter(n => db.objectStoreNames.contains(n))
-      if (!names.length) return resolve([])
-      const tx = db.transaction(names, 'readonly')
-      const reqs = names.map(n => tx.objectStore(n).count())
-      tx.oncomplete = () => resolve(reqs.map(r => r.result || 0))
-      tx.onabort = () => resolve([])
-    })
-    parts.push('memory:' + counts.join(','))
+    parts.push('memory:' + await memoryTablesFingerprint(db))
   } catch { /* 记忆库不可用时不假装指纹完整 */ return '' }
   return fnv(parts.join('\n')) + ':' + parts.length
 }

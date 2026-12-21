@@ -221,7 +221,17 @@ export function createVectorStore({ indexed } = {}) {
     for (const rows of cache.values()) for (const key of keys) rows.delete(key)
     return keys.length
   }
-  return { getAll, putMany, deleteKeys, _cache: cache }
+  async function clearAll() {
+    const rows = await tx('readonly', store => new Promise((resolve, reject) => {
+      const request = store.getAll()
+      request.onsuccess = () => resolve(request.result || [])
+      request.onerror = () => reject(request.error)
+    })).then(promise => promise)
+    if (rows.length) await deleteKeys(rows.map(row => row.key))
+    cache.clear()
+    return rows.length
+  }
+  return { getAll, putMany, deleteKeys, clearAll, _cache: cache }
 }
 let sharedStore
 export const vectorStore = () => (sharedStore ??= createVectorStore())

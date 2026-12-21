@@ -118,7 +118,7 @@ export function transitionMemoryRecord(id: string, lifecycle: MemoryLifecycle, p
 }
 
 export function changeMemoryTrash(record: MemoryRecord, action: 'trash' | 'restore' | 'destroy') {
-  return request<{ok:boolean}>('/api/memory/records/' + encodeURIComponent(record.id), {
+  return request<{ok:boolean;destroyed?:boolean;notice?:string;propagation?:unknown;latentLiveCopy?:boolean}>('/api/memory/records/' + encodeURIComponent(record.id), {
     method:'DELETE', headers:{'Content-Type':'application/json'},
     body:JSON.stringify({person:record.person,action,confirmId:action === 'destroy' ? record.id : undefined}),
   })

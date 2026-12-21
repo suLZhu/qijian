@@ -18,13 +18,14 @@ export function hasHeavyStateFields(state: any): boolean
 export function stateStorageError(storage?: Storage): string
 export function stateStorageMigrated(storage?: Storage): boolean
 export function readLocalStateSync(storage?: Storage): Record<string, any> | null
-export function warmupIdbState(storage?: Storage): Promise<{ ok: boolean; migrated: boolean; error?: string }>
-export function idbWarmupStatus(): { ok: boolean; migrated: boolean; error?: string } | null
+export function warmupIdbState(storage?: Storage): Promise<{ ok: boolean; migrated: boolean; backupSafe?: boolean; error?: string }>
+export function idbWarmupStatus(): { ok: boolean; migrated: boolean; backupSafe?: boolean; error?: string } | null
 export function readLocalState(storage?: Storage): Promise<{ state: Record<string, any> | null; error: string }>
 export function writeLocalState(state: Record<string, any>, storage?: Storage): Promise<{ updatedAt: string; storage: string }>
 export function purgeStateHeavyFields(fields: string[]): Promise<void>
 export function readHeavyLocal(key: string, storage?: Storage): string | null
 export function heavyLocalCached(key: string): boolean
+export function heavyLocalEntries(): [string, string][]
 export function writeHeavyLocal(key: string, value: string, storage?: Storage): Promise<string>
 export function removeHeavyLocal(key: string, storage?: Storage): Promise<void>
 export function overlayIdbBackupLocal(local: Record<string, string>, storage?: Storage): Promise<Record<string, string>>

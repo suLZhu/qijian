@@ -13,7 +13,7 @@ export async function collectBackupIndexed(kind, ops = defaults, ids) {
   if (kind === 'full') data.customAssets = await ops.readStoredCustomAssets()
   return data
 }
-export async function applyBackupIndexed(kind, data, ops = defaults, {preserveExisting = false} = {}) {
+export async function applyBackupIndexed(kind, data, ops = defaults, {preserveExisting = false, replace = false} = {}) {
   if (data == null) return async () => {}
   if (typeof data !== 'object' || Array.isArray(data)) throw new Error('附件与主题素材备份格式无效')
   const restoreAttachments = (kind === 'chat' || kind === 'full') && Object.hasOwn(data, 'attachments')
@@ -29,7 +29,7 @@ export async function applyBackupIndexed(kind, data, ops = defaults, {preserveEx
   }
   try {
     if (restoreAssets) { previousAssets = await ops.readStoredCustomAssets(); await ops.writeStoredCustomAssets(data.customAssets); assetsChanged = true }
-    if (restoreAttachments) previousAttachments = await ops.applyLocalAttachments(data.attachments,{preserveExisting})
+    if (restoreAttachments) previousAttachments = await ops.applyLocalAttachments(data.attachments,{preserveExisting, replace})
     return rollback
   } catch (error) {
     await rollback()

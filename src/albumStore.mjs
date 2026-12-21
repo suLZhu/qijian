@@ -111,3 +111,136 @@ export async function publishAlbumOriginals(bridge,binding,rows,db){
     await bridge.writeBinary(binding,path,encode(bytes),row.digest)
   }
 }
+
+// ── 普通完整备份：相册行 + 原件 base64 随整体备份走 ──────────────────
+// 旧实现相册只在固定目录里，普通备份恢复换机整表丢。导出全部行
+// （含回收站 deletedAt 标记，恢复不复活已删照片）与对应原件；
+// 任一原件缺失/校验不过直接抛错，绝不生成缺相册的「完整」备份。
+export async function exportAlbumSnapshot(db){
+  // 无 IndexedDB 的环境存不了相册（相册就在记忆库里），空相册如实导出；
+  // 有库但读失败/原件缺失仍抛错拒绝出包。
+  if(!db&&!globalThis.indexedDB)return {rows:[],assets:[]}
+  db ??= await warmupLocalMemory()
+  const {rows,assets}=await new Promise((resolve,reject)=>{
+    const tx=db.transaction(['albums','albumAssets'])
+    const readRows=tx.objectStore('albums').getAll()
+    const readAssets=tx.objectStore('albumAssets').getAll()
+    tx.oncomplete=()=>resolve({rows:readRows.result||[],assets:readAssets.result||[]})
+    tx.onabort=()=>reject(tx.error||Error('读取相册备份失败'))
+  })
+  const byKey=new Map(assets.map(asset=>[JSON.stringify([...MEMORY_SCOPE.map(key=>asset[key]),asset.id]),asset]))
+  const outAssets=[]
+  for(const row of rows){
+    if(!validAlbumRow(row)||!MEMORY_SCOPE.every(key=>typeof row[key]==='string'&&row[key]))
+      throw Error('相册索引损坏，已拒绝生成可能缺项的完整备份')
+    const asset=byKey.get(JSON.stringify([...MEMORY_SCOPE.map(key=>row[key]),row.id]))
+    if(!asset?.blob)throw Error('相册原件缺失，已拒绝生成可能缺项的完整备份')
+    const bytes=new Uint8Array(await asset.blob.arrayBuffer())
+    if(bytes.length!==row.bytes||await digestAlbum(bytes)!==row.digest||!verifiedType(bytes,row.mime))
+      throw Error('相册原件校验失败，已拒绝生成可能缺项的完整备份')
+    outAssets.push({...Object.fromEntries(MEMORY_SCOPE.map(key=>[key,row[key]])),id:row.id,data:encode(bytes)})
+  }
+  return {rows,assets:outAssets}
+}
+
+function decodeAlbumData(data){
+  if(typeof data!=='string'||data.length>Math.ceil(ALBUM_LIMIT/3)*4+8)throw Error('相册备份原件无效')
+  let binary
+  try{binary=atob(data)}catch{throw Error('相册备份原件无效')}
+  const bytes=new Uint8Array(binary.length)
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i)
+  return bytes
+}
+
+// 恢复相册：默认并集（同键较新 updatedAt 胜，回收站标记照常生效）；
+// replace=true 时备份里没有的行/原件删掉（回到那一天）。返回回滚函数，
+// 回滚只动本次触碰的键且校验未被并发改动。
+export async function restoreAlbumSnapshot(snapshot,{replace=false}={},db){
+  if(!snapshot||typeof snapshot!=='object'||Array.isArray(snapshot)
+    ||!Array.isArray(snapshot.rows)||!Array.isArray(snapshot.assets))
+    throw Error('相册备份格式无效')
+  const assetByKey=new Map()
+  for(const asset of snapshot.assets){
+    const key=JSON.stringify([...MEMORY_SCOPE.map(field=>asset?.[field]),asset?.id])
+    if(assetByKey.has(key))throw Error('相册备份原件重复')
+    assetByKey.set(key,asset)
+  }
+  const incoming=[]
+  const seen=new Set()
+  for(const row of snapshot.rows){
+    const key=JSON.stringify([...MEMORY_SCOPE.map(field=>row?.[field]),row?.id])
+    if(seen.has(key))throw Error('相册备份索引重复')
+    seen.add(key)
+    if(!validAlbumRow(row)||!MEMORY_SCOPE.every(field=>typeof row[field]==='string'&&row[field]))
+      throw Error('相册备份索引无效')
+    const asset=assetByKey.get(key)
+    if(!asset)throw Error('相册备份缺原件，未恢复')
+    const bytes=decodeAlbumData(asset.data)
+    if(bytes.length!==row.bytes||await digestAlbum(bytes)!==row.digest||!verifiedType(bytes,row.mime))
+      throw Error('相册备份原件校验失败，未恢复')
+    incoming.push({key,row,blob:new Blob([bytes],{type:row.mime})})
+  }
+  if(assetByKey.size!==incoming.length)throw Error('相册备份原件与索引对不上，未恢复')
+  if(!db&&!globalThis.indexedDB){
+    if(incoming.length)throw Error('此设备相册数据库不可用，未恢复相册')
+    return async()=>{}
+  }
+  db ??= await warmupLocalMemory()
+  const run=apply=>new Promise((resolve,reject)=>{
+    const tx=db.transaction(['albums','albumAssets'],'readwrite')
+    const albums=tx.objectStore('albums'),assets=tx.objectStore('albumAssets')
+    const readRows=albums.getAll(),readAssets=assets.getAll()
+    let result,failure,pending=2
+    const start=()=>{
+      if(--pending)return
+      try{result=apply(readRows.result||[],readAssets.result||[],albums,assets)}
+      catch(error){failure=error;tx.abort()}
+    }
+    readRows.onsuccess=start;readAssets.onsuccess=start
+    tx.oncomplete=()=>resolve(result)
+    tx.onabort=()=>reject(failure||tx.error||Error('相册恢复失败'))
+  })
+  const keyOf=row=>JSON.stringify([...MEMORY_SCOPE.map(field=>row[field]),row.id])
+  const touched=await run((rows,assets,albums,assetStore)=>{
+    const priorRows=new Map(rows.map(row=>[keyOf(row),row]))
+    const priorAssets=new Map(assets.map(asset=>[keyOf(asset),asset]))
+    const changes=[]
+    const incomingKeys=new Set(incoming.map(item=>item.key))
+    for(const {key,row,blob} of incoming){
+      const before=priorRows.get(key)
+      if(before&&!replace&&(before.updatedAt||0)>=(row.updatedAt||0))continue
+      changes.push({key,beforeRow:before,beforeAsset:priorAssets.get(key),afterRow:row})
+      albums.put(row)
+      assetStore.put({...Object.fromEntries(MEMORY_SCOPE.map(field=>[field,row[field]])),id:row.id,blob})
+    }
+    if(replace){
+      for(const row of rows){
+        const key=keyOf(row)
+        if(incomingKeys.has(key))continue
+        changes.push({key,beforeRow:row,beforeAsset:priorAssets.get(key),afterRow:undefined})
+        albums.delete(JSON.parse(key))
+        assetStore.delete(JSON.parse(key))
+      }
+      // 无索引的孤儿原件一并清（回到那一天不留备份后新增原件）。
+      for(const asset of assets){
+        const key=keyOf(asset)
+        if(incomingKeys.has(key)||priorRows.has(key))continue
+        changes.push({key,beforeRow:undefined,beforeAsset:asset,afterRow:undefined,orphanAsset:true})
+        assetStore.delete(JSON.parse(key))
+      }
+    }
+    return changes
+  })
+  return ()=>run((rows,assets,albums,assetStore)=>{
+    const currentRows=new Map(rows.map(row=>[keyOf(row),row]))
+    for(const change of touched){
+      if(JSON.stringify(currentRows.get(change.key))!==JSON.stringify(change.afterRow))
+        throw Error('恢复期间相册已发生变化')
+    }
+    for(const change of touched){
+      const key=JSON.parse(change.key)
+      if(change.beforeRow)albums.put(change.beforeRow);else albums.delete(key)
+      if(change.beforeAsset)assetStore.put(change.beforeAsset);else assetStore.delete(key)
+    }
+  })
+}

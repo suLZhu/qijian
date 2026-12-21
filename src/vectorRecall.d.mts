@@ -17,7 +17,7 @@ export function embedBatch(target: VectorTarget, texts: string[], fetchImpl?: ty
 export function embedQuery(target: VectorTarget, text: string, fetchImpl?: typeof fetch): Promise<number[] | null>
 export function rerankDocuments(target: VectorTarget, query: string, documents: string[], fetchImpl?: typeof fetch): Promise<{ index: number; score: number }[] | null>
 export type VectorRow = { key: string; person: string; kind: string; refId: string; sessionId: string; role: string; at: string; title: string; snippet: string; model: string; hash: string; vector: number[]; updatedAt: string }
-export type VectorStore = { getAll(person: string): Promise<VectorRow[]>; putMany(rows: VectorRow[]): Promise<number>; deleteKeys(keys: string[]): Promise<number> }
+export type VectorStore = { getAll(person: string): Promise<VectorRow[]>; putMany(rows: VectorRow[]): Promise<number>; deleteKeys(keys: string[]): Promise<number>; clearAll(): Promise<number> }
 export function createVectorStore(options?: { indexed?: IDBFactory }): VectorStore
 export function vectorStore(): VectorStore
 export type VectorItem = { key: string; person: string; kind: string; refId: string; sessionId: string; role: string; at: string; title: string; text: string; model: string }

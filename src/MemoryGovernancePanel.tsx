@@ -279,10 +279,14 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
     if (busy || destroying.current) return
     if (action === 'destroy') destroying.current = true
     try {
-      if (action === 'destroy' && !(await confirmDialog({title:'永久销毁记忆',message:'销毁「'+record.title+'」及其历史轨迹？此操作无法撤销。旧库和此前导出的备份仍可能保留副本。',confirmLabel:'永久销毁',danger:true}))) return
+      if (action === 'destroy' && !(await confirmDialog({title:'永久销毁记忆',message:'销毁「'+record.title+'」及其历史轨迹？此操作无法撤销。\n本机副本会一并清理：向量、中期摘要、画像、梦记、旧记忆状态。\nLatent 服务器上若有同一事实的活副本，栖间没有删除工具——销毁后本机会登记拦截、不会再召回带回，但服务器上那份还在，要彻底删需在 Latent 服务端处理。\n此前导出的备份与固定目录旧快照仍可能保留副本。',confirmLabel:'永久销毁',danger:true}))) return
       setBusy(record.id)
       setActionError('')
-      try { await changeMemoryTrash(record, action); await refresh() }
+      try {
+        const result: any = await changeMemoryTrash(record, action)
+        await refresh()
+        if (action === 'destroy' && result?.notice) setNotice(result.notice)
+      }
       catch (e) { setActionError(e instanceof Error ? e.message : '更新回收站失败') }
       finally { setBusy('') }
     } finally { if (action === 'destroy') destroying.current = false }

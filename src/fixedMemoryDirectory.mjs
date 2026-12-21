@@ -483,6 +483,7 @@ export async function resumeFixedRestore(storage=globalThis.localStorage,db) {
   db ??= await warmupLocalMemory()
   const pending=await pendingChat(db)
   if (pending?.committed) {
+    // 写失败直接抛、pending 保留，下次启动再补（不拼代、不丢标记）。
     await writeRestoredChat(storage,pending.chat)
     if (pending.directory) storage.setItem(DIRECTORY_STATE_KEY,JSON.stringify(pending.directory))
   }
@@ -523,16 +524,28 @@ export function applyFixedRestore(candidate,{bridge=memoryDirectoryBridge(),stor
     const previous=Object.fromEntries([...Object.values(CHAT_KEYS),'ai-home.restorePending','ai-home.messages','ai-home.local.state'].map(key=>[key,storage.getItem(key)]))
     storage.setItem(FIXED_RESTORE_PENDING,'1')
     await pendingChat(db,'write',{previous})
-    let rollback
     const state={binding:latest.binding,epoch:crypto.randomUUID(),needsBaseline:true}
+    // 拼代自愈顺序：先装记忆表（单事务原子，事务内同时把 pending 换成
+    // committed+待写聊天），再写聊天。任一时刻被杀都可自愈：
+    // - 装表事务未提交：记忆/聊天都是旧代，pending=previous，resume 回滚本地键；
+    // - 装表已提交、聊天未写完：pending=committed，resume 补写新聊天。
+    // 旧顺序先写聊天再装表，被杀后新聊天+旧记忆拼代且 pending 只存本地
+    // 旧值、大聊天 IDB 回不去。
+    let installed=false
     try {
-      rollback=await writeRestoredChat(storage,payload.chat)
       await installFixedRows(db,payload,state,scopes,assets,latest.preserveAlbums)
+      installed=true
+      try { await writeRestoredChat(storage,payload.chat) }
+      catch { await writeRestoredChat(storage,payload.chat) }
     } catch(error) {
-      await rollback?.()
-      await pendingChat(db,'clear')
-      storage.removeItem(FIXED_RESTORE_PENDING)
-      throw error
+      if (!installed) {
+        await pendingChat(db,'clear')
+        storage.removeItem(FIXED_RESTORE_PENDING)
+        throw error
+      }
+      // 记忆已是新代、聊天没写完：保留 committed pending 与标记，
+      // 下次启动 resumeFixedRestore 补写聊天，不清、不装成功。
+      throw new Error('记忆已恢复，聊天尚未写完（'+String(error?.message||error)+'）；请重启栖间，启动时会自动补完，不要清除数据', {cause:error})
     }
     storage.setItem(DIRECTORY_STATE_KEY,JSON.stringify(state))
     await pendingChat(db,'clear')

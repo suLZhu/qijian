@@ -275,7 +275,7 @@ export async function editDreamTrait(person, {id,subject,action,statement}, db, 
   },db,partition)
 }
 
-export async function restoreDreamData(data, db) {
+export async function restoreDreamData(data, db, { replace = false } = {}) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('做梦备份格式无效')
   const entries=[]
   const seen=new Set()
@@ -310,7 +310,7 @@ export async function restoreDreamData(data, db) {
             if (JSON.stringify(current) !== JSON.stringify(entry.row)) { failure=new Error('做梦数据恢复期间发生变化'); tx.abort(); return }
             if (entry.previous) table.put(entry.previous)
             else table.delete(entry.key)
-          } else if (!current || (current.updatedAt || current.createdAt || 0) < (entry.row.updatedAt || entry.row.createdAt || 0)) {
+          } else if (!current || replace || (current.updatedAt || current.createdAt || 0) < (entry.row.updatedAt || entry.row.createdAt || 0)) {
             table.put(entry.row)
             changed.push({...entry,previous:current})
           }
@@ -320,6 +320,31 @@ export async function restoreDreamData(data, db) {
       tx.onabort=()=>reject(failure || tx.error || new Error('做梦数据恢复失败'))
     })
   }
-  const changes=await change(entries,false)
+  let changes=await change(entries,false)
+  if (replace) {
+    // 回到那一天：备份里没有的梦记/画像/关系行删掉（带回滚捕获）。
+    // 只删备份里出现过的表，缺段的表不动（旧备份不冒充完整）。
+    const presentTables = new Set(entries.map(entry => entry.name))
+    for (const name of DREAM_TABLES) if (Object.hasOwn(data, name)) presentTables.add(name)
+    const deletions = await new Promise((resolve,reject)=>{
+      const tx=db.transaction(DREAM_TABLES,'readwrite')
+      const changed=[]; let failure
+      const incomingKeys=new Set(entries.map(entry=>entry.name+'\0'+JSON.stringify(entry.key)))
+      for (const name of presentTables) {
+        const read=tx.objectStore(name).getAll()
+        read.onsuccess=()=>{
+          for (const row of read.result||[]) {
+            const key=[...MEMORY_SCOPE,'id'].map(field=>row[field])
+            if (incomingKeys.has(name+'\0'+JSON.stringify(key))) continue
+            changed.push({name,key,row:undefined,previous:row})
+            tx.objectStore(name).delete(key)
+          }
+        }
+      }
+      tx.oncomplete=()=>resolve(changed)
+      tx.onabort=()=>reject(failure||tx.error||new Error('做梦数据回滚式恢复失败'))
+    })
+    changes=[...changes,...deletions]
+  }
   return ()=>change(changes,true)
 }
