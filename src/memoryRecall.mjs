@@ -121,8 +121,16 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     const ledgerCooling = ledgerAt > 0 && ledgerAt <= now && now - ledgerAt < 2 * 3600000 &&
       !((Date.parse(record.updatedAt || '') || 0) > ledgerAt)
     // 自主回合不被用户冷却挡、也不烧冷却（记账侧由调用方跳过）。
+    // 证据/ambient 分账（Lapis 借鉴1）：话题真命中（关键词/多词面/
+    // 向量≥0.5/数字精确）或明确追忆是证据线，冷却只挡紧邻上一轮
+    // （horizon=1，30 分钟内连轮不原样重复），不再 2 小时硬排除；
+    // 无证据保底浮现（ambient）才吃满 2 小时冷却且每轮上限 1 条。
+    const evidence = explicitAsk || keyword > 0 || matches >= 2 || similarity >= 0.5 || exactNumeric
+    const injectedAt = Math.max(lastRecalled, ledgerAt)
+    const horizonMs = evidence ? 30 * 60000 : 2 * 3600000
     const recentlyInjected = !ignoreCooldown && !explicitAsk &&
-      ((lastRecalled > 0 && now - lastRecalled < 2 * 3600000 && !updatedAfterRecall) || ledgerCooling)
+      injectedAt > 0 && now - injectedAt < horizonMs &&
+      !((Date.parse(record.updatedAt || '') || 0) > injectedAt)
     const penalty = (Date.parse(record.cooldownUntil) > now && !ignoreCooldown ? 0.25 : 1) *
       recallCooldownFactor(record, now, ignoreCooldown || (strong && explicitAsk))
     const weight = tier==='fading'?0.4:tier==='archived'?0.35:1
@@ -135,10 +143,11 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     const stable = tier === 'pinned' || record.category === '相处潜规则' || record.channel === 'relationship'
     const unfinished = hasUnresolvedMemoryWork(record)
     const importance = (tier === 'pinned' ? 1.2 : 1) * (IMPORTANT_CATEGORIES.has(record.category) ? 1.15 : 1) * (unfinished ? 1.1 : 1)
-    return {record, tier, slow, direct, penalty, weight, keyword, matches, exactNumeric, similarity, time, emotionScore, primary, secondary, strong, lastRecalled, recentlyInjected,
+    return {record, tier, slow, direct, penalty, weight, keyword, matches, exactNumeric, similarity, time, emotionScore, primary, secondary, strong, evidence, lastRecalled, recentlyInjected,
       stable, unfinished, importance, timeFactor: recallTimeFactor(time, now)}
   })
   const hits = [], seen = new Set()
+  let ambientUsed = 0 // ambient 全轮上限 1（跨通道）
   const bestScore = new Map(), budgetSkipped = new Set()
   let remaining = budget
   const perItem = Math.max(24,Math.floor(budget / 10))
@@ -161,6 +170,8 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     let used = 0
     for (const {item,score} of ranked) {
       if (used >= quota) break
+      // ambient 每轮上限 1 条：无证据保底浮现不连塞，证据线不受限。
+      if (!item.evidence && channel !== 'stable' && ambientUsed >= 1) continue // stable 常驻配额2是顾惟定版，不被 ambient 上限覆盖
       const {record,tier,penalty} = item
       if (seen.has(record.id)) continue
       let content = render?.(record) ?? record.summary ?? record.content
@@ -177,12 +188,13 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
       const reserve = channel === 'facts' ? 0 : quotas.facts * perItem
       if (!content || tokens > remaining - reserve) { budgetSkipped.add(record.id); continue }
       hits.push({record, channel, tier, penalty, content, tokens,
-        reason:{...reason(item), score:Math.round(score*1000)/1000, similarity:item.similarity,
+        reason:{...reason(item), lane:item.evidence?'evidence':'ambient', score:Math.round(score*1000)/1000, similarity:item.similarity,
           timeFactor:Math.round(item.timeFactor*1000)/1000, importance:item.importance,
           unfinished:item.unfinished, cooldownPenalty:penalty}})
       seen.add(record.id)
       remaining -= tokens
       used++
+      if (!item.evidence && channel !== 'stable') ambientUsed++
     }
   }
   // 反复提及只加权：已相关时按衰减后的 repeatWeight 加分（全链路只此一处），

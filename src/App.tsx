@@ -150,7 +150,8 @@ type WorkspaceConfig = {
   defaultRoot?: string
 }
 import { alertDialog, confirmDialog } from './uiDialog'
-import { createHistoryIndex, historyPreflight, parseNaturalTimeRange, HISTORY_TOOL_LIMITS } from './historyIndex.mjs'
+import { createHistoryIndex, historyPreflight, buildRecentOriginalLedger, parseNaturalTimeRange, HISTORY_TOOL_LIMITS } from './historyIndex.mjs'
+import { applyRuleQuickNotes } from './ruleQuickNote.mjs'
 import { applyRepeatedMentionWeights, cleanupRepeatedMentions } from './repeatedMentions.mjs'
 import { CONTEXT_LIMITS, planCompaction, conversationExcerpt, buildSummarySystemMessage, searchCurrentConversation, searchMessageList, asksForCurrentDetail, asksForOlderChat, leanHistoryStart, clipLeanHistoryContent } from './contextCompression.mjs'
 import { assembleRequestMessages, sortToolsStable, summarizeToolResult, partitionWorldEntries, triggeredWorldBySlot, insertDepthWorldMessages, excludeRecallHitsById } from './contextAssembly.mjs'
@@ -2062,6 +2063,15 @@ export default function App() {
         if(factAction.quote)memoryActionContext='【本机记忆操作回执】记忆更新失败，不要声称已修改。'
       }
     }
+    // 每轮零模型规则速记（Lapis4）：请记住/偏好/承诺/作息当轮进库，
+    // 不等整理轮；失败不打断聊天，整理轮仍会兜底。
+    if(continuityScope&&!factAction&&!privateTurn&&!attachments.length&&userMessage.id){
+      try{const quick=await settleWithin(applyRuleQuickNotes(target,
+        {...userMessage,sessionId:sendConversationId},
+        {stillCurrent:()=>isLocalMode()&&!abortController.signal.aborted&&currentMemoryScope()}),550,null)
+        if(quick?.created?.length)memoryActionContext='【本机记忆操作回执】已当轮记下：'+quick.created.map((r:any)=>r.content).join('；')
+      }catch{/* 速记失败整理轮兜底 */}
+    }
     if(continuityScope&&!factAction&&!asksForDream&&readLocalAuto(target).enabled&&!attachments.length){
       try{await settleWithin(updateLifeMemory(target,{...userMessage,sessionId:sendConversationId},{
         history:history.slice(-8),timeZone:injection.timeZone,stillCurrent:()=>isLocalMode()&&!abortController.signal.aborted&&currentMemoryScope(),
@@ -2498,7 +2508,12 @@ export default function App() {
       }
       const historyIncompleteNotice=historyPre.diagnostic?.outcome==='incomplete'&&(lookupQuery||lookBack)&&!historyPre.context
         ? '【历史检索状态】本轮旧聊天检索未完成（超时或语义路未就绪），没有查完。不得据此断言某事没有发生或不存在；相关时说明这次没查完。' : ''
-      const localRecallContext=[detailContext,historyPre.context,omittedContext,acrossWindow,organizeStaleNotice,historyIncompleteNotice||oldChatStatus].filter(Boolean).join('\n\n')
+      // 原话账本（Lapis2）：明确问旧事且整理未追平时，48h 未整理原文
+      // 按天保底注入（昨天份额保底），不因摘要缺席就说没发生。
+      const originalLedger=organizeStaleNotice&&historyIndex?buildRecentOriginalLedger(historyIndex,
+        {now:historyClock,excludeIds:new Set((historyPre.hits||[]).map((h:any)=>h.id)),
+         organizeCursor:readMidTermState(target).cursor||0}):{context:''}
+      const localRecallContext=[detailContext,historyPre.context,omittedContext,acrossWindow,organizeStaleNotice,originalLedger.context,historyIncompleteNotice||oldChatStatus].filter(Boolean).join('\n\n')
       // 私密轮不写调试记录：query 与召回明文不落 localStorage（append 侧还有一道门）。
       if(!options.agent&&memoryHistoryReady&&text.length>=2&&!privateTurn&&!isPrivateMemory(activeMemorySession)){
         const historyHits=(historyPre.hits||[]).map((hit:any)=>({id:hit.id,title:String(hit.title||''),channel:(hit.lanes||['keyword']).join('+'),score:hit.score??null,reason:hit.similarity?('语义相似 '+Number(hit.similarity).toFixed(3)):''}))

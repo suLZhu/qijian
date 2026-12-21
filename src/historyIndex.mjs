@@ -216,3 +216,37 @@ timeRange:range,anchors:chosen.slice(0,lines.length).map(h=>h.evidence)},
 }
 }
 export const HISTORY_TOOL_LIMITS={callsPerTurn:12,resultChars:12000}
+
+// 原话层与整理层解耦（Lapis 借鉴2）：48 小时按天保底账本。整理没追平
+// （游标之后）或摘要缺天时，未整理原文仍可检索注入；昨天保底份额
+// ≥40% 预算，今天聊再多也挤不掉昨天。整理完的区间由摘要/记忆接替，
+// 调用方传 organizeCursor 只取未整理部分，同源去重靠 excludeIds。
+export function buildRecentOriginalLedger(index, { now = Date.now(), budget = 2400,
+  excludeIds, organizeCursor = 0 } = {}) {
+  if (!index?.searchByTime) return { context: '', hits: [], days: [] }
+  const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0)
+  const todayFrom = dayStart.getTime()
+  const yesterdayFrom = todayFrom - 86400000
+  const pick = (from, to, share) => {
+    const rows = index.searchByTime({ from: Math.max(from, organizeCursor || 0), to, limit: 20 })
+      .filter(h => !excludeIds?.has(h.id)).reverse()
+    const lines = []; let used = 0
+    for (const h of rows) {
+      const line = '· [' + (h.role === 'user' ? '用户' : '助手') + ' ' +
+        String(h.at || '').slice(0, 10) + '] ' + h.content.slice(0, 400)
+      if (used + line.length > share && lines.length) break
+      used += line.length; lines.push({ hit: h, line })
+    }
+    return lines
+  }
+  const yesterday = pick(yesterdayFrom, todayFrom, Math.floor(budget * 0.45))
+  const today = pick(todayFrom, now + 1, budget - yesterday.reduce((n, x) => n + x.line.length, 0))
+  const all = [...yesterday, ...today]
+  if (!all.length) return { context: '', hits: [], days: [] }
+  return {
+    context: '【最近48小时未整理原文（按天保底，整理完成前先依据原文，不要说没发生）】\n' +
+      all.map(x => x.line).join('\n'),
+    hits: all.map(x => x.hit),
+    days: [...new Set(all.map(x => String(x.hit.at || '').slice(0, 10)))],
+  }
+}
