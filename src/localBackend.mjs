@@ -728,12 +728,24 @@ export async function localHandle(path, init) {
       if (q.get('candidates') === '1') {
         // Chat recall: one cursor pass, bounded candidate projections only.
         // Never materialise or page through the whole library per turn.
+        // 向量桶入参：语义检索命中的 id:相似度（词面零重叠也能进池）。
+        const vectorScores = {}
+        for (const pair of String(q.get('vids') || '').split(',').slice(0, 64)) {
+          const at = pair.lastIndexOf(':')
+          if (at <= 0) continue
+          const score = Number(pair.slice(at + 1))
+          if (Number.isFinite(score) && score >= 0.35) vectorScores[decodeURIComponent(pair.slice(0, at))] = score
+        }
         const result = await scanMemoryCandidates(person, {
           query: q.get('q') || '', signal:init?.signal, lifecycle: lifecycle || undefined, trash: q.get('trash') === '1',
           since, forRecall, includeEmbedding: q.get('includeEmbedding') === '1',
+          vectorScores: Object.keys(vectorScores).length ? vectorScores : null,
           limit: Math.min(256, Math.max(8, Math.trunc(Number(q.get('limit')) || 128))),
         })
-        return json(200, {records: result.records, scanned: result.scanned, complete: true, candidate: true, days})
+        return json(200, {records: result.records, scanned: result.scanned,
+          complete: result.complete, truncated: result.truncated,
+          eligible: result.eligible, dropped: result.dropped, buckets: result.buckets,
+          reason: result.truncated ? 'candidate-truncated' : '', candidate: true, days})
       }
       // 225：单次全量排序后分页缓存（按记忆数据版本失效），每页不再
       // 重读全库 getAll+sort；列表默认不带 embedding（显式 includeEmbedding=1 才带）。

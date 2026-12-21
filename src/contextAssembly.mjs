@@ -7,7 +7,12 @@ export function assembleRequestMessages({system='',summary='',history=[],dynamic
   if(system)messages.push({role:'system',content:system})
   if(summary)messages.push({role:'system',content:summary})
   messages.push(...history)
-  for(const content of dynamicTail)if(content)messages.push({role:'system',content})
+  // dynamicTail 条目可带 {content,priority}：priority 越高越晚被
+  // 总预算守卫截断（昨天/强相关 > 弱背景），纯字符串默认 0。
+  for(const entry of dynamicTail){
+    const content=typeof entry==='string'?entry:entry?.content
+    if(content)messages.push({role:'system',content,...(entry?.priority?{priority:entry.priority}:{})})
+  }
   if(user)messages.push(user)
   return messages
 }

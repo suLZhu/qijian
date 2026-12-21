@@ -1,13 +1,14 @@
 import {memoryTransaction} from './memoryDatabase.mjs'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
 import {embedMemoryBatch,validMemoryVector} from './memoryModels.mjs'
+import {canExternalizeText,containsSensitiveExternal} from './sensitiveText.mjs'
 
 export const vectorIndexKey=slot=>slot?.vendorId&&slot?.model ? 'qj-vector:'+JSON.stringify([slot.vendorId,slot.model]) : ''
-const sensitive=/密码|验证码|身份证|银行卡|秘钥|密钥|api[ _-]?key|token|https?:/iu
-export const canVectorizeMemoryQuery=text=>typeof text==='string'&&!!text.trim()&&!sensitive.test(text)
+// 与 reranker/消息侧共用同一份外发敏感表（含工资/病情/住址/手机/邮箱）。
+export const canVectorizeMemoryQuery=text=>canExternalizeText(text)
 const textOf=row=>[row.title,row.content].filter(Boolean).join('\n').slice(0,900)
 const allowed=row=>row.lifecycle==='active'&&!row.deletedAt&&!row.supersededBy&&!row.nonFactual&&
-  !isPrivateMemory(row)&&row.scope!=='ops'&&!!row.content&&!sensitive.test(String(row.title)+' '+row.content)
+  !isPrivateMemory(row)&&row.scope!=='ops'&&!!row.content&&!containsSensitiveExternal(String(row.title)+' '+row.content)
 
 export const hasIndexedMemory=(records,key)=>!!key&&records.some(row=>row.embedModel===key&&validMemoryVector(row.embedding))
 const jobs=new Map()

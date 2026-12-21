@@ -7,6 +7,9 @@
 // 最新节点即最新进展；任一节点 kind:'done' 或 status:'done' 且为最新
 // 显式状态时事件为已完成，否则进行中。
 import { canRecallMemory} from './memoryPrivacy.mjs'
+import { eligibleForRecall } from './memoryActivity.mjs'
+import { isSensitiveMemory } from './memoryFactKind.mjs'
+import { asksExplicitRecall } from './explicitRecall.mjs'
 
 const trim = x => typeof x === 'string'? x.trim(): ''
 const validTime = x => { const t = Date.parse(x || ''); return Number.isFinite(t)? t: 0}
@@ -70,23 +73,36 @@ return Array.from({ length: Math.min(32, word.length - 1)}, (_, i) => word.slice
 
 // 提起事件时注入：最新进展优先；明确问过程/时间线时再附时间线节点。
 // 只注入标题与本轮话题命中的事件（至多 2 个），私密记录走 canRecallMemory。
-export function eventProgressContext(rows, person, query, { privacyContext, sessionId, maxThreads = 2} = {}) {
+// 资格与事实召回同口径：joke/hypothesis/candidate/rejected/sensitive/
+// superseded/过期 mood 一律不以「最新进展」注入（deriveEventThreads
+// 本身保留时间线给展示层，注入侧单独过滤）。
+// 统一注入冷却：同一事件刚注入过且没明确问旧事时不连轮重复；
+// 事件在注入后有新节点（updatedAt 晚于注入时刻）不挡。
+export function eventProgressSelection(rows, person, query, { privacyContext, sessionId, maxThreads = 2, cooldownMap = null, now = Date.now(), cooldownWindowMs = 2 * 3600000 } = {}) {
 const text = String(query || '')
-if (text.length < 2) return ''
+if (text.length < 2) return { context: '', ids: [] }
 const terms = queryTerms(text)
-if (!terms.length) return ''
+if (!terms.length) return { context: '', ids: [] }
 const visible = (Array.isArray(rows)? rows: []).filter(row =>
-canRecallMemory(row, person, privacyContext, sessionId))
+canRecallMemory(row, person, privacyContext, sessionId) &&
+eligibleForRecall(row, now) && !isSensitiveMemory(row))
+const explicitAsk = asksExplicitRecall(text)
+const cooling = thread => {
+if (!cooldownMap || explicitAsk) return false
+const at = Number(cooldownMap['event:' + thread.id]) || 0
+if (!at || at > now || now - at >= cooldownWindowMs) return false
+return !(validTime(thread.updatedAt) > at)
+}
 const matched = deriveEventThreads(visible, { person})
 .map(thread => {
 const title = thread.title.toLowerCase()
 const hits = terms.filter(term => title.includes(term)).length
 return { thread, hits}
 })
-.filter(item => item.hits > 0)
+.filter(item => item.hits > 0 && !cooling(item.thread))
 .sort((a, b) => b.hits - a.hits || validTime(b.thread.updatedAt) - validTime(a.thread.updatedAt))
 .slice(0, maxThreads)
-if (!matched.length) return ''
+if (!matched.length) return { context: '', ids: [] }
 const wantTimeline = HISTORY_ASK.test(text)
 const lines = matched.map(({ thread}) => {
 const head = '· ' + thread.title + '（' + (thread.status === 'done'? '已完成': '进行中') +
@@ -96,7 +112,10 @@ const timeline = thread.nodes.slice(-6)
 .map(node => ' - ' + String(node.at).slice(0, 10) + ' ' + node.text.slice(0, 140)).join('\n')
 return head + '\n 时间线：\n' + timeline
 })
-return '\n' + lines.join('\n')
+return { context: '\n' + lines.join('\n'), ids: matched.map(({ thread }) => 'event:' + thread.id) }
+}
+export function eventProgressContext(rows, person, query, options = {}) {
+return eventProgressSelection(rows, person, query, options).context
 }
 
 // 221 整合：中期摘要 days.events 只读合并进事件列表（不写库、不重复）。

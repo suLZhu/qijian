@@ -1,6 +1,7 @@
 import { OUTBOX, JOURNAL_META, journalStore, journalStores } from './memoryJournal.mjs'
 import { MEMORY_PARTITION, MEMORY_SCOPE, memoryKey, memoryScope, normalizeMemory, reviseMemory, mergeRestoredMemory } from './memorySchema.mjs'
 import { eligibleForRecall, tierForMemory } from './memoryActivity.mjs'
+import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 import { memoryPrivacyLevel } from './memoryPrivacy.mjs'
 // Independent local memory database. Legacy localStorage remains untouched.
 export const MEMORY_DATABASE = 'qijian-memory-v1'
@@ -408,13 +409,28 @@ function projectCandidate(record, includeEmbedding) {
   if (includeEmbedding && Array.isArray(record.embedding)) out.embedding = record.embedding
   return out
 }
+function cosineOf(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || !a.length || a.length !== b.length) return 0
+  let dot = 0, na = 0, nb = 0
+  for (let i = 0; i < a.length; i++) {
+    const x = Number(a[i]) || 0, y = Number(b[i]) || 0
+    dot += x * y; na += x * x; nb += y * y
+  }
+  return na && nb ? dot / Math.sqrt(na * nb) : 0
+}
 function memoryCandidateCollector({query = '', lifecycle, trash = false, since = '', forRecall = false,
-  includeEmbedding = false, limit = 128} = {}) {
+  includeEmbedding = false, limit = 128, vectorScores = null, queryVector = null, vectorModel = ''} = {}) {
   const cap = Math.max(8, Math.min(256, Math.trunc(limit) || 128))
   const text = String(query || '').normalize('NFKC').toLowerCase().slice(0, 500)
   const terms = memoryCandidateTerms(text)
-  const buckets = {lexical:[], pinned:[], recent:[], relationship:[], emotion:[]}
-  const caps = {lexical:64, pinned:16, recent:24, relationship:12, emotion:12}
+  // 向量桶：语义相似但词面零重叠（「听歌的东西」↔「蓝牙耳机」）的旧
+  // 记忆靠向量进池，不再只在词面候选内重排。vectorScores 来自向量库
+  // 语义检索（id->相似度）；queryVector 则对记录自带 embedding 现算。
+  const scoreOf = vectorScores instanceof Map ? id => vectorScores.get(id)
+    : vectorScores && typeof vectorScores === 'object' ? id => vectorScores[id] : null
+  const buckets = {lexical:[], vector:[], pinned:[], unfinished:[], recent:[], relationship:[], emotion:[]}
+  const caps = {lexical:64, vector:32, pinned:16, unfinished:12, recent:24, relationship:12, emotion:12}
+  let eligibleCount = 0
   const keep = (name, score, record) => {
     const bucket = buckets[name]
     if (bucket.length >= caps[name]) {
@@ -432,7 +448,14 @@ function memoryCandidateCollector({query = '', lifecycle, trash = false, since =
       (!forRecall || eligibleForRecall(record)) &&
       (!since || String(record.occurredAt || record.createdAt || '') >= since)
     if (!eligible) return
+    eligibleCount++
     const time = Date.parse(record.source?.occurredAt || record.occurredAt || record.updatedAt || record.createdAt) || 0
+    let similarity = scoreOf ? Number(scoreOf(record.id)) || 0 : 0
+    if (!similarity && queryVector && Array.isArray(record.embedding) &&
+      (!vectorModel || record.embedModel === vectorModel || !record.embedModel)) {
+      similarity = cosineOf(queryVector, record.embedding)
+    }
+    if (similarity >= 0.35) keep('vector', similarity * 1e13 + time, record)
     if (terms.length) {
       const haystack = (String(record.title||'')+'\n'+String(record.summary ?? record.content ?? '')+'\n'+String(record.keywords||'')).normalize('NFKC').toLowerCase()
       const keywordHits = String(record.keywords||'').normalize('NFKC').toLowerCase().split(/[,，、\s]+/)
@@ -445,25 +468,35 @@ function memoryCandidateCollector({query = '', lifecycle, trash = false, since =
       if (score > 0) keep('lexical', score * 1e13 + time, record)
     }
     if ((record.tier ?? record.activityTier) === 'pinned') keep('pinned', time, record)
+    if (hasUnresolvedMemoryWork(record)) keep('unfinished', time, record)
     keep('recent', time, record)
     if (record.category === '相处潜规则' || record.channel === 'relationship') keep('relationship', time, record)
     if (record.emotion?.primaryEmotion || record.emotion?.secondaryEmotion) keep('emotion', time, record)
   }
   const finish = () => {
     const seen = new Set(), records = []
-    for (const name of ['lexical','pinned','recent','relationship','emotion']) {
+    // 装桶顺序即预算优先级：词面/向量强相关先于近期/情绪弱桶，
+    // 弱 recent 不挤掉语义命中的旧记忆。
+    for (const name of ['lexical','vector','pinned','unfinished','recent','relationship','emotion']) {
       const bucket = buckets[name].sort((a,b)=>b.score-a.score).slice(0,caps[name])
       for (const {record} of bucket) {
         if (seen.has(record.id) || records.length >= cap) continue
         seen.add(record.id); records.push(projectCandidate(record, includeEmbedding))
       }
     }
-    return records
+    // complete 诚实：候选被桶上限/总上限截断就不是 complete，
+    // 调用方/调试面板能看到丢了多少，不再恒报 true。
+    const dropped = Math.max(0, eligibleCount - records.length)
+    return { records, eligible: eligibleCount, dropped, truncated: dropped > 0,
+      buckets: Object.fromEntries(Object.entries(buckets).map(([name, rows]) => [name, rows.length])) }
   }
   return {feed,finish}
 }
 
 export function selectMemoryCandidates(rows, options) {
+  return selectMemoryCandidateSet(rows, options).records
+}
+export function selectMemoryCandidateSet(rows, options) {
   const collector=memoryCandidateCollector(options)
   for(const row of rows)collector.feed(row)
   return collector.finish()
@@ -501,5 +534,8 @@ export async function scanMemoryCandidates(person, options = {}, db) {
     tx.onabort=()=>{clear();reject(failure||signal?.reason||tx.error||new Error('记忆候选扫描失败'))}
     next(scope,false)
   })
-  return {records:collect.finish(),scanned,complete:true}
+  const finished = collect.finish()
+  return {records:finished.records,scanned,scanComplete:true,
+    complete:!finished.truncated,truncated:finished.truncated,
+    eligible:finished.eligible,dropped:finished.dropped,buckets:finished.buckets}
 }

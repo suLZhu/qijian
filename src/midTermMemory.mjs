@@ -4,6 +4,7 @@
 // 摘要带来源日期/消息 ID 可看原文；顾惟手动纠正的字段标记 manual，
 // 整理轮更新时不覆盖。数据小（7 天封顶），同步存 localStorage 供注入直读。
 import { sanitizeBackgroundItem, sanitizeBackgroundText } from './backgroundOutput.mjs'
+import { asksExplicitRecall } from './explicitRecall.mjs'
 export const MID_TERM_KEY = 'ai-home.midTermMemory.'
 export const MID_TERM_DAYS = 7
 export const MID_TERM_BUDGET_TOKENS = 900
@@ -218,24 +219,33 @@ else hi = mid - 1
 }
 return lo > 8? line.slice(0, lo) + '…': ''
 }
-export function buildMidTermContext(person, { now = Date.now(), timeZone, storage, budgetTokens = MID_TERM_BUDGET_TOKENS, blockedPhrases = []} = {}) {
+export function buildMidTermSelection(person, { now = Date.now(), timeZone, storage, budgetTokens = MID_TERM_BUDGET_TOKENS, blockedPhrases = [], cooldownMap = null, query = '', cooldownWindowMs = 2 * 3600000} = {}) {
 const blocked = (Array.isArray(blockedPhrases)? blockedPhrases: []).map(foldPhrase).filter(phrase => phrase.length >= 5)
 const days = listMidTermDays(person, { now, timeZone, storage})
-if (!days.length) return ''
+if (!days.length) return { context: '', ids: [] }
 const today = midTermDayKey(now, timeZone)
 const yesterday = shiftDayKey(today, -1)
+// 统一注入冷却：昨天/前天摘要刚注入过且没明确问旧事时不连轮原样
+// 再塞（老重复提旧事来源之一）；今天 detail 是当下上下文常驻，
+// 明确问昨天/最近豁免全部。
+const explicitAsk = asksExplicitRecall(query)
+const cooling = date => {
+if (!cooldownMap || explicitAsk || date === today) return false
+const at = Number(cooldownMap['midterm:' + person + ':' + date]) || 0
+return at > 0 && at <= now && now - at < cooldownWindowMs
+}
 const detailOf = date => {
 const day = days.find(row => row.date === date)
 return day? cleanSummaryText(day.detail, blocked): ''
 }
-const todayDetail = detailOf(today), yesterdayDetail = detailOf(yesterday)
+const todayDetail = detailOf(today), yesterdayDetail = cooling(yesterday) ? '' : detailOf(yesterday)
 const highlightFloor = shiftDayKey(today, -2)
-const highlightDays = days.filter(day => day.date >= highlightFloor)
+const highlightDays = days.filter(day => day.date >= highlightFloor && !cooling(day.date))
 .map(day => ({ date: day.date, items: day.highlights
 .map(item => blocked.some(phrase => foldPhrase(item).includes(phrase))? '': sanitizeBackgroundItem(item))
 .filter(Boolean)}))
 .filter(day => day.items.length)
-if (!todayDetail && !yesterdayDetail && !highlightDays.length) return ''
+if (!todayDetail && !yesterdayDetail && !highlightDays.length) return { context: '', ids: [] }
 
 const header = '【中期记忆：最近几天的滚动摘要，背景参考；他当下说的话优先，摘要可能滞后于刚聊的内容；他明确问起昨天/最近的事时可以依据摘要回答，没问到不要主动复述】'
 const budget = Math.max(120, budgetTokens) - estimateMidTermTokens(header) - 8
@@ -274,5 +284,12 @@ const parts = [header]
 if (keptHighlights.length) parts.push('最近三天重点：\n' + keptHighlights.join('\n'))
 if (detailLines.length) parts.push('近24小时详细：\n' + detailLines.join('\n'))
 const text = parts.join('\n')
-return estimateMidTermTokens(text) <= budgetTokens? text: fitLines(text.split('\n'), budgetTokens).join('\n')
+const context = estimateMidTermTokens(text) <= budgetTokens? text: fitLines(text.split('\n'), budgetTokens).join('\n')
+const includedDates = new Set([...highlightLines.keys(),
+...(todayDetail && detailLines.some(line => line.startsWith('今天')) ? [today] : []),
+...(yesterdayDetail && detailLines.some(line => line.startsWith('昨天')) ? [yesterday] : [])])
+return { context, ids: [...includedDates].map(date => 'midterm:' + person + ':' + date) }
+}
+export function buildMidTermContext(person, options = {}) {
+return buildMidTermSelection(person, options).context
 }

@@ -84,10 +84,16 @@ export function rankMemoryRecords(records, query, queryVector, cosine, queryMode
 // only a bounded candidate set. Timeout/failure is reported as an explicit
 // incomplete state — callers must not present "not searched" as "not found".
 export async function fetchMemoryCandidatesWithin(person, lifecycle, {query = '', signal, timeoutMs = 900,
-  fetchApi = apiFetch, includeEmbedding = false, recall = false, limit = 128} = {}) {
+  fetchApi = apiFetch, includeEmbedding = false, recall = false, limit = 128, vectorScores = null} = {}) {
   if (signal?.aborted) return {records:[], complete:false, reason:'cancelled'}
   const params = new URLSearchParams({person, candidates:'1', q:String(query || '').slice(0,500),
     limit:String(limit)})
+  // 向量桶：语义命中的记忆 id:相似度随候选请求下发预筛，
+  // 同义零词面重叠的旧记忆也能进候选池。
+  const vids = vectorScores ? [...(vectorScores instanceof Map ? vectorScores.entries() : Object.entries(vectorScores))]
+    .filter(([id, score]) => id && Number(score) >= 0.35).slice(0, 64)
+    .map(([id, score]) => encodeURIComponent(id) + ':' + Number(score).toFixed(3)).join(',') : ''
+  if (vids) params.set('vids', vids)
   if (recall) params.set('recall','1')
   if (lifecycle) params.set('lifecycle',lifecycle)
   if (includeEmbedding) params.set('includeEmbedding','1')
@@ -116,7 +122,9 @@ export async function fetchMemoryCandidatesWithin(person, lifecycle, {query = ''
           return {records:[], complete:false, reason:'invalid'}
         }
       }
-      return {records:data.records, complete:data.complete === true, scanned:data.scanned}
+      return {records:data.records, complete:data.complete === true, scanned:data.scanned,
+        truncated:data.truncated === true, dropped:data.dropped, eligible:data.eligible,
+        buckets:data.buckets, reason:data.reason || ''}
     }
     // Older/server backend without candidate support: fall back to paging,
     // still bounded by the same soft deadline via the abort signal.

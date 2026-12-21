@@ -46,7 +46,11 @@ test('大库召回只取少量候选投影，不整表拉取', async () => {
   const started = performance.now()
   const result = await scanMemoryCandidates(person, {query:'我想喝茉莉花茶', forRecall:true}, db)
   const elapsed = performance.now() - started
-  assert.equal(result.complete, true)
+  // complete 诚实：大库候选被桶上限截断就不是 complete，丢弃数可见。
+  assert.equal(result.complete, false)
+  assert.equal(result.truncated, true)
+  assert.ok(result.dropped > 0)
+  assert.equal(result.scanComplete, true)
   assert.equal(result.scanned, total + 3)
   assert.ok(result.records.length <= 128, '候选数应有界，实际 ' + result.records.length)
   assert.ok(result.records.some(r => r.id === 'mem-target'), '线索命中的记忆应在候选中')
@@ -69,7 +73,9 @@ test('大库召回只取少量候选投影，不整表拉取', async () => {
     '&candidates=1&recall=1&q=' + encodeURIComponent('茉莉花茶'))
   const data = await response.json()
   assert.equal(data.candidate, true)
-  assert.equal(data.complete, true)
+  assert.equal(data.complete, false)
+  assert.equal(data.truncated, true)
+  assert.equal(data.reason, 'candidate-truncated')
   assert.ok(data.records.length <= 128)
   assert.ok(data.records.some(r => r.id === 'mem-target'))
 })

@@ -48,7 +48,13 @@ export function guardRequestBudget(messages,maxChars=90000){
     m.content=m.content.slice(0,m.content.length-cut)+'\n…（总预算守卫截断）'
     total-=cut;trimmed+=cut
   }
-  for(let i=list.length-1;i>=leading&&total>maxChars;i--)if(list[i].role==='system'||list[i].role==='developer')trimAt(i)
+  // 动态尾按 priority 从低到高截：弱背景（梦痕/相册/弱近期）先让位，
+  // 昨天材料与强相关召回最后才截，不被弱 recent 挤掉。
+  const dynamic=list.map((m,i)=>({m,i})).filter(({m,i})=>i>=leading&&(m.role==='system'||m.role==='developer'))
+    .sort((a,b)=>(Number(a.m.priority)||0)-(Number(b.m.priority)||0)||b.i-a.i)
+  for(const {i} of dynamic){if(total<=maxChars)break;trimAt(i)}
   for(let i=leading;i<list.length-1&&total>maxChars;i++)trimAt(i)
+  // priority 只是本地预算标记，不进供应商请求。
+  for(const m of list)delete m.priority
   return{messages:list,total,trimmed}
 }

@@ -15,6 +15,8 @@ import { cosine, validMemoryVector } from './memoryModels.mjs'
 import { historyPreflight, historyTokens, parseNaturalTimeRange } from './historyIndex.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { canVectorizeMemoryQuery } from './localVectorIndex.mjs'
+import { canExternalizeText, containsSensitiveExternal } from './sensitiveText.mjs'
+import { asksExplicitRecall } from './explicitRecall.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
 import { isSensitiveMemory, recordFactKind } from './memoryFactKind.mjs'
 
@@ -113,6 +115,9 @@ export function hashText(text) {
 export async function embedBatch(target, texts, fetchImpl) {
   const input = (Array.isArray(texts) ? texts : []).map(t => String(t || '').slice(0, 900))
   if (!target?.embeddingsUrl || !target.model || !input.length || input.length > 32) throw Error('向量批次无效。')
+  // 外发门最后一道：整批任一条含敏感词（工资/病情/住址/手机/邮箱/凭据）
+  // 就不发，调用方降级关键词；不靠上游记得过滤。
+  if (input.some(text => containsSensitiveExternal(text))) throw Error('文本含敏感词，不外发向量化。')
   const doFetch = fetchImpl || directModelFetch
   const response = await doFetch(target.embeddingsUrl, {
     method: 'POST', signal: AbortSignal.timeout(15000),
@@ -139,6 +144,10 @@ export async function embedQuery(target, text, fetchImpl) {
 // reranker 可选：任何失败（断网/HTTP/回包坏）返回 null，调用方跳过重排。
 export async function rerankDocuments(target, query, documents, fetchImpl) {
   if (!target?.rerankUrl || !target.rerankModel || !documents?.length) return null
+  // reranker 外发门与 embedding 同表：查询或任一候选原文含敏感词
+  // （工资/病情/住址/手机/邮箱/凭据）整批不发，跳过重排降级原排序。
+  if (!canExternalizeText(String(query || '')) ||
+    documents.some(doc => containsSensitiveExternal(String(doc || '')))) return null
   try {
     const doFetch = fetchImpl || directModelFetch
     const response = await doFetch(target.rerankUrl, {
@@ -330,15 +339,21 @@ export function sharedVectorIndexer(target, store = vectorStore()) {
   return indexers.get(key)
 }
 
-// 增量同步：desired 与已存比对，缺失/变更入队（新→旧优先），已删清行。
+// 增量同步：desired 与已存比对，缺失/变更入队（新→旧优先）。
 // kinds 限定本次负责的种类，避免只同步消息时误删记忆行（反之亦然）。
+// 清 stale 只在 desired 是全量权威集时（authoritative:true，如全量记忆集/
+// 全部会话消息）；候选子集同步绝不删候选外向量，否则向量池每轮被
+// 候选轮换清空、反复重嵌入。desired 为空且已有行时拒绝清池
+// （多半是数据没加载完，不是真删光），除非 allowEmpty 明示。
 const vectorHashCache = new Map()
-export async function syncVectorIndex({ person, desired, kinds, store = vectorStore(), indexer, maxEnqueue = 1024 }) {
+export async function syncVectorIndex({ person, desired, kinds, store = vectorStore(), indexer, maxEnqueue = 1024, authoritative = false, allowEmpty = false }) {
   const scope = new Set(kinds || [...new Set(desired.map(item => item.kind))])
   const existing = await store.getAll(person)
   const byKey = new Map(existing.map(row => [row.key, row]))
   const wanted = new Map(desired.map(item => [item.key, item]))
-  const stale = existing.filter(row => scope.has(row.kind) && !wanted.has(row.key)).map(row => row.key)
+  const scopedExisting = existing.filter(row => scope.has(row.kind))
+  const prune = authoritative && (desired.length > 0 || allowEmpty || !scopedExisting.length)
+  const stale = prune ? scopedExisting.filter(row => !wanted.has(row.key)).map(row => row.key) : []
   if (stale.length) await store.deleteKeys(stale)
   const changed = desired.filter(item => {
     const row = byKey.get(item.key)
@@ -350,7 +365,7 @@ export async function syncVectorIndex({ person, desired, kinds, store = vectorSt
     return row.hash !== hash
   }).sort((a, b) => String(b.at).localeCompare(String(a.at)))
   const queued = indexer ? indexer.enqueue(changed.slice(0, maxEnqueue)) : 0
-  return { desired: desired.length, existing: existing.length, stale: stale.length, changed: changed.length, queued, remaining: Math.max(0, changed.length - queued) }
+  return { desired: desired.length, existing: existing.length, stale: stale.length, pruned: prune, changed: changed.length, queued, remaining: Math.max(0, changed.length - queued) }
 }
 
 // ── 语义检索（余弦；同义扩展靠向量本身，不再堆同义词表） ──
@@ -373,7 +388,7 @@ export function semanticHits(rows, queryVector, { kind, limit = 8, minScore = 0.
 export async function runHistoryPreRetrieval({
   index, text, recent = [], now = Date.now(), excludeIds, queryVector = null,
   messageRows = [], model = '', rerank = null, budget = 1800, maxSegments = 3,
-  semanticIncomplete = false,
+  semanticIncomplete = false, cooldownMap = null, cooldownWindowMs = 2 * 3600000,
 } = {}) {
   const started = Date.now()
   const query = String(text || '')
@@ -441,9 +456,25 @@ export async function runHistoryPreRetrieval({
   }
   const selected = [], filtered = []
   let used = 0
+  // 统一注入冷却：同一条昨天原文刚注入过、他又没明确问旧事时不连轮
+  // 重复塞；明确问（昨天/记得/上次）豁免。
+  const explicitAsk = asksExplicitRecall(query)
+  const cooling = item => {
+    if (!cooldownMap || explicitAsk) return false
+    const at = Number(cooldownMap['msg:' + item.id]) || 0
+    return at > 0 && at <= now && now - at < cooldownWindowMs
+  }
+  // 预算优先级：明确时间范围（昨天）与强相关先装，弱近期后装，
+  // 不让弱 recent 先占满预算把昨天材料挤掉。同档内保持原排序
+  // （含 rerank 结果）。
+  const priority = item => (range && inRange(item.at) ? 2 : 0) +
+    (item.similarity >= 0.6 || item.keywordScore >= 4 || item.visibility === 'inject' ? 1 : 0)
   // 重排结果决定实际入选顺序：先按重排后的 pool 顺序选，再补 pool 外的强候选。
-  const ordered = rerankUsed ? [...pool, ...candidates.filter(item => !pool.includes(item))] : candidates
+  const baseOrdered = rerankUsed ? [...pool, ...candidates.filter(item => !pool.includes(item))] : candidates
+  const ordered = baseOrdered.map((item, index) => ({ item, index }))
+    .sort((a, b) => priority(b.item) - priority(a.item) || a.index - b.index).map(row => row.item)
   for (const item of ordered) {
+    if (cooling(item)) { filtered.push({ id: item.id, title: item.title, reason: '刚注入过，冷却中（明确问旧事可豁免）' }); continue }
     if (!item.strong) { filtered.push({ id: item.id, title: item.title, reason: '相关性不足（关键词弱命中且语义未达阈值）' }); continue }
     if (selected.length >= maxSegments) { filtered.push({ id: item.id, title: item.title, reason: '超过预检索段数上限（' + maxSegments + '）' }); continue }
     const line = '· [' + (item.role === 'user' ? '用户' : '助手') + (item.at ? ' ' + String(item.at).slice(0, 10) : '') +

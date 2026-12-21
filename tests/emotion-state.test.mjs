@@ -108,14 +108,16 @@ test('直接写记忆时按回合绑定情绪，未给依据时保留无绑定�
 })
 
 test('情绪通道分别加权主情绪和次情绪，平淡不会触发情绪共鸣',()=>{
-  const record = (id,emotion)=>({id,title:id,content:'之前的约定',lifecycle:'active',tier:'hot',emotion})
+  const record = (id,emotion)=>({id,title:id,content:'吃醋的约定',summary:'吃醋的约定',keywords:'吃醋',lifecycle:'active',tier:'hot',emotion})
   const records = [
     record('secondary',state),
     record('primary',{...state,primaryEmotion:'妒意',secondaryEmotion:'偏爱'}),
     record('neutral',{...state,primaryEmotion:'平淡',secondaryEmotion:undefined}),
   ]
   const {hits} = selectMemoryRecall(records,'刚才吃醋了吗')
-  assert.deepEqual(hits.map(hit=>[hit.channel,hit.record.id]),[['facts','primary'],['facts','secondary']],'221 情绪共鸣并入语义历史排序')
+  // 情绪只加权排序不能单独顶进（批3）：三条都有话题锚点「吃醋」，
+  // 主情绪>次情绪>平淡；无话题时情绪共鸣单独不注入（见 batch3 测试）。
+  assert.deepEqual(hits.map(hit=>[hit.channel,hit.record.id]),[['facts','primary'],['facts','secondary'],['facts','neutral']])
   assert.equal(hits[1].reason.secondaryMatch,1)
   assert.equal(selectMemoryRecall(records,'无情绪',{queryEmotion:{...state,primaryEmotion:'平淡',secondaryEmotion:undefined}}).hits.length,0)
 })

@@ -82,7 +82,7 @@ test('221 增量索引：分批限速、失败重试、存 IndexedDB、删除清
   // 无变更再同步不重复入队；删掉 m2 后清行
   const again = await syncVectorIndex({ person, desired, kinds: ['message'], store, indexer })
   assert.equal(again.changed, 0)
-  const shrunk = await syncVectorIndex({ person, desired: desired.slice(0, 1), kinds: ['message'], store, indexer })
+  const shrunk = await syncVectorIndex({ person, desired: desired.slice(0, 1), kinds: ['message'], store, indexer, authoritative: true })
   assert.equal(shrunk.stale, 1)
   rows = await store.getAll(person)
   assert.deepEqual(rows.map(r => r.refId), ['m1'], '已删消息向量行清除')

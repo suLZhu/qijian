@@ -18,4 +18,5 @@ export function correctMidTermDay(person:string,date:string,patch:{detail?:strin
 export function listMidTermDays(person:string,options?:{now?:number;timeZone?:string;storage?:Storage;days?:number}):MidTermDay[]
 export function midTermEventIndex(person:string,options?:{now?:number;timeZone?:string;storage?:Storage;days?:number}):(MidTermEvent&{date:string})[]
 export function searchMidTermIndex(person:string,query:string,options?:{limit?:number;now?:number;timeZone?:string;storage?:Storage;days?:number}):(MidTermEvent&{date:string})[]
-export function buildMidTermContext(person:string,options?:{now?:number;timeZone?:string;storage?:Storage;budgetTokens?:number;blockedPhrases?:string[]}):string
+export function buildMidTermContext(person:string,options?:any):string
+export function buildMidTermSelection(person:string,options?:any):{context:string;ids:string[]}
