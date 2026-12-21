@@ -590,7 +590,24 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       window.setTimeout(locate,120)
     }
     window.addEventListener('qijian:jump-message',onJump)
-    return ()=>window.removeEventListener('qijian:jump-message',onJump)
+    // 群聊来源跳回：记忆记录来源是群聊时打开群聊并定位那句原话。
+    const onOpenCircle=(event:Event)=>{
+      const detail=(event as CustomEvent).detail||{}
+      socialReturn.current='settings'
+      goRef.current('circle-chat')
+      if(!detail.messageId)return
+      let tries=0
+      const locate=()=>{
+        const el=document.querySelector('[data-message-id="'+CSS.escape(String(detail.messageId))+'"]') as HTMLElement|null
+        if(el){el.scrollIntoView({block:'center',behavior:'smooth'})
+          el.style.outline='2px solid var(--hatch-widget-accent,#c46a5a)';el.style.outlineOffset='2px'
+          window.setTimeout(()=>{el.style.outline='';el.style.outlineOffset=''},2400);return}
+        if(++tries<16)window.setTimeout(locate,200)
+      }
+      window.setTimeout(locate,250)
+    }
+    window.addEventListener('qijian:open-circle',onOpenCircle)
+    return ()=>{window.removeEventListener('qijian:jump-message',onJump);window.removeEventListener('qijian:open-circle',onOpenCircle)}
   },[])
 
   const settingsScrollRef = useRef(0)
@@ -622,6 +639,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
 
   const profileReturn = useRef<View>('home')
+  const goRef = useRef<(route: View) => void>(() => {})
   function go(route: View) {
     const next:View=route
     setShadeOpen(false)
@@ -636,6 +654,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setEmojiOpen(false)
     setBindingPanel(null)
   }
+  goRef.current = go
   function openShadeDestination(next:ShadeDestination){
     if(next===view&&next!=='settings'){setShadeOpen(false);return}
     if(next==='circle-chat'&&view!=='circle-chat')socialReturn.current=view

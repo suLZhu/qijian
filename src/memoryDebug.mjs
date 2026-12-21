@@ -25,11 +25,19 @@ function normalizeHit(hit) {
 
 export function normalizeMemoryDebugRecord(raw) {
   if (!raw || typeof raw !== 'object') return null
-  const layers = list(raw.layers ?? raw.sentLayers).map(layer => ({
-    name: text(layer?.name || layer?.label || '未命名层'),
-    text: text(layer?.text ?? layer?.content),
-    tokens: num(layer?.tokens ?? layer?.estimatedTokens),
-  }))
+  const layers = list(raw.layers ?? raw.sentLayers).map(layer => {
+    const body = text(layer?.text ?? layer?.content)
+    const originalChars = num(layer?.originalChars) ?? body.length
+    return {
+      name: text(layer?.name || layer?.label || '未命名层'),
+      text: body,
+      tokens: num(layer?.tokens ?? layer?.estimatedTokens),
+      // 旧记录无标记时按原文长度推断不了截断，如实 false；
+      // 新记录 truncated/originalChars 原样透传，面板明示。
+      truncated: layer?.truncated === true || originalChars > body.length,
+      originalChars,
+    }
+  })
   const terms = list(raw.terms ?? raw.searchTerms).map(text).filter(Boolean)
   return {
     at: text(raw.at || raw.time || raw.createdAt),
@@ -42,6 +50,7 @@ export function normalizeMemoryDebugRecord(raw) {
     selected: list(raw.selected ?? raw.picked).map(normalizeHit).filter(Boolean),
     filtered: list(raw.filtered ?? raw.rejected).map(item => ({
       id: text(item?.id || item?.recordId), title: text(item?.title),
+      channel: text(item?.channel), score: num(item?.score),
       reason: text(item?.reason) || '未注明原因',
     })).filter(item => item.id || item.title),
     durationMs: num(raw.durationMs ?? raw.elapsedMs ?? raw.tookMs),

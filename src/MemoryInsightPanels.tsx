@@ -7,6 +7,8 @@ import { useMemoryRecords } from './memoryGovernance'
 import { deriveEventThreads, mergeMidTermEvents } from './memoryEvents.mjs'
 import { listMidTermDays } from './midTermMemory.mjs'
 import { readMemoryDebugRecords } from './memoryDebug.mjs'
+import { clearRecallDebug } from './vectorRecall.mjs'
+import { confirmDialog } from './uiDialog'
 
 const CHANNEL_LABEL: Record<string, string> = {
   recent: '近期相关', facts: '语义历史', stable: '稳定事实', unfinished: '未完成约定',
@@ -49,12 +51,18 @@ export function MemoryDebugPanel({ person }: { person: string }) {
   return <div className="memory-debug">
     <div className="memory-auto-actions">
       <button type="button" onClick={() => setTick(tick => tick + 1)}>刷新记录</button>
+      {!!records.length && <button type="button" onClick={async () => {
+        if (await confirmDialog({ title: '清除调试记录', message: '清除本机保存的逐轮检索记录（含查询与召回片段）？', danger: true, confirmLabel: '清除' })) {
+          clearRecallDebug(globalThis.localStorage, person); setTick(tick => tick + 1)
+        }
+      }}>清除调试记录</button>}
     </div>
-    {!records.length && <p className="tool-dash-note">暂无逐轮调试记录。记录接入后，这里逐轮展开发送原文层级、检索词、命中与选中、过滤原因、各层 token 和耗时。</p>}
+    <p className="tool-dash-note">私密轮不写调试记录；token 为估算（字节/4），不是接口实报。命中=候选池，选中=真注入。</p>
+    {!records.length && <p className="tool-dash-note">暂无逐轮调试记录。聊一轮后，这里逐轮展开发送原文层级（含中期/画像/梦痕/钩子）、检索词、命中与选中、过滤原因、各层 token 估算和耗时。</p>}
     {records.map((record, index) => <details key={record.at + '-' + index} className="memory-debug-round">
       <summary>
         <span className="qj-disclosure-label">{formatAt(record.at)}{record.query ? ' · ' + record.query.slice(0, 40) : ''}</span>
-        <small>{record.selected.length} 选中 · {record.layerTokens} token{record.durationMs != null ? ' · ' + Math.round(record.durationMs) + 'ms' : ''}</small>
+        <small>{record.hits.length} 命中 · {record.selected.length} 选中 · 约 {record.layerTokens} token（估算）{record.durationMs != null ? ' · ' + Math.round(record.durationMs) + 'ms' : ''}</small>
         <QjChevron />
       </summary>
       <div className="memory-debug-body">
@@ -64,20 +72,20 @@ export function MemoryDebugPanel({ person }: { person: string }) {
         <h4>发送原文层级</h4>
         {record.layers.length ? record.layers.map((layer, layerIndex) => <details key={layerIndex} className="memory-debug-layer">
           <summary><span className="qj-disclosure-label">{layer.name}</span>
-            <small>{layer.tokens != null ? layer.tokens + ' token' : 'token 未记录'}</small><QjChevron /></summary>
-          <pre>{layer.text || '（原文未记录）'}</pre>
+            <small>{layer.tokens != null ? '约 ' + layer.tokens + ' token（估算）' : 'token 未记录'}{layer.truncated ? ' · 已截断显示（原文 ' + layer.originalChars + ' 字）' : ''}</small><QjChevron /></summary>
+          <pre>{layer.text || '（本层本轮为空）'}{layer.truncated ? '\n…（调试记录截断，原文共 ' + layer.originalChars + ' 字）' : ''}</pre>
         </details>) : <p className="tool-dash-note">本轮未记录发送层级。</p>}
-        <h4>命中（{record.hits.length}）</h4>
+        <h4>候选命中（{record.hits.length}，含没选上的）</h4>
         {record.hits.length ? <ul>{record.hits.map((hit, hitIndex) => <li key={hitIndex}>
           {hit.title || hit.id}{hit.channel ? ' · ' + channelLabel(hit.channel) : ''}{hit.score != null ? ' · 分数 ' + hit.score : ''}
         </li>)}</ul> : <p className="tool-dash-note">无命中记录。</p>}
-        <h4>选中（{record.selected.length}）</h4>
+        <h4>真注入选中（{record.selected.length}）</h4>
         {record.selected.length ? <ul>{record.selected.map((hit, hitIndex) => <li key={hitIndex}>
           {hit.title || hit.id}{hit.channel ? ' · ' + channelLabel(hit.channel) : ''}
         </li>)}</ul> : <p className="tool-dash-note">本轮没有选中记忆。</p>}
         <h4>被过滤（{record.filtered.length}）</h4>
         {record.filtered.length ? <ul>{record.filtered.map((item, itemIndex) => <li key={itemIndex}>
-          {item.title || item.id}：{item.reason}
+          {item.title || item.id}{item.channel ? ' · ' + channelLabel(item.channel) : ''}{item.score != null && item.score > 0 ? ' · 分数 ' + item.score : ''}：{item.reason}
         </li>)}</ul> : <p className="tool-dash-note">无过滤记录。</p>}
       </div>
     </details>)}

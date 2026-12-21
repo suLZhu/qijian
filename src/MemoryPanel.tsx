@@ -23,6 +23,7 @@ import { readMemoryModels, writeMemoryModels } from './memoryModels.mjs'
 import { readVectorConfig, writeVectorConfig } from './vectorRecall.mjs'
 import { MaskedInput } from './MaskedInput'
 import { correctMidTermDay, listMidTermDays, readMidTermState, type MidTermDay } from './midTermMemory.mjs'
+import { loadChatInjection } from './chatInjectionPrefs.mjs'
 import { MemoryDebugPanel, MemoryEventsPanel } from './MemoryInsightPanels'
 
 const RUN_STATUS_TEXT: Record<string, string> = {
@@ -237,14 +238,16 @@ function MemoryModelCard({person, options, onIndex, vectorKeySource}:{person:str
 // 中期滚动摘要查看/纠正（221 G1）：按天 detail+重点，带来源原文；
 // 手动改过的字段标「已纠正」，整理轮不再覆盖，可恢复自动。
 function MidTermCard({person,sourceConversations,onOrganize}:{person:string;sourceConversations?:MemorySourceConversation[];onOrganize?:()=>Promise<{status:string;reason?:string;slotFallback?:boolean}|null>}){
-  const [days,setDays]=useState<MidTermDay[]>(()=>listMidTermDays(person))
+  // 与注入同一配置时区（旧版面板设备时区、注入配置时区，凌晨差一天）。
+  const timeZone=loadChatInjection(person).timeZone
+  const [days,setDays]=useState<MidTermDay[]>(()=>listMidTermDays(person,{timeZone}))
   const [editing,setEditing]=useState('')
   const [draftDetail,setDraftDetail]=useState('')
   const [draftHighlights,setDraftHighlights]=useState('')
   const [notice,setNotice]=useState('')
   const [busy,setBusy]=useState(false)
   const [,setTick]=useState(0)
-  const refresh=()=>setDays(listMidTermDays(person))
+  const refresh=()=>setDays(listMidTermDays(person,{timeZone}))
   // 面板开着也刷新整理状态（后台补跑完成/失败能看见，不用重进页面）。
   useEffect(()=>{const timer=window.setInterval(()=>{refresh();setTick(v=>v+1)},3000);return ()=>window.clearInterval(timer)},[person])
   const organize=async()=>{
@@ -276,13 +279,19 @@ function MidTermCard({person,sourceConversations,onOrganize}:{person:string;sour
     ? '上次整理没完整成功：'+(organizeState.lastError||'原因未知')+'。证据已保留，会自动重试。'+nextRetry
     : organizeState.backlog?'还有积压聊天待整理，正在分批续跑。'
     : organizeState.lastSuccessAt?'上次整理成功：'+new Date(organizeState.lastSuccessAt).toLocaleString():''
+  const injectionNote=<p className="tool-dash-note">实际注入：今天+昨天详细、最近三天重点固定注入；4–7 天前事件只在话题命中时经七天事件索引注入。面板列全部 7 天存档，不等于整段都注入。日期按配置时区{timeZone?'（'+timeZone+'）':''}。</p>
+  const corruptNote=organizeState.corrupt?<p className="tool-dash-error" role="alert">中期摘要状态损坏：原文已隔离保留（.corrupt-backup），未被空状态覆盖；新整理会重建，旧原文可人工恢复。</p>:null
   if(!days.length)return <section className="memory-auto" aria-label="中期摘要">
-    <p className="tool-dash-note">还没有中期摘要。整理轮跑过之后，最近几天的详细摘要与每日重点会出现在这里，并固定注入聊天。</p>
+    {injectionNote}{corruptNote}
+    <div className="memory-auto-actions"><button type="button" onClick={()=>{refresh();setTick(v=>v+1)}}>刷新</button></div>
+    <p className="tool-dash-note">还没有中期摘要。整理轮跑过之后，最近几天的详细摘要与每日重点会出现在这里，并按上面范围注入聊天。</p>
     {organizeNote&&<p className="tool-dash-note" role="status">{organizeNote}</p>}
     {notice&&<p className="tool-dash-note" role="status">{notice}</p>}
     {organizeButton}
   </section>
   return <section className="memory-auto memory-midterm" aria-label="中期摘要">
+    {injectionNote}{corruptNote}
+    <div className="memory-auto-actions"><button type="button" onClick={()=>{refresh();setTick(v=>v+1)}}>刷新</button></div>
     {organizeNote&&<p className="tool-dash-note" role="status">{organizeNote}</p>}
     {notice&&<p className="tool-dash-note" role="status">{notice}</p>}
     {organizeButton}
@@ -292,7 +301,7 @@ function MidTermCard({person,sourceConversations,onOrganize}:{person:string;sour
       </div>
       {day.highlights.length>0&&<ul className="memory-midterm-highlights">{day.highlights.map((item,index)=><li key={index}>{item}</li>)}</ul>}
       {day.detail&&<p className="memory-midterm-detail">{day.detail}</p>}
-      {day.events.length>0&&<p className="tool-dash-note">事件索引：{day.events.map(event=>event.text).join('；')}</p>}
+      {day.events.length>0&&<p className="tool-dash-note">七天事件索引（话题命中才注入）：{day.events.map(event=>event.text).join('；')}</p>}
       {day.sourceRefs.length>0&&<details className="memory-auto-custom"><summary><span className="qj-disclosure-label">来源原文（{day.sourceRefs.length} 条）</span><QjChevron/></summary>
         <ul className="memory-midterm-sources">{day.sourceRefs.slice(0,12).map(ref=>{
           const source=sourceText(ref)

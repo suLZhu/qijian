@@ -27,8 +27,10 @@ export const VECTOR_DB = 'qijian-vector-v1'
 export const RECALL_DEBUG_CAP = 30
 const DAY = 86400000
 const encoder = new TextEncoder()
-// 与既有 token 估算口径一致（UTF-8 字节数），调试面板只作量级参考。
-export const estimateTokens = text => encoder.encode(String(text || '')).length
+// 与 chatTurnTokens.estimateTokenText 同口径：UTF-8 字节/4 向上取整
+// （旧版直接拿字节数冒充 token，面板数字虚高约 4 倍）。仍是估算，
+// 面板须标注「估算」，不冒充接口实报 usage。
+export const estimateTokens = text => Math.ceil(encoder.encode(String(text || '')).length / 4)
 
 // ── 配置（按助手存 localStorage；单独 Key 只存本机，不进云端快照） ──
 export const vectorConfigKey = person => 'ai-home.vectorRecall.' + encodeURIComponent(person || '')
@@ -503,33 +505,55 @@ export async function runHistoryPreRetrieval({
 
 // ── 每轮调试记录（G3 面板消费；结构即接口，字段只增不改） ──
 // { at, person, conversationId, messageId, query, terms[],
-//   layers:[{name,text,tokens}], hits:[{id,title,channel,score,reason}],
-//   selected:[同 hits], filtered:[{id,title,reason}], durationMs,
-//   vector:{enabled,source,model,rerankUsed,degraded} }
+//   layers:[{name,text,tokens,truncated,originalChars}], hits, selected,
+//   filtered, durationMs, vector }
+// 说真话：层文本截断必须带 truncated+originalChars，token 按原文
+// 估算（不是截断后）；hits=候选命中、selected=真注入，两者分开记；
+// 私密轮（privateTurn）整条不写——query 与召回明文不落 localStorage。
+export const RECALL_DEBUG_LAYER_CHARS = 4000
 export function buildRecallDebugRecord({
   person, conversationId = '', messageId = '', query = '', terms = [], layers = [],
   hits = [], selected = [], filtered = [], durationMs = null, vector = null, at,
+  privateTurn = false,
 } = {}) {
   return {
     at: at || new Date().toISOString(), person, conversationId, messageId,
+    ...(privateTurn ? { privateTurn: true } : {}),
     query: String(query || '').slice(0, 200), terms: terms.slice(0, 24),
-    layers: layers.map(layer => ({
-      name: String(layer.name || '未命名层'), text: String(layer.text || '').slice(0, 4000),
-      tokens: layer.tokens ?? estimateTokens(layer.text),
-    })),
-    hits: hits.slice(0, 40), selected: selected.slice(0, 20), filtered: filtered.slice(0, 40),
+    layers: layers.map(layer => {
+      const text = String(layer.text || '')
+      return {
+        name: String(layer.name || '未命名层'),
+        text: text.slice(0, RECALL_DEBUG_LAYER_CHARS),
+        truncated: text.length > RECALL_DEBUG_LAYER_CHARS,
+        originalChars: text.length,
+        tokens: layer.tokens ?? estimateTokens(text),
+      }
+    }),
+    hits: hits.slice(0, 40), selected: selected.slice(0, 20), filtered: filtered.slice(0, 60),
     durationMs, vector,
   }
 }
+export const recallDebugKey = person => 'ai-home.memoryDebug.v1.' + encodeURIComponent(person)
 export function appendRecallDebug(storage, person, record, cap = RECALL_DEBUG_CAP) {
+  // 私密轮不写记录：哪怕调用方忘了拦，这里最后一道门。
+  if (!record || record.privateTurn) return false
   try {
     const store = storage || globalThis.localStorage
     if (!store || !person) return false
-    const key = 'ai-home.memoryDebug.v1.' + encodeURIComponent(person)
+    const key = recallDebugKey(person)
     const parsed = JSON.parse(store.getItem(key) || '[]')
     const list = Array.isArray(parsed) ? parsed : []
     list.push(record)
     store.setItem(key, JSON.stringify(list.slice(-Math.max(1, cap))))
+    return true
+  } catch { return false }
+}
+export function clearRecallDebug(storage, person) {
+  try {
+    const store = storage || globalThis.localStorage
+    if (!store || !person) return false
+    store.removeItem(recallDebugKey(person))
     return true
   } catch { return false }
 }

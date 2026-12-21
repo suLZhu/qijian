@@ -40,11 +40,110 @@ const REASONS = {
   'thinking-leak': '后台模型产出混入未闭合的思考内容',
   'tool-residue': '后台模型产出混入工具调用残片',
   'invalid-json': '后台模型产出不是可解析的 JSON',
+  'missing-keys': '后台模型产出缺必填字段',
+  'stream-idle-timeout': '后台模型流式输出长时间无新内容（慢滴超时）',
+  timeout: '后台模型请求超时',
 }
 
+// 剥完整闭合的思考/工具块；未闭合返回 status 整轮拒绝（不猜后半截）。
+export function stripBackgroundResidue(text) {
+  let value = String(text || '')
+  const cleaned = []
+  for (;;) {
+    const open = THINK_OPEN.exec(value)
+    if (!open) break
+    const closeTag = '</' + open[1].toLowerCase() + '>'
+    const closeAt = value.toLowerCase().indexOf(closeTag, open.index + open[0].length)
+    if (closeAt < 0) return { ok: false, status: 'thinking-leak', reason: REASONS['thinking-leak'], cleaned, text: value }
+    value = value.slice(0, open.index) + value.slice(closeAt + closeTag.length)
+    cleaned.push('thinking')
+  }
+  if (TOOL_BLOCK.test(value)) { value = value.replace(TOOL_BLOCK, ' '); cleaned.push('tool') }
+  TOOL_BLOCK.lastIndex = 0
+  if (TOOL_RESIDUE.test(value)) return { ok: false, status: 'tool-residue', reason: REASONS['tool-residue'], cleaned, text: value }
+  return { ok: true, status: 'ok', reason: '', cleaned, text: value }
+}
+const finishOf = (raw, finishReason) => finishReason ??
+  (raw && typeof raw === 'object' ? raw.finishReason ?? raw.finish_reason : undefined)
+const rawTextOf = raw => typeof raw === 'string' ? raw : String(raw?.content ?? raw?.text ?? '')
+const isTruncatedFinish = finish => finish === 'length' || finish === 'max_tokens'
+// 拒绝判定：开头即拒绝（前 60 字命中）或整段很短且命中；
+// 正文中间偶然一句「对不起」不是拒绝，不误杀梦记/汇报。
+const STRONG_REFUSAL = /无法(?:提供|处理|完成|生成|协助)|不能(?:提供|处理|生成|协助)|我拒绝|拒绝(?:提供|处理|生成)|不予(?:提供|处理)|违反.{0,8}(?:政策|规定)|内容政策|安全政策|cannot (?:help|comply|provide|assist)|refuse/iu
+export function isRefusalText(text) {
+  const value = String(text || '').trim()
+  if (!value || value.length >= 400) return false
+  if (STRONG_REFUSAL.test(value.slice(0, 80))) return true
+  // 道歉式拒绝只认句首：「梦里他说对不起…」是正文不是拒绝。
+  if (/^(?:抱歉|对不起|很抱歉|不好意思|sorry|i'?m sorry)/iu.test(value) && value.length < 200) return true
+  return value.length < 60 && REFUSAL.test(value)
+}
+
+// 散文产出（梦记/脉冲文案/追问/工作流汇报/查岗话术）：与 JSON 同一套
+// 空/拒绝/截断/思考泄漏/工具残片判定。拒绝只认短文本整段拒绝，
+// 长正文里偶然一句「对不起」不误杀。
+export function validateBackgroundText(raw, { finishReason, minLength = 1 } = {}) {
+  const finish = finishOf(raw, finishReason)
+  const initial = rawTextOf(raw)
+  if (!initial.trim()) return { ok: false, status: 'empty', reason: REASONS.empty, cleaned: [], text: '' }
+  const stripped = stripBackgroundResidue(initial)
+  if (!stripped.ok) return { ...stripped, text: '' }
+  const text = stripped.text.trim()
+  if (!text || text.length < minLength)
+    return { ok: false, status: 'empty', reason: REASONS.empty, cleaned: stripped.cleaned, text: '' }
+  if (isTruncatedFinish(finish))
+    return { ok: false, status: 'truncated', reason: REASONS.truncated, cleaned: stripped.cleaned, text }
+  if (isRefusalText(text))
+    return { ok: false, status: 'refusal', reason: REASONS.refusal, cleaned: stripped.cleaned, text: '' }
+  return { ok: true, status: 'ok', reason: '', cleaned: stripped.cleaned, text }
+}
+
+// ── 重试退避 + 熔断（纯状态，调用方持久化）──
+// 连败指数退避 5m→10m→…封顶 6h；≥4 连败标记 circuitOpen，
+// 门内一律不重试（不烧量、不冒充成功）；成功 reset 清零。
+export const BACKGROUND_BACKOFF_BASE_MS = 5 * 60000
+export const BACKGROUND_BACKOFF_MAX_MS = 6 * 3600000
+export function resetBackgroundFailure() {
+  return { failures: 0, nextRetryAt: 0, lastFailureAt: 0, lastStatus: '', circuitOpen: false }
+}
+export function nextBackgroundFailure(prev, { now = Date.now(), status = 'failed' } = {}) {
+  const failures = Math.max(0, Math.trunc(Number(prev?.failures) || 0)) + 1
+  const backoff = Math.min(BACKGROUND_BACKOFF_MAX_MS,
+    BACKGROUND_BACKOFF_BASE_MS * Math.pow(2, failures - 1))
+  return { failures, nextRetryAt: now + backoff, lastFailureAt: now,
+    lastStatus: String(status || 'failed').slice(0, 40), circuitOpen: failures >= 4 }
+}
+export function backgroundRetryGate(state, now = Date.now()) {
+  const nextRetryAt = Number(state?.nextRetryAt) || 0
+  return { allowed: !nextRetryAt || now >= nextRetryAt, nextRetryAt,
+    failures: Math.max(0, Math.trunc(Number(state?.failures) || 0)),
+    circuitOpen: state?.circuitOpen === true }
+}
+
+// ── 流式头后超时（慢滴）──
+// 头到了不等于活着：每个 chunk 等待有 idle 上限，超时取消 reader
+// 并抛 code='stream-idle-timeout'，调用方按失败退避、不落半截成功。
+export async function readStreamChunkWithIdleTimeout(reader, idleMs = 90000) {
+  let timer
+  try {
+    return await Promise.race([
+      reader.read(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          try { reader.cancel?.(new Error(REASONS['stream-idle-timeout']))?.catch?.(() => {}) } catch { /* 已断 */ }
+          const error = new Error(REASONS['stream-idle-timeout'])
+          error.code = 'stream-idle-timeout'
+          reject(error)
+        }, Math.max(1, idleMs))
+      }),
+    ])
+  } finally { clearTimeout(timer) }
+}
+export const BACKGROUND_STREAM_IDLE_MS = 90000
+
 // raw 可为字符串，或 {content, finishReason}（App 侧透传 finish_reason）。
-export function validateBackgroundOutput(raw, { finishReason } = {}) {
-  const finish = finishReason ?? (raw && typeof raw === 'object' ? raw.finishReason ?? raw.finish_reason : undefined)
+export function validateBackgroundOutput(raw, { finishReason, requiredKeys } = {}) {
+  const finish = finishOf(raw, finishReason)
   let text = typeof raw === 'string' ? raw : String(raw?.content ?? raw?.text ?? '')
   const cleaned = []
   if (!text.trim()) return { ok: false, status: 'empty', reason: REASONS.empty, cleaned }
@@ -85,8 +184,13 @@ export function validateBackgroundOutput(raw, { finishReason } = {}) {
   }
   // finish_reason=length 说明产出被 token 上限切掉：哪怕 JSON 恰好配平，
   // 后面的 traits/facts 也可能整段没了，按截断处理走分批/压缩重试。
-  if (finish === 'length' || finish === 'max_tokens') {
+  if (isTruncatedFinish(finish)) {
     return { ok: false, status: 'truncated', reason: REASONS.truncated, cleaned, value }
+  }
+  if (Array.isArray(requiredKeys)) {
+    const missing = requiredKeys.filter(key => !(key in value))
+    if (missing.length) return { ok: false, status: 'missing-keys',
+      reason: REASONS['missing-keys'] + '：' + missing.join('、'), cleaned, value, missing }
   }
   return { ok: true, status: 'ok', reason: '', cleaned, value, text: extracted.json }
 }

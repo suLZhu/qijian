@@ -13,6 +13,6 @@ export function markDreamTraceConsumed(storage:Storage|undefined,assistantId:str
 export function peekDreamTraceNote(notes:unknown[],options?:{now?:number;assistantId?:string;storage?:Storage}):DreamTraceNote|null
 export function takeDreamTrace(notes:unknown[],options?:{now?:number;assistantId?:string;storage?:Storage;eligible?:boolean}):{note:DreamTraceNote;text:string;summary:string}|null
 export function runNightDream(input:{person:string;conversations:MemorySourceConversation[];memories?:unknown[];
- schedule:Partial<DreamSchedule>;manual?:boolean;generate:(messages:{role:string;content:string}[])=>Promise<string>;
+ schedule:Partial<DreamSchedule>;manual?:boolean;generate:(messages:{role:string;content:string}[])=>Promise<string|{content:string;finishReason?:string}>;
  name?:string;persona?:string;userContext?:string;readCurrentConversations?:()=>MemorySourceConversation[];
 }):Promise<{mode:'night-dream';status:'success'|'queued';reason:string;material?:number}|null>

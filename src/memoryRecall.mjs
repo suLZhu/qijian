@@ -3,7 +3,7 @@ import { EXPLICIT_BOUNDARY } from './dreamRules.mjs'
 import { eligibleForRecall, memoryRecallTier } from './memoryActivity.mjs'
 import { hasDirectMemoryTopic } from './memoryFade.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
-import { isSensitiveMemory, sensitiveRecallAllowed } from './memoryFactKind.mjs'
+import { isSensitiveMemory, sensitiveRecallAllowed, recordFactKind, factKindRecallable } from './memoryFactKind.mjs'
 import { numericTokens, parseNaturalTimeRange } from './historyIndex.mjs'
 import { asksExplicitRecall } from './explicitRecall.mjs'
 
@@ -71,7 +71,31 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
   const moods = Object.keys(emotionTerms).filter(key => emotionTerms[key].test(text))
   const cues = Object.keys(tensionTerms).filter(key=>tensionTerms[key].test(text))
   const affinity = tag => !tag || tag === '平淡' ? 0 : cues.includes(tag) ? 1 : tag === queryEmotion?.primaryEmotion ? 0.55 : tag === queryEmotion?.secondaryEmotion ? 0.4 : 0
-  const candidates = records.filter(record => canRecallMemory(record,assistantId,privacyContext,sessionId) && eligibleForRecall(record) && !(EXPLICIT_BOUNDARY.test(text) && (record.category === '相处潜规则' || record.channel === 'relationship'))).map(record => {
+  // 调试真话：进池前被资格门挡下的也记真实原因，不只报「相关性不足」。
+  const excludedReason = record => {
+    if (record.deletedAt) return '已删除/回收站，不召回'
+    if (record.factState === 'retracted') return '已撤回，不召回'
+    if (record.factState === 'superseded' || record.supersededBy) return '已被新值替代（历史事实）'
+    if (record.nonFactual) return '虚构/任务消息，不进事实召回'
+    if (record.scope === 'ops') return '事务（ops）记录，不进聊天召回'
+    if (record.source?.redacted) return '来源已脱敏/销毁，不召回'
+    const kind = recordFactKind(record)
+    if (kind === 'joke') return '玩笑（joke），不当事实召回'
+    if (kind === 'hypothesis') return '假设（hypothesis），不当事实召回'
+    if (kind === 'changed') return '已变更旧值，不召回为现状'
+    if (kind === 'mood' && !factKindRecallable(record, now)) return '临时情绪已过期'
+    if (!['active', 'archived'].includes(record.lifecycle)) return '未生效（' + (record.lifecycle || '未知状态') + '），不召回'
+    if (!canRecallMemory(record, assistantId, privacyContext, sessionId)) return '隐私/归属门挡下（私密等级或非本助手）'
+    if (EXPLICIT_BOUNDARY.test(text) && (record.category === '相处潜规则' || record.channel === 'relationship'))
+      return '本轮明确拒绝相处规则注入'
+    return ''
+  }
+  const excluded = []
+  const candidates = records.filter(record => {
+    const reason = excludedReason(record)
+    if (reason) { excluded.push({ id: record.id, title: String(record.title || ''), channel: '', score: 0, reason }); return false }
+    return true
+  }).map(record => {
     const value = (record.title + '\n' + (record.summary ?? record.content)).normalize('NFKC').toLowerCase()
     const keyword = String(record.keywords || '').normalize('NFKC').toLowerCase().split(/[,，、\s]+/).filter(word => word.length >= 2 && text.includes(word)).length
     // 数字按完整数字串精确命中：查 48291 不命中 148291/48292 的子串；全角已 NFKC 归一。
@@ -206,5 +230,15 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
       : '相关性不足（宁缺不凑）'
     return {id:item.record.id, title:String(item.record.title || ''), channel:best?.channel || '', score:best ? Math.round(best.score*1000)/1000 : 0, reason}
   }).sort((a,b)=>b.score-a.score).slice(0,50)
-  return {hits, tokens:budget-remaining, terms, quota:quotas, filtered}
+  // hits（候选命中）≠ selected（真注入）：候选含配额/预算/冷却没选上的，
+  // 调试面板分开看，不再同一数组冒充两边。
+  const candidateHits = candidates.map(item => {
+    const best = bestScore.get(item.record.id)
+    return { id: item.record.id, title: String(item.record.title || ''),
+      channel: best?.channel || '', score: best ? Math.round(best.score * 1000) / 1000 : 0,
+      selected: seen.has(item.record.id) }
+  }).filter(row => row.score > 0 || row.selected)
+    .sort((a, b) => b.score - a.score).slice(0, 40)
+  return {hits, candidateHits, tokens:budget-remaining, terms, quota:quotas,
+    filtered: [...filtered, ...excluded].slice(0, 60)}
 }

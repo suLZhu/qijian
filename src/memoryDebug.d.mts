@@ -1,9 +1,9 @@
 export type MemoryDebugHit = {id:string;title:string;channel:string;score:number|null;reason:string}
 export type MemoryDebugRecord = {
   at:string; conversationId:string; query:string; terms:string[]
-  layers:{name:string;text:string;tokens:number|null}[]; layerTokens:number
+  layers:{name:string;text:string;tokens:number|null;truncated:boolean;originalChars:number}[]; layerTokens:number
   hits:MemoryDebugHit[]; selected:MemoryDebugHit[]
-  filtered:{id:string;title:string;reason:string}[]; durationMs:number|null
+  filtered:{id:string;title:string;channel:string;score:number|null;reason:string}[]; durationMs:number|null
   vector:{enabled:boolean;source:string;model:string;rerankUsed:boolean;degraded:string}|null
 }
 export function memoryDebugKey(person:string):string

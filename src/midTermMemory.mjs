@@ -5,6 +5,7 @@
 // 整理轮更新时不覆盖。数据小（7 天封顶），同步存 localStorage 供注入直读。
 import { sanitizeBackgroundItem, sanitizeBackgroundText } from './backgroundOutput.mjs'
 import { asksExplicitRecall } from './explicitRecall.mjs'
+import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
 export const MID_TERM_KEY = 'ai-home.midTermMemory.'
 export const MID_TERM_DAYS = 7
 export const MID_TERM_BUDGET_TOKENS = 900
@@ -98,15 +99,29 @@ days,
 }
 
 export function readMidTermState(person, storage = defaultStorage()) {
-try {
-const raw = storage?.getItem(storageKey(person))
-return normalizeMidTermState(raw? JSON.parse(raw): null)
-} catch { return normalizeMidTermState(null)}
+const key = storageKey(person)
+let raw = null
+try { raw = storage?.getItem(key) } catch { raw = null }
+const parsed = parseStoredJson(raw, v => v && typeof v === 'object' && !Array.isArray(v))
+if (parsed.status === 'corrupt') {
+  // 状态损坏不当空覆盖：原文隔离保留，corrupt 标记供面板明示；
+  // writeMidTermState 写新状态前原文仍在 .corrupt-backup 可人工恢复。
+  preserveCorruptRaw(storage, key, raw)
+  return { ...normalizeMidTermState(null), corrupt: true }
+}
+return normalizeMidTermState(parsed.value)
 }
 
 export function writeMidTermState(person, state, storage = defaultStorage()) {
 const normalized = normalizeMidTermState(state)
-try { storage?.setItem(storageKey(person), JSON.stringify(normalized))} catch { /* 写不进时下轮重试，不丢旧摘要由调用方保证 */}
+const key = storageKey(person)
+try {
+  // 现行值已损坏时先隔离原文再写，绝不静默吞掉损坏原件。
+  const raw = storage?.getItem(key)
+  if (parseStoredJson(raw, v => v && typeof v === 'object' && !Array.isArray(v)).status === 'corrupt')
+    preserveCorruptRaw(storage, key, raw)
+  storage?.setItem(key, JSON.stringify(normalized))
+} catch { /* 写不进时下轮重试，不丢旧摘要由调用方保证 */}
 return normalized
 }
 
@@ -245,7 +260,17 @@ const highlightDays = days.filter(day => day.date >= highlightFloor && !cooling(
 .map(item => blocked.some(phrase => foldPhrase(item).includes(phrase))? '': sanitizeBackgroundItem(item))
 .filter(Boolean)}))
 .filter(day => day.items.length)
-if (!todayDetail && !yesterdayDetail && !highlightDays.length) return { context: '', ids: [] }
+// 七天事件索引接通：三天重点窗外（4-7 天前）的事件，话题命中才注入
+// 相关条目（不再是生产零调用的死索引）；无关不塞、敏感/旧值同过滤。
+const indexTerms = [...new Set(String(query || '').toLowerCase()
+  .match(/[a-z0-9]{2,}|[\u3400-\u9fff]{2}/gu) || [])]
+const indexHits = indexTerms.length ? days
+  .filter(day => day.date < highlightFloor && !cooling(day.date))
+  .flatMap(day => day.events.map(event => ({ date: day.date, text: sanitizeBackgroundItem(event.text) })))
+  .filter(row => row.text && !blocked.some(phrase => foldPhrase(row.text).includes(phrase)) &&
+    indexTerms.some(term => row.text.toLowerCase().includes(term)))
+  .slice(0, 3) : []
+if (!todayDetail && !yesterdayDetail && !highlightDays.length && !indexHits.length) return { context: '', ids: [] }
 
 const header = '【中期记忆：最近几天的滚动摘要，背景参考；他当下说的话优先，摘要可能滞后于刚聊的内容；他明确问起昨天/最近的事时可以依据摘要回答，没问到不要主动复述】'
 const budget = Math.max(120, budgetTokens) - estimateMidTermTokens(header) - 8
@@ -283,9 +308,11 @@ const keptHighlights = [...highlightLines.entries()].sort((a, b) => a[0].localeC
 const parts = [header]
 if (keptHighlights.length) parts.push('最近三天重点：\n' + keptHighlights.join('\n'))
 if (detailLines.length) parts.push('近24小时详细：\n' + detailLines.join('\n'))
+if (indexHits.length) parts.push('七天事件索引（话题相关）：\n' +
+  indexHits.map(row => row.date + '：' + row.text).join('\n'))
 const text = parts.join('\n')
 const context = estimateMidTermTokens(text) <= budgetTokens? text: fitLines(text.split('\n'), budgetTokens).join('\n')
-const includedDates = new Set([...highlightLines.keys(),
+const includedDates = new Set([...highlightLines.keys(), ...indexHits.map(row => row.date),
 ...(todayDetail && detailLines.some(line => line.startsWith('今天')) ? [today] : []),
 ...(yesterdayDetail && detailLines.some(line => line.startsWith('昨天')) ? [yesterday] : [])])
 return { context, ids: [...includedDates].map(date => 'midterm:' + person + ':' + date) }

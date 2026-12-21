@@ -1,5 +1,6 @@
 import {Capacitor,registerPlugin} from '@capacitor/core'
 import {lockPermissions,recordLockAudit,unlockCard,stashUnlockEvent} from './appLockPlay.mjs'
+import {validateBackgroundOutput,validateBackgroundText} from './backgroundOutput.mjs'
 
 const name='QijianAutonomousLock'
 let native
@@ -100,12 +101,17 @@ export function autonomousLockContext(state,lastUserAt,now=Date.now(),sentinelWa
   }
 }
 
-export function parseAutonomousDecision(content){
-  if(typeof content!=='string'||content.length>900)return null
-  let obj
-  try{obj=JSON.parse(content.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gi,''))}catch{return null}
+export function parseAutonomousDecision(content,options){
+  const raw=typeof content==='string'?content:content?.content
+  if(typeof raw!=='string'||raw.length>4000)return null
+  // 统一后台校验：拒绝/截断/思考泄漏/工具残片不当 ignore 也不锁。
+  const checked=validateBackgroundOutput(content,{finishReason:options?.finishReason,requiredKeys:['action']})
+  if(!checked.ok)return null
+  const obj=checked.value
   if(!obj||typeof obj!=='object'||Array.isArray(obj)||Object.keys(obj).some(key=>!['action','minutes','message'].includes(key)))return null
-  const message=typeof obj.message==='string'?obj.message.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,90):''
+  const messageChecked=typeof obj.message==='string'&&obj.message.trim()?validateBackgroundText(obj.message):null
+  if(messageChecked&&!messageChecked.ok)return null
+  const message=messageChecked?messageChecked.text.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,90):''
   if(obj.action==='ignore'&&obj.minutes===undefined)return {action:'ignore'}
   if(obj.action==='remind'&&obj.minutes===undefined&&message)return {action:'remind',message}
   if(obj.action==='lock'&&AUTONOMOUS_LOCK_OPTIONS.includes(obj.minutes))return {action:'lock',minutes:obj.minutes,message}
@@ -118,6 +124,7 @@ export function createAutonomousLockRuntime({
 }){
   let busy=false,closed=false,controller=null
   let lastTriedAt=-Infinity
+  let failureStreak=0,retryAfter=0
   const decisions=new Map()
   function didDecide(id,at){
     try{return decisions.get(id)===at||JSON.parse(storage()?.getItem(attemptsKey)||'{}')?.[id]===at}catch{return decisions.get(id)===at}
@@ -139,7 +146,7 @@ export function createAutonomousLockRuntime({
         try{onTickState?.(state)}catch{}
         const watchingRaw=sentinelWatching(state.assistantId);const watching=!!watchingRaw;const dutyId=typeof watchingRaw==='string'&&watchingRaw?watchingRaw:state.assistantId;
         // 查岗期节流跟连锁间隔走（越查越勤），不再被固定 5 分钟压住；日常仍 5 分钟。
-        if(clock()-lastTriedAt<(watching?45000:5*60000))return
+        if(clock()<retryAfter||clock()-lastTriedAt<(watching?45000:5*60000))return
         const context=autonomousLockContext(state,lastUserAt(state.assistantId),clock(),watching)
         if(!context||(!watching&&didDecide(context.assistantId,context.lastUserAt)))return
         if(watching)onForeground?.(dutyId,{label:context.appLabel,pkg:context.pkg})
@@ -151,7 +158,15 @@ export function createAutonomousLockRuntime({
         const decision=parseAutonomousDecision(await requestDecision(dutyId,{
           app:context.appLabel, idleMinutes:context.idleMinutes, foregroundMinutes:context.foregroundMinutes,
         },signal))
-        if(closed||signal.aborted||clock()>deadline||!decision)return
+        if(closed||signal.aborted||clock()>deadline)return
+        if(!decision){
+          // 空/拒绝/截断/残片：不锁不提醒，连败指数退避熔断（封顶 2h），
+          // 不记 didDecide——退避后可重试，不冒充 ignore 已决策。
+          failureStreak++
+          retryAfter=clock()+Math.min(2*3600000,(watching?45000:5*60000)*Math.pow(2,failureStreak-1))
+          return
+        }
+        failureStreak=0;retryAfter=0
         // One intervention per quiet period; a PIN escape must not cause an immediate re-lock.
         remember(context.assistantId, context.lastUserAt)
         if(decision.action==='ignore')return

@@ -31,3 +31,5 @@ export function semanticHits(rows: VectorRow[], queryVector: number[] | null, op
 export function runHistoryPreRetrieval(input: { index: any; text: string; recent?: unknown[]; now?: number; excludeIds?: Set<string>; queryVector?: number[] | null; messageRows?: VectorRow[]; model?: string; rerank?: ((docs: string[]) => Promise<{ index: number; score: number }[] | null>) | null; budget?: number; maxSegments?: number; semanticIncomplete?: boolean; cooldownMap?: Record<string,number> | null; cooldownWindowMs?: number }): Promise<{ context: string; hits: any[]; diagnostic: any }>
 export function buildRecallDebugRecord(input: Record<string, any>): Record<string, any>
 export function appendRecallDebug(storage: Pick<Storage, 'getItem' | 'setItem'> | null | undefined, person: string, record: Record<string, any>, cap?: number): boolean
+export function clearRecallDebug(storage: Pick<Storage, 'removeItem'> | null | undefined, person: string): boolean
+export const recallDebugKey: (person: string) => string

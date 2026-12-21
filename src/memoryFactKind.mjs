@@ -43,13 +43,37 @@ export function recordFactKind(record) {
 }
 export const MOOD_DEFAULT_TTL_MS = 72 * 3600000
 
+// factKey 别名归一：模型每轮可能换写法（salary/wage/monthly_salary/工资），
+// 不归一就各成一条链、旧值不退役。归一到稳定英文键；未知键做
+// 小写/去分隔符归一，同义中文键映射到英文。
+const FACT_KEY_ALIASES = {
+  salary: 'salary', wage: 'salary', monthlysalary: 'salary', income: 'salary',
+  monthlyincome: 'salary', pay: 'salary', 工资: 'salary', 月薪: 'salary', 收入: 'salary',
+  city: 'city', hometown: 'city', residence: 'city', 城市: 'city', 住址城市: 'city', 居住城市: 'city',
+  job: 'job', work: 'job', occupation: 'job', employer: 'job', 工作: 'job', 职业: 'job', 单位: 'job',
+  weight: 'weight', bodyweight: 'weight', 体重: 'weight',
+  height: 'height', 身高: 'height',
+  schedule: 'schedule', routine: 'schedule', 作息: 'schedule',
+  phone: 'phone', mobile: 'phone', 手机号: 'phone', 电话: 'phone',
+  address: 'address', 住址: 'address', 地址: 'address',
+}
+export function normalizeFactKey(value) {
+  const raw = String(value || '').trim().normalize('NFKC')
+  if (!raw) return null
+  const folded = raw.toLowerCase().replace(/[\s_-]+/gu, '')
+  return FACT_KEY_ALIASES[raw] || FACT_KEY_ALIASES[folded] || folded.slice(0, 80) || null
+}
+
 // 事实召回资格（类型维度）：玩笑/假设/已变更永不进事实召回；临时情绪过期失效。
 export function factKindRecallable(record, now = Date.now()) {
   const kind = recordFactKind(record)
   if (kind === 'joke' || kind === 'hypothesis' || kind === 'changed') return false
   if (kind === 'mood') {
     const until = Date.parse(record?.expiresAt || '')
-    return Number.isFinite(until) ? until > now : true
+    if (Number.isFinite(until)) return until > now
+    // 存量 mood 无 expiresAt：按发生/创建时间 + 默认 TTL 过期，不永生。
+    const born = Date.parse(record?.occurredAt || record?.createdAt || record?.updatedAt || '')
+    return Number.isFinite(born) ? born + MOOD_DEFAULT_TTL_MS > now : false
   }
   return true
 }
@@ -123,13 +147,17 @@ export function applyHighValueCandidates(rows, candidates, { person, now = Date.
       if (updated) { out[out.indexOf(existing)] = updated; superseded.push(updated); continue }
       skipped.push({ candidate, reason: 'duplicate' }); continue
     }
-    const factKey = trim(candidate.factKey) || null
+    const factKey = normalizeFactKey(candidate.factKey)
     // 同 factKey 的当前真实事实（只认 fact 类型；玩笑/假设不参与替代链）。
-    const current = factKey && kind === 'fact'
-      ? out.find(row => row.person === person && row.factKey === factKey && recordFactKind(row) === 'fact' &&
+    // 同 key 现行事实可能有多条（别名未归一时各成链）：全部找出，
+    // 新值落表时一并退役，不只退第一条留矛盾旧值。
+    const currents = factKey && kind === 'fact'
+      ? out.filter(row => row.person === person && normalizeFactKey(row.factKey) === factKey &&
+          recordFactKind(row) === 'fact' &&
           row.factState !== 'superseded' && row.factState !== 'retracted' && !row.deletedAt &&
           ['active', 'archived'].includes(row.lifecycle))
-      : null
+      : []
+    const current = currents[0] || null
     if (current && fold(current.content) === fold(content)) {
       const updated = appendEventNode(current, candidate,
         evidence.at ? new Date(evidence.at).toISOString() : stamp, stamp)
@@ -174,10 +202,10 @@ export function applyHighValueCandidates(rows, candidates, { person, now = Date.
         ...(evidence.quote ? { coreQuote: evidence.quote.slice(0, 220) } : {}),
       },
     })
-    if (current) {
-      const index = out.indexOf(current)
+    for (const stale of currents) {
+      const index = out.indexOf(stale)
       const retired = {
-        ...current, factKind: 'changed', factState: 'superseded', supersededBy: record.id,
+        ...stale, factKey, factKind: 'changed', factState: 'superseded', supersededBy: record.id,
         nextFactId: record.id, factChangedAt: occurredAt, updatedAt: stamp,
         lifecycle: 'archived', tier: 'archived', activityTier: 'archived', manualArchive: true,
       }

@@ -1,6 +1,7 @@
 // 自主生活改版核心：哨兵 + 自定闹钟 + own-time。
 // 原则：AI 的事交给 AI。用户只划边界（免打扰、每日上限、紧急应用不锁、说别查立即停），
 // 闸内助手自己定下次醒来时间、自己决定探索/分享/查岗。纯逻辑模块，不联网不写记忆。
+import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
 export const LIFE_STORAGE_PREFIX = 'qijian.autonomyLife.v1.'
 export const LIFE_EVENT = 'qijian:autonomy-life-changed'
 const MIN = 60_000, HOUR = 60 * MIN
@@ -117,11 +118,27 @@ export function lifeStateForRestore(raw, now = Date.now()) {
   return life
 }
 export function readLife(id, storage = fallbackStorage()) {
-  try { const k = keyOf(id); return k ? normalized(JSON.parse(storage?.getItem(k) || 'null')) : initial() } catch { return initial() }
+  const k = keyOf(id)
+  if (!k) return initial()
+  let raw = null
+  try { raw = storage?.getItem(k) } catch { raw = null }
+  const parsed = parseStoredJson(raw, v => v && typeof v === 'object' && !Array.isArray(v))
+  if (parsed.status === 'corrupt') {
+    // 损坏不当空：原文隔离，返回空状态带 corrupt 标记；save 写回前
+    // 原文仍在 .corrupt-backup，不被每条消息的落盘静默覆盖掉。
+    preserveCorruptRaw(storage, k, raw)
+    return { ...initial(), corrupt: true }
+  }
+  return normalized(parsed.value)
 }
 function save(id, state, storage) {
   const k = keyOf(id); if (!k || !storage) return false
-  try { storage.setItem(k, JSON.stringify(state)); globalThis.window?.dispatchEvent(new CustomEvent(LIFE_EVENT, { detail: { assistantId: id } })); return true } catch { return false }
+  try {
+    const raw = storage.getItem(k)
+    if (parseStoredJson(raw, v => v && typeof v === 'object' && !Array.isArray(v)).status === 'corrupt')
+      preserveCorruptRaw(storage, k, raw)
+    const { corrupt, ...rest } = state || {}
+    storage.setItem(k, JSON.stringify(rest)); globalThis.window?.dispatchEvent(new CustomEvent(LIFE_EVENT, { detail: { assistantId: id } })); return true } catch { return false }
 }
 
 // ── 自定闹钟：睡前/每轮结束写检查点，醒来带着理由 ─────────────────────
@@ -535,7 +552,15 @@ export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0
   const w = life.workflows.find(item => item.id === workflowId)
   if (!w) return null
   if (!trial && !failed && w.trigger.type === 'daily' && !w.nextWakeAt) w.nextWakeAt = workflowDailyNextAt(w, now)
-  if (failed && !trial && !w.nextWakeAt) w.nextWakeAt = now + 5 * MIN
+  if (failed && !trial) {
+    // 连败指数退避熔断：5m→10m→…封顶 6h；一次性不删、daily 不推进
+    // 到明天冒充完成。助手运行中定的更晚唤醒保留（取更晚者）。
+    let streak = 1
+    for (let i = w.runs.length - 1; i >= 0 && w.runs[i].failed; i--) streak++
+    const retryAt = now + Math.min(6 * HOUR, 5 * MIN * Math.pow(2, streak - 1))
+    w.nextWakeAt = Math.max(w.nextWakeAt || 0, retryAt)
+    w.failureStreak = streak
+  } else if (!failed) w.failureStreak = 0
   w.runs = [...w.runs, { at: now, summary: clean(summary, 400), toolCalls: Math.floor(clamp(toolCalls, 999)), nextWakeAt: w.nextWakeAt, trial, failed }].slice(-10)
   w.updatedAt = now
   // 一次性任务结束后自行删掉：跑成功、没再定下一次唤醒、且开了自删，才删。
@@ -658,8 +683,12 @@ export function recordFollowupDecision(id, messageId, kind = 'declined', now = D
   if (!messageId) return null
   const life = readLife(id, storage)
   const seen = life.followup.seen[messageId] || { count: 0, lastAt: 0 }
-  const backoff = kind === 'failed' ? 15 * MIN : life.followup.afterMinutes * MIN
-  life.followup.seen[messageId] = { count: seen.count, lastAt: seen.lastAt || 0,
+  // 失败连败指数退避（15m 起封顶 6h 熔断），declined 按助手自定节奏。
+  const failures = kind === 'failed' ? (seen.failures || 0) + 1 : 0
+  const backoff = kind === 'failed'
+    ? Math.min(6 * HOUR, 15 * MIN * Math.pow(2, failures - 1))
+    : life.followup.afterMinutes * MIN
+  life.followup.seen[messageId] = { count: seen.count, lastAt: seen.lastAt || 0, failures,
     retryAt: now + backoff, decidedAt: now }
   const keys = Object.keys(life.followup.seen)
   if (keys.length > 30) for (const k of keys.slice(0, keys.length - 30)) delete life.followup.seen[k]

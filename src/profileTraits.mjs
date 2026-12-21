@@ -11,6 +11,7 @@ import { TRAIT_KINDS, TRAIT_SUBJECTS} from './dreamRules.mjs'
 import { isPrivateMemory} from './memoryPrivacy.mjs'
 import { isRepeatedMentionLegacy} from './repeatedMentions.mjs'
 import { sanitizeBackgroundItem, validateBackgroundOutput} from './backgroundOutput.mjs'
+import { parseStoredJson, preserveCorruptRaw} from './corruptBackup.mjs'
 
 const DAY = 86400000
 const SENSITIVE = /密码|验证码|身份证|银行卡|密钥|手机号|住址|病历|用药|api[ _-]?key|token|https?:\/\//iu
@@ -20,12 +21,23 @@ const atMs = value => { const n = Date.parse(value || ''); return Number.isFinit
 const stateKey = person => 'ai-home.profileTraits.' + person
 function defaultStorage() { try { return globalThis.localStorage} catch { return null}}
 export function readProfileState(person, storage = defaultStorage()) {
-try { const raw = storage?.getItem(stateKey(person)); const value = raw? JSON.parse(raw): null
-return value && typeof value === 'object'? value: null} catch { return null}
+const key = stateKey(person)
+let raw = null
+try { raw = storage?.getItem(key)} catch { raw = null }
+const parsed = parseStoredJson(raw, v => v && typeof v === 'object' && !Array.isArray(v))
+if (parsed.status === 'corrupt') { preserveCorruptRaw(storage, key, raw); return { corrupt: true}}
+return parsed.value
 }
 // 221 G1：画像整理并入 memoryOrganizeRound 共用整理轮，状态仍存这里。
 export function writeProfileState(person, state, storage = defaultStorage()) {
-try { storage?.setItem(stateKey(person), JSON.stringify(state))} catch { /* 状态写不进不阻塞画像本身 */}
+const key = stateKey(person)
+try {
+  const raw = storage?.getItem(key)
+  if (parseStoredJson(raw, v => v && typeof v === 'object' && !Array.isArray(v)).status === 'corrupt')
+    preserveCorruptRaw(storage, key, raw)
+  const { corrupt, ...rest } = state || {}
+  storage?.setItem(key, JSON.stringify(rest))
+} catch { /* 状态写不进不阻塞画像本身 */}
 }
 
 // 便宜的到期预检：调用方先问这个，再决定要不要拉记忆/调模型。

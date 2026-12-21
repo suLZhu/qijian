@@ -1,3 +1,5 @@
+import { validateBackgroundOutput, validateBackgroundText } from './backgroundOutput.mjs'
+import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
 // Local affect and scheduling state. No network and no memory writes in this module.
 // A persisted claim gates a model decision; only the host can perform a whitelisted action.
 export const PULSE_EVENT = 'qijian:autonomy-pulse-changed'
@@ -63,7 +65,13 @@ function normalized(raw){
 }
 
 export function readPulse(assistantId,storage=fallbackStorage()){
-  try {const key=keyOf(assistantId);return key?normalized(JSON.parse(storage?.getItem(key)||'null')):initial()} catch {return initial()}
+  const key=keyOf(assistantId)
+  if(!key)return initial()
+  let raw=null
+  try{raw=storage?.getItem(key)}catch{raw=null}
+  const parsed=parseStoredJson(raw,v=>v&&typeof v==='object'&&!Array.isArray(v))
+  if(parsed.status==='corrupt'){preserveCorruptRaw(storage,key,raw);return {...initial(),corrupt:true}}
+  return normalized(parsed.value)
 }
 // A backup is a record of feelings and preferences, never a runnable job.
 export function pulseStateForRestore(raw){
@@ -80,7 +88,13 @@ export function notifyPulseChanged(assistantId){
 function save(assistantId,state,storage){
   const key=keyOf(assistantId)
   if(!key||!storage)return false
-  try{storage.setItem(key,JSON.stringify(state));notifyPulseChanged(assistantId);return true}catch{return false}
+  try{
+    const raw=storage.getItem(key)
+    if(parseStoredJson(raw,v=>v&&typeof v==='object'&&!Array.isArray(v)).status==='corrupt')
+      preserveCorruptRaw(storage,key,raw)
+    const {corrupt,...rest}=state||{}
+    storage.setItem(key,JSON.stringify(rest));notifyPulseChanged(assistantId);return true
+  }catch{return false}
 }
 const push=(p,row)=>({...p,trace:[row,...p.trace].slice(0,10)})
 
@@ -195,18 +209,21 @@ function cleaned(value,max){
   const text=value.replace(/[\p{Cc}\p{Cf}]/gu,' ').replace(/\s+/g,' ').trim()
   return Array.from(text).slice(0,max).join('')
 }
-function decisionArray(raw){
-  if(typeof raw==='string'){
-    if(raw.length>4000)return null
-    const token=raw.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1')
-    try{raw=JSON.parse(token)}catch{return null}
+function decisionArray(raw, options){
+  if(typeof raw==='string' || (raw && typeof raw==='object' && !Array.isArray(raw.actions))){
+    if(typeof raw==='string' && raw.length>8000)return null
+    // 统一后台校验：空/拒绝/截断/思考泄漏/工具残片一律坏产出（invalid），
+    // 绝不当静默消费 checkpoint；闭合残片剥掉后正常解析。
+    const checked=validateBackgroundOutput(raw,{finishReason:options?.finishReason,requiredKeys:['actions']})
+    if(!checked.ok)return null
+    raw=checked.value
   }
   return raw&&Array.isArray(raw.actions)?raw.actions:null
 }
 // 产出分类：明确静默（actions:[]）/有真动作/坏产出（解析不出或
 // 动作全无效）。checkpoint 闹钟只在前两类 ack，坏产出退避重试。
-export function classifyPulseDecision(raw,eligible=ACTION_TYPES){
-  const requested=decisionArray(raw)
+export function classifyPulseDecision(raw,eligible=ACTION_TYPES,options){
+  const requested=decisionArray(raw,options)
   if(requested===null)return {kind:'invalid',actions:[]}
   if(requested.length===0)return {kind:'silent',actions:[]}
   const actions=parsePulseDecision({actions:requested},eligible)
@@ -217,11 +234,13 @@ export function parsePulseDecision(raw,eligible=ACTION_TYPES){
   for(const a of (decisionArray(raw)||[]).slice(0,ACTION_TYPES.length)){
     if(!a||!eligible.includes(a.type)||seen.has(a.type))continue
     if(a.type==='status'){
-      const label=cleaned(a.label,24),thought=cleaned(a.thought,100)
+      const labelChecked=validateBackgroundText(a.label),thoughtChecked=validateBackgroundText(a.thought)
+      const label=labelChecked.ok?cleaned(labelChecked.text,24):'',thought=thoughtChecked.ok?cleaned(thoughtChecked.text,100):''
       if(!label||!thought)continue
       output.push({type:'status',label,thought})
     }else if(a.type==='game'||a.type==='message'){
-      const text=cleaned(a.text,a.type==='game'?45:120)
+      const checked=validateBackgroundText(a.text)
+      const text=checked.ok?cleaned(checked.text,a.type==='game'?45:120):''
       if(!text)continue
       output.push({type:a.type,text})
     }else if(a.type==='call'){
@@ -323,6 +342,14 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
       latest={...latest,runId:'',leaseUntil:0,nextAt:latest.nextAt+elapsed,
         windowStart:latest.windowStart+elapsed,windowEnd:latest.windowEnd+elapsed}
       if(reset)latest={...latest,drives:{...latest.drives,[claim.dominant]:15}}
+      if(kind==='failed'){
+        // 坏产出/失败连败退避熔断：下次脉冲至少推后 10m→20m…封顶 6h，
+        // 不按原随机排程反复打模型烧量。
+        let streak=1
+        for(const row of latest.trace){if(row.kind==='failed')streak++;else break}
+        const retryAt=where+Math.min(6*HOUR,10*MIN*Math.pow(2,streak-1))
+        if(latest.nextAt<retryAt){latest.nextAt=retryAt;latest.windowStart=Math.max(latest.windowStart,retryAt);latest.windowEnd=Math.max(latest.windowEnd,retryAt+30*MIN)}
+      }
       if(kind)latest=push(latest,{at:where,kind,dominant:claim.dominant})
       save(id,latest,storage)
     }

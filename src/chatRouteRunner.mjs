@@ -18,6 +18,7 @@ import {
 import { MAX_ROUTE_ATTEMPTS } from './modelRoutes.mjs'
 import { upstreamErrorBody,readHttpErrorDetail } from './chatHttpError.mjs'
 import { linkAbortSignals } from './requestAbort.mjs'
+import { readStreamChunkWithIdleTimeout, BACKGROUND_STREAM_IDLE_MS } from './backgroundOutput.mjs'
 
 const str = (v) => String(v ?? '').trim()
 
@@ -185,7 +186,7 @@ async function readAggregateResponse(response,wantsStream){
   let envelope=null
   try{
     while(bytes<8192){
-      const item=await reader.read();done=item.done
+      const item=await readStreamChunkWithIdleTimeout(reader,BACKGROUND_STREAM_IDLE_MS);done=item.done
       if(done)break
       pending.push(item.value);bytes+=item.value.byteLength
       text+=decoder.decode(item.value,{stream:true})
@@ -221,7 +222,7 @@ async function readAggregateResponse(response,wantsStream){
       async pull(controller){
         if(pending.length){controller.enqueue(pending.shift());return}
         if(done){controller.close();return}
-        const item=await reader.read()
+        const item=await readStreamChunkWithIdleTimeout(reader,BACKGROUND_STREAM_IDLE_MS)
         if(item.done){done=true;controller.close()}else controller.enqueue(item.value)
       },
       cancel(reason){return reader.cancel(reason)},

@@ -241,7 +241,7 @@ test('源码守卫：MCP/世界书/账本页/App 关键修复在位', async () =
   assert.match(app, /await writeHeavyLocal\('ai-home\.worldEntries'/)
   assert.match(app, /世界书落盘失败，未持久化/)
   assert.match(app, /recordFollowupDecision\(target,candidate\.messageId,'failed'\)/)
-  assert.match(app, /classifyPulseDecision\(output,eligible\)/)
+  assert.match(app, /classifyPulseDecision\(output,eligible,\{finishReason:output\.finishReason\}\)/)
   assert.match(app, /today!==lastForegroundDay/)
   const ledgerPage = await readFile(new URL('../src/TokenLedger.tsx', import.meta.url), 'utf8')
   assert.match(ledgerPage, /totals\.prompt \? \(totals\.cached \/ totals\.prompt/, 'cached=0 显示 0.0%')

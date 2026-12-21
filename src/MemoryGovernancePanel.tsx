@@ -12,12 +12,13 @@ import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type R
 import { SoftSelect } from './SoftSelect'
 import {
   useMemoryRecords, transitionMemoryRecord, createMemoryRecord, pinMemoryRecord, changeMemoryTrash, updateMemoryRecord,
-  SCOPE_LABEL, type MemoryLifecycle, type MemoryRecord,
+  type MemoryLifecycle, type MemoryRecord,
 } from './memoryGovernance'
 import { IconArchive, IconCheck, QjChevron, IconClose, IconEdit, IconMore, IconPin, IconPinOff, IconRefresh, IconShare, IconTrash, IconClock, IconWarning } from './icons'
 import { EMOTION_TAGS, type EmotionTag } from './emotionState.mjs'
 import { memoryRecallTier } from './memoryActivity.mjs'
 import {groupMemoryRecordsByMonth,memoryDisplayDate} from './memoryCalendarView.mjs'
+import {FACT_KIND_LABEL,recordFactKind,isSensitiveMemory} from './memoryFactKind.mjs'
 import { pushBackHandler } from './backStack.mjs'
 import './MemoryPanel.css'
 
@@ -137,7 +138,23 @@ function MemoryRecordRow({ record, busy, actions, renderDetails, editor, jumpToL
 }) {
   const [expanded, setExpanded] = useState(false)
   const title = record.title || '未命名记忆'
-  const status = record.deletedAt ? '回收站' : record.factState==='retracted'?'已撤回 · 不参与召回':record.factState==='superseded'?'历史事实 · 已替代':shortLifecycle[record.lifecycle]
+  const kind = recordFactKind(record)
+  const expired = kind==='mood' && record.expiresAt && Date.parse(record.expiresAt) <= Date.now()
+  // 说真话：玩笑/假设/过期情绪/敏感/ops 不与真事实同显「已生效」。
+  const status = record.deletedAt ? '回收站' : record.factState==='retracted'?'已撤回 · 不参与召回'
+    : record.factState==='superseded'?'历史事实 · 已替代'
+    : kind==='joke'?'玩笑 · 不当事实召回'
+    : kind==='hypothesis'?'假设 · 不当事实召回'
+    : expired?'临时情绪 · 已过期不召回'
+    : kind==='mood'?'临时情绪 · 过期前可召回'
+    : record.scope==='ops'?'事务记录 · 不进聊天召回'
+    : shortLifecycle[record.lifecycle]
+  const scopeLabel = record.scope==='private'?'仅本助手私聊可见（非 L3 私密等级）'
+    : record.scope==='ops'?'事务（ops）':'相通可见（私聊+群聊）'
+  const createdLabel = record.life ? '本机生活线'
+    : record.createdBy==='model' ? '助手提议'
+    : record.createdBy==='system' ? '系统整理'
+    : '手动记录'
   const date = memoryDisplayDate(record)
   const fading = memoryRecallTier(record)==='fading'
   return <li className="memory-record-row">
@@ -148,7 +165,13 @@ function MemoryRecordRow({ record, busy, actions, renderDetails, editor, jumpToL
         <QjChevron className="memory-record-caret"/>
       </summary>
       {expanded && <div className="memory-record-expanded">
-        <div className="tool-dash-item-meta">{status} · {SCOPE_LABEL[record.scope]} · {record.category} · {record.life ? '本机生活线' : record.createdBy === 'model' ? '助手提议' : '手动记录'}</div>
+        <div className="tool-dash-item-meta">{status} · {scopeLabel} · {record.category} · {createdLabel}
+          {' · 类型：' + FACT_KIND_LABEL[kind] + '（factKind=' + kind + '）'}
+          {isSensitiveMemory(record) ? ' · 敏感（话题明确命中才召回）' : ''}
+          {record.privacyLevel ? ' · 隐私等级 ' + record.privacyLevel : ''}
+          {record.expiresAt ? ' · 过期：' + formatWhen(record.expiresAt) + (expired ? '（已过期）' : '') : ''}
+          {record.factKey ? ' · factKey：' + record.factKey : ''}
+        </div>
         {record.life ? <div aria-label="生活线出处">
           {record.life.when&&<small>计划时间：{record.life.when}</small>}
           {record.life.endedAt&&<p>确认收尾 · {formatWhen(record.life.endedAt)}</p>}

@@ -529,7 +529,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
           return <Fragment key={row.id}>
             {(i===0||Date.parse(row.at)-Date.parse(visibleMessages[i-1].at)>=5*60000||circleDay(new Date(row.at))!==circleDay(new Date(visibleMessages[i-1].at)))&&
               <time className="qj-circle-message-time" dateTime={row.at}>{chatTime(row.at)}</time>}
-            <article className={'qj-circle-message'+(row.authorId===null?' is-mine':'')+(selected?' selecting':'')}
+            <article data-message-id={row.id} className={'qj-circle-message'+(row.authorId===null?' is-mine':'')+(selected?' selecting':'')}
               onPointerDown={event=>{
                 if(event.button!==0||selected||(event.target as Element).closest('button,input,textarea,summary'))return
                 stopHold();suppressPhoto.current=false

@@ -123,11 +123,18 @@ export function DreamPanel({person,conversations=[],onRun,onProfile,diagnostic=f
         {onProfile&&<button type="button" disabled={profileBusy} onClick={()=>void runProfile()}>{profileBusy?'整理画像中…':'立即整理画像'}</button>}
         {profileNotice&&<p role="status">{profileNotice}</p>}
         {!data.traits.length&&<p>还没有画像条目。</p>}
+        <small>「已确认」不等于每轮都注入：画像按话题相关优先、其余 6 小时轮换（用户 3 条+助手 1 条）；证据原文已滚出/被删的条目不参与注入，下方逐条标注。群聊聊出的画像证据同样可确认。</small>
         {Object.entries(subjects).map(([subject,title])=>{const rows=data.traits.filter(trait=>trait.subject===subject)
-          return <details key={subject}><summary><span className="qj-disclosure-label">{title}</span><small>{rows.length} 项</small><QjChevron/></summary>
+          const liveCount=rows.filter(trait=>trait.status!=='superseded').length
+          return <details key={subject}><summary><span className="qj-disclosure-label">{title}</span><small>{liveCount} 项{rows.length>liveCount?'（另有 '+(rows.length-liveCount)+' 项已修订）':''}</small><QjChevron/></summary>
           {!rows.length&&<p><small>暂无</small></p>}
-          {rows.map(trait=><article key={trait.id}>
-            <p>{trait.statement} · {status[trait.status]}{trait.trigger?' · 触发：'+trait.trigger:''}</p>
+          {rows.map(trait=>{const evidenceLive=trait.evidence.some(ref=>ref.kind==='memory'||conversations.some(session=>session.id===ref.sessionId && session.messages.some(message=>message.id===ref.id)))
+            return <article key={trait.id}>
+            <p>{trait.statement} · {status[trait.status]}{trait.trigger?' · 触发：'+trait.trigger:''}
+              {trait.status==='confirmed'&&evidenceLive?' · 已确认，轮换注入（非每轮）':''}
+              {trait.status==='confirmed'&&!evidenceLive?' · 已确认但证据失效（原文不可用），不参与注入':''}
+              {trait.status==='candidate'&&!evidenceLive?' · 证据原文不可用，暂无法确认':''}
+            </p>
             <details><summary><span className="qj-disclosure-label">来源证据</span><small>{trait.evidenceMessageIds.length} 条</small><QjChevron/></summary>
               {trait.evidence.map(ref=>{
                 if(ref.kind==='memory')return <p key={ref.id}>已导入/已生效记忆 · {ref.title||'记忆条目'}</p>
@@ -139,7 +146,7 @@ export function DreamPanel({person,conversations=[],onRun,onProfile,diagnostic=f
             {trait.status==='candidate' && <button type="button" onClick={()=>void update(trait,'confirm')}>确认</button>}
             {trait.status!=='superseded' && <button type="button" onClick={()=>void update(trait,'correct')}>纠正</button>}
             <button type="button" onClick={()=>void update(trait,'delete')}>删除</button>
-          </article>)}
+          </article>})}
         </details>})}
       </>}
     </>}

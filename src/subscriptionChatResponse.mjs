@@ -1,5 +1,6 @@
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { subscriptionProtocolConfig } from './server/subscriptionChat.mjs'
+import {readStreamChunkWithIdleTimeout,BACKGROUND_STREAM_IDLE_MS} from './backgroundOutput.mjs'
 
 const json = (status, body) => Response.json(body, { status })
 
@@ -94,7 +95,7 @@ export async function mappedChatResponse(b, init, fetchImpl, config) {
     const reader = upstream.body.getReader()
     try {
       while (true) {
-        const { done, value } = await reader.read()
+        const { done, value } = await readStreamChunkWithIdleTimeout(reader,BACKGROUND_STREAM_IDLE_MS)
         if (done) return
         yield value
       }

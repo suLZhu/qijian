@@ -144,10 +144,13 @@ function applyTraits(proposals, rows, tables, scope, evidence, now) {
     if (existing?.deletedAt) continue
     const combined=[...new Map([...(existing?.evidence || []),...refs].map(ref=>[(ref.kind||'chat')+':'+ref.id,ref])).values()]
     const repeated=combined.filter(ref=>ref.role === (subject === 'assistant' ? 'assistant' : 'user')).length >= 2
-    const changes=refs.some(ref=>ref.role === 'user' && /不再|改成|改为|现在(?:更|只|改|喜欢|想要)|以后(?:只|优先|改)|从今(?:后|天)/u.test(evidence.get(ref.id)?.content || ''))
-    const old=subject === 'user' && kind !== 'indirect' && changes ? rows[name].find(row=>
-      row.id === proposal.replacesTraitId && row.kind === kind && row.status === 'confirmed' && row.statement !== statement && !row.deletedAt &&
-      refs.some(ref=>ref.role === 'user' && !row.evidenceMessageIds.includes(ref.id))) : null
+    // supersede 全类：user/assistant/relationship、含 indirect/procedure
+    // 都可被显式 replacesTraitId 替代（旧版只认 user 非 indirect，
+    // 其余旧新并存注入矛盾）。门槛保留：同表、已确认、statement 不同、
+    // 至少一条旧条目没有的新证据（防无新证据乱替）。
+    const old=proposal.replacesTraitId ? rows[name].find(row=>
+      row.id === proposal.replacesTraitId && row.status === 'confirmed' && row.statement !== statement && !row.deletedAt &&
+      refs.some(ref=>!row.evidenceMessageIds.includes(ref.id))) : null
     const status=old || existing?.status === 'confirmed' || (repeated && kind !== 'indirect') ? 'confirmed' : 'candidate'
     const next={...scope,id:existing?.id || crypto.randomUUID(),subject,kind,statement,trigger,status,evidence:combined,
       evidenceMessageIds:combined.map(ref=>ref.id),updatedAt:now}

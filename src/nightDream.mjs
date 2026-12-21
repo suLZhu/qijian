@@ -7,6 +7,7 @@ import { DREAM_RETRY_MS, dreamScheduledDay } from './dreamRules.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { inMemoryPartition } from './memorySchema.mjs'
 import { isOrganizeRefusal } from './memoryOrganizeRound.mjs'
+import { validateBackgroundOutput, validateBackgroundText } from './backgroundOutput.mjs'
 
 const sensitive = /密码|验证码|身份证|银行卡|密钥|api[ _-]?key|token|https?:|私密|病历|用药/iu
 const DAY = 86400000
@@ -110,18 +111,14 @@ export function buildDreamMessages({ name, persona, userContext, material, day }
 }
 
 export function parseDreamReply(raw) {
-  const text = String(raw || '').trim()
-  if (!text) return null
-  // 拒绝文本/非 JSON 绝不当梦：返回 null 走 queueDreamJob 重试，
-  // 不把「抱歉，我无法…」存成梦记。提示词已要求只输出 JSON。
-  if (isOrganizeRefusal(text)) return null
-  let value = null
-  const start = text.indexOf('{'), end = text.lastIndexOf('}')
-  if (start >= 0 && end > start) {
-    try { value = JSON.parse(text.slice(start, end + 1)) } catch { value = null }
-  }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const monologue = String(value.monologue || value.dream || value.content || '').trim()
+  // 统一后台校验：空/拒绝/截断（含 finish_reason=length）/思考泄漏/
+  // 工具残片绝不当梦，返回 null 走 queueDreamJob 退避重试。
+  const checked = validateBackgroundOutput(raw)
+  if (!checked.ok) return null
+  const value = checked.value
+  const monoChecked = validateBackgroundText(String(value.monologue || value.dream || value.content || ''))
+  if (!monoChecked.ok) return null
+  const monologue = monoChecked.text.trim()
   if (monologue.length < 12) return null
   // JSON 里塞的短拒绝文本同样不当梦（长梦里偶然出现「对不起」不误杀）。
   if (monologue.length < 200 && isOrganizeRefusal(monologue)) return null
@@ -200,7 +197,7 @@ export async function runNightDream({ person, conversations, memories, schedule,
       dreamMaterialPool(conversations, memories, started, partition), started, random)
     const messages = buildDreamMessages({ name, persona, userContext, material, day })
     const reply = parseDreamReply(await generate(messages))
-    if (!reply) throw Error('梦没有生成出来')
+    if (!reply) throw Error('梦产出为空/拒绝/截断/残片，已拒绝落盘')
     // 生成期间原文被删的素材不留关联；梦本身是虚构，不因此作废，
     // 但关联只保留仍存在的素材，断言可核对。
     let refs = material
@@ -215,9 +212,10 @@ export async function runNightDream({ person, conversations, memories, schedule,
       day, now: now() }, db, partition)
     if (!done) throw Error('本次做梦任务已变化')
     return { mode: 'night-dream', status: 'success', reason: '昨夜的梦已记下', material: refs.length }
-  } catch {
-    await queueDreamJob(person, job, { reason: '做梦未完成，稍后重试；不会用模板冒充。',
-      now: now(), retryAt: now() + DREAM_RETRY_MS }, db, partition)
-    return { mode: 'night-dream', status: 'queued', reason: '做梦未完成，稍后重试' }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message.slice(0, 120) : ''
+    await queueDreamJob(person, job, { reason: '做梦未完成（' + (detail || '产出不可用') + '），稍后重试；不会用模板冒充。',
+      now: now(), retryAt: now() + Math.min(6 * 3600000, DREAM_RETRY_MS * Math.pow(2, Math.max(0, (job.attempts || 1) - 1))) }, db, partition)
+    return { mode: 'night-dream', status: 'queued', reason: '做梦未完成，稍后重试' + (detail ? '：' + detail : '') }
   }
 }
