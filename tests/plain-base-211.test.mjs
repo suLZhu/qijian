@@ -134,3 +134,5 @@ test('215 追加：表单收紧+MCP文案+顶栏瘦身+小人小卡', () => {
   assert.doesNotMatch(badge, /梦境|巡检|起心动念|未完线头|labelVisible/)
   assert.match(read('src/HomeShade.tsx'), /aria-label="工作流"/)
 })
+
+// 231 CI重触发：单测CI偶发失败，本地Node22/24+UTC+干净检出均1588全过
