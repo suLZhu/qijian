@@ -102,6 +102,11 @@ const LOCAL_TOOL_NAMES: Record<string, string> = {
   coread_progress: '共读小屋 · 进度',
   coread_annotate: '共读小屋 · 批注',
   coread_review: '共读小屋 · 书评笔记',
+  candy_cabinet: '糖果柜 · 柜子装修',
+  candy_jar: '糖果柜 · 糖罐',
+  candy_collect: '糖果柜 · 做一颗糖',
+  candy_piece: '糖果柜 · 糖',
+  candy_random: '糖果柜 · 摸一颗糖',
 }
 export function toolDisplayName(source: ToolCallSource, serverName: string, toolName: string): string {
   void source // 本地/MCP 的区分已由 toolName 与 serverName 表达；保留参数便于后续按来源定制。

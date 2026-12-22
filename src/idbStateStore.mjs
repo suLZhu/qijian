@@ -59,6 +59,8 @@ export const HEAVY_LOCAL_KEYS = new Set([
   'ai-home.projects', 'ai-home.workflows.v1', 'ai-home.miniPhone.v1',
   // 私人书房+共读小屋：书正文可达数 MB，必须走重键（spill/备份/恢复两阶段）。
   'ai-home.study.v1',
+  // 糖果柜：快照原文+感想可累积，走重键（spill/备份/恢复两阶段）。
+  'ai-home.candy.v1',
 ])
 // 强制 IndexedDB 的镜像键（不塞 localStorage）：小手机多空间状态。
 // 写入/恢复都直接落 IDB，localStorage 只可能残留旧副本并被清理；
@@ -437,11 +439,13 @@ function isSkipColdKey(key) {
   return FORCE_INDEXED_LOCAL_KEYS.has(key) ||
     (typeof key === 'string' && (key.startsWith('ai-home.phoneLayout.') ||
       key === 'ai-home.miniPhone.v1.corrupt-backup' ||
-      key === 'ai-home.study.v1.corrupt-backup'))
+      key === 'ai-home.study.v1.corrupt-backup' ||
+      key === 'ai-home.candy.v1.corrupt-backup'))
 }
 function isColdProtectedKey(key) {
   return isHeavyLocalKey(key) || key === 'ai-home.miniPhone.v1.corrupt-backup' ||
-    key === 'ai-home.study.v1.corrupt-backup'
+    key === 'ai-home.study.v1.corrupt-backup' ||
+    key === 'ai-home.candy.v1.corrupt-backup'
 }
 function readNewerKeys(storage) {
   try {

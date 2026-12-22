@@ -13,7 +13,7 @@ export const ITEM_SIZES = ['1x1', '2x1', '2x2', '4x1', '4x2']
 const TAB_LABELS = { public: '○', space_1: '01', space_2: '02' }
 const DEFAULT_BG = { public: '', space_1: '#f4ecdd', space_2: '#e6e9e2' }
 const MAX_ITEMS = 120
-const BUILTIN_ACTIONS = ['messages', 'phone-call', 'memory', 'dream', 'album', 'sugar-jar', 'study', 'coread']
+const BUILTIN_ACTIONS = ['messages', 'phone-call', 'memory', 'dream', 'album', 'sugar-jar', 'study', 'coread', 'candy']
 
 const str = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : ''
 const color = value => {
@@ -80,13 +80,13 @@ function cleanProps(type, rawProps, flat, depth) {
   // widget：status 状态 / countdown 倒数日 / code 代码片段 / app 已有自定义应用
   // variant=app 但没给 refId（还没有现成应用/图标）时降级为状态小组件
   // 直接生成，不整项拒绝；之后可用 phone_widget_mount 建真应用再挂。
-  const variant = ['status', 'countdown', 'code', 'app'].includes(p.variant)
+  const variant = ['status', 'countdown', 'code', 'app', 'candy'].includes(p.variant)
     ? p.variant : (p.refId ? 'app' : 'status')
   return {
     variant: variant === 'app' && !str(p.refId, 80) ? 'status' : variant,
     title: str(p.title ?? p.label, 40),
     text: str(p.text, 600),
-    emoji: str(p.emoji ?? p.icon, 8) || (variant === 'app' && str(p.refId, 80) ? '' : '🧩'),
+    emoji: str(p.emoji ?? p.icon, 8) || (variant === 'candy' || (variant === 'app' && str(p.refId, 80)) ? '' : '🧩'),
     bg: color(p.bg),
     targetDate: str(p.targetDate ?? p.date, 32),
     code: str(p.code, 4000),

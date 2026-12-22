@@ -13,6 +13,7 @@ import {openInAppBrowser} from './openWebPage.mjs'
 import './PhoneSpace.css'
 import {SugarJar} from './SugarJar'
 import {CoreadRoom,StudyRoom} from './StudyRoom'
+import {CandyCabinet,CandyCabinetWidget,type CandyChatTarget} from './CandyCabinet'
 import {RelayBalanceWidget} from './RelayBalanceWidget'
 
 export const PHONE_LAYOUT_UPDATED='qijian:phone-layout-updated'
@@ -72,7 +73,7 @@ const dockApps=[
   ['memory','记忆回廊',IconBook],['dream','夜梦回响',IconMoon],['album','私人相册',IconPhoto],
 ] as const
 export type PhoneBuiltin=(typeof dockApps)[number][0]
-export type OpenPhoneApp={owner:string;id:string;title:string;builtin?:'sugar-jar'|'study'|'coread'}
+export type OpenPhoneApp={owner:string;id:string;title:string;builtin?:'sugar-jar'|'study'|'coread'|'candy'}
 type DesktopAssistant={id:string;name:string}
 type DesktopApp=OpenPhoneApp&{key:string;ownerName:string;item:WidgetItem}
 const orderKey=(person:string)=>phoneLayoutKey(person)+'.launcherOrder'
@@ -184,8 +185,8 @@ function themedWidgetIcon(title:string){
   if(/文件|清单/.test(title))return IconFolder
   return IconGamepad
 }
-export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopTop,detailIcons=false,sugarOwner}:{
-  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin,owner?:string)=>void;onSelect:(app:OpenPhoneApp|null)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode;detailIcons?:boolean;sugarOwner?:string
+export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopTop,detailIcons=false,sugarOwner,onOpenCandyChat,candyMessageExists}:{
+  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin,owner?:string)=>void;onSelect:(app:OpenPhoneApp|null)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode;detailIcons?:boolean;sugarOwner?:string;onOpenCandyChat?:(target:CandyChatTarget)=>void;candyMessageExists?:(target:CandyChatTarget)=>boolean
 }){
   const [,refresh]=useState(0)
   const [error,setError]=useState('')
@@ -291,6 +292,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
       if(action.target==='sugar-jar'){onSelect({owner,id:'sugar-jar',title:item.props.label||'糖罐',builtin:'sugar-jar'});return}
       if(action.target==='study'){onSelect({owner,id:'study',title:item.props.label||'私人书房',builtin:'study'});return}
       if(action.target==='coread'){onSelect({owner,id:'coread',title:item.props.label||'共读小屋',builtin:'coread'});return}
+      if(action.target==='candy'){onSelect({owner,id:'candy',title:item.props.label||'糖果柜',builtin:'candy'});return}
       open(action.target as PhoneBuiltin,owner);return
     }
     if(action.kind==='app'){openAppItem(action.target,item.props.label);return}
@@ -339,6 +341,13 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
         <small>{title}</small>
         {shared&&<small className="phone-app-owner">一起玩</small>}
       </button>
+    }
+    if(p.variant==='candy'){
+      // 糖果柜桌面组件：同步显示自己柜/罐/糖数，默认不露背面感想与原文。
+      return <div key={item.id} className={span} data-mini-item={item.id}>
+        <CandyCabinetWidget owner={owner} ownerName={names.get(owner)||''}
+          onOpen={()=>onSelect({owner,id:'candy',title:p.title||'糖果柜',builtin:'candy'})}/>
+      </div>
     }
     if(p.variant==='countdown'){
       const days=p.targetDate?Math.ceil((Date.parse(p.targetDate)-Date.now())/86400000):NaN
@@ -448,6 +457,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
         {selected?.builtin==='sugar-jar'?<SugarJar key={selected.owner} owner={selected.owner} assistants={assistants}/>
         : selected?.builtin==='study'?<StudyRoom key={selected.owner} owner={selected.owner} assistants={assistants}/>
         : selected?.builtin==='coread'?<CoreadRoom assistants={assistants}/>
+        : selected?.builtin==='candy'?<CandyCabinet key={selected.owner} owner={selected.owner} assistants={assistants} onOpenChat={onOpenCandyChat} messageExists={candyMessageExists}/>
         : selected ? active?<div className="phone-open-widget" key={active.key}>
           <div className="phone-widget-audience">
             {players.length>1?<div role="group" aria-label="选择一起玩的助手">
@@ -481,6 +491,8 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
             {dockApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id,owner)}><Icon size={24}/></button>)}
             <button type="button" className="phone-app-icon" data-icon-action aria-label="私人书房" title="私人书房"
               onClick={()=>onSelect({owner,id:'study',title:'私人书房',builtin:'study'})}><IconBook size={24}/></button>
+            <button type="button" className="phone-app-icon" data-icon-action aria-label="糖果柜" title="糖果柜"
+              onClick={()=>onSelect({owner,id:'candy',title:'糖果柜',builtin:'candy'})}><IconHeart size={24}/></button>
           </nav>
         </>}
         {openFolder&&!selected&&<div className="mini-folder-overlay" role="dialog" aria-label={'文件夹 '+openFolder.props.label}

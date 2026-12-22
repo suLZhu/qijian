@@ -61,6 +61,7 @@ import { ComposerVoiceRecorder } from './ComposerVoiceRecorder'
 import { ChatPoster } from './ChatPoster'
 import { ChatDraftAttachment } from './ChatDraftAttachment'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
+import {readCircleConversation} from './circleHistory.mjs'
 
 // The two swipe surfaces are Home and the assistant's phone desktop.
 const rootPages=[['home','主页'],['phone','小手机']] as const
@@ -971,7 +972,26 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}
         <PaperFooterPrint slot={paperSlot}/>
-        <PhoneDesktop sugarOwner={person} detailIcons={Boolean(sceneTheme)} desktopTop={<PhoneCalendar assistants={data.assistants}/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}/>
+        <PhoneDesktop sugarOwner={person} detailIcons={Boolean(sceneTheme)} desktopTop={<PhoneCalendar assistants={data.assistants}/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}
+          candyMessageExists={target=>{
+            // 删会话/删消息不清糖：快照保留，这里只判定原消息还在不在，
+            // 不在了糖果柜界面明示已删，不假装能跳回。
+            if(target.source==='group'){
+              const circle=readCircleConversation(data.assistants)
+              return !!circle?.messages.some((m:any)=>m.id===target.messageId)
+            }
+            const conv=(data.conversations[target.owner]||[]).find(row=>row.id===target.conversationId)
+            return !!conv?.messages.some((m:any)=>m.id===target.messageId)
+          }}
+          onOpenCandyChat={target=>{
+            if(target.source==='group'){
+              window.dispatchEvent(new CustomEvent('qijian:open-circle',{detail:{messageId:target.messageId}}))
+              return
+            }
+            openAssistantChat(target.owner,target.conversationId)
+            window.setTimeout(()=>window.dispatchEvent(new CustomEvent('qijian:jump-message',
+              {detail:{person:target.owner,conversationId:target.conversationId,messageId:target.messageId}})),350)
+          }}/>
       </div>}
       {view === 'album' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} style={phoneThemeStyle}><PaperFooterPrint slot={paperSlot}/><PhotoAlbum key={person} person={person}/></div>}
       {view==='phone-call'&&<div className="assistant-theme-scope phone-theme-scope phone-call-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>

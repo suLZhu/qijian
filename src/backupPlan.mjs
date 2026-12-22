@@ -39,7 +39,8 @@ const inKind = (key, spec) => spec.keys.has(key) || spec.prefixes.some(prefix =>
 export function categoryOfLocalKey(key) {
   const text = String(key || '')
   if (inKind(text, CHAT) || text.startsWith('ai-home.companionCircle.') || text === 'ai-home.chatNotebook.v1'
-    || text === 'ai-home.drawer.conversationPins' || text === 'ai-home.chatDrafts') return 'chat'
+    || text === 'ai-home.drawer.conversationPins' || text === 'ai-home.chatDrafts'
+    || text === 'ai-home.candy.v1') return 'chat'
   if (inKind(text, MEMORY) || text.startsWith('ai-home.memory')
     || text.startsWith('ai-home.profileTraits.')
     || text.startsWith('ai-home.destroyedIntercept.')
