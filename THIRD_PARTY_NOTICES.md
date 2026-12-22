@@ -1,5 +1,15 @@
 # Third-party notices
 
+## Taglet (protocol reference)
+
+The interactive card protocol (`<option>` single-choice card and `<action>`
+follow-up/confirm cards in `src/tagletCards.mjs`) follows the tag design of
+Taglet. The parser and UI are an original implementation for this app; no
+Taglet code is included.
+
+Project: https://github.com/skylar0510/taglet-generative-ui
+License: MIT
+
 ## Iconoir
 
 Some common UI control icons in `src/icons.tsx` use or adapt SVG geometry from Iconoir.

@@ -14,6 +14,8 @@ import { MessageReasoning } from './MessageReasoning'
 import { MessageToolTrace } from './MessageToolTrace'
 import { TokenUsageDetails } from './TokenUsageDetails'
 import { RichText } from './RichText'
+import { TagletMessageText } from './TagletCards'
+import { stripTagletCards, type TagletResolution, type TagletResolutions } from './tagletCards.mjs'
 import { cleanupMessageText } from './messageCleanup.mjs'
 import { assetUrl } from './apiBase.mjs'
 import { chatTimeDivider, messageDate, messageDetailTime, type ChatDisplayPrefs } from './chatDisplayPrefs.mjs'
@@ -39,6 +41,8 @@ export type ChatMessageView = TokenMessage & {
   content: string; toolRunId?: string | null; toolTraceAlways?: boolean; reasoning?: string
   contextNote?: string; taskDetails?: string; workflowFolded?: boolean
   historyVisionNotice?: string; attachments?: ChatAttachment[]; taskRunId?: string
+  // 互动卡片已选状态，按 blockKey 记在消息上，随消息落盘/备份。
+  tagletChoices?: TagletResolutions
 }
 
 export type ChatMessageActions = {
@@ -56,6 +60,7 @@ export type ChatMessageActions = {
   openHearingSetup: () => void
   translateReasoning?: (text: string) => Promise<string>
   phoneWidgetEvent?: WidgetBridge
+  chooseTaglet?: (messageId: string, blockKey: string, resolution: TagletResolution, sendText: string) => void
 }
 
 type PressState = { timer: ReturnType<typeof setTimeout> | null; start: { x: number; y: number }; suppress: boolean }
@@ -97,6 +102,7 @@ type RowProps = {
   hasRegenerate: boolean
   hasTranslate: boolean
   hasPhoneWidgetEvent: boolean
+  hasTagletChoose: boolean
   // Attachment blob URLs resolve asynchronously; a warm tick must repaint rows.
   attachmentTick: number
   press: MutableRefObject<PressState>
@@ -233,7 +239,11 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
     {selecting && m.id && <label className="qj-select-rail"><input type="checkbox" checked={props.selected}
       aria-label={'选择第 ' + (props.index + 1) + ' 条消息'} onChange={() => actions.toggleSelected(m.id!)}/></label>}{m.role !== 'user' && display.assistantAvatar && <span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme, props.personName, false, display.avatarShape !== 'square', person)}>{props.assistantAvatarSrc ? <img src={assetUrl(props.assistantAvatarSrc)} alt=""/> : props.personName.slice(0, 1)}</span>}
 {waiting ? <ChatWaitingIndicator label={props.generationLabel}/> : <div className="qj-message-content">{m.role === 'assistant' ? ((text || m.reasoning || calls.length || hasVoice || stickerIndexes.size || !m.attachments?.length) ? <div className={'qj-ai-bubble' + (voiceOnly ? ' qj-voice-only' : '')}>{showReasoning && m.reasoning && <MessageReasoning key={scope + m.id} source={m.reasoning}
-  onTranslate={m.id && props.hasTranslate ? actions.translateReasoning : undefined}/>}<MessageToolTrace calls={calls}/>{text && <SugarJarScopeContext.Provider value={m.id && m.id !== props.generatingMessageId && !isPrivateMemory(m) && !props.privateConversation ? person : null}><RichText text={text} previewHtml stickerSources={props.stickerSources} softWrap/></SugarJarScopeContext.Provider>}
+  onTranslate={m.id && props.hasTranslate ? actions.translateReasoning : undefined}/>}<MessageToolTrace calls={calls}/>{text && <SugarJarScopeContext.Provider value={m.id && m.id !== props.generatingMessageId && !isPrivateMemory(m) && !props.privateConversation ? person : null}><TagletMessageText text={text}
+    streaming={Boolean(props.sending && m.id && m.id === props.generatingMessageId)}
+    resolutions={m.tagletChoices} disabled={selecting}
+    onChoose={props.hasTagletChoose && m.id ? (blockKey, resolution, sendText) => actions.chooseTaglet?.(m.id!, blockKey, resolution, sendText) : undefined}
+    renderText={segment => <RichText text={segment} previewHtml stickerSources={props.stickerSources} softWrap/>}/></SugarJarScopeContext.Provider>}
   {hasVoice && <div className="qj-bubble-voices">{voiceBars}</div>}{inBubbleStickers}
 </div> : null) : hasVoice ? <div className={'qj-ai-bubble qj-user-voice-bubble' + (voiceOnly ? ' qj-voice-only' : '')}>
   {m.content && <p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>{inBubbleStickers}
@@ -247,9 +257,9 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
   <MessageActionBar close={actions.closeMessageAction}
     album={actionPhoto !== undefined && photos.includes(actionPhoto) ? () => { actions.closeMessageAction(); actions.saveChatPhoto(files[actionPhoto], m, actionPhoto) } : undefined}
     edit={m.id && (props.hasEditHandler || (m.role === 'user' && props.hasEditAndResend)) ? () => actions.editMessage(m) : undefined}
-    copy={text.trim() ? () => actions.copyMessage(m.role === 'assistant' ? text : m.content) : undefined}
+    copy={text.trim() ? () => actions.copyMessage(m.role === 'assistant' ? stripTagletCards(text) : m.content) : undefined}
     select={m.id ? () => actions.selectMessage(m.id!) : undefined}
-    speak={m.role === 'assistant' && props.hasSpeak && m.content.trim() ? () => { actions.closeMessageAction(); actions.speakMessage(cleanupMessageText(m.content)) } : undefined}
+    speak={m.role === 'assistant' && props.hasSpeak && m.content.trim() ? () => { actions.closeMessageAction(); actions.speakMessage(stripTagletCards(cleanupMessageText(m.content))) } : undefined}
     remove={m.id && props.hasDelete ? () => { actions.closeMessageAction(); actions.confirmDeleteMessage(m.id!) } : undefined}
     regenerate={m.id && props.regeneratable && props.hasRegenerate ? () => actions.regenerateMessage(m.id!) : undefined} busy={props.sending}/>}
 </div>}{m.role === 'user' && display.userAvatar && <span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme, '', true, display.avatarShape !== 'square')}>{props.userAvatar ? <img src={assetUrl(props.userAvatar)} alt=""/> : (props.userName || '我').slice(0, 1)}</span>}</div>}</Fragment>
@@ -287,6 +297,7 @@ export type ChatMessageListProps = {
   hasRegenerate: boolean
   hasTranslate: boolean
   hasPhoneWidgetEvent: boolean
+  hasTagletChoose: boolean
   attachmentTick: number
   actions: ChatMessageActions
 }
@@ -347,7 +358,7 @@ export function ChatMessageList(props: ChatMessageListProps) {
         sharedWidgetPersonMatches={props.sharedWidget?.person === props.person}
         hasEditHandler={props.hasEditHandler} hasEditAndResend={props.hasEditAndResend}
         hasDelete={props.hasDelete} hasSpeak={props.hasSpeak} hasRegenerate={props.hasRegenerate}
-        hasTranslate={props.hasTranslate} hasPhoneWidgetEvent={props.hasPhoneWidgetEvent} attachmentTick={props.attachmentTick}
+        hasTranslate={props.hasTranslate} hasPhoneWidgetEvent={props.hasPhoneWidgetEvent} hasTagletChoose={props.hasTagletChoose} attachmentTick={props.attachmentTick}
         press={press} actions={props.actions}/>
     })}
   </>

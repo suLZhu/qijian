@@ -232,7 +232,7 @@ html[data-gingerbread-theme] .qj-quick-surface .qj-shade-flower{
 .qj-preview[data-gingerbread].qj-preview-circle-chat{background-image:var(--paper-circle-chat);background-size:cover;background-position:center;color:#3b2a1a}
 .qj-preview[data-gingerbread] :is(.qj-composer,.qj-compose-box,.qj-circle-composer){background:transparent;box-shadow:none}
 .qj-preview[data-gingerbread].qj-preview-circle-chat :is(p,span,small){color:#3b2a1a}
-.qj-preview[data-gingerbread] .qj-circle-message :is(p,.qj-circle-tool-bubble){background:transparent}
+.qj-preview[data-gingerbread] .qj-circle-message>div>:is(p,.qj-circle-tool-bubble,.qj-circle-bubble){background:transparent}
 /* 情绪看板：深字+淡影，避开背景字迹干扰 */
 .qj-preview[data-gingerbread][data-theme-paper=phone-mood] .qj-main{color:#3b2a1a}
 .qj-preview[data-gingerbread] .phone-mood-dashboard :is(h2,h3,p,small,span){color:#3b2a1a;text-shadow:0 1px 0 rgba(253,246,227,.7)}

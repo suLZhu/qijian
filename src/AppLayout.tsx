@@ -152,6 +152,7 @@ type AppLayoutProps = {
   onDeleteConversation?: (id:string,assistantId?:string)=>void|Promise<void>
   onDraftChange?: (value:string)=>void
   onSend?: (text:string,attachments:Attachment[],onUserAccepted?:()=>void,preserveDraft?:boolean)=>void|Promise<unknown>
+  onTagletChoose?: (messageId:string,blockKey:string,resolution:{choice:string;outcome?:'confirmed'|'cancelled';at?:string},sendText:string)=>void
 }
 function stored<T>(key:string, fallback:T):T { try { return JSON.parse(localStorage.getItem(key) || '') as T } catch { return fallback } }
 function readAssistantState(includeConversations=true) {
@@ -864,6 +865,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     openHearingSetup:()=>messageLatest.current.openHearingSetup(),
     translateReasoning:text=>messageLatest.current.props.onTranslateReasoning(text),
     phoneWidgetEvent:(event,signal)=>messageLatest.current.props.onPhoneWidgetEvent(event,signal),
+    chooseTaglet:(messageId,blockKey,resolution,sendText)=>messageLatest.current.props.onTagletChoose?.(messageId,blockKey,resolution,sendText),
   }),[])
   const homeWindows=useMemo(()=>view!=='home'?[]:people.map(owner=>{
     const conversations=data.conversations[owner]||[]
@@ -964,7 +966,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           hasEditHandler={Boolean(props.onEditMessage)} hasEditAndResend={Boolean(props.onEditAndResend)}
           hasDelete={Boolean(props.onDeleteMessages)} hasSpeak={Boolean(props.onSpeak)}
           hasRegenerate={Boolean(props.onRegenerateMessage)} hasTranslate={Boolean(props.onTranslateReasoning)}
-          hasPhoneWidgetEvent={Boolean(props.onPhoneWidgetEvent)} attachmentTick={attachmentTick} actions={messageActions}/>
+          hasPhoneWidgetEvent={Boolean(props.onPhoneWidgetEvent)} hasTagletChoose={Boolean(props.onTagletChoose)} attachmentTick={attachmentTick} actions={messageActions}/>
       </div>}
       {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}

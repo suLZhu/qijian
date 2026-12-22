@@ -18,5 +18,5 @@
   z-index:2;
 }
 .qj-message-content>:is(p,.qj-ai-bubble,.qj-user-sticker-bubble),
-.qj-circle-message>div>:is(p,.qj-circle-tool-bubble){position:relative;z-index:1}
+.qj-circle-message>div>:is(p,.qj-circle-tool-bubble,.qj-circle-bubble){position:relative;z-index:1}
 .qj-message-meta,.qj-circle-message>div>small{position:relative;z-index:3}
