@@ -27,7 +27,7 @@
 //      路径（含 4.5MB 保护）；Node 测试环境无 indexedDB 时回退内存 Map
 //      模拟，语义一致。
 
-import { isRestoreWriteGateActive, restoreWriteGateError } from './restoreWriteGate.mjs'
+import { clearRestoreCommittedForTests, isRestoreCommittedAwaitingReload, isRestoreWriteGateActive, restoreCommittedError, restoreWriteGateError } from './restoreWriteGate.mjs'
 import { recordError } from './safeMode.mjs'
 
 export const STATE_KEY = 'ai-home.local.state'
@@ -285,8 +285,12 @@ function noteHeavyWriteFailure(storage, key, error) {
 }
 export function heavyWriteFailure(key) { return heavyWriteErrors.get(key) || null }
 function gateReject(action, options) {
-  return isRestoreWriteGateActive() && !options?.restoreBypass
-    ? restoreWriteGateError(action) : null
+  if (options?.restoreBypass) return null
+  if (isRestoreWriteGateActive()) return restoreWriteGateError(action)
+  // 恢复已提交等刷新窗口：本页内存仍是恢复前状态，排队 flush 落盘
+  // 会拼代，一并拒绝（恢复自身 bypass 通道不受影响）。
+  if (isRestoreCommittedAwaitingReload()) return restoreCommittedError(action)
+  return null
 }
 // 快照 generation 读取/剥离：轻字段原子带代号，对外（GET/备份/apply）剥掉。
 function stateGeneration(state) {
@@ -799,8 +803,13 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
   // 都保），IDB 里真没有则照常落盘（首次创建不误拦）。
   const coldProtected = isColdProtectedKey(key) && !idbStateWarmed(storage)
   const skipCold = coldProtected && isSkipColdKey(key)
+  const bypass = !!options?.restoreBypass
   const pendingCold = pendingHeavyWrites.get(key)
-  if (!coldProtected && pendingCold?.cold && !pendingCold.skipCold && !pendingCold.cancelled) {
+  // pending 合并只合并同类（P1）：恢复 bypass 写与恢复前排队的非
+  // bypass 写同键合并会吞掉 bypass，恢复被自己的闸拒。异类不合并，
+  // 各自成 job 按入队顺序执行（先到先落/先被闸拒，后到随后）。
+  if (!coldProtected && pendingCold?.cold && !pendingCold.skipCold && !pendingCold.cancelled &&
+      !!pendingCold.options?.restoreBypass === bypass) {
     pendingCold.text = text; pendingCold.storage = storage; pendingCold.version = version
     heavyLocalCache.set(key, text); heavyLocalVersions.set(key, version)
     return new Promise((resolve, reject) => pendingCold.waiters.push({ resolve, reject }))
@@ -822,21 +831,27 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
   }
   if (!skipCold) { heavyLocalCache.set(key, text); heavyLocalVersions.set(key, version) }
   const pending = pendingHeavyWrites.get(key)
-  if (pending) {
+  if (pending && !pending.cancelled && !!pending.options?.restoreBypass === bypass) {
     pending.text = text; pending.storage = storage; pending.version = version
     pending.cold = pending.cold || coldProtected
     pending.skipCold = pending.cold && isSkipColdKey(key)
     return new Promise((resolve, reject) => pending.waiters.push({ resolve, reject }))
   }
-  const job = { text, storage, waiters: [], cold: coldProtected, skipCold, version, prevText, prevVersion }
+  // 异类 pending 在前：新 job 排在其后。bypass 恢复写的回滚基准是
+  // pending 之前的落盘值（pending 的乐观缓存未落盘，不能当基准）。
+  const job = { text, storage, waiters: [], cold: coldProtected, skipCold, version, options,
+    prevText: pending && bypass && !pending.options?.restoreBypass ? pending.prevText : prevText,
+    prevVersion: pending && bypass && !pending.options?.restoreBypass ? pending.prevVersion : prevVersion }
   pendingHeavyWrites.set(key, job)
   const run = enqueue(async () => {
     if (pendingHeavyWrites.get(key) === job) pendingHeavyWrites.delete(key)
     if (job.cancelled) return 'local'
-    const gatedNow = gateReject('大体积数据写入（' + key + '）', options)
-    if (gatedNow) throw gatedNow
     let finalText = job.text
     try {
+      // 执行时才撞闸（排队期间恢复立闸/提交）：与落盘失败同口径
+      // 回滚乐观缓存+记账明示，不留未落盘值毒化读与备份导出（P1）。
+      const gatedNow = gateReject('大体积数据写入（' + key + '）', job.options)
+      if (gatedNow) throw gatedNow
       if (job.cold) {
         let existingRecord
         try {
@@ -883,12 +898,37 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
       }
       await idbSet(localRecord(key), heavyEnvelope(job.version, finalText))
     } catch (error) {
-      // 落盘失败（P1-18）：缓存回滚到上次落盘值 + 明示进诊断，
+      // 落盘失败/闸拒（P1-18）：缓存回滚到落盘值 + 明示进诊断，
       // 不留「本会话看似已保存、重启回退、备份导出未落盘值」。
+      // 回滚值优先重读落盘真值（异类 job 先后执行时 prevText 可能
+      // 已不是最新落盘值），读不到才用入队时捕获的基准。
       if (heavyLocalCache.get(key) === job.text || heavyLocalCache.get(key) === finalText) {
-        if (typeof job.prevText === 'string') heavyLocalCache.set(key, job.prevText)
-        else heavyLocalCache.delete(key)
-        heavyLocalVersions.set(key, job.prevVersion)
+        let persistedText = job.prevText, persistedVersion = job.prevVersion
+        try {
+          const record = parseHeavyRecord(await idbGet(localRecord(key)))
+          const stamp = Number(readVersionStamps(job.storage)[key]) || 0
+          if (record && record.version >= stamp) {
+            persistedText = record.text; persistedVersion = Math.max(record.version, persistedVersion)
+          } else if (!FORCE_INDEXED_LOCAL_KEYS.has(key)) {
+            // 版本戳比 IDB 记录新 = local 小值才是落盘真值（大变小仲裁）。
+            const localText = job.storage?.getItem(key) ?? null
+            if (typeof localText === 'string' && localText !== job.text) persistedText = localText
+            else if (stamp > (record?.version || 0)) persistedText = null // 删除墓碑，不复活
+            else if (record) persistedText = record.text
+          }
+        } catch { /* 重读失败用捕获基准 */ }
+        if (heavyLocalCache.get(key) === job.text || heavyLocalCache.get(key) === finalText) {
+          if (typeof persistedText === 'string') heavyLocalCache.set(key, persistedText)
+          else heavyLocalCache.delete(key)
+          heavyLocalVersions.set(key, persistedVersion)
+        }
+      }
+      if (error?.code === 'RESTORE_WRITE_GATE' || error?.code === 'RESTORE_COMMITTED_AWAITING_RELOAD') {
+        // 闸拒保留原错误码给调用方，记账使备份导出拒绝未落盘值。
+        heavyWriteErrors.set(key, error)
+        noteError(job.storage, error)
+        try { if (job.storage) recordError(job.storage, error, { source: '存储落盘' }) } catch { /* 诊断写不进不掩盖原失败 */ }
+        throw error
       }
       throw noteHeavyWriteFailure(job.storage, key, error)
     }
@@ -1020,9 +1060,17 @@ export async function applyIdbRestore(storage, values) {
         if (parsed) {
           const clean = stripStateGeneration(parsed)
           const { light, heavy } = splitLocalState(clean)
-          // 恢复快照没有的大字段同样清掉（新代 fields 为准），
-          // 旧槽保留作回滚，读侧按新 generation 选新槽。
-          const slot = HEAVY_SLOTS[0]
+          // 恢复快照没有的大字段同样清掉（新代 fields 为准）。
+          // 写非当前槽（P1，与 writeLocalState 同口径）：当前完整代
+          // 在槽 A 时固定写 A 会在 persist 轻字段前被杀时毁掉当前代，
+          // 重启回退上一代拼代。写另一槽后，persist 前被杀读侧仍选
+          // 当前完整代，persist 后按新 generation 选恢复槽。
+          const currentGeneration = stateGeneration(parseState(storage?.getItem(STATE_KEY)))
+          const current = selectHeavyRecord(
+            new Map([...previousRecords].filter(([, r]) => r && typeof r === 'object' && object(r.fields))
+              .map(([slot, r]) => [slot, { fields: r.fields, generation: Number(r.generation) || 0 }])),
+            currentGeneration)
+          const slot = HEAVY_SLOTS.find(name => name !== current?.slot) || HEAVY_SLOTS[0]
           await idbSet(slot, { fields: heavy, updatedAt: rest[STATE_UPDATED_KEY] || null, generation })
           rest[STATE_KEY] = JSON.stringify({ ...light, [STATE_GENERATION_FIELD]: generation })
           cachedState = clean; cachedStorage = storage; cachedLightRaw = rest[STATE_KEY]
@@ -1054,7 +1102,9 @@ export async function applyIdbRestore(storage, values) {
   })
 }
 // 测试辅助：清内存模拟与缓存（真实 IndexedDB 数据不动）。
+// 模拟重启：恢复 committed 标记随页面重建清零，一并清。
 export function __resetIdbStateForTests() {
+  clearRestoreCommittedForTests()
   memoryKv.clear()
   heavyLocalCache.clear()
   heavyLocalVersions.clear()

@@ -3,3 +3,7 @@ export function isRestoreWriteGateActive():boolean
 export function restoreWriteGateInfo():{reason:string;since:number}|null
 export function restoreWriteGateError():Error&{code:string}
 export function assertNoRestoreWriteGate():void
+export function markRestoreCommittedAwaitingReload():void
+export function isRestoreCommittedAwaitingReload():boolean
+export function clearRestoreCommittedForTests():void
+export function restoreCommittedError(action?:string):Error&{code:string}

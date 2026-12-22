@@ -3,6 +3,7 @@ import {readHttpErrorDetail} from './chatHttpError.mjs'
 import {createToolExecutionBudget} from './toolExecutionBudget.mjs'
 import {TOOL_LOOKUP} from './chatToolMountPlan.mjs'
 import {normalizeToolArguments,requiredArgumentProblem,classifyToolFailure,toolFailurePolicy,toolCallSignature} from './toolSchema.mjs'
+import {fitWebReadPayloadText} from './webRead.mjs'
 
 export async function runCircleToolTurn({messages,tools,request,execute,signal,roundLimit=3,maxCalls=4,plan,formatToolResult,continueAfterText}){
   const budget=createToolExecutionBudget({roundLimit:Math.min(20,Math.max(1,Math.floor(Number(roundLimit)||1))),maxCalls:Math.min(12,Math.max(1,Math.floor(Number(maxCalls)||4)))})
@@ -66,7 +67,10 @@ export async function runCircleToolTurn({messages,tools,request,execute,signal,r
         content=JSON.stringify({ok:false,error:message,code:kind,retry:policy.retry,
           note:policy.note+' 可继续用已有信息回答，不要绕过限制。'})
       }
-      rows.push({role:'tool',tool_call_id:call.id,content:content.slice(0,4100)})
+      // web_read 结构化截断：续读元信息保住、nextOffset 按实际
+      // 交付正文回算，群聊 4100 cap 不吞续读点（P1）。
+      rows.push({role:'tool',tool_call_id:call.id,content:content.length>4100
+        ? (fitWebReadPayloadText(content,4100) ?? content.slice(0,4100)) : content})
     }
   }
   throw new CircleReplyError('群聊工具请求未完成，请缩小问题后重试')

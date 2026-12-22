@@ -9,6 +9,7 @@ import {
 import { localHandle } from '../src/localBackend.mjs'
 import { buildBackupPayload } from '../src/backupService.mjs'
 import { executeBackupRestore } from '../src/backupRestore.mjs'
+import { clearRestoreCommittedForTests } from '../src/restoreWriteGate.mjs'
 
 function memStorage(entries = {}) {
   const m = new Map(Object.entries(entries))
@@ -122,6 +123,9 @@ test('大镜像键 spill 进 IndexedDB 并可同步读回；备份恢复大快�
   // 回滚后仍是恢复成功那一代，未被失败恢复污染。
   const after = await readLocalState()
   assert.deepEqual(after.state, restored)
+  // 恢复成功后真机必 reload（committed 标记随页面重建清零）；
+  // 后续测试模拟 reload 后继续写。
+  clearRestoreCommittedForTests()
 })
 
 test('writeLocalState 直写与迁移幂等：重复预热不重复迁移、不丢字段', async () => {

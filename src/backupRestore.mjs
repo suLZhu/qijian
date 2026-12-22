@@ -10,7 +10,7 @@ import { pulseOwnerFromStorageKey, pulseStateForRestore, notifyPulseChanged } fr
 import { PULSE_SURFACE_STORAGE_KEY, pulseSurfacesForRestore, notifyPulseSurfaceChanged } from './pulseSurfaces.mjs'
 import { WORKFLOW_STORAGE_KEY, workflowsForRestore } from './workflows.mjs'
 import { LIFE_EVENT, LIFE_STORAGE_PREFIX, lifeStateForRestore } from './autonomyLife.mjs'
-import { acquireRestoreWriteGate } from './restoreWriteGate.mjs'
+import { acquireRestoreWriteGate, markRestoreCommittedAwaitingReload } from './restoreWriteGate.mjs'
 
 const SNAPSHOT_KEY = 'ai-home.local.state'
 // 销毁拦截指纹（Latent 活副本拦截）与销毁标记同级：恢复永不删、
@@ -88,7 +88,14 @@ export async function executeBackupRestore(args) {
   // 追问/查岗/流式落盘/镜像与快照 flush 被排队或明示拒绝，不写回
   // 覆盖恢复结果；finally 必释放，失败/中断不留死闸。
   const release = acquireRestoreWriteGate('备份恢复')
-  try { return await executeBackupRestoreInner(args) } finally { release() }
+  try {
+    const result = await executeBackupRestoreInner(args)
+    // 成功提交即立 committed 标记（释放闸之前）：闸释放到 reload 的
+    // 窗口里本页内存仍是恢复前状态，排队 flush 不得写回拼代（P1）。
+    // 失败走 catch 不立标记，回滚后当前状态照常落盘。
+    markRestoreCommittedAwaitingReload()
+    return result
+  } finally { release() }
 }
 async function executeBackupRestoreInner({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, emotionBackup, dreamBackup, albumBackup, chatAssistant, useIndexedChats, mode = 'merge', snapshotMerge = false, clearVectors}) {
   const replace = mode === 'replace'

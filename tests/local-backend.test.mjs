@@ -10,6 +10,7 @@ import { localHandle, localAttachmentUrl, warmupLocalAttachments } from '../src/
 import { fetchMemoryRecordsWithin } from '../src/memoryPages.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from '../src/backupRestore.mjs'
 import { syncRestoredSnapshot } from '../src/cloudRecovery.mjs'
+import { clearRestoreCommittedForTests } from '../src/restoreWriteGate.mjs'
 
 function memStorage() {
   const m = new Map()
@@ -353,6 +354,9 @@ test('本机聊天分类恢复先更新后端快照，旧快照不会盖回',asy
   const local={'ai-home.conversations':JSON.stringify(restored)}
   await executeBackupRestore({storage:localStorage,local,markPending:needsRestoredSnapshotSync(local,'chat',true,false),applyIndexed:async()=>async()=>{},syncServer:async()=>{}})
   assert.equal(localStorage.getItem('ai-home.restorePending'),'1')
+  // 真机恢复后 reload，新页 loadCloudState 才 sync（committed 标记
+  // 随页面重建清零）；这里模拟 reload。
+  clearRestoreCommittedForTests()
   await syncRestoredSnapshot(localStorage,{conversations:restored},state=>localHandle('/api/state',{method:'PUT',body:JSON.stringify({state})}))
   assert.equal((await (await localHandle('/api/state')).json()).state.conversations.a[0].id,'new')
   assert.equal(localStorage.getItem('ai-home.restorePending'),null)

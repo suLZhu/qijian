@@ -9,7 +9,8 @@ import { isLatentWriteTool, isPlainChatAcknowledgment, LATENT_USE_GUIDANCE, late
 import {workflowConversation} from './workflowChatReply.mjs'
 import {currentLargeChats, largeChatEnabled, largeChatPending, isChatQuota, saveLargeChats, noteActiveConversationIds, readChatStorage, reserveChatMarker, stripChatSnapshot} from './largeChatStore.mjs'
 import {isHeavyLocalKey, readHeavyLocal, writeHeavyLocal} from './idbStateStore.mjs'
-import {isRestoreWriteGateActive} from './restoreWriteGate.mjs'
+import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive} from './restoreWriteGate.mjs'
+import {fitWebReadPayloadText} from './webRead.mjs'
 import {bootLog} from './bootLog.mjs'
 import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,parsePulseDecision,classifyPulseDecision,pulseQuietUntil,pulseMessageTooSoon,autonomyGate,recordAutonomyMessage,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
 import {readLife,setCheckpoint,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,detectGoodnight,detectStopCheck,sentinelEvent,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,wakeReason,ideaDue,IDEA_PERMISSION,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,deferLifeWorkflow,migrateLegacyLifeToWorkflows,followupCandidate,recordFollowup,recordFollowupDecision,setFollowupPrefs} from './autonomyLife.mjs'
@@ -319,11 +320,18 @@ function read<T>(key: string, fallback: T): T {
 }
 // 裸 setItem 收口（P1-18）：配额满不抛进错误页循环，失败进应用报错
 // 明示；恢复写闸期间拒绝并明示，不把恢复前状态写回覆盖恢复结果。
+let restoreCommittedNoticeShown=false
+function noteRestoreCommittedDrop(what:string){
+  if(restoreCommittedNoticeShown)return
+  restoreCommittedNoticeShown=true
+  recordUserNotice('备份恢复已完成、正在刷新，恢复前的'+what+'已丢弃不写回覆盖恢复结果；如未自动刷新请手动刷新','存储落盘')
+}
 function safeLocalSet(key:string,value:string):boolean{
   if(isRestoreWriteGateActive()){
     recordUserNotice('备份恢复进行中，本地写入（'+key+'）已被写闸拒绝，恢复刷新后以恢复数据为准','存储落盘')
     return false
   }
+  if(isRestoreCommittedAwaitingReload()){noteRestoreCommittedDrop('本地写入（'+key+'）');return false}
   try{localStorage.setItem(key,value);return true}
   catch(error){
     recordUserNotice('本地存储写入失败（'+key+'）：'+(error instanceof Error?error.message:String(error))+'。可能是存储空间不足，请清理旧聊天或附件后重试','存储落盘')
@@ -1356,6 +1364,10 @@ export default function App() {
         window.setTimeout(()=>{void save()},1500)
         return
       }
+      // 闸释放到 reload 窗口（P1）：恢复已提交，本页快照是恢复前
+      // 状态，排队保存落盘会拼代，丢弃明示（存储层 committed
+      // 检查兜底在途 PUT）。
+      if(isRestoreCommittedAwaitingReload()){noteRestoreCommittedDrop('快照保存');return}
       firstDirtyAtRef.current = 0
       // 本地大聊天模式：会话由 largeChatStore 单独落盘，周期快照只发设置，
       // 避免每次保存把整包历史 JSON.stringify 一遍。云端模式保持完整快照。
@@ -1445,15 +1457,16 @@ export default function App() {
     const pending=chatSavePendingRef.current
     if(!pending)return
     // 恢复写闸：流式/脉冲落盘排队保留，闸释放后重试；恢复成功
-    // 刷新时 afterRestorePage 丢弃恢复前 pending，不写回拼代。
+    // 提交后 committed 丢弃恢复前 pending，不写回拼代。旧判断用
+    // afterRestorePage（恢复开始前就置位、失败不清除）会把恢复
+    // 失败后的正常 pending 误丢，改只认成功提交标记。
     if(isRestoreWriteGateActive()){
       if(chatSaveTimerRef.current!==undefined)window.clearTimeout(chatSaveTimerRef.current)
       chatSaveTimerRef.current=window.setTimeout(()=>flushChatSaveRef.current(),1200)
       return
     }
     chatSavePendingRef.current=null
-    // 备份恢复已写盘并即将刷新：旧内存 pending 落盘会覆盖恢复结果，丢弃。
-    try{if(sessionStorage.getItem('ai-home.afterRestorePage'))return}catch{/* ignore */}
+    if(isRestoreCommittedAwaitingReload()){noteRestoreCommittedDrop('聊天落盘');return}
     const {conversations:convs,activeConversationIds:activeIds}=pending
     const accept=()=>{
       const next=clearAcceptedPending(pendingSendsRef.current,convs)
@@ -1519,7 +1532,7 @@ export default function App() {
     if(messagesSaveTimerRef.current!==undefined)window.clearTimeout(messagesSaveTimerRef.current)
     const writeMessagesMirror=()=>{
       if(isRestoreWriteGateActive()){messagesSaveTimerRef.current=window.setTimeout(writeMessagesMirror,1200);return}
-      try{if(sessionStorage.getItem('ai-home.afterRestorePage'))return}catch{/* ignore */}
+      if(isRestoreCommittedAwaitingReload()){noteRestoreCommittedDrop('消息镜像写入');return}
       try { localStorage.setItem('ai-home.messages', JSON.stringify(Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,(v as ChatMessage[]).map(m=>({...m,attachments:m.attachments?.map(a=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,sticker:typeof a.sticker==='boolean'?a.sticker:undefined,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a),voiceRecognitionFailure:readVoiceRecognitionFailure(a)}))}))])))) } catch { /* avoid crashing chat if local storage is full */ }
     }
     messagesSaveTimerRef.current=window.setTimeout(writeMessagesMirror,1200)
@@ -1568,6 +1581,11 @@ export default function App() {
     if (viewDirty) setMessages(nextMessages)
     bootLog('align-ids-done')
   }, [messages, conversations, activeConversationIds, assistants])
+  // assistants 副本落盘（P1 恢复被删的 effect）：SafeModePage/
+  // AppLayout/destroyPropagation 都读 ai-home.assistants 副本，只进
+  // 快照会让副本冻结旧名、快照水合失败时改名/新增重启即丢。
+  // safeLocalSet：配额失败明示进诊断不抛错，恢复闸/committed 期间拒绝。
+  useEffect(() => { safeLocalSet('ai-home.assistants', JSON.stringify(assistants)) }, [assistants])
   useEffect(() => { safeLocalSet('ai-home.modelConfig', JSON.stringify(modelConfig)) }, [modelConfig])
   useEffect(() => { try { localStorage.setItem('ai-home.apiKey', JSON.stringify(apiKey)) } catch { /* private mode */ } }, [apiKey])
   useEffect(() => {
@@ -1590,6 +1608,14 @@ export default function App() {
     if(isRestoreWriteGateActive()){
       if(mirrorTimerRef.current!==undefined)window.clearTimeout(mirrorTimerRef.current)
       mirrorTimerRef.current=window.setTimeout(()=>flushMirrorsRef.current(),1200)
+      return
+    }
+    // 闸释放到 reload 窗口（P1）：镜像 pending 是恢复前状态，
+    // flush 落盘会拼代，丢弃明示（存储层 committed 检查兜底）。
+    if(isRestoreCommittedAwaitingReload()){
+      if(mirrorTimerRef.current!==undefined){window.clearTimeout(mirrorTimerRef.current);mirrorTimerRef.current=undefined}
+      mirrorPendingRef.current.clear()
+      noteRestoreCommittedDrop('镜像写入')
       return
     }
     if(mirrorTimerRef.current!==undefined){window.clearTimeout(mirrorTimerRef.current);mirrorTimerRef.current=undefined}
@@ -3394,11 +3420,15 @@ export default function App() {
             const perToolCap = call.function.name === 'phone_file_read' ? 16000 : call.function.name === 'workspace_read' ? 12000 : ['search_history','read_context','search_by_time','conversation_search'].includes(call.function.name) ? HISTORY_TOOL_LIMITS.resultChars : 6000
             let payload = resultContent
             if (payload.length > perToolCap) {
-              payload = payload.slice(0, perToolCap) + '\n[结果已截断：原始 ' + resultContent.length + ' 字符]'
+              // web_read 结构化截断（P1）：只缩正文并回算 nextOffset，
+              // 续读元信息不被 cap 切掉、续读不跳段；其余工具硬截断。
+              payload = (call.function.name === 'web_read' ? fitWebReadPayloadText(payload, perToolCap) : null)
+                ?? (payload.slice(0, perToolCap) + '\n[结果已截断：原始 ' + resultContent.length + ' 字符]')
             }
             toolPayloadChars += payload.length
             if (toolPayloadChars > 30000) {
-              payload = payload.slice(0, 1500) + '\n[本轮工具结果总量超限，已截断；需要细节请重新按关键词查询]'
+              payload = (call.function.name === 'web_read' ? fitWebReadPayloadText(payload, 1500) : null)
+                ?? (payload.slice(0, 1500) + '\n[本轮工具结果总量超限，已截断；需要细节请重新按关键词查询]')
             }
             requestMessages.push({role:'tool',tool_call_id:call.id,content:summarizeToolResult(payload)})
           }
