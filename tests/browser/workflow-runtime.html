@@ -8,6 +8,7 @@ import App from '/src/App.tsx'
 import {saveWorkflow,readWorkflows,WORKFLOW_EVENT,WORKFLOW_STORAGE_KEY} from '/src/workflows.mjs'
 import {readLife} from '/src/autonomyLife.mjs'
 import {handleBack} from '/src/backStack.mjs'
+import {readHeavyLocal,writeHeavyLocal,removeHeavyLocal} from '/src/idbStateStore.mjs'
 const q=s=>document.querySelector(s)
 const node=(s,t)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===t)
 const row=name=>[...document.querySelectorAll('.workflow-record')].find(el=>el.querySelector('h3,b')?.textContent===name)
@@ -21,6 +22,7 @@ const calls=[],notifications=[]
 const instruction='现在是你的花园时间，去花园论坛逛一圈。用 list_threads 看帖，不要只聊天。'
 const setupText='每两个小时要去找用户聊天，语气自然、亲昵'
 try{
+ await removeHeavyLocal(WORKFLOW_STORAGE_KEY) // 清同源上一夹具留在 IDB 的旧工作流，冷合并不得并进本夹具
  const at=new Date(Date.now()-131*60000).toISOString(), now=Date.now()
  const conv={ [a]:[{id:'a-chat',title:'甲聊天',updatedAt:at,messages:[
      {id:'user-a',role:'user',at,content:'甲自己的旧消息'},
@@ -70,11 +72,11 @@ try{
  saveWorkflow({id:'history-run',assistantId:a,name:'历史运行',enabled:false,trigger:{type:'manual'},
    steps:[{id:'h-1',type:'ai',prompt:'主动第二步',recent:true,context:true,notify:true},
           {id:'h-2',type:'prompt',prompt:'静默第三步',output:'background'}]})
- const rawRows=JSON.parse(localStorage.getItem(WORKFLOW_STORAGE_KEY))
+ const rawRows=JSON.parse(readHeavyLocal(WORKFLOW_STORAGE_KEY))
  rawRows.find(r=>r.id==='history-run').lastRun={at:now-3600000,status:'success',stepResults:[
    {index:0,id:'h-1',type:'ai',status:'success',kind:'chat',conversationId:'a-chat',conversationTitle:'甲聊天',deliveryId:'workflow:hist-run:1',instruction:'主动第二步',output:'第二步生成文本'},
    {index:1,id:'h-2',type:'prompt',status:'success',kind:'chat',conversationId:'a-chat',conversationTitle:'甲聊天',deliveryId:'workflow:hist-run:2',instruction:'静默第三步',output:'第三步后台文本'}]}
- localStorage.setItem(WORKFLOW_STORAGE_KEY,JSON.stringify(rawRows))
+ await writeHeavyLocal(WORKFLOW_STORAGE_KEY,JSON.stringify(rawRows))
  window.fetch=async(url,init)=>{
    if(new URL(String(url),location.href).origin!==location.origin)throw Error('禁止未模拟的外部请求')
    return original(url,init)
@@ -102,7 +104,7 @@ try{
  // One-click migration: daily->routine, interval/silence->checkpoint, manual/disabled skipped.
  ;(await until(()=>node('button','转成工作流'),'缺少一键转工作流')).click()
  await until(()=>q('.workflow-panel [role=status]')?.textContent.includes('已转 3 个为工作流'),'迁移结果没有汇报：'+(q('.workflow-panel [role=status]')?.textContent||''))
- const rawAfter=JSON.parse(localStorage.getItem(WORKFLOW_STORAGE_KEY))
+ const rawAfter=JSON.parse(readHeavyLocal(WORKFLOW_STORAGE_KEY))
  const byId=id=>rawAfter.find(r=>r.id===id)
  check(!byId('daily-c').enabled&&!byId('run-b').enabled&&!byId('idle-check').enabled&&byId('daily-c').migratedTo==='autonomy-alarm','迁移后旧工作流未停用打标记')
  check(byId('run-a').enabled&&!byId('history-run').enabled&&rawAfter.length===5,'手动/已停用被误迁移或旧数据被删')

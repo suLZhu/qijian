@@ -57,3 +57,15 @@ test('聊天头像可保存大小和形状，越界时回落默认', () => {
   assert.equal(old.avatarShape, 'circle')
   assert.equal(saveChatDisplay({ avatarSize: 24, avatarShape: 'square' }).avatarSize, 24)
 })
+
+test('部分保存保留未传字段：full 不被重置回 adaptive', () => {
+  const m = new Map()
+  const prev = globalThis.localStorage
+  globalThis.localStorage = { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }
+  try {
+    saveChatDisplay({ toolsEnabled: true, toolMountMode: 'full', historyMode: 'standard' })
+    const v = saveChatDisplay({ showToolCalls: false })
+    assert.equal(v.toolMountMode, 'full')
+    assert.equal(v.historyMode, 'standard')
+  } finally { globalThis.localStorage = prev }
+})

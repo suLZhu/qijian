@@ -907,6 +907,10 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
   const run = enqueue(async () => {
     if (pendingHeavyWrites.get(key) === job) pendingHeavyWrites.delete(key)
     if (job.cancelled) return 'local'
+    // 本 job 执行期间又有更新的写（乐观缓存版本更高）：旧 job 落盘完成
+    // 不得把缓存/版本戳/local 副本盖回旧值——小手机切房间后返回读到
+    // 旧 activeSpaceId 就是这么来的。新写自有 job 随后落盘覆盖 IDB。
+    const superseded = () => (heavyLocalVersions.get(key) || 0) > job.version
     let finalText = job.text
     try {
       // 执行时才撞闸（排队期间恢复立闸/提交）：与落盘失败同口径
@@ -923,6 +927,7 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
               ? '小手机暂时只读以免覆盖已有内容，恢复后自动重试'
               : '本次改动先保存在本机，恢复后会自动与已有数据合并')))
           if (job.skipCold) return 'skipped-unwarmed'
+          if (superseded()) return 'superseded'
           try {
             writeVersionStamp(job.storage, key, job.version)
             job.storage?.setItem(key, job.text)
@@ -934,19 +939,22 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
         const existing = existingRecord?.text
         if (typeof existing === 'string' && existing !== job.text) {
           if (job.skipCold) {
-            heavyLocalCache.set(key, existing)
-            if (existingRecord) heavyLocalVersions.set(key, existingRecord.version)
+            if (!superseded()) {
+              heavyLocalCache.set(key, existing)
+              if (existingRecord) heavyLocalVersions.set(key, existingRecord.version)
+            }
             return 'skipped-unwarmed'
           }
           const merged = mergeColdHeavyText(existing, job.text)
           if (merged === null) {
-            heavyLocalCache.set(key, existing)
+            if (!superseded()) heavyLocalCache.set(key, existing)
             noteError(job.storage, new Error('冷启动期间的改动与已存数据无法自动合并，已保留已有数据、本次改动未落盘：' + key))
             return 'skipped-unwarmed'
           }
           finalText = merged
         } else if (typeof existing !== 'string' && !forceIndexed && !job.skipCold &&
             job.text.length <= HEAVY_LOCAL_SPILL_CHARS && job.storage) {
+          if (superseded()) return 'superseded'
           try {
             writeVersionStamp(job.storage, key, job.version)
             job.storage.setItem(key, job.text)
@@ -993,12 +1001,14 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
       }
       throw noteHeavyWriteFailure(job.storage, key, error)
     }
-    heavyLocalCache.set(key, finalText); heavyLocalVersions.set(key, job.version)
-    writeVersionStamp(job.storage, key, job.version)
-    heavyWriteErrors.delete(key)
-    try { job.storage?.removeItem(key) } catch { /* 旧副本清不掉也以缓存/IDB 为准 */ }
-    clearLocalNewer(job.storage, key)
-    if (finalText !== job.text) announceHeavyMerged(key)
+    if (!superseded()) {
+      heavyLocalCache.set(key, finalText); heavyLocalVersions.set(key, job.version)
+      writeVersionStamp(job.storage, key, job.version)
+      heavyWriteErrors.delete(key)
+      try { job.storage?.removeItem(key) } catch { /* 旧副本清不掉也以缓存/IDB 为准 */ }
+      clearLocalNewer(job.storage, key)
+      if (finalText !== job.text) announceHeavyMerged(key)
+    }
     return 'indexed'
   })
   run.then(value => job.waiters.forEach(w => w.resolve(value)), error => job.waiters.forEach(w => w.reject(error)))

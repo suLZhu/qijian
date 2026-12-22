@@ -60,7 +60,10 @@ export function loadChatDisplay() {
 }
 
 export function saveChatDisplay(next) {
-  const value = normalizeChatDisplay(next)
+  // Partial 保存：没传的字段保留现值。旧实现直接 normalize(next)，
+  // 部分保存会把 toolMountMode/historyMode 等重置回默认（full 被悄悄
+  // 改回 adaptive，工具挂载行为无声变化）。
+  const value = normalizeChatDisplay({ ...loadChatDisplay(), ...(next || {}) })
   try { globalThis.localStorage?.setItem(CHAT_DISPLAY_KEY, JSON.stringify(value)) } catch { /* 隐私模式 */ }
   try { globalThis.dispatchEvent?.(new CustomEvent(CHAT_DISPLAY_EVENT, { detail: value })) } catch { /* 非浏览器环境 */ }
   return value

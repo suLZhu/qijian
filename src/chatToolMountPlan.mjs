@@ -70,7 +70,11 @@ function rank(query,entry,fromIndex){
   const serviceText=hints(service).trim()
   const alias=hints(entry.id)
   const exact=query===tokens||query===alias||query.includes(' '+tokens+' ')||(tokens.length>=7&&query.includes(tokens))
-  const descHits=descriptionHits(query,entry)
+  // 描述相关性只在助手主动 lookup 时用：初始挂载拿用户原话的 bigram
+  // 撞长描述（「用工具获取公开信息」撞出 context_diagnose/mini_phone/
+  // web_read）会把无关工具挂上并进粘性集，纯闲聊轮次也背着它们。
+  // 初始挂载靠分组关键词/意图，未分类 MCP 靠 lookup 按描述可达。
+  const descHits=fromIndex?descriptionHits(query,entry):0
   const intent=fromIndex||taskIntent.test(query)||descHits>=2
   const serviceHit=intent&&serviceText.length>=2&&(/^[a-z0-9 ]+$/.test(serviceText)
     ?(' '+query.replace(/[^a-z0-9 ]+/g,' ')+' ').includes(' '+serviceText+' ')

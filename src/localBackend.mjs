@@ -3,6 +3,7 @@ import { createGmailMcpClient, disconnectGmail, isGmailAllowedTool, gmailLinked,
 import { createDouyinMcpClient, disconnectDouyin, isDouyinAllowedTool, douyinLinked, DOUYIN_MCP_URL } from './douyinMcp.mjs'
 import { LATENT_CONNECTION_NAME, LATENT_PEOPLE, isLatentAllowedTool, isLatentReadTool, isLatentToolAllowedInContext, latentTokenFor, latentAppendProblem, normalizeLatentUrl, publicMcpConnection, sanitizeLatentArguments } from './latentMcp.mjs'
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
+import {linkAbortSignals} from './requestAbort.mjs'
 import {normalizeToolArguments,repairKnownToolSchema} from './toolSchema.mjs'
 import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
 import {readLocalState, readLocalStateSync, stripMirroredHeavyFields, writeLocalState} from './idbStateStore.mjs'
@@ -428,13 +429,16 @@ async function mcpHttp(url, headers, body, signal) {
   signal?.throwIfAborted()
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 30000)
-  const combined = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal
+  // 老 WebView 没有 AbortSignal.any：用 linkAbortSignals 组合，abort
+  // 透传语义不变，不让 MCP 调用在发请求前就抛 TypeError 变 502。
+  const linked = signal ? linkAbortSignals([controller.signal, signal]) : null
   try {
-    const res = await directModelFetch(url, {method:'POST', headers, body, signal:combined})
+    const res = await directModelFetch(url, {method:'POST', headers, body, signal:linked ? linked.signal : controller.signal})
     const hs = Object.fromEntries(res.headers.entries())
     return {status:res.status, headers:hs, body:await res.text()}
   } finally {
     clearTimeout(timer)
+    linked?.dispose()
   }
 }
 

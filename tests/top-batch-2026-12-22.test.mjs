@@ -95,6 +95,18 @@ test('清单3 查岗 ignore 显著退避、不污染计数、真闸拦锁', asyn
     clock: () => now, storage: () => memStorage() })
   await rt2.tick(); rt2.stop()
   assert.equal(calls, 0)
+  // 总开关关（retryAt=0）不设退避：打开总开关后下一 tick 立刻恢复，
+  // 不被 5 分钟退避压住（231 smoke 自主锁夹具根因）。
+  let gateOpen = false
+  const rt3 = createAutonomousLockRuntime({ readState: async () => state, lastUserAt: () => now - 3 * 3600000,
+    requestDecision: async () => { calls++; return JSON.stringify({ action: 'ignore' }) },
+    sentinelWatching: () => 'yanweixi', onForeground: () => fg++, publish: async () => {},
+    autonomyGate: () => gateOpen ? { allowed: true } : { allowed: false, reason: 'disabled', retryAt: 0 },
+    clock: () => now, storage: () => memStorage() })
+  await rt3.tick(); assert.equal(calls, 0)
+  gateOpen = true
+  await rt3.tick(); rt3.stop()
+  assert.equal(calls, 1)
 })
 
 test('清单4 恢复写闸：闸内写入明示拒绝，失败必释放', async () => {

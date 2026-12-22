@@ -125,3 +125,19 @@ test('lookup 加载的工具下一条消息直接挂上，文案不让模型等�
  const stale=createChatToolMountPlan(all,{text:'晚安',routes,remembered:['mcp_ghost_tool']})
  assert(!names(stale.schemas()).some(name=>name.includes('ghost')))
 })
+
+test('web_read 走工具发现：纯闲聊不常驻，lookup 按用途加载',()=>{
+ const tools=[def('qijian_capabilities'),
+  {type:'function',function:{name:'web_read',description:'自主读一个公开网页，提取标题正文主链接，GitHub 公开仓库可读 README 目录源码，长文续读',parameters:{type:'object'}}},
+  {type:'function',function:{name:'context_diagnose',description:'诊断上下文结构，挂载工具及公开参数，世界书条目',parameters:{type:'object'}}},
+  {type:'function',function:{name:'mini_phone_desktop',description:'查看布置小手机私人房间，你用工具写进配置',parameters:{type:'object'}}}]
+ const idle=createChatToolMountPlan(tools,{text:'晚安，睡个好觉'})
+ assert.deepEqual(names(idle.schemas()),['qijian_capabilities',TOOL_LOOKUP])
+ // 通用话术撞长描述 bigram 不在初始挂载期误挂无关工具进粘性集
+ const generic=createChatToolMountPlan(tools,{text:'用工具获取公开信息'})
+ assert(!names(generic.schemas()).includes('context_diagnose'))
+ assert(!names(generic.schemas()).includes('mini_phone_desktop'))
+ const plan=createChatToolMountPlan(tools,{text:'晚安'})
+ assert(plan.lookup('读网页正文').loaded.some(row=>row.name==='web_read'))
+ assert(names(plan.schemas()).includes('web_read'))
+})

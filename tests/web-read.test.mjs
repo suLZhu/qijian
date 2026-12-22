@@ -98,3 +98,15 @@ test('动态页降级明示 + 工具发现可见', async () => {
   assert.match(app, /name:'web_read'/)
   assert.match(app, /\/api\/web\/read/)
 })
+
+test('老 WebView 无 AbortSignal.any 时带 signal 也能读', async () => {
+  const prev = AbortSignal.any
+  AbortSignal.any = undefined
+  try {
+    const got = await readWebPage('https://example.com/a', {
+      fetchImpl: fakeFetch([['https://example.com/a', html]]),
+      signal: new AbortController().signal,
+    })
+    assert.match(got.markdown, /正文第一段/)
+  } finally { AbortSignal.any = prev }
+})

@@ -2,6 +2,7 @@
 // 旧工作流数据保留不删；一键迁移后停用（enabled:false + migratedAt 标记），不再调度。
 import { addRoutine, setCheckpoint } from './autonomyLife.mjs'
 import { WORKFLOW_STORAGE_KEY, WORKFLOW_EVENT } from './workflows.mjs'
+import { readHeavyLocal, writeHeavyLocal } from './idbStateStore.mjs'
 
 export const WORKFLOW_RETIRED_NOTE = '旧版工作流数据保留，可一键转成现在的工作流卡。'
 
@@ -57,11 +58,17 @@ export function migrateWorkflowsToAlarms(workflows, { now = Date.now(), storage 
   }
   if (done.length && storage) {
     try {
-      const rows = JSON.parse(storage.getItem(WORKFLOW_STORAGE_KEY) || '[]')
+      // 工作流键是重键：冷写合并/spill 后真值只在 IDB+缓存，localStorage
+      // 副本已被清掉。直读 localStorage 会拿到空数组、停用标记写不回去，
+      // 旧工作流仍启用、重复迁移。真 localStorage 走重键层，假 storage
+      // （单测）保持直读直写。
+      const heavy = storage === globalThis.localStorage
+      const rows = JSON.parse((heavy ? readHeavyLocal(WORKFLOW_STORAGE_KEY, storage) : storage.getItem(WORKFLOW_STORAGE_KEY)) || '[]')
       const ids = new Set(done.map(d => d.workflowId))
       const next = rows.map(row => row && ids.has(row.id)
         ? { ...row, enabled: false, migratedAt: now, migratedTo: 'autonomy-alarm' } : row)
-      storage.setItem(WORKFLOW_STORAGE_KEY, JSON.stringify(next))
+      if (heavy) void writeHeavyLocal(WORKFLOW_STORAGE_KEY, JSON.stringify(next), storage).catch(() => {})
+      else storage.setItem(WORKFLOW_STORAGE_KEY, JSON.stringify(next))
       globalThis.window?.dispatchEvent(new CustomEvent(WORKFLOW_EVENT, { detail: { migrated: [...ids] } }))
     } catch { /* 迁移已写入闹钟；旧数据标记失败不回滚，列表仍可手动停用 */ }
   }

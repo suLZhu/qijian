@@ -118,6 +118,15 @@ try{
  const lightSwitch=await until(()=>q('.autonomy-app-lock .ui-switch'),'没有轻量开关')
  lightSwitch.click()
  await until(()=>state.enabled,'轻量开关未开启规则')
+ // 顾惟 2026-12-22 总开关语义：自主生活总开关关 = 工作流/追问/查岗全停。
+ // 只开自主锁开关、总开关还关着时查岗不打模型；打开总开关后立刻恢复。
+ state.pkg=pkg;state.eligible=true;window.dispatchEvent(new Event('qijian:autonomous-lock-observe'))
+ await new Promise(r=>setTimeout(r,150))
+ check(seenContext.length===0&&applied.length===0,'总开关关时查岗不应打模型或锁应用')
+ state.eligible=false
+ const masterSwitch=await until(()=>[...document.querySelectorAll('.pulse-controls .qj-switch-row')].find(row=>row.querySelector('.qj-switch-row-label')?.textContent.trim()==='自主生活')?.querySelector('.ui-switch'),'没有自主生活总开关')
+ masterSwitch.click()
+ await until(()=>masterSwitch.checked,'总开关未打开')
  check(state.assistantId===owner&&state.packages.join()===pkg,'授权名单加入了未选择的应用')
  state.pkg='com.example.ignored';state.eligible=true;window.dispatchEvent(new Event('qijian:autonomous-lock-observe'))
  await new Promise(r=>setTimeout(r,120))

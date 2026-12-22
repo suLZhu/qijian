@@ -152,11 +152,17 @@ export function createAutonomousLockRuntime({
         // 自主生活真闸：总开关关/免打扰/达每日上限时查岗全停，不打模型、
         // 不记 foreground；闸开后照常（分工语义不变）。
         const gate=autonomyGate?.(dutyId)
-        if(gate&&!gate.allowed){retryAfter=Math.max(retryAfter,gate.retryAt||clock()+5*60000);return}
+        // 总开关关（retryAt=0）不设退避：他一打开总开关，下一 tick 立刻
+        // 恢复查岗，不被 5 分钟退避压住；免打扰/达上限才退到闸开时刻。
+        if(gate&&!gate.allowed){if(gate.retryAt>clock())retryAfter=Math.max(retryAfter,gate.retryAt);return}
         lastTriedAt=clock()
         const deadline=lastTriedAt+20000
         controller=new AbortController()
-        const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])
+        // 老 WebView 没有 AbortSignal.any/timeout：本地定时器 abort 同一
+        // controller，stop() 与超时共用一条信号，不让判断在发请求前就抛。
+        const signal=controller.signal
+        const timer=setTimeout(()=>controller?.abort(),20000)
+        try{
         // The model never gets the entire app inventory, histories, package ID, or any screen contents.
         const decision=parseAutonomousDecision(await requestDecision(dutyId,{
           app:context.appLabel, idleMinutes:context.idleMinutes, foregroundMinutes:context.foregroundMinutes,
@@ -192,6 +198,7 @@ export function createAutonomousLockRuntime({
         if(gateNow&&!gateNow.allowed)return
         if(decision.action==='lock'&&!await apply({...context,assistantId:dutyId,minutes:decision.minutes,message:decision.message}))return
         if(!closed)await publish?.(dutyId,decision)
+        }finally{clearTimeout(timer)}
       }catch{ /* no response / no usable model -> no new lock */ }
       finally{busy=false;controller=null}
     },

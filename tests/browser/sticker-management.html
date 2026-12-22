@@ -12,6 +12,7 @@ import AppLayout from '/src/AppLayout.tsx'
 import {UiDialogHost} from '/src/UiDialogHost.tsx'
 import {localHandle,warmupLocalAttachments} from '/src/localBackend.mjs'
 import {IMAGE_STICKERS_KEY} from '/src/imageStickers.ts'
+import {readHeavyLocal} from '/src/idbStateStore.mjs'
 const q=s=>document.querySelector(s)
 const check=(x,msg)=>{if(!x)throw Error(msg)}
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -84,9 +85,9 @@ try{
  await until(()=>sticker.naturalWidth>0&&calls.length===1,'群聊图片未解码或回复未触发')
  check(!JSON.stringify(calls).includes('data:image')&&calls[0].history.at(-1).text==='','群聊原图进了文本消息')
  const key='ai-home.companionCircle.chat.v1.["a","b"]'
- const sent=JSON.parse(localStorage.getItem(key)).find(row=>row.stickerId)
+ const sent=await until(()=>{try{return JSON.parse(readHeavyLocal(key)||'[]').find(row=>row.stickerId)}catch{return null}},'群聊记录未落盘')
  const stored=await localHandle('/api/attachments/'+sent?.stickerId)
- check(stored.ok&&!localStorage.getItem(key).includes('data:image'),'未使用持久化的本机附件')
+ check(stored.ok&&!(readHeavyLocal(key)||'').includes('data:image'),'未使用持久化的本机附件')
  await click('.qj-circle-chat-top button[aria-label="返回"]')
  await settings()
  const grid=()=>[...document.querySelectorAll('.chat-sticker-manager-item')]
