@@ -20,6 +20,7 @@
 //   召回权限谓词见 sensitiveRecallAllowed：只允许话题明确命中时进事实召回，
 //   不进主动/情绪/近期通道（通道配额在 G2，整合时接此谓词）。
 import { normalizeMemory } from './memorySchema.mjs'
+import { hasSensitiveContent } from './backgroundOutput.mjs'
 
 export const FACT_KINDS = Object.freeze(['fact', 'joke', 'hypothesis', 'mood', 'changed'])
 export const FACT_KIND_LABEL = Object.freeze({
@@ -77,12 +78,21 @@ export function factKindRecallable(record, now = Date.now()) {
   }
   return true
 }
-// 敏感单独权限：标记在案；只有本轮话题明确命中（关键词命中）才允许进事实
-// 召回，主动通道（pinned/recent/emotion/relationship）一律不带。
-export const isSensitiveMemory = record => record?.sensitive === true || record?.sensitivity === 'sensitive'
-export function sensitiveRecallAllowed(record, { channel = 'facts', keywordHit = false } = {}) {
+// 敏感单独权限：标记在案；只有本轮话题明确命中才允许进事实召回，
+// 主动/ambient 通道（pinned/recent/emotion/relationship）一律不带。
+// 话题命中不限于 keywords 字段：速记的 keywords 曾是整句原文、整理
+// 事实的敏感词又被关键词过滤剔掉，只认 keywordHit 会把「我手机号
+// 尾号是多少」这类明确问句也挡死。调用方按证据线口径算 topicHit
+// （关键词/多词面/数字精确/语义强相似/明确问+词面命中，见
+// memoryRecall），ambient 无证据浮现仍被 channel 门挡住。
+// L2_personal 与 sensitive 同等受控：存量/手动记录可能只带等级没带
+// 标记，不能因此走 ambient 通道带出。
+export const isSensitiveMemory = record => record?.sensitive === true ||
+  record?.sensitivity === 'sensitive' ||
+  String(record?.privacyLevel || record?.privacy_level || '').toLowerCase() === 'l2_personal'
+export function sensitiveRecallAllowed(record, { channel = 'facts', keywordHit = false, topicHit = false } = {}) {
   if (!isSensitiveMemory(record)) return true
-  return channel === 'facts' && keywordHit === true
+  return channel === 'facts' && (keywordHit === true || topicHit === true)
 }
 
 const trim = x => typeof x === 'string' ? x.trim() : ''
@@ -165,12 +175,20 @@ export function applyHighValueCandidates(rows, candidates, { person, now = Date.
       skipped.push({ candidate, reason: 'duplicate' }); continue
     }
     const occurredAt = evidence.at ? new Date(evidence.at).toISOString() : stamp
-    const sensitive = candidate.sensitive === true || candidate.sensitivity === 'sensitive'
+    // 落表兜底自动标记：模型/调用方漏标 sensitive 时，软敏感内容
+    // （工资额/病名/住址/手机号等）也不能当普通 active 走 ambient
+    // 召回；标 L2 后只在明确话题的证据线进 facts 通道。
+    const sensitive = candidate.sensitive === true || candidate.sensitivity === 'sensitive' ||
+      hasSensitiveContent((trim(candidate.title) + '。' + content))
+    // keywords 不复述敏感值（病名/金额/手机号词本身）：关键词字段会进
+    // 候选预筛/治理面板/向量文本，留话题词（工资/尾号）足够命中。
+    const keywords = trim(candidate.keywords).split(/[\s,，、;；]+/u).filter(Boolean)
+      .filter(token => !hasSensitiveContent(token)).join(' ')
     const record = normalizeMemory({
       person, id: nextId(),
       title: (trim(candidate.title) || content).slice(0, 90),
       content,
-      keywords: trim(candidate.keywords),
+      keywords,
       category: trim(candidate.category) || '高价值沉淀',
       scope: candidate.scope === 'world' || candidate.scope === 'ops' ? candidate.scope : 'private',
       createdBy: 'model', lifecycle: 'active',

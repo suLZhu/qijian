@@ -3,3 +3,10 @@ export const TIME_RECALL_RE:RegExp
 export function asksExplicitRecall(text:unknown):boolean
 export function asksTimeRecall(text:unknown):boolean
 export function stripRecallCues(text:unknown):string
+export const TOPIC_QUESTION_RE:RegExp
+export function asksTopicQuestion(text:unknown):boolean
+export function isGenericTimeAsk(text:unknown):boolean
+export const EVIDENCE_COOLDOWN_MS:number
+export const AMBIENT_COOLDOWN_MS:number
+export function injectionEvidenceCooling(options:{at?:number;now?:number;query?:string;evidence?:boolean;explicit?:boolean;updatedAt?:string|number;ambientWindowMs?:number;evidenceWindowMs?:number}):boolean
+export function recallQueryTerms(text:unknown,limit?:number):string[]

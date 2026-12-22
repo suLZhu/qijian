@@ -65,6 +65,11 @@ function normalized(raw) {
     paused: w.paused === true, lastRunAt: stamp(w.lastRunAt), createdAt: stamp(w.createdAt), updatedAt: stamp(w.updatedAt),
     description: clean(w.description, 600), source: ['assistant','user','migrated'].includes(w.source) ? w.source : 'assistant',
     deleteAfterRun: w.deleteAfterRun === true,
+    // 认领租约（P1-6）：claim 时落盘，运行中被杀靠租约过期恢复，
+    // 一次性/daily 不再静默丢失。failureStreak 同步持久化。
+    claimedAt: stamp(w.claimedAt), claimExpiresAt: stamp(w.claimExpiresAt),
+    claimedWakeAt: stamp(w.claimedWakeAt),
+    failureStreak: Math.floor(clamp(w.failureStreak, 99)),
     runs: Array.isArray(w.runs) ? w.runs.filter(r => r && stamp(r.at)).slice(-10).map(r => ({
       at: stamp(r.at), summary: clean(r.summary, 400), toolCalls: Math.floor(clamp(r.toolCalls, 999)),
       nextWakeAt: stamp(r.nextWakeAt), trial: r.trial === true, failed: r.failed === true,
@@ -112,6 +117,8 @@ export function lifeStateForRestore(raw, now = Date.now()) {
     if (r.time <= hhmm && r.lastFiredDay < dayKey) r.lastFiredDay = dayKey
   }
   for (const w of life.workflows) {
+    // 备份里的认领租约不复活：恢复后没有正在跑的回合。
+    w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0
     if (w.nextWakeAt && w.nextWakeAt <= now) w.nextWakeAt = w.trigger.type === 'daily' ? workflowDailyNextAt(w, now) : 0
   }
   life.followup.seen = {}
@@ -184,7 +191,8 @@ export function nextWakeAt(id, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage)
   const times = [life.checkpoint?.pausedMs ? 0 : life.checkpoint?.wakeAt, life.sentinel.nextCheckAt,
     ...life.routines.map(r => routineNextAt(r, now)),
-    ...life.workflows.filter(w => !w.paused).map(w => w.nextWakeAt)].filter(t => t > 0)
+    // 认领租约到期也要唤醒来恢复被杀的回合（P1-6）。
+    ...life.workflows.filter(w => !w.paused).flatMap(w => [w.nextWakeAt, w.claimExpiresAt])].filter(t => t > 0)
   return times.length ? Math.min(...times) : 0
 }
 
@@ -493,6 +501,9 @@ function workflowFromInput(input = {}, now = Date.now(), existing = null) {
     source: ['assistant','user','migrated'].includes(input.source) ? input.source : existing?.source || 'assistant',
     deleteAfterRun: input.deleteAfterRun !== undefined ? input.deleteAfterRun === true : existing?.deleteAfterRun === true,
     lastRunAt: existing?.lastRunAt || 0, createdAt: existing?.createdAt || now, updatedAt: now,
+    // 运行中助手 update 定下一次唤醒不许清掉认领租约（被杀仍可恢复）。
+    claimedAt: existing?.claimedAt || 0, claimExpiresAt: existing?.claimExpiresAt || 0,
+    claimedWakeAt: existing?.claimedWakeAt || 0, failureStreak: existing?.failureStreak || 0,
     runs: existing?.runs || [],
   }
 }
@@ -533,17 +544,52 @@ export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), s
   return save(id, life, storage)
 }
 export function dueLifeWorkflows(id, now = Date.now(), storage = fallbackStorage()) {
+  // 到期检查顺带恢复过期认领租约（被杀的回合退避重试，不静默丢）；
+  // App 现有 tick 调 dueLifeWorkflows 即生效，无需额外接线。
+  recoverExpiredWorkflowClaims(id, now, storage)
   return readLife(id, storage).workflows.filter(w => !w.paused && w.nextWakeAt > 0 && w.nextWakeAt <= now)
 }
-// 执行前先认领：清掉到期时间，运行中助手用 update 定的下一次唤醒才算数，
-// 没定就不再自动续（daily 除外，finish 时排明天）。
+// 认领租约时长：带工具的自由活动回合可跑较久，45 分钟未 finish
+// 视为中断（应用被杀/挂起），恢复为退避重试并留失败记录。
+export const WORKFLOW_CLAIM_LEASE_MS = 45 * MIN
+// 执行前先认领：清掉到期时间并落租约，运行中助手用 update 定的
+// 下一次唤醒才算数，没定就不再自动续（daily 除外，finish 时排明天）；
+// 运行中被杀则租约过期后 recoverExpiredWorkflowClaims 恢复重试。
 export function claimLifeWorkflow(id, workflowId, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage)
   const w = life.workflows.find(item => item.id === workflowId)
   if (!w || w.paused || !w.nextWakeAt || w.nextWakeAt > now) return null
-  const claimed = { ...w, claimedWakeAt: w.nextWakeAt }
+  if (w.claimExpiresAt > now) return null // 已被认领且租约未过期，不双跑
+  w.claimedWakeAt = w.nextWakeAt
+  w.claimedAt = now; w.claimExpiresAt = now + WORKFLOW_CLAIM_LEASE_MS
   w.nextWakeAt = 0; w.lastRunAt = now; w.updatedAt = now
+  const claimed = { ...w }
   return save(id, life, storage) ? claimed : null
+}
+// 恢复过期认领：助手运行中已定下一次唤醒的只清租约；没定的按连败
+// 退避（5m→10m…封顶 6h，与 finish 失败同口径）排重试并记一条失败
+// run（面板看得见，不静默）；一次性不删、daily 不跳到明天冒充完成。
+// 暂停中的不恢复，取消暂停后下一次 due 检查再恢复。
+export function recoverExpiredWorkflowClaims(id, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  const recovered = []
+  for (const w of life.workflows) {
+    if (w.paused || !w.claimExpiresAt || w.claimExpiresAt > now) continue
+    const claimedWakeAt = w.claimedWakeAt || 0
+    const claimExpiresAt = w.claimExpiresAt
+    w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.updatedAt = now
+    if (w.nextWakeAt > 0) { recovered.push({ id: w.id, name: w.name, retryAt: w.nextWakeAt, rescheduled: true }); continue }
+    let streak = 1
+    for (let i = w.runs.length - 1; i >= 0 && w.runs[i].failed; i--) streak++
+    // 退避从租约到期起算：刚过期恢复要等退避，隔夜重开已过退避立即 due。
+    const retryAt = claimExpiresAt + Math.min(6 * HOUR, 5 * MIN * Math.pow(2, streak - 1))
+    w.nextWakeAt = retryAt; w.failureStreak = streak
+    w.runs = [...w.runs, { at: now, summary: '上次运行中断（应用被杀或超时未完成），已恢复待重试',
+      toolCalls: 0, nextWakeAt: retryAt, trial: false, failed: true }].slice(-10)
+    recovered.push({ id: w.id, name: w.name, retryAt, claimedWakeAt })
+  }
+  if (recovered.length) save(id, life, storage)
+  return recovered
 }
 export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0, trial = false, failed = false } = {}, now = Date.now(), storage = fallbackStorage()) {
   // 空白产出按失败：不删一次性、不推进 daily 排程，退避重试。
@@ -551,6 +597,8 @@ export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0
   const life = readLife(id, storage)
   const w = life.workflows.find(item => item.id === workflowId)
   if (!w) return null
+  // 正式回合结束清认领租约；试运行没认领，不许清掉正在跑的正式租约。
+  if (!trial) { w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0 }
   if (!trial && !failed && w.trigger.type === 'daily' && !w.nextWakeAt) w.nextWakeAt = workflowDailyNextAt(w, now)
   if (failed && !trial) {
     // 连败指数退避熔断：5m→10m→…封顶 6h；一次性不删、daily 不推进

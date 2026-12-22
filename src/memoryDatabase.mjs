@@ -3,6 +3,7 @@ import { MEMORY_PARTITION, MEMORY_SCOPE, memoryKey, memoryScope, normalizeMemory
 import { eligibleForRecall, tierForMemory } from './memoryActivity.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 import { memoryPrivacyLevel } from './memoryPrivacy.mjs'
+import { recallQueryTerms } from './explicitRecall.mjs'
 // Independent local memory database. Legacy localStorage remains untouched.
 export const MEMORY_DATABASE = 'qijian-memory-v1'
 export const MEMORY_DB_VERSION = 6
@@ -389,13 +390,9 @@ const CANDIDATE_FIELDS = ['id','person','assistantId','workspaceId','userId','pe
   'emotion','channel','cooldownUntil','lastWokenAt','lastRecalledAt','wakeCount','embedModel','createdBy','repeatWeight','repeatMentions','repeatWeightAt',
   'factKind','factKey','sensitive','sensitivity','expiresAt','event','eventId','candidateId','confidence']
 export function memoryCandidateTerms(query) {
-  const text = String(query || '').normalize('NFKC').toLowerCase().slice(0, 500)
-  const words = text.match(/[\p{L}\p{N}]+/gu) || []
-  return [...new Set(words.flatMap(word => {
-    if (word.length < 2) return []
-    if (!/[\u3400-\u9fff]/u.test(word) || word.length <= 3) return [word]
-    return Array.from({length:Math.min(32, word.length - 1)}, (_, index) => word.slice(index,index+2))
-  }))].slice(0,40)
+  // 与最终召回同一分词口径（recallQueryTerms）：预筛分词更粗会把
+  // 「尾号呢」这类明确话题的证据线记录切在候选集外。
+  return recallQueryTerms(query)
 }
 function projectCandidate(record, includeEmbedding) {
   const out = {}

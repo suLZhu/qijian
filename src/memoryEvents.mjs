@@ -9,7 +9,7 @@
 import { canRecallMemory} from './memoryPrivacy.mjs'
 import { eligibleForRecall } from './memoryActivity.mjs'
 import { isSensitiveMemory } from './memoryFactKind.mjs'
-import { asksExplicitRecall } from './explicitRecall.mjs'
+import { injectionEvidenceCooling, recallQueryTerms } from './explicitRecall.mjs'
 
 const trim = x => typeof x === 'string'? x.trim(): ''
 const validTime = x => { const t = Date.parse(x || ''); return Number.isFinite(t)? t: 0}
@@ -62,13 +62,7 @@ return out.sort((a, b) => (a.status === b.status
 
 const HISTORY_ASK = /(?:过程|时间线|之前|后来|进展到|怎么发展|回顾|一路|从头)/u
 function queryTerms(query) {
-const text = String(query || '').toLowerCase()
-const words = text.match(/[\p{L}\p{N}]+/gu) || []
-return [...new Set(words.flatMap(word => {
-if (word.length < 2) return []
-if (!/[\u3400-\u9fff]/u.test(word) || word.length <= 3) return [word]
-return Array.from({ length: Math.min(32, word.length - 1)}, (_, i) => word.slice(i, i + 2))
-}))]
+return recallQueryTerms(query, Number.MAX_SAFE_INTEGER)
 }
 
 // 提起事件时注入：最新进展优先；明确问过程/时间线时再附时间线节点。
@@ -86,13 +80,13 @@ if (!terms.length) return { context: '', ids: [] }
 const visible = (Array.isArray(rows)? rows: []).filter(row =>
 canRecallMemory(row, person, privacyContext, sessionId) &&
 eligibleForRecall(row, now) && !isSensitiveMemory(row))
-const explicitAsk = asksExplicitRecall(text)
-const cooling = thread => {
-if (!cooldownMap || explicitAsk) return false
-const at = Number(cooldownMap['event:' + thread.id]) || 0
-if (!at || at > now || now - at >= cooldownWindowMs) return false
-return !(validTime(thread.updatedAt) > at)
-}
+// 证据线冷却（P1-10 事件路）：标题话题命中本身就是证据——问句
+// （「耳机找到了吗」）豁免，提及只挡紧邻一轮，不再 2 小时硬挡；
+// 事件在注入后有新节点（updatedAt 晚于注入时刻）不挡。
+const cooling = thread => !!cooldownMap && injectionEvidenceCooling({
+at: cooldownMap['event:' + thread.id], now, query: text, evidence: true,
+ambientWindowMs: cooldownWindowMs, updatedAt: validTime(thread.updatedAt),
+})
 const matched = deriveEventThreads(visible, { person})
 .map(thread => {
 const title = thread.title.toLowerCase()

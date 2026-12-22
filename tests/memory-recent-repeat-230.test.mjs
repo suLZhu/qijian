@@ -55,7 +55,9 @@ test('敏感词行脱敏保留事件，不整句丢弃', async () => {
       m('a1', 'assistant', '好的知道了', y + 1000),
       m('u2', 'user', '明天吃火锅', y + 2000), m('a2', 'assistant', '好的知道了', y + 3000),
     ] }] })
-  assert.match(seen, /工资打到银行卡了八千/)
+  // P1-3（再扫）：证据外发默认连工资额一起脱敏（整理槽位可换供应商），
+  // 事件本身保留；App 确认同供应商时可传 redactAmounts:false 保留金额。
+  assert.match(seen, /工资打到银行卡了\[金额\]/)
   assert.doesNotMatch(seen, /6222021234567890/)
 })
 

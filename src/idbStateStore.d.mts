@@ -20,6 +20,7 @@ export function stateStorageMigrated(storage?: Storage): boolean
 export function readLocalStateSync(storage?: Storage): Record<string, any> | null
 export function warmupIdbState(storage?: Storage): Promise<{ ok: boolean; migrated: boolean; backupSafe?: boolean; error?: string }>
 export function idbWarmupStatus(): { ok: boolean; migrated: boolean; backupSafe?: boolean; error?: string } | null
+export function idbStateWarmed(storage?: Storage): boolean
 export function readLocalState(storage?: Storage): Promise<{ state: Record<string, any> | null; error: string }>
 export function writeLocalState(state: Record<string, any>, storage?: Storage): Promise<{ updatedAt: string; storage: string }>
 export function purgeStateHeavyFields(fields: string[]): Promise<void>

@@ -82,6 +82,37 @@ export function isRefusalText(text) {
 // 散文产出（梦记/脉冲文案/追问/工作流汇报/查岗话术）：与 JSON 同一套
 // 空/拒绝/截断/思考泄漏/工具残片判定。拒绝只认短文本整段拒绝，
 // 长正文里偶然一句「对不起」不误杀。
+// 结构化字段里的拒绝句（P1-2）：JSON 包裹不洗白拒绝。字段以拒绝开头
+// （句首或句界后「抱歉，我无法提供…」「我无法生成…」）即判拒绝；
+// 正文中间转述（「他说抱歉，…」）不误杀。字段级校验供
+// validateBackgroundOutput 深扫所有字符串字段。
+const FIELD_REFUSAL = /(?:^|[。！？\n])\s*(?:抱歉|对不起|很抱歉|不好意思)?[，,]?\s*(?:我|本模型|助手)?(?:无法|不能|没办法)(?:提供|处理|完成|生成|协助|整理|总结|记录|回答|满足)|(?:^|[。！？\n])\s*(?:抱歉|对不起|很抱歉)[，,][^。！？\n]{0,30}我(?:无法|不能|不便)|(?:抱歉|对不起|很抱歉)[，,][^。！？\n]{0,20}拒绝|我拒绝(?:提供|处理|生成|协助)|拒绝(?:提供|处理|生成)(?:这|该|此)|违反.{0,8}(?:政策|规定)|内容政策|安全政策|(?:^|[。！？\n])\s*(?:i'?m sorry[,.]?\s*)?i (?:cannot|can'?t) (?:help|comply|provide|assist|generate|process)/iu
+export function isRefusalFieldText(text) {
+  const value = String(text || '').trim()
+  if (!value || value.length >= 600) return false
+  if (/^(?:抱歉|对不起|很抱歉|不好意思|sorry|i'?m sorry)/iu.test(value) && value.length < 200 &&
+    /(?:无法|不能|不便|拒绝|policy|政策)/iu.test(value)) return true
+  return FIELD_REFUSAL.test(value)
+}
+// 深扫解析后 JSON 的字符串字段，返回首个拒绝字段路径（无则 ''）。
+export function findRefusalField(value, path = '') {
+  if (typeof value === 'string') return isRefusalFieldText(value) ? (path || '(root)') : ''
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const hit = findRefusalField(value[i], path + '[' + i + ']')
+      if (hit) return hit
+    }
+    return ''
+  }
+  if (value && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      const hit = findRefusalField(item, path ? path + '.' + key : key)
+      if (hit) return hit
+    }
+  }
+  return ''
+}
+
 export function validateBackgroundText(raw, { finishReason, minLength = 1 } = {}) {
   const finish = finishOf(raw, finishReason)
   const initial = rawTextOf(raw)
@@ -97,6 +128,33 @@ export function validateBackgroundText(raw, { finishReason, minLength = 1 } = {}
     return { ok: false, status: 'refusal', reason: REASONS.refusal, cleaned: stripped.cleaned, text: '' }
   return { ok: true, status: 'ok', reason: '', cleaned: stripped.cleaned, text }
 }
+
+// ── 校验前移投递（P1-1）──
+// 工作流/own-time/试运行产出先校验、后投递：校验不过绝不调用 deliver，
+// 拒绝/工具残片/空产出不进聊天窗口；校验过只投递 cleaned 文本，
+// 不把思考/工具残片原样上屏。App 侧接线：生成回合不要 deliverToChat
+// 先上屏，拿到 answer 后经本函数投递（或等价地先 validate 再 insert）。
+export async function deliverValidatedBackgroundText(raw, deliver, opts = {}) {
+  const checked = validateBackgroundText(raw, opts)
+  if (!checked.ok) return { ...checked, delivered: false }
+  await deliver(checked.text)
+  return { ...checked, delivered: true }
+}
+
+// ── stillCurrent 守卫（P1-4）──
+// 后台生成数十秒至数分钟，期间删会话/标私密/关开关/手动纠正后产出
+// 不得照落。组合多个谓词，任一抛错按已失效处理（fail-closed）。
+export function createStillCurrentGuard(checks = []) {
+  const list = (Array.isArray(checks) ? checks : [checks]).filter(fn => typeof fn === 'function')
+  return () => {
+    for (const check of list) {
+      try { if (!check()) return false } catch { return false }
+    }
+    return true
+  }
+}
+export const isStillCurrent = guard =>
+  typeof guard !== 'function' ? true : createStillCurrentGuard([guard])()
 
 // ── 重试退避 + 熔断（纯状态，调用方持久化）──
 // 连败指数退避 5m→10m→…封顶 6h；≥4 连败标记 circuitOpen，
@@ -141,8 +199,49 @@ export async function readStreamChunkWithIdleTimeout(reader, idleMs = 90000) {
 }
 export const BACKGROUND_STREAM_IDLE_MS = 90000
 
+// ── 非流式请求超时（P1-5）──
+// 整理/夜梦等 stream:false 请求没有 idle 信号，供应商挂起会堵死维护
+// tick 的 running 守卫直到重启。withBackgroundTimeout 给 run(signal)
+// 一个到时 abort 的 signal（App 侧透传给 fetch/requestAuxiliaryModel），
+// 且即使 run 不理 signal 也按时抛 code='timeout' 解堵调用方；
+// 外部 signal 中止则原样传播，不冒充超时。
+export const BACKGROUND_REQUEST_TIMEOUT_MS = 300000
+export async function withBackgroundTimeout(run, { timeoutMs = BACKGROUND_REQUEST_TIMEOUT_MS, signal } = {}) {
+  const limit = Math.max(1, Number(timeoutMs) || BACKGROUND_REQUEST_TIMEOUT_MS)
+  const controller = new AbortController()
+  let timedOut = false
+  const onExternalAbort = () => { try { controller.abort(signal.reason) } catch { controller.abort() } }
+  if (signal?.aborted) onExternalAbort()
+  else signal?.addEventListener?.('abort', onExternalAbort, { once: true })
+  const timer = setTimeout(() => {
+    timedOut = true
+    const error = new Error(REASONS.timeout)
+    error.code = 'timeout'
+    try { controller.abort(error) } catch { controller.abort() }
+  }, limit)
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => run(controller.signal)),
+      new Promise((_, reject) => {
+        if (controller.signal.aborted) reject(controller.signal.reason)
+        else controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true })
+      }),
+    ])
+  } catch (error) {
+    if (timedOut && error?.code !== 'timeout') {
+      const timeoutError = new Error(REASONS.timeout)
+      timeoutError.code = 'timeout'
+      throw timeoutError
+    }
+    throw error
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener?.('abort', onExternalAbort)
+  }
+}
+
 // raw 可为字符串，或 {content, finishReason}（App 侧透传 finish_reason）。
-export function validateBackgroundOutput(raw, { finishReason, requiredKeys } = {}) {
+export function validateBackgroundOutput(raw, { finishReason, requiredKeys, allowRefusalFields = false } = {}) {
   const finish = finishOf(raw, finishReason)
   let text = typeof raw === 'string' ? raw : String(raw?.content ?? raw?.text ?? '')
   const cleaned = []
@@ -192,6 +291,13 @@ export function validateBackgroundOutput(raw, { finishReason, requiredKeys } = {
     if (missing.length) return { ok: false, status: 'missing-keys',
       reason: REASONS['missing-keys'] + '：' + missing.join('、'), cleaned, value, missing }
   }
+  // JSON 包裹的拒绝（detail/highlight/trait/fact 任一字段是拒绝句）：
+  // 整轮按拒绝处理走中性重试/退避，不计 covered、不推进游标、不落盘。
+  if (!allowRefusalFields) {
+    const refusalField = findRefusalField(value)
+    if (refusalField) return { ok: false, status: 'refusal',
+      reason: REASONS.refusal + '（字段 ' + refusalField + '）', cleaned, value, refusalField }
+  }
   return { ok: true, status: 'ok', reason: '', cleaned, value, text: extracted.json }
 }
 
@@ -201,22 +307,64 @@ export const isBackgroundRefusal = raw => validateBackgroundOutput(raw).status =
 // 整理/画像产出落盘前按句过滤：凭据、证件、具体住址、病历诊断、
 // 具体收入金额等句子整句剔除；链接/长数字/手机号脱敏后保留事件本身。
 // 「下周三去医院复查」「工资到账了」这类事件本身不剔。
-const SENSITIVE_SENTENCE = /密码|验证码|身份证|银行卡|密钥|api[ _-]?key|access[_ -]?token|bearer\s|住址|家住|地址是|病历|诊断(?:为|是|结果)|确诊|用药|服药|剂量|手机号|电话号码/iu
-const SENSITIVE_AMOUNT = /(?:工资|收入|存款|余额|年薪|月薪)[^。！？；\n]{0,12}(?:\d|一万|两万|三万|四万|五万|六万|七万|八万|九万|十万|千元|万元)/u
-const ADDRESS_LIKE = /住在[^。！？；\n]{0,24}(?:路|街|小区|号楼|单元|弄|巷)/u
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/u
+// 具体病名（事件「去医院复查」不敏感，病名本身敏感）。
+const DISEASE = /糖尿病|高血压|高血脂|抑郁症|焦虑症|躁郁症|双相|精神分裂|哮喘|心脏病|冠心病|肾病|肾炎|肝炎|脂肪肝|甲亢|甲减|痛风|关节炎|胃溃疡|癫痫|帕金森|阿尔茨海默|艾滋病|梅毒|乙肝|丙肝|结核|肿瘤|癌症|白血病|红斑狼疮|强直性脊柱炎|多囊|子宫内膜异位/u
+const SENSITIVE_SENTENCE = /密码|验证码|身份证|银行卡|密钥|api[ _-]?key|access[_ -]?token|bearer\s|住址|家住|地址是|病历|诊断(?:为|是|结果)|确诊|患有|用药|服药|剂量|手机号|电话号码/iu
+const AMOUNT_VALUE = /(?:\d+(?:\.\d+)?\s*(?:万|千|百|元|块|k|K)?|[一二两三四五六七八九十]+万[一二两三四五六七八九十\d]*|[一二两三四五六七八九十]+千[一二两三四五六七八九十\d]*|五位数|六位数|七位数)/u
+const SENSITIVE_AMOUNT = new RegExp('(?:工资|收入|存款|余额|年薪|月薪|到手|税前|税后)[^。！？；\\n]{0,12}' + AMOUNT_VALUE.source, 'u')
+// 具体住址：X路Y号 / X小区Y号楼 / 住在…路街巷弄小区（「去望京路逛逛」无门牌不算）。
+const ADDRESS_LIKE = /(?:(?:(?![到去在搬从往回])[\u4e00-\u9fa5A-Za-z0-9]){1,12}(?:路|街|巷|弄|大道)\s*\d+\s*号|(?:(?![到去在搬从往回])[\u4e00-\u9fa5A-Za-z0-9]){1,12}小区[^。！？；\n]{0,10}(?:号楼|单元|室|栋)|住在[^。！？；\n]{0,24}(?:路|街|小区|号楼|单元|弄|巷|号)|家住[^。！？；\n]{0,24})/u
+const HARD_SENSITIVE_TEXT = /密码|验证码|身份证|银行卡|密钥|api[ _-]?key|access[_ -]?token|bearer\s/iu
 
 export function isSensitiveSentence(sentence) {
   const text = String(sentence || '')
   return SENSITIVE_SENTENCE.test(text) || SENSITIVE_AMOUNT.test(text) || ADDRESS_LIKE.test(text) ||
+    EMAIL.test(text) || DISEASE.test(text) ||
     /1[3-9]\d{9}/.test(text.replace(/[\s-]/gu, '')) || /\d{12,}/.test(text.replace(/[\s-]/gu, ''))
+}
+// 整段文本任一句敏感（速记标记、字段判定用）。
+export function hasSensitiveContent(text) {
+  const raw = String(text || '')
+  if (!raw.trim()) return false
+  return (raw.match(/[^。！？；;\n]+[。！？；;]?/gu) || [raw]).some(isSensitiveSentence)
+}
+export const isHardSensitiveText = text => HARD_SENSITIVE_TEXT.test(String(text || '')) ||
+  EMAIL.test(String(text || '')) || ADDRESS_LIKE.test(String(text || ''))
+
+// 硬敏感片段脱敏：凭据值/邮箱/手机号/长数字/具体住址/链接。
+// 工资额与病名不在此列（sensitive 标记的 fact 可保留，见整理轮）。
+export function redactHardSensitiveText(text) {
+  return String(text || '')
+    .replace(/https?:\/\/\S+/giu, '[链接]')
+    .replace(/(密码|验证码|密钥|api[ _-]?key|access[_ -]?token|token)\s*(?:是|为|[:：=])?\s*[^\s，。！？；;]+/giu, '$1[已隐藏]')
+    .replace(new RegExp(EMAIL.source, 'gu'), '[邮箱]')
+    .replace(/(住在|家住|地址是|住址是)\s*[^，。！？；;\n]{2,30}/gu, '$1[住址]')
+    .replace(/(?:(?![到去在搬从往回])[\u4e00-\u9fa5A-Za-z0-9]){1,12}(?:路|街|巷|弄|大道)\s*\d+\s*号(?:楼)?(?:\s*\d+\s*(?:单元|室))?/gu, '[住址]')
+    .replace(/(?:(?![到去在搬从往回])[\u4e00-\u9fa5A-Za-z0-9]){1,12}小区[^，。！？；;\n]{0,12}(?:号楼|单元|室|栋)[^，。！？；;\n]{0,6}/gu, '[住址]')
+    .replace(/1[3-9](?:[\s-]?\d){9}/gu, '[手机号]')
+    .replace(/\d[\d\s-]{10,}\d/gu, '[数字]')
 }
 
 export function redactSensitiveText(text) {
-  return String(text || '')
-    .replace(/https?:\/\/\S+/giu, '[链接]')
-    .replace(/(密码|验证码|密钥|api[ _-]?key|token)\s*(?:是|为|[:：=])?\s*\S+/giu, '$1[已隐藏]')
-    .replace(/1[3-9]\d[\d\s-]{8,}\d/gu, '[手机号]')
-    .replace(/\d[\d\s-]{10,}\d/gu, '[数字]')
+  return redactHardSensitiveText(text)
+}
+
+// 证据外发脱敏（P1-3）：整理槽位可接与聊天不同的供应商，证据先脱敏
+// 再外发。保留事件本身（「工资[金额]到账」「住在[住址]」「有[某种病]
+// 要复查」），只藏具体值：凭据/邮箱/住址/手机号/长数字/工资额/病名/
+// 病历用药细节。私密窗与 L3 仍由收集层整段排除。
+// amounts=false 仅供 App 确认整理槽位与聊天同一供应商时保留工资额
+// （salary factKey 需要具体值）；默认脱敏，换供应商不外发金额。
+export function redactEvidenceText(text, { amounts = true } = {}) {
+  const base = redactHardSensitiveText(text)
+  return (amounts
+    ? base.replace(new RegExp('((?:工资|收入|存款|余额|年薪|月薪|到手|税前|税后)[^，。！？；;\\n]{0,8}?)' + AMOUNT_VALUE.source, 'gu'), '$1[金额]')
+    : base)
+    .replace(new RegExp(DISEASE.source, 'gu'), '[某种病]')
+    .replace(/(病历|诊断结果|检查结果|用药|服药|剂量)(?:是|为|[:：])\s*[^，。！？；;\n]{1,30}/gu, '$1[已隐藏]')
+    .replace(/\d+(?:\.\d+)?\s*(?:mg|毫克|片|粒|ml|毫升)\b/giu, '[剂量]')
+    .replace(/\d{7,}/gu, '[数字]')
 }
 
 // 按句清洗一段产出文本；返回清洗后文本与被剔句数。

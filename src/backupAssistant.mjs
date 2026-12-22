@@ -8,7 +8,7 @@ import { backupStorageMode } from './backupStorage.mjs'
 
 const CONVS = 'ai-home.conversations', MESSAGES = 'ai-home.messages', ACTIVE = 'ai-home.activeConversationIds'
 const chatKeys = [CONVS, MESSAGES, ACTIVE]
-const memoryPreferences = ['ai-home.memoryAuto.', 'ai-home.memoryModels.', 'ai-home.midTermMemory.']
+const memoryPreferences = ['ai-home.memoryAuto.', 'ai-home.memoryModels.', 'ai-home.midTermMemory.', 'ai-home.destroyedIntercept.v1.']
 const SNAPSHOT_KEY = 'ai-home.local.state'
 // 按助手裁剪时快照只带该助手自己的字段分片（聊天/记忆 map 只留本人），
 // 恢复侧字段级合并进当前快照——不带则启动时旧快照盖回镜像，恢复

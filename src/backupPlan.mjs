@@ -42,6 +42,7 @@ export function categoryOfLocalKey(key) {
     || text === 'ai-home.drawer.conversationPins' || text === 'ai-home.chatDrafts') return 'chat'
   if (inKind(text, MEMORY) || text.startsWith('ai-home.memory')
     || text.startsWith('ai-home.profileTraits.')
+    || text.startsWith('ai-home.destroyedIntercept.')
     || text.startsWith('ai-home.fixedMemory')) return 'memory'
   if (inKind(text, WORLD) || inKind(text, MCP) || text.startsWith('ai-home.skills.')
     || text.startsWith('ai-home.toolPolicies.') || text.startsWith('ai-home.toolMount.')

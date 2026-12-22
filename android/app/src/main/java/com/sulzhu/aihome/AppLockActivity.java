@@ -48,7 +48,7 @@ public class AppLockActivity extends Activity {
 
     private String pkg = "";
     private LinearLayout root, pinBox;
-    private TextView title, sub, error, nameView, faceView, messageView, countdownView, playLineView;
+    private TextView title, sub, error, nameView, faceView, messageView, countdownView, playLineView, pinHint;
     private ImageView avatarView;
     private Button unlock, argue, sneak, obey;
     private AppLockPalette currentPalette;
@@ -115,11 +115,19 @@ public class AppLockActivity extends Activity {
         unlock = button("解锁", v -> attempt());
         pinBox.addView(unlock);
         root.addView(pinBox);
-        TextView pinHint = text(11, false);
-        pinHint.setText("长按头像可用 PIN 自主解锁");
-        pinHint.setPadding(0, dp(16), 0, 0);
+        pinHint = text(11, false);
+        pinHint.setText("长按头像或点这里可用 PIN 自主解锁");
+        pinHint.setPadding(dp(16), dp(16), dp(16), dp(12));
         root.addView(pinHint);
-        avatarView.setOnLongClickListener(v -> { pinBox.setVisibility(android.view.View.VISIBLE); return true; });
+        // PIN 逃生口必须永远可达（P0-2）：长按头像（无头像时占位头像
+        // 同样保留，见 bindProfile）或点/长按提示文案都能唤出。
+        avatarView.setLongClickable(true);
+        avatarView.setOnLongClickListener(v -> { revealPin(); return true; });
+        pinHint.setClickable(true);
+        pinHint.setLongClickable(true);
+        pinHint.setFocusable(true);
+        pinHint.setOnClickListener(v -> revealPin());
+        pinHint.setOnLongClickListener(v -> { revealPin(); return true; });
 
         applyPalette();
         setContentView(root);
@@ -149,6 +157,11 @@ public class AppLockActivity extends Activity {
         return owner.contains("yanshuo") ? "assistant-yanweixi" : owner;
     }
     private boolean interactive() { return AutonomousAppLock.remaining(this, pkg) > 0L; }
+
+    private void revealPin() {
+        pinBox.setVisibility(android.view.View.VISIBLE);
+        pin.requestFocus();
+    }
 
     private void argue() {
         try {
@@ -204,6 +217,7 @@ public class AppLockActivity extends Activity {
         int muted = AppLockPalette.readable(paint.muted, paint.background);
         nameView.setTextColor(ink); messageView.setTextColor(ink); playLineView.setTextColor(ink);
         title.setTextColor(muted); sub.setTextColor(muted); countdownView.setTextColor(muted);
+        pinHint.setTextColor(muted);
         error.setTextColor(AppLockPalette.readable(paint.danger, paint.background));
         pin.setTextColor(AppLockPalette.readable(paint.text, paint.surface));
         pin.setHintTextColor(AppLockPalette.readable(paint.muted, paint.surface));
@@ -293,16 +307,44 @@ public class AppLockActivity extends Activity {
         if (faceView.getText().length() == 0) faceView.setText(face.isEmpty() ? "😒" : face);
         String avatar = AutonomousAppLock.profile(this, owner, "avatar");
         Bitmap bitmap = decodeAvatar(avatar);
-        if (bitmap != null) {
-            avatarView.setImageBitmap(bitmap);
-            avatarView.setVisibility(android.view.View.VISIBLE);
-        } else {
-            avatarView.setVisibility(android.view.View.GONE);
-        }
+        // P0-2：无头像/解码失败（非 data:image、base64 过大、损坏）时
+        // 显示占位头像并保持 VISIBLE——长按头像是 PIN 唤出入口之一，
+        // GONE 的 View 收不到长按，返回键又被吞，用户会被锁死无逃生口。
+        if (bitmap == null) bitmap = placeholderAvatar(name);
+        avatarView.setImageBitmap(bitmap);
+        avatarView.setVisibility(android.view.View.VISIBLE);
+        avatarView.setContentDescription(name + "的头像，长按可用 PIN 自主解锁");
         boolean play = interactive();
         argue.setVisibility(play ? android.view.View.VISIBLE : android.view.View.GONE);
         sneak.setVisibility(play ? android.view.View.VISIBLE : android.view.View.GONE);
         obey.setVisibility(play ? android.view.View.VISIBLE : android.view.View.GONE);
+    }
+
+    /** 无头像占位：圆底 + 姓名首字，颜色跟随锁定页调色板。 */
+    private Bitmap placeholderAvatar(String name) {
+        int size = dp(76);
+        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(out);
+        AppLockPalette paint = currentPalette;
+        int surface = paint != null ? paint.surface : Color.rgb(232, 224, 208);
+        int line = paint != null ? paint.line : Color.rgb(190, 175, 150);
+        int ink = paint != null ? AppLockPalette.readable(paint.text, surface) : Color.rgb(74, 66, 56);
+        Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+        pen.setStyle(Paint.Style.FILL);
+        pen.setColor(surface);
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f - dp(1), pen);
+        pen.setStyle(Paint.Style.STROKE);
+        pen.setStrokeWidth(Math.max(1f, dp(1)));
+        pen.setColor(line);
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f - dp(1), pen);
+        String initial = name == null || name.isEmpty() ? "晏" : name.substring(0, 1);
+        pen.setStyle(Paint.Style.FILL);
+        pen.setColor(ink);
+        pen.setTextAlign(Paint.Align.CENTER);
+        pen.setTextSize(size * 0.42f);
+        Paint.FontMetrics metrics = pen.getFontMetrics();
+        canvas.drawText(initial, size / 2f, size / 2f - (metrics.ascent + metrics.descent) / 2f, pen);
+        return out;
     }
 
     private Bitmap decodeAvatar(String dataUrl) {

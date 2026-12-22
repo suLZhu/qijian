@@ -327,8 +327,9 @@ test('Lapis1 证据/ambient分账：证据线冷却内放行、ambient每轮上�
   const hit = selectMemoryRecall([evidenceRec], '耳机出租车找到了吗', { now, cooldownMap: cooled, budget: 4000 })
   assert.equal(hit.hits.length, 1, '证据线不被2h冷却硬排除')
   assert.equal(hit.hits[0].reason.lane, 'evidence')
-  // 紧邻上一轮（10 分钟内）连轮不原样重复
-  const burst = selectMemoryRecall([evidenceRec], '耳机出租车找到了吗',
+  // 紧邻上一轮（10 分钟内）只是提及不原样重复；话题问句豁免
+  // （rescan P1-10：10 分钟后问「耳机找到了吗」不能被冷却挡）
+  const burst = selectMemoryRecall([evidenceRec], '耳机出租车那事好烦',
     { now, cooldownMap: { 'memory:ev1': now - 600000 }, budget: 4000 })
   assert.equal(burst.hits.length, 0, 'horizon=1 连轮去重')
   // ambient：多条置顶无话题命中，每轮至多浮现 1 条

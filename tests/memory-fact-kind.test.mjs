@@ -4,6 +4,7 @@ import test from 'node:test'
 import { applyHighValueCandidates, factKindRecallable, recordFactKind, sensitiveRecallAllowed } from '../src/memoryFactKind.mjs'
 import { eligibleForRecall } from '../src/memoryActivity.mjs'
 import { selectMemoryRecall } from '../src/memoryRecall.mjs'
+import { parseOrganizeReply } from '../src/memoryOrganizeRound.mjs'
 
 const person = 'yan'
 const now = Date.parse('2026-12-19T12:00:00+08:00')
@@ -107,4 +108,59 @@ test('221 整合：敏感记忆 pick 门控——近期/稳定不带，关键词
   const hit = onTopic.hits.find(item => item.record.id === 'sal')
   assert.ok(hit, '明确命中可召回')
   assert.equal(hit.channel, 'facts')
+})
+
+test('sensitive/L2 证据线可召回、ambient 受控：不靠 keywords 字段命中', () => {
+  const at = new Date(now - 3600000).toISOString()
+  const rows = [
+    // 速记形态：敏感条目 keywords 为空，正文词面是唯一话题证据
+    { id: 'phone', person, title: '我新换的手机号尾号是6620', content: '我新换的手机号尾号是6620',
+      keywords: '', lifecycle: 'active', sensitive: true, privacyLevel: 'L2_personal',
+      tier: 'pinned', activityTier: 'pinned', occurredAt: at, createdAt: at, updatedAt: at },
+    // 只带 L2 等级、没带 sensitive 标记的存量形态同等受控
+    { id: 'wage', person, title: '工资', content: '他的工资每月一万', keywords: '',
+      lifecycle: 'active', privacyLevel: 'L2_personal',
+      tier: 'pinned', activityTier: 'pinned', occurredAt: at, createdAt: at, updatedAt: at },
+  ]
+  // 明确话题问句（单词面命中）进 facts，不被关键词门挡死
+  const phone = selectMemoryRecall(rows, '尾号呢', { now, assistantId: person })
+  assert.equal(phone.hits.find(h => h.record.id === 'phone')?.channel, 'facts')
+  assert.ok(phone.hits.some(h => h.content.includes('6620')))
+  const wage = selectMemoryRecall(rows, '我工资现在多少来着', { now, assistantId: person })
+  assert.ok(wage.hits.some(h => h.record.id === 'wage' && h.content.includes('一万')))
+  // ambient：置顶+近期也不随口带出；泛问昨天不借 explicit 带出
+  for (const q of ['今天天气不错', '中午吃点什么好', '昨天我们聊了什么']) {
+    const off = selectMemoryRecall(rows, q, { now, assistantId: person })
+    assert.ok(!off.hits.some(h => h.record.id === 'phone' || h.record.id === 'wage'),
+      q + ' 不带出敏感记忆')
+  }
+  assert.equal(sensitiveRecallAllowed({ privacyLevel: 'L2_personal' },
+    { channel: 'facts', topicHit: true }), true)
+  assert.equal(sensitiveRecallAllowed({ privacyLevel: 'L2_personal' },
+    { channel: 'recent', topicHit: true }), false)
+})
+
+test('软敏感漏标自动标记不丢弃：整理事实与落表兜底，keywords 不带值', () => {
+  // 模型没标 sensitive 的工资事实：保留并自动标记，不整条丢弃
+  const parsed = parseOrganizeReply(JSON.stringify({
+    midTerm: { days: [{ date: '2026-12-19', detail: '他纠正了工资数额。', highlights: [], events: [], sourceIds: ['m1'] }] },
+    traits: [],
+    facts: [
+      { title: '工资', content: '他的工资每月一万', keywords: '工资 糖尿病', factKey: 'monthly_salary', evidenceIds: ['m1'] },
+      { title: '搬家', content: '他搬到望京路12号了，邮箱a@b.com', keywords: '搬家 望京路12号', evidenceIds: ['m1'] },
+    ],
+  }))
+  assert.equal(parsed.facts.length, 2)
+  assert.equal(parsed.facts[0].sensitive, true)
+  assert.equal(parsed.facts[0].content, '他的工资每月一万')
+  assert.equal(parsed.facts[0].keywords, '工资', 'keywords 不复述病名等敏感值')
+  assert.equal(parsed.facts[1].sensitive, true, '住址/邮箱脱敏后仍按原文自动标记')
+  assert.doesNotMatch(JSON.stringify(parsed.facts[1]), /望京路12号|a@b\.com/, '脱敏值不泄漏')
+  // 落表层兜底：候选漏标也标 L2，keywords 同样过滤
+  const applied = applyHighValueCandidates([], [
+    { id: 'c9', kind: 'fact', content: '工资每月一万', keywords: '工资 手机号', evidence },
+  ], { person, now, idFactory })
+  assert.equal(applied.created[0].sensitive, true)
+  assert.equal(applied.created[0].privacyLevel, 'L2_personal')
+  assert.equal(applied.created[0].keywords, '工资')
 })

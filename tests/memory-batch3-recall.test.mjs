@@ -112,14 +112,15 @@ test('统一注入冷却：事件/生活线/中期/历史预检/记忆连轮不�
     'midterm:a:2026-12-20': now - 600000, 'msg:old1': now - 600000, 'memory:mem1': now - 600000,
   }
   const eventRows = [mem('e1', { title: '耳机事件', event: { id: 'ev', title: '耳机事件', status: 'open', node: { at: iso(now - 86400000), text: '耳机进展', kind: 'progress' } } })]
-  assert.equal(eventProgressSelection(eventRows, 'a', '耳机事件怎么样了', { now, cooldownMap }).context, '')
+  // 证据提及（非问句）紧邻一轮不重复；话题问句豁免见 rescan P1-10 回归
+  assert.equal(eventProgressSelection(eventRows, 'a', '耳机事件还没解决好烦', { now, cooldownMap }).context, '')
   assert.ok(eventProgressSelection(eventRows, 'a', '昨天耳机事件怎么样了', { now, cooldownMap }).context.includes('耳机进展'), '明确问昨天豁免')
 
   const lifeRows = [mem('life1', {
     title: '周末露营', ledgerWorkState: 'open', updatedAt: iso(now - 86400000),
     life: { v: 1, kind: 'outing', startedAt: iso(now - 86400000), when: '这周末', hooks: ['露营'], points: [{ kind: '开始', text: '这周末去露营', at: iso(now - 86400000), sessionId: 's1', messageId: 'x1' }] },
   })]
-  assert.equal(lifeMemorySelection(lifeRows, 'a', '露营准备得怎么样', { now, cooldownMap }).context, '')
+  assert.equal(lifeMemorySelection(lifeRows, 'a', '露营装备还没收拾', { now, cooldownMap }).context, '')
   assert.ok(lifeMemorySelection(lifeRows, 'a', '昨天说的露营怎么样了', { now, cooldownMap }).context.includes('露营'))
 
   const storageData = new Map()

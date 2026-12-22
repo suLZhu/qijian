@@ -89,11 +89,13 @@ else if (recovering||largeChatEnabled()) {
 }).then(renderApp,renderFatal)
 }
 else {
-  // 本地模式后台预热 IndexedDB 状态并自动迁移旧 localStorage 大快照
+  // 后台预热 IndexedDB 状态并自动迁移旧 localStorage 大快照
   // （冷热分离），不阻塞首屏（主题等轻配置同步读 localStorage 不闪屏）；
   // GET /api/state 会等迁移完成，迁移失败旧数据只读兜底、错误经
   // stateStorageError 带回界面提示且下次启动重试，绝不白屏丢数据。
-  if (isLocalMode()) void warmupIdbState().catch(()=>{})
+  // 云端模式也预热：小手机房间强制存 IndexedDB，与模式无关；不预热
+  // 时 PhoneDesktop 按未预热只读处理，房间会一直打不开真状态。
+  void warmupIdbState().catch(()=>{})
   void renderApp().catch(renderFatal)
 }
 bootLog('main-eval-done',`large=${largeChatEnabled()} recovering=${recovering} safeMode=${safeMode}`)

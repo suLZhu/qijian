@@ -12,11 +12,11 @@
 // - 每轮调试记录写 localStorage['ai-home.memoryDebug.v1.<person>']（G3 面板消费），
 //   结构见 buildRecallDebugRecord / appendRecallDebug。
 import { cosine, validMemoryVector } from './memoryModels.mjs'
-import { historyPreflight, historyTokens, parseNaturalTimeRange } from './historyIndex.mjs'
+import { historyPreflight, historyTokens, parseRecallTimeRange } from './historyIndex.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { canVectorizeMemoryQuery } from './localVectorIndex.mjs'
 import { canExternalizeText, containsSensitiveExternal } from './sensitiveText.mjs'
-import { asksExplicitRecall } from './explicitRecall.mjs'
+import { injectionEvidenceCooling } from './explicitRecall.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
 import { isSensitiveMemory, recordFactKind } from './memoryFactKind.mjs'
 
@@ -394,8 +394,9 @@ export async function runHistoryPreRetrieval({
 } = {}) {
   const started = Date.now()
   const query = String(text || '')
-  // 明确时间问句（昨天说的…）四路都受同一范围约束，不拿今天的同词原文替代。
-  const range = parseNaturalTimeRange(query, now)
+  // 明确时间问句（昨天说的…）四路都受同一范围约束，不拿今天的同词
+  // 原文替代；今天/最近等当下词不硬锁（P1-12，见 parseRecallTimeRange）。
+  const range = parseRecallTimeRange(query, now)
   const inRange = at => { if (!range) return true; const t = Date.parse(at || ''); return Number.isFinite(t) && t >= range.from && t < range.to }
   const [keyword, semantic] = await Promise.all([
     Promise.resolve().then(() => index ? historyPreflight(index, query, recent, { now, excludeIds, budget: 100000 }) : { hits: [], diagnostic: null }),
@@ -414,7 +415,12 @@ export async function runHistoryPreRetrieval({
     if (!prior.content && hit.content) prior.content = String(hit.content).slice(0, 500)
     merged.set(key, prior)
   }
-  for (const hit of keyword.hits || []) add(hit, 'keyword', { keywordScore: hit.score || 0, visibility: hit.visibility || '' })
+  for (const hit of keyword.hits || []) add(hit, 'keyword', {
+    keywordScore: hit.score || 0, visibility: hit.visibility || '',
+    // 泛问分段样本标记透传：段数上限与行截长都按样本口径（P1-8），
+    // 不再被 maxSegments=3 砍回最后 3 条。
+    ...(hit.timeFallback ? { timeFallback: true } : {}),
+  })
   // 关键词路的 searchable 弱命中也进候选池（与语义互证时可升级），但单独不注入。
   if (index) {
     try {
@@ -458,14 +464,17 @@ export async function runHistoryPreRetrieval({
   }
   const selected = [], filtered = []
   let used = 0
-  // 统一注入冷却：同一条昨天原文刚注入过、他又没明确问旧事时不连轮
-  // 重复塞；明确问（昨天/记得/上次）豁免。
-  const explicitAsk = asksExplicitRecall(query)
-  const cooling = item => {
-    if (!cooldownMap || explicitAsk) return false
-    const at = Number(cooldownMap['msg:' + item.id]) || 0
-    return at > 0 && at <= now && now - at < cooldownWindowMs
-  }
+  // 证据线冷却（P1-10 历史路）：强命中（关键词 inject/语义高相似）是
+  // 证据，话题问句（「耳机找到了吗」）豁免、提及只挡紧邻一轮；
+  // 分段样本是 ambient 吃满窗口（泛问本身明确问旧事已豁免）。
+  const cooling = item => !!cooldownMap && injectionEvidenceCooling({
+    at: cooldownMap['msg:' + item.id], now, query,
+    evidence: !item.timeFallback && item.strong, ambientWindowMs: cooldownWindowMs,
+  })
+  // 泛问分段样本需要全天覆盖：段数上限放宽到样本数（至多 6），
+  // 普通话题召回仍守 maxSegments。
+  const fallbackCount = candidates.filter(item => item.timeFallback && item.strong).length
+  const segmentCap = Math.max(maxSegments, Math.min(6, fallbackCount))
   // 预算优先级：明确时间范围（昨天）与强相关先装，弱近期后装，
   // 不让弱 recent 先占满预算把昨天材料挤掉。同档内保持原排序
   // （含 rerank 结果）。
@@ -478,9 +487,10 @@ export async function runHistoryPreRetrieval({
   for (const item of ordered) {
     if (cooling(item)) { filtered.push({ id: item.id, title: item.title, reason: '刚注入过，冷却中（明确问旧事可豁免）' }); continue }
     if (!item.strong) { filtered.push({ id: item.id, title: item.title, reason: '相关性不足（关键词弱命中且语义未达阈值）' }); continue }
-    if (selected.length >= maxSegments) { filtered.push({ id: item.id, title: item.title, reason: '超过预检索段数上限（' + maxSegments + '）' }); continue }
+    if (selected.length >= segmentCap) { filtered.push({ id: item.id, title: item.title, reason: '超过预检索段数上限（' + segmentCap + '）' }); continue }
     const line = '· [' + (item.role === 'user' ? '用户' : '助手') + (item.at ? ' ' + String(item.at).slice(0, 10) : '') +
-      (item.title ? ' · ' + item.title.slice(0, 24) : '') + '] ' + item.content
+      (item.title ? ' · ' + item.title.slice(0, 24) : '') + '] ' +
+      (item.timeFallback ? item.content.slice(0, 220) : item.content)
     if (used + line.length > budget) { filtered.push({ id: item.id, title: item.title, reason: '预检索预算不足' }); continue }
     used += line.length
     selected.push({ ...item, lanes: [...item.lanes], line })

@@ -3,6 +3,7 @@
 // 只认他亲口陈述（role=user）；与整理蒸馏同源去重（同正文不双份）。
 import { memoryTransaction } from './memoryDatabase.mjs'
 import { normalizeMemory } from './memorySchema.mjs'
+import { hasSensitiveContent } from './backgroundOutput.mjs'
 
 const PROTECTED = /(?:密码|验证码|身份证|银行卡|API[ _-]?key|密钥|https?:\/\/|Bearer\s)/iu
 const NOT_STATEMENT = /[吗么？?]|如果|假如|要是|万一|开玩笑|假设|梦里|梦见/u
@@ -35,7 +36,10 @@ export function parseRuleQuickNotes(text, { role = 'user' } = {}) {
       const content = kind === 'explicit' ? m[1].trim() : s
       if (content.length < 2 || PROTECTED.test(content)) break
       if (!notes.some(n => n.content === content))
-        notes.push({ kind, category, content: content.slice(0, 200) })
+        // 敏感速记（住址/病名/工资额/邮箱等）带 sensitive 标记进库，
+        // 不当普通 active 随口召回（P1-3）。
+        notes.push({ kind, category, content: content.slice(0, 200),
+          ...(hasSensitiveContent(content) ? { sensitive: true } : {}) })
       break
     }
     if (notes.length >= 3) break
@@ -67,9 +71,12 @@ export async function applyRuleQuickNotes(person, message, { db, now = Date.now(
       const record = normalizeMemory({
         person, id, title: note.content.slice(0, 60), content: note.content,
         summary: note.content, category: note.category,
-        keywords: note.content.slice(0, 40), scope: 'private',
+        // 敏感速记 keywords 不再整句复述原文（敏感值多存一份、且整句
+        // 当关键词永远命中不了问句）；召回靠正文词面证据线命中。
+        keywords: note.sensitive ? '' : note.content.slice(0, 40), scope: 'private',
         createdBy: 'rule-quick-note', lifecycle: 'active', factState: 'current',
         factKind: 'fact', createdAt: stamp, updatedAt: stamp,
+        ...(note.sensitive ? { sensitive: true, sensitivity: 'sensitive', privacyLevel: 'L2_personal' } : {}),
         occurredAt: new Date(at).toISOString(), recallCount: 0,
         sourceConversationId: message.sessionId || '',
         sourceMessageIds: [message.id],

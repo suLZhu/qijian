@@ -8,3 +8,63 @@ export const asksTimeRecall = text => TIME_RECALL_RE.test(String(text || '').sli
 // 剥掉显式/时间问法词后剩下的实质话题（查「耳机」不查「昨天」二字本身）。
 export const stripRecallCues = text => String(text || '')
   .replace(/你还记得|还记得|记不记得|你记得|记得|昨天|昨儿|昨晚|前天|上周|上星期|那天|那晚|上次|上回|以前|之前|先前|那次|当时|前阵子|前些天/gu, ' ')
+
+// 话题问句：「耳机找到了吗/露营准备得怎么样」是真在问这件事的进展，
+// 与随口提一句（「耳机好烦」）不同。证据线冷却靠它区分：问句直接
+// 豁免，提及只吃紧邻一轮的短冷却（见 injectionEvidenceCooling）。
+export const TOPIC_QUESTION_RE = /[？?]|吗|呢|怎么样|怎么了|如何|有没有|有消息|找到了|找着|在哪|哪里|后来|进展|结果|还去|还记得|记不记得|是什么|什么来着|多少|几号|什么时候/u
+export const asksTopicQuestion = text => TOPIC_QUESTION_RE.test(String(text || '').slice(0, 500))
+
+// 泛问某段时间（「说说昨天/回顾一下昨天/昨天我们聊了什么」）：带时间
+// 词、剥掉时间词与泛问动词后没有实质话题。这类问法关键词查不到原文
+// （原文里没有「昨天」二字），要靠按天分段取样兜底，不能只取尾段。
+const GENERIC_ASK_WORDS = /说说|讲讲|聊聊|回顾|总结|复盘|提一下|说一下|讲一下|聊了什么|说了什么|聊的什么|发生了什么|发生什么|有什么事|有什么|什么事|我们|你们|一下|还记得|记得|吗|呢|啊|呀|吧|的|了|事|事情|都|还|又|和|跟|我|你/gu
+export function isGenericTimeAsk(text) {
+  const s = String(text || '').slice(0, 500)
+  if (!asksTimeRecall(s) && !/最近|前几天|这几天/u.test(s)) return false
+  const rest = stripRecallCues(s).replace(GENERIC_ASK_WORDS, ' ')
+    .replace(/[，。！？、；：,.!?;:\s]/gu, '')
+  // 剩 2 字就是实质话题（「昨天胶片」），不是泛问；只剩语气字才算。
+  return rest.length <= 1
+}
+
+// 证据/ambient 分账冷却（Lapis 借鉴1 推广到全部注入路）：
+// - 明确问旧事（昨天/记得/上次）豁免；
+// - 话题真命中（evidence）且是问句（「耳机找到了吗」）豁免——他真在
+//   问进展，10 分钟前随口注入过也不能 2 小时硬挡；
+// - 话题真命中但只是提及：只挡紧邻一轮（默认 30 分钟），防连轮原样
+//   重复；
+// - 无证据保底浮现（ambient）：吃满 ambient 窗口（默认 2 小时）。
+// 内容在注入后更新过（updatedAt 晚于注入时刻）不挡，新进展不是重复。
+export const EVIDENCE_COOLDOWN_MS = 30 * 60000
+export const AMBIENT_COOLDOWN_MS = 2 * 3600000
+export function injectionEvidenceCooling({ at, now = Date.now(), query = '', evidence = false,
+  explicit, updatedAt, ambientWindowMs = AMBIENT_COOLDOWN_MS,
+  evidenceWindowMs = EVIDENCE_COOLDOWN_MS } = {}) {
+  const injectedAt = Number(at) || 0
+  if (!injectedAt || injectedAt > now) return false
+  if (explicit ?? asksExplicitRecall(query)) return false
+  // 话题问句豁免只救「随口注入过、隔一会儿真问」；紧邻连轮同问
+  // （<5分钟）刚注入过同一证据，再塞就是重复提旧事，仍吃短冷却。
+  if (evidence && asksTopicQuestion(query) && now - injectedAt >= 5 * 60000) return false
+  const updated = typeof updatedAt === 'number' ? updatedAt : (Date.parse(updatedAt || '') || 0)
+  if (updated > injectedAt) return false
+  return now - injectedAt < (evidence ? evidenceWindowMs : ambientWindowMs)
+}
+
+// 召回词面分词（记忆召回/候选预筛/事件/过去事实共用同一口径，
+// 避免预筛与召回分词不一致把证据线记录切在门外）：中文长词拆
+// 二字组；三字词（「尾号呢」「工资呢」「手机号」）整词+二字组都给，
+// 否则整词永远命中不了正文里的「尾号/工资」，明确话题问句也召回
+// 不到。非中文词整词保留，数字串整串保留供精确命中。
+export function recallQueryTerms(text, limit = 40) {
+  const words = String(text || '').normalize('NFKC').toLowerCase().slice(0, 500)
+    .match(/[\p{L}\p{N}]+/gu) || []
+  return [...new Set(words.flatMap(word => {
+    if (word.length < 2) return []
+    if (!/[\u3400-\u9fff]/u.test(word) || word.length <= 2) return [word]
+    const bigrams = Array.from({ length: Math.min(32, word.length - 1) },
+      (_, index) => word.slice(index, index + 2))
+    return word.length === 3 ? [word, ...bigrams] : bigrams
+  }))].slice(0, limit)
+}

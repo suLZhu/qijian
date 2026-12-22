@@ -14,6 +14,6 @@ export function normalizeFactKind(value:unknown):FactKind|null
 export function recordFactKind(record:unknown):FactKind
 export function factKindRecallable(record:unknown,now?:number):boolean
 export function isSensitiveMemory(record:unknown):boolean
-export function sensitiveRecallAllowed(record:unknown,options?:{channel?:string;keywordHit?:boolean}):boolean
+export function sensitiveRecallAllowed(record:unknown,options?:{channel?:string;keywordHit?:boolean;topicHit?:boolean}):boolean
 export function applyHighValueCandidates(rows:MemoryRecord[],candidates:HighValueCandidate[],options:{person:string;now?:number;idFactory?:()=>string}):{rows:MemoryRecord[];created:MemoryRecord[];superseded:MemoryRecord[];skipped:{candidate:HighValueCandidate;reason:string}[]}
 export function normalizeFactKey(value:unknown):string|null

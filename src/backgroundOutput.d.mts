@@ -1,5 +1,5 @@
-export type BackgroundOutputResult = {ok:boolean;status:string;reason:string;cleaned:string[];value?:Record<string,unknown>;text?:string;missing?:string[]}
-export function validateBackgroundOutput(raw:unknown,options?:{finishReason?:string;requiredKeys?:string[]}):BackgroundOutputResult
+export type BackgroundOutputResult = {ok:boolean;status:string;reason:string;cleaned:string[];value?:Record<string,unknown>;text?:string;missing?:string[];refusalField?:string}
+export function validateBackgroundOutput(raw:unknown,options?:{finishReason?:string;requiredKeys?:string[];allowRefusalFields?:boolean}):BackgroundOutputResult
 export function validateBackgroundText(raw:unknown,options?:{finishReason?:string;minLength?:number}):BackgroundOutputResult&{text:string}
 export function stripBackgroundResidue(text:unknown):BackgroundOutputResult&{text:string}
 export type BackgroundFailureState={failures:number;nextRetryAt:number;lastFailureAt:number;lastStatus:string;circuitOpen:boolean}
@@ -16,3 +16,14 @@ export function redactSensitiveText(text:unknown):string
 export function sanitizeBackgroundText(text:unknown):{text:string;removed:number}
 export function sanitizeBackgroundItem(text:unknown):string
 export function isRefusalText(text:unknown):boolean
+export function isRefusalFieldText(text:unknown):boolean
+export function findRefusalField(value:unknown,path?:string):string
+export function deliverValidatedBackgroundText(raw:unknown,deliver:(text:string)=>Promise<void>|void,options?:{finishReason?:string;minLength?:number}):Promise<BackgroundOutputResult&{text:string;delivered:boolean}>
+export function createStillCurrentGuard(checks?:Array<(()=>boolean)|undefined|null>):()=>boolean
+export function isStillCurrent(guard?:(()=>boolean)|null):boolean
+export const BACKGROUND_REQUEST_TIMEOUT_MS:number
+export function withBackgroundTimeout<T>(run:(signal:AbortSignal)=>Promise<T>,options?:{timeoutMs?:number;signal?:AbortSignal}):Promise<T>
+export function hasSensitiveContent(text:unknown):boolean
+export function isHardSensitiveText(text:unknown):boolean
+export function redactHardSensitiveText(text:unknown):string
+export function redactEvidenceText(text:unknown,options?:{amounts?:boolean}):string

@@ -4,7 +4,7 @@ import {memoryTransaction} from './memoryDatabase.mjs'
 import {normalizeMemory} from './memorySchema.mjs'
 import {canRecallMemory,isPrivateMemory} from './memoryPrivacy.mjs'
 import {eligibleForRecall} from './memoryActivity.mjs'
-import {asksExplicitRecall} from './explicitRecall.mjs'
+import {asksExplicitRecall,injectionEvidenceCooling} from './explicitRecall.mjs'
 
 const textOf=x=>typeof x==='string'?x.trim():''
 const dateOf=x=>Date.parse(x||'')||0
@@ -217,22 +217,23 @@ function sharedPoint(kind,point){
 export function lifeMemorySelection(rows,person,query,{sourceAllowed=()=>true,surface='direct',now=Date.now(),currentMessageId,sessionId,cooldownMap=null,cooldownWindowMs=2*3600000}={}){
   if(!query?.trim())return {context:'',ids:[]}
   const backward=lookingBack.test(query)||asksExplicitRecall(query)
-  // 统一注入冷却：同一生活线刚注入过且没明确问旧事时不连轮重复；
-  // 生活线在注入后有新节点（updatedAt 晚于注入时刻）不挡。
-  const cooling=row=>{
-    if(!cooldownMap||backward)return false
-    const at=Number(cooldownMap['life:'+row.id])||0
-    return at>0&&at<=now&&now-at<cooldownWindowMs&&!(dateOf(row.updatedAt)>at)
-  }
+  // 证据线冷却（P1-10 生活线）：话题真命中（fit>0）是证据，问句豁免、
+  // 提及只挡紧邻一轮；casual 保底浮现是 ambient 吃满窗口。生活线在
+  // 注入后有新节点（updatedAt 晚于注入时刻）不挡。
+  const cooling=(row,evidence)=>!!cooldownMap&&!backward&&injectionEvidenceCooling({
+    at:cooldownMap['life:'+row.id],now,query,evidence,
+    ambientWindowMs:cooldownWindowMs,updatedAt:dateOf(row.updatedAt)})
   const casual=/(偷懒|不想干活|最近(?:忙|累|好忙)|忙死|在忙|今天好累|没什么想做)/u.test(query)
-  const candidates=rows.filter(row=>matchable(row,person)&&lifeOf(row)&&sourceAllowed(row)&&!cooling(row)).flatMap(row=>{
+  const candidates=rows.filter(row=>matchable(row,person)&&lifeOf(row)&&sourceAllowed(row)).flatMap(row=>{
     const life=lifeOf(row), open=row.ledgerWorkState==='open'
     let score=fit(query,row)
     if(life.kind==='glimpse'&&(!backward||life.points.some(p=>p.messageId===currentMessageId)))return []
     if(life.kind==='joke'&&(!socialCue.test(query)||!/(?:分不分|分得清)/u.test(query)))return []
     if(life.endedAt&&!backward&&!open)return []
+    const evidence=score>0
     if(!score&&open&&surface==='direct'&&casual&&now-dateOf(row.updatedAt)<30*86400000)score=1
-    return score?[{row,score,open}]:[]
+    if(!score||cooling(row,evidence))return []
+    return [{row,score,open}]
   }).sort((a,b)=>b.score-a.score||dateOf(b.row.updatedAt)-dateOf(a.row.updatedAt)).slice(0,2)
   if(!candidates.length)return {context:'',ids:[]}
   const output=candidates.map(({row,open})=>{

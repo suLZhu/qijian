@@ -5,6 +5,7 @@ import {normalizeMemory,reviseMemory} from './memorySchema.mjs'
 import {canRecallMemory,isPrivateMemory} from './memoryPrivacy.mjs'
 import {eligibleForRecall} from './memoryActivity.mjs'
 import {hasUnresolvedMemoryWork} from './memoryWorkState.mjs'
+import {recallQueryTerms} from './explicitRecall.mjs'
 
 const trim=x=>typeof x==='string'?x.trim():''
 const fold=x=>trim(x).normalize('NFKC').toLowerCase().replace(/[。！？.!?\s]+$/u,'')
@@ -144,7 +145,7 @@ export function memoryHistoryAllowed(message,sessionId,ledger,{historyQuery=fals
 export function pastFactContext(ledger,person,query,{privacyContext,sessionId}={}){
   if(!/(?:以前|当时|曾经|变化|过去|那时|原来|回顾|变过|历史)/u.test(query))return ''
   const cleaned=fold(query).replace(/以前|当时|曾经|变化|过去|那时|原来|回顾|历史|变过/gu,'')
-  const terms=[...new Set(cleaned.match(/[\p{L}\p{N}]+/gu)?.flatMap(word=>word.length<=3?[word]:Array.from({length:Math.min(25,word.length-1)},(_,i)=>word.slice(i,i+2)))||[])].filter(s=>s.length>1)
+  const terms=recallQueryTerms(cleaned)
   const rows=ledger.filter(row=>row.factState==='superseded'&&!row.deletedAt&&canRecallMemory(row,person,privacyContext,sessionId)
     &&terms.some(term=>fold(row.title+' '+row.content).includes(term))).slice(0,2)
   return rows.length?'【过去的事实，不是当前状态】以下只供回答用户的明确回顾，不能当作现在：\n'+JSON.stringify(rows.map(row=>({

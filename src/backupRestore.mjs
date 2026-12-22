@@ -12,6 +12,35 @@ import { WORKFLOW_STORAGE_KEY, workflowsForRestore } from './workflows.mjs'
 import { LIFE_EVENT, LIFE_STORAGE_PREFIX, lifeStateForRestore } from './autonomyLife.mjs'
 
 const SNAPSHOT_KEY = 'ai-home.local.state'
+// 销毁拦截指纹（Latent 活副本拦截）与销毁标记同级：恢复永不删、
+// 永不被旧备份覆盖回退，只做并集。旧实现它归设置类，回到那一天
+// 的 replace 会删掉销毁后登记的指纹、旧设置恢复会拿旧指纹盖新
+// 指纹，已销毁事实经 Latent 复活带回。
+export const DESTROYED_INTERCEPT_PREFIX = 'ai-home.destroyedIntercept.v1.'
+const parsePrints = raw => {
+  try {
+    const rows = JSON.parse(raw || '[]')
+    return Array.isArray(rows) ? rows.filter(row => typeof row === 'string') : []
+  } catch { return [] }
+}
+export function mergeDestroyedInterceptRestore(storage, restored) {
+  const out = { ...restored }
+  const keys = new Set(Object.keys(out).filter(key => key.startsWith(DESTROYED_INTERCEPT_PREFIX)))
+  try {
+    for (let i = 0; i < (storage?.length || 0); i++) {
+      const key = storage.key(i)
+      if (key?.startsWith(DESTROYED_INTERCEPT_PREFIX)) keys.add(key)
+    }
+  } catch { /* 键枚举失败时至少保住恢复包里带的 */ }
+  for (const key of keys) {
+    const current = storage?.getItem(key)
+    const merged = [...new Set([...parsePrints(current), ...parsePrints(out[key])])]
+    if (merged.length) out[key] = JSON.stringify(merged.slice(-20000))
+    else if (typeof current === 'string') out[key] = current // 损坏原文也不被恢复顺手删掉
+    else delete out[key]
+  }
+  return out
+}
 const PER_ASSISTANT_MAP_FIELDS = ['conversations', 'messages', 'activeConversationIds', 'memory', 'memoryEntries']
 const MIRROR_MAP_KEYS = ['ai-home.memory', 'ai-home.memoryEntries']
 const parseObject = raw => {
@@ -88,6 +117,9 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
     throw new Error('自主生活备份格式无效，未修改本机数据',{cause:error})
   }
   if (snapshotMerge && !replace) restored = mergeSnapshotRestore(storage, restored)
+  // 销毁拦截指纹并集保留（须在 replace 删键清单计算之前：当前有、
+  // 备份里没有的指纹键先补进 restored，才不会被当备份后新键删掉）。
+  restored = mergeDestroyedInterceptRestore(storage, restored)
   // replace：当前有、备份里没有的整体备份键要删（凭证/诊断/备份计划
   // 状态不在 wholeBackupKey 内，不动）。重镜像键连 IDB 缓存一起删，
   // 旧值捕获供回滚。

@@ -10,11 +10,11 @@ import { applyProfileTraits, readDreamDashboard} from './dreamStore.mjs'
 import { TRAIT_KINDS, TRAIT_SUBJECTS} from './dreamRules.mjs'
 import { isPrivateMemory} from './memoryPrivacy.mjs'
 import { isRepeatedMentionLegacy} from './repeatedMentions.mjs'
-import { sanitizeBackgroundItem, validateBackgroundOutput} from './backgroundOutput.mjs'
+import { isHardSensitiveText, isStillCurrent, redactEvidenceText, sanitizeBackgroundItem, validateBackgroundOutput} from './backgroundOutput.mjs'
 import { parseStoredJson, preserveCorruptRaw} from './corruptBackup.mjs'
 
 const DAY = 86400000
-const SENSITIVE = /密码|验证码|身份证|银行卡|密钥|手机号|住址|病历|用药|api[ _-]?key|token|https?:\/\//iu
+const HARD_EVIDENCE = /密码|验证码|身份证|银行卡|密钥|手机号|住址|病历|用药|api[ _-]?key|token/iu
 const clip = (text, limit) => { const v = String(text || '').replace(/\s+/gu, ' ').trim(); return v.length > limit? v.slice(0, limit) + '…': v}
 const atMs = value => { const n = Date.parse(value || ''); return Number.isFinite(n)? n: 0}
 
@@ -63,8 +63,11 @@ if (!msg?.id || !['user', 'assistant'].includes(msg.role) || msg.nonFactual || m
 isPrivateMemory(msg) || typeof msg.content!== 'string') continue
 const at = atMs(msg.at || msg.createdAt)
 if (!at || at > now || at <= since) continue
-const text = clip(msg.content, 300)
-if (text.length < 2 || SENSITIVE.test(text)) continue
+// 硬敏感行（凭据/邮箱/具体住址）整行不进；软敏感脱敏后保留事件
+// （工资额/病名只藏具体值），不把原句外发给整理槽位（P1-3）。
+const rawText = clip(msg.content, 300)
+if (rawText.length < 2 || isHardSensitiveText(rawText) || HARD_EVIDENCE.test(rawText)) continue
+const text = redactEvidenceText(rawText)
 if (allow &&!allow(conv, msg)) continue
 chat.push({ id: String(msg.id), sessionId: String(conv.id), role: msg.role, content: text, at})
 }
@@ -78,7 +81,9 @@ const usable = (memories || []).filter(row => row?.id &&!row.deletedAt &&!row.no
 !isRepeatedMentionLegacy(row) && !['retracted', 'superseded'].includes(row.factState) &&
 String(row.title || row.content || '').trim())
 .map(row => ({ row, at: atMs(row.updatedAt || row.occurredAt || row.createdAt)}))
-.filter(item => item.at <= now && (bootstrap || item.at > since) &&!SENSITIVE.test(String(item.row.title || '') + String(item.row.content || '')))
+.filter(item => item.at <= now && (bootstrap || item.at > since) &&
+!isHardSensitiveText(String(item.row.title || '') + String(item.row.content || '')) &&
+!HARD_EVIDENCE.test(String(item.row.title || '') + String(item.row.content || '')))
 let pickedMemories
 if (bootstrap) {
 const imported = usable.filter(item => isImported(item.row)).sort((a, b) => b.at - a.at).slice(0, 40)
@@ -89,8 +94,8 @@ pickedMemories = usable.sort((a, b) => a.at - b.at).slice(0, 30)
 }
 const memoryEvidence = pickedMemories.map(({ row, at}) => ({
 id: 'mem:' + row.id, sessionId: 'memory', role: 'user', kind: 'memory',
-title: clip(row.title || '已导入记忆', 120),
-content: clip([row.title, row.summary || row.content].filter(Boolean).join('：'), 300),
+title: redactEvidenceText(clip(row.title || '已导入记忆', 120)),
+content: redactEvidenceText(clip([row.title, row.summary || row.content].filter(Boolean).join('：'), 300)),
 at: at || now - 90 * DAY,
 }))
 return [...memoryEvidence,...pickedChat].sort((a, b) => a.at - b.at)
@@ -100,13 +105,13 @@ export function buildProfileMessages({ name, existingTraits = [], evidence = [],
 const index = (existingTraits || [])
 .filter(row => row &&!row.deletedAt && row.status!== 'superseded')
 .slice(0, 40)
-.map(row => '- [' + row.id + '] ' + row.subject + '/' + row.kind + '/' + row.status + '：' + clip(row.statement, 160))
+.map(row => '- [' + row.id + '] ' + row.subject + '/' + row.kind + '/' + row.status + '：' + redactEvidenceText(clip(row.statement, 160)))
 .join('\n')
 const lines = evidence.map(ref => JSON.stringify({
 id: ref.id,
 from: ref.kind === 'memory'? '已导入/已生效记忆': ref.role === 'user'? '他说': '你说',
 at: new Date(ref.at).toISOString().slice(0, 10),
-text: ref.content,
+text: redactEvidenceText(ref.content),
 })).join('\n')
 return [
 { role: 'system', content: [
@@ -135,10 +140,14 @@ const subject = row?.subject, kind = row?.kind
 if (!TRAIT_SUBJECTS.includes(subject) ||!TRAIT_KINDS.includes(kind)) continue
 if ((subject === 'relationship')!== (kind === 'procedure')) continue
 const statement = typeof row.statement === 'string'? sanitizeBackgroundItem(row.statement.trim()).slice(0, 220): ''
+// trigger 同样过敏感过滤（P1-3）：敏感 trigger 整条 procedure 剔除，
+// 不留无触发词的相处规则冒充可用。
+const trigger = typeof row.trigger === 'string'? sanitizeBackgroundItem(row.trigger.trim()).slice(0, 30): ''
 const ids = row.evidenceIds?? row.evidenceMessageIds
 if (!statement ||!Array.isArray(ids) ||!ids.length || ids.some(id => typeof id!== 'string')) continue
+if (kind === 'procedure' && !trigger) continue
 traits.push({ subject, kind, statement,
-...(typeof row.trigger === 'string' && row.trigger.trim()? { trigger: row.trigger.trim().slice(0, 30)}: {}),
+...(trigger? { trigger}: {}),
 ...(typeof row.replacesTraitId === 'string' && row.replacesTraitId? { replacesTraitId: row.replacesTraitId}: {}),
 evidenceMessageIds: ids.slice(0, 12)})
 }
@@ -148,7 +157,7 @@ return traits
 const inFlight = new Set()
 
 export async function runProfileTraits({ person, conversations = [], memories = [], existingTraits,
-generate, name, manual = false, now = Date.now, storage, db, allow} = {}) {
+generate, name, manual = false, now = Date.now, storage, db, allow, stillCurrent} = {}) {
 if (!person || typeof generate!== 'function') return { status: 'unavailable'}
 if (inFlight.has(person)) return { status: 'running'}
 const started = now()
@@ -175,6 +184,12 @@ const checked = validateBackgroundOutput(rawReply)
 if (!checked.ok) throw Error(checked.reason)
 const proposals = parseProfileReply(rawReply)
 if (!proposals) throw Error('画像提议没有解析出来')
+// stillCurrent 守卫（P1-4）：生成期间材料/开关已变，产出不落盘、
+// 不推进游标、不写状态覆盖新状态。
+if (!isStillCurrent(stillCurrent) ||
+(readProfileState(person, storage) || {}).cursor !== state.cursor ||
+!!(readProfileState(person, storage) || {}).bootstrapped !== !!state.bootstrapped)
+return { status: 'stale', reason: '画像整理期间材料或状态已变化，本轮产出未落盘', evidence: evidence.length, bootstrap}
 const count = proposals.length? await applyProfileTraits(person, { traits: proposals, evidence, now: now()}, db): 0
 const cursor = Math.max(state.cursor || 0,...evidence.map(ref => ref.at))
 // 空产出/全被证据校验剔除不冒充打底成功：不推进游标退避重试；
@@ -194,6 +209,8 @@ return { status: 'empty-accepted', traits: 0, evidence: evidence.length, bootstr
 writeProfileState(person, { bootstrapped: true, lastRunAt: now(), cursor, lastTraitCount: count, nextAttemptAt: 0, emptyStreak: 0, lastStatus: 'success', lastError: ''}, storage)
 return { status: 'success', traits: count, evidence: evidence.length, bootstrap}
 } catch (error) {
+if (!isStillCurrent(stillCurrent))
+return { status: 'stale', reason: '画像整理期间材料或状态已变化，本轮未落盘', evidence: evidence.length, bootstrap}
 // 失败不推进游标、不写模板，退避一小时后可重试；手动触发不受退避限制。
 writeProfileState(person, {...state, nextAttemptAt: now() + 3600000, lastErrorAt: now(), lastStatus: 'failed',
 lastError: error instanceof Error? error.message.slice(0, 200): '画像整理未完成'}, storage)

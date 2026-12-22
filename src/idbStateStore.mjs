@@ -186,6 +186,18 @@ let cachedStorage = null
 let warmupPromise = null
 let warmupInflight = false
 let lastWarmup = null // {ok, migrated, error}
+// 镜像缓存是否已从 IndexedDB 完整加载（预热完成）。未完成前同步读
+// 强制 indexed 键（如小手机房间）读到空值不代表真没数据——真数据
+// 还在 IDB 里没进缓存。此时基于空值派生的写回会整包覆盖真房间
+// （P0-3 冷启动打开小手机），故未预热只读不写（见 writeHeavyLocal
+// 冷写闸与 PhoneDesktop 的 idbStateWarmed 门）。
+let heavyCacheLoaded = false
+let heavyCacheLoadedFor = null
+export function idbStateWarmed(storage = defaultStorage()) {
+  // 无 IndexedDB 的真实浏览器数据全在 localStorage，同步读即权威。
+  if (!idbStateAvailable() && !memoryFallbackAllowed()) return true
+  return heavyCacheLoaded && heavyCacheLoadedFor === storage
+}
 let opQueue = Promise.resolve()
 function enqueue(task) {
   const run = opQueue.then(task, task)
@@ -252,8 +264,10 @@ async function migrateOrLoad(storage) {
     // 备份导出据此拒绝出包，不生成看似完整实则缺项的文件。
     try { await loadHeavyLocalCache() }
     catch (error) { throw new Error('大体积数据预热失败：' + String(error?.message || error), { cause: error }) }
+    heavyCacheLoaded = true; heavyCacheLoadedFor = storage
   }
   if (!idbStateAvailable() && !memoryFallbackAllowed()) {
+    heavyCacheLoaded = true; heavyCacheLoadedFor = storage
     // 浏览器无 IndexedDB：不迁移、旧数据原样保留，错误可见。
     if (hasHeavyStateFields(stored)) {
       const error = new Error('此设备 IndexedDB 不可用，大体积数据仍保存在原位置，未迁移')
@@ -309,7 +323,7 @@ async function migrateOrLoad(storage) {
 export function warmupIdbState(storage = defaultStorage()) {
   const rawNow = storage?.getItem(STATE_KEY) ?? null
   if (warmupPromise && cachedStorage === storage && (warmupInflight || (lastWarmup?.ok && rawNow === cachedLightRaw))) return warmupPromise
-  if (cachedStorage !== storage) { cachedState = null; lastWarmup = null }
+  if (cachedStorage !== storage) { cachedState = null; lastWarmup = null; heavyCacheLoaded = false; heavyCacheLoadedFor = null }
   cachedStorage = storage
   warmupInflight = true
   warmupPromise = enqueue(async () => {
@@ -421,11 +435,23 @@ export function heavyLocalCached(key) { return heavyLocalCache.has(key) }
 // IndexedDB + 内存缓存，并清掉 localStorage 里的旧副本释放配额。
 // 返回 Promise（落盘完成），同步调用方可以不 await，缓存已即时更新。
 const pendingHeavyWrites = new Map()
+// 冷写闸保护键：强制 indexed 的小手机房间 + 小手机自定义桌面布局。
+// 两者真数据可能只在 IndexedDB 里，预热前同步读为空；基于空值派生
+// 的写回（空房间迁移、默认布局改动）绝不能覆盖未读到的真数据。
+function isColdProtectedKey(key) {
+  return FORCE_INDEXED_LOCAL_KEYS.has(key) ||
+    (typeof key === 'string' && key.startsWith('ai-home.phoneLayout.'))
+}
 export function writeHeavyLocal(key, value, storage = defaultStorage()) {
   const text = String(value)
   // 无 IndexedDB 的真实浏览器不假装落盘：强制键也回退 localStorage 保数据。
   const forceIndexed = FORCE_INDEXED_LOCAL_KEYS.has(key) && (idbStateAvailable() || memoryFallbackAllowed())
-  if (!forceIndexed && text.length <= HEAVY_LOCAL_SPILL_CHARS) {
+  // P0-3 冷写闸：预热未完成时保护键只读不写——不毒化内存缓存（否则
+  // loadHeavyLocalCache 会跳过真值）、不走小值 localStorage+删 IDB 路径。
+  // 写任务排队执行时先查 IDB 现值：已有真数据且与待写不同 → 跳过覆盖
+  // 并把真值装进缓存供后续同步读；IDB 里真没有 → 照常落盘（首次创建）。
+  const coldProtected = isColdProtectedKey(key) && !idbStateWarmed(storage)
+  if (!coldProtected && !forceIndexed && text.length <= HEAVY_LOCAL_SPILL_CHARS) {
     try {
       storage?.setItem(key, text)
       // 取消同键未开始的大值写，防旧大值后跑覆盖新小值。
@@ -435,18 +461,29 @@ export function writeHeavyLocal(key, value, storage = defaultStorage()) {
       return Promise.resolve('local')
     } catch { /* 配额不足 → spill */ }
   }
-  heavyLocalCache.set(key, text)
+  // 冷写不预先毒化缓存：真值可能还在 IDB 里，缓存先占位会让预热跳过它。
+  if (!coldProtected) heavyLocalCache.set(key, text)
   // 225：同键连写只落最新一份，未开始的旧写直接被新值顶掉。
   const pending = pendingHeavyWrites.get(key)
   if (pending) {
     pending.text = text; pending.storage = storage
+    pending.cold = pending.cold || coldProtected
     return new Promise((resolve, reject) => pending.waiters.push({ resolve, reject }))
   }
-  const job = { text, storage, waiters: [] }
+  const job = { text, storage, waiters: [], cold: coldProtected }
   pendingHeavyWrites.set(key, job)
   const run = enqueue(async () => {
     if (pendingHeavyWrites.get(key) === job) pendingHeavyWrites.delete(key)
     if (job.cancelled) return 'local'
+    if (job.cold) {
+      // 队列串行保证排在前面的预热已完成；预热没排过队时这里直查 IDB。
+      const existing = heavyLocalCache.has(key) ? heavyLocalCache.get(key) : await idbGet(localRecord(key))
+      if (typeof existing === 'string' && existing !== job.text) {
+        heavyLocalCache.set(key, existing)
+        return 'skipped-unwarmed'
+      }
+      heavyLocalCache.set(key, job.text)
+    }
     await idbSet(localRecord(key), job.text)
     try { job.storage?.removeItem(key) } catch { /* 旧副本清不掉也以缓存/IDB 为准 */ }
     return 'indexed'
@@ -565,10 +602,14 @@ export async function applyIdbRestore(storage, values) {
 export function __resetIdbStateForTests() {
   memoryKv.clear()
   heavyLocalCache.clear()
+  pendingHeavyWrites.clear()
   cachedState = null
   cachedLightRaw = undefined
   cachedStorage = null
   warmupPromise = null
+  warmupInflight = false
   lastWarmup = null
+  heavyCacheLoaded = false
+  heavyCacheLoadedFor = null
   dbPromise = null
 }

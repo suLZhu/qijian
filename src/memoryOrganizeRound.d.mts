@@ -7,11 +7,11 @@ export const ORGANIZE_INTERVAL_MS:number
 export const PROFILE_INTERVAL_MS:number
 export function organizeRoundPrecheck(person:string,options?:{now?:number;storage?:Storage;manual?:boolean;enabled?:boolean;timeZone?:string}):boolean
 export function profileDueInRound(person:string,options?:{now?:number;storage?:Storage;manual?:boolean}):boolean
-export function collectOrganizeChatEvidence(input:{conversations?:unknown[];since?:number;now?:number;timeZone?:string;allow?:(conv:unknown,msg:unknown)=>boolean;limit?:number}):OrganizeEvidence[]
-export function buildOrganizeMessages(input:{name?:string;existingTraits?:unknown[];existingDays?:MidTermDay[];evidence?:OrganizeEvidence[];profileDue?:boolean;bootstrap?:boolean}):{role:string;content:string}[]
+export function collectOrganizeChatEvidence(input:{conversations?:unknown[];since?:number;now?:number;timeZone?:string;allow?:(conv:unknown,msg:unknown)=>boolean;limit?:number;redactAmounts?:boolean}):OrganizeEvidence[]
+export function buildOrganizeMessages(input:{name?:string;existingTraits?:unknown[];existingDays?:MidTermDay[];evidence?:OrganizeEvidence[];profileDue?:boolean;bootstrap?:boolean;redactAmounts?:boolean}):{role:string;content:string}[]
 export function parseOrganizeReply(raw:unknown):OrganizeParsed|null
 export function isOrganizeRefusal(raw:unknown):boolean
-export function runOrganizeRound(input:{person:string;conversations?:unknown[];memories?:unknown[];existingTraits?:unknown[];generate:(messages:{role:string;content:string}[])=>Promise<unknown>;name?:string;manual?:boolean;now?:()=>number;storage?:Storage;db?:IDBDatabase;allow?:(conv:unknown,msg:unknown)=>boolean;timeZone?:string;enabled?:boolean}):Promise<OrganizeRoundResult>
+export function runOrganizeRound(input:{person:string;conversations?:unknown[];memories?:unknown[];existingTraits?:unknown[];generate:(messages:{role:string;content:string}[])=>Promise<unknown>;name?:string;manual?:boolean;now?:()=>number;storage?:Storage;db?:IDBDatabase;allow?:(conv:unknown,msg:unknown)=>boolean;timeZone?:string;enabled?:boolean;stillCurrent?:()=>boolean;redactAmounts?:boolean}):Promise<OrganizeRoundResult>
 export const ORGANIZE_BATCH_MESSAGES:number
 export const ORGANIZE_ROUND_MESSAGES:number
 export function chunkOrganizeEvidence(evidence:OrganizeEvidence[],options?:{maxMessages?:number;maxChars?:number}):OrganizeEvidence[][]

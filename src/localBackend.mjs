@@ -935,7 +935,7 @@ export async function localHandle(path, init) {
       if (action === 'destroy' && destroying && response.status === 200) {
         const propagation = await propagateDestroy(person, destroying, { storage: store() })
         return json(200,{ok:true,destroyed:true,propagation,latentLiveCopy:true,
-          notice:'本机副本已清理（向量/中期摘要/画像/梦记/旧记忆状态）。Latent 服务器上若有同一事实的活副本，栖间没有删除工具，已在本机登记拦截、不会再召回带回；要彻底删需在 Latent 服务端处理。此前导出的备份与固定目录旧快照仍可能保留副本。'})
+          notice:'本机副本已清理（跨助手记忆副本/向量含消息 snippet/中期摘要/画像/梦记/旧记忆状态，群聊事实另一位助手那份一并清）。Latent 服务器上若有同一事实的活副本，栖间没有删除工具，已为每位助手在本机登记拦截、命中时会明示拦截且不会再召回带回；要彻底删需在 Latent 服务端处理。此前导出的备份与固定目录旧快照仍可能保留副本。'})
       }
       return response
     }

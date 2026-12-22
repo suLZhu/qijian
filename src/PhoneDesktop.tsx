@@ -7,7 +7,7 @@ import {defaultPhoneLayout,phoneWidgets} from './phoneWidgets/registry'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import {confirmDialog} from './uiDialog'
 import {desktopItemKey,desktopPlayers,saveDesktopPlayers} from './phoneDesktopSharing.mjs'
-import {readHeavyLocal,warmupIdbState,writeHeavyLocal} from './idbStateStore.mjs'
+import {idbStateWarmed,readHeavyLocal,warmupIdbState,writeHeavyLocal} from './idbStateStore.mjs'
 import {applyMiniPhoneOperation,ensureAppItems,enterSpace,MINI_PHONE_KEY,MINI_PHONE_UPDATED,normalizeMiniPhone,SPACE_IDS,type MiniPhoneItem,type MiniPhoneState,type SpaceId} from './miniPhone.mjs'
 import {openInAppBrowser} from './openWebPage.mjs'
 import './PhoneSpace.css'
@@ -20,6 +20,9 @@ export function readPhoneLayout(person:string){
   const raw=readHeavyLocal(phoneLayoutKey(person));return raw?importPhoneLayout(raw,[],phoneWidgets):defaultPhoneLayout
 }
 export function mountPhoneWidget(person:string,request:PhoneWidgetRequest,config?:unknown,game?:'gomoku'){
+  // P0-3：预热未完成时布局可能只在 IndexedDB 里、同步读为空，禁止在
+  // 默认布局上改写覆盖真布局；明确报错让助手稍后重试，不假装成功。
+  if(!idbStateWarmed()){void warmupIdbState().catch(()=>{});throw Error('小手机数据正在加载，稍后再试，以免覆盖已有桌面')}
   // 桌面布局读坏时禁止在默认布局上继续写、覆盖原文。
   const rawLayout=readHeavyLocal(phoneLayoutKey(person))
   if(rawLayout){
@@ -101,6 +104,11 @@ let migratingMiniPhone=false
 export function readMiniPhoneState(assistants:DesktopAssistant[]):MiniPhoneState{
   const raw=readHeavyLocal(MINI_PHONE_KEY)
   const state=normalizeMiniPhone(raw,assistants)
+  // P0-3：预热未完成只读不写。此时 raw 为空不代表房间真空——真状态
+  // 还在 IndexedDB 里没进缓存；若照常做 appsMigrated 迁移写回，空房间
+  // 会整包覆盖两位助手的壁纸/积木/未读。触发预热，完成后组件与
+  // MINI_PHONE_UPDATED 监听会重读真状态再迁移。
+  if(!idbStateWarmed()){void warmupIdbState().catch(()=>{});return state}
   if(state.broken){
     // 读坏保留原文备份键，不迁移、不自动写回空房间覆盖。
     const backupKey=MINI_PHONE_KEY+'.corrupt-backup'
@@ -135,6 +143,13 @@ export function ensureMiniPhoneAppItem(assistants:DesktopAssistant[],person:stri
 }
 export function saveMiniPhoneState(state:MiniPhoneState){
   if(state.broken)return // 损坏状态禁止自动写回，原文保留待恢复
+  // P0-3：未预热时手里的 state 可能是基于空读派生的，禁止写回覆盖
+  // IndexedDB 里的真房间；等预热完成广播重读，界面回到真状态。
+  // （idbStateStore 冷写闸是第二道防线，覆盖绕过这里的直写。）
+  if(!idbStateWarmed()){
+    void warmupIdbState().then(()=>window.dispatchEvent(new CustomEvent(MINI_PHONE_UPDATED))).catch(()=>{})
+    return
+  }
   void writeHeavyLocal(MINI_PHONE_KEY,JSON.stringify(state)).catch(()=>{})
   window.dispatchEvent(new CustomEvent(MINI_PHONE_UPDATED))
 }
@@ -148,6 +163,9 @@ export function markMiniPhoneDesktopUpdated(assistants:DesktopAssistant[],person
   saveMiniPhoneState(state)
 }
 export function runMiniPhoneDesktopTool(assistants:DesktopAssistant[],person:string,args:Record<string,unknown>){
+  // P0-3：重启后头几秒助手用桌面工具同理——未预热读到的是空房间，
+  // 在空房间上操作再写回会覆盖真房间；明确报错稍后重试。
+  if(!idbStateWarmed()){void warmupIdbState().catch(()=>{});throw Error('小手机数据正在加载，稍后再试，以免覆盖已有房间')}
   const widgets=readPhoneLayout(person).filter(row=>!row.hidden&&row.type==='custom')
     .map(row=>({id:row.id,title:titleOf(row),emoji:typeof row.state.emoji==='string'?row.state.emoji:undefined}))
   const {state,result,changed}=applyMiniPhoneOperation(readMiniPhoneState(assistants),person,args,{widgets})
