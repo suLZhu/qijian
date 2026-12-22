@@ -6,7 +6,7 @@ import {ExpandableTextarea} from './ExpandableTextarea'
 import {idbStateWarmed,readHeavyLocal,warmupIdbState,writeHeavyLocal} from './idbStateStore.mjs'
 import {
   STUDY_KEY,STUDY_KINDS,STUDY_KIND_LABELS,STUDY_UPDATED,USER_READER_ID,
-  decodeTextBytes,makeBook,normalizeStudyState,parseEpub,progressOf,
+  decodeTextBytes,makeBook,mutateStudyState,normalizeStudyState,parseEpub,progressOf,
   splitTextToChapters,studyId,studyOf,visibleAnnotations,
   type StudyAnnotation,type StudyBook,type StudyItem,type StudyState,
 } from './studyRoom.mjs'
@@ -22,10 +22,7 @@ const dateLabel=(iso:string)=>iso?iso.slice(0,10):''
 function useStudyState(){
   const [loaded,setLoaded]=useState(()=>normalizeStudyState(readHeavyLocal(STUDY_KEY)))
   const [warmed,setWarmed]=useState(()=>idbStateWarmed())
-  const [,setRevision]=useState(0)
   const [notice,setNotice]=useState('')
-  const stateRef=useRef(loaded.state)
-  stateRef.current=loaded.state
   useEffect(()=>{
     let disposed=false
     const reload=()=>{
@@ -40,7 +37,7 @@ function useStudyState(){
     const onUpdated=()=>reload()
     window.addEventListener(STUDY_UPDATED,onUpdated)
     if(!idbStateWarmed()){
-      void warmupIdbState().then(()=>{if(!disposed){setWarmed(true);reload()}}).catch(()=>{})
+      void warmupIdbState().then(()=>{if(!disposed){setWarmed(idbStateWarmed());reload()}}).catch(()=>{})
     }
     reload()
     return()=>{disposed=true;window.removeEventListener(STUDY_UPDATED,onUpdated)}
@@ -49,18 +46,23 @@ function useStudyState(){
   const mutate=async(change:(state:StudyState)=>void,okMessage='')=>{
     if(loaded.broken){setNotice('书房/共读数据损坏：原文已保留在备份键，暂停改动，不会用空数据覆盖。');return false}
     if(!warmed){setNotice('书房数据正在加载，稍后再试，以免覆盖已有内容。');return false}
-    const before=JSON.stringify(stateRef.current)
-    change(stateRef.current)
-    setRevision(n=>n+1)
     try{
-      await writeHeavyLocal(STUDY_KEY,JSON.stringify(stateRef.current))
-      window.dispatchEvent(new CustomEvent(STUDY_UPDATED))
+      await mutateStudyState({
+        load:()=>{
+          if(!idbStateWarmed())throw Error('书房数据尚未加载完毕，请稍后重试')
+          return readHeavyLocal(STUDY_KEY)
+        },
+        save:async text=>{
+          const status=await writeHeavyLocal(STUDY_KEY,text)
+          if(status==='skipped-unwarmed'||status==='superseded')throw Error('书房数据未落盘，请重试')
+          window.dispatchEvent(new CustomEvent(STUDY_UPDATED))
+        },
+      },change)
       if(okMessage)setNotice(okMessage)
       return true
     }catch(error){
-      // 落盘失败回滚内存态，不留「看似已保存」。
-      const restored=normalizeStudyState(before)
-      setLoaded(restored)
+      // 不回滚到旧 UI 快照：可能已有另一个事务成功写入。
+      setLoaded(normalizeStudyState(readHeavyLocal(STUDY_KEY)))
       setNotice('没有保存成功：'+(error instanceof Error?error.message:String(error)))
       return false
     }
@@ -95,10 +97,12 @@ export function StudyRoom({owner,assistants}:{owner:string;assistants:Assistant[
     const now=new Date().toISOString()
     const ok=await mutate(next=>{
       const target=studyOf(next,scope.id)
+      if(draft.folderId&&!target.folders.some(folder=>folder.id===draft.folderId))throw Error('文件夹已不存在，请重新选择')
       const tags=draft.tags.split(/[,，、\s]+/).map(tag=>tag.trim()).filter(Boolean)
       if(draft.id){
         const item=target.items.find(row=>row.id===draft.id)
-        if(item)Object.assign(item,{kind:draft.kind,title:draft.title.trim()||'无题',
+        if(!item)throw Error('单件已不存在，请刷新后重试')
+        Object.assign(item,{kind:draft.kind,title:draft.title.trim()||'无题',
           body:draft.body,folderId:draft.folderId||null,tags,updatedAt:now})
       }else{
         target.items.unshift({id:studyId('item'),kind:draft.kind,
@@ -112,7 +116,7 @@ export function StudyRoom({owner,assistants}:{owner:string;assistants:Assistant[
   const toggleShare=async(item:StudyItem,target:string)=>{
     await mutate(next=>{
       const row=studyOf(next,scope.id).items.find(entry=>entry.id===item.id)
-      if(!row)return
+      if(!row)throw Error('单件已不存在，请刷新后重试')
       row.sharedTo=row.sharedTo.includes(target)
         ?row.sharedTo.filter(entry=>entry!==target):[...row.sharedTo,target]
       row.updatedAt=new Date().toISOString()
@@ -266,6 +270,7 @@ export function CoreadRoom({assistants}:{assistants:Assistant[]}){
     const next=Math.max(0,Math.min(index,book.chapters.length-1))
     setChapterIndex(next)
     await mutate(state2=>{
+      if(!state2.shelf.books.some(row=>row.id===book.id))throw Error('这本书已下架，请刷新后重试')
       const key=book.id+'::'+USER_READER_ID
       const prev=progressOf(state2,book.id,USER_READER_ID)
       state2.shelf.progress[key]={bookId:book.id,readerId:USER_READER_ID,
@@ -327,13 +332,16 @@ export function CoreadRoom({assistants}:{assistants:Assistant[]}){
     const parent=replyTo?state.shelf.annotations.find(row=>row.id===replyTo):null
     const now=new Date().toISOString()
     const ok=await mutate(next=>{
+      if(!next.shelf.books.some(row=>row.id===book.id))throw Error('这本书已下架，请刷新后重试')
+      const currentParent=replyTo?next.shelf.annotations.find(row=>row.id===replyTo&&row.bookId===book.id):null
+      if(replyTo&&(!currentParent||(currentParent.visibility==='private'&&currentParent.authorId!==USER_READER_ID)))throw Error('批注已不存在或无法回复')
       next.shelf.annotations.push({id:studyId('note'),bookId:book.id,
         authorId:USER_READER_ID,
-        chapterIndex:parent?parent.chapterIndex:chapterIndex,
-        offset:parent?parent.offset:0,
+        chapterIndex:currentParent?currentParent.chapterIndex:chapterIndex,
+        offset:currentParent?currentParent.offset:0,
         quote:noteQuote.trim().slice(0,500),text:noteText.trim(),
-        visibility:parent?parent.visibility:noteVisibility,
-        replyTo:parent?parent.id:null,createdAt:now,updatedAt:now})
+        visibility:currentParent?currentParent.visibility:noteVisibility,
+        replyTo:currentParent?currentParent.id:null,createdAt:now,updatedAt:now})
     },parent?'已回复':noteVisibility==='private'?'已写下私密批注（只有你能看）':'已写下公开批注')
     if(ok){setNoteText('');setNoteQuote('');setReplyTo(null)}
   }
@@ -341,6 +349,7 @@ export function CoreadRoom({assistants}:{assistants:Assistant[]}){
     if(!book||!reviewText.trim())return
     const now=new Date().toISOString()
     const ok=await mutate(next=>{
+      if(!next.shelf.books.some(row=>row.id===book.id))throw Error('这本书已下架，请刷新后重试')
       next.shelf.reviews.unshift({id:studyId('review'),bookId:book.id,
         authorId:USER_READER_ID,kind:reviewKind,title:reviewTitle.trim(),
         text:reviewText.trim(),createdAt:now,updatedAt:now})
@@ -427,6 +436,7 @@ export function CoreadRoom({assistants}:{assistants:Assistant[]}){
           ?<button type="button" onClick={()=>void gotoChapter(chapterIndex+1)}>读下一章</button>
           :<button type="button" disabled={!canWrite||!!myProgress?.finishedAt}
             onClick={()=>void mutate(next=>{
+              if(!next.shelf.books.some(row=>row.id===book.id))throw Error('这本书已下架，请刷新后重试')
               const last=book.chapters.length-1
               next.shelf.progress[book.id+'::'+USER_READER_ID]={
                 bookId:book.id,readerId:USER_READER_ID,chapterIndex:last,

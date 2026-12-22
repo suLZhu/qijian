@@ -186,6 +186,11 @@ export function autonomyGate(assistantId,{now=Date.now(),timeZone,storage=fallba
 }
 // 工作流/追问/查岗真投递后记进同一每日账（脉冲消息由 runtime 预留计数，
 // 不走这里防双记）。失败返回 null，调用方明示不静默。
+export function pulseNextWakeAt(id,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
+  const p=readPulse(id,storage), gate=autonomyGateState(p,{now,timeZone})
+  if(!p.enabled || !p.nextAt || (gate.reason==='daily-cap'&&gate.cap===0))return 0
+  return Math.max(p.nextAt,gate.retryAt||0,p.runId?p.leaseUntil:0)
+}
 export function recordAutonomyMessage(assistantId,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
   const p=dayState(readPulse(assistantId,storage),now,timeZone)
   const next={...p,counts:{...p.counts,message:(p.counts.message||0)+1}}
@@ -239,7 +244,7 @@ function cleaned(value,max){
 }
 function decisionArray(raw, options){
   if(typeof raw==='string' || (raw && typeof raw==='object' && !Array.isArray(raw.actions))){
-    if(typeof raw==='string' && raw.length>8000)return null
+    // 回合正文由模型与请求预算控制，不在投递阶段人为截断。
     // 统一后台校验：空/拒绝/截断/思考泄漏/工具残片一律坏产出（invalid），
     // 绝不当静默消费 checkpoint；闭合残片剥掉后正常解析。
     const checked=validateBackgroundOutput(raw,{finishReason:options?.finishReason,requiredKeys:['actions']})
@@ -268,7 +273,7 @@ export function parsePulseDecision(raw,eligible=ACTION_TYPES){
       output.push({type:'status',label,thought})
     }else if(a.type==='game'||a.type==='message'){
       const checked=validateBackgroundText(a.text)
-      const text=checked.ok?cleaned(checked.text,a.type==='game'?45:120):''
+      const text=checked.ok?(a.type==='game'?cleaned(checked.text,45):checked.text.trim()):''
       if(!text)continue
       output.push({type:a.type,text})
     }else if(a.type==='call'){
@@ -386,7 +391,7 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     let applied=false,errorWhileApplying=false
     try{
       if(!current())return false
-      const answer=await untilAbort(()=>decide({assistantId:id,dominant:claim.dominant,drives:claim.drives,eligible:claim.eligible,signal}))
+      const answer=await untilAbort(()=>decide({assistantId:id,dominant:claim.dominant,drives:claim.drives,eligible:claim.eligible,signal,turnId:claim.claim}))
       if(!current()){release(now(),{kind:globalThis.document?.hidden&&!background?'silent':undefined});return false}
       const requested=decisionArray(answer)
       const actions=parsePulseDecision({actions:requested},claim.eligible)

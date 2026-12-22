@@ -53,3 +53,24 @@
 .aggregate-panel button.aggregate-save{--bc-color:var(--accent-color);color:var(--accent-color)}
 .aggregate-editor p.aggregate-note,.aggregate-error{margin:0}
 .aggregate-error{color:var(--danger);font-size:var(--type-caption)}
+
+/* Aggregated routes are an ordered paper itinerary, not a paragraph of arrows.
+   The entire row width belongs to model text; editing controls stay by the name. */
+.aggregate-panel .aggregate-item{padding-block:var(--space-3);box-sizing:border-box}
+.aggregate-panel .aggregate-item-head{gap:var(--space-1);align-items:flex-start}
+.aggregate-panel .aggregate-summary{gap:var(--space-half);padding-block:var(--space-half);min-width:0}
+.aggregate-panel .aggregate-summary b{line-height:var(--ui-copy-line);font-weight:650}
+.aggregate-panel .aggregate-summary-meta{display:flex;align-items:center;flex-wrap:wrap;column-gap:var(--space-2);row-gap:var(--space-half);line-height:var(--ui-copy-line);font-size:var(--type-meta);letter-spacing:normal}
+.aggregate-summary-meta > span+span::before{content:'·';margin-inline-end:var(--space-2);color:var(--text-secondary)}
+.aggregate-panel .aggregate-item-head .aggregate-icon{align-self:flex-start;margin:0;color:var(--text-primary);background:none}
+.aggregate-chain{list-style:none;display:grid;margin:var(--space-2) 0 0;padding:0;min-inline-size:0}
+.aggregate-chain-step{display:grid;position:relative;align-items:start;grid-template-columns:var(--space-6) minmax(0,1fr) auto;gap:var(--space-2);padding-block:var(--space-1-half);min-inline-size:0}
+.aggregate-chain-step:not(:last-child)::after{content:'';position:absolute;inline-size:1px;inset-inline-start:calc(var(--space-6) / 2);inset-block-start:calc(var(--space-1-half) + 1.4em);inset-block-end:0;background:var(--skin-line-color,var(--divider-color));pointer-events:none}
+.aggregate-chain-index{display:grid;place-items:center;font-size:var(--type-meta);font-variant-numeric:tabular-nums;letter-spacing:normal;line-height:1.6;color:var(--accent-color);min-inline-size:0}
+.aggregate-chain-copy{min-inline-size:0;display:grid;gap:var(--space-half);line-height:1.35;letter-spacing:normal;overflow-wrap:anywhere}
+.aggregate-chain-title{font-size:var(--type-caption);font-weight:600;color:var(--text-primary)}
+.aggregate-chain-copy small,.aggregate-step-state{font-size:var(--type-meta);color:var(--text-secondary);letter-spacing:normal;line-height:1.45}
+.aggregate-step-state{padding-block-start:var(--space-half);max-inline-size:6ch;overflow-wrap:anywhere;text-align:end}
+.aggregate-panel .aggregate-cooling{color:var(--warning)}
+.aggregate-legacy-mapping{display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-2);margin-block-start:var(--space-2);font-size:var(--type-caption);color:var(--text-secondary);overflow-wrap:anywhere}
+.aggregate-legacy-mapping > span{max-inline-size:100%}

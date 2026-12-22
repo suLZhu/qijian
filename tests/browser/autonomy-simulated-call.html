@@ -33,9 +33,12 @@ try{
  window.fetch=async (input,init)=>{
   if(!String(input).startsWith(url+'/'))return original(input,init)
   const body=JSON.parse(init.body)
-  if(!body.messages?.[0]?.content?.startsWith('你在栖间自主生活。'))return Response.json({choices:[{message:{content:'{}'}}]})
-  reqs.push(JSON.parse(body.messages.at(-1).content).eligible)
-  return Response.json({choices:[{message:{content:JSON.stringify({actions:[{type:'call',phoneNumber:'untrusted'}]})}}]})
+  const prompt=body.messages?.find(m=>m.role==='user'&&typeof m.content==='string'&&m.content.includes('这是你自己随机醒来的自由时间。'))
+  if(!prompt)return Response.json({choices:[{message:{content:'{}'}}]})
+  const eligible=JSON.parse(prompt.content.split('\n').at(-1)).eligible
+  reqs.push(eligible)
+  const content=JSON.stringify({actions:eligible.includes('call')?[{type:'call',phoneNumber:'untrusted'}]:[]})
+  return body.stream?new Response('data: '+JSON.stringify({choices:[{delta:{content},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}}):Response.json({choices:[{message:{content}}]})
  }
  arm()
  root.render(React.createElement(App))

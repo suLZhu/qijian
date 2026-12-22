@@ -25,8 +25,20 @@
           var root = document.getElementById('root');
           return !!root && root.children.length > 0;
         }
+        // Slow startup can eventually succeed. Observe the same readiness
+        // signal used by the watchdog; never leave a full-screen blocker on
+        // top of a newly rendered app. Genuine blank/error boot keeps recovery.
+        function clearIfRendered() {
+          if (!isAppRendered()) return false;
+          var node = document.getElementById('qijian-boot-recovery');
+          if (node) node.remove();
+          if (observer) observer.disconnect();
+          return true;
+        }
+        var observer = typeof MutationObserver === 'function' ? new MutationObserver(clearIfRendered) : null;
+        if (observer) observer.observe(document.documentElement, { childList: true, subtree: true });
         function showFailure() {
-          if (shown || isAppRendered()) return;
+          if (clearIfRendered() || shown) return;
           shown = true;
           var node = document.createElement('section');
           node.id = 'qijian-boot-recovery';

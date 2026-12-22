@@ -86,7 +86,7 @@ test('R6 时间锁组合问法按提及判定取并集', () => {
   const range = q => parseRecallTimeRange(q, now)
   // 今天只是想起的时点，锁上周不锁今天。
   assert.deepEqual(range('我今天想起上周的耳机，找到了吗'),
-    { from: dayMs(2026, 12, 8), to: dayMs(2026, 12, 16) })
+    { from: dayMs(2026, 12, 14), to: dayMs(2026, 12, 21) })
   assert.deepEqual(range('今天想起昨天的耳机'),
     { from: dayMs(2026, 12, 21), to: dayMs(2026, 12, 22) })
   // 月份是事件期：三月工资不锁今年三月，问那时聊过什么才锁。
@@ -121,7 +121,7 @@ test('R6 时间锁组合问法按提及判定取并集', () => {
   assert.ok(range('最近聊了什么'), '泛问最近锁')
   // 上周早上是上周的早上，不串成今天早上。
   assert.deepEqual(range('上周早上我说的地址'),
-    { from: dayMs(2026, 12, 8), to: dayMs(2026, 12, 16) })
+    { from: dayMs(2026, 12, 14), to: dayMs(2026, 12, 21) })
 })
 
 test('R6 工具参数解析：去年/明年月份年份不再算错', () => {

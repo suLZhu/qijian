@@ -65,36 +65,55 @@ const m=String(text).match(/([一二三四五六七八九十]{1,2}|\d{1,2})月/)
 const month=m?(MONTH_CN[m[1]]||Number(m[1])):0
 return month>=1&&month<=12?month:0
 }
-function timeMentions(text,now=Date.now()){
-const s=String(text||'');const d=new Date(now)
-const day=(offset,h0=0,h1=24)=>{const a=new Date(d.getFullYear(),d.getMonth(),d.getDate()+offset,h0);const b=new Date(d.getFullYear(),d.getMonth(),d.getDate()+offset,h1);return{from:a.getTime(),to:b.getTime()}}
-const monthRange=(year,month)=>({from:new Date(year,month-1,1).getTime(),to:new Date(year,month,1).getTime()})
-const bareMonthYear=month=>month>d.getMonth()+1?d.getFullYear()-1:d.getFullYear()
+function timeMentions(text,now=Date.now(),timeZone){
+const s=String(text||'')
+let formatter
+try { if(timeZone)formatter=new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}) } catch {}
+const parts=ms=>{
+if(!formatter){const d=new Date(ms);return [d.getFullYear(),d.getMonth()+1,d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds()]}
+const f=Object.fromEntries(formatter.formatToParts(ms).map(p=>[p.type,Number(p.value)]))
+return [f.year,f.month,f.day,f.hour,f.minute,f.second]
+}
+const [year,month,date]=parts(now)
+const wall=(y,m,d,h=0)=>{
+if(!formatter)return new Date(y,m-1,d,h).getTime()
+const target=Date.UTC(y,m-1,d,h)
+let guess=target
+for(let i=0;i<4;i++){const [yy,mm,dd,hh,mi,ss]=parts(guess);const diff=target-Date.UTC(yy,mm-1,dd,hh,mi,ss);if(!diff)break;guess+=diff}
+return guess
+}
+const day=(offset,h0=0,h1=24)=>({from:wall(year,month,date+offset,h0),to:wall(year,month,date+offset,h1)})
+const monthRange=(y,m)=>({from:wall(y,m,1),to:wall(y,m+1,1)})
+const bareMonthYear=m=>m>month?year-1:year
+const mondayOffset=-((new Date(Date.UTC(year,month-1,date)).getUTCDay()+6)%7)
 const patterns=[
 [/^(?:昨天上午|昨儿上午|昨天早上|昨儿早上)/u,'past',0,()=>day(-1,5,12)],
-[/^(?:昨天下午|昨天晚上|昨晚)/u,'past',1,()=>day(-1,12,24)],
+[/^昨天下午/u,'past',1,()=>day(-1,12,18)],
+[/^(?:昨天晚上|昨晚)/u,'past',1,()=>day(-1,18,24)],
 [/^(?:昨天|昨儿)/u,'past',2,()=>day(-1)],
 [/^(?:今天上午|今天早上|今早|早上)/u,'present',3,()=>day(0,5,12)],
-[/^(?:今天下午|今天晚上|今晚)/u,'present',4,()=>day(0,12,24)],
+[/^今天下午/u,'present',4,()=>day(0,12,18)],
+[/^(?:今天晚上|今晚)/u,'present',4,()=>day(0,18,24)],
 [/^(?:今天|今儿)/u,'present',5,()=>day(0)],
 [/^(?:前天上午|前天早上)/u,'past',6,()=>day(-2,5,12)],
-[/^(?:前天下午|前天晚上)/u,'past',6,()=>day(-2,12,24)],
+[/^前天下午/u,'past',6,()=>day(-2,12,18)],
+[/^前天晚上/u,'past',6,()=>day(-2,18,24)],
 [/^前天/u,'past',6,()=>day(-2)],
-[/^(?:上周|上星期)/u,'past',7,()=>({from:day(-14).from,to:day(-7).to})],
-[/^(?:这周|本周)/u,'present',8,()=>({from:day(-7).from,to:now})],
-[/^(?:上个月|上月)/u,'past',9,()=>monthRange(d.getFullYear(),d.getMonth())],
-[/^(?:这个月|本月)/u,'present',10,()=>({from:new Date(d.getFullYear(),d.getMonth(),1).getTime(),to:now})],
+[/^(?:上周|上星期)/u,'past',7,()=>({from:day(mondayOffset-7).from,to:day(mondayOffset).from})],
+[/^(?:这周|本周)/u,'present',8,()=>({from:day(mondayOffset).from,to:now})],
+[/^(?:上个月|上月)/u,'past',9,()=>monthRange(year,month-1)],
+[/^(?:这个月|本月)/u,'present',10,()=>({from:wall(year,month,1),to:now})],
 [new RegExp('^(?:去年|今年|明年)'+MONTH_SRC,'u'),'month',11,hit=>{
 const month=monthNumber(hit);if(!month)return null
-const year=d.getFullYear()+(hit.startsWith('去年')?-1:hit.startsWith('明年')?1:0)
-return monthRange(year,month)}],
+const targetYear=year+(hit.startsWith('去年')?-1:hit.startsWith('明年')?1:0)
+return monthRange(targetYear,month)}],
 [new RegExp('^(\\d{4})年'+MONTH_SRC,'u'),'month',11,hit=>{
 const month=monthNumber(hit);if(!month)return null
 return monthRange(Number(hit.slice(0,4)),month)}],
 [new RegExp('^'+MONTH_SRC,'u'),'month',11,hit=>{
 const month=monthNumber(hit);if(!month)return null
 return monthRange(bareMonthYear(month),month)}],
-[/^去年/u,'past',12,()=>({from:new Date(d.getFullYear()-1,0,1).getTime(),to:new Date(d.getFullYear(),0,1).getTime()})],
+[/^去年/u,'past',12,()=>({from:wall(year-1,1,1),to:wall(year,1,1)})],
 [/^(?:前阵子|前些天)/u,'past',13,()=>({from:now-30*86400000,to:now})],
 [/^最近/u,'present',14,()=>({from:now-30*86400000,to:now})],
 ]
@@ -121,8 +140,8 @@ pos=best.end
 return mentions
 }
 
-export function parseNaturalTimeRange(text,now=Date.now()){
-const mentions=timeMentions(text,now)
+export function parseNaturalTimeRange(text,now=Date.now(),timeZone){
+const mentions=timeMentions(text,now,timeZone)
 if(!mentions.length)return null
 const first=[...mentions].sort((a,b)=>a.priority-b.priority||a.start-b.start)[0]
 return{from:first.from,to:first.to}
@@ -150,9 +169,9 @@ if(RECALL_VERB_RE.test(after.slice(0,11)))return true
 const before=s.slice(Math.max(0,mention.start-6),mention.start)
 return /(?:说说|讲讲|回顾|总结|记得)[^，。！？；;]{0,3}$/u.test(before)
 }
-export function parseRecallTimeRange(text,now=Date.now()){
+export function parseRecallTimeRange(text,now=Date.now(),timeZone){
 const s=String(text||'')
-const mentions=timeMentions(s,now)
+const mentions=timeMentions(s,now,timeZone)
 if(!mentions.length)return null
 const locked=mentions.filter(mention=>
 mention.kind==='past'||
@@ -231,6 +250,32 @@ if(chunk.length>=3&&shortBest&&shortBest!==best)picked.push(shortBest)
 return picked.sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')))
 }
 
+// Return the original excerpt at the strongest actual match, not an unrelated prefix.
+function matchOffset(raw, terms, query){
+const normalized=norm(raw)
+const ordered=[norm(query).trim(),...[...terms].sort((a,b)=>Number(isNumericTerm(b))-Number(isNumericTerm(a))||b.length-a.length)].filter(Boolean)
+for(const term of ordered){
+let pos
+if(isNumericTerm(term)){const match=[...normalized.matchAll(/\d+(?:\.\d+)?/g)].find(m=>m[0]===term);pos=match?.index??-1}
+else pos=normalized.indexOf(term)
+if(pos<0)continue
+if(normalized.length===raw.length)return pos
+// NFKC can expand characters; map normalized position back to original UTF-16.
+let n=0,i=0
+for(const char of raw){const width=norm(char).length;if(n+width>pos)return i;n+=width;i+=char.length}
+return Math.min(pos,raw.length)
+}
+return 0
+}
+export function historyMatchExcerpt(raw,terms,query='',limit=1200){
+return excerpt({raw:String(raw||'')},Math.max(0,matchOffset(String(raw||''),terms,query)-100),limit)
+}
+function excerpt(doc,offset=0,limit=1200){
+const contentOffset=Math.min(doc.raw.length,Math.max(0,Math.trunc(Number(offset)||0)))
+const content=doc.raw.slice(contentOffset,contentOffset+limit)
+return {content,contentOffset,contentLength:doc.raw.length,
+nextOffset:contentOffset+content.length<doc.raw.length?contentOffset+content.length:null}
+}
 export function createHistoryIndex(){
 const docs=new Map() // key -> doc
 const postings=new Map() // token -> Set key
@@ -298,10 +343,10 @@ if(excludeIds?.has(doc.id))continue
 if(from!=null&&doc.atMs<from)continue
 if(to!=null&&doc.atMs>=to)continue
 let s=score
-const exact=(q.length>=4||isNumericTerm(q))&&exactLiteralHit(norm(doc.content),q)
+const exact=(q.length>=4||isNumericTerm(q))&&exactLiteralHit(norm(doc.raw),q)
 if(exact)s+=6
 hits.push({sessionId:doc.sessionId,conversationId:doc.sessionId,title:doc.title,id:doc.id,
-role:doc.role,at:doc.at,content:doc.content.slice(0,1200),score:Math.round(s*100)/100,
+role:doc.role,at:doc.at,...historyMatchExcerpt(doc.raw,[...terms.keys()].filter(t=>!GENERIC_TERMS.has(t)),q),score:Math.round(s*100)/100,
 evidence:{sessionId:doc.sessionId,messageId:doc.id,at:doc.at,role:doc.role},
 matchedTerms:matched.get(key)||0,strongTerm:strongKeys.has(key),
 visibility:(s>=2&&((matched.get(key)||0)>=2||exact))||(singleStrongGate&&strongKeys.has(key)&&s>=0.6)?'inject':'searchable'})
@@ -309,35 +354,35 @@ visibility:(s>=2&&((matched.get(key)||0)>=2||exact))||(singleStrongGate&&strongK
 hits.sort((a,b)=>b.score-a.score||String(b.at).localeCompare(String(a.at)))
 return hits.slice(0,Math.min(20,Math.max(1,limit)))
 }
-function readContext(sessionId,messageId,radius=2){
+function readContext(sessionId,messageId,radius=2,{offset}={}){
 const rows=[...docs.values()].filter(d=>d.sessionId===sessionId).sort((a,b)=>a.index-b.index)
 const at=rows.findIndex(d=>d.id===messageId);if(at<0)return[]
-const r=Math.min(10,Math.max(0,radius))
-return rows.slice(Math.max(0,at-r),at+r+1).map(d=>({sessionId:d.sessionId,id:d.id,role:d.role,at:d.at,content:d.content.slice(0,1200)}))
+const r=Math.min(10,Math.max(0,Number.isFinite(Number(radius))?Math.trunc(Number(radius)):2))
+return rows.slice(Math.max(0,at-r),at+r+1).map(d=>({sessionId:d.sessionId,id:d.id,role:d.role,at:d.at,...excerpt(d,d.id===messageId?offset:0)}))
 }
 function searchByTime({from,to,query='',limit=8,role}={}){
 if(query)return search(query,{limit,role,from,to})
 return[...docs.values()].filter(d=>(from==null||d.atMs>=from)&&(to==null||d.atMs<to)&&(!role||d.role===role))
 .sort((a,b)=>b.atMs-a.atMs).slice(0,Math.min(20,Math.max(1,limit)))
-.map(d=>({sessionId:d.sessionId,conversationId:d.sessionId,title:d.title,id:d.id,role:d.role,at:d.at,content:d.content.slice(0,1200),score:0,evidence:{sessionId:d.sessionId,messageId:d.id,at:d.at,role:d.role},visibility:'searchable'}))
+.map(d=>({sessionId:d.sessionId,conversationId:d.sessionId,title:d.title,id:d.id,role:d.role,at:d.at,...excerpt(d),score:0,evidence:{sessionId:d.sessionId,messageId:d.id,at:d.at,role:d.role},visibility:'searchable'}))
 }
-function get(sessionId,messageId){const d=docs.get(keyOf(sessionId,messageId));return d?{sessionId:d.sessionId,id:d.id,title:d.title,role:d.role,at:d.at,content:d.content}:null}
+function get(sessionId,messageId,query=''){const d=docs.get(keyOf(sessionId,messageId));return d?{sessionId:d.sessionId,id:d.id,title:d.title,role:d.role,at:d.at,...excerpt(d,query?Math.max(0,matchOffset(d.raw,[...expandQuery(query).keys()].filter(t=>!GENERIC_TERMS.has(t)),query)-100):0,query?1200:8000)}:null}
 // 全范围分段取样（泛问/账本用）：searchByTime 只取最新 20 条，61 条的
 // 昨天上午永远进不了候选；这里扫全范围再分段，每段一条代表。
 function sampleByTime({from,to,segments=6,role,excludeIds}={}){
 const rows=[...docs.values()].filter(d=>(from==null||d.atMs>=from)&&(to==null||d.atMs<to)&&(!role||d.role===role))
 .sort((a,b)=>a.atMs-b.atMs)
 return segmentedSample(rows,segments,{excludeIds})
-.map(d=>({sessionId:d.sessionId,conversationId:d.sessionId,title:d.title,id:d.id,role:d.role,at:d.at,content:d.content.slice(0,1200),score:0,evidence:{sessionId:d.sessionId,messageId:d.id,at:d.at,role:d.role},visibility:'searchable'}))
+.map(d=>({sessionId:d.sessionId,conversationId:d.sessionId,title:d.title,id:d.id,role:d.role,at:d.at,...excerpt(d),score:0,evidence:{sessionId:d.sessionId,messageId:d.id,at:d.at,role:d.role},visibility:'searchable'}))
 }
 return{sync,search,readContext,searchByTime,sampleByTime,get,has:(s,i)=>docs.has(keyOf(s,i)),get size(){return docs.size}}
 }
 
 // 自动预检：当前消息+最近几轮作查询，高相关注入、低相关舍弃。
 // 返回 context + diagnostic（组装预览：注入了什么、为什么、预算）。
-export function historyPreflight(index,text,recent=[],{now=Date.now(),budget=2400,excludeIds,cooldownMap=null,cooldownWindowMs}={}){
+export function historyPreflight(index,text,recent=[],{now=Date.now(),budget=2400,excludeIds,cooldownMap=null,cooldownWindowMs,timeZone}={}){
 const recentText=(Array.isArray(recent)?recent:[]).slice(-6).map(m=>typeof m==='string'?m:m?.content||'').join(' ')
-const range=parseRecallTimeRange(text,now)
+const range=parseRecallTimeRange(text,now,timeZone)
 const hits=index.search(text,{limit:10,excludeIds,...(range?{from:range.from,to:range.to}:{})})
 // 兜底只服务短指代续问（「后来呢」）；有实质内容的问句无命中就是无命中，
  // 不能拿最近几轮的词把无关旧话注入进来（实验发现无匹配注入5条闲聊）。

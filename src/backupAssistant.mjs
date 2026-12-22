@@ -1,4 +1,9 @@
 import {readChatStorage} from './largeChatStore.mjs'
+import {readHeavyLocal} from './idbStateStore.mjs'
+import {phoneLayoutKey} from './phoneGrid.mjs'
+import {widgetStorageKey} from './widgetContext.mjs'
+import {CANDY_KEY} from './candyCabinet.mjs'
+import {isChatComponentKey} from './backups.mjs'
 // Project a backup by stable assistant ID, never by its displayed name.
 import { collectReferencedAssetIds } from './attachmentRefs.mjs'
 import { pickActiveConversationIds, pickActiveMessagesFromSnapshot, restoreConversationLists } from './cloudRecovery.mjs'
@@ -70,9 +75,12 @@ function chatLocal(source, id, exporting) {
   // Keep legacy messages and their attachment references if there is no modern conversation list.
   if (!Object.hasOwn(conversations,id) && !Object.hasOwn(messages,id)) conversations[id] = []
   const assets = collectReferencedAssetIds({conversations,messages})
+  const widgetIds = new Set()
   // Older saved previews can have a stable attachment URL but no assetId.
   const visit = messages => {
     for (const message of messages ?? []) for (const attachment of message?.attachments ?? []) {
+      const widgetId=attachment?.widgetId||attachment?.assetId
+      if(attachment?.type==='application/x-qijian-widget'&&typeof widgetId==='string'&&/^[\w-]{1,80}$/.test(widgetId))widgetIds.add(widgetId)
       const match = typeof attachment?.preview === 'string' && attachment.preview.match(/^\/api\/attachments\/([0-9a-f-]{36})$/i)
       if (match) assets.add(match[1])
     }
@@ -97,7 +105,7 @@ function chatLocal(source, id, exporting) {
     }
     circle[key]=value
   }
-  return {conversations,messages,active,assets,circle}
+  return {conversations,messages,active,assets,circle,widgetIds}
 }
 function chatValues({conversations,messages,active,circle}, id, exportedAt) {
   const at = Number.isFinite(Date.parse(exportedAt)) ? new Date(exportedAt).toISOString() : '1970-01-01T00:00:00.000Z'
@@ -106,6 +114,42 @@ function chatValues({conversations,messages,active,circle}, id, exportedAt) {
   const current = pickActiveMessagesFromSnapshot(lists,chosen)
   return {[CONVS]:JSON.stringify({[id]:lists[id] ?? []}),[MESSAGES]:JSON.stringify({[id]:current[id] ?? []}),[ACTIVE]:JSON.stringify({[id]:chosen[id] ?? ''}),...(circle||{})}
 }
+function candyCabinets(raw){
+  const state=map(read(raw,null),'糖果柜备份')
+  return map(state.cabinets,'糖果柜归属')
+}
+function layoutDocument(raw){
+  const layout=map(read(raw,null),'互动组件备份')
+  if(typeof raw!=='string'||raw.length>128000||layout.schemaVersion!==1||layout.kind!=='desktop'||!Array.isArray(layout.items)||layout.items.length>48)throw Error('互动组件备份格式无效')
+  const seen=new Set()
+  const sizes={'1×1':[1,1],'2×1':[2,1],'2×2':[2,2],'4×2':[4,2],'4×4':[4,4]}
+  for(const row of layout.items){
+    if(!row||typeof row.id!=='string'||! /^[\w-]{1,80}$/.test(row.id)||seen.has(row.id))throw Error('互动组件编号无效')
+    const size=sizes[row.size]
+    if(!size||!['memory','dream','album','custom'].includes(row.type)||!Number.isInteger(row.x)||!Number.isInteger(row.y)||row.x<0||row.y<0||row.x+size[0]>4||row.y+size[1]>120)throw Error('互动组件尺寸或位置无效')
+    seen.add(row.id)
+  }
+  return layout
+}
+function scopeChatComponents(source,id,widgetIds){
+  const out={}
+  if(typeof source[CANDY_KEY]==='string'){
+    const cabinets=candyCabinets(source[CANDY_KEY])
+    if(Object.hasOwn(cabinets,id))out[CANDY_KEY]=JSON.stringify({version:1,cabinets:{[id]:cabinets[id]}})
+  }
+  const layoutKey=phoneLayoutKey(id)
+  if(widgetIds.size&&typeof source[layoutKey]==='string'){
+    const doc=layoutDocument(source[layoutKey])
+    const items=doc.items.filter(row=>row.type==='custom'&&widgetIds.has(row.id))
+    if(items.length)out[layoutKey]=JSON.stringify({...doc,items})
+  }
+  for(const widgetId of widgetIds){
+    const key=widgetStorageKey(id,widgetId)
+    for(const candidate of [key,key+'.interactive-state'])if(typeof source[candidate]==='string')out[candidate]=source[candidate]
+  }
+  return out
+}
+const currentComponent=(storage,key)=>storage===globalThis.localStorage?readHeavyLocal(key,storage):storage.getItem(key)
 function attachmentRows(container, ids) {
   if (!container || !Object.hasOwn(container,'attachments')) return {}
   return {attachments:rows(container.attachments,'附件备份').filter(row=>ids.has(row?.id))}
@@ -134,7 +178,7 @@ export function scopeAssistantBackup(payload, kind, id, {exporting = false, name
   const data = {local:{},server:{}, storageMode:backupStorageMode(payload,payload.kind)}
   if (kind === 'chat') {
     const chat = chatLocal(source,id,exporting)
-    data.local = chatValues(chat,id,payload.exportedAt)
+    data.local = {...chatValues(chat,id,payload.exportedAt),...scopeChatComponents(source,id,chat.widgetIds)}
     const chatSnapshot = scopedSnapshot(source, id, ['conversations', 'messages', 'activeConversationIds'])
     if (chatSnapshot) data.local[SNAPSHOT_KEY] = chatSnapshot
     if (payload.data.indexed !== undefined) data.indexed = attachmentRows(payload.data.indexed,chat.assets)
@@ -211,7 +255,32 @@ export function mergeAssistantChatRestore(storage, incoming, id) {
   }))
   // 群聊键与快照分片不是 per-assistant map，原样带回（快照由恢复侧
   // 字段级合并，群聊键本身即该群的完整记录）。
-  for (const [key, value] of Object.entries(incoming))
-    if (!chatKeys.includes(key) && typeof value === 'string') merged[key] = value
+  for (const [key, value] of Object.entries(incoming)) {
+    if(chatKeys.includes(key)||typeof value!=='string')continue
+    if(key===CANDY_KEY){
+      const own=candyCabinets(value)
+      if(Object.keys(own).length!==1||!Object.hasOwn(own,id))throw Error('糖果柜恢复归属无效')
+      const raw=currentComponent(storage,key),current=raw==null?{}:candyCabinets(raw)
+      merged[key]=JSON.stringify({version:1,cabinets:{...current,[id]:own[id]}})
+    }else if(key===phoneLayoutKey(id)){
+      const part=layoutDocument(value)
+      if(part.items.some(row=>row.type!=='custom'))throw Error('互动组件恢复范围无效')
+      const raw=currentComponent(storage,key),current=raw==null?[]:layoutDocument(raw).items
+      const ids=new Set(part.items.map(row=>row.id))
+      const items=[...current.filter(row=>!ids.has(row.id)),...part.items]
+      if(items.length>48)throw Error('互动组件恢复超过上限，原桌面未修改')
+      const rendered=JSON.stringify({...part,items})
+      if(rendered.length>128000)throw Error('互动组件恢复超过存储上限，原桌面未修改')
+      merged[key]=rendered
+    }else if(isChatComponentKey(key)){
+      // 范围二次校验：来自旧或手改文件的另一位助手存档不能混入。
+      const prefix='ai-home.widgetContext.'
+      if(!key.startsWith(prefix))throw Error('互动组件恢复范围无效')
+      const scope=JSON.parse(decodeURIComponent(key.slice(prefix.length).replace(/\.interactive-state$/,'')))
+      if(scope[2]!==id||key!==widgetStorageKey(id,scope[4])&&key!==widgetStorageKey(id,scope[4])+'.interactive-state')throw Error('互动组件恢复归属无效')
+      merged[key]=value
+    }else if(key.startsWith('ai-home.phoneLayout.')||key.startsWith('ai-home.widgetContext.'))throw Error('互动组件恢复键无效或含授权信息')
+    else merged[key]=value
+  }
   return merged
 }

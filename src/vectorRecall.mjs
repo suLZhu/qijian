@@ -390,16 +390,16 @@ export function semanticHits(rows, queryVector, { kind, limit = 8, minScore = 0.
 export async function runHistoryPreRetrieval({
   index, text, recent = [], now = Date.now(), excludeIds, queryVector = null,
   messageRows = [], model = '', rerank = null, budget = 1800, maxSegments = 3,
-  semanticIncomplete = false, cooldownMap = null, cooldownWindowMs = 2 * 3600000,
+  semanticIncomplete = false, cooldownMap = null, cooldownWindowMs = 2 * 3600000, timeZone,
 } = {}) {
   const started = Date.now()
   const query = String(text || '')
   // 明确时间问句（昨天说的…）四路都受同一范围约束，不拿今天的同词
   // 原文替代；今天/最近等当下词不硬锁（P1-12，见 parseRecallTimeRange）。
-  const range = parseRecallTimeRange(query, now)
+  const range = parseRecallTimeRange(query, now, timeZone)
   const inRange = at => { if (!range) return true; const t = Date.parse(at || ''); return Number.isFinite(t) && t >= range.from && t < range.to }
   const [keyword, semantic] = await Promise.all([
-    Promise.resolve().then(() => index ? historyPreflight(index, query, recent, { now, excludeIds, budget: 100000 }) : { hits: [], diagnostic: null }),
+    Promise.resolve().then(() => index ? historyPreflight(index, query, recent, { now, excludeIds, budget: 100000, timeZone }) : { hits: [], diagnostic: null }),
     Promise.resolve().then(() => semanticHits(messageRows, queryVector, { kind: 'message', limit: 8, model: model || undefined })),
   ])
   const merged = new Map()
@@ -433,7 +433,7 @@ export async function runHistoryPreRetrieval({
     if (excludeIds?.has(row.refId) || !inRange(row.at)) continue
     // 向量行是旧快照：入上下文前按当前索引状态复核。已删/已排除/私密来源
     // 已不在索引里，一律不注入；仍在的用当前原文，不用旧 snippet。
-    const current = index?.get ? index.get(row.sessionId, row.refId) : null
+    const current = index?.get ? index.get(row.sessionId, row.refId, query) : null
     if (index && !current) continue
     if (current && !inRange(current.at)) continue
     add({ id: row.refId, sessionId: row.sessionId, title: current?.title || row.title, role: current?.role || row.role,

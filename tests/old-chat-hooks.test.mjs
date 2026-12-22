@@ -48,3 +48,14 @@ test('自然复述和短追问继承本窗话题，换话题不复用；明确�
  assert.doesNotMatch(found,/别的词/)
  assert.equal(await findOldChatHook(original.slice(2),'纸风车展签写的哪四个字？',[],{sessionId:'new',now:march}),'')
 })
+
+test('跨窗钩子排除明确冷却的来源 ID，不排无关 ID；指定最近日期不回退到几月前',async()=>{
+ const old=[{id:'old',messages:[
+   msg('cool','我也想搞小手机挣钱，哈哈'),
+   msg('other','我也想搞小手机做笔记'),
+ ]}]
+ const opts={sessionId:'new',now:march,timeZone:'Asia/Shanghai'}
+ assert.match(await findOldChatHook(old,query,[],{...opts,excludeIds:new Set(['cool'])}),/做笔记/)
+ assert.match(await findOldChatHook(old,query,[],{...opts,excludeIds:new Set(['other'])}),/挣钱/)
+ assert.equal(await findOldChatHook(old,'前些天说的小手机呢',[],opts),'')
+})

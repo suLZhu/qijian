@@ -5,6 +5,7 @@ import {isPrivateMemory} from './memoryPrivacy.mjs'
 import {asksForOlderChat} from './contextCompression.mjs'
 import {memoryHistoryAllowed} from './memoryContinuity.mjs'
 import {asksExplicitRecall,stripRecallCues} from './explicitRecall.mjs'
+import {parseRecallTimeRange} from './historyIndex.mjs'
 
 const MIN_AGE=86400000 // 放松：一天前的跨窗原话即可钩回
 const MAX_SCAN=30000
@@ -54,10 +55,11 @@ export function recurringTopicHooks(query){
   return [...result]
 }
 
-export async function findOldChatHook(conversations,query,ledger,{sessionId='',now=Date.now(),timeZone,signal,deadlineMs=800}={}){
+export async function findOldChatHook(conversations,query,ledger,{sessionId='',now=Date.now(),timeZone,signal,deadlineMs=800,excludeIds}={}){
   const hooks=recurringTopicHooks(query)
   if(!hooks.length||!Array.isArray(ledger)||signal?.aborted)return ''
   const explicit=asksExplicitRecall(query)
+  const range=parseRecallTimeRange(query,now,timeZone)
   const requireOld=!explicit&&!asksForOlderChat(query)&&!retrospective.test(query)
   const deadline=performance.now()+deadlineMs
   const known=ledger.filter(row=>row.life?.v===1)
@@ -71,9 +73,9 @@ export async function findOldChatHook(conversations,query,ledger,{sessionId='',n
       if(scanned++>=MAX_SCAN||signal?.aborted||performance.now()>deadline)break scan
       if(scanned%220===0)await yieldToApp()
       const message=window.messages[i]
-      if(message?.role!=='user'||!message.id||message.nonFactual||message.taskRunId||isPrivateMemory(message)||message.attachments?.length)continue
+      if(message?.role!=='user'||!message.id||excludeIds?.has(message.id)||message.nonFactual||message.taskRunId||isPrivateMemory(message)||message.attachments?.length)continue
       const at=Date.parse(message.at||'')
-      if(!Number.isFinite(at)||at>now||(requireOld&&now-at<MIN_AGE)||typeof message.content!=='string')continue
+      if(!Number.isFinite(at)||at>now||(range&&(at<range.from||at>=range.to))||(requireOld&&now-at<MIN_AGE)||typeof message.content!=='string')continue
       const raw=message.content.trim()
       if(raw.length<3||raw.length>500||/[？?]|(?:谁|什么|哪(?:儿|里|几|四个字)|多少|怎么)(?:了|来着)?[。！!\s]*$/u.test(raw)||sensitive.test(raw)||redirection.test(raw)||stayHere.test(raw))continue
       const normalized=normalize(raw)

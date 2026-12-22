@@ -6,7 +6,7 @@ import {parseNaturalTimeRange} from './historyIndex.mjs'
 const def=(name,description,properties,required=[])=>({type:'function',function:{name,description,parameters:{type:'object',properties,required,additionalProperties:false}}})
 export const workflowBuiltinToolDefs=[
   def('search_history','搜索同一助手全部可访问聊天历史（跨窗口），带证据锚点。没命中不等于没发生，可换关键词重试，禁止编造。',{query:{type:'string',description:'关键词或短句'},limit:{type:'number'},role:{type:'string',enum:['user','assistant']}},['query']),
-  def('read_context','查看 search_history 命中消息前后若干轮对话。',{sessionId:{type:'string'},messageId:{type:'string'},radius:{type:'number'}},['sessionId','messageId']),
+  def('read_context','查看 search_history 命中消息前后若干轮对话；长消息用 contentOffset 定位、nextOffset 续读。',{sessionId:{type:'string'},messageId:{type:'string'},radius:{type:'number'},offset:{type:'number'}},['sessionId','messageId']),
   def('search_by_time','按时间范围查询历史，可带关键词；时间可用自然表达如昨天上午、上周。',{when:{type:'string'},until:{type:'string'},query:{type:'string'},limit:{type:'number'}},['when']),
   def('web_search','联网搜索网页，返回标题、链接和摘要。查最新信息、新闻、资料时用。',{query:{type:'string',description:'搜索词'}},['query']),
   def('web_read','自主读一个公开网页：给 URL 提取标题、正文、主链接转 Markdown；GitHub 公开仓库可读信息/README/目录/分支，按 path 读源码；长文用 offset 续读。搜索结果链接可直接喂进来跟进，不弹浏览器。',{url:{type:'string',description:'公开网页或 GitHub 仓库 URL'},offset:{type:'number'},limit:{type:'number'},path:{type:'string',description:'GitHub 仓库内路径（可选）'},ref:{type:'string',description:'GitHub 分支（可选）'}},['url']),
@@ -19,7 +19,7 @@ const clip=(s,n)=>String(s||'').replace(/\s+/g,' ').trim().slice(0,n)
 // index: historyIndex 实例（调用方已 sync 并做隐私过滤）
 // webSearch(query,signal)->{results:[{title,url,snippet}]}
 // weather(city,signal)->string 实况
-export function createWorkflowBuiltinExecutor({index,webSearch,webRead,weather,defaultCity='',now=Date.now}){
+export function createWorkflowBuiltinExecutor({index,webSearch,webRead,weather,defaultCity='',now=Date.now,timeZone}){
   return async function executeBuiltin(name,args={},signal){
     signal?.throwIfAborted()
     if(name==='search_history'){
@@ -31,11 +31,11 @@ export function createWorkflowBuiltinExecutor({index,webSearch,webRead,weather,d
         :'翻了旧聊天「'+query+'」，没有命中（没命中不等于没发生）。'}
     }
     if(name==='read_context'){
-      const rows=index.readContext(String(args.sessionId||''),String(args.messageId||''),Number(args.radius)||2)
+      const rows=index.readContext(String(args.sessionId||''),String(args.messageId||''),args.radius==null?(args.offset==null?2:0):Number(args.radius),{offset:args.offset==null?undefined:Number(args.offset)})
       return {ok:true,rows,summary:rows.length?'看了命中消息前后 '+rows.length+' 条原文。':'没找到该锚点，可能已删除或受保护。'}
     }
     if(name==='search_by_time'){
-      const range=parseNaturalTimeRange(String(args.when||''),now())||{from:Date.parse(String(args.when||'')),to:args.until?Date.parse(String(args.until)):now()}
+      const range=parseNaturalTimeRange(String(args.when||''),now(),timeZone)||{from:Date.parse(String(args.when||'')),to:args.until?Date.parse(String(args.until)):now()}
       const hits=index.searchByTime({from:range.from,to:range.to,query:String(args.query||''),limit:Number(args.limit)||8})
       return {ok:true,range,hits,summary:hits.length
         ?'按时间翻了旧聊天，命中 '+hits.length+' 条：'+hits.slice(0,3).map(h=>'['+(h.role==='user'?'用户':'助手')+'] '+clip(h.content,120)).join('；')

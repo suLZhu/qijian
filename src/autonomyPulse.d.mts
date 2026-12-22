@@ -24,7 +24,7 @@ export type PulseEnvironment = {
   timeZone?:string;lastInteractionAt?:number;emotion?:{primary?:string;intensity?:number;updatedAt?:number};
   unresolvedCount?:number;dreamAt?:number;lockAt?:number;
 }
-export type PulseDecisionContext = {assistantId:string;dominant:PulseDrive;drives:PulseDrives;eligible:PulseActionType[];signal:AbortSignal}
+export type PulseDecisionContext = {assistantId:string;dominant:PulseDrive;drives:PulseDrives;eligible:PulseActionType[];signal:AbortSignal;turnId:string}
 export type PulseActionContext = {assistantId:string;dominant:PulseDrive;signal:AbortSignal;turnId:string;quiet:boolean;canFallback:boolean}
 type PulseStorage = Pick<Storage,'getItem'|'setItem'>
 export function readPulse(assistantId:string,storage?:PulseStorage):PulseState
@@ -37,6 +37,7 @@ export function pulseActivityCounts(state:PulseState,timeZone?:string,now?:numbe
 export type AutonomyGate={allowed:boolean;reason:''|'disabled'|'quiet'|'daily-cap';retryAt:number;usedToday:number;cap:number;message:string}
 export function autonomyGateState(state:PulseState,options?:{now?:number;timeZone?:string}):AutonomyGate
 export function autonomyGate(assistantId:string,options?:{now?:number;timeZone?:string;storage?:PulseStorage}):AutonomyGate
+export function pulseNextWakeAt(id:string,options?:{now?:number;timeZone?:string;storage?:PulseStorage}):number
 export function recordAutonomyMessage(assistantId:string,options?:{now?:number;timeZone?:string;storage?:PulseStorage}):number|null
 export function scorePulse(previous:PulseState,environment?:PulseEnvironment,now?:number):PulseState
 export function parsePulseDecision(decision:unknown,eligible?:ReadonlyArray<PulseActionType>):PulseAction[]

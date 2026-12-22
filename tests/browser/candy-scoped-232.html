@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><pre id="result">RUNNING</pre><script type="module">
+import {warmupIdbState,readHeavyLocal,writeHeavyLocal,overlayIdbBackupLocal} from '/src/idbStateStore.mjs'
+import {runCandyTool,CANDY_KEY,normalizeCandyState} from '/src/candyCabinet.mjs'
+import {collectBackupLocal,makeBackupEnvelope,localKeysForRestore} from '/src/backups.mjs'
+import {scopeAssistantBackup} from '/src/backupAssistant.mjs'
+import {executeBackupRestore} from '/src/backupRestore.mjs'
+import {phoneLayoutKey} from '/src/phoneGrid.mjs'
+import {widgetStorageKey} from '/src/widgetContext.mjs'
+const A='assistant-candy-a',B='assistant-candy-b',conv='ai-home.conversations';const check=(v,m)=>{if(!v)throw Error(m)}
+const run=(owner,note)=>runCandyTool('candy_collect',{messageId:owner,newJar:{name:owner+' jar'},note,idempotencyKey:'stable-test'},{assistantId:owner,load:()=>readHeavyLocal(CANDY_KEY),save:raw=>writeHeavyLocal(CANDY_KEY,raw),resolveMessage:async()=>{await new Promise(r=>setTimeout(r,50));return {messageId:owner,conversationId:'conv',senderId:'user',senderName:'user',role:'user',text:owner+' 原话',at:'2026-12-22T08:00:00Z',source:'private'}}})
+try{
+ await warmupIdbState()
+ const [a,b]=await Promise.all([run(A,'A 背面感想'),run(B,'B 背面感想')]);check(a.ok&&b.ok,'并发失败')
+ const snapshot=normalizeCandyState(readHeavyLocal(CANDY_KEY)).state;check(snapshot.cabinets[A].candies[0].note==='A 背面感想'&&snapshot.cabinets[B].candies[0].note==='B 背面感想','并发丢糖')
+ const layoutKey=phoneLayoutKey(A),storageKey=widgetStorageKey(A,'app-a')
+ const layout=(id)=>JSON.stringify({schemaVersion:1,kind:'desktop',items:[{id,type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{title:id,config:{html:'<p>'+id+'</p>'}}}]})
+ localStorage.setItem(conv,JSON.stringify({[A]:[{id:'a',messages:[{role:'assistant',content:'组件',attachments:[{type:'application/x-qijian-widget',widgetId:'app-a'}]}]}],[B]:[]}))
+ await writeHeavyLocal(layoutKey,layout('app-a'));localStorage.setItem(storageKey,'{"score":35}')
+ const local=collectBackupLocal(localStorage,'chat');await overlayIdbBackupLocal(local)
+ const payload=scopeAssistantBackup(makeBackupEnvelope('chat',local),'chat',A,{exporting:true})
+ check(!JSON.stringify(payload).includes('B 背面感想'),'备份泄露另一人糖纸')
+ // 还原前把 A 的糖/组件换成旧状态，B 多出真实私人修改。实际重镜像层与恢复函数。
+ const changed=JSON.parse(readHeavyLocal(CANDY_KEY));changed.cabinets[A].candies=[];changed.cabinets[B].candies[0].note='B 更新的感想';await writeHeavyLocal(CANDY_KEY,JSON.stringify(changed))
+ await writeHeavyLocal(layoutKey,layout('new-app'));localStorage.setItem(storageKey,'{"score":0}')
+ await executeBackupRestore({storage:localStorage,local:localKeysForRestore(payload,'chat'),chatAssistant:A,applyIndexed:async()=>async()=>{},syncServer:async()=>{}})
+ const restored=normalizeCandyState(readHeavyLocal(CANDY_KEY)).state
+ check(restored.cabinets[A].candies[0].snapshot.text===A+' 原话'&&restored.cabinets[A].candies[0].note==='A 背面感想','A 糖纸原话/感想未恢复')
+ check(restored.cabinets[B].candies[0].note==='B 更新的感想','B 被旧备份覆盖')
+ check(JSON.parse(readHeavyLocal(layoutKey)).items.map(x=>x.id).join()==='new-app,app-a','组件恢复破坏其他应用')
+ check(localStorage.getItem(storageKey)==='{"score":35}','运行存档未恢复')
+ document.querySelector('#result').textContent='PASS'
+}catch(error){document.querySelector('#result').textContent='FAIL '+error.stack;throw error}
+</script></html>

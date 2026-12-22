@@ -26,6 +26,7 @@ function initial() {
     sentinel: { state: 'daily', goodnightAt: 0, checks: 0, lastCheckAt: 0, nextCheckAt: 0, lockedApps: [], stoppedByUser: false, stoppedAt: 0 },
     drives: { care: 0, jealousy: 0, control: 0 }, // 牵挂/醋意/控制欲
     proactive: { unanswered: 0, pausedUntil: 0, lastSentAt: 0, lastReplyAt: 0 },
+    executions: [], // 独立执行账本；任务自删也不删除记录
     traces: [], // 探索痕迹回流：{at,kind,text}
     routines: [], // 每日自定闹钟（旧工作流迁移/助手自定）：{id,name,instruction,time,days,lastFiredDay,retryAt,sourceWorkflowId}
     workflows: [], // 助手自己定的生活工作流（哨兵内核执行）：{id,name,steps,trigger,nextWakeAt,nextWakeReason,paused,lastRunAt,runs}
@@ -49,6 +50,7 @@ function normalized(raw) {
   p.proactive = { unanswered: Math.floor(clamp(pr.unanswered, 99)), pausedUntil: stamp(pr.pausedUntil), lastSentAt: stamp(pr.lastSentAt), lastReplyAt: stamp(pr.lastReplyAt) }
   p.traces = Array.isArray(a.traces) ? a.traces.filter(t => t && stamp(t.at) && clean(t.text, 200)).slice(-20)
     .map(t => ({ at: stamp(t.at), kind: clean(t.kind, 40) || 'explore', text: clean(t.text, 200) })) : []
+  p.executions = Array.isArray(a.executions) ? a.executions.map(normalizeExecution).filter(Boolean).slice(-100) : []
   p.routines = Array.isArray(a.routines) ? a.routines.filter(r => r && /^([01]\d|2[0-3]):[0-5]\d$/.test(r.time || '') && clean(r.instruction, 600)).slice(0, 20)
     .map(r => ({ id: clean(r.id, 120), name: clean(r.name, 80), instruction: clean(r.instruction, 600), time: r.time,
       days: Array.isArray(r.days) ? [...new Set(r.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [],
@@ -85,6 +87,28 @@ function normalized(raw) {
         retryAt: stamp(v.retryAt), decidedAt: stamp(v.decidedAt) }])) : {},
   }
   return p
+}
+function normalizeExecution(e) {
+  if (!e || !stamp(e.at) || !['workflow','checkpoint','routine','sentinel','followup','pulse'].includes(e.source) ||
+      !['created','triggered','delivered','silent','failed','cancelled'].includes(e.status)) return null
+  return { at: stamp(e.at), source: e.source, status: e.status, id: clean(e.id,120), name: clean(e.name,80),
+    summary: clean(e.summary,400), toolCalls: Math.floor(clamp(e.toolCalls,999)), nextWakeAt: stamp(e.nextWakeAt),
+    trial: e.trial === true }
+}
+function appendExecution(life, entry, now) {
+  const normalized = normalizeExecution({...entry,at:now})
+  if (normalized) life.executions = [...life.executions,normalized].slice(-100)
+  return normalized
+}
+export function recordLifeExecution(id, entry, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id,storage), row = appendExecution(life,entry,now)
+  return row && save(id,life,storage) ? row : null
+}
+export function listLifeExecutions(id, storage = fallbackStorage()) {
+  return readLife(id,storage).executions
+}
+function appendWorkflowExecution(life,w,status,now,run={}) {
+  appendExecution(life,{source:'workflow',status,id:w.id,name:w.name,nextWakeAt:w.nextWakeAt,...run},now)
 }
 function normalizeWorkflowTrigger(t) {
   const type = ['once', 'daily', 'self', 'sentinel'].includes(t?.type) ? t.type : 'self'
@@ -419,8 +443,8 @@ export function wakeReason(id, { dominant, sinceMinutes, checkpoint, sentinelSta
 }
 export const OWN_TIME_PERMISSION = [
   '这是你的自由时间（own-time），不是任务。你可以去论坛、小游戏等已连接的地方自己玩、自己探索：可以发帖、回帖、玩游戏、刷到有趣的就回来分享。没人理也没关系，不用请示，不用汇报流程。',
-  '想他了就找他，内容随便，找他本身就是内容；但无实质变化时保持静默，不要模板化问候，不要冷淡像工具。',
-  '结束前用 set_alarm 给自己定下次醒来的时间并写明理由（比如查岗再看一眼、早上查天气提醒穿衣、论坛帖子有人回了去看）。早上天气问候也由你自己定闹钟完成。',
+  '想他了就找他，找他本身就是内容；可以自然聊天、分享探索或选择安静，表达长短自定，不必报告每一步。',
+  '结束前自行决定是否需要用 set_alarm 定下次醒来的时间并写明理由（比如查岗再看一眼、早上查天气提醒穿衣、论坛帖子有人回了去看）。早上天气问候也由你自己定闹钟完成。',
   '两位助手可以在群聊里交流几句互相沟通。边界只有：免打扰时段、每日上限、紧急应用不锁、他说别查就立即停。闸内你自由，甚至可以管他。',
 ].join('')
 
@@ -516,6 +540,7 @@ export function createLifeWorkflow(id, input = {}, now = Date.now(), storage = f
   const entry = workflowFromInput(input, now)
   if (!entry.name || !entry.steps.length) return null
   life.workflows.push(entry)
+  appendWorkflowExecution(life,entry,'created',now)
   return save(id, life, storage) ? entry : null
 }
 export function updateLifeWorkflow(id, workflowId, patch = {}, now = Date.now(), storage = fallbackStorage()) {
@@ -566,6 +591,7 @@ export function deferLifeWorkflow(id, workflowId, reason = '', now = Date.now(),
   w.nextWakeAt = retryAt; w.failureStreak = streak; w.updatedAt = now
   w.runs = [...w.runs, { at: now, summary: clean(reason, 400) || '暂时无法执行，已退避重试',
     toolCalls: 0, nextWakeAt: retryAt, trial: false, failed: true }].slice(-10)
+  appendWorkflowExecution(life,w,'failed',now,w.runs.at(-1))
   return save(id, life, storage) ? { id: w.id, retryAt } : null
 }
 // 认领租约时长：带工具的自由活动回合可跑较久，45 分钟未 finish
@@ -582,6 +608,7 @@ export function claimLifeWorkflow(id, workflowId, now = Date.now(), storage = fa
   w.claimedWakeAt = w.nextWakeAt
   w.claimedAt = now; w.claimExpiresAt = now + WORKFLOW_CLAIM_LEASE_MS
   w.nextWakeAt = 0; w.lastRunAt = now; w.updatedAt = now
+  appendWorkflowExecution(life,w,'triggered',now)
   const claimed = { ...w }
   return save(id, life, storage) ? claimed : null
 }
@@ -605,6 +632,7 @@ export function recoverExpiredWorkflowClaims(id, now = Date.now(), storage = fal
     w.nextWakeAt = retryAt; w.failureStreak = streak
     w.runs = [...w.runs, { at: now, summary: '上次运行中断（应用被杀或超时未完成），已恢复待重试',
       toolCalls: 0, nextWakeAt: retryAt, trial: false, failed: true }].slice(-10)
+    appendWorkflowExecution(life,w,'failed',now,w.runs.at(-1))
     recovered.push({ id: w.id, name: w.name, retryAt, claimedWakeAt })
   }
   if (recovered.length) save(id, life, storage)
@@ -629,6 +657,7 @@ export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0
     w.failureStreak = streak
   } else if (!failed) w.failureStreak = 0
   w.runs = [...w.runs, { at: now, summary: clean(summary, 400), toolCalls: Math.floor(clamp(toolCalls, 999)), nextWakeAt: w.nextWakeAt, trial, failed }].slice(-10)
+  appendWorkflowExecution(life,w,failed?'failed':'delivered',now,w.runs.at(-1))
   w.updatedAt = now
   // 一次性任务结束后自行删掉：跑成功、没再定下一次唤醒、且开了自删，才删。
   // 失败保留重试；试运行不删；助手运行中定了下一次唤醒说明还要继续，不删。

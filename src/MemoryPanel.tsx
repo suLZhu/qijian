@@ -312,12 +312,12 @@ function MidTermCard({person,sourceConversations,onOrganize}:{person:string;sour
         <div className="memory-auto-rules"><ExpandableTextarea fieldLabel="详细摘要" rows={4} maxLength={1600} value={draftDetail} onChange={e=>setDraftDetail(e.target.value)}/></div>
         <div className="memory-auto-rules"><ExpandableTextarea fieldLabel="每日重点（一行一条）" rows={3} maxLength={1000} value={draftHighlights} onChange={e=>setDraftHighlights(e.target.value)}/></div>
         <div className="memory-auto-actions">
-          <button type="button" onClick={()=>{correctMidTermDay(person,day.date,{detail:draftDetail,highlights:draftHighlights.split('\n')});setEditing('');refresh();setNotice(day.date+' 已纠正，整理轮不会覆盖。')}}>保存纠正</button>
+          <button type="button" onClick={()=>{try{correctMidTermDay(person,day.date,{detail:draftDetail,highlights:draftHighlights.split('\n')});setEditing('');refresh();setNotice(day.date+' 已纠正，整理轮不会覆盖。')}catch(error){setNotice(String((error as Error)?.message||'保存失败'))}}}>保存纠正</button>
           <button type="button" onClick={()=>setEditing('')}>取消</button>
         </div>
       </>:<div className="memory-auto-actions">
         <button type="button" onClick={()=>{setEditing(day.date);setDraftDetail(day.detail);setDraftHighlights(day.highlights.join('\n'))}}>纠正</button>
-        {(day.manual.detail||day.manual.highlights)&&<button type="button" onClick={()=>{correctMidTermDay(person,day.date,{restoreAuto:true});refresh();setNotice(day.date+' 已恢复自动整理。')}}>恢复自动</button>}
+        {(day.manual.detail||day.manual.highlights)&&<button type="button" onClick={()=>{try{correctMidTermDay(person,day.date,{restoreAuto:true});refresh();setNotice(day.date+' 已恢复自动整理。')}catch(error){setNotice(String((error as Error)?.message||'保存失败'))}}}>恢复自动</button>}
       </div>}
     </article>)}
   </section>

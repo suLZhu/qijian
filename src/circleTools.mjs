@@ -48,7 +48,7 @@ export async function runCircleToolTurn({messages,tools,request,execute,signal,r
         const {args}=normalizeToolArguments(parsed,schema)
         const problem=requiredArgumentProblem(args,schema,name)
         if(problem)throw Error(problem)
-        const key=toolCallSignature(name,args)
+        const key=toolCallSignature(name,args)+(name==='coread_read'&&args.chapterIndex===undefined&&args.offset===undefined?':cursor:'+call.id:'')
         if(executed.has(key))throw Error('本轮已用相同参数调用过该工具，未重复执行')
         if(!budget.tryStartTool())throw Error('本轮工具达到上限')
         executed.add(key)

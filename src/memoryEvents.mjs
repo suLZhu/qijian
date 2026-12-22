@@ -14,6 +14,24 @@ import { injectionEvidenceCooling, recallQueryTerms } from './explicitRecall.mjs
 const trim = x => typeof x === 'string'? x.trim(): ''
 const validTime = x => { const t = Date.parse(x || ''); return Number.isFinite(t)? t: 0}
 
+function settleThread(thread){
+thread.nodes.sort((a,b)=>validTime(a.at)-validTime(b.at)||Number(!!a.superseded)-Number(!!b.superseded))
+let completed=false,latest=null
+for(const node of thread.nodes){
+if(node.kind==='mention')continue
+if(completed&&node.status!=='done'&&node.kind!=='reopen'){
+// Legacy open progress after a completed event is a mention unless explicitly reopened.
+node.kind='mention';continue
+}
+if(node.kind==='reopen')completed=false
+else if(node.kind==='done'||node.status==='done')completed=true
+if(!node.superseded||!latest||node.kind==='done'||node.kind==='reopen')latest=node
+}
+thread.latest=latest||thread.nodes.at(-1)
+thread.startedAt=thread.nodes[0].at
+thread.updatedAt=thread.latest.at
+thread.status=completed?'done':'open'
+}
 export function deriveEventThreads(rows, { person} = {}) {
 const threads = new Map()
 for (const row of Array.isArray(rows)? rows: []) {
@@ -47,12 +65,7 @@ status: node.status === 'done' || node.kind === 'done' ? 'done'
 }
 const out = [...threads.values()].filter(thread => thread.nodes.length)
 for (const thread of out) {
-thread.nodes.sort((a, b) => validTime(a.at) - validTime(b.at) || Number(!!a.superseded) - Number(!!b.superseded))
-// superseded 节点保留在时间线，但状态/最新进展以未退役节点为准。
-thread.latest = [...thread.nodes].reverse().find(node => !node.superseded) || thread.nodes.at(-1)
-thread.startedAt = thread.nodes[0].at
-thread.updatedAt = thread.latest.at
-thread.status = thread.latest.kind === 'done' || thread.latest.status === 'done'? 'done': 'open'
+settleThread(thread)
 }
 // 进行中的在前，各自按最新进展倒序。
 return out.sort((a, b) => (a.status === b.status
@@ -118,7 +131,7 @@ return eventProgressSelection(rows, person, query, options).context
 const foldEventText = text => trim(text).normalize('NFKC').toLowerCase().replace(/[。！？.!?\s]+$/u, '')
 export function mergeMidTermEvents(threads, days) {
 const out = (Array.isArray(threads) ? threads : []).map(thread => ({
-...thread, nodes: [...thread.nodes], recordIds: [...thread.recordIds],
+...thread, nodes: thread.nodes.map(node=>({...node})), recordIds: [...thread.recordIds],
 }))
 const seen = new Set()
 for (const thread of out) for (const node of thread.nodes) seen.add(foldEventText(node.text))
@@ -144,11 +157,7 @@ else out.push({ id: 'midterm:' + folded, title: text.slice(0, 60), status: 'open
 }
 }
 for (const thread of out) {
-thread.nodes.sort((a, b) => validTime(a.at) - validTime(b.at) || Number(!!a.superseded) - Number(!!b.superseded))
-thread.latest = [...thread.nodes].reverse().find(node => !node.superseded) || thread.nodes.at(-1)
-thread.startedAt = thread.nodes[0].at
-thread.updatedAt = thread.latest.at
-thread.status = thread.latest.kind === 'done' || thread.latest.status === 'done' ? 'done' : 'open'
+settleThread(thread)
 }
 return out.sort((a, b) => (a.status === b.status
 ? validTime(b.updatedAt) - validTime(a.updatedAt)

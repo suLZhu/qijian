@@ -187,16 +187,29 @@ export function normalizeMiniPhone(raw, assistants = []) {
   const spaces = {}
   for (const id of SPACE_IDS) spaces[id] = cleanSpace(id, source.spaces?.[id])
   const ids = (assistants || []).map(row => String(row?.id || '')).filter(Boolean).slice(0, 2)
+  // 空房可补位；曾有主人的房间要按原身份保留，不能把旧主人的私人
+  // 便签/照片/积木交给新主人。恢复旧助手时可重新领回自己的房间。
+  const detachedSpaces = Object.create(null)
+  for (const [owner, room] of Object.entries(source.detachedSpaces || {})) {
+    if (owner && room?.assistantId === owner) detachedSpaces[owner] = cleanSpace('space_1', room)
+  }
   const bound = new Set()
   for (const id of ['space_1', 'space_2']) {
-    if (spaces[id].assistantId && ids.includes(spaces[id].assistantId) && !bound.has(spaces[id].assistantId)) {
-      bound.add(spaces[id].assistantId)
-    } else spaces[id].assistantId = ''
+    const owner = spaces[id].assistantId
+    if (owner && ids.includes(owner) && !bound.has(owner)) {
+      bound.add(owner); delete detachedSpaces[owner]
+    } else if (owner) {
+      if (!bound.has(owner)) detachedSpaces[owner] = spaces[id]
+      spaces[id] = cleanSpace(id, null)
+    }
   }
   for (const id of ['space_1', 'space_2']) {
     if (!spaces[id].assistantId) {
       const next = ids.find(assistantId => !bound.has(assistantId))
-      if (next) { spaces[id].assistantId = next; bound.add(next) }
+      if (next) {
+        if (detachedSpaces[next]) { spaces[id] = cleanSpace(id, detachedSpaces[next]); delete detachedSpaces[next] }
+        spaces[id].assistantId = next; bound.add(next)
+      }
     }
   }
   return {
@@ -204,6 +217,7 @@ export function normalizeMiniPhone(raw, assistants = []) {
     activeSpaceId: SPACE_IDS.includes(source.activeSpaceId) ? source.activeSpaceId : 'public',
     openFolderId: str(source.openFolderId, 80) || null,
     spaces,
+    ...(Object.keys(detachedSpaces).length ? {detachedSpaces} : {}),
     ...(broken ? { broken: true, brokenRaw: typeof raw === 'string' ? raw : (data?.brokenRaw ?? null) } : {}),
   }
 }
@@ -264,7 +278,7 @@ function countItems(list) {
 // ensureAppItem 把单个应用补进自己房间。返回是否改动。
 function findAppItem(items, refId) {
   for (const item of items || []) {
-    if (item?.props?.refId === refId) return item
+    if (item?.type==='widget'&&item?.props?.variant==='app'&&item?.props?.refId === refId) return item
     const nested = item?.props?.children
     if (Array.isArray(nested)) { const hit = findAppItem(nested, refId); if (hit) return hit }
   }
@@ -274,6 +288,8 @@ export function ensureAppItems(state, assistantId, widgets) {
   const space = spaceForAssistant(state, assistantId)
   if (!space) return false
   let changed = false
+  const newRefs=new Set((widgets||[]).filter(row=>row?.id&&!findAppItem(space.items,row.id)).map(row=>row.id))
+  if(countItems(space.items)+newRefs.size>MAX_ITEMS)throw Error('桌面放满了，应用尚未挂载')
   for (const row of widgets || []) {
     if (!row?.id) continue
     const existing = findAppItem(space.items, row.id)
@@ -284,6 +300,7 @@ export function ensureAppItems(state, assistantId, widgets) {
       if (emoji && existing.props.emoji !== emoji) { existing.props.emoji = emoji; changed = true }
     }
     if (!existing) {
+      if (countItems(space.items) >= MAX_ITEMS) throw Error('桌面放满了，应用尚未挂载')
       space.items.push({
         id: 'app-' + row.id, type: 'widget', size: '1x1',
         props: { variant: 'app', title: str(row.title, 40), text: '', emoji: str(row.emoji, 8), bg: '', targetDate: '', code: '', refId: row.id },
@@ -346,12 +363,20 @@ export function applyMiniPhoneOperation(state, assistantId, args = {}, { widgets
       ? 'photo 需要 image（https 链接或 data:image）；没有图片可改用 note/widget，图标可选不填自动生成'
       : '积木无效：type 需为 icon/folder/note/photo/widget；图标 emoji 可选，不填自动生成')
     const clean = stripInternal(item)
+    const validateRefs = row => {
+      const ref = row.type === 'widget' && row.props.variant === 'app' ? row.props.refId
+        : row.type === 'icon' && row.props.action?.kind === 'app' ? row.props.action.target : null
+      if (ref !== null && !(widgets || []).some(w => w.id === ref)) throw Error('这个应用不在你自己的桌面上，请先挂载有效组件')
+      if (row.type === 'folder') row.props.children.forEach(validateRefs)
+    }
+    validateRefs(clean)
     const existing = locate(space, clean.id)
     if (existing) {
+      if (countItems(space.items) - countItems([existing.item]) + countItems([clean]) > MAX_ITEMS) throw Error('桌面放满了，先删掉一些再放')
       existing.parentList[existing.parentList.indexOf(existing.item)] = clean
       result = { ok: true, id: clean.id, message: '已更新' }
     } else {
-      if (countItems(space.items) >= MAX_ITEMS) throw Error('桌面放满了，先删掉一些再放')
+      if (countItems(space.items) + countItems([clean]) > MAX_ITEMS) throw Error('桌面放满了，先删掉一些再放')
       const folderId = str(args.folderId ?? rawItem.folderId, 80)
       if (folderId) {
         const folder = locate(space, folderId)?.item
@@ -382,6 +407,7 @@ export function applyMiniPhoneOperation(state, assistantId, args = {}, { widgets
       if (item) found = locate(space, item.id)
       else {
         if (!folderId) return { state: next, result: { ok: true, message: '它本来就在桌面顶层' }, changed: false }
+        if(countItems(space.items)>=MAX_ITEMS)throw Error('桌面放满了，先删掉一些再放')
         folder.props.children.push({
           id: 'app-' + refId, type: 'widget', size: '1x1',
           props: { variant: 'app', title: str(args.title, 40), text: '', emoji: str(args.emoji ?? args.icon, 8), bg: '', targetDate: '', code: '', refId },
@@ -399,7 +425,7 @@ export function applyMiniPhoneOperation(state, assistantId, args = {}, { widgets
   } else if (operation === 'reorder_items' || operation === 'reorder') {
     const ids = Array.isArray(args.ids) ? args.ids.map(id => str(id, 80)).filter(Boolean) : []
     const byId = new Map(space.items.map(item => [item.id, item]))
-    const ordered = ids.map(id => byId.get(id)).filter(Boolean)
+    const ordered = [...new Set(ids)].map(id => byId.get(id)).filter(Boolean)
     for (const item of space.items) if (!ordered.includes(item)) ordered.push(item)
     space.items = ordered
     result = { ok: true, message: '桌面摆放顺序已更新' }

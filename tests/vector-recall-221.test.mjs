@@ -181,3 +181,37 @@ test('221 调试记录：写入 G3 约定 key，面板可读回', () => {
   assert.ok(records[0].layers[0].tokens > 0, '各层 token 估算')
   assert.equal(records[0].durationMs, 42)
 })
+
+test('预检按消息 ID 排除本轮提问，不按文本抹掉历史真实同句（关键词和向量）',async()=>{
+ const query='还记得蓝猫便利店旧约定那次吗？'
+ const earlier={id:'previous',role:'user',content:query,at:'2026-11-21T10:00:00Z'}
+ const current={id:'current',role:'user',content:query,at:'2026-12-22T10:00:00Z'}
+ const answer={id:'answer',role:'assistant',content:'蓝猫便利店旧约定：周末见。',at:'2026-11-21T10:01:00Z'}
+ const index=createHistoryIndex()
+ index.sync([{id:'old',title:'旧窗',messages:[earlier,answer]},{id:'here',title:'新窗',messages:[current]}])
+ const messageRows=[earlier,current].map((m,i)=>({key:m.id,person:'p',kind:'message',refId:m.id,sessionId:i?'here':'old',role:'user',at:m.at,snippet:query,model:'m',vector:[1,0]}))
+ for(const semantic of [false,true]){
+  const pre=await runHistoryPreRetrieval({index,text:query,now:Date.parse(current.at),excludeIds:new Set([current.id]),model:'m',...(semantic?{queryVector:[1,0],messageRows}:{})})
+  assert.ok(pre.hits.some(h=>h.id===earlier.id))
+  assert.ok(!pre.hits.some(h=>h.id===current.id))
+  assert.match(pre.context,/2026-11-21/)
+  assert.doesNotMatch(pre.context,/2026-12-22/)
+ }
+})
+
+test('仅相关事实的冷却来源ID交给历史路，不挡无关、明确追忆或指定日期以外的事实来源',()=>{
+ const now=Date.parse('2026-12-22T10:00:00Z')
+ const base={lifecycle:'active',createdAt:'2026-07-11T00:00:00Z',updatedAt:'2026-07-11T00:00:00Z',lastRecalledAt:new Date(now-1000).toISOString()}
+ const rows=[
+   {...base,id:'mint',title:'小手机外壳',content:'想做的小手机外壳用薄荷绿，还没有开始做。',keywords:'小手机，外壳',sourceMessageIds:['dated-origin']},
+   {...base,id:'other',title:'胶片相机',content:'相机用蓝色',keywords:'相机，胶片',sourceMessageIds:['unrelated-origin']},
+   {...base,id:'current',title:'小手机电池',content:'小手机电池现在有新进展',keywords:'小手机，电池',updatedAt:new Date(now).toISOString(),sourceMessageIds:['updated-origin']},
+ ]
+ const pick=query=>selectMemoryRecall(rows,query,{now})
+ const mention=pick('我又看到别人搞小手机了')
+ assert.deepEqual(mention.cooledSourceIds,['dated-origin'])
+ assert.ok(!mention.hits.some(hit=>hit.record.id==='mint'))
+ assert.ok(pick('以前聊的那个小手机，想用什么颜色？').hits.some(hit=>hit.record.id==='mint'))
+ assert.deepEqual(pick('以前聊的那个小手机，想用什么颜色？').cooledSourceIds,[])
+ assert.deepEqual(pick('前些天聊的那个小手机，想用什么颜色？').cooledSourceIds,[])
+})

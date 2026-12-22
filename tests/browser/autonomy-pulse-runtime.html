@@ -6,10 +6,10 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
-import {PULSE_EVENT,PULSE_STORAGE_PREFIX,readPulse} from '/src/autonomyPulse.mjs'
+import {PULSE_STORAGE_PREFIX,readPulse} from '/src/autonomyPulse.mjs'
 import {readPulseSurface,PULSE_POSTS} from '/src/pulseSurfaces.mjs'
 const owner='assistant-yanweixi',q=s=>document.querySelector(s),url=location.origin+'/pulse-fixture/v1'
-const reqs=[], original=window.fetch,root=createRoot(q('#app'))
+const reqs=[],toolReceipts=[], original=window.fetch,root=createRoot(q('#app'))
 const key=PULSE_STORAGE_PREFIX+encodeURIComponent(owner)
 const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v))
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -21,7 +21,7 @@ try{
  const t=Date.now()
  for(const [k,v] of Object.entries({'ai-home.vendors':[vendor],
   'ai-home.modelProfiles':[{id:'pulse',name:'模拟',vendorId:vendor.id,endpoint:url,model:'pulse'}],
-  'ai-home.defaultModel':'pulse','ai-home.chatDisplay':{toolsEnabled:false,timeEnabled:false},
+  'ai-home.defaultModel':'pulse','ai-home.chatDisplay':{toolsEnabled:true,timeEnabled:false},
   'ai-home.conversations':{[owner]:[{id:'existing',title:'现有会话',updatedAt:new Date(t).toISOString(),messages:[{id:'u',role:'user',at:new Date(t-9*3600000).toISOString(),content:'昨晚好'}]},
     {id:'blank',title:'刚打开的空窗口',updatedAt:new Date(t).toISOString(),messages:[]}]},
   'ai-home.activeConversationIds':{[owner]:'blank'}}))save(k,v)
@@ -30,14 +30,22 @@ try{
  window.fetch=async (input,init)=>{
   if(!String(input).startsWith(url+'/'))return original(input,init)
   const body=JSON.parse(init.body)
-  if(!body.messages?.[0]?.content?.startsWith('你在栖间自主生活。')) return Response.json({choices:[{message:{content:'{}'}}]})
-  reqs.push(body)
+  const prompt=body.messages?.find(m=>m.role==='user'&&typeof m.content==='string'&&m.content.includes('这是你自己随机醒来的自由时间。'))
+  if(!prompt)return Response.json({choices:[{message:{content:'{}'}}]})
+  const receipt=body.messages.at(-1)?.role==='tool'?body.messages.at(-1):null
+  const response=delta=>body.stream?new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}}):Response.json({choices:[{message:delta}]})
+  if(!receipt){
+    reqs.push(body)
+    if(!body.tools?.some(t=>t.function.name==='qijian_capabilities'))throw Error('自主回合未开放工具')
+    return response({tool_calls:[{index:0,id:'pulse-tool-'+reqs.length,type:'function',function:{name:'qijian_capabilities',arguments:'{}'}}]})
+  }
+  toolReceipts.push(receipt)
   const actions=[
     {type:'status',label:'窗边听风',thought:'今天的风从窗缝里慢慢经过。'},
     {type:'game',text:'有空来一局五子棋？'},
-    {type:'message',text:'今天忽然有点惦记你。',mood:'惦记'},
+    {type:'message',text:'今天忽然有点惦记你。'+'今天我也有自己的生活，想慢慢把它说给你听。'.repeat(10),mood:'惦记'},
   ]
-  return Response.json({choices:[{message:{content:JSON.stringify({actions})}}]})
+  return response({content:JSON.stringify({actions})})
  }
  root.render(React.createElement(App))
  await until(()=>readPulse(owner).trace.filter(x=>x.kind==='action').length===2&&!readPulse(owner).runId,'低分时也应该完成两个非私聊动作')
@@ -55,23 +63,27 @@ try{
  await until(()=>!readPulse(owner).runId,'上次动作未完成清算')
  const after=readPulse(owner)
  save(key,{...after,allowMessages:true,nextAt:Date.now()-1,cooldownUntil:Date.now()+3600000,counts:{...after.counts,message:1},drives:{missing:0,sharing:0,curiosity:0,moodSwing:0}})
- window.dispatchEvent(new CustomEvent(PULSE_EVENT,{detail:{assistantId:owner}}))
+ Object.defineProperty(document,'hidden',{configurable:true,value:true})
+ window.dispatchEvent(new CustomEvent('qijian-autonomy-wake'))
  await until(()=>readPulse(owner).counts.message===2&&!readPulse(owner).runId,'已授权的惦记未发送')
- check(reqs.length===2,'主动消息应与第二轮心跳共用一次调用')
- const pulseContext=JSON.parse(reqs[1].messages.at(-1).content)
+ delete document.hidden
+ window.dispatchEvent(new Event('visibilitychange'))
+ check(reqs.length===2,'模拟后台唤醒应只发一次自主回合')
+ const pulseContext=JSON.parse(reqs[1].messages.find(m=>m.role==='user'&&typeof m.content==='string'&&m.content.includes('这是你自己随机醒来的自由时间。')).content.split('\n').at(-1))
  check(pulseContext.drives&&['missing','sharing','curiosity','moodSwing'].every(k=>Number.isFinite(pulseContext.drives[k])&&pulseContext.drives[k]>=0&&pulseContext.drives[k]<=100),'新驱力分数没有进入模型的主动聊天判断')
  check('wakeReason' in pulseContext&&'idea' in pulseContext&&pulseContext.eligible?.includes('message'),'醒来理由/新想法/可用动作没有进入自主生活上下文')
- check(reqs[1].messages[0].content.includes('不要求事情重要、分数够高'),'低驱力仍被分数门槛挡住主动聊天')
+ check(toolReceipts.length===2,'两轮自主活动未实际执行工具')
  const readTarget=()=>JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')[owner]
  const rows=await until(()=>{const s=readTarget();return s?.some(c=>c.messages.some(m=>m.taskRunId?.startsWith('pulse-')&&m.nonFactual===true))&&s},'自主消息没有持久化非事实标记')
- check(rows.find(c=>c.id==='existing').messages.some(m=>m.content==='今天忽然有点惦记你。')&&!rows.find(c=>c.id==='blank').messages.length,'主动消息去了空窗而不是最近聊过的窗口')
+ check(rows.find(c=>c.id==='existing').messages.some(m=>m.content.startsWith('今天忽然有点惦记你。')&&m.content.length>120&&m.toolTraceAlways)&&!rows.find(c=>c.id==='blank').messages.length,'主动消息去了空窗而不是最近聊过的窗口')
  await click('.qj-topbar [aria-label="返回"]') // 207 小手机页无底部分页点，返回回主页
  await click('.qj-shade-trigger')
  await click('.qj-shade-actions [aria-label="私聊"]')
  const shortcut=await until(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.includes('现有会话')),'快捷栏没有实际会话')
  shortcut.click()
  const body=await until(()=>[...document.querySelectorAll('.qj-chat .qj-ai-bubble')].find(el=>el.innerText.includes('今天忽然有点惦记你。')),'实际投递会话里没显示正文')
- check(!body.querySelector('details')&&!body.innerText.includes('任务详情'),'自主消息显示了任务外壳')
+ check(!body.innerText.includes('任务详情'),'自主消息显示了任务外壳')
+ check(body.querySelector('details'),'真实工具回执没有在自主消息中显示')
  check(!body.querySelector('.qj-pulse-mood'),'220 条目25：气泡右下写死情绪小字应已删')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}

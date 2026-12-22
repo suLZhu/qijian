@@ -37,7 +37,7 @@ function Demo(){
     React.createElement(UiDialogHost),
     React.createElement('button',{id:'reopen',onClick:()=>setShow(true)},'重新打开'),
     !show&&React.createElement(ModelAggregatePanel,{groups:routeState.aggregates,vendors,
-      profiles,subscriptions:[],
+      profiles,subscriptions:[],routeHealth:Object.fromEntries(routeState.aggregates.flatMap(group=>group.chain&&group.nodes.length?[[`aggregate:${group.id}:${group.nodes[0].id}`,Date.now()+60000]]:[])),
       onSave:row=>setRouteState(old=>saveRouteAggregate(old,row)),onRemove:id=>setRouteState(old=>removeRouteAggregate(old,id))}),
     show&&React.createElement(ModelPickerSheet,{profiles,activeId:binding.modelProfileId,
       onPick:id=>{setBinding(old=>({...old,modelProfileId:id}));setShow(false)},onClose:()=>setShow(false),
@@ -79,6 +79,11 @@ try{
   await until(()=>latest.aggregates.length===2&&query('.aggregate-list')?.textContent.includes('深夜聚合'),'保存后列表未出现线路')
   const group=latest.aggregates.find(row=>row.name==='深夜聚合')
   check(group.chain&&group.cooldownMs===180000,'未保存为单条线路或冷却默认值错误')
+  const itinerary=query('[data-aggregate-id="'+group.id+'"]')
+  check([...itinerary.querySelectorAll('.aggregate-chain-title')].map(n=>n.textContent).join(',')==='思考模型,主模型','未按照保存顺序展现节点')
+  check(itinerary.querySelector('.aggregate-chain-step')?.textContent.includes('站点 B')&&itinerary.querySelector('.aggregate-step-state')?.textContent==='冷却中','节点来源或冷却状态丢失')
+  check(itinerary.querySelector('.aggregate-summary-meta')?.textContent.includes('2 个节点'),'节点数不符')
+  check(itinerary.scrollWidth<=itinerary.clientWidth+1,'聚合线路横向溢出')
   const plan=buildAggregatePlan(group,AGGREGATE_CHAIN_TARGET,vendors)
   check(plan.map(node=>node.model).join(',')==='siteb-actual-thinking,SiteA/core','实际模型 ID 或尝试顺序错误')
   check(plan[0].apiKeys.join(',')==='fixture-secret-site-b','聚合线路应只使用一把凭据')

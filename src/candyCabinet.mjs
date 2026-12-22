@@ -820,7 +820,14 @@ function runPiece(cabinet, args, now) {
 // 工具执行入口：assistantId 只认调用方绑定的会话身份，args 里带的
 // assistantId/ownerId 一律忽略（身份可信绑定）。load/save/resolveMessage
 // 由调用方注入（App 走重键层+真实会话扫描，测试走内存）。
-export async function runCandyTool(name, args, { assistantId, load, save, resolveMessage, random } = {}) {
+// 单柜重键由两位助手共用，所有读-改-落盘串行，避免两个成功回执互相覆盖。
+let candyWriteTail = Promise.resolve()
+export function runCandyTool(name, args, options = {}) {
+  const job = candyWriteTail.then(() => runCandyToolOnce(name, args, options))
+  candyWriteTail = job.catch(() => {})
+  return job
+}
+async function runCandyToolOnce(name, args, { assistantId, load, save, resolveMessage, random } = {}) {
   if (!assistantId) throw Error('糖果柜工具需要当前助手身份')
   const { state, broken } = normalizeCandyState(load())
   if (broken) throw Error('糖果柜数据损坏，原文已保留，暂停读写以免覆盖；请在糖果柜界面查看提示')

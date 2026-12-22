@@ -47,10 +47,50 @@ try{
   assert(await page.evaluate(()=>window.widgetFixture.cache().gomokuV1?.finishReported))
   await page.click('#phone .qj-gomoku-bar button')
   await page.evaluate(()=>{window.widgetFixture.invalid=true})
+  const turnCount=async()=> (await events()).filter(row=>row.game==='gomoku'&&row.kind==='user_action').length
+  const beforeFailure=await turnCount()
+  const waitWhiteFailure=()=>page.waitForFunction(()=>['#chat','#phone'].every(scope=>{
+    const root=document.querySelector(scope)
+    return root?.querySelector('[role=status]')?.textContent==='助手还没回招'
+      &&[...root.querySelectorAll('.qj-gomoku-bar button')].some(button=>button.textContent==='请助手落子')
+      &&root.querySelectorAll('[data-stone]').length===1
+  }))
   await page.click(cell('#chat',1,1))
+  await waitWhiteFailure()
+  assert.deepEqual(await moves('#chat'),['第1行第1列，黑棋'])
+  assert.deepEqual(await moves('#chat'),await moves('#phone'))
+  assert.equal(await page.$eval('#phone .qj-gomoku-cell:not([data-stone])',el=>el.disabled),true)
+  assert.equal(await turnCount(),beforeFailure+1,'Invalid response must not mount a second request or pretend to move')
+  assert.equal(await page.evaluate(()=>window.widgetFixture.cache().gomokuV1.whiteFailed),true)
+  // Reopening the chat view must preserve the failure and must not resend.
+  await page.evaluate(()=>window.widgetFixture.mount(false))
+  await page.waitForFunction(()=>!document.querySelector('#chat'))
+  await page.evaluate(()=>window.widgetFixture.mount(true))
+  await waitWhiteFailure()
+  await delay(200)
+  assert.equal(await turnCount(),beforeFailure+1)
+  // Retry from the other view and prove the actual valid reply updates both.
+  await page.evaluate(()=>{window.widgetFixture.invalid=false})
+  await page.click('#phone .qj-gomoku-bar button')
+  await waitMoves('#chat',2)
   await waitMoves('#phone',2)
-  await page.waitForFunction(()=>document.querySelector('#phone .qj-gomoku-comment')?.textContent==='白棋已使用本地走法。')
-  assert((await moves('#phone')).some(label=>label.endsWith('白棋')))
+  assert.deepEqual(await moves('#phone'),['第1行第1列，黑棋','第2行第5列，白棋'])
+  assert.deepEqual(await moves('#chat'),await moves('#phone'))
+  assert.equal(await turnCount(),beforeFailure+2)
+  assert.equal(await page.evaluate(()=>window.widgetFixture.cache().gomokuV1.whiteFailed),false)
+  await page.waitForFunction(()=>['#chat','#phone'].every(scope=>document.querySelector(scope+' [role=status]')?.textContent==='黑棋落子'))
+  assert.equal((await page.$$('#phone .qj-gomoku-bar button')).length,1)
+  // If a second failure is followed by a new game, the error must not leak
+  // into either board or cause an old reply to play on the new board.
+  await page.evaluate(()=>{window.widgetFixture.invalid=true})
+  await page.click(cell('#chat',1,2))
+  await page.waitForFunction(()=>['#chat','#phone'].every(scope=>document.querySelector(scope+' [role=status]')?.textContent==='助手还没回招'))
+  await page.click('#phone .qj-gomoku-bar button:last-child')
+  await waitMoves('#chat',0)
+  await waitMoves('#phone',0)
+  await page.waitForFunction(()=>['#chat','#phone'].every(scope=>document.querySelector(scope+' [role=status]')?.textContent==='黑棋落子'))
+  assert.equal((await page.$$('#phone .qj-gomoku-bar button')).length,1)
+  assert.notEqual(await page.evaluate(()=>window.widgetFixture.cache().gomokuV1.whiteFailed),true)
 
   const customFrame=async()=> (await (await page.waitForSelector('#sandbox iframe')).contentFrame())
   let sandbox=await customFrame()
@@ -75,7 +115,7 @@ try{
   await sandbox.waitForFunction(()=>document.querySelector('[data-output=result]')?.textContent==='已结束')
   assert.equal((await events()).filter(row=>row.game==='custom').length,3,'Reopening must replay validated state without a model request')
   assert.deepEqual(errors,[])
-  console.log('Realtime bridge: same-board AI moves, retryable finish, offline fallback, scoped trusted-click consent and text-only command replay passed')
+  console.log('Realtime bridge: same-board AI moves, retryable finish, shared white-move failure/retry/reset, scoped trusted-click consent and text-only command replay passed')
 }finally{
   if(browser)await browser.close()
   server.kill('SIGTERM')

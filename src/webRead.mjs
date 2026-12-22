@@ -307,19 +307,26 @@ export async function readGithub(gh, { path: wantPath = '', ref: wantRef = '', .
     return { title: repoInfo.full_name + '/' + path, markdown: head + '\n## 文件 ' + path + '（分支 ' + branch + '）\n\n```\n' + content + '\n```',
       links: [{ text: path, url: item.html_url }] }
   }
-  const [branches, tree, readme] = await Promise.all([
-    githubJson('/repos/' + gh.owner + '/' + gh.repo + '/branches?per_page=30', opts).catch(() => []),
-    githubJson('/repos/' + gh.owner + '/' + gh.repo + '/contents?ref=' + encodeURIComponent(branch), opts).catch(() => []),
+  // 分支/目录/README 的失败不能伪装成空列表。真实 404 才可能没有 README。
+  const [branchesResult, treeResult, readmeResult] = await Promise.allSettled([
+    githubJson('/repos/' + gh.owner + '/' + gh.repo + '/branches?per_page=30', opts),
+    githubJson('/repos/' + gh.owner + '/' + gh.repo + '/contents?ref=' + encodeURIComponent(branch), opts),
     fetchPublic('https://api.github.com/repos/' + gh.owner + '/' + gh.repo + '/readme?ref=' + encodeURIComponent(branch),
-      { ...opts, accept: 'application/vnd.github.raw+json' }).then(r => r.text).catch(() => ''),
+      { ...opts, accept: 'application/vnd.github.raw+json' }).then(r => r.text),
   ])
-  const treeLines = (Array.isArray(tree) ? tree : []).map(x => '- ' + (x.type === 'dir' ? '📁 ' : '') + x.path)
+  const failed = result => '（读取失败：' + String(result.reason?.message || result.reason || '上游接口错误').slice(0,240) + '；并非没有数据）'
+  const branches=branchesResult.status==='fulfilled'&&Array.isArray(branchesResult.value)?branchesResult.value:[]
+  const tree=treeResult.status==='fulfilled'&&Array.isArray(treeResult.value)?treeResult.value:[]
+  const readme=readmeResult.status==='fulfilled'?readmeResult.value:''
+  const treeLines=tree.map(x=>'- '+(x.type==='dir'?'📁 ':'')+x.path)
+  const branchText=branchesResult.status==='rejected'?failed(branchesResult):branches.map(b=>'- '+b.name).join('\n')||'（无）'
+  const treeText=treeResult.status==='rejected'?failed(treeResult):treeLines.join('\n')||'（空目录）'
+  const readmeText=readmeResult.status==='rejected'?failed(readmeResult):readme||'（空 README）'
   return {
-    title: repoInfo.full_name,
-    markdown: head + '\n## 分支\n\n' + (branches.map(b => '- ' + b.name).join('\n') || '（无）') +
-      '\n\n## 目录（' + branch + '）\n\n' + treeLines.join('\n') +
-      (readme ? '\n\n## README\n\n' + readme : '\n\n（没有 README）'),
-    links: (Array.isArray(tree) ? tree : []).slice(0, 30).map(x => ({ text: x.path, url: x.html_url })),
+    title:repoInfo.full_name,
+    partial:[branchesResult,treeResult,readmeResult].some(result=>result.status==='rejected'),
+    markdown:head+'\n## 分支\n\n'+branchText+'\n\n## 目录（'+branch+'）\n\n'+treeText+'\n\n## README\n\n'+readmeText,
+    links:tree.slice(0,30).map(x=>({text:x.path,url:x.html_url})),
   }
 }
 
@@ -338,6 +345,7 @@ export function pageResult(full, offset, limit) {
   // 回算 nextOffset，续读不跳段不重段。
   return {
     ok: true, source: 'external-web',
+    ...(full.partial?{partial:true,note:'仓库部分内容读取失败，不能把失败当成不存在。'}:{}),
     totalChars: total, offset: start, nextOffset,
     remaining: total - nextOffset, hasMore: nextOffset < total,
     ...(nextOffset < total ? { continueHint: '还有 ' + (total - nextOffset) + ' 字未读，用调用时的同一 url 加 offset=' + nextOffset + ' 续读（不要从头重读，也不用改小 limit）。' } : {}),
@@ -485,7 +493,7 @@ export async function readWebPage(rawUrl, { offset = 0, limit = 6000, path = '',
   const url = assertPublicUrl(rawUrl)
   const cacheKey = url.href + '|' + path + '|' + ref
   const cached = readCache.get(cacheKey)
-  if (cached && Date.now() - cached.at < 10 * 60000) return pageResult(cached.full, offset, limit)
+  if (cached && Date.now() - cached.at < 10 * 60000 && (!cached.full.partial || offset > 0)) return pageResult(cached.full, offset, limit)
   const gh = parseGithubUrl(url.href)
   let full
   if (gh) {
@@ -504,6 +512,7 @@ export async function readWebPage(rawUrl, { offset = 0, limit = 6000, path = '',
     }
   }
   if (!full.markdown.trim()) throw new Error('这页没提取到正文（可能全靠 JS 渲染或被反爬拦），如实告知，不要编造内容')
+  // 部分失败只供本轮连续翻页；从头重试时重新拉取，避免一直缓存限流错误。
   readCache.set(cacheKey, { at: Date.now(), full })
   if (readCache.size > 20) readCache.delete(readCache.keys().next().value)
   return pageResult(full, offset, limit)

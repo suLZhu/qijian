@@ -1,0 +1,49 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {PhoneDesktop,mountPhoneWidgetToDesktop,readPhoneLayout,readMiniPhoneState,runMiniPhoneDesktopTool} from '/src/PhoneDesktop.tsx'
+import {warmupIdbState} from '/src/idbStateStore.mjs'
+import {acquireRestoreWriteGate} from '/src/restoreWriteGate.mjs'
+import {handleWidgetRequest} from '/src/widgetContext.mjs'
+import {SugarJarScopeContext} from '/src/sugarJarContext.ts'
+import {RichText} from '/src/RichText.tsx'
+import {readSugarJar,saveSugarCard} from '/src/sugarJar.mjs'
+const a='assistant-browser-a',b='assistant-browser-b',people=[{id:a,name:'小晏'},{id:b,name:'言朔'}]
+const q=s=>document.querySelector(s),h=React.createElement,root=createRoot(q('#app'))
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const wait=async f=>{for(let n=0;n<180;n++){const v=f();if(v)return v;await new Promise(r=>setTimeout(r,20))}throw Error('界面未出现')}
+const reject=async(p)=>{try{await p();return false}catch{return true}}
+function Desktop(){const [selected,setSelected]=React.useState(null);return h(PhoneDesktop,{assistants:people,selected,onSelect:setSelected,open:()=>{},sugarOwner:a})}
+try{
+ await warmupIdbState()
+ readMiniPhoneState(people)
+ await new Promise(r=>setTimeout(r,100))
+ const {id}=await mountPhoneWidgetToDesktop(people,a,{operation:'create',title:'A 账本'},{html:'<p>A content</p>'})
+ const other=await mountPhoneWidgetToDesktop(people,b,{operation:'create',title:'B 组件'},{html:'<p>B content</p>'})
+ await handleWidgetRequest({op:'set',key:'score',value:35},{person:a,id})
+ const updated=await mountPhoneWidgetToDesktop(people,a,{operation:'update',id,title:'A 已改名'},{css:'p{color:green}'})
+ check(updated.id===id,'改名改变 ID')
+ const release=acquireRestoreWriteGate('模拟恢复')
+ try{
+  check(await reject(()=>mountPhoneWidgetToDesktop(people,a,{operation:'create',title:'不应落盘'},{html:'<p>fail</p>'})),'挂载假成功')
+  check(await reject(()=>runMiniPhoneDesktopTool(people,a,{operation:'add_note',text:'不应落盘'})),'桌面布置假成功')
+  check(await reject(async()=>saveSugarCard(localStorage,a,{kind:'code',source:'不应落盘'})),'糖罐绕过恢复锁')
+ }finally{release()}
+ check(!readPhoneLayout(a).some(r=>r.state.title==='不应落盘'),'失败配置残留')
+ check(!readMiniPhoneState(people).spaces.space_1.items.some(r=>r.props.text==='不应落盘'),'失败便签残留')
+ check(await handleWidgetRequest({op:'get',key:'score'},{person:b,id})===null,'同编号跨助手串数据')
+ check(await handleWidgetRequest({op:'get',key:'score'},{person:a,id})===35,'改名删了账本')
+ root.render(h(SugarJarScopeContext.Provider,{value:a},h(RichText,{text:'```js\nconst n = 42;\n```'})))
+ const save=await wait(()=>q('button[data-sugar-block]'));save.click()
+ await wait(()=>readSugarJar(localStorage,a).some(row=>row.source.includes('const n = 42;')))
+ check(!readSugarJar(localStorage,b).length,'糖罐串助手')
+ root.render(h(Desktop))
+ ;(await wait(()=>q('[data-space-tab="space_1"]'))).click()
+ const icon=await wait(()=>q('button[aria-label="A 已改名"]'));check(!q('button[aria-label="B 组件"]'),'两房间的组件串了')
+ icon.click();await wait(()=>q('iframe[title="自定义微件"]'))
+ check(q('iframe').srcdoc.includes('A content'),'挂载源代码被吞')
+ check(readPhoneLayout(b).some(row=>row.id===other.id),'另一位组件被覆盖')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+error.stack;throw error}
+</script></html>

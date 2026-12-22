@@ -1,0 +1,81 @@
+<!doctype html><meta charset="utf-8"><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {MediaSettings} from '/src/MediaSettings.tsx'
+import {generateConfiguredImage,imageCandidates,loadImageConfig,saveImageConfig} from '/src/chatImage.ts'
+import '/src/index.css'
+const q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,msg='timeout')=>{for(let i=0;i<100;i++){const v=fn();if(v)return v;await wait(20)}throw Error(msg)}
+const check=(ok,msg)=>{if(!ok)throw Error(msg)}
+const choices=()=>[...document.querySelectorAll('[role=option]')]
+async function select(label,text){
+ const target=await until(()=>q('button[aria-label="'+label+'"]'));target.click()
+ const row=await until(()=>choices().find(e=>e.textContent.includes(text)),text)
+ row.click();await until(()=>target.textContent.includes(text))
+}
+const model=(id,selected=true)=>({id,name:id,selected})
+const vendor=(id,models,extra={})=>({id,name:id,endpoint:'https://'+id+'.invalid/v1',keys:[{id:id+'-key',value:id+'-secret'}],models,...extra})
+const vendors=[
+ vendor('a',[model('gpt-4o'),model('gpt-image-2'),model('dall-e-3',false),model('gemini-2.5-flash-image')]),
+ vendor('b',[model('gpt-image-2'),model('flux-new')],{endpoint:'https://b.invalid/relay/v1/chat/completions'}),
+ vendor('c',[model('gpt-image-2',false),model('gpt-4o')]),
+ vendor('d',[model('gpt-image-2')],{enabled:false}),
+ vendor('e',[model('gpt-image-2')],{apiProtocol:'gemini'}),
+ vendor('f',[model('gpt-image-2')]),
+ vendor('outside',[model('dall-e-3')],{endpoint:'https://outside.invalid/relay',apiPath:'/v2/chat/completions'}),
+]
+const node=(id,extra={})=>({id,vendorId:id,keyId:id+'-key',enabled:true,models:{chat:'gpt-4o'},...extra})
+const aggregates=[{id:'main',name:'中转线路',logicalIds:['chat'],nodes:[
+ node('c'),node('a'),node('a',{id:'a-duplicate'}),node('d'),node('e'),node('f',{keyId:'deleted-key'}),node('b'),
+],cooldownMs:0},{id:'other',name:'另一线路',logicalIds:['chat'],nodes:[node('outside')],cooldownMs:0}]
+const sources={vendors,aggregates,subscriptions:[]},requests=[]
+let malformed=false
+const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv9sAAAAASUVORK5CYII='
+const oldFetch=window.fetch,root=createRoot(q('#app'))
+try{
+ saveImageConfig('one',{apiSource:'custom',baseUrl:'https://custom.invalid/v1',apiKey:'custom-key',path:'custom-path',model:'gpt-image-2'})
+ window.fetch=async(url,init)=>{
+   requests.push({url:String(url),auth:new Headers(init.headers).get('Authorization'),body:JSON.parse(init.body)})
+   if(String(url).includes('a.invalid'))return malformed?Response.json({data:[{text:'没有图片'}]}):Response.json({error:{message:'测试失败'}},{status:503})
+   return Response.json({data:[{b64_json:png}]})
+ }
+ root.render(React.createElement(MediaSettings,{vendors,aggregates,fixedMode:'image',imageAssistantId:'one'}))
+ await select('生图接口来源','聚合线路')
+ await select('生图聚合线路','中转线路')
+ const button=await until(()=>q('button[aria-label="选择生图模型"]'))
+ button.click()
+ await until(()=>choices().some(e=>e.textContent.includes('gpt-image-2')))
+ const labels=choices().map(x=>x.textContent.trim())
+ check(labels.some(x=>x.includes('gpt-image-2（2 家）'))&&labels.some(x=>x.includes('flux-new'))&&labels.some(x=>x.includes('gemini-2.5-flash-image')),'勾选绘图模型列表不对：'+labels)
+ check(!labels.some(x=>/gpt-4o|dall-e-3/.test(x)),'未勾选/聊天/线路外模型泄露到可选项')
+ check(!document.body.textContent.includes('请求路径'),'共享配置仍显示请求路径')
+ choices().find(e=>e.textContent.includes('gpt-image-2')).click()
+ q('details:has(textarea)').open=true
+ const textarea=q('textarea')
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(textarea,'试生图')
+ textarea.dispatchEvent(new Event('input',{bubbles:true}))
+ await until(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='生成图片'&&!b.disabled)).then(b=>b.click())
+ await until(()=>q('img[alt="生成结果"]'),'未显示生图结果')
+ check(requests.length===2,'错误节点或重复节点参与 fallback')
+ check(requests[0].url==='https://a.invalid/v1/images/generations'&&requests[1].url==='https://b.invalid/relay/v1/images/generations','未使用正确供应商路径')
+ check(requests.every(r=>r.body.model==='gpt-image-2')&&requests[0].auth==='Bearer a-secret'&&requests[1].auth==='Bearer b-secret','模型或密钥串路')
+ malformed=true
+ const recovered=await generateConfiguredImage('再次试生图',sources,undefined,{...loadImageConfig('one'),apiSource:'aggregate',aggregateId:'main',model:'gpt-image-2'})
+ check(recovered.vendor.id==='b'&&!recovered.attempts[0].ok&&requests.length===4,'HTTP200 但无图片时未切换')
+ malformed=false
+ await select('生图聚合线路','另一线路')
+ check(q('button[aria-label="选择生图模型"]').textContent.includes('dall-e-3'),'换线残留旧模型')
+ check(imageCandidates({...loadImageConfig('one'),apiSource:'aggregate',aggregateId:'other',model:'dall-e-3'},sources)[0].url==='https://outside.invalid/relay/v2/images/generations','供应商显式请求前缀未复用')
+ await select('生图接口来源','沿用供应商')
+ await select('生图供应商','b')
+ check(!document.body.textContent.includes('请求路径'),'沿用供应商仍显示请求路径')
+ const direct={...loadImageConfig('one'),apiSource:'vendor',vendor:'b',model:'flux-new'}
+ check(imageCandidates(direct,sources)[0].url==='https://b.invalid/relay/v1/images/generations','供应商自动路径不正确')
+ check(!imageCandidates({...direct,model:'gpt-4o'},sources).length,'直接供应商可误选聊天模型')
+ check(!imageCandidates({...direct,apiSource:'aggregate',aggregateId:'main',model:'dall-e-3'},sources).length,'线路外模型可执行')
+ await select('生图接口来源','独立配置')
+ check(document.body.textContent.includes('请求路径'),'独立配置丢失路径')
+ check(imageCandidates(loadImageConfig('one'),sources)[0].url==='https://custom.invalid/v1/custom-path','独立配置自定义路径变化')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}finally{root.unmount();window.fetch=oldFetch;localStorage.clear()}
+</script>

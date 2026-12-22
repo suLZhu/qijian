@@ -1,7 +1,8 @@
 import {friendlyHttpError,readHttpErrorDetail} from './chatHttpError.mjs'
 import {apiFetch} from './apiBase.mjs'
 import {directModelFetch} from './nativeSystem.mjs'
-import {modelListUrl,orderedKeys,type Vendor} from './vendors.mjs'
+import {chatRequestUrl,modelListUrl,orderedKeys,providerProtocolOf,type Vendor} from './vendors.mjs'
+import {specForModel} from './modelSpecs.mjs'
 import type {SubscriptionAccount} from './subscriptionChannels.mjs'
 import {subscriptionToken} from './subscriptionAccountCatalog.mjs'
 import {IMAGE_RATIOS,IMAGE_QUALITIES,imageOutputOptions} from './imageOutputOptions.mjs'
@@ -66,7 +67,13 @@ export function resolveImageSubscription(config:ChatImageConfig,sources:Sources)
 
 function imageEndpoint(vendor:Vendor,path:string,independent=false){
   try{
-    const base=independent?new URL(vendor.endpoint.replace(/\/+$/,'')+'/'):new URL('./',modelListUrl({...vendor,modelsPath:''}))
+    if(!normalizedImageApiBase(vendor.endpoint))return null
+    const configuredPath=clean(vendor.apiPath).replace(/\/+$/,'')
+    // 当供应商明确配置了版本/前缀聊天路径，复用其接口根；否则沿用模型列表
+    // 的标准版本推导（避免在仅填写域名的供应商上丢 /v1）。
+    const hasApiPrefix=/^(?:\/)?[^/]+\/(?:.*\/)?(?:chat\/completions|responses)$/i.test(configuredPath)
+    const sharedRoot=hasApiPrefix?chatRequestUrl(vendor).replace(/(?:chat\/completions|responses)\/?$/i,''):modelListUrl({...vendor,modelsPath:''})
+    const base=independent?new URL(vendor.endpoint.replace(/\/+$/,'')+'/'):new URL('./',sharedRoot)
     const url=new URL(path||DEFAULT_CONFIG.path,base)
     if(!['http:','https:'].includes(base.protocol)||base.username||base.password||url.origin!==base.origin||url.username||url.password||url.hash)return null
     return url.href
@@ -82,24 +89,66 @@ export function normalizedImageApiBase(value:string){
 }
 
 type ImageCandidate={vendor:Vendor;key:string;account:any;model:string;url:string|undefined}
-// 生图候选：聚合线路按节点顺序挂多家中转站（同一生图模型名），失败切下一家；
-// 其余来源只有一个候选，行为与以前一致。
-export function imageCandidates(config:ChatImageConfig,sources:Sources):ImageCandidate[]{
-  if(config.source!=='subscription'&&config.apiSource==='aggregate'){
-    const model=config.model?.trim()
-    const group=(sources.aggregates||[]).find(g=>g.id===config.aggregateId)
-    if(!group||!model)return []
-    const out:ImageCandidate[]=[]
-    for(const node of group.nodes){
-      if(node.enabled===false)continue
-      const vendor=sources.vendors.find(v=>v.id===node.vendorId&&v.enabled!==false&&!v.subscription&&!v.subscriptionChannel&&!v.subscriptionAccountId)
-      if(!vendor)continue
-      const key=(node.keyId?vendor.keys.find(k=>k.id===node.keyId&&k.value):undefined)?.value
-        ||orderedKeys(vendor.keys).find(k=>k.value)?.value
-      const url=imageEndpoint(vendor,config.path)
-      if(key&&url)out.push({vendor,key,account:undefined,model,url})
+// 供应商/聚合复用的是已勾选模型、Key 与 Base URL，不借用聊天模型映射或
+// 聊天请求路径。独立配置才有手填路径。原生 Gemini/Claude 不是该图片协议。
+function imageCompatibleVendor(vendor:Vendor){
+  const protocol=providerProtocolOf(vendor)
+  return vendor.enabled!==false&&!vendor.subscription&&!vendor.subscriptionChannel&&!vendor.subscriptionAccountId
+    &&protocol!=='gemini'&&protocol!=='anthropic'
+}
+function imageModelAllowed(vendor:Vendor,model:string){
+  const spec=specForModel(vendor,model)
+  const override=vendor.modelOverrides?.[model]
+  if(override&&Object.hasOwn(override,'output'))return spec.output.includes('image')
+  if(override&&Object.hasOwn(override,'type'))return spec.type==='image'
+  if(spec.type==='image'||spec.output.includes('image'))return true
+  // 常见兼容网关的绘图名称；仅认明确绘图标识，不把能看图的模型当成能生图。
+  return /(?:gemini[^/]*[-_.]image(?:$|[-_.])|grok-imagine-image|qwen-image|cogview|hunyuan-image|wanx|recraft|ideogram)/i.test(model)
+}
+function selectedImageModels(vendor:Vendor){
+  return (vendor.models||[]).filter(model=>model.selected&&imageModelAllowed(vendor,model.id))
+}
+function vendorImageKey(vendor:Vendor,keyId=''){
+  return (keyId?vendor.keys?.find(key=>key.id===keyId&&key.value):orderedKeys(vendor.keys).find(key=>key.value))?.value
+}
+function imageVendorNodes(config:ChatImageConfig,sources:Sources){
+  const group=sources.aggregates?.find(row=>row.id===config.aggregateId)
+  const nodes=config.apiSource==='aggregate'?group?.nodes||[]:[{enabled:true,vendorId:config.vendor,keyId:''}]
+  const found:Array<{vendor:Vendor;key:string;url:string}>=[]
+  for(const node of nodes){
+    if(node.enabled===false)continue
+    const vendor=sources.vendors.find(v=>v.id===node.vendorId&&imageCompatibleVendor(v))
+    if(!vendor)continue
+    const key=vendorImageKey(vendor,node.keyId)
+    const url=imageEndpoint(vendor,DEFAULT_CONFIG.path)
+    if(key&&url&&!/[\r\n]/.test(key)&&!found.some(row=>row.vendor.id===vendor.id&&row.key===key))found.push({vendor,key,url})
+  }
+  return found
+}
+export function imageApiModelOptions(config:ChatImageConfig,sources:Sources){
+  const byModel=new Map<string,{value:string;label:string;vendors:Set<string>}>()
+  for(const {vendor} of imageVendorNodes(config,sources)){
+    for(const model of selectedImageModels(vendor)){
+      const hit=byModel.get(model.id)
+      if(hit)hit.vendors.add(vendor.id)
+      else byModel.set(model.id,{value:model.id,label:model.name&&model.name!==model.id?model.name+' · '+model.id:model.id,vendors:new Set([vendor.id])})
     }
-    return out
+  }
+  return [...byModel.values()].map(({value,label,vendors})=>({
+    value,label:config.apiSource==='aggregate'?label+'（'+vendors.size+' 家）':label,
+  }))
+}
+export function imageCandidates(config:ChatImageConfig,sources:Sources):ImageCandidate[]{
+  if(config.source!=='subscription'&&config.apiSource!=='custom'){
+    const model=config.model?.trim()
+    if(!model)return []
+    return imageVendorNodes(config,sources).flatMap(({vendor,key,url})=>{
+      const picked=selectedImageModels(vendor).some(row=>row.id===model)
+      // 老版单独选择供应商允许手填模型，且没有供应商目录。这些现存配置
+      // 继续可用；新聚合/已有模型目录严格要求勾选且具备绘图能力。
+      const oldManual=config.apiSource!=='aggregate'&&!(vendor.models||[]).length
+      return picked||oldManual?[{vendor,key,account:undefined,model,url}]:[]
+    })
   }
   const single=scope(config,sources)
   return single?[single]:[]
@@ -121,10 +170,7 @@ function scope(config:ChatImageConfig,sources:Sources){
     const url=imageEndpoint(vendor,config.path,true)
     return url?{vendor,key,account:undefined,model,url}:null
   }
-  const vendor=vendors.find(v=>v.id===config.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionChannel&&!v.subscriptionAccountId)
-  const key=vendor&&orderedKeys(vendor.keys).find(k=>k.value)?.value
-  const url=vendor&&imageEndpoint(vendor,config.path)
-  return key&&vendor&&model&&url?{vendor,key,account:undefined,model,url}:null
+  return null
 }
 export function subscriptionImageAccounts({vendors,subscriptions}:Sources){
   return subscriptions.filter(a=>a.channelId==='gpt'&&a.loggedIn&&vendors.some(v=>v.id===a.vendorId&&v.enabled!==false)&&subscriptionToken(a,vendors))
@@ -208,12 +254,19 @@ export async function generateConfiguredImage(text:string,sources:Sources,signal
         lastError=new Error(friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:account?'订阅生图接口':'生图接口',includeHint:false}))
         continue
       }
-      attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:true,status:response.status,latencyMs:Date.now()-startedAt})
-      const output=(await response.json().catch(()=>null))?.data?.[0]
-      const base64=typeof output?.b64_json==='string'?output.b64_json:await downloadImage(output?.url,controller.signal)
-      controller.signal.throwIfAborted()
-      finishMonitor()
-      return {...generatedImageType(base64),base64,model,vendor,account,attempts}
+      try{
+        const output=(await response.json().catch(()=>null))?.data?.[0]
+        const base64=typeof output?.b64_json==='string'?output.b64_json:await downloadImage(output?.url,controller.signal)
+        controller.signal.throwIfAborted()
+        const format=generatedImageType(base64)
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:true,status:response.status,latencyMs:Date.now()-startedAt})
+        finishMonitor()
+        return {...format,base64,model,vendor,account,attempts}
+      }catch(error){
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt})
+        if(controller.signal.aborted)throw controller.signal.reason
+        lastError=error
+      }
     }
     finishMonitor()
     throw lastError instanceof Error?lastError:new Error('生图请求失败')

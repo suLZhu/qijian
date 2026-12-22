@@ -8,7 +8,7 @@ export type LocalAgentRun = {
   errorCode?: string; errorMessage?: string
 }
 export type LocalAgentEvent = { type: string; at: string; runId: string; assistantId: string; status: string }
-export type LocalAgentResult = { answer: string; usage?: LocalAgentRun['usage']; model?: string; rounds?: number; toolCalls?: number }
+export type LocalAgentResult = { answer: string; usage?: LocalAgentRun['usage']; model?: string; rounds?: number; toolCalls?: number; finishReason?:string; finalText?:string }
 export function registerLocalAgentExecutor(handler: (run: LocalAgentRun, signal: AbortSignal) => Promise<LocalAgentResult>, busy?: (person: string) => boolean): () => void
 export function recoverInterruptedLocalAgentRuns(): number
 export function isLocalAgentBusy(person: string): boolean

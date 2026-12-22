@@ -7,7 +7,7 @@ import {defaultPhoneLayout,phoneWidgets} from './phoneWidgets/registry'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import {confirmDialog} from './uiDialog'
 import {desktopItemKey,desktopPlayers,saveDesktopPlayers} from './phoneDesktopSharing.mjs'
-import {idbStateWarmed,readHeavyLocal,warmupIdbState,writeHeavyLocal} from './idbStateStore.mjs'
+import {idbStateWarmed,readHeavyLocal,warmupIdbState,writeHeavyLocal,removeHeavyLocal} from './idbStateStore.mjs'
 import {applyMiniPhoneOperation,ensureAppItems,enterSpace,MINI_PHONE_KEY,MINI_PHONE_UPDATED,normalizeMiniPhone,SPACE_IDS,type MiniPhoneItem,type MiniPhoneState,type SpaceId} from './miniPhone.mjs'
 import {openInAppBrowser} from './openWebPage.mjs'
 import './PhoneSpace.css'
@@ -21,7 +21,7 @@ export function readPhoneLayout(person:string){
   // 小手机自定义桌面超阈值时 spill 进 IndexedDB，预热缓存同步可读。
   const raw=readHeavyLocal(phoneLayoutKey(person));return raw?importPhoneLayout(raw,[],phoneWidgets):defaultPhoneLayout
 }
-export function mountPhoneWidget(person:string,request:PhoneWidgetRequest,config?:unknown,game?:'gomoku'){
+export async function mountPhoneWidget(person:string,request:PhoneWidgetRequest,config?:unknown,game?:'gomoku',publish=true){
   // P0-3：预热未完成时布局可能只在 IndexedDB 里、同步读为空，禁止在
   // 默认布局上改写覆盖真布局；明确报错让助手稍后重试，不假装成功。
   if(!idbStateWarmed()){void warmupIdbState().catch(()=>{});throw Error('小手机数据正在加载，稍后再试，以免覆盖已有桌面')}
@@ -36,8 +36,8 @@ export function mountPhoneWidget(person:string,request:PhoneWidgetRequest,config
   }
   const items=readPhoneLayout(person)
   const result=changePhoneWidget(items,readOrder(person),request,config,game,phoneWidgets)
-  void writeHeavyLocal(phoneLayoutKey(person),serializePhoneLayoutForStorage(result.items)).catch(()=>{})
-  window.dispatchEvent(new CustomEvent(PHONE_LAYOUT_UPDATED,{detail:person}))
+  await writeHeavyLocal(phoneLayoutKey(person),serializePhoneLayoutForStorage(result.items))
+  if(publish)window.dispatchEvent(new CustomEvent(PHONE_LAYOUT_UPDATED,{detail:person}))
   return result.id
 }
 export function usePhoneLayout(person:string){
@@ -125,54 +125,82 @@ export function readMiniPhoneState(assistants:DesktopAssistant[]):MiniPhoneState
       if(space&&!space.appsMigrated){
         const widgets=readPhoneLayout(id).filter(row=>!row.hidden&&row.type==='custom')
           .map(row=>({id:row.id,title:titleOf(row),emoji:typeof row.state.emoji==='string'?row.state.emoji:undefined}))
-        changed=ensureAppItems(state,id,widgets)||changed
+        try{changed=ensureAppItems(state,id,widgets)||changed}catch{/* 房间容量不足：不丢原桌面，显式挂载时会报错。 */}
       }
     }
     if(changed){
       migratingMiniPhone=true
-      try{saveMiniPhoneState(state)}finally{migratingMiniPhone=false}
+      void saveMiniPhoneState(state).catch(error=>window.dispatchEvent(new CustomEvent('qijian:mini-phone-error',{detail:String(error?.message||error)}))).finally(()=>{migratingMiniPhone=false})
     }
   }
   return state
 }
 // 新挂组件后把应用积木补进自己房间（已存在不重复），并点亮微光。
-export function ensureMiniPhoneAppItem(assistants:DesktopAssistant[],person:string,id:string,title:string,emoji?:string){
+export async function ensureMiniPhoneAppItem(assistants:DesktopAssistant[],person:string,id:string,title:string,emoji?:string){
   const state=readMiniPhoneState(assistants)
-  ensureAppItems(state,person,[{id,title,emoji}])
+  if(state.broken)throw Error('小手机房间数据损坏，原文已保留')
   const space=Object.values(state.spaces).find(row=>row.assistantId===person)
-  if(space){space.hasUnreadUpdate=true;space.lastUpdatedAt=new Date().toISOString()}
-  saveMiniPhoneState(state)
+  if(!space)throw Error('当前助手没有可挂载的私人房间')
+  ensureAppItems(state,person,[{id,title,emoji}])
+  space.hasUnreadUpdate=true;space.lastUpdatedAt=new Date().toISOString()
+  await saveMiniPhoneState(state)
 }
-export function saveMiniPhoneState(state:MiniPhoneState){
-  if(state.broken)return // 损坏状态禁止自动写回，原文保留待恢复
+export async function saveMiniPhoneState(state:MiniPhoneState){
+  if(state.broken)throw Error('小手机数据损坏，原文已保留') // 损坏状态禁止自动写回，原文保留待恢复
   // P0-3：未预热时手里的 state 可能是基于空读派生的，禁止写回覆盖
   // IndexedDB 里的真房间；等预热完成广播重读，界面回到真状态。
   // （idbStateStore 冷写闸是第二道防线，覆盖绕过这里的直写。）
   if(!idbStateWarmed()){
     void warmupIdbState().then(()=>window.dispatchEvent(new CustomEvent(MINI_PHONE_UPDATED))).catch(()=>{})
-    return
+    throw Error('小手机数据正在加载，稍后再试')
   }
-  void writeHeavyLocal(MINI_PHONE_KEY,JSON.stringify(state)).catch(()=>{})
+  await writeHeavyLocal(MINI_PHONE_KEY,JSON.stringify(state))
   window.dispatchEvent(new CustomEvent(MINI_PHONE_UPDATED))
 }
 // 助手改了自己桌面（挂组件/桌面工具）后点亮对应侧签呼吸微光。
-export function markMiniPhoneDesktopUpdated(assistants:DesktopAssistant[],person:string){
+export async function markMiniPhoneDesktopUpdated(assistants:DesktopAssistant[],person:string){
   const state=readMiniPhoneState(assistants)
   const space=Object.values(state.spaces).find(row=>row.assistantId===person)
   if(!space||space.id==='public')return
   space.hasUnreadUpdate=true
   space.lastUpdatedAt=new Date().toISOString()
-  saveMiniPhoneState(state)
+  await saveMiniPhoneState(state)
+}
+let phoneWriteTail:Promise<unknown>=Promise.resolve()
+function serializePhoneWrite<T>(job:()=>Promise<T>){
+  const next=phoneWriteTail.then(job,job)
+  phoneWriteTail=next.catch(()=>{})
+  return next
+}
+export function mountPhoneWidgetToDesktop(assistants:DesktopAssistant[],person:string,request:PhoneWidgetRequest,config?:unknown,game?:'gomoku'){
+  return serializePhoneWrite(async()=>{
+    const room=readMiniPhoneState(assistants)
+    if(room.broken||!Object.values(room.spaces).some(space=>space.assistantId===person))throw Error('当前私人房间不可写，未挂载组件')
+    const key=phoneLayoutKey(person),before=readHeavyLocal(key)
+    const id=await mountPhoneWidget(person,request,config,game,false)
+    const row=readPhoneLayout(person).find(item=>item.id===id)
+    const title=String(row?.state.title||request.title||request.name||'互动组件')
+    try{await ensureMiniPhoneAppItem(assistants,person,id,title,typeof row?.state.emoji==='string'?row.state.emoji:undefined)}
+    catch(error){
+      try{if(before===null)await removeHeavyLocal(key);else await writeHeavyLocal(key,before);window.dispatchEvent(new CustomEvent(PHONE_LAYOUT_UPDATED,{detail:person}))}
+      catch{throw Error('组件配置已写入但桌面挂载失败，恢复旧配置也失败；请核对组件 '+id+'，不要重复新建')}
+      throw error
+    }
+    window.dispatchEvent(new CustomEvent(PHONE_LAYOUT_UPDATED,{detail:person}))
+    return {id,title}
+  })
 }
 export function runMiniPhoneDesktopTool(assistants:DesktopAssistant[],person:string,args:Record<string,unknown>){
   // P0-3：重启后头几秒助手用桌面工具同理——未预热读到的是空房间，
   // 在空房间上操作再写回会覆盖真房间；明确报错稍后重试。
   if(!idbStateWarmed()){void warmupIdbState().catch(()=>{});throw Error('小手机数据正在加载，稍后再试，以免覆盖已有房间')}
+  return serializePhoneWrite(async()=>{
   const widgets=readPhoneLayout(person).filter(row=>!row.hidden&&row.type==='custom')
     .map(row=>({id:row.id,title:titleOf(row),emoji:typeof row.state.emoji==='string'?row.state.emoji:undefined}))
   const {state,result,changed}=applyMiniPhoneOperation(readMiniPhoneState(assistants),person,args,{widgets})
-  if(changed)saveMiniPhoneState(state)
+  if(changed)await saveMiniPhoneState(state)
   return result
+  })
 }
 function themedWidgetIcon(title:string){
   if(/日历|日期|节日/.test(title))return IconCalendar
@@ -198,6 +226,8 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     window.addEventListener(PHONE_LAYOUT_UPDATED,update)
     window.addEventListener(MINI_PHONE_UPDATED,update)
     window.addEventListener('storage',update)
+    const writeError=(event:Event)=>{setError(String((event as CustomEvent).detail||'桌面保存失败'));update()}
+    window.addEventListener('qijian:mini-phone-error',writeError)
     // IndexedDB 预热完成后状态才同步可读，补一次刷新避免首屏停在默认空间。
     // R1/R10：预热失败不永久静默只读——明示原因并定时重试，恢复后
     // 自动重读真房间、清掉提示。
@@ -215,7 +245,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     attemptWarmup()
     return()=>{disposed=true;if(retryTimer)clearTimeout(retryTimer)
       window.removeEventListener(PHONE_LAYOUT_UPDATED,update)
-      window.removeEventListener(MINI_PHONE_UPDATED,update);window.removeEventListener('storage',update)}
+      window.removeEventListener(MINI_PHONE_UPDATED,update);window.removeEventListener('storage',update);window.removeEventListener('qijian:mini-phone-error',writeError)}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[assistantsKey])
   const ordered=listDesktopApps(assistants)
@@ -254,15 +284,18 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
   useLayoutEffect(()=>{
     if(launcherScroll.current)launcherScroll.current.scrollTop=scrollTops.current[mini.activeSpaceId]||0
   },[mini.activeSpaceId,selected])
+  function persistMini(next:MiniPhoneState){
+    setMini(next);void saveMiniPhoneState(next).catch(error=>{setError(String(error?.message||error));setMini(readMiniPhoneState(assistants))})
+  }
   function switchSpace(spaceId:SpaceId){
     if(launcherScroll.current)scrollTops.current[mini.activeSpaceId]=launcherScroll.current.scrollTop
     onSelect(null);setChoice(null)
     const next=enterSpace(readMiniPhoneState(assistants),spaceId)
-    setMini(next);saveMiniPhoneState(next)
+    persistMini(next)
   }
   function setOpenFolder(id:string|null){
     const next={...readMiniPhoneState(assistants),openFolderId:id}
-    setMini(next);saveMiniPhoneState(next)
+    persistMini(next)
   }
   async function toggleAudience(app:DesktopApp,shared:boolean){
     if(shared&&!await confirmDialog({title:'让两位助手一起玩？',message:'只会共享这个应用的进度与互动，不会合并聊天、记忆或私人相册。',confirmLabel:'允许一起玩'}))return
@@ -393,9 +426,10 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
         const hex='#'+[r/n,g/n,b/n].map(v=>Math.round(v).toString(16).padStart(2,'0')).join('')
         if(hex!==space.themeBgColor){
           const next=JSON.parse(JSON.stringify(readMiniPhoneState(assistants))) as MiniPhoneState
+          if(next.spaces[space.id].assistantId!==space.assistantId||next.spaces[space.id].wallpaper.image!==space.wallpaper.image)return
           next.spaces[space.id].themeBgColor=hex
           next.spaces[space.id].wallpaper={...next.spaces[space.id].wallpaper}
-          setMini(next);saveMiniPhoneState(next)
+          persistMini(next)
         }
       }catch{/* 跨域图片读不到像素，保留配置里的 themeBgColor */}
     }

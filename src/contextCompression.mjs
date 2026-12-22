@@ -10,6 +10,7 @@
 
 import { conversationTextWithVoice } from './assistantVoiceDelivery.mjs'
 import { asksExplicitRecall } from './explicitRecall.mjs'
+import { historyMatchExcerpt } from './historyIndex.mjs'
 
 export const CONTEXT_LIMITS = {
   maxMessages: 24,   // 超过这个条数就考虑压缩
@@ -224,7 +225,7 @@ export function searchMessageList(messages, query, limit = 4) {
       id: message.id || '',
       role: message.role,
       at: message.at || '',
-      content: content.slice(0, 1200),
+      content: historyMatchExcerpt(content,terms.map(term=>term.lower),query).content,
       score,
     })
     hits.sort((a,b)=>b.score-a.score||b.index-a.index)
@@ -258,7 +259,7 @@ export function searchHistory(conversations, person, query, limit = 6) {
         title,
         role: message.role,
         at: message.taskRunId || message.nonFactual ? '' : message.at || '',
-        content: content.slice(0, 1200),
+        content: historyMatchExcerpt(content,terms,query).content,
         score,
       })
     }

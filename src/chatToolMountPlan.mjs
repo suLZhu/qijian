@@ -1,3 +1,4 @@
+import {blocksChatImage} from './chatImageIntent.mjs'
 // Select schemas locally. An index lookup only exposes schemas for the next
 // model request; it cannot execute a tool or grant approval.
 export const TOOL_LOOKUP='qijian_tool_lookup'
@@ -9,27 +10,32 @@ const LOOKUP={type:'function',function:{
   parameters:{type:'object',properties:{query:{type:'string',maxLength:120}},required:['query'],additionalProperties:false},
 }}
 export const CORE_TOOL_NAMES=['qijian_capabilities']
+// Direct, natural media requests should mount their tools on the first
+// round. Other conversational intentions remain discoverable via lookup.
+const imageIntent=/(?:生图|出图|画图|绘图|画(?:一|几|个|幅|张|只|对|点|一下|出来)|再(?:画|来|出)(?:一|张|个)|(?:来|发|画|做|生成|给|想要|要).{0,9}(?:合照|自拍|头像|图片|一张图|一对图)|生成.{0,6}(?:图|头像))|\b(?:image|draw)\b/i
+const voiceIntent=/(?:发.{0,5}语音|用语音|语音(?:说|念|聊|回)|念给我|读给我|唱(?:一|首|几|段|个|给|歌)|唱.{0,6}(?:歌|几句|听))|\b(?:voice|tts|sing)\b/i
 const groups=[
   ['memory',/记忆|回忆|往事|那次|记得|以前|上次|记下来|记住|长期记忆|聊天记录|前情|原话|recall|memor(?:y|ies)|latent|ombre/i],
   ['notes',/notion|笔记|知识库|文档库|我的文档|页面里写/i],
   ['douyin',/抖音|douyin|刷视频|短视频/i],
   ['mail',/gmail|邮箱|邮件|收件箱|发信|回信|草稿|search threads|get thread|get message|send message|create draft|update draft|list drafts|get draft|list labels|list filters|create filter|create label|update label|label message|label thread|unlabel|trash message|trash thread|untrash|mark message spam|mark thread spam|unmark|apply sensitive|update message labels/i],
   ['weather',/天气|气温|下雨|降水|\b(?:weather|forecast)\b/i],
-  ['web',/联网|上网|网上|搜索一下|搜一下|搜一搜|搜索网页|网页|新闻|最新消息|查(?:一?下|一查)?(?:天气|新闻|资料|网址|公开信息|价格)|(?:打开|访问)(?:这个)?链接|https?:\/\/|\b(?:web|browse|url)\b/i],
+  ['web',/联网|上网|网上|搜索一下|搜一下|搜一搜|搜索网页|网页|新闻|最新消息|GitHub|Git\s*仓库|查看.{0,6}(?:仓库|源码|README)|读取.{0,6}(?:仓库|源码|README)|查(?:一?下|一查)?(?:天气|新闻|资料|网址|公开信息|价格)|(?:打开|访问)(?:这个)?链接|https?:\/\/|\b(?:web|browse|url)\b/i],
   ['forum',/论坛|发帖|回帖|帖子|楼主|花园|漂流瓶|\b(?:forum|threads?|posts?|repl(?:y|ies)|drift bottles?|huayuan(?:luntan)?)\b/i],
   ['calendar',/日历|日程安排|会议安排|\b(?:calendar|events?)\b/i],
   ['todo',/待办|任务清单|\b(?:todo|to-do|task list)\b/i],
   ['workflow',/工作流|定时任务|提醒我|闹钟|追问|每天.{0,16}提醒|定时|下次唤醒|主动找我|\b(?:workflow|cron|schedule|reminder|alarm)\b/i],
   ['worldbook',/世界书|世界设定|上下文诊断|为什么没命中|注入了什么|\b(?:worldbook|lorebook|context_diagnose)\b/i],
   ['theme',/主题包|换主题|美化包|配色|\btheme\b/i],
-  ['widget',/小手机|组件|微件|五子棋|桌面|壁纸|文件夹|便签|串门|\bwidget\b/i],
+  ['widget',/小手机|组件|微件|五子棋|桌面|壁纸|文件夹|便签|串门|记账本|倒数日|互动应用|\bwidget\b/i],
   ['file',/文件|目录|工作区|手机待办|\b(?:files?|workspace|directory)\b/i],
   ['lock',/锁(?:定|住|一下)?(?:应用|软件|抖音)|应用锁|解锁|少刷|先别刷|暂停.{0,8}(?:应用|软件)|\b(?:app lock|unlock)\b/i],
-  ['voice',/发.{0,5}语音|语音回复|念给我|读给我|\b(?:voice|tts)\b/i],
+  ['voice',voiceIntent],
   ['game',/玩游戏|小游戏|大富翁|开一局|\b(?:game|dice|monopoly)\b/i],
   ['profile',/怎么称呼我|给我起.{0,3}昵称|叫我.{1,20}|\b(?:nickname|call name)\b/i],
-  ['image',/生图|画.{0,5}(?:图|画|头像)|生成.{0,5}(?:图片|头像)|\b(?:image|draw)\b/i],
+  ['image',imageIntent],
   ['study',/书房|共读|书架|批注|书评|读书笔记|上架|继续读|读.{0,4}章|日记|灵感|草稿|愿望清单|\b(?:study room|coread|bookshelf|annotation)\b/i],
+  ['sugar',/代码收藏|代码.{0,12}糖罐|糖罐.{0,12}(?:代码|源码)|源码.{0,12}糖罐|sugar jar/i],
   ['candy',/糖果柜|糖罐|收藏.{0,6}糖|做成糖|摸一颗糖|糖纸|\b(?:candy cabinet|candy jar)\b/i],
 ]
 const hints=raw=>String(raw??'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').slice(0,5000)
@@ -47,13 +53,14 @@ function builtin(name){
   if(name==='chat_send_voice')return 'voice'
   if(name==='chat_send_image')return 'image'
   if(name==='study_room'||name.startsWith('coread_'))return 'study'
+  if(name==='sugar_jar')return 'sugar'
   if(name.startsWith('candy_'))return 'candy'
   if(name==='user_choose_call_name')return 'profile'
   return ''
 }
 const readName=/\b(list|search|read|get|find|fetch|query|recall|status|view|preview)\b|查|读|列表/
 const writeName=/\b(create|send|write|add|delete|update|remove|move|save|publish|apply|start|exec|reply|post)\b|写|删|发帖|回帖/
-const taskIntent=/糖果柜|糖罐|书房|共读|闹钟|每天|新闻|最新消息|天气怎么样|联网|上网|网上|记得|以前|上次|长期记忆|记下来|查|搜|找|列出|读取|查看|看一下|看一看|打开|回忆|记得|上次.{0,12}说|记不记得|核对|提醒|定时|换|玩|开一局|发帖|回帖|发.{0,5}语音|读给我|创建|新增|新建|挂载|放进|放到|添加到|装到|改|删除|保存|发布|写入|解锁|锁.{0,5}应用|少刷|先别刷|帮我|能不能|给我.{0,6}(?:发|画|做)|\b(?:search|open|create|fetch|read|write|find|list|start|play|set|show)\b/i
+const taskIntent=/糖果柜|糖罐|代码收藏|GitHub|Git\s*仓库|书房|共读|闹钟|每天|新闻|最新消息|天气怎么样|联网|上网|网上|记得|以前|上次|长期记忆|记下来|查|搜|找|列出|读取|查看|看一下|看一看|打开|回忆|记得|上次.{0,12}说|记不记得|核对|提醒|定时|换|玩|开一局|发帖|回帖|发.{0,5}语音|读给我|创建|新增|新建|挂载|放进|放到|添加到|装到|改|删除|保存|发布|写入|解锁|锁.{0,5}应用|少刷|先别刷|帮我|能不能|给我.{0,6}(?:发|画|做)|\b(?:search|open|create|fetch|read|write|find|list|start|play|set|show)\b/i
 // 描述相关性（P1-12）：未分类 MCP 工具靠描述可达——查询词（英文词/
 // 中文 bigram）命中工具描述即算相关，不再因名字/服务名没关键词就
 // 按用途查不到、助手说没功能。只打分不放行执行，预算上限不变。
@@ -79,10 +86,12 @@ function rank(query,entry,fromIndex){
   // web_read）会把无关工具挂上并进粘性集，纯闲聊轮次也背着它们。
   // 初始挂载靠分组关键词/意图，未分类 MCP 靠 lookup 按描述可达。
   const descHits=fromIndex?descriptionHits(query,entry):0
-  const intent=fromIndex||taskIntent.test(query)||descHits>=2
+  const intent=fromIndex||taskIntent.test(query)||imageIntent.test(query)||voiceIntent.test(query)||descHits>=2
   const serviceHit=intent&&serviceText.length>=2&&(/^[a-z0-9 ]+$/.test(serviceText)
     ?(' '+query.replace(/[^a-z0-9 ]+/g,' ')+' ').includes(' '+serviceText+' ')
     :query.includes(serviceText))
+  const codeJar=/代码收藏|代码.{0,12}糖罐|糖罐.{0,12}(?:代码|源码)|源码.{0,12}糖罐/.test(query)
+  if(!fromIndex&&category==='candy'&&codeJar&&!/糖果柜|糖纸/.test(query))return 0
   const relevant=intent&&groups.some(([key,re])=>category===key&&re.test(query))
   if(!exact&&!serviceHit&&!relevant&&descHits<2)return 0
   let score=exact?100:serviceHit?35:12
@@ -106,7 +115,7 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
   const entries=[]
   for(const tool of tools){
     const id=tool?.function?.name
-    if(typeof id!=='string'||id===TOOL_LOOKUP)continue
+    if(typeof id!=='string'||id===TOOL_LOOKUP||id==='chat_send_image'&&blocksChatImage(text))continue
     const route=routes.get(id)
     const name=route?.name||id
     const service=route?.connectionName||''
@@ -154,7 +163,7 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
   // 纯闲聊省下的工具 token）。所以意图/lookup 挂载后保留 3 轮纯闲聊
   // 再衰减回极简核心：交替轮次不反复打碎缓存，长闲聊最终只剩核心。
   // remembered 兼容旧格式（字符串数组，视为刚挂载）与新格式 {id,left}。
-  const intentNow=taskIntent.test(hints(text))
+  const intentNow=taskIntent.test(hints(text))||imageIntent.test(hints(text))||voiceIntent.test(hints(text))
   const rememberedRows=(Array.isArray(remembered)?remembered:[])
     .map(row=>typeof row==='string'?{id:row,left:3}:row)
     .filter(row=>row&&typeof row.id==='string'&&Number(row.left)>0)

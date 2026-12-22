@@ -5,7 +5,8 @@ import {SoftSelect} from './SoftSelect'
 import {TimeSelect} from './TimeSelect'
 import {confirmDialog} from './uiDialog'
 import './WorkflowPanel.css'
-import {setAlarmPaused,setSentinelCheck,LIFE_EVENT,listLifeWorkflows,setLifeWorkflowPaused,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,migrateLegacyLifeToWorkflows,readLife} from './autonomyLife.mjs'
+import {setAlarmPaused,setSentinelCheck,LIFE_EVENT,listLifeWorkflows,setLifeWorkflowPaused,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,migrateLegacyLifeToWorkflows,readLife,listLifeExecutions,proactiveGate} from './autonomyLife.mjs'
+import {readPulse,PULSE_EVENT,autonomyGate,pulseNextWakeAt} from './autonomyPulse.mjs'
 import {autonomyWakeStatus,openExactAlarmSettings} from './autonomyWake.mjs'
 
 // 自主生活只剩工作流：本质是规定时间执行，触发方式不同而已（每天/一次性/
@@ -36,13 +37,22 @@ function WorkflowList({people,scope,defaultAssistant,onTrialRun}:{people:{id:str
   const [trial,setTrial]=useState<Record<string,string>>({})
   const [openKey,setOpenKey]=useState('')
   const targets=people.filter(person=>person.id===scope)
-  useEffect(()=>{void autonomyWakeStatus().then(setWake)},[])
+  useEffect(()=>{
+    let alive=true
+    const refreshWake=()=>void autonomyWakeStatus().then(value=>{if(alive)setWake(value)})
+    const visible=()=>{if(!document.hidden)refreshWake()}
+    refreshWake()
+    window.addEventListener('focus',refreshWake);document.addEventListener('visibilitychange',visible)
+    return ()=>{alive=false;window.removeEventListener('focus',refreshWake);document.removeEventListener('visibilitychange',visible)}
+  },[])
   useEffect(()=>{for(const person of targets)migrateLegacyLifeToWorkflows(person.id)},[targets.map(p=>p.id).join(',')])
   useEffect(()=>{
     const refresh=()=>setTick(t=>t+1)
     window.addEventListener(LIFE_EVENT,refresh)
+    window.addEventListener(PULSE_EVENT,refresh)
+    window.addEventListener('focus',refresh)
     const timer=setInterval(refresh,30000)
-    return ()=>{window.removeEventListener(LIFE_EVENT,refresh);clearInterval(timer)}
+    return ()=>{window.removeEventListener(LIFE_EVENT,refresh);window.removeEventListener(PULSE_EVENT,refresh);window.removeEventListener('focus',refresh);clearInterval(timer)}
   },[])
   const refresh=()=>setTick(t=>t+1)
   const cards=targets.flatMap(person=>{
@@ -96,6 +106,7 @@ function WorkflowList({people,scope,defaultAssistant,onTrialRun}:{people:{id:str
     onEdit={open.source!=='assistant'?()=>openEdit(open):undefined} onDelete={open.source!=='assistant'?()=>void remove(open):undefined}
     form={form} setForm={setForm} people={people} saveForm={saveForm}/>
   return <section className="workflow-list workflow-block" aria-label="工作流">
+    {targets.map(person=><LifeStatus key={person.id} person={person} wake={wake}/>)}
     <h3>工作流</h3>
     <p className="workflow-note workflow-note-single">他们自己定的和你定的都在这里，点卡片看节点。</p>
     {wake?.available&&!wake.exact&&<p className="workflow-note">精确闹钟还没授权，后台唤醒可能不准时。<button type="button" onClick={()=>void openExactAlarmSettings()}>去授权</button></p>}
@@ -107,6 +118,35 @@ function WorkflowList({people,scope,defaultAssistant,onTrialRun}:{people:{id:str
 }
 
 const fmtAt=(at:number)=>at?new Date(at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—'
+const SOURCE_LABELS={workflow:'工作流',checkpoint:'闹钟',routine:'日常定时',sentinel:'哨兵',followup:'追问',pulse:'随机自主唤醒'}
+const STATUS_LABELS={created:'已创建',triggered:'已触发',delivered:'已投递',silent:'保持安静',failed:'失败',cancelled:'已取消'}
+function LifeStatus({person,wake}:{person:{id:string;name:string};wake:any}){
+  const p=readPulse(person.id), life=readLife(person.id), sen=life.sentinel
+  const gate=autonomyGate(person.id), proactive=proactiveGate(person.id)
+  const watching=['watching','chaining'].includes(sen.state)&&!sen.pausedMs&&!sen.stoppedByUser
+  const reason=!gate.allowed?gate.message:sen.stoppedByUser?'你已要求停止查岗':sen.pausedMs?'查岗已暂停':watching?'晚安后的检查计划仍有效':'当前没有待检查的晚安计划'
+  const ledger=[...listLifeExecutions(person.id)].reverse()
+  return <section className="life-status-card" aria-label={person.name+'自主生活状态'}>
+    <h3>{person.name} · 自主生活状态</h3>
+    <dl className="life-status-grid">
+      <dt>哨兵</dt><dd>{watching&&gate.allowed?'正在等待检查':'未在盯'}</dd>
+      <dt>原因</dt><dd>{reason}</dd>
+      <dt>下次检查</dt><dd>{watching&&gate.allowed?fmtAt(sen.nextCheckAt):'—'}</dd>
+      <dt>下次随机窗口</dt><dd>{fmtAt(pulseNextWakeAt(person.id))}</dd>
+      <dt>上次主动</dt><dd>{fmtAt(life.proactive.lastSentAt)}</dd>
+      <dt>主动消息</dt><dd>{gate.usedToday}/{gate.cap} · {!p.allowMessages?'发送未授权':!gate.allowed?'暂停':!proactive.allowed?'未回复暂缓':'可发送'}</dd>
+      <dt>精确闹钟</dt><dd>{wake==null?'检查中':!wake.available?'此环境不支持':wake.exact?'已授权':'未授权'}</dd>
+    </dl>
+    <details className="workflow-receipt life-execution-ledger">
+      <summary><span className="qj-disclosure-label">执行账本（{ledger.length}/100）</span><QjChevron/></summary>
+      {!ledger.length?<p className="workflow-note">还没有新的执行记录。</p>:<ol>{ledger.map((row,index)=><li key={row.at+':'+row.id+':'+row.status+':'+index}>
+        <strong>{row.name||SOURCE_LABELS[row.source]} · {STATUS_LABELS[row.status]}{row.trial?'（试运行）':''}</strong>
+        <small>{fmtAt(row.at)}{row.toolCalls?' · 工具 '+row.toolCalls+' 次':''}{row.nextWakeAt?' · 下次 '+fmtAt(row.nextWakeAt):''}</small>
+        {row.summary&&<p>{row.summary}</p>}
+      </li>)}</ol>}
+    </details>
+  </section>
+}
 function agoText(at:number){
   if(!at)return ''
   const mins=Math.max(0,Math.round((Date.now()-at)/60000))

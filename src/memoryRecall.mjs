@@ -56,13 +56,13 @@ export function recallTimeFactor(time, now = Date.now()) {
   return 0.55 + 0.45 * Math.pow(0.5, (now - time) / (180 * DAY))
 }
 
-export function selectMemoryRecall(records, query, { now = Date.now(), vector, cosine, model, sessionId, budget = 2000, render, queryEmotion, assistantId, privacyContext, quota, cooldownMap = null, ignoreCooldown = false } = {}) {
+export function selectMemoryRecall(records, query, { now = Date.now(), vector, cosine, model, sessionId, budget = 2000, render, queryEmotion, assistantId, privacyContext, quota, cooldownMap = null, ignoreCooldown = false, timeZone } = {}) {
   const quotas = { ...RECALL_QUOTA, ...(quota || {}) }
   const text = String(query).normalize('NFKC').toLowerCase().slice(0, 500)
   // 明确时间问句（昨天/前天/上周…）只在该范围内找，不拿今天的同词
   // 条目替代；今天/最近等当下词不硬锁（P1-12：「我今天很难过，耳机
   // 找到了吗」不能把昨天耳机事实挡掉）。
-  const timeRange = parseRecallTimeRange(text, now)
+  const timeRange = parseRecallTimeRange(text, now, timeZone)
   const subject=text.replace(/(?:就是|我|你)?(?:以前|之前|上次|上回|前阵子|前些天|昨天|昨儿|昨晚|前天|上周|上星期|那天|那晚)(?:我|你|跟|和|还|又){0,7}(?:说过|讲过|提过|聊过|聊的|提的|说的)?(?:的那个|那个|的)?|你(?:还)?记得(?:我)?|是什么来着|是什么|什么来着|那个|昨天|昨儿|昨晚|前天|上周|上星期|那天|那晚/gu,' ')
   const terms = recallQueryTerms(subject)
   const moods = Object.keys(emotionTerms).filter(key => emotionTerms[key].test(text))
@@ -237,14 +237,22 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
   }, item => ({sameSession:item.record.source?.sessionId === sessionId, occurredAt:item.time}))
   // 语义历史 3：关键词/≥2 词面/向量强相似/慢层直达话题才进，
   // 情绪只加权不能单独顶进；明确时间范围（昨天）加权优先。
-  pick('facts', quotas.facts, item => {
+  const factsRank = item => {
     if (item.direct) return Math.max(1,factual(item)) * item.timeFactor
     // topicHit+单词面：明确话题问句（「尾号是多少」）只沾一处词面也
     // 是真在问这件事，计分门与敏感门同一口径，不放行了又计零分。
     if (!(item.keyword>0||item.matches>=2||item.exactNumeric||item.similarity>=0.6||(asksExplicitRecall(text)&&item.matches>=1)||(item.topicHit&&item.matches>=1))) return 0
     const yesterdayBoost = timeRange && item.time >= timeRange.from && item.time < timeRange.to ? 1.5 : 1
     return (factual(item) + (item.exactNumeric?2:0) + item.emotionScore*0.4) * item.timeFactor * item.importance * yesterdayBoost
-  }, item => ({keywords:item.keyword, lexical:item.matches, emotions:[...cues,...moods], primaryMatch:item.primary, secondaryMatch:item.secondary}))
+  }
+  pick('facts', quotas.facts, factsRank, item => ({keywords:item.keyword, lexical:item.matches, emotions:[...cues,...moods], primaryMatch:item.primary, secondaryMatch:item.secondary}))
+  // 只扣掉本轮本可命中的事实因冷却而暂不重复时的真实来源。
+  // 否则预检/跨窗原话可能绕过冷却，反而让更旧的来源抢答案。
+  const cooledSourceIds = [...new Set(candidates.filter(item=>!seen.has(item.record.id)&&item.recentlyInjected&&item.topicHit&&
+    (!timeRange||(item.time>=timeRange.from&&item.time<timeRange.to))&&(!item.slow||item.direct)&&
+    sensitiveRecallAllowed(item.record,{channel:'facts',keywordHit:item.keyword>0,topicHit:item.topicHit})&&factsRank(item)>0)
+    .flatMap(({record})=>[record.source?.startMessageId,record.source?.endMessageId,...(record.sourceMessageIds||[])])
+    .filter(Boolean).map(String))]
   // 调试用过滤原因：没选上的候选为什么没选上（G3 面板消费）。
   const filtered = candidates.filter(item => !seen.has(item.record.id)).map(item => {
     const best = bestScore.get(item.record.id)
@@ -266,6 +274,6 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
       selected: seen.has(item.record.id) }
   }).filter(row => row.score > 0 || row.selected)
     .sort((a, b) => b.score - a.score).slice(0, 40)
-  return {hits, candidateHits, tokens:budget-remaining, terms, quota:quotas,
+  return {hits, candidateHits, cooledSourceIds, tokens:budget-remaining, terms, quota:quotas,
     filtered: [...filtered, ...excluded].slice(0, 60)}
 }

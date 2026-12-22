@@ -96,7 +96,7 @@ let legacy = false
 for (const print of fingerprints) {
 const match = /^s(\d+)\./.exec(print)
 if (match) tagged.add(Number(match[1]))
-else legacy = true
+else if(!print.startsWith('src.')) legacy = true
 }
 cached = { tagged: [...tagged].filter(len => len >= 2 && len <= 64), legacy }
 printLengthsCache.set(fingerprints, cached)
@@ -127,13 +127,38 @@ const rows = JSON.parse(storage?.getItem(DESTROYED_INTERCEPT_KEY + encodeURIComp
 return new Set(Array.isArray(rows)? rows.filter(row => typeof row === 'string'): [])
 } catch { return new Set()}
 }
+const sourceFingerprint=(sessionId,messageId)=>'src.'+hashWindow(JSON.stringify([String(sessionId),String(messageId)]))
+export function destroyedSourceMatches(fingerprints,sessionId,messageId){
+return !!sessionId&&!!messageId&&!!fingerprints?.has(sourceFingerprint(sessionId,messageId))
+}
+export function scrubDestroyedEvidence(text,fingerprints,sessionId,messageId){
+const raw=String(text||'')
+if(!fingerprints?.size)return raw
+const parts=raw.match(/[^。！？；;\n]+[。！？；;]?/gu)||[]
+const kept=parts.filter(part=>!textMatchesFingerprints(part,fingerprints))
+// If an exact old source was revoked but its original is a paraphrase of the
+// destroyed fact, do not use that old source as background material. Original
+// chat remains unchanged. A separate current message can still be written explicitly.
+if(kept.length===parts.length)return destroyedSourceMatches(fingerprints,sessionId,messageId)?'':raw
+return kept.join('').trim()
+}
 export function rememberDestroyedIntercept(person, record, storage = defaultStorage()) {
 const prints = readDestroyedIntercept(person, storage)
 for (const print of destroyedFingerprints(record)) prints.add(print)
-try {
-storage?.setItem(DESTROYED_INTERCEPT_KEY + encodeURIComponent(person || ''),
-JSON.stringify([...prints].slice(-20000)))
-} catch { /* 写不进时本次销毁仍生效，拦截指纹下次销毁再补 */}
+const sessionId=record?.source?.sessionId||record?.sourceConversationId
+// A legacy source range may span hundreds of unrelated messages. Only mark
+// individually cited refs or an unambiguous single anchor, not the whole range.
+const ids=new Set((record?.sourceMessageIds||[]).filter(Boolean))
+if(record?.source?.startMessageId)ids.add(record.source.startMessageId)
+if(record?.source?.endMessageId)ids.add(record.source.endMessageId)
+if(sessionId&&ids.size===1)prints.add(sourceFingerprint(sessionId,[...ids][0]))
+else if(sessionId&&record?.source?.coreQuote&&record.source.startMessageId)prints.add(sourceFingerprint(sessionId,record.source.startMessageId))
+for(const ref of [...(record?.evidenceRefs||[]),...(record?.life?.points||[])])if(ref?.sessionId&&(ref.id||ref.messageId))prints.add(sourceFingerprint(ref.sessionId,ref.id||ref.messageId))
+if(!storage)throw Error('销毁指纹存储不可用')
+const key=DESTROYED_INTERCEPT_KEY + encodeURIComponent(person || '')
+const encoded=JSON.stringify([...prints].slice(-20000))
+storage.setItem(key,encoded)
+if(storage.getItem(key)!==encoded)throw Error('销毁指纹回读失败')
 return prints.size
 }
 // Latent 读结果拦截：递归走结果结构，命中指纹的文本片段整段替换为
@@ -415,11 +440,13 @@ result.failures.push(label + '：' + String(error?.message || error))
 return 0
 }
 }
+await run('本机销毁拦截登记',async()=>rememberDestroyedIntercept(person,record,storage))
 let resolvedDb = db
 if (!resolvedDb) resolvedDb = await run('记忆库', () => warmupLocalMemory()) || undefined
 const persons = await run('枚举助手', () => discoverDestroyPersons(person, { storage, db: resolvedDb }))
 result.persons = Array.isArray(persons) && persons.length ? persons : [person]
 const others = result.persons.filter(found => found !== person)
+for(const owner of others)await run('本机销毁拦截登记（'+owner+'）',async()=>rememberDestroyedIntercept(owner,record,storage))
 if (others.length)
 result.memoryCopies = await run('跨助手记忆副本',
 () => scrubMemoryCopiesForDestroyed(others, record, resolvedDb))
@@ -429,7 +456,7 @@ result.vector += await run('向量' + label, () => scrubVectorForDestroyed(owner
 result.midTermDays += await run('中期摘要' + label, async () => scrubMidTermForDestroyed(owner, record, storage))
 result.profilesAndDreams += await run('画像/梦记' + label, () => scrubDreamAndProfiles(owner, record, resolvedDb))
 result.deadState += await run('旧记忆状态' + label, () => scrubDeadMemoryState(owner, record, storage))
-await run('Latent 拦截登记' + label, async () => rememberDestroyedIntercept(owner, record, storage))
+
 }
 return result
 }

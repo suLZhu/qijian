@@ -1,3 +1,4 @@
+import {readDestroyedIntercept,destroyedSourceMatches,textMatchesFingerprints} from './destroyPropagation.mjs'
 // 本地模式下的记忆整理配置与规则整理：只在本机用确定性规则提炼可核对的
 // 用户原句，并做合并/归档维护，不调用模型。
 import {normalizeDreamSchedule} from './dreamRules.mjs'
@@ -220,7 +221,9 @@ export function runRuleOrganize({person,messages,cfg,stillCurrent,stillEvidence,
         .map(row=>JSON.stringify([row.source.sessionId,row.source.startMessageId])))
       let created=0,duplicate=0
       const stamp=new Date(now).toISOString()
+      const destroyed=readDestroyedIntercept(person)
       for(const item of candidates){
+        if(destroyedSourceMatches(destroyed,item.sessionId,item.id)||textMatchesFingerprints(item.content,destroyed))continue
         if(stillEvidence&&!stillEvidence(item)||!memoryHistoryAllowed({id:item.id,content:item.original},item.sessionId,rows))continue
         const key=JSON.stringify([item.sessionId,item.id])
         if(texts.has(item.content)||sources.has(key)){duplicate++;continue}

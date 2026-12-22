@@ -128,17 +128,22 @@ function appendEventNode(existing, candidate, occurredAt, stamp) {
   if (!existing?.event || !ev || !trim(ev.title)) return null
   const eventId = trim(ev.id) || ('event:' + fold(ev.title))
   if (existing.event.id && existing.event.id !== eventId) return null
-  const status = ev.status === 'done' ? 'done' : 'open'
-  if ((existing.event.status === 'done' ? 'done' : 'open') === status) return null
+  const previousStatus=existing.event.status==='done'?'done':'open'
+  const nodeKind=trim(ev.nodeKind)
+  const status=nodeKind==='mention'?previousStatus:ev.status==='done'?'done':'open'
+  if (previousStatus===status && nodeKind!=='mention') return null
   const prior = (Array.isArray(existing.event.nodes) && existing.event.nodes.length
     ? existing.event.nodes : existing.event.node ? [existing.event.node] : [])
     .map(node => ({ ...node, status: node.status || (node.kind === 'done' ? 'done' : 'open') }))
+  const effectiveAt=validTime(ev.at)?new Date(validTime(ev.at)).toISOString():occurredAt
+  if(nodeKind!=='mention'&&prior.some(old=>old.kind!=='mention'&&validTime(old.at)>validTime(effectiveAt)))return null
   const node = {
-    at: validTime(ev.at) ? new Date(validTime(ev.at)).toISOString() : occurredAt,
+    at: effectiveAt,
     text: (trim(ev.nodeText) || trim(candidate.content ?? candidate.text)).slice(0, 500),
-    kind: status === 'done' ? 'done' : trim(ev.nodeKind) || 'progress',
+    kind: nodeKind==='mention'?'mention':status === 'done' ? 'done' : nodeKind || 'progress',
     status,
   }
+  if(prior.some(old=>old.at===node.at&&old.kind===node.kind&&old.text===node.text))return null
   return { ...existing, updatedAt: stamp,
     event: { ...existing.event, status, node, nodes: [...prior, node] } }
 }
@@ -149,7 +154,7 @@ export function applyHighValueCandidates(rows, candidates, { person, now = Date.
   const out = [...(Array.isArray(rows) ? rows : [])]
   const created = [], superseded = [], skipped = []
   const seenCandidateIds = new Set(out.map(row => row.candidateId).filter(Boolean))
-  for (const candidate of Array.isArray(candidates) ? candidates : []) {
+  for (let candidate of Array.isArray(candidates) ? candidates : []) {
     // G1 候选无 kind 字段（整理指令已排除玩笑/假设）→ 默认真实事实。
     const kind = normalizeFactKind(candidate?.kind ?? candidate?.factKind) ||
       (candidate?.kind === undefined && candidate?.factKind === undefined ? 'fact' : null)
@@ -157,6 +162,28 @@ export function applyHighValueCandidates(rows, candidates, { person, now = Date.
     if (!kind || !content) { skipped.push({ candidate, reason: 'invalid' }); continue }
     const evidence = candidateEvidence(candidate)
     if (!evidence) { skipped.push({ candidate, reason: 'no-evidence' }); continue }
+    const occurredAt = evidence.at ? new Date(evidence.at).toISOString() : stamp
+    // Event identity and evidence time are independent of the model's write time.
+    // A mention is timeline evidence, never a fact replacement or a state transition.
+    if(kind==='fact' && trim(candidate.event?.title)){
+      const ev=candidate.event
+      const eventKind=trim(ev.nodeKind)
+      const hosts=out.filter(row=>row.person===person&&!row.deletedAt&&row.factState!=='retracted'&&
+        row.event&&(ev.id?row.event.id===ev.id:fold(row.event.title)===fold(ev.title)))
+      const eventAt=row=>Math.max(0,...(row.event?.nodes||[row.event?.node]).filter(node=>node&&node.kind!=='mention').map(node=>validTime(node.at)))||validTime(row.occurredAt||row.createdAt)
+      const host=hosts.sort((a,b)=>eventAt(b)-eventAt(a))[0]
+      const hostDone=host?.event?.status==='done'
+      if(host&&(eventKind==='mention'||(hostDone&&ev.status!=='done'&&!['start','reopen'].includes(eventKind)))){
+        const updated=appendEventNode(host,{...candidate,event:{...ev,id:host.event.id,nodeKind:'mention'}},occurredAt,stamp)
+        if(updated){out[out.indexOf(host)]=updated;superseded.push(updated)}
+        else skipped.push({candidate,reason:'duplicate-mention'})
+        continue
+      }
+      if(eventKind==='mention'&&!host){skipped.push({candidate,reason:'mention-without-event'});continue}
+      if(host&&hostDone&&eventKind==='start'){
+        candidate={...candidate,event:{...ev,id:'event:'+fold(ev.title)+':'+encodeURIComponent(evidence.sessionId+':'+evidence.messageId+':'+occurredAt)}}
+      }else if(host&&!ev.id)candidate={...candidate,event:{...ev,id:host.event.id}}
+    }
     const candidateId = trim(candidate.id) || null
     if (candidateId && seenCandidateIds.has(candidateId)) {
       const existing = out.find(row => row.candidateId === candidateId)
@@ -169,13 +196,32 @@ export function applyHighValueCandidates(rows, candidates, { person, now = Date.
     // 同 factKey 的当前真实事实（只认 fact 类型；玩笑/假设不参与替代链）。
     // 同 key 现行事实可能有多条（别名未归一时各成链）：全部找出，
     // 新值落表时一并退役，不只退第一条留矛盾旧值。
+    // Existing user-corrected rows from old versions may have lost their key.
+    // Follow the replacement chain without modifying unrelated historical rows.
+    const keyOfRow=row=>{
+      const seen=new Set()
+      while(row&&!seen.has(row.id)){
+        seen.add(row.id)
+        const key=normalizeFactKey(row.factKey)
+        if(key)return key
+        row=out.find(prior=>prior.person===person&&prior.id===row.previousFactId)
+      }
+      return null
+    }
+    const factTime=row=>validTime(row.source?.occurredAt||row.occurredAt||row.createdAt)
     const currents = factKey && kind === 'fact'
-      ? out.filter(row => row.person === person && normalizeFactKey(row.factKey) === factKey &&
+      ? out.filter(row => row.person === person && keyOfRow(row) === factKey &&
           recordFactKind(row) === 'fact' &&
           row.factState !== 'superseded' && row.factState !== 'retracted' && !row.deletedAt &&
           ['active', 'archived'].includes(row.lifecycle))
       : []
+    currents.sort((a,b)=>factTime(b)-factTime(a)||Number(b.createdBy==='user')-Number(a.createdBy==='user'))
     const current = currents[0] || null
+    // A retracted value is not a vacant slot that a delayed old summary may fill.
+    if(factKey&&kind==='fact'&&!current&&out.some(row=>row.person===person&&keyOfRow(row)===factKey&&
+      row.factState==='retracted'&&(validTime(row.factChangedAt||row.updatedAt)||factTime(row))>=validTime(occurredAt))){
+      skipped.push({candidate,reason:'retracted-evidence'});continue
+    }
     // 占位候选不顶具体值（R3）：同 factKey 已有具体现行值时整条跳过，
     // 不落占位副本、不退役旧值。以 content 为准：标题带占位而正文
     // 具体时不挡具体新值落表（标题在落表时换成正文）。
@@ -183,13 +229,16 @@ export function applyHighValueCandidates(rows, candidates, { person, now = Date.
         currents.some(row => !hasRedactedPlaceholder(row.content))) {
       skipped.push({ candidate, reason: 'redacted-placeholder' }); continue
     }
+    if(current&&(factTime(current)>validTime(occurredAt)||
+       (factTime(current)===validTime(occurredAt)&&current.createdBy==='user'))){
+      skipped.push({candidate,reason:'older-evidence'});continue
+    }
     if (current && fold(current.content) === fold(content)) {
       const updated = appendEventNode(current, candidate,
         evidence.at ? new Date(evidence.at).toISOString() : stamp, stamp)
       if (updated) { out[out.indexOf(current)] = updated; superseded.push(updated); continue }
       skipped.push({ candidate, reason: 'duplicate' }); continue
     }
-    const occurredAt = evidence.at ? new Date(evidence.at).toISOString() : stamp
     // 落表兜底自动标记：模型/调用方漏标 sensitive 时，软敏感内容
     // （工资额/病名/住址/手机号等）也不能当普通 active 走 ambient
     // 召回；标 L2 后只在明确话题的证据线进 facts 通道。

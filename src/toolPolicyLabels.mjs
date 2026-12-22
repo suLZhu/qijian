@@ -25,6 +25,7 @@ const TOOL_PURPOSES = {
   phone_file_read:'手机文件 · 读取',
   phone_file_create:'手机文件 · 新建',
   phone_file_replace:'手机文件 · 修改',
+  sugar_jar:'糖罐 · 代码收藏',
   phone_widget_mount:'挂载互动桌面图标',
   mini_phone_desktop:'小手机 · 布置自己房间桌面',
   chat_send_image:'在聊天发送生成图片',

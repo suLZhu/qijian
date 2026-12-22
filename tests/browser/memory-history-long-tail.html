@@ -1,0 +1,50 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+const q=s=>document.querySelector(s),root=createRoot(q('#app')),owner='assistant-yanweixi',active='current-fixture'
+const endpoint=location.origin+'/long-tail-fixture/v1',network=window.fetch,code='48291735',marker='紫藤实验尾码'
+const check=(v,m)=>{if(!v)throw Error(typeof m==='function'?m():m)}
+async function until(fn,m){for(let i=0;i<450;i++){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,30))}throw Error(typeof m==='function'?m():m)}
+const response=delta=>new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+const call=(name,id,args)=>response({tool_calls:[{index:0,id,type:'function',function:{name,arguments:JSON.stringify(args)}}]})
+const requests=[],fetches=[],errors=[]
+try{
+ const stamp=new Date().toISOString(),date=new Date(Date.now()-86400000).toISOString()
+ const vendor={id:'long-fixture',name:'模拟',endpoint,apiProtocol:'openai',keys:[{id:'key',value:'fake-key'}],models:[{id:'mock',selected:true}]}
+ for(const [key,value] of Object.entries({assistants:[{id:owner,name:'甲'}],vendors:[vendor],modelProfiles:[{id:'profile',name:'模拟',vendorId:vendor.id,endpoint,model:'mock'}],defaultModel:'profile',bindings:{[owner]:{modelProfileId:'profile'}},
+  activeConversationIds:{[owner]:active},conversations:{[owner]:[{id:active,title:'当前',updatedAt:stamp,messages:[]},{id:'old-fixture',title:'旧窗',updatedAt:date,archived:true,messages:[{id:'long-message',role:'user',content:'前面的闲聊背景材料。'.repeat(1400)+marker+'是'+code+'。',at:date}]}]},chatDisplay:{toolsEnabled:true,timeEnabled:false,historyMode:'lean',toolMountMode:'all',toolRoundLimit:6}}))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ window.fetch=async(url,init)=>{
+  fetches.push(String(url).slice(0,150));if(String(url)!==endpoint+'/chat/completions')return network(url,init)
+  try{const body=JSON.parse(init.body)
+  if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+  requests.push(body)
+  const last=body.messages.at(-1)
+  if(last.role!=='tool'){
+   check(body.messages.some(m=>m.role==='system'&&String(m.content).includes(code)),'最终请求未包含旧窗长消息尾码')
+   check(body.tools.some(t=>t.function.name==='search_history'),'历史工具未挂载')
+   return call('search_history','search-tail',{query:marker,limit:4})
+  }
+  const result=JSON.parse(last.content)
+  if(last.tool_call_id==='search-tail'){
+   const hit=result.hits?.find(h=>h.id==='long-message');check(hit?.content.includes(code),'搜索工具没返回尾码 '+JSON.stringify(result).slice(0,400));check(hit.contentOffset>8000,'不是命中位置的摘录')
+   check(body.tools.some(t=>t.function.name==='read_context'&&t.function.parameters.properties.offset),'翻页参数没送到模型')
+   return call('read_context','read-tail',{sessionId:hit.sessionId,messageId:hit.id,radius:0,offset:hit.contentOffset})
+  }
+  check(result.rows?.length===1&&result.rows[0].content.includes(code),'读取定位锚点失败')
+  return response({content:'实验尾码核对成功。'})}catch(error){errors.push(String(error));throw error}
+ }
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'主页入口缺失')).click()
+ const input=await until(()=>q('.qj-compose-input'),'输入框缺失')
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'你还记得昨天我说的'+marker+'是多少吗？')
+ input.dispatchEvent(new Event('input',{bubbles:true}))
+ ;(await until(()=>q('[aria-label="发送"]:not(:disabled)'),'无法发送')).click()
+ await until(()=>[...document.querySelectorAll('.qj-ai-bubble')].some(n=>n.textContent.includes('实验尾码核对成功。')),()=> '未完成模型/工具往返，已发送 '+requests.length+' 次，'+errors.join('|')+' fetch='+fetches.slice(-12).join('|')+' body='+document.body.textContent.slice(-500))
+ check(requests.length===3,'未完成三次真实请求')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{root.unmount();window.fetch=network}
+</script></body></html>

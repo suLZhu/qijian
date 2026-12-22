@@ -315,3 +315,56 @@ test('大书上限与下架连带清理', async () => {
   assert.equal(state.shelf.annotations.length, 0)
   assert.equal(Object.keys(state.shelf.progress).length, 0)
 })
+
+test('共读默认续读跨章，显式重读不倒退', async () => {
+  const h = harness()
+  const book = (await h.run(A.id, 'coread_shelf', {operation:'shelve', title:'续读', text:chapterText('测试')})).book
+  const first = await h.run(A.id, 'coread_read', {bookId:book.id})
+  assert.equal(first.hasMoreInChapter, false)
+  const second = await h.run(A.id, 'coread_read', {bookId:book.id})
+  assert.equal(second.chapterIndex, 1)
+  assert.equal(second.offset, 0)
+  assert.ok(second.text.length > 0)
+  const old = await h.run(A.id, 'coread_read', {bookId:book.id, chapterIndex:0, offset:0})
+  assert.equal(old.chapterIndex, 0)
+  const third = await h.run(A.id, 'coread_read', {bookId:book.id})
+  assert.equal(third.chapterIndex, 2)
+  assert.equal(third.finishedBook, true)
+})
+
+test('共读实际 JSON 容量内返回完整合法结果，转义不跳字，预算不足不推进', async () => {
+  const h = harness()
+  const body = '\\"\t\n😀'.repeat(1000)
+  const book = makeBook({title:'转义',chapters:[{id:'one', title:'正文', text:body}]})
+  const seed = normalizeStudyState(null).state
+  seed.shelf.books.push(book)
+  h.seed(JSON.stringify(seed))
+  const run = cap => runStudyTool('coread_read', {bookId:book.id,limit:4500}, {
+    assistantId:A.id, load:h.raw, save:async text=>h.seed(text), resultCap:cap,
+  })
+  let offset=0
+  for (const cap of [1500,4100,6000]) {
+    const result=await run(cap)
+    assert.ok(JSON.stringify(result).length <= cap)
+    assert.equal(result.offset,offset)
+    assert.equal(result.text,body.slice(offset,result.nextOffset))
+    assert.ok(result.text.length>0)
+    offset=result.nextOffset
+    const progress=normalizeStudyState(h.raw()).state.shelf.progress[book.id+'::'+A.id]
+    assert.equal(progress.offset,offset)
+  }
+  const before=h.raw()
+  await assert.rejects(run(10), /未推进阅读进度/)
+  assert.equal(h.raw(),before)
+})
+
+test('存储返回未落盘状态时助手不能声称已保存，失败不阻塞后续事务', async () => {
+  for (const status of ['skipped-unwarmed','superseded']) {
+    await assert.rejects(runStudyTool('study_room',{operation:'create',title:'未保存'},{
+      assistantId:A.id,load:()=>null,save:async()=>status,
+    }),/未落盘/)
+  }
+  const h=harness()
+  const result=await h.run(A.id,'study_room',{operation:'create',title:'后续正常'})
+  assert.equal(result.ok,true)
+})

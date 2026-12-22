@@ -69,10 +69,15 @@ export type StudyToolSchema = {
   function: { name: string; description: string; parameters: Record<string, unknown> }
 }
 export declare function studyToolSchemas(): StudyToolSchema[]
+export declare function mutateStudyState(
+  context: { load: () => string | null; save: (text: string) => Promise<unknown> },
+  change: (state: StudyState) => void,
+): Promise<StudyState>
 export declare function runStudyTool(
   name: string, args: Record<string, unknown>,
   context: {
     assistantId: string
+    resultCap?: number
     assistants?: readonly { id: string; name: string }[]
     load: () => string | null
     save: (text: string) => Promise<unknown>

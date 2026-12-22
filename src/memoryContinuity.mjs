@@ -70,7 +70,13 @@ function writable(rows,person,{id,kind,quote,newContent,preference:inferred,expe
   const {workspaceId,userId,assistantId,personaVersion}=previous
   const replacement=content?normalizeMemory({workspaceId,userId,assistantId,personaVersion,person,id:crypto.randomUUID(),
     title:content.slice(0,90),content,scope:previous.scope,category:previous.category,keywords:kind==='supersede'?trim(previous.title).slice(0,140):'',
-    createdBy:'user',lifecycle:'active',factState:'current',previousFactId:previous.id,
+    createdBy:'user',lifecycle:'active',factKind:'fact',factState:'current',previousFactId:previous.id,
+    ...(previous.factKey?{factKey:previous.factKey}:{}),
+    ...(previous.sensitive?{sensitive:true}:{}),...(previous.sensitivity?{sensitivity:previous.sensitivity}:{}),
+    ...(previous.privacyLevel?{privacyLevel:previous.privacyLevel}:{}),
+    ...(previous.event?.id?{event:{id:previous.event.id,title:previous.event.title,status:previous.event.status,
+      node:{at:new Date(date).toISOString(),text:content.slice(0,500),kind:previous.event.status==='done'?'done':'progress'}}}
+      :previous.eventId?{eventId:previous.eventId}:{}),
     ...(kind==='supersede'&&(previous.tier==='pinned'||previous.activityTier==='pinned')?{tier:'pinned',activityTier:'pinned'}:{}),
     ...(kind==='supersede'&&hasUnresolvedMemoryWork(previous)?{ledgerWorkState:'open',ledgerWorkChangedAt:stamp}:{}),
     ...(isPrivateMemory(previous)||privateSource(previous)?{privacyLevel:'L3_intimate'}:{}),

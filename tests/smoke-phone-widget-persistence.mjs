@@ -45,5 +45,5 @@ try{
   await waitOutput(frame,'context',JSON.stringify({emotion:null,memories:['当前助手的摘要'],dream:null}))
   await waitOutput(frame,'balance','35')
   assert.deepEqual(errors,[])
-  console.log('PASS: explicit creation, scoped in-place updates and embeds, default bounded context, real ledger interaction and reload')
+  console.log('PASS: automatic creation, scoped in-place updates and embeds, default bounded context, real ledger interaction and reload')
 }finally{await browser?.close();vite.kill()}

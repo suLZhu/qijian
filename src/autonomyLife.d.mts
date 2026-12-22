@@ -53,3 +53,7 @@ export function followupCandidate(id:string,messages?:any[],now?:number,storage?
 export function recordFollowup(id:string,messageId:string,now?:number,storage?:any):any
 export function recordFollowupDecision(id:string,messageId:string,kind?:string,now?:number,storage?:any):any
 export function migrateLegacyLifeToWorkflows(id:string,now?:number,storage?:any):any
+
+export type LifeExecution = {at:number;source:'workflow'|'checkpoint'|'routine'|'sentinel'|'followup'|'pulse';status:'created'|'triggered'|'delivered'|'silent'|'failed'|'cancelled';id:string;name:string;summary:string;toolCalls:number;nextWakeAt:number;trial:boolean}
+export function recordLifeExecution(id:string,entry:Partial<LifeExecution>&Pick<LifeExecution,'source'|'status'>,now?:number,storage?:any):LifeExecution|null
+export function listLifeExecutions(id:string,storage?:any):LifeExecution[]

@@ -113,3 +113,12 @@ test('实验回归：无匹配问句不拿最近几轮词注入无关旧话',()=
   assert.equal(pre.context,'')
   assert.equal(pre.diagnostic.injected,0)
 })
+
+test('关键词降级预检也排除当轮 ID，保留同文的历史证据',()=>{
+ const query='还记得蓝猫便利店旧约定那次吗？'
+ const index=createHistoryIndex()
+ index.sync([{id:'old',title:'旧窗',messages:[{id:'past',role:'user',content:query,at:T(10)}]},
+   {id:'new',title:'当前窗',messages:[{id:'now',role:'user',content:query,at:T(12)}]}])
+ const pre=historyPreflight(index,query,[],{now:Date.parse(T(12)),excludeIds:new Set(['now'])})
+ assert.deepEqual(pre.hits.map(h=>h.id),['past'])
+})

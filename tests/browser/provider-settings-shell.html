@@ -32,6 +32,13 @@ try{
   button('添加供应商').click()
   ;(await until(()=>[...document.querySelectorAll('.vendor-add-drawer-row')].find(b=>b.textContent.includes(text)),'抽屉缺少 '+text)).click()
  }
+ await drawerRow('OpenAI')
+ const submit=await until(()=>q('.vendor-add-form .vendor-submit'),'添加确认按钮缺失')
+ const rgb=s=>s.match(/[\d.]+/g)?.slice(0,3).map(Number)||[]
+ const lum=c=>c.map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0)
+ const colors=getComputedStyle(submit),a=lum(rgb(colors.color)),b=lum(rgb(colors.backgroundColor))
+ if((Math.max(a,b)+.05)/(Math.min(a,b)+.05)<4.5)throw Error('添加按钮文字对比不足：'+colors.color+' / '+colors.backgroundColor)
+ q('.vendor-add-head button').click();await until(()=>!q('.vendor-add-form'),'添加未返回')
  await drawerRow('聚合线路')
  await until(()=>q('.qj-main')?.getAttribute('aria-label')==='模型管理'&&q('.vendor-aggregate-page'),'聚合配置未进入供应商子页')
  back()
@@ -44,6 +51,9 @@ try{
  entry.click()
  await until(()=>q('#vendor-detail-top-actions button[aria-label="删除供应商"]'),'详情的删除按钮没有进全局顶栏')
  if(q('.qj-main')?.getAttribute('aria-label')!=='模型管理'||!q('#vendor-detail-top-actions button[aria-label="隐藏供应商"]'))throw Error('详情标题或隐藏操作位置错误')
+ const tabs=q('.vendor-tabs'),tabButtons=[...tabs.querySelectorAll('button')],tabBounds=tabButtons.map(b=>b.getBoundingClientRect())
+ if(tabButtons.length!==2||Math.abs(tabBounds[0].width-tabBounds[1].width)>1||Math.abs(tabBounds[0].width*2-tabs.getBoundingClientRect().width)>2)throw Error('配置/模型栏没有二等分')
+ if(parseFloat(getComputedStyle(tabButtons[0]).fontSize)<14)throw Error('二级标签字体没有提高')
  const usage=q('[aria-label="供应商用途（单选）"]')
  const [functional,chat]=usage.querySelectorAll('input')
  if(!usage.previousElementSibling.textContent.includes('备用 Key')||functional.checked||!chat.checked)throw Error('用途行位置或旧配置的默认值不对')

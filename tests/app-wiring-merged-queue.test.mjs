@@ -53,7 +53,7 @@ test('4 原话账本：shouldInject 触发 + missingDates/query/cooldown/visible
 })
 
 test('5 historyPreflight 带 cooldownMap（私聊+群聊兜底路）', () => {
-  assert.match(app, /historyPreflight\(historyIndex,text,recallSafeHistory\.slice\(-6\),\{now:historyClock,excludeIds:visibleIds,cooldownMap:injectionCooldownMap\}\)/)
+  assert.match(app, /historyPreflight\(historyIndex,text,recallSafeHistory\.slice\(-6\),\{now:historyClock,timeZone:injection\.timeZone,excludeIds:visibleIds,cooldownMap:injectionCooldownMap\}\)/)
   assert.match(app, /historyPreflight\(index,currentUser\.text,[^\n]*cooldownMap:circleCooldownMap\}\)/)
 })
 

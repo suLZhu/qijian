@@ -104,3 +104,22 @@ test('两个相对的「这周末」按当地历法分开；没说清是哪次�
   assert.equal(await save(db,msg('5','出去玩完了',20,'unclear')),null)
  }finally{db.close()}
 })
+
+test('新窗首轮可以衔接冷却中的未完生活线；旧窗、闲聊噪声与其他助手不豁免',async()=>{
+ const db=await open()
+ try{
+  const start=await save(db,msg('trip','我这周末要出去玩',7))
+  await save(db,msg('buy','我买了食材',8))
+  const ledger=await memoryContinuityLedger(A,db)
+  const now=Date.parse(day(9))
+  const opts={now,cooldownMap:{['life:'+start.id]:now-1000},sessionId:'two'}
+  const query='今天偷懒，不想干活'
+  assert.equal(lifeMemoryContext(ledger,A,query,opts),'')
+  assert.match(lifeMemoryContext(ledger,A,query,{...opts,freshWindow:true}),/食材已买/)
+  assert.equal(lifeMemoryContext(ledger,A,query,{...opts,freshWindow:true,sessionId:'one'}),'')
+  assert.equal(lifeMemoryContext(ledger,A,'火星上的温度多少',{...opts,freshWindow:true}),'')
+  assert.equal(lifeMemoryContext(ledger,B,query,{...opts,freshWindow:true}),'')
+  await save(db,msg('done','周末玩完了，超级开心',9,'two'))
+  assert.equal(lifeMemoryContext(await memoryContinuityLedger(A,db),A,query,{...opts,freshWindow:true}),'')
+ }finally{db.close()}
+})

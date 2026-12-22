@@ -214,7 +214,7 @@ function sharedPoint(kind,point){
   if(kind==='joke')progress.push('左右手和分手的双关，是玩笑，不是关系变化')
   return progress.length?progress.join('；'):undefined
 }
-export function lifeMemorySelection(rows,person,query,{sourceAllowed=()=>true,surface='direct',now=Date.now(),currentMessageId,sessionId,cooldownMap=null,cooldownWindowMs=2*3600000}={}){
+export function lifeMemorySelection(rows,person,query,{sourceAllowed=()=>true,surface='direct',now=Date.now(),currentMessageId,sessionId,freshWindow=false,cooldownMap=null,cooldownWindowMs=2*3600000}={}){
   if(!query?.trim())return {context:'',ids:[]}
   const backward=lookingBack.test(query)||asksExplicitRecall(query)
   // 证据线冷却（P1-10 生活线）：话题真命中（fit>0）是证据，问句豁免、
@@ -224,6 +224,7 @@ export function lifeMemorySelection(rows,person,query,{sourceAllowed=()=>true,su
     at:cooldownMap['life:'+row.id],now,query,evidence,
     ambientWindowMs:cooldownWindowMs,updatedAt:dateOf(row.updatedAt)})
   const casual=/(偷懒|不想干活|最近(?:忙|累|好忙)|忙死|在忙|今天好累|没什么想做)/u.test(query)
+  let handoffUsed=false
   const candidates=rows.filter(row=>matchable(row,person)&&lifeOf(row)&&sourceAllowed(row)).flatMap(row=>{
     const life=lifeOf(row), open=row.ledgerWorkState==='open'
     let score=fit(query,row)
@@ -231,10 +232,17 @@ export function lifeMemorySelection(rows,person,query,{sourceAllowed=()=>true,su
     if(life.kind==='joke'&&(!socialCue.test(query)||!/(?:分不分|分得清)/u.test(query)))return []
     if(life.endedAt&&!backward&&!open)return []
     const evidence=score>0
-    if(!score&&open&&surface==='direct'&&casual&&now-dateOf(row.updatedAt)<30*86400000)score=1
-    if(!score||cooling(row,evidence))return []
-    return [{row,score,open}]
-  }).sort((a,b)=>b.score-a.score||dateOf(b.row.updatedAt)-dateOf(a.row.updatedAt)).slice(0,2)
+    const ambient=!score&&open&&!life.endedAt&&surface==='direct'&&casual&&now-dateOf(row.updatedAt)<30*86400000
+    if(ambient)score=1
+    // 首次打开空的新窗，允许一次跨窗生活线衔接；仅适用于原本就有
+    // 生活场景弱关联的未结束事项，不因换窗把无关/已结束事项塞进去。
+    const handoff=ambient&&freshWindow&&sessionId&&life.points.some(p=>p.sessionId&&p.sessionId!==sessionId)
+    if(!score)return []
+    const cooled=cooling(row,evidence)
+    if(cooled&&!handoff)return []
+    return [{row,score,open,handoff:!!(cooled&&handoff)}]
+  }).sort((a,b)=>b.score-a.score||dateOf(b.row.updatedAt)-dateOf(a.row.updatedAt))
+    .filter(entry=>{if(!entry.handoff)return true;if(handoffUsed)return false;handoffUsed=true;return true}).slice(0,2)
   if(!candidates.length)return {context:'',ids:[]}
   const output=candidates.map(({row,open})=>{
     const {points,when,endedAt,startedAt,kind}=row.life

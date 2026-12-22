@@ -141,3 +141,12 @@ test('web_read 走工具发现：纯闲聊不常驻，lookup 按用途加载',()
  assert(plan.lookup('读网页正文').loaded.some(row=>row.name==='web_read'))
  assert(names(plan.schemas()).includes('web_read'))
 })
+
+test('自然生图、语音请求首轮挂载；明确拒绝时连粘性和 lookup 都不开放生图',()=>{
+ const tools=[def('qijian_capabilities'),def('chat_send_image'),def('chat_send_voice')]
+ for(const text of ['来张合照','哥，我想让你画一对头像','给我生成个头像'])assert(names(createChatToolMountPlan(tools,{text}).schemas()).includes('chat_send_image'),text)
+ for(const text of ['用语音说晚安','唱一首歌给我听','念给我听'])assert(names(createChatToolMountPlan(tools,{text}).schemas()).includes('chat_send_voice'),text)
+ const refused=createChatToolMountPlan(tools,{text:'别真的出图，先聊聊天',remembered:['chat_send_image']})
+ assert(!names(refused.schemas()).includes('chat_send_image'))
+ assert(!refused.lookup('chat_send_image').loaded.some(row=>row.name==='chat_send_image'))
+})

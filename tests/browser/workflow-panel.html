@@ -6,7 +6,8 @@ import {WorkflowPanel} from '/src/WorkflowPanel.tsx'
 import {UiDialogHost} from '/src/UiDialogHost.tsx'
 import {saveWorkflow,readWorkflows,deleteWorkflow,WORKFLOW_STORAGE_KEY} from '/src/workflows.mjs'
 import {migrateWorkflowsToAlarms} from '/src/workflowRetirement.mjs'
-import {readLife,LIFE_STORAGE_PREFIX,migrateLegacyLifeToWorkflows,listLifeWorkflows} from '/src/autonomyLife.mjs'
+import {readHeavyLocal} from '/src/idbStateStore.mjs'
+import {readLife,LIFE_STORAGE_PREFIX,migrateLegacyLifeToWorkflows,listLifeWorkflows,createLifeWorkflow,claimLifeWorkflow,finishLifeWorkflow} from '/src/autonomyLife.mjs'
 import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
 import '/src/index.css'
 import '/src/base-ui.css'
@@ -63,7 +64,7 @@ try{
  // One-click migration: daily->routine, interval->checkpoint, manual/disabled skipped, data kept.
  await click(()=>text('button','转成工作流'),'缺少转成工作流')
  await until(()=>q('[role=status]')?.textContent.includes('已转 2 个为工作流'),'迁移结果没有汇报')
- const raw=JSON.parse(localStorage.getItem(WORKFLOW_STORAGE_KEY))
+ const raw=JSON.parse(readHeavyLocal(WORKFLOW_STORAGE_KEY))
  const byId=id=>raw.find(r=>r.id===id)
  if(byId('daily-a').enabled||byId('interval-b').enabled||!byId('daily-a').migratedAt||byId('daily-a').migratedTo!=='autonomy-alarm')throw Error('迁移后旧工作流未停用打标记')
  if(!byId('manual-a').enabled||byId('off-b').enabled)throw Error('手动/已停用工作流被误迁移')
@@ -97,6 +98,17 @@ try{
  if(!listLifeWorkflows('a').some(w=>w.name==='每日问候'))throw Error('未确认就删除')
  await click(()=>q('.ui-dialog-ok'),'没有共享确认框')
  await until(()=>!listLifeWorkflows('a').some(w=>w.name==='每日问候')&&listLifeWorkflows('b').length===1,'删除未生效或误删其他助手')
+ // A newly completed one-shot disappears from active list but remains readable in this assistant's ledger.
+ const at=Date.now(), finished=createLifeWorkflow('a',{name:'验收一次性',trigger:{type:'once'},nextWakeInMinutes:1,deleteAfterRun:true},at)
+ claimLifeWorkflow('a',finished.id,at+60000)
+ finishLifeWorkflow('a',finished.id,{summary:'真实工具回执摘要',toolCalls:3},at+61000)
+ await until(()=>q('.life-execution-ledger li')?.textContent.includes('验收一次性')&&q('.life-execution-ledger li')?.textContent.includes('真实工具回执摘要'),'一次性自删后账本消失')
+ if(listLifeWorkflows('a').some(w=>w.id===finished.id))throw Error('一次性仍残留活跃卡')
+ await click(()=>q('.life-execution-ledger summary'),'账本无法展开')
+ if(!q('.life-execution-ledger').open)throw Error('账本展开失败')
+ if(document.documentElement.scrollWidth>innerWidth)throw Error('自主生活账本横向溢出')
+ await click(()=>text('button','过滤为乙'),'缺少切到乙')
+ await until(()=>q('.life-status-card')?.getAttribute('aria-label').includes('乙')&&!q('.life-execution-ledger')?.textContent.includes('真实工具回执摘要'),'账本跨助手串线')
  q('#result').textContent='PASS'
  root2.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}

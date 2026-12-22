@@ -1,0 +1,50 @@
+<!doctype html><html><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {StudyRoom} from '/src/StudyRoom.tsx'
+import {STUDY_KEY,STUDY_UPDATED,runStudyTool,normalizeStudyState} from '/src/studyRoom.mjs'
+import {readHeavyLocal,writeHeavyLocal,warmupIdbState} from '/src/idbStateStore.mjs'
+import {acquireRestoreWriteGate} from '/src/restoreWriteGate.mjs'
+const q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms))
+const until=async fn=>{for(let i=0;i<100;i++){if(fn())return;await wait(20)}throw Error('等待超时')}
+const button=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t)
+const set=(el,value)=>{Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}))}
+const assistants=[{id:'a',name:'小晏'},{id:'b',name:'言朔'}]
+const saved=()=>normalizeStudyState(readHeavyLocal(STUDY_KEY)).state
+const run=(save,title='日记')=>runStudyTool('study_room',{operation:'create',title,body:'不丢失'},{assistantId:'b',assistants,load:()=>readHeavyLocal(STUDY_KEY),save})
+const write=async raw=>{await writeHeavyLocal(STUDY_KEY,raw);window.dispatchEvent(new CustomEvent(STUDY_UPDATED))}
+try {
+  await warmupIdbState()
+  const root=createRoot(q('#app'))
+  root.render(React.createElement(StudyRoom,{owner:'a',assistants}))
+  await until(()=>q('[aria-label="新文件夹名"]'))
+  set(q('[aria-label="新文件夹名"]'),'并发新文件夹')
+  await until(()=>!button('建文件夹').disabled)
+  let resume,entered
+  const barrier=new Promise(r=>resume=r),ready=new Promise(r=>entered=r)
+  // 实际重键已写 B 日记，但通知延迟：A 界面仍拿旧快照。
+  const pending=run(async raw=>{await writeHeavyLocal(STUDY_KEY,raw);entered();await barrier;window.dispatchEvent(new CustomEvent(STUDY_UPDATED))})
+  await ready
+  button('建文件夹').click()
+  await wait(40)
+  resume()
+  await pending
+  await until(()=>document.body.textContent.includes('文件夹已建'))
+  if(saved().studies.b?.items.length!==1||saved().studies.a?.folders.length!==1)throw Error('并发日记或文件夹被覆盖')
+  // 恢复写闸下 UI 和助手均不得报成功、更不得改旧数据。
+  const before=readHeavyLocal(STUDY_KEY)
+  set(q('[aria-label="新文件夹名"]'),'不应保存')
+  await until(()=>!button('建文件夹').disabled)
+  const release=acquireRestoreWriteGate('测试恢复')
+  try {
+    button('建文件夹').click()
+    await until(()=>document.body.textContent.includes('没有保存成功'))
+    try {await run(write,'不应保存');throw Error('助手意外保存成功')} catch (e) {if(!String(e).includes('写闸'))throw e}
+    if(readHeavyLocal(STUDY_KEY)!==before)throw Error('恢复闸拒绝后数据发生变化')
+  } finally {release()}
+  await run(write,'第二篇')
+  if(saved().studies.b.items.length!==2||saved().studies.a.folders.length!==1)throw Error('失败后队列不工作')
+  q('#result').textContent='PASS'
+  root.unmount()
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

@@ -44,6 +44,25 @@ export const BACKUP_KINDS = [
   { id: 'full', label: '整体数据', prefix: '整体', desc: '以上全部 + 世界书 / 主题 / 偏好', all: true, serverKeys: true, serverMemory: true, serverMcp: true },
 ]
 
+// 聊天里的互动组件引用独立保存的定义与运行存档。分项导出先收候选，
+// 按助手投影时再按消息引用精确裁剪，授权键始终不进入文件。
+export function isChatComponentKey(key){
+  if(typeof key!=='string'||excludedLocalKey(key))return false
+  try{
+    if(key.startsWith('ai-home.phoneLayout.')){
+      const scope=JSON.parse(decodeURIComponent(key.slice('ai-home.phoneLayout.'.length)))
+      return Array.isArray(scope)&&scope.length===4&&scope.every(v=>typeof v==='string'&&v)
+    }
+    if(key.startsWith('ai-home.widgetContext.')){
+      const suffix=key.slice('ai-home.widgetContext.'.length).replace(/\.interactive-state$/,'')
+      const scope=JSON.parse(decodeURIComponent(suffix))
+      return Array.isArray(scope)&&scope.length===5&&scope.every(v=>typeof v==='string'&&v)
+    }
+  }catch{}
+  return false
+}
+const matchesKindKey=(kind,key)=>(kind.keys||[]).includes(key)||(kind.keyPrefixes||[]).some(prefix=>key.startsWith(prefix))||(kind.id==='chat'&&isChatComponentKey(key))
+
 export function backupKind(id) {
   return BACKUP_KINDS.find(kind => kind.id === id) || null
 }
@@ -70,7 +89,7 @@ export function collectBackupLocal(storage, kindId) {
   }
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i)
-    if (key && !isDiagnosticLocalKey(key) && (kind.keyPrefixes || []).some(prefix => key.startsWith(prefix))) out[key] = backupValue(key, storage.getItem(key) || '')
+    if (key && !isDiagnosticLocalKey(key) && matchesKindKey(kind,key)) out[key] = backupValue(key, storage.getItem(key) || '')
   }
   return out
 }
@@ -87,12 +106,12 @@ export function localKeysForRestore(payload, kindId) {
     // A category restore must never overwrite unrelated settings, even with a malformed file.
     if (kind.all) return sanitizeRestore(Object.fromEntries(Object.entries(source).filter(([key,value]) =>
       isWholeBackupKey(key) && typeof value === 'string')))
-    return sanitizeRestore(Object.fromEntries(Object.entries(source).filter(([key,value]) => typeof value === 'string' && ((kind.keys || []).includes(key) || (kind.keyPrefixes || []).some(prefix => key.startsWith(prefix))))))
+    return sanitizeRestore(Object.fromEntries(Object.entries(source).filter(([key,value]) => typeof value === 'string' && matchesKindKey(kind,key))))
   }
   if (payload.kind === 'full' && kindId !== 'full') {
     const out = {}
     const local = payload.data.local && typeof payload.data.local === 'object' ? payload.data.local : {}
-    for (const [key, value] of Object.entries(local)) if (typeof value === 'string' && ((kind.keys || []).includes(key) || (kind.keyPrefixes || []).some(prefix => key.startsWith(prefix)))) out[key] = value
+    for (const [key, value] of Object.entries(local)) if (typeof value === 'string' && matchesKindKey(kind,key)) out[key] = value
     return sanitizeRestore(out)
   }
   throw new Error('备份类型不匹配：这是「' + (backupKind(payload.kind)?.label || payload.kind) + '」，不能恢复到「' + kind.label + '」')
@@ -113,7 +132,7 @@ export function cropBackupLocalToKind(local, kindId) {
   const out = {}
   for (const [key, value] of Object.entries(local)) {
     if (typeof value !== 'string') continue
-    if ((kind.keys || []).includes(key) || (kind.keyPrefixes || []).some(prefix => key.startsWith(prefix)))
+    if (matchesKindKey(kind,key))
       out[key] = value
   }
   const fields = SNAPSHOT_FIELDS_BY_KIND[kindId]

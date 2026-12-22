@@ -83,6 +83,8 @@ if (normalized && (normalized.detail || normalized.highlights.length || normaliz
 return {
 version: 1,
 cursor: Number.isFinite(value.cursor)? value.cursor: 0,
+// A timestamp alone cannot represent multiple chat messages at a batch boundary.
+cursorKeys: [...new Set((Array.isArray(value.cursorKeys)?value.cursorKeys:[]).filter(key=>typeof key==='string'))],
 bootstrapped: value.bootstrapped === true,
 lastRunAt: Number.isFinite(value.lastRunAt)? value.lastRunAt: 0,
 nextAttemptAt: Number.isFinite(value.nextAttemptAt)? value.nextAttemptAt: 0,
@@ -119,9 +121,12 @@ try {
   // 现行值已损坏时先隔离原文再写，绝不静默吞掉损坏原件。
   const raw = storage?.getItem(key)
   if (parseStoredJson(raw, v => v && typeof v === 'object' && !Array.isArray(v)).status === 'corrupt')
-    preserveCorruptRaw(storage, key, raw)
-  storage?.setItem(key, JSON.stringify(normalized))
-} catch { /* 写不进时下轮重试，不丢旧摘要由调用方保证 */}
+    { const backupKey=preserveCorruptRaw(storage,key,raw); if(storage?.getItem(backupKey)==null)throw Error('损坏原文无法保留') }
+  if(!storage)throw Error('记忆存储不可用')
+  const encoded=JSON.stringify(normalized)
+  storage.setItem(key,encoded)
+  if(storage.getItem(key)!==encoded)throw Error('中期摘要回读校验失败')
+} catch(error) { throw Error('中期摘要保存失败：'+String(error?.message||error)) }
 return normalized
 }
 

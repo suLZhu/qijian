@@ -48,8 +48,8 @@ async function send(args,label,choice){
  return result
 }
 const openChat=()=>click(()=>q('.qj-home-chat-entry'),'无聊天入口')
-const openPhone=()=>click(()=>q('.qj-topbar button[aria-label="打开小手机"]'),'无小手机入口')
-const openBook=label=>click(()=>q('.phone-app-icon[aria-label="'+label+'"]'),'无自定义组件入口')
+const openPhone=async()=>{await click(()=>q('button[aria-label="打开小手机"]'),'无小手机入口');await click(()=>q('[data-space-tab="space_1"]'),'无自己的私人房间')}
+const openBook=label=>click(()=>q('.mini-item-icon[aria-label="'+label+'"]'),'无自定义组件入口')
 const status=selector=>until(()=>q(selector),'缺少 '+selector)
 const renamed='日常小账本'
 let root
@@ -75,9 +75,8 @@ try{
  const draft={title,html:userHtml,css:'.book{background:gold}',js}
  const legacy=await send(draft,'调整不存在的组件')
  check(legacy.ok!==true&&readPhoneLayout(a).filter(row=>row.state.title===title).length===0,'未明确新建却创建了应用')
- const declined=await send({operation:'create',...draft},'新建记账本但取消','取消')
- check(declined.ok!==true&&readPhoneLayout(a).filter(row=>row.state.title===title).length===0,'取消新建仍然创建')
- const create=await send({operation:'create',...draft,embed:true},'确认新建记账本','新建')
+ // 用户已明确改成自动挂载，无需确认；真实工具回执仍必须等落盘。
+ const create=await send({operation:'create',...draft,embed:true},'新建小手机组件记账本')
  check(create.ok===true&&create.id,'新建未返回组件 ID')
  const before=readPhoneLayout(a).find(row=>row.id===create.id)
  const scope={person:a,id:create.id}

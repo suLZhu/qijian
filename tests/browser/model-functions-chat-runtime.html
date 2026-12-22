@@ -51,9 +51,10 @@ window.fetch=async(url,init={})=>{
   }
  }
  if(input==='么么么么么～'){
-  check(imageAvailable,'已配置助手应能了解生图能力')
+  ordinaryRounds.push(body)
   return sse({content:'也么么你，继续聊天吧。'})
  }
+ if(input===ambiguous)return sse({content:'好，继续聊聊天。'})
  if(toolResult)return sse({content:replyText})
  if(input!==refused&&!imageAvailable)throw Error('当前助手缺少生图工具')
  const call=index=>({index,id:'image-call-'+(++requests),type:'function',function:{name:'chat_send_image',arguments:JSON.stringify({prompt})}})
@@ -114,14 +115,15 @@ try{
  await until(()=>q('.qj-chat').textContent.includes('也么么你，继续聊天吧。')&&!q('button[aria-label="停止生成"]'),'拦截生图后未继续正常聊天')
  await send(refused)
  await until(()=>q('.qj-chat').textContent.includes('好，先聊聊天。')&&!q('button[aria-label="停止生成"]'),'拦截生图后没有正常聊天')
- check(images.length===2&&ordinaryRounds.length===2,'日常回复或明确拒绝仍发起生图')
+ check(images.length===2&&ordinaryRounds.length===3,'日常回复或明确拒绝仍发起生图')
  await send(ambiguous)
- await until(()=>images.length===3&&!q('button[aria-label="停止生成"]'),'按上下文出图没有直接执行')
+ await until(()=>q('.qj-chat').textContent.includes('好，继续聊聊天。')&&!q('button[aria-label="停止生成"]'),'拒绝后普通承接没有正常回复')
+ check(images.length===2,'拒绝后的普通承接仍出图')
  check(![...document.querySelectorAll('button')].some(button=>button.textContent==='先不生成'),'仍弹出生图确认')
  await send('再画一张')
- await until(()=>images.length===4&&!q('button[aria-label="停止生成"]'),'明确要求重画时没有出图')
+ await until(()=>images.length===3&&!q('button[aria-label="停止生成"]'),'明确要求重画时没有出图')
  await send('再来一张')
- await until(()=>images.length===5&&!q('button[aria-label="停止生成"]'),'紧接生成图明确要求再来一张时没有出图')
+ await until(()=>images.length===4&&!q('button[aria-label="停止生成"]'),'紧接生成图明确要求再来一张时没有出图')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount();window.fetch=oldFetch;window.Audio=OldAudio}

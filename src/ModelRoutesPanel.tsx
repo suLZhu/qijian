@@ -255,11 +255,15 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
       {!groups.length&&<p className="model-sheet-empty">暂无聚合线路</p>}
       {groups.map(group=>{
         const members=group.chain?group.nodes.map(memberOf):[]
-        const titles=members.map(displayMember)
-        const cooling=group.nodes.some(node=>Number(routeHealth?.['aggregate:'+group.id+':'+node.id])>Date.now())
+        const isCooling=(node:RouteAggregateNode)=>Number(routeHealth?.['aggregate:'+group.id+':'+node.id])>Date.now()
+        const cooling=group.nodes.filter(isCooling).length
         return <div className="aggregate-item" key={group.id} data-aggregate-id={group.id}>
           <div className="aggregate-item-head">
-            <div><b>{group.name}</b><small>{titles.length?titles.join(' → '):group.logicalIds.join('、')}{cooling?' · 部分节点冷却中':''}</small></div>
+            <div className="aggregate-summary"><b>{group.name}</b>
+              <small className="aggregate-summary-meta"><span>{group.nodes.length} 个节点</span><span>{group.chain?'按顺序切换':'保留模型映射'}</span>
+                {cooling>0&&<span className="aggregate-cooling">{cooling} 个冷却中</span>}
+              </small>
+            </div>
             <button data-icon-action="" type="button" className="aggregate-icon" aria-label={'编辑聚合 '+group.name} onClick={()=>{
               setEditor({id:group.id,name:group.name,members,error:''})
             }}><IconEdit size={16}/></button>
@@ -267,6 +271,21 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
               void confirmDialog({title:'删除聚合',message:'删除「'+group.name+'」？原模型和供应商不受影响。',confirmLabel:'删除',danger:true}).then(ok=>{if(ok)onRemove(group.id)})
             }}><IconTrash size={16}/></button>
           </div>
+          {group.chain?<ol className="aggregate-chain" aria-label={group.name+' · 尝试顺序'}>
+            {group.nodes.map((node,index)=>{
+              const member=memberOf(node)
+              const title=displayMember(member)
+              const vendor=vendorNames.get(node.vendorId)||node.vendorId
+              return <li className="aggregate-chain-step" key={node.id}>
+                <span className="aggregate-chain-index" aria-hidden="true">{String(index+1).padStart(2,'0')}</span>
+                <div className="aggregate-chain-copy">
+                  <span className="aggregate-chain-title">{title||'未填写模型'}</span>
+                  <small>{vendor}{title!==member.model&&member.model?' · '+member.model:''}</small>
+                </div>
+                {node.enabled===false?<span className="aggregate-step-state">已停用</span>:isCooling(node)?<span className="aggregate-step-state aggregate-cooling">冷却中</span>:null}
+              </li>
+            })}
+          </ol>:<div className="aggregate-legacy-mapping">{group.logicalIds.map((id,index)=><span key={id+':'+index}>{id}</span>)}</div>}
         </div>
       })}
     </div>}

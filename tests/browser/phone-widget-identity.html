@@ -2,26 +2,28 @@
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {phoneLayoutKey} from '/src/phoneGrid.mjs'
-import {PhoneDesktop,ChatWidget,mountPhoneWidget,usePhoneWidgetTitle,readPhoneLayout} from '/src/PhoneDesktop.tsx'
+import {PhoneDesktop,ChatWidget,mountPhoneWidgetToDesktop,usePhoneWidgetTitle,readPhoneLayout} from '/src/PhoneDesktop.tsx'
 import {widgetStorageKey} from '/src/widgetContext.mjs'
+import {warmupIdbState} from '/src/idbStateStore.mjs'
 const q=s=>document.querySelector(s),sleep=()=>new Promise(r=>setTimeout(r,30)),h=React.createElement
 async function check(predicate,error){
   for(let n=0;n<100;n++){if(predicate())return;await sleep()}
   throw Error(error)
 }
-const assistant='identity-browser-one', other='identity-browser-two'
+const assistant='identity-browser-one', other='identity-browser-two', people=[{id:assistant,name:'测试助手'},{id:other,name:'另一助手'}]
 const root=createRoot(q('#app'))
 function Harness({id,person}){
   const [selection,select]=React.useState(null)
   const liveTitle=usePhoneWidgetTitle(person,selection?.id)
   return h('div',null,h('h1',null,liveTitle||'小手机'),
-    h(PhoneDesktop,{person,name:'测试助手',avatar:'啊',online:true,selected:selection,open:()=>{},onSelect:select}),
+    h(PhoneDesktop,{assistants:people,selected:selection,open:()=>{},onSelect:select,sugarOwner:person}),
     h(ChatWidget,{person,id,expanded:true}))
 }
 try{
   for(const owner of [assistant,other])localStorage.removeItem(phoneLayoutKey(owner))
-  const id=mountPhoneWidget(assistant,{operation:'create',title:'原便签'},{html:'<p>原内容</p>',css:'p{margin:0}'})
-  mountPhoneWidget(other,{operation:'create',title:'其他助手便签'},{html:'<p>另一份内容</p>'})
+  await warmupIdbState()
+  const {id}=await mountPhoneWidgetToDesktop(people,assistant,{operation:'create',title:'原便签'},{html:'<p>原内容</p>',css:'p{margin:0}'})
+  await mountPhoneWidgetToDesktop(people,other,{operation:'create',title:'其他助手便签'},{html:'<p>另一份内容</p>'})
   const key=widgetStorageKey(assistant,id)
   localStorage.setItem(key,JSON.stringify({note:'手写内容'}))
   const before=readPhoneLayout(assistant).find(row=>row.id===id)
@@ -29,11 +31,13 @@ try{
   const order=JSON.stringify([id,'builtin:memory'])
   localStorage.setItem(orderKey,order)
   root.render(h(Harness,{id,person:assistant}))
-  await check(()=>q('.phone-icon-slot')?.dataset.phoneIconSlot===id,'已有排序未恢复')
+  await check(()=>q('[data-space-tab="space_1"]'),'未显示私人房间')
+  q('[data-space-tab="space_1"]').click()
+  await check(()=>q('button[aria-label="原便签"]'),'已有应用未恢复')
   q('button[aria-label="原便签"]')?.click()
   await check(()=>q('h1')?.textContent==='原便签' && q('.chat-widget iframe')?.srcdoc.includes('原内容'),'桌面或聊天未打开同一微件')
-  const updated=mountPhoneWidget(assistant,{operation:'update',id,title:'便签新版'},{html:'<p>更新内容</p>'})
-  if(updated!==id)throw Error('改版创建了新编号')
+  const updated=await mountPhoneWidgetToDesktop(people,assistant,{operation:'update',id,title:'便签新版'},{html:'<p>更新内容</p>'})
+  if(updated.id!==id)throw Error('改版创建了新编号')
   await check(()=>q('h1')?.textContent==='便签新版' && q('.chat-widget summary')?.textContent==='便签新版' &&
     q('.chat-widget iframe')?.srcdoc.includes('更新内容') && q('.phone-open-widget iframe')?.srcdoc.includes('更新内容'),'现存页面未同步同一个编号')
   const after=readPhoneLayout(assistant).find(row=>row.id===id)

@@ -1,0 +1,34 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>聚合线路 · 移动端长节点验收</title>
+<body><div id="app"></div><pre id="result" hidden>RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {ModelAggregatePanel} from '/src/ModelRoutesPanel.tsx'
+import {AGGREGATE_CHAIN_TARGET as target} from '/src/routeState.mjs'
+import {applyPackVars,normalizeThemePack} from '/src/themePack.mjs'
+import '/src/index.css'
+import '/src/App.css'
+import '/src/uiTokens.css'
+applyPackVars(normalizeThemePack({name:'验收素纸',tokens:{pageBg:'#f6f2ea',ink:'#48382f',muted:'#766458',line:'#d2c6b9',accent:'#8a6456'}}))
+const models=['大白菜/生图-0.005-gpt-image-2','大白菜/生图-0.005-gpt-image-2.5','大白菜/生图-0.005-gpt-image-2.6','生图/0.02-gpt-image-2','gpt-image-2','gpt-image-2.5','gpt-image-2.6']
+const vendors=['测试供应商甲','测试供应商乙','测试供应商丙'].map((name,index)=>({id:'v'+index,name,endpoint:'https://example.test/v1',keys:[]}))
+const profiles=models.map((model,index)=>({id:'p'+index,model,name:model,vendorId:vendors[index%3].id}))
+const nodes=profiles.map((row,index)=>({id:'n'+index,vendorId:row.vendorId,keyId:'',models:{[target]:row.model},enabled:index!==5}))
+const groups=[{id:'itinerary',name:'画图路线',chain:true,logicalIds:[target],nodes,cooldownMs:180000}]
+window.expectedModels=models
+createRoot(document.querySelector('#app')).render(React.createElement('main',{style:{padding:'16px',minHeight:'100dvh',boxSizing:'border-box'}},
+  React.createElement(ModelAggregatePanel,{groups,profiles,vendors,subscriptions:[],routeHealth:{'aggregate:itinerary:n2':Date.now()+60000},onSave:()=>{},onRemove:()=>{}})
+))
+const end=performance.now()+6000
+try{
+  while(document.querySelectorAll('.aggregate-chain-step').length!==models.length){
+    if(performance.now()>end)throw Error('节点未完成渲染')
+    await new Promise(resolve=>setTimeout(resolve,20))
+  }
+  const nodes=[...document.querySelectorAll('.aggregate-chain-step')]
+  if(nodes.some(n=>n.scrollWidth>n.clientWidth+1)||document.documentElement.scrollWidth>innerWidth)throw Error('线路横向溢出')
+  if(JSON.stringify(nodes.map(n=>n.querySelector('.aggregate-chain-title').textContent))!==JSON.stringify(models))throw Error('长模型名缺失或顺序变更')
+  if([...document.querySelectorAll('.aggregate-step-state')].map(n=>n.textContent).join(',')!=='冷却中,已停用')throw Error('状态遗漏')
+  if(![...document.querySelectorAll('.aggregate-icon')].every(el=>{const rect=el.getBoundingClientRect();return el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))}))throw Error('按钮被遮挡')
+  document.querySelector('#result').textContent='PASS'
+}catch(error){document.querySelector('#result').textContent='FAIL '+error.message}
+</script></body></html>

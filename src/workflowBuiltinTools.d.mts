@@ -6,4 +6,5 @@ export function createWorkflowBuiltinExecutor(options: {
   weather: (city: string, signal?: AbortSignal) => Promise<string>
   defaultCity?: string
   now?: () => number
+  timeZone?: string
 }): (name: string, args?: Record<string, unknown>, signal?: AbortSignal) => Promise<any>

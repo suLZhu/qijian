@@ -1,7 +1,7 @@
 export type MidTermSourceRef = {sessionId:string;messageId:string;date?:string;role?:'user'|'assistant'}
 export type MidTermEvent = {text:string;at?:string;sourceRefs:MidTermSourceRef[]}
 export type MidTermDay = {date:string;detail:string;highlights:string[];events:MidTermEvent[];sourceRefs:MidTermSourceRef[];manual:{detail:boolean;highlights:boolean};manualEditedAt?:number;updatedAt:number}
-export type MidTermState = {version:1;cursor:number;bootstrapped:boolean;lastRunAt:number;nextAttemptAt:number;lastCheckAt:number;emptyStreak:number;lastStatus:string;lastError:string;lastSuccessAt:number;incompleteStreak:number;backlog:boolean;missingDates:string[];corrupt?:boolean;days:Record<string,MidTermDay>}
+export type MidTermState = {version:1;cursor:number;cursorKeys?:string[];bootstrapped:boolean;lastRunAt:number;nextAttemptAt:number;lastCheckAt:number;emptyStreak:number;lastStatus:string;lastError:string;lastSuccessAt:number;incompleteStreak:number;backlog:boolean;missingDates:string[];corrupt?:boolean;days:Record<string,MidTermDay>}
 export const MID_TERM_KEY:string
 export const MID_TERM_DAYS:number
 export const MID_TERM_BUDGET_TOKENS:number

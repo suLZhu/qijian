@@ -11,7 +11,7 @@ const wait=(ms=45)=>new Promise(r=>setTimeout(r,ms))
 const until=async(fn,msg)=>{for(let i=0;i<160;i++){const val=await fn();if(val)return val;await wait()}throw Error(msg)}
 const check=(v,msg)=>{if(!v)throw Error(msg)}
 const original=window.fetch
-const calls=[]
+const calls=[], organizeCalls=[]
 const root=createRoot(q('#app'))
 const a='assistant-yanweixi',b='assistant-yanshuo',origin='https://life.fixture.invalid/v1'
 const old=new Date(Date.now()-86400000).toISOString()
@@ -28,7 +28,14 @@ try{
  window.fetch=async(url,init)=>{
    if(new URL(String(url),location.href).origin===location.origin)return original(url,init)
    check(String(url)===origin+'/chat/completions','unexpected provider request')
-   const request=JSON.parse(init.body);calls.push(request)
+   const request=JSON.parse(init.body)
+   if(!request.stream){
+     // 新版允许后台整理；单独计数，不把它误当聊天回合，也不生成伪事实。
+     // 无日期覆盖的空结果由整理器按自身完整性校验拒绝，独立夹具验该链路。
+     organizeCalls.push(request)
+     return Response.json({choices:[{message:{content:JSON.stringify({midTerm:{days:[]},traits:[],facts:[]})}}]})
+   }
+   calls.push(request)
    return new Response('data: '+JSON.stringify({choices:[{delta:{content:'夹具回执'}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
  }
  async function send(text,n){
@@ -58,20 +65,29 @@ try{
  check(all.length===2&&all.some(row=>row.ledgerWorkState==='open'&&row.life.when==='下周六'),'第二次出游没独立建档')
  check((await memoryTransaction(b)).length===0,'内容串到另一位助手')
  const without=await send('我又看到别人搞小手机了',8)
- check(without.messages.some(m=>m.role==='system'&&m.content.includes('【同一助手的旧聊天')&&m.content.includes('我也想做小手机挣钱')),'没有从同一助手旧窗找到七月原话')
+ check(without.messages.some(m=>m.role==='system'&&m.content.includes('2026-07-11')&&m.content.includes('我也想做小手机挣钱')),'没有从同一助手旧窗找到七月带日期原话')
  await memoryTransaction(a,(_rows,store)=>store.put(normalizeMemory({
   id:'fixture-mint',person:a,scope:'private',lifecycle:'active',createdBy:'user',category:'模拟器测试',
   title:'小手机外壳',content:'想做的小手机外壳用薄荷绿，还没有开始做。',keywords:'小手机，外壳',
   sourceConversationId:'dated-source',sourceMessageIds:['dated-origin'],createdAt:'2026-07-11T00:00:00Z',updatedAt:'2026-07-11T00:00:00Z',
  })))
- for(const [idx,question] of ['就是我以前和你说过的小手机，网络上玩AIRP的','前些天聊的那个小手机，想用什么颜色？','我又看到别人搞小手机了'].entries()){
+ for(const [idx,question] of ['就是我以前和你说过的小手机，网络上玩AIRP的','以前聊的那个小手机，想用什么颜色？'].entries()){
   const request=await send(question,idx+9)
   const supplied=request.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n')
   check(supplied.includes('薄荷绿'),'已存小手机记忆没找到：'+question)
   check(!supplied.includes('我也想做小手机挣钱'),'已有准确记忆时，旧窗念头原话不应来抢答案')
  }
+ // 事实刚在上一轮明确召回，下一轮只有普通话题提及，冷却不应立刻重复注入。
+ const repeated=await send('我又看到别人搞小手机了',11)
+ const repeatedSystem=repeated.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n')
+ check(!repeatedSystem.includes('薄荷绿'),'紧邻闲聊重复注入了刚召回的记忆')
+ check(!repeatedSystem.includes('我也想做小手机挣钱'),'冷却不能改为注入旧念头原话')
+ const dateBound=await send('前些天聊的那个小手机，想用什么颜色？',12)
+ const dateBoundSystem=dateBound.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n')
+ check(!dateBoundSystem.includes('薄荷绿')&&!dateBoundSystem.includes('我也想做小手机挣钱'),'前些天错误带入七月旧记录')
  check((await memoryTransaction(a)).filter(row=>row.life).length===2,'旧念头意外在主库立档')
- check(calls.length===11,'整理时有额外模型请求')
+ check(calls.length===12,'生活线整理影响了聊天回合数')
+ q('#result').dataset.organizeCalls=String(organizeCalls.length)
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{window.fetch=original;root.unmount()}

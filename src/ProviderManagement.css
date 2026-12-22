@@ -188,7 +188,19 @@
 .vendor-center .vendor-detail-config-actions button{min-block-size:var(--ui-control-height,32px);border:none!important;border-radius:2px;background-color:transparent;padding:0 10px;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .vendor-center .vendor-config-kelivo .vendor-config-fields .key-eye-btn{inline-size:var(--ui-control-height,32px);min-inline-size:var(--ui-control-height,32px);block-size:var(--ui-control-height,32px);border:none!important;border-radius:2px;background-color:transparent;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .vendor-center :is(.vendor-submit,.vendor-model-selection-button){min-block-size:var(--ui-control-height,32px);border:none!important;border-radius:2px;padding:0 10px}
-.vendor-center .vendor-add-form .vendor-submit{background-color:var(--skin-accent,var(--accent));background-image:none;color:var(--skin-accent-text,#fff)}
+/* 添加表单的浅纸底必须和正文色成对；旧 settings-screen 背景优先级
+   曾盖掉深底但保留全局白字。仅覆盖这个确认按钮，不扰动其他主按钮。 */
+body.qj-base .qj-preview .vendor-center .vendor-add-form .vendor-submit,
+.shell .settings-screen .vendor-center .vendor-add-form .vendor-submit{
+  background-color:var(--skin-bg-overlay,var(--bg-surface))!important;background-image:none!important;
+  color:var(--skin-text-primary,var(--text-primary))!important;--theme-icon-color:var(--skin-text-primary,var(--text-primary));
+  border:1px solid var(--skin-line-active,var(--accent-color))!important;font-weight:650;
+}
+.vendor-center .vendor-add-form>*{flex-shrink:0}
+/* 配置/模型只有两项：均分二级栏，文字比旧 caption 升一级。 */
+body.qj-base .qj-preview .vendor-center .vendor-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;inline-size:100%}
+body.qj-base .qj-preview .vendor-center .vendor-tabs button{inline-size:100%;min-inline-size:0;font-size:var(--type-item);text-align:center}
+body.qj-base .qj-preview .vendor-center .vendor-tabs button[aria-selected=true]::after{inset-inline:25%;}
 .vendor-center .vendor-model-selection-button{background-color:transparent;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 /* 220 模型徽标去外框：只留文字与图标，不画断角框。 */
 .vendor-center .model-chip{border:none!important;background-color:transparent;background-image:none;padding-inline:0}

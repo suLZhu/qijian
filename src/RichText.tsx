@@ -1,12 +1,14 @@
 // 聊天里的富文本渲染：Markdown + 安全 HTML（折叠 / 表格 / 颜色 / 字号）。
 // 先由 marked 转 HTML，再交给 DOMPurify 白名单消毒；最终用 React 注入。
-import { memo, useEffect, useMemo, useRef } from 'react'
+import { memo, useContext, useEffect, useMemo, useRef } from 'react'
 import DOMPurify from 'dompurify'
 import { markdownToHtml, sanitizeInlineStyle, partitionHtmlPreviews } from './richText.mjs'
 import './RichText.css'
 import {writeClipboardText} from './nativeSystem.mjs'
 import {openInAppBrowser} from './openWebPage.mjs'
 import {ChatHtmlPreview} from './ChatHtmlPreview'
+import {SugarJarScopeContext} from './sugarJarContext'
+import {saveSugarCard} from './sugarJar.mjs'
 import {isChatStickerMarkup} from './chatStickerDisplay.mjs'
 import {bindCheckedPostimages,usesCheckedPostimage} from './checkedChatImage'
 
@@ -55,6 +57,7 @@ function escapeHtml(text: string): string {
 type StickerTextProps={text:string;stickerSources?:ReadonlySet<string>;softWrap?:boolean}
 function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
   const ref=useRef<HTMLDivElement>(null)
+  const owner=useContext(SugarJarScopeContext)
   const html = useMemo(() => {
     if (!text) return ''
     try {
@@ -90,6 +93,9 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
         button.textContent='复制'
         button.setAttribute('aria-label',target.tagName==='TABLE'?'复制表格':target.tagName==='PRE'?'复制代码':'复制这段')
         toolbar.append(button)
+        if(owner&&target.tagName==='PRE'&&target.querySelector('code')){
+          const save=document.createElement('button');save.type='button';save.dataset.sugarBlock='';save.textContent='存进糖罐';save.setAttribute('aria-label','存进糖罐');toolbar.append(save)
+        }
         target.replaceWith(wrapper)
         wrapper.append(toolbar,target)
       }
@@ -99,13 +105,21 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
     } catch {
       return escapeHtml(text)
     }
-  },[text,stickerSources,softWrap])
+  },[text,stickerSources,softWrap,owner])
 
   const markup=useMemo(()=>({__html:html}),[html])
   useEffect(()=>ref.current?bindCheckedPostimages(ref.current):undefined,[html])
 
   // 链接在栖间内置浏览器打开（花园论坛等不跳外部浏览器），关闭即返回聊天。
   const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const save=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-sugar-block]')
+    if(save&&owner){
+      event.preventDefault();event.stopPropagation()
+      const source=save.closest('.qj-rich-copy-block')?.querySelector('pre code')?.textContent||''
+      try{saveSugarCard(localStorage,owner,{kind:'code',source});save.textContent='已存进糖罐';save.title='已存进糖罐'}
+      catch(error){save.textContent='保存失败';save.title=error instanceof Error?error.message:'保存失败'}
+      setTimeout(()=>{if(save.isConnected)save.textContent='存进糖罐'},1800);return
+    }
     const copy=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-copy-block]')
     if(copy){
       const block=copy.closest('.qj-rich-copy-block')?.lastElementChild

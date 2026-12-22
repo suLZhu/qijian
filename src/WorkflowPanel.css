@@ -189,3 +189,14 @@
 .workflow-receipt-arrow{border:solid currentColor!important;border-width:0 1px 1px 0!important;background-image:none!important;inline-size:6px;block-size:6px;flex:none}
 .workflow-receipt-target button{min-block-size:var(--ui-control-height,32px);color:var(--text-primary)}
 .workflow-create{block-size:var(--ui-control-height,32px);min-block-size:var(--ui-control-height,32px)}
+
+/* 独立状态/账本：沿用主题字色与间距，长名称可换行，不改工作流卡骨架。 */
+.life-status-card{min-width:0;color:var(--text-primary);padding-block:6px 12px;border-bottom:1px solid var(--skin-line-color,var(--divider-color,var(--border-color)))}
+.life-status-grid{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:6px 12px;margin:8px 0;font-size:var(--type-caption);line-height:1.45}
+.life-status-grid dt{color:var(--text-secondary)}
+.life-status-grid dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.life-execution-ledger ol{padding:0;margin:8px 0;list-style:none}
+.life-execution-ledger li{padding:6px 0;border-bottom:1px solid var(--skin-line-color,var(--divider-color,var(--border-color)));overflow-wrap:anywhere;font-size:var(--type-caption);line-height:1.45}
+.life-execution-ledger li small,.life-execution-ledger li strong{display:block}
+.life-execution-ledger li small{color:var(--text-secondary)}
+.life-execution-ledger li p{margin:4px 0 0}

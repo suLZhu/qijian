@@ -1,7 +1,7 @@
 import {MaskedInput} from './MaskedInput'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useId,useRef,useState} from 'react'
-import {generateConfiguredImage,loadImageConfig,resolveImageSubscription,saveImageConfig,subscriptionImageAccounts,normalizedImageApiBase,type ChatImageConfig} from './chatImage'
+import {generateConfiguredImage,imageApiModelOptions,imageCandidates,loadImageConfig,resolveImageSubscription,saveImageConfig,subscriptionImageAccounts,normalizedImageApiBase,type ChatImageConfig} from './chatImage'
 import {imageOutputOptions,IMAGE_QUALITIES,IMAGE_RATIOS} from './imageOutputOptions.mjs'
 import type {SubscriptionAccount} from './subscriptionChannels.mjs'
 import type {Vendor} from './vendors.mjs'
@@ -19,16 +19,25 @@ export function ImageSettingsForm({vendors,allVendors,subscriptions,aggregates=[
   const accountOptions=subscriptionImageAccounts(sources)
   const {account,models,model:imageModel}=resolveImageSubscription(cfg,sources)
   const vendor=vendors.find(v=>v.id===cfg.vendor)
-  const modelOptions=(vendor?.models||[]).map(({id,name})=>({value:id,label:name||id}))
+  const modelOptions=imageApiModelOptions(cfg,sources)
   const subscription=cfg.source==='subscription',custom=cfg.apiSource==='custom',aggregate=cfg.apiSource==='aggregate'
   const activeModel=subscription?imageModel||'':cfg.model
   const output=imageOutputOptions(activeModel,cfg.ratio,cfg.quality)
+  const oldManual=!custom&&!aggregate&&!!cfg.model&&!!vendor&&!(vendor.models||[]).length
+  const apiOptions=[{value:'',label:'请选择生图模型'},...modelOptions]
+  const sharedChoice=(patch:Partial<ChatImageConfig>)=>{
+    const next={...cfg,...patch}
+    const available=imageApiModelOptions(next,sources)
+    // 换线路或供应商后，只有旧模型仍可用才延续选择；唯一模型直接选中。
+    set({...patch,model:available.some(option=>option.value===cfg.model)?cfg.model:available.length===1?available[0].value:''})
+  }
   const set=(patch:Partial<ChatImageConfig>)=>{setCfg(old=>({...old,...patch}));setResult('');setDimensions('');setNotice('')}
   function save(){
     if(!subscription&&custom&&cfg.baseUrl?.trim()&&!normalizedImageApiBase(cfg.baseUrl)){
       setNotice('接口地址须为 HTTP(S) Base URL，不能含密钥、查询参数或片段')
       return
     }
+    if(!subscription&&!custom&&!imageCandidates(cfg,sources).length){setNotice('请先在供应商勾选可生图的模型，确认线路和密钥可用');return}
     try{saveImageConfig(assistantId,cfg);setNotice('配置已保存')}
     catch{setNotice('保存失败')}
   }
@@ -61,25 +70,25 @@ export function ImageSettingsForm({vendors,allVendors,subscriptions,aggregates=[
       ]}/></div>
       <div className="settings-form-row"><span>生图模型</span>{models.length?<SoftSelect ariaLabel="订阅生图模型" value={imageModel||''} disabled={busy} onChange={value=>set({subscriptionModel:value})} options={models.map(value=>({value,label:value}))}/>:<small>{accountOptions.length?'没有启用的订阅生图模型':'没有可用的生图订阅账号'}</small>}</div>
     </>:<>
-      {(vendors.length>0||aggregates.length>0||cfg.apiSource!=='custom')&&<div className="settings-form-row"><span>接口来源</span><SoftSelect ariaLabel="生图接口来源" disabled={busy} value={cfg.apiSource||'custom'} onChange={value=>set({apiSource:value as ChatImageConfig['apiSource']})} options={[{value:'custom',label:'独立配置'},{value:'vendor',label:'沿用供应商'},...(aggregates.length?[{value:'aggregate',label:'聚合线路（多家中转站）'}]:[])]}/></div>}
+      {(vendors.length>0||aggregates.length>0||cfg.apiSource!=='custom')&&<div className="settings-form-row"><span>接口来源</span><SoftSelect ariaLabel="生图接口来源" disabled={busy} value={cfg.apiSource||'custom'} onChange={value=>value==='custom'?set({apiSource:'custom'}):sharedChoice({apiSource:value as ChatImageConfig['apiSource']})} options={[{value:'custom',label:'独立配置'},{value:'vendor',label:'沿用供应商'},...(aggregates.length?[{value:'aggregate',label:'聚合线路（多家中转站）'}]:[])]}/></div>}
       {aggregate?<>
-        <div className="settings-form-row"><span>聚合线路</span><SoftSelect ariaLabel="生图聚合线路" disabled={busy} value={cfg.aggregateId||''} onChange={value=>set({aggregateId:value})} options={[{value:'',label:'请选择'},...aggregates.map(g=>({value:g.id,label:g.name+'（'+g.nodes.length+' 家）'}))]}/></div>
-        <small>按线路节点顺序逐家试，失败自动切下一家；各家用同一个生图模型名。</small>
+        <div className="settings-form-row"><span>聚合线路</span><SoftSelect ariaLabel="生图聚合线路" disabled={busy} value={cfg.aggregateId||''} onChange={value=>sharedChoice({aggregateId:value})} options={[{value:'',label:'请选择'},...aggregates.map(g=>({value:g.id,label:g.name+'（'+g.nodes.length+' 家）'}))]}/></div>
+        <small>从这条线路各家已勾选的生图模型中选择；仅在支持所选模型的节点间按顺序切换。</small>
       </>:custom?<>
         <label>Base URL<input type="url" autoComplete="off" placeholder="https://api.example.com/v1" disabled={busy} value={cfg.baseUrl||''} onChange={e=>{const baseUrl=e.target.value;set({baseUrl,apiKey:normalizedImageApiBase(cfg.baseUrl||'')===normalizedImageApiBase(baseUrl)?cfg.apiKey:''})}}/></label>
         <label>API Key<MaskedInput placeholder="生图接口密钥" disabled={busy} value={cfg.apiKey||''} onChange={e=>set({apiKey:e.target.value})}/></label>
-      </>:<div className="settings-form-row"><span>供应商</span><SoftSelect ariaLabel="生图供应商" disabled={busy} value={cfg.vendor} onChange={value=>set({vendor:value})} options={[{value:'',label:'请选择'},...vendors.map(v=>({value:v.id,label:v.name}))]}/></div>}
+      </>:<div className="settings-form-row"><span>供应商</span><SoftSelect ariaLabel="生图供应商" disabled={busy} value={cfg.vendor} onChange={value=>sharedChoice({vendor:value})} options={[{value:'',label:'请选择'},...vendors.map(v=>({value:v.id,label:v.name}))]}/></div>}
       <div className="settings-form-row">
         <label htmlFor={id+'-model'}>生图模型</label>
-        {custom||aggregate||modelOptions.length===0?apiModel:<div className="media-model-entry">
-          {apiModel}
-          <SoftSelect className="media-model-options" ariaLabel="选择生图模型" disabled={busy} value={cfg.model} onChange={model=>set({model})} options={modelOptions}/>
-        </div>}
+        {custom?apiModel:oldManual?<input id={id+'-model'} value={cfg.model} readOnly aria-label="原生图模型"/>:modelOptions.length?
+          <SoftSelect ariaLabel="选择生图模型" disabled={busy} value={apiOptions.some(option=>option.value===cfg.model)?cfg.model:''} onChange={model=>set({model})} options={apiOptions}/>
+          :<small>当前来源没有已勾选且可用的生图模型</small>}
       </div>
-      <details className="settings-form-details">
+      {custom&&<details className="settings-form-details">
         <summary><span className="qj-disclosure-label">接口路径</span><QjChevron/></summary>
         <label>请求路径<input disabled={busy} value={cfg.path} onChange={e=>set({path:e.target.value})}/></label>
-      </details>
+      </details>}
+
     </>}
     <div className="settings-form-row"><span>画面比例</span><SoftSelect ariaLabel="画面比例" disabled={busy} value={cfg.ratio||''} onChange={value=>set({ratio:value})} options={IMAGE_RATIOS.map(value=>({value,label:value||'接口默认'}))}/></div>
     <div className="settings-form-row"><span>画质</span><SoftSelect ariaLabel="画质" disabled={busy} value={cfg.quality||''} onChange={value=>set({quality:value})} options={IMAGE_QUALITIES.map(value=>({value,label:value==='high'?'高清':value==='standard'?'标准':'接口默认'}))}/></div>

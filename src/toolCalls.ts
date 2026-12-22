@@ -86,6 +86,7 @@ const LOCAL_TOOL_NAMES: Record<string, string> = {
   theme_pack_list: '美化包 · 列表',
   theme_pack_apply: '美化包 · 暂存',
   theme_pack_save: '美化包 · 保存并暂存',
+  sugar_jar: '糖罐 · 代码收藏',
   phone_widget_mount: '小手机 · 挂载互动组件',
   mini_phone_desktop: '小手机 · 布置自己房间',
   chat_send_image: '聊天 · 生成图片',

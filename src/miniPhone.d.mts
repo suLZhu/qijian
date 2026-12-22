@@ -24,6 +24,7 @@ export type SpaceMeta = {
 export type MiniPhoneState = {
   version: 2; activeSpaceId: SpaceId; openFolderId: string | null
   spaces: Record<SpaceId, SpaceMeta>
+  detachedSpaces?: Record<string, SpaceMeta>
   broken?: boolean; brokenRaw?: string | null
 }
 export declare function contrastText(bg: string): string

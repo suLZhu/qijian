@@ -16,6 +16,7 @@
 // spill IndexedDB、冷启动结构合并、备份叠回、恢复两阶段不拼代）。
 // 损坏不覆盖：解析失败标 broken，原文抄 .corrupt-backup，读写全拒。
 import { readZip } from './zip.mjs'
+import { assertNoRestoreWriteGate, isRestoreCommittedAwaitingReload, restoreCommittedError } from './restoreWriteGate.mjs'
 
 export const STUDY_KEY = 'ai-home.study.v1'
 export const STUDY_UPDATED = 'qijian:study-updated'
@@ -644,7 +645,7 @@ function findBook(state, bookId) {
   return book
 }
 
-function runCoread(state, assistantId, name, args) {
+function runCoread(state, assistantId, name, args, resultCap) {
   const now = new Date().toISOString()
   if (name === 'coread_shelf') {
     if (args.operation === 'list') {
@@ -691,27 +692,60 @@ function runCoread(state, assistantId, name, args) {
   if (name === 'coread_read') {
     const book = findBook(state, args.bookId)
     const progress = progressOf(state, book.id, assistantId)
-    const chapterIndex = args.chapterIndex === undefined
+    let chapterIndex = args.chapterIndex === undefined
       ? Math.min(progress.chapterIndex, book.chapters.length - 1)
       : Math.max(0, Math.min(posInt(args.chapterIndex, MAX_CHAPTERS_PER_BOOK), book.chapters.length - 1))
+    let offset = args.offset === undefined && args.chapterIndex === undefined
+      ? Math.min(progress.offset, book.chapters[chapterIndex].text.length)
+      : Math.min(posInt(args.offset, MAX_BOOK_CHARS), book.chapters[chapterIndex].text.length)
+    // 默认续读越过已读完的章节；显式章节/offset 保留重读能力。
+    if (args.offset === undefined && args.chapterIndex === undefined) {
+      while (chapterIndex < book.chapters.length - 1 && offset >= book.chapters[chapterIndex].text.length) {
+        chapterIndex += 1
+        offset = 0
+      }
+    }
     const chapter = book.chapters[chapterIndex]
-    const offset = args.offset === undefined && args.chapterIndex === undefined
-      ? Math.min(progress.offset, chapter.text.length)
-      : Math.min(posInt(args.offset, MAX_BOOK_CHARS), chapter.text.length)
     const limit = Math.max(500, Math.min(Number(args.limit) || 3500, 4500))
-    const text = chapter.text.slice(offset, offset + limit)
-    const nextOffset = offset + text.length
-    const chapterDone = nextOffset >= chapter.text.length
-    // 读过的位置推进自己的进度（只进不退，除非 coread_progress set）。
+    const available = chapter.text.slice(offset, offset + limit)
+    const makeResult = text => {
+      const nextOffset = offset + text.length
+      const chapterDone = nextOffset >= chapter.text.length
+      return {
+        ok: true, bookId: book.id, title: book.title,
+        chapterIndex, chapterTitle: chapter.title, chapters: book.chapters.length,
+        offset, nextOffset, chapterChars: chapter.text.length,
+        hasMoreInChapter: !chapterDone,
+        nextChapterIndex: chapterDone && chapterIndex + 1 < book.chapters.length ? chapterIndex + 1 : null,
+        finishedBook: chapterDone && chapterIndex === book.chapters.length - 1,
+        text, annotations: [],
+        note: '批注里 masked 的在你还没读到的位置，已遮蔽防剧透。想写批注用 coread_annotate add。',
+      }
+    }
+    // 按实际 JSON 字符数裁剪（转义符也计入），不裁坏元数据。
+    // 先确定真正能够送达的正文，再推进进度，最后在余量内附带批注。
+    const cap = Number.isFinite(resultCap) ? Math.floor(resultCap) : 6000
+    let low = 0, high = available.length
+    if (JSON.stringify(makeResult('')).length > cap) throw Error('共读结果预算不足，未推进阅读进度，请重试')
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2)
+      if (JSON.stringify(makeResult(available.slice(0, mid))).length <= cap) low = mid
+      else high = mid - 1
+    }
+    // 不从 UTF-16 代理对中间断开。
+    if (low > 0 && /[\uD800-\uDBFF]/.test(chapter.text[offset + low - 1]) &&
+      /[\uDC00-\uDFFF]/.test(chapter.text[offset + low] || '')) low -= 1
+    if (!low && available.length) throw Error('共读结果预算不足，未推进阅读进度，请重试')
+    const result = makeResult(available.slice(0, low))
     const key = book.id + '::' + assistantId
-    const reached = { chapterIndex, offset: nextOffset }
-    if (posAfter(reached.chapterIndex, reached.offset, progress.chapterIndex, progress.offset) ||
-        !state.shelf.progress[key]) {
+    const changed = posAfter(chapterIndex, result.nextOffset, progress.chapterIndex, progress.offset) ||
+      !state.shelf.progress[key] || (result.finishedBook && !progress.finishedAt &&
+        chapterIndex === progress.chapterIndex && result.nextOffset === progress.offset)
+    if (changed) {
       state.shelf.progress[key] = {
         bookId: book.id, readerId: assistantId,
-        chapterIndex: reached.chapterIndex, offset: reached.offset,
-        finishedAt: progress.finishedAt ||
-          (chapterDone && chapterIndex === book.chapters.length - 1 ? now : null),
+        chapterIndex, offset: result.nextOffset,
+        finishedAt: progress.finishedAt || (result.finishedBook ? now : null),
         updatedAt: now,
       }
     }
@@ -720,20 +754,20 @@ function runCoread(state, assistantId, name, args) {
       .filter(row => row.chapterIndex === chapterIndex)
       .slice(0, 12)
       .map(row => row.masked ? row : { ...row, text: row.text.slice(0, 600), quote: row.quote.slice(0, 200) })
-    return {
-      changed: true,
-      result: {
-        ok: true, bookId: book.id, title: book.title,
-        chapterIndex, chapterTitle: chapter.title, chapters: book.chapters.length,
-        offset, nextOffset, chapterChars: chapter.text.length,
-        hasMoreInChapter: !chapterDone,
-        nextChapterIndex: chapterDone && chapterIndex + 1 < book.chapters.length
-          ? chapterIndex + 1 : null,
-        finishedBook: chapterDone && chapterIndex === book.chapters.length - 1,
-        text, annotations,
-        note: '批注里 masked 的在你还没读到的位置，已遮蔽防剧透。想写批注用 coread_annotate add。',
-      },
+    for (const annotation of annotations) {
+      result.annotations.push(annotation)
+      if (JSON.stringify(result).length > cap) {
+        result.annotations.pop()
+        break
+      }
     }
+    if (result.annotations.length < annotations.length) {
+      const note = result.note
+      result.note += ' 其余批注可用 coread_annotate list 查看。'
+      if (JSON.stringify(result).length > cap) result.note = note
+    }
+    return { changed, result }
+
   }
   if (name === 'coread_progress') {
     const book = findBook(state, args.bookId)
@@ -853,18 +887,44 @@ function runCoread(state, assistantId, name, args) {
   throw Error('未知书房/共读工具')
 }
 
+// 所有书房/共读修改（UI 与所有助手）均走同一事务队列。
+// 每次进入队列才取最新落盘状态；读/改/保存不可穿插，失败也释放队列。
+let studyTransactionTail = Promise.resolve()
+function checkStudyRestoreGate() {
+  assertNoRestoreWriteGate('书房/共读')
+  if (isRestoreCommittedAwaitingReload()) throw restoreCommittedError('书房/共读')
+}
+function studyTransaction({ load, save }, change) {
+  try { checkStudyRestoreGate() } catch (error) { return Promise.reject(error) }
+  const operation = studyTransactionTail.then(async () => {
+    checkStudyRestoreGate()
+    const { state, broken } = normalizeStudyState(load())
+    if (broken) throw Error('书房/共读数据损坏，原文已保留，暂停读写以免覆盖；请在共读小屋界面查看提示')
+    const outcome = change(state)
+    if (outcome.changed) {
+      checkStudyRestoreGate()
+      try {
+        const status = await save(JSON.stringify(state))
+        if (status === 'skipped-unwarmed' || status === 'superseded') throw Error('书房数据未落盘，请重试')
+      }
+      catch (error) { throw Error('落盘失败，未保存：' + (error instanceof Error ? error.message : String(error))) }
+    }
+    return outcome.result
+  })
+  studyTransactionTail = operation.then(() => {}, () => {})
+  return operation
+}
+export function mutateStudyState(context, change) {
+  return studyTransaction(context, state => {
+    change(state)
+    return { changed: true, result: state }
+  })
+}
+
 // 工具执行入口：load/save 由调用方注入（App 走重键层，测试走内存）。
-// 损坏状态一律拒绝读写，不拿空状态覆盖原文。
-export async function runStudyTool(name, args, { assistantId, assistants = [], load, save }) {
+export async function runStudyTool(name, args, { assistantId, assistants = [], load, save, resultCap = 6000 }) {
   if (!assistantId) throw Error('书房工具需要当前助手身份')
-  const { state, broken } = normalizeStudyState(load())
-  if (broken) throw Error('书房/共读数据损坏，原文已保留，暂停读写以免覆盖；请在共读小屋界面查看提示')
-  const outcome = name === 'study_room'
+  return studyTransaction({ load, save }, state => name === 'study_room'
     ? runStudyRoom(state, assistantId, assistants, args || {})
-    : runCoread(state, assistantId, name, args || {})
-  if (outcome.changed) {
-    try { await save(JSON.stringify(state)) }
-    catch (error) { throw Error('落盘失败，未保存：' + (error instanceof Error ? error.message : String(error))) }
-  }
-  return outcome.result
+    : runCoread(state, assistantId, name, args || {}, resultCap))
 }
