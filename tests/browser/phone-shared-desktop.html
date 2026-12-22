@@ -64,8 +64,8 @@ try{
  check(q('[data-space-tab="space_1"] .mini-space-dot')&&q('[data-space-tab="space_2"] .mini-space-dot'),'助手改桌面后侧签没有呼吸微光点')
  // 01 房间：他自己的应用 + 文件夹/便签 + 底部五入口；进入后微光点消除。
  await click('[data-space-tab="space_1"]')
- const dock=await wait(()=>q('.phone-launcher-dock'),'01 房间缺底部五入口')
- check([...dock.children].map(b=>b.getAttribute('aria-label')).join()==='聊天,通话,记忆回廊,夜梦回响,私人相册'&&!dock.textContent.trim(),'底栏不是五个纯图标')
+ const dock=await wait(()=>q('.phone-launcher-dock'),'01 房间缺底部七入口')
+ check([...dock.children].map(b=>b.getAttribute('aria-label')).join()==='聊天,通话,记忆回廊,夜梦回响,私人相册,私人书房,糖果柜'&&!dock.textContent.trim(),'底栏不是七个纯图标')
  await wait(()=>all('.mini-canvas-grid [data-mini-item]').length===3&&q(btn('小晏五子棋')),'01 房间旧桌面未迁移进 items')
  check(!q(btn('言朔五子棋')),'01 房间串了另一位的应用')
  check(q('.mini-item-folder')&&q('.mini-item-note'),'01 房间缺文件夹或便签积木')

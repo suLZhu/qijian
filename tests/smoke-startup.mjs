@@ -297,9 +297,9 @@ try {
   await page.waitForSelector(gameIcon)
   assert.equal(await page.$('.mini-canvas-grid [aria-label="情绪看板"]'),null)
   await assertGlyphPaint(gameIcon+' .ui-icon-default',{whole:true})
-  for(const icon of ['聊天','通话','记忆回廊','夜梦回响','私人相册'])await assertGlyphPaint('.phone-launcher-dock [aria-label="'+icon+'"] .ui-icon-default')
+  for(const icon of ['聊天','通话','记忆回廊','夜梦回响','私人相册','私人书房','糖果柜'])await assertGlyphPaint('.phone-launcher-dock [aria-label="'+icon+'"] .ui-icon-default')
   assert.equal(await page.$('.mini-canvas-grid [aria-label="糖罐"]'),null,'sugar jar should live in public, not private room')
-  assert.deepEqual(await page.$$eval('.phone-launcher-dock button',rows=>rows.map(row=>row.getAttribute('aria-label'))),['聊天','通话','记忆回廊','夜梦回响','私人相册'])
+  assert.deepEqual(await page.$$eval('.phone-launcher-dock button',rows=>rows.map(row=>row.getAttribute('aria-label'))),['聊天','通话','记忆回廊','夜梦回响','私人相册','私人书房','糖果柜'])
   const inPhone='.phone-open-widget'
   await page.click(gameIcon)
   await verifyBoard(inPhone)
