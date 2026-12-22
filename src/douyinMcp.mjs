@@ -248,7 +248,8 @@ export async function callDouyinTool(name, args = {}, options = {}) {
 export function createDouyinMcpClient(options = {}) {
   return {
     client: {
-      async rpc(method, params) {
+      async rpc(method, params, signal) {
+        signal?.throwIfAborted()
         if (method === 'tools/list') {
           if (!douyinLinked(options.storage)) throw new Error('抖音尚未授权，请先在 MCP 设置里连接抖音')
           return { tools: DOUYIN_TOOLS }

@@ -5,6 +5,7 @@
 // seen 与消息同源，不重复折算；新机无账本时存量一次性折算补齐历史。
 import { usageSite } from './usageLedger.mjs'
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
+import { isRestoreWriteGateActive } from './restoreWriteGate.mjs'
 
 export const TOKEN_LEDGER_KEY = 'ai-home.tokenLedger.v1'
 export const TOKEN_LEDGER_CHANGED = 'qijian:token-ledger'
@@ -189,6 +190,10 @@ export function saveTokenLedger(storage, ledger) {
 export function flushTokenLedger(storage) {
   const cache = cacheFor(storage)
   if (!cache?.dirty || !cache.ledger) return false
+  // 恢复写闸：脏缓存是恢复前账本，闸内不落盘覆盖恢复结果；
+  // 保留 dirty 排队重试，恢复失败回滚后照常落，恢复成功刷新后
+  // 缓存随页面重建、账本以恢复值为准。
+  if (isRestoreWriteGateActive()) { scheduleLedgerFlush(storage); return false }
   saveTokenLedger(storage, cache.ledger)
   return true
 }
@@ -201,6 +206,7 @@ function scheduleLedgerFlush(storage) {
   if (cache.timer) return
   cache.timer = setTimeout(() => {
     cache.timer = null
+    if (isRestoreWriteGateActive()) { scheduleLedgerFlush(storage); return }
     try { flushTokenLedger(storage) } catch { /* 写不下时折算可补 */ }
   }, 1200)
 }

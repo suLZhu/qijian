@@ -163,6 +163,34 @@ export function pulseMessageTooSoon(lastUserAt,now=Date.now()){
 export function pulseActivityCounts(state,timeZone,now=Date.now()){
   return state.day===localClock(now,timeZone).day?{...state.counts}:zeroCounts()
 }
+// 自主生活真闸（顾惟 2026-12-22 拍板）：总开关关 = 工作流/追问/查岗全停；
+// 免打扰与每日主动消息上限同样管住三条线，force（到期唤醒）只绕排程、
+// 不绕 enabled/quiet/cap。上限 0 就是 0。usedToday 含脉冲消息与
+// 工作流/追问/查岗投递（recordAutonomyMessage 统一记账）。
+export function autonomyGateState(state,{now=Date.now(),timeZone}={}){
+  const p=state||initial()
+  const clock=localClock(now,timeZone)
+  const usedToday=p.day===clock.day?(p.counts?.message||0):0
+  const cap=Number.isFinite(p.dailyMessageCap)?p.dailyMessageCap:30
+  if(!p.enabled)return {allowed:false,reason:'disabled',retryAt:0,usedToday,cap,
+    message:'自主生活总开关已关：工作流、追问、查岗全部暂停'}
+  if(quietAt(p,clock))return {allowed:false,reason:'quiet',retryAt:pulseQuietUntil(p,now,timeZone),usedToday,cap,
+    message:'免打扰时段（'+p.quietStart+'–'+p.quietEnd+'）：工作流、追问、查岗全部暂停'}
+  if(usedToday>=cap)return {allowed:false,reason:'daily-cap',
+    retryAt:now+((24*60-(clock.hour*60+clock.minute))*MIN),usedToday,cap,
+    message:'今日主动消息已达上限（'+usedToday+'/'+cap+'）：工作流、追问、查岗暂停到明天'}
+  return {allowed:true,reason:'',retryAt:0,usedToday,cap,message:''}
+}
+export function autonomyGate(assistantId,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
+  return autonomyGateState(readPulse(assistantId,storage),{now,timeZone})
+}
+// 工作流/追问/查岗真投递后记进同一每日账（脉冲消息由 runtime 预留计数，
+// 不走这里防双记）。失败返回 null，调用方明示不静默。
+export function recordAutonomyMessage(assistantId,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
+  const p=dayState(readPulse(assistantId,storage),now,timeZone)
+  const next={...p,counts:{...p.counts,message:(p.counts.message||0)+1}}
+  return save(assistantId,next,storage)?next.counts.message:null
+}
 function schedule(p,now,quiet,random){
   const [a,b]=quiet?[120,240]:[35,110]
   const n=clamp(random(),1)
@@ -285,19 +313,21 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
   function prepare(id,environment,force=false,background=false){
     const started=now()
     let p=dayState(readPulse(id,storage),started,environment.timeZone)
-    if((globalThis.document?.hidden&&!background)||(!p.enabled&&!force)||!storage||!keyOf(id))return null
+    if((globalThis.document?.hidden&&!background)||!storage||!keyOf(id))return null
+    // 真闸：force 只绕随机排程，不绕总开关/免打扰/每日上限。
+    const gate=autonomyGateState(p,{now:started,timeZone:environment.timeZone})
+    if(!gate.allowed){
+      if(gate.reason==='quiet')save(id,push(schedule({...p,scoredAt:started,runId:'',leaseUntil:0},started,true,random),{at:started,kind:'quiet'}),storage)
+      return null
+    }
     if(p.runId&&p.leaseUntil>started)return null
     const quiet=quietAt(p,localClock(started,environment.timeZone))
-    if(force){ /* 自定闹钟到点强制唤醒，不受脉冲排程/开关限制 */ }
+    if(force){ /* 到期唤醒绕随机排程；开关/免打扰/上限已在上面真拦 */ }
     else if(!p.nextAt||p.nextAt>started+4*HOUR){
       save(id,schedule({...p,scoredAt:started,runId:'',leaseUntil:0},started,quiet,random),storage)
       return null
     }
     if(!force&&p.nextAt>started)return null
-    if(quiet&&!force){
-      save(id,push(schedule({...p,scoredAt:started,runId:'',leaseUntil:0},started,true,random),{at:started,kind:'quiet'}),storage)
-      return null
-    }
     const next=scorePulse(p,environment,started)
     const dominant=PULSE_DRIVES.reduce((a,b)=>next.drives[a]>=next.drives[b]?a:b)
     const eligible=eligibleActions(next,dominant,started,!p.runId&&started-p.nextAt<=CALL_DUE_GRACE)
@@ -324,7 +354,7 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     active.set(id,{claim:claim.claim,controller,background})
     const current=()=>{
       const latest=readPulse(id,storage)
-      return !stopped&&(!globalThis.document?.hidden||background)&&!signal.aborted&&(latest.enabled||options.force)&&latest.runId===claim.claim&&latest.leaseUntil>now()?latest:null
+      return !stopped&&(!globalThis.document?.hidden||background)&&!signal.aborted&&latest.enabled&&!quietAt(latest,localClock(now(),environment.timeZone))&&latest.runId===claim.claim&&latest.leaseUntil>now()?latest:null
     }
     const timeout=setTimeout(()=>controller.abort(),LEASE)
     const untilAbort=(operation)=>new Promise((resolve,reject)=>{
@@ -369,7 +399,7 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
         if(!latest)break
         latest=dayState(latest,now(),environment.timeZone)
         const at=now(), quiet=quietAt(latest,localClock(at,environment.timeZone))
-        if(!eligibleActions(latest,claim.dominant,at).includes(action.type)||(quiet&&action.type!=='call'))continue
+        if(!eligibleActions(latest,claim.dominant,at).includes(action.type)||quiet)continue
         // Persist the attempt before applying. The claim prevents duplicate delivery;
         // only the simulated call has an independent limit.
         const reserved={...latest,counts:{...latest.counts,[action.type]:latest.counts[action.type]+1},

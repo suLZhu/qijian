@@ -278,7 +278,7 @@ test('本地模式真连远程 MCP：原生 HTTP 桥 + JSON-RPC 客户端', () =
   const local = read('src/localBackend.mjs')
   const java = read('android/app/src/main/java/com/sulzhu/aihome/SystemBridge.java')
   assert.match(local, /function mcpHttp\(/)
-  assert.match(local, /await directModelFetch\(url, \{method:'POST', headers, body, signal:controller.signal\}\)/)
+  assert.match(local, /AbortSignal\.any\(\[controller\.signal, signal\]\)/)
   assert.match(read('src/nativeSystem.mjs'), /fetchThroughBridge\('direct', url, options\)/)
   assert.match(local, /async function mcpTools\(/)
   assert.match(local, /client\.rpc\('tools\/list'/)

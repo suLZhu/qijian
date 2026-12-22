@@ -32,7 +32,7 @@ test('promote only chat, keep raw backup portable, and roll back a scoped restor
   assert.deepEqual(JSON.parse(readChatStorage(CHAT_CONVERSATIONS))[A],a)
   const r=await localHandle('/api/state',{method:'PUT',body:JSON.stringify({state:{...durableSnapshot({}),theme:'new'}})})
   assert.equal(r.status,200)
-  assert.deepEqual(JSON.parse(entries.get('ai-home.local.state')),{theme:'new'})
+  {const raw=JSON.parse(entries.get('ai-home.local.state'));delete raw.__qijianGeneration;assert.deepEqual(raw,{theme:'new'})}
   const backup=await buildBackupPayload('full',[A,B],{localMode:true,collectMemorySnapshot:async()=>({memories:[]}),collectIndexed:async()=>({})})
   assert.deepEqual(JSON.parse(backup.data.local[CHAT_CONVERSATIONS]),{[A]:a,[B]:b})
   assert.ok(!Object.hasOwn(backup.data.local,CHAT_STORE_MARKER))

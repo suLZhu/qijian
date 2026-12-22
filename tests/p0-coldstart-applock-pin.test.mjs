@@ -70,7 +70,7 @@ test('P0-3 冷打开小手机：空读迁移写回被冷写闸跳过，真房间
   // 预热后正常保存照常落盘。
   warmed.activeSpaceId = 'space_1'
   assert.equal(await writeHeavyLocal(MINI_PHONE_KEY, JSON.stringify(warmed)), 'indexed')
-  assert.equal(JSON.parse(await idbGet('local:' + MINI_PHONE_KEY)).activeSpaceId, 'space_1')
+  assert.equal(JSON.parse((await idbGet('local:' + MINI_PHONE_KEY)).text).activeSpaceId, 'space_1')
 })
 
 test('P0-3 桌面布局冷写同样受闸：小值不走 localStorage+删 IDB 路径', async () => {
@@ -104,7 +104,7 @@ test('P0-3 冷写首次创建不误拦：IDB 里真没有时照常落盘', async
   assert.equal(idbStateWarmed(), false)
   const value = JSON.stringify([{ id: 'first' }])
   assert.equal(await writeHeavyLocal(key, value), 'indexed')
-  assert.equal(await idbGet('local:' + key), value)
+  assert.equal((await idbGet('local:' + key)).text, value)
   assert.equal(readHeavyLocal(key), value)
   await warmupIdbState()
   assert.equal(readHeavyLocal(key), value)

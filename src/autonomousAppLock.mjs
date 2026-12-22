@@ -119,12 +119,12 @@ export function parseAutonomousDecision(content,options){
 }
 
 export function createAutonomousLockRuntime({
-  readState=()=>readAutonomousAppLock(false), lastUserAt, requestDecision, apply=applyAutonomousAppLock, sentinelWatching=()=>false, onForeground=null,
+  readState=()=>readAutonomousAppLock(false), lastUserAt, requestDecision, apply=applyAutonomousAppLock, sentinelWatching=()=>false, onForeground=null, autonomyGate=null,
   publish, clock=Date.now, storage=()=>globalThis.localStorage, onTickState=null,
 }){
   let busy=false,closed=false,controller=null
   let lastTriedAt=-Infinity
-  let failureStreak=0,retryAfter=0
+  let failureStreak=0,retryAfter=0,ignoreStreak=0,ignoreKey=''
   const decisions=new Map()
   function didDecide(id,at){
     try{return decisions.get(id)===at||JSON.parse(storage()?.getItem(attemptsKey)||'{}')?.[id]===at}catch{return decisions.get(id)===at}
@@ -149,7 +149,10 @@ export function createAutonomousLockRuntime({
         if(clock()<retryAfter||clock()-lastTriedAt<(watching?45000:5*60000))return
         const context=autonomousLockContext(state,lastUserAt(state.assistantId),clock(),watching)
         if(!context||(!watching&&didDecide(context.assistantId,context.lastUserAt)))return
-        if(watching)onForeground?.(dutyId,{label:context.appLabel,pkg:context.pkg})
+        // 自主生活真闸：总开关关/免打扰/达每日上限时查岗全停，不打模型、
+        // 不记 foreground；闸开后照常（分工语义不变）。
+        const gate=autonomyGate?.(dutyId)
+        if(gate&&!gate.allowed){retryAfter=Math.max(retryAfter,gate.retryAt||clock()+5*60000);return}
         lastTriedAt=clock()
         const deadline=lastTriedAt+20000
         controller=new AbortController()
@@ -169,11 +172,24 @@ export function createAutonomousLockRuntime({
         failureStreak=0;retryAfter=0
         // One intervention per quiet period; a PIN escape must not cause an immediate re-lock.
         remember(context.assistantId, context.lastUserAt)
-        if(decision.action==='ignore')return
+        if(decision.action==='ignore'){
+          // ignore 是模型明确决定不打扰：显著退避（10m→20m→30m 封顶），
+          // 不再 45 秒一轮打模型；换应用/换会话重置退避。ignore 不记
+          // onForeground，不污染查岗 checks 计数。
+          const key=context.pkg+'|'+context.session
+          ignoreStreak=key===ignoreKey?ignoreStreak+1:1;ignoreKey=key
+          retryAfter=clock()+Math.min(30*60000,10*60000*Math.pow(2,ignoreStreak-1))
+          return
+        }
+        ignoreStreak=0;ignoreKey=''
+        // 真发现（remind/lock）才记 foreground 计数，尝试本身不污染。
+        if(watching)onForeground?.(dutyId,{label:context.appLabel,pkg:context.pkg})
         const current=await readState()
         const next=autonomousLockContext(current,lastUserAt(context.assistantId),clock(),watching)
         if(closed||signal.aborted||clock()>deadline||!next||next.assistantId!==context.assistantId||next.pkg!==context.pkg||
           next.session!==context.session||next.lastUserAt!==context.lastUserAt)return
+        const gateNow=autonomyGate?.(dutyId)
+        if(gateNow&&!gateNow.allowed)return
         if(decision.action==='lock'&&!await apply({...context,assistantId:dutyId,minutes:decision.minutes,message:decision.message}))return
         if(!closed)await publish?.(dutyId,decision)
       }catch{ /* no response / no usable model -> no new lock */ }

@@ -25,7 +25,8 @@ export const acknowledgeNotionAuth = () => bridge()?.acknowledge?.()
 export const disconnectNotion = () => bridge()?.disconnect?.()
 export function createNotionMcpClient() {
   let id = 0
-  return { client: { async rpc(method, params) {
+  return { client: { async rpc(method, params, signal) {
+    signal?.throwIfAborted()
     if (method !== 'tools/list' && !(method === 'tools/call' && isNotionAllowedTool(params?.name))) throw new Error('Notion 该工具未开放（删除类工具不开放）')
     if (!notionAvailable()) throw new Error('请在 Android 栖间连接 Notion')
     const requestId = ++id
@@ -36,6 +37,7 @@ export function createNotionMcpClient() {
     try {
       const deadline = Date.now()+60000
       while (!(raw=native.take(ticket))) {
+        if (signal?.aborted) throw new Error('已停止：Notion 调用已取消等待；请求此前已发出，外部服务可能已执行，不可撤回，请到对应服务确认')
         if (Date.now()>deadline) throw new Error('Notion 请求超时，请重试')
         await new Promise(resolve=>setTimeout(resolve,120))
       }

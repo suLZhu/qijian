@@ -9,9 +9,10 @@ import { isLatentWriteTool, isPlainChatAcknowledgment, LATENT_USE_GUIDANCE, late
 import {workflowConversation} from './workflowChatReply.mjs'
 import {currentLargeChats, largeChatEnabled, largeChatPending, isChatQuota, saveLargeChats, noteActiveConversationIds, readChatStorage, reserveChatMarker, stripChatSnapshot} from './largeChatStore.mjs'
 import {isHeavyLocalKey, readHeavyLocal, writeHeavyLocal} from './idbStateStore.mjs'
+import {isRestoreWriteGateActive} from './restoreWriteGate.mjs'
 import {bootLog} from './bootLog.mjs'
-import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,parsePulseDecision,classifyPulseDecision,pulseQuietUntil,pulseMessageTooSoon,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
-import {readLife,setCheckpoint,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,detectGoodnight,detectStopCheck,sentinelEvent,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,wakeReason,ideaDue,IDEA_PERMISSION,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,migrateLegacyLifeToWorkflows,followupCandidate,recordFollowup,recordFollowupDecision,setFollowupPrefs} from './autonomyLife.mjs'
+import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,parsePulseDecision,classifyPulseDecision,pulseQuietUntil,pulseMessageTooSoon,autonomyGate,recordAutonomyMessage,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
+import {readLife,setCheckpoint,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,detectGoodnight,detectStopCheck,sentinelEvent,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,wakeReason,ideaDue,IDEA_PERMISSION,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,deferLifeWorkflow,migrateLegacyLifeToWorkflows,followupCandidate,recordFollowup,recordFollowupDecision,setFollowupPrefs} from './autonomyLife.mjs'
 import {migrateWorkflowsToAlarms,WORKFLOW_RETIRED_NOTE} from './workflowRetirement.mjs'
 import {scheduleAutonomyWake} from './autonomyWake.mjs'
 import {subscriptionNeedsRefresh,refreshSubscriptionToken} from './subscriptionRefresh.mjs'
@@ -315,6 +316,19 @@ function read<T>(key: string, fallback: T): T {
   // 大体积镜像键可能已 spill 进 IndexedDB：预热缓存同步可读，优先于
   // localStorage 旧副本；其余键语义不变（主题等首屏配置同步读）。
   try { return JSON.parse((key==='ai-home.conversations'||key==='ai-home.activeConversationIds'||key==='ai-home.messages'?readChatStorage(key):isHeavyLocalKey(key)?readHeavyLocal(key):localStorage.getItem(key)) || '') as T } catch { return fallback }
+}
+// 裸 setItem 收口（P1-18）：配额满不抛进错误页循环，失败进应用报错
+// 明示；恢复写闸期间拒绝并明示，不把恢复前状态写回覆盖恢复结果。
+function safeLocalSet(key:string,value:string):boolean{
+  if(isRestoreWriteGateActive()){
+    recordUserNotice('备份恢复进行中，本地写入（'+key+'）已被写闸拒绝，恢复刷新后以恢复数据为准','存储落盘')
+    return false
+  }
+  try{localStorage.setItem(key,value);return true}
+  catch(error){
+    recordUserNotice('本地存储写入失败（'+key+'）：'+(error instanceof Error?error.message:String(error))+'。可能是存储空间不足，请清理旧聊天或附件后重试','存储落盘')
+    return false
+  }
 }
 function initialConversations():Record<Person,Conversation[]> {
   bootLog('initial-conversations')
@@ -1336,6 +1350,12 @@ export default function App() {
     // 每个 chunk 都重置计时器），改用 0 延迟强制落盘，保证长回复不会零次保存。
     const delay = now - firstDirtyAtRef.current >= CLOUD_FLUSH_MAX_MS ? 0 : 700
     const save = async () => {
+      if(isRestoreWriteGateActive()){
+        // 恢复期间快照保存排队：闸释放后重试；恢复成功刷新则以
+        // 恢复数据为准，恢复前快照不写回。
+        window.setTimeout(()=>{void save()},1500)
+        return
+      }
       firstDirtyAtRef.current = 0
       // 本地大聊天模式：会话由 largeChatStore 单独落盘，周期快照只发设置，
       // 避免每次保存把整包历史 JSON.stringify 一遍。云端模式保持完整快照。
@@ -1411,7 +1431,7 @@ export default function App() {
 
 
   useEffect(()=>{ reserveChatMarker() },[])
-  useEffect(() => { localStorage.setItem('ai-home.assistants', JSON.stringify(assistants)) }, [assistants])
+  
   // 225 性能：聊天整包落盘防抖合并。流式 90ms 一刷、连点切页都会改
   // conversations，旧实现每次都整包 IDB put（结构化克隆全历史）背靠背
   // 排队，主线程被克隆占满点不动。现在只记最新一份，停手 1.2s 后写
@@ -1424,6 +1444,13 @@ export default function App() {
     if(chatSaveTimerRef.current!==undefined){window.clearTimeout(chatSaveTimerRef.current);chatSaveTimerRef.current=undefined}
     const pending=chatSavePendingRef.current
     if(!pending)return
+    // 恢复写闸：流式/脉冲落盘排队保留，闸释放后重试；恢复成功
+    // 刷新时 afterRestorePage 丢弃恢复前 pending，不写回拼代。
+    if(isRestoreWriteGateActive()){
+      if(chatSaveTimerRef.current!==undefined)window.clearTimeout(chatSaveTimerRef.current)
+      chatSaveTimerRef.current=window.setTimeout(()=>flushChatSaveRef.current(),1200)
+      return
+    }
     chatSavePendingRef.current=null
     // 备份恢复已写盘并即将刷新：旧内存 pending 落盘会覆盖恢复结果，丢弃。
     try{if(sessionStorage.getItem('ai-home.afterRestorePage'))return}catch{/* ignore */}
@@ -1490,10 +1517,12 @@ export default function App() {
   useEffect(() => {
     if(largeChatEnabled()||largeChatPending())return
     if(messagesSaveTimerRef.current!==undefined)window.clearTimeout(messagesSaveTimerRef.current)
-    messagesSaveTimerRef.current=window.setTimeout(()=>{
+    const writeMessagesMirror=()=>{
+      if(isRestoreWriteGateActive()){messagesSaveTimerRef.current=window.setTimeout(writeMessagesMirror,1200);return}
       try{if(sessionStorage.getItem('ai-home.afterRestorePage'))return}catch{/* ignore */}
       try { localStorage.setItem('ai-home.messages', JSON.stringify(Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,(v as ChatMessage[]).map(m=>({...m,attachments:m.attachments?.map(a=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,sticker:typeof a.sticker==='boolean'?a.sticker:undefined,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a),voiceRecognitionFailure:readVoiceRecognitionFailure(a)}))}))])))) } catch { /* avoid crashing chat if local storage is full */ }
-    },1200)
+    }
+    messagesSaveTimerRef.current=window.setTimeout(writeMessagesMirror,1200)
     return ()=>{if(messagesSaveTimerRef.current!==undefined)window.clearTimeout(messagesSaveTimerRef.current)}
   }, [messages])
   // 消息 id 补齐（一次性迁移，幂等）：老版本的用户消息没有 id，而编辑/删除/重新生成都按 id 定位。
@@ -1539,7 +1568,7 @@ export default function App() {
     if (viewDirty) setMessages(nextMessages)
     bootLog('align-ids-done')
   }, [messages, conversations, activeConversationIds, assistants])
-  useEffect(() => localStorage.setItem('ai-home.modelConfig', JSON.stringify(modelConfig)), [modelConfig])
+  useEffect(() => { safeLocalSet('ai-home.modelConfig', JSON.stringify(modelConfig)) }, [modelConfig])
   useEffect(() => { try { localStorage.setItem('ai-home.apiKey', JSON.stringify(apiKey)) } catch { /* private mode */ } }, [apiKey])
   useEffect(() => {
     if (!cloudReady || !apiKeysReady) return
@@ -1558,8 +1587,14 @@ export default function App() {
   const mirrorTimerRef = useRef<number|undefined>(undefined)
   const flushMirrorsRef = useRef<()=>void>(()=>{})
   flushMirrorsRef.current=()=>{
+    if(isRestoreWriteGateActive()){
+      if(mirrorTimerRef.current!==undefined)window.clearTimeout(mirrorTimerRef.current)
+      mirrorTimerRef.current=window.setTimeout(()=>flushMirrorsRef.current(),1200)
+      return
+    }
     if(mirrorTimerRef.current!==undefined){window.clearTimeout(mirrorTimerRef.current);mirrorTimerRef.current=undefined}
     const pending=[...mirrorPendingRef.current];mirrorPendingRef.current.clear()
+    // 落盘失败已在存储层回滚缓存并进诊断明示，不静默。
     for(const [key,value] of pending)void writeHeavyLocal(key, JSON.stringify(value)).catch(()=>{})
   }
   useEffect(()=>{
@@ -1582,14 +1617,14 @@ export default function App() {
   useEffect(() => { writeMirror('ai-home.characters', characters) }, [characters])
   useEffect(() => { try { localStorage.setItem(USER_SETTINGS_KEY, JSON.stringify(userSettings)) } catch { /* 私密模式忽略 */ } }, [userSettings])
   useEffect(() => { writeMirror('ai-home.worldbook', worldbook) }, [worldbook])
-  useEffect(() => localStorage.setItem('ai-home.mcpConnections', JSON.stringify(mcpConnections)), [mcpConnections])
-  useEffect(() => localStorage.setItem(MODEL_PROFILES_KEY, JSON.stringify(modelProfiles)), [modelProfiles])
+  useEffect(() => { safeLocalSet('ai-home.mcpConnections', JSON.stringify(mcpConnections)) }, [mcpConnections])
+  useEffect(() => { safeLocalSet(MODEL_PROFILES_KEY, JSON.stringify(modelProfiles)) }, [modelProfiles])
   useEffect(() => { try { localStorage.setItem(ROUTE_STATE_KEY, JSON.stringify(routeState)) } catch { /* 私密模式忽略 */ } }, [routeState])
-  useEffect(() => localStorage.setItem(BINDINGS_KEY, JSON.stringify(bindings)), [bindings])
+  useEffect(() => { safeLocalSet(BINDINGS_KEY, JSON.stringify(bindings)) }, [bindings])
   useEffect(() => { try { localStorage.setItem(VENDORS_KEY, JSON.stringify(vendors)) } catch { /* 私密模式忽略 */ } }, [vendors])
   useEffect(() => { try { localStorage.setItem(DEFAULT_MODEL_KEY, JSON.stringify(defaultModelId)) } catch { /* 私密模式忽略 */ } }, [defaultModelId])
   useEffect(() => { try { localStorage.setItem(SUBSCRIPTION_STORAGE_KEY, JSON.stringify(subscriptions)) } catch { /* 私密模式忽略 */ } }, [subscriptions])
-  useEffect(() => localStorage.setItem(CHAT_POOL_KEY, JSON.stringify(chatPool)), [chatPool])
+  useEffect(() => { safeLocalSet(CHAT_POOL_KEY, JSON.stringify(chatPool)) }, [chatPool])
   useEffect(() => { writeMirror('ai-home.worldEntries', worldEntries) }, [worldEntries])
   useEffect(() => { writeMirror('ai-home.projects', projects) },[projects])
 
@@ -2310,7 +2345,7 @@ export default function App() {
               const fullSyncKey='ai-home.vectorFullSync.'+target
               const lastFullSync=Number(localStorage.getItem(fullSyncKey)||0)
               if(Date.now()-lastFullSync>900000){
-                localStorage.setItem(fullSyncKey,String(Date.now()))
+                safeLocalSet(fullSyncKey,String(Date.now()))
                 const syncTarget=preVector.target,syncModel=preVector.modelKey
                 void (async()=>{
                   const all=await fetchAllMemoryRecords(target,undefined,apiFetch,{includeEmbedding:false})
@@ -2532,7 +2567,7 @@ export default function App() {
         try{
           const key='ai-home.repeatedMentionScan.'+target
           const last=Number(localStorage.getItem(key)||0)
-          if(historyClock-last>6*3600000){localStorage.setItem(key,String(historyClock))
+          if(historyClock-last>6*3600000){safeLocalSet(key,String(historyClock))
             // 225：移 idle 分片跑，不在发送预检链上同步 ngram 全扫。
             const runScan=()=>void applyRepeatedMentionWeights(target,conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed(msg,conv.id,ledger)}).catch(()=>{})
             if(typeof window.requestIdleCallback==='function')window.requestIdleCallback(runScan)
@@ -2776,6 +2811,11 @@ export default function App() {
       let countedFollowupMessages=initialMessageCount
       const knownComponentCalls=new Set<string>()
       const toolBudget=createToolExecutionBudget({roundLimit:options.agent?.toolRoundLimit??chatPrefs.toolRoundLimit})
+      // 余额快照整回合首尾各查一次（P1-25）：工具多轮复用同一
+      // before 快照、attempts 累积，回合结束才 finish 查 after，
+      // 不再每轮首尾各查一次打爆限流。
+      let turnRelay:{snapshot:RelaySnapshot|null;attempts:any[]}|null=null
+      const finishTurnRelay=()=>{if(turnRelay){finishRelaySnapshot(turnRelay.snapshot,turnRelay.attempts,vendors);turnRelay=null}}
       const reportedRounds: {promptTokens?:number;completionTokens?:number;cachedTokens?:number;cacheReadTokens?:number;reasoningTokens?:number}[] = []
       for(let round=0;round<=toolBudget.roundLimit&&!finished;round++){
         const wrapUpRound=round>=toolBudget.roundLimit
@@ -2811,7 +2851,6 @@ export default function App() {
           saveDiagLogs(localStorage,appendDiagLog(loadDiagLogs(localStorage),snapshot))
         } catch { /* 诊断存储不可用时继续聊天 */ }
         let aggregateResult=''
-        let roundRelay:{snapshot:RelaySnapshot|null;attempts:any[];startedAt:number}|null=null as {snapshot:RelaySnapshot|null;attempts:any[];startedAt:number}|null
         const chatProxy=async()=>{
           if(privateTurn&&!currentMemoryScope())throw Error('已离开当前会话，本轮未发送私密记忆。')
           if(aggregate&&!routeConfig.length){
@@ -2821,10 +2860,9 @@ export default function App() {
             return new Response(JSON.stringify({error:aggregateResult}),{status:503})
           }
           const routes=aggregate?refreshRouteHealth(routeConfig,localStorage):routeConfig
-          if(roundRelay)finishRelaySnapshot(roundRelay.snapshot,roundRelay.attempts,vendors)
           const relayEntries=routeMode?relayBalanceEntries(routes,vendors)
             :activeVendor&&activeApiKey&&!subscriptionProtocol?[{vendor:activeVendor,key:activeApiKey}]:[]
-          const relaySnapshot=await beginRelaySnapshot(relayEntries)
+          if(!turnRelay)turnRelay={snapshot:await beginRelaySnapshot(relayEntries),attempts:[]}
           const relayStartedAt=Date.now()
           const response=await apiFetch('/api/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:abortController.signal,body:JSON.stringify({
             assistantId:target,timeZone:injection.timeZone,timeEnabled:injection.timeEnabled,body:requestBody,
@@ -2833,8 +2871,7 @@ export default function App() {
           })})
           const relayAttempts=routeMode?parseRouteTrace(response.headers.get('X-Route-Trace'),routes)
             :activeVendor?[{vendorId:activeVendor.id,vendorName:activeVendor.name,endpoint:activeVendor.endpoint,model:activeModel.model,ok:response.ok,status:response.status,latencyMs:Date.now()-relayStartedAt}]:[]
-          roundRelay={snapshot:relaySnapshot,attempts:relayAttempts,startedAt:relayStartedAt}
-          if(!response.ok){finishRelaySnapshot(relaySnapshot,relayAttempts,vendors);roundRelay=null}
+          turnRelay.attempts.push(...relayAttempts)
           if(aggregate){
             const trace=observeRouteTrace(localStorage,response.headers.get('X-Route-Trace'),routes)
             aggregateResult=trace || (response.ok?'':'聚合线路没有完成请求（HTTP '+response.status+'）')
@@ -2913,7 +2950,7 @@ export default function App() {
             }
             if(done)break
           }
-        }catch(error){void reader.cancel().catch(()=>{});if(roundRelay){finishRelaySnapshot(roundRelay.snapshot,roundRelay.attempts,vendors);roundRelay=null}throw error}
+        }catch(error){void reader.cancel().catch(()=>{});finishTurnRelay();throw error}
         // 本轮流结束：冲刷清洗器缓冲，把暂缓的尾部补回；未闭合的抑制块由 flush 丢弃，
         // 绝不把半截系统注入写进聊天记录或下一轮工具请求。
         const contentTail=contentCleanup.flush()
@@ -2926,9 +2963,8 @@ export default function App() {
         if(showLiveReply&&(contentTail||reasoningTail||streamPaintTimer!==undefined))flushStreamPaint()
         // A completed request can still be counted if the gateway omits Token usage.
         if(!usageRounds.includes(roundUsage))usageRounds.push(roundUsage)
-        if(roundRelay){finishRelaySnapshot(roundRelay.snapshot,roundRelay.attempts,vendors);roundRelay=null}
         const toolCalls=Object.keys(calls).map(k=>calls[Number(k)]).filter(c=>c.id&&c.function.name)
-        if(!toolCalls.length){finished=true;break}
+        if(!toolCalls.length){finished=true;finishTurnRelay();break}
         // Keep known routes for a gateway that replays an omitted schema, but
         // never dispatch a second start to Latent.
         const duplicateOpening=(name:string)=>Boolean(latentOpening?.completed(toolRoutes.get(name)))
@@ -3141,7 +3177,7 @@ export default function App() {
               }
             }else if(callNameTool){
               const chosen=chooseAssistantCallName(userSettingsRef.current,target,args.name)
-              if(chosen.saved){localStorage.setItem(USER_SETTINGS_KEY,JSON.stringify(chosen.settings));userSettingsRef.current=chosen.settings;setUserSettings(chosen.settings)}
+              if(chosen.saved){safeLocalSet(USER_SETTINGS_KEY,JSON.stringify(chosen.settings));userSettingsRef.current=chosen.settings;setUserSettings(chosen.settings)}
               resultContent=JSON.stringify({ok:true,name:chosen.name,saved:chosen.saved,message:chosen.saved?'称呼已保存':'已有称呼，未覆盖'})
             }else if(proactivePlanTool){
               const response=await apiFetch('/api/proactive/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target,note:args.note}),signal:abortController.signal})
@@ -3219,7 +3255,7 @@ export default function App() {
               void confirmMap // 权限全开：工作区操作不再逐次弹窗（主开关 allowWrite/allowCommand 仍由他控制）
               const wsAction=name==='workspace_list'?'list':name==='workspace_read'?'read':name==='workspace_search'?'search':name==='workspace_write'?'write':name==='workspace_replace'?'replace':name==='workspace_delete'?'delete':name==='workspace_git'?'git':name==='workspace_git_commit'?'git_commit':'exec'
               const wsArgs=name==='workspace_list'?{path:args.path}:name==='workspace_read'?{path:args.path}:name==='workspace_search'?{query:args.query,path:args.path}:name==='workspace_write'?{path:args.path,content:args.content}:name==='workspace_replace'?{path:args.path,oldText:args.oldText,newText:args.newText}:name==='workspace_delete'?{path:args.path,recursive:args.recursive}:name==='workspace_git'?{sub:args.sub,path:args.path}:name==='workspace_git_commit'?{message:args.message}:{command:args.command,timeoutMs:args.timeoutMs}
-              const response=await apiFetch('/api/workspace/run',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target,action:wsAction,args:wsArgs})})
+              const response=await apiFetch('/api/workspace/run',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:abortController.signal,body:JSON.stringify({person:target,action:wsAction,args:wsArgs})})
               const data=await response.json()
               if(!response.ok)throw new Error(data.error||'工作区操作失败')
               resultContent=JSON.stringify(data.result)
@@ -3314,7 +3350,8 @@ export default function App() {
               if(!assistantsRef.current.some(assistant=>assistant.id===target))throw Error('当前助手已不存在')
               resultContent=JSON.stringify(runAssistantWorkflowTool(call.function.name,args,target))
             }else{
-            const toolResponse=await apiFetch('/api/mcp/'+route!.id+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target,name:route!.name,arguments:args,context:'private'})})
+            abortController.signal.throwIfAborted()
+            const toolResponse=await apiFetch('/api/mcp/'+route!.id+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:abortController.signal,body:JSON.stringify({person:target,name:route!.name,arguments:args,context:'private'})})
             const toolData=await toolResponse.json();if(!toolResponse.ok)throw new Error(toolData.error||'MCP 工具调用失败')
             resultContent=JSON.stringify(toolData.result??null)
             if(route&&!abortController.signal.aborted)latentOpening?.finish(route,toolData.result)
@@ -3367,6 +3404,7 @@ export default function App() {
         }
         if(toolBudget.isLastRound(round))requestMessages.push({role:'user',content:'【系统】工具轮数已到上限（'+toolBudget.roundLimit+' 轮）。不要再调用任何工具，基于已经拿到的结果直接回复：做了什么、看到什么、还有什么没做完，如实说清。'})
       }
+      finishTurnRelay()
       abortController.signal.throwIfAborted()
       if (!showLiveReply) {
         latestStreamContent=answer
@@ -4017,6 +4055,14 @@ export default function App() {
     decide:async input=>{
       const {assistantId:target,signal}=input
       if(hiddenBlocked(target)||(pulseBusy(target)&&!input.eligible.includes('call')))return {actions:[]}
+      // 自主生活真闸（总开关/免打扰/每日上限）：工作流、追问、脉冲
+      // 全停；恢复写闸期间同样不跑后台回合写回。被拦原因在设置页
+      // 自主生活状态行可见，这里记诊断不静默。
+      const gate=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone})
+      if(!gate.allowed||isRestoreWriteGateActive()){
+        genDebug('autonomy_gate_blocked',{person:target,reason:isRestoreWriteGateActive()?'restore-write-gate':gate.reason,message:gate.message})
+        return {actions:[]}
+      }
       // 晚安查岗触发到点先推进下一次检查再打模型：模型失败也不能让 nextCheckAt
       // 停在过去，每 15 秒 force tick 反复打模型（checkpoint/routine 已有退避）。
       if(readLife(target).sentinel.nextCheckAt&&readLife(target).sentinel.nextCheckAt<=Date.now())sentinelEvent(target,{type:'check-due'})
@@ -4026,8 +4072,19 @@ export default function App() {
       const dueWorkflows=dueLifeWorkflows(target)
       if(dueWorkflows.length&&!pulseBusy(target)){
         const conversation=workflowConversation(conversationsRef.current[target]||[],activeConversationIdsRef.current[target])
-        const wf=dueWorkflows[0]
-        if(conversation&&claimLifeWorkflow(target,wf.id)){
+        // 逐条尝试（P1-2）：队首无会话/认领失败退避并跳过，后续
+        // 到期工作流同轮可跑；全部不可执行时各自退避，tick 不再
+        // 每 15 秒空转拉环境数据。退避留可见失败记录。
+        for(const wf of dueWorkflows){
+        if(!conversation){
+          deferLifeWorkflow(target,wf.id,'没有可用的对话窗口，这次没跑成，已退避重试')
+          continue
+        }
+        if(!claimLifeWorkflow(target,wf.id)){
+          deferLifeWorkflow(target,wf.id,'认领失败（可能已被认领或状态变化），已退避重试')
+          continue
+        }
+        {
           const prompt='你自己的生活工作流「'+wf.name+'」到点了'+(wf.nextWakeReason?'，你上次定的理由：'+wf.nextWakeReason:'')+'。你的步骤：'+
             wf.steps.map((st:any,i:number)=>(i+1)+'. '+st.text).join('；')+'。'+LIFE_WORKFLOW_PERMISSION+
             '这条工作流的 id 是 '+wf.id+'。现在就去做，做完回来跟他说，回多少字你自己定。'
@@ -4051,8 +4108,9 @@ export default function App() {
           const text=String(result.answer).trim()
           finishLifeWorkflow(target,wf.id,{summary:text.slice(0,400),toolCalls:result.toolCalls||0})
           if(text)recordTrace(target,{kind:'workflow',text:text.slice(0,200)})
-          if(text){markConversationDirty();notifyAfterWrite({kind:'proactive_result',person:target,conversationId:conversation.id,messageId:runId+'-reply',runId,text:text.slice(0,600),at:Date.now()});recordProactiveSent(target)}
+          if(text){markConversationDirty();notifyAfterWrite({kind:'proactive_result',person:target,conversationId:conversation.id,messageId:runId+'-reply',runId,text:text.slice(0,600),at:Date.now()});recordProactiveSent(target);recordAutonomyMessage(target,{timeZone:loadChatInjection(target,timeZone).timeZone})}
           return {actions:[]}
+        }
         }
         return {actions:[]}
       }
@@ -4089,7 +4147,7 @@ export default function App() {
               {id:runId+'-reply',at:new Date().toISOString(),role:'assistant',content:text,nonFactual:true}],conversation.id)
             markConversationDirty()
             notifyAfterWrite({kind:'proactive_result',person:target,conversationId:conversation.id,messageId:runId+'-reply',runId,text:text.slice(0,600),at:Date.now()})
-            recordProactiveSent(target)
+            recordProactiveSent(target);recordAutonomyMessage(target,{timeZone:loadChatInjection(target,timeZone).timeZone})
           }
           return {actions:[]}
         }
@@ -4125,7 +4183,7 @@ export default function App() {
           const text=String(result.answer).trim().slice(0,600)
           if(text)recordTrace(target,{kind:'explore',text:text.slice(0,200)})
           // 回复已在对话框里，不再经脉冲重复投递同一句；后台只发通知，点开进对话看细线条与轨迹。
-          if(text){markConversationDirty();notifyAfterWrite({kind:'proactive_result',person:target,conversationId:conversation.id,messageId:runId+'-reply',runId,text,at:Date.now()});recordProactiveSent(target)}
+          if(text){markConversationDirty();notifyAfterWrite({kind:'proactive_result',person:target,conversationId:conversation.id,messageId:runId+'-reply',runId,text,at:Date.now()});recordProactiveSent(target);recordAutonomyMessage(target,{timeZone:loadChatInjection(target,timeZone).timeZone})}
           return {actions:[]}
         }
         failRoutines(target,routines.map(r=>r.id));return {actions:[]}
@@ -4243,7 +4301,14 @@ export default function App() {
           const state=readPulse(id)
           const followConv=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id]);const followDue=followConv?followCandidateFor(id,followConv.messages):null;const lifeDue=(nextWakeAt(id)>0&&nextWakeAt(id)<=Date.now())||!!followDue?.due
           if(document.hidden&&!lifeDue)return
-          if(((state.enabled&&state.nextAt<=Date.now())||lifeDue)&&(!pulseBusy(id)||state.allowCalls)){
+          // 真闸预检：关开关/免打扰/达上限/恢复写闸时不拉环境数据、
+          // 不打模型；到期任务保留，闸开（开关事件/免打扰结束/次日）
+          // 后照常补跑。force 不绕闸。
+          const gate=autonomyGate(id,{timeZone:loadChatInjection(id,timeZone).timeZone})
+          if((!gate.allowed||isRestoreWriteGateActive())&&lifeDue){
+            genDebug('autonomy_gate_blocked',{person:id,reason:isRestoreWriteGateActive()?'restore-write-gate':gate.reason,message:gate.message})
+          }
+          if(gate.allowed&&!isRestoreWriteGateActive()&&((state.enabled&&state.nextAt<=Date.now())||lifeDue)&&(!pulseBusy(id)||state.allowCalls)){
             // 到期任务前台启动也算后台放行：中途切后台/锁屏照样投递+通知。
             if(lifeDue)backgroundLifeWakeRef.current.add(id)
             try{
@@ -4266,7 +4331,12 @@ export default function App() {
         const due=assistantsRef.current.flatMap(({id})=>{
           const pulse=readPulse(id)
           const phrases=nextHomePhraseRefresh(readPulseSurface(id).phrases)
-          const fc=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id]);const fn=fc?followCandidateFor(id,fc.messages)?.nextAt||Infinity:Infinity;return [...[Math.min(pulse.enabled?(pulse.nextAt||Infinity):Infinity,nextWakeAt(id)||Infinity,fn)].filter(Number.isFinite),...(Number.isFinite(phrases)?[pulseBusy(id)?Math.max(now+60000,phrases):phrases]:[])]
+          const fc=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id]);const fn=fc?followCandidateFor(id,fc.messages)?.nextAt||Infinity:Infinity
+          const gate=autonomyGate(id,{timeZone:loadChatInjection(id,timeZone).timeZone})
+          // 闸内到期任务不 15 秒空转：下次醒来取闸解除时刻（免打扰
+          // 结束/次日）；总开关关时靠开关事件唤醒，不排定时空转。
+          const lifeNext=gate.allowed?Math.min(nextWakeAt(id)||Infinity,fn):(gate.retryAt>now?gate.retryAt:Infinity)
+          return [...[Math.min(pulse.enabled&&gate.allowed?(pulse.nextAt||Infinity):Infinity,lifeNext)].filter(Number.isFinite),...(Number.isFinite(phrases)?[pulseBusy(id)?Math.max(now+60000,phrases):phrases]:[])]
         })
         // One scheduler: random pulse wakes and infrequent phrase batch refreshes.
         if(due.length)arm(Math.min(2_147_000_000,Math.max(15000,Math.min(...due)-now)))
@@ -4337,6 +4407,9 @@ export default function App() {
   useEffect(()=>{
     if(authStatus!=='signedIn'||!cloudReady||!autonomousAppLockAvailable())return
     const runtime=createAutonomousLockRuntime({
+      autonomyGate:(target:string)=>isRestoreWriteGateActive()
+        ?{allowed:false,reason:'restore-write-gate',retryAt:Date.now()+60000,message:'备份恢复进行中，查岗暂停'}
+        :autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone}),
       sentinelWatching:(_target:string)=>assistantsRef.current.find(a=>['watching','chaining'].includes(readLife(a.id).sentinel.state))?.id||false,
       onForeground:(target:string,app:{label:string,pkg:string})=>{sentinelEvent(target,{type:'foreground',label:app.label,pkg:app.pkg})},
       lastUserAt:target=>assistantsRef.current.some(a=>a.id===target)?lastPulseUserAt(target):0,
@@ -4362,6 +4435,7 @@ export default function App() {
         }
       },
       publish:(target,decision)=>{
+        recordAutonomyMessage(target,{timeZone:loadChatInjection(target,timeZone).timeZone})
         if(decision.action==='lock')recordPulseLock(target)
         const text=decision.action==='lock'
           ? [decision.message,'已临时锁定 '+decision.minutes+' 分钟，可用 PIN 或请我提前解除。'].filter(Boolean).join('\n')
@@ -4777,16 +4851,54 @@ export default function App() {
   }
   // 多选批量删除：一次性中止在途请求，同时过滤当前会话的视图与持久化——
   // 刷新不恢复，也不碰其他助手/会话。待发送（pending）不入聊天记录，无需在此剥离。
-  function deleteMessages(ids: string[]) {
+  // 删除先落盘后删附件字节（P1-22）：聊天删除真落盘后才 DELETE
+  // 附件，被杀复活也不会成破图；落盘失败明示且不删附件。
+  async function persistConversationsNow(next:Record<Person,Conversation[]>,activeIds:Record<Person,string>):Promise<boolean>{
+    if(isRestoreWriteGateActive()){setChatError('备份恢复进行中，删除已被写闸拒绝，恢复刷新后再试');return false}
+    try{
+      if(largeChatEnabled())await saveLargeChats(next,activeIds)
+      else{
+        try{localStorage.setItem('ai-home.conversations',JSON.stringify(next))}
+        catch(error){
+          if(isLocalMode()&&isChatQuota(error))await saveLargeChats(next,activeIds)
+          else throw error
+        }
+        safeLocalSet('ai-home.activeConversationIds',JSON.stringify(activeIds))
+      }
+      conversationsRef.current=next
+      return true
+    }catch(error){
+      recordUserNotice('聊天删除落盘失败，附件未删除：'+(error instanceof Error?error.message:String(error)),'存储落盘')
+      setChatError('删除落盘失败，消息与附件都保留，请清理空间后重试')
+      return false
+    }
+  }
+  function releaseAssetsAfterPersist(removed:Set<string>,remaining:Record<Person,Conversation[]>,excludedMessageIds:Set<string>){
+    if(!removed.size)return
+    const stillReferenced=collectReferencedAssetIds({conversations:remaining,messages,pendingSends,excludeMessageIds:excludedMessageIds})
+    for(const assetId of releasedAssetIds(removed,stillReferenced)){
+      apiFetch('/api/attachments/'+encodeURIComponent(assetId),{method:'DELETE',credentials:'include'})
+        .then(response=>{if(!response.ok)throw new Error('HTTP '+response.status)})
+        .catch(error=>recordUserNotice('已删附件字节清理失败（'+assetId+'）：'+(error instanceof Error?error.message:String(error))+'。它可能仍出现在备份里，请稍后重试删除','附件清理'))
+    }
+  }
+  async function deleteMessages(ids: string[]) {
     const idSet = new Set(ids.filter(Boolean))
     if (!idSet.size) return
     const target = person
     const convId = activeConversationIds[target] || ''
     const inFlight = sendAbortRef.current[pendingScopeKey(target,convId)]
     if (inFlight && inFlight.id && idSet.has(inFlight.id)) { try { inFlight.controller.abort() } catch { /* 请求可能已结束 */ } }
-    updateActiveConversationMessages(target, prev => prev.filter(m => !(m.id && idSet.has(m.id))), convId)
+    const removed=new Set<string>()
+    for(const m of messages[target]||[])if(m.id&&idSet.has(m.id))for(const id of assetIdsOfMessages([m]))removed.add(id)
+    const nextList=(conversationsRef.current[target]||[]).map(c=>c.id===convId
+      ?{...c,messages:(c.messages||[]).filter(m=>{if(m.id&&idSet.has(m.id)){for(const id of assetIdsOfMessages([m]))removed.add(id);return false}return true})}:c)
+    const next={...conversationsRef.current,[target]:nextList}
+    if(!await persistConversationsNow(next,activeConversationIdsRef.current))return
+    setConversations(next)
+    setMessages(old=>({...old,[target]:(old[target]||[]).filter(m=>!(m.id&&idSet.has(m.id)))}))
     markConversationDirty()
-    releaseUnusedAssets(idSet)
+    releaseAssetsAfterPersist(removed,next,idSet)
   }
   // 编辑后重发只处理当前会话最后一轮，保留更早的对话及失败时的旧回复。
   async function editAndResend(messageId:string,newText:string):Promise<'ok'|'fail'|'noop'> {
@@ -4806,18 +4918,7 @@ export default function App() {
   }
   // 附件引用安全：删除后扫描全局（全部助手会话 + 视图镜像 + 待发送队列），
   // 只对「本次被移除且已无人再引用」的图片调 DELETE，绝不误删其他消息仍在使用的文件。
-  function releaseUnusedAssets(excludedMessageIds:Set<string>){
-    const removed = new Set<string>()
-    for (const m of messages[person] || []) if (m.id && excludedMessageIds.has(m.id)) for (const id of assetIdsOfMessages([m])) removed.add(id)
-    const convList = (conversations[person] || []).find(c => c.id === (activeConversationIds[person] || ''))?.messages || []
-    for (const m of convList) if (m.id && excludedMessageIds.has(m.id)) for (const id of assetIdsOfMessages([m])) removed.add(id)
-    if (!removed.size) return
-    const stillReferenced = collectReferencedAssetIds({ conversations, messages, pendingSends, excludeMessageIds: excludedMessageIds })
-    for (const assetId of releasedAssetIds(removed, stillReferenced)) {
-      // 失败无妨：孤儿文件不影响功能，后续清理即可，绝不能因删附件失败阻断消息删除。
-      apiFetch('/api/attachments/' + encodeURIComponent(assetId), { method: 'DELETE', credentials: 'include' }).catch(() => {})
-    }
-  }
+
   // 重新生成：仅会话最新一条普通 AI 回复，后续工作流消息不参与。复用 send() 重发同一条用户输入（历史截断到该用户消息之前），
   // 原位替换旧回复；失败/空白恢复原回复；regenLock + sending 双保险防重复请求。
   const regenLockRef = useRef(false)
@@ -4922,12 +5023,20 @@ export default function App() {
       const remaining=list.filter(c=>c.id!==id)
       const fallback=remaining.find(c=>!c.archived)||{id:crypto.randomUUID(),title:'新对话',messages:[],updatedAt:new Date().toISOString()}
       const next=id===activeConversationIdsRef.current[owner]&&!remaining.some(c=>c.id===fallback.id)?[...remaining,fallback]:remaining
-      setConversations((old:Record<Person,Conversation[]>)=>({...old,[owner]:next}))
+      const nextAll={...conversationsRef.current,[owner]:next}
+      const nextActiveIds=id===activeConversationIdsRef.current[owner]
+        ?{...activeConversationIdsRef.current,[owner]:fallback.id}:activeConversationIdsRef.current
+      // 先落盘删会话，再释放附件字节（共享附件仍被引用则保留）：
+      // 已删照片不再进备份，被杀也不会复活成破图。
+      if(!await persistConversationsNow(nextAll,nextActiveIds))return
+      setConversations(nextAll)
       if(id===activeConversationIdsRef.current[owner]){
         const nextActive=next.find(c=>c.id===fallback.id)!
         setActiveConversationIds((old:Record<Person,string>)=>({...old,[owner]:nextActive.id}))
         setMessages((old:Record<Person,ChatMessage[]>)=>({...old,[owner]:nextActive.messages||[]}))
       }
+      releaseAssetsAfterPersist(assetIdsOfMessages(target.messages||[]),nextAll,
+        new Set((target.messages||[]).map(m=>m.id).filter(Boolean) as string[]))
       setChatError('')
     } finally { deletingConversationsRef.current.delete(scope) }
   }

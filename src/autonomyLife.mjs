@@ -546,8 +546,27 @@ export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), s
 export function dueLifeWorkflows(id, now = Date.now(), storage = fallbackStorage()) {
   // 到期检查顺带恢复过期认领租约（被杀的回合退避重试，不静默丢）；
   // App 现有 tick 调 dueLifeWorkflows 即生效，无需额外接线。
+  // 按到期先后排序：队首不可执行时调用方逐条跳过，不永久阻塞后续。
   recoverExpiredWorkflowClaims(id, now, storage)
-  return readLife(id, storage).workflows.filter(w => !w.paused && w.nextWakeAt > 0 && w.nextWakeAt <= now)
+  return readLife(id, storage).workflows
+    .filter(w => !w.paused && w.nextWakeAt > 0 && w.nextWakeAt <= now)
+    .sort((a, b) => a.nextWakeAt - b.nextWakeAt)
+}
+// 队首不可执行（无可用会话/认领失败）时的有界退避：推后 nextWakeAt
+// 并留一条可见失败记录，tick 不再每 15 秒空转拉环境数据，后续到期
+// 工作流同轮可继续。退避 5m→10m…封顶 6h，与失败退避同口径；
+// 不删一次性任务、不冒充已执行。
+export function deferLifeWorkflow(id, workflowId, reason = '', now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  const w = life.workflows.find(item => item.id === workflowId)
+  if (!w || w.paused || !w.nextWakeAt || w.nextWakeAt > now) return null
+  let streak = 1
+  for (let i = w.runs.length - 1; i >= 0 && w.runs[i].failed; i--) streak++
+  const retryAt = now + Math.min(6 * HOUR, 5 * MIN * Math.pow(2, streak - 1))
+  w.nextWakeAt = retryAt; w.failureStreak = streak; w.updatedAt = now
+  w.runs = [...w.runs, { at: now, summary: clean(reason, 400) || '暂时无法执行，已退避重试',
+    toolCalls: 0, nextWakeAt: retryAt, trial: false, failed: true }].slice(-10)
+  return save(id, life, storage) ? { id: w.id, retryAt } : null
 }
 // 认领租约时长：带工具的自由活动回合可跑较久，45 分钟未 finish
 // 视为中断（应用被杀/挂起），恢复为退避重试并留失败记录。

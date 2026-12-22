@@ -43,6 +43,7 @@ export function deleteLifeWorkflow(id:string,workflowId:string,storage?:any):boo
 export function setLifeWorkflowPaused(id:string,workflowId:string,pause:boolean,now?:number,storage?:any):boolean
 export function dueLifeWorkflows(id:string,now?:number,storage?:any):any[]
 export function claimLifeWorkflow(id:string,workflowId:string,now?:number,storage?:any):any
+export function deferLifeWorkflow(id:string,workflowId:string,reason?:string,now?:number,storage?:any):{id:string;retryAt:number}|null
 export const WORKFLOW_CLAIM_LEASE_MS:number
 export function recoverExpiredWorkflowClaims(id:string,now?:number,storage?:any):Array<{id:string;name:string;retryAt:number;claimedWakeAt?:number;rescheduled?:boolean}>
 export function finishLifeWorkflow(id:string,workflowId:string,result?:any,now?:number,storage?:any):any

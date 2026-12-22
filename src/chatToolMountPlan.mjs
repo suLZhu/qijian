@@ -17,7 +17,9 @@ const groups=[
   ['weather',/天气|气温|下雨|降水|\b(?:weather|forecast)\b/i],
   ['web',/联网|上网|网上|搜索一下|搜一下|搜一搜|搜索网页|网页|新闻|最新消息|查(?:一?下|一查)?(?:天气|新闻|资料|网址|公开信息|价格)|(?:打开|访问)(?:这个)?链接|https?:\/\/|\b(?:web|browse|url)\b/i],
   ['forum',/论坛|发帖|回帖|帖子|楼主|花园|漂流瓶|\b(?:forum|threads?|posts?|repl(?:y|ies)|drift bottles?|huayuan(?:luntan)?)\b/i],
-  ['workflow',/工作流|定时任务|提醒我|日程|闹钟|追问|每天.{0,16}提醒|定时|下次唤醒|主动找我|\b(?:workflow|cron|schedule|reminder|alarm)\b/i],
+  ['calendar',/日历|日程安排|会议安排|\b(?:calendar|events?)\b/i],
+  ['todo',/待办|任务清单|\b(?:todo|to-do|task list)\b/i],
+  ['workflow',/工作流|定时任务|提醒我|闹钟|追问|每天.{0,16}提醒|定时|下次唤醒|主动找我|\b(?:workflow|cron|schedule|reminder|alarm)\b/i],
   ['worldbook',/世界书|世界设定|上下文诊断|为什么没命中|注入了什么|\b(?:worldbook|lorebook|context_diagnose)\b/i],
   ['theme',/主题包|换主题|美化包|配色|\btheme\b/i],
   ['widget',/小手机|组件|微件|五子棋|桌面|壁纸|文件夹|便签|串门|\bwidget\b/i],
@@ -48,20 +50,36 @@ function builtin(name){
 const readName=/\b(list|search|read|get|find|fetch|query|recall|status|view|preview)\b|查|读|列表/
 const writeName=/\b(create|send|write|add|delete|update|remove|move|save|publish|apply|start|exec|reply|post)\b|写|删|发帖|回帖/
 const taskIntent=/闹钟|每天|新闻|最新消息|天气怎么样|联网|上网|网上|记得|以前|上次|长期记忆|记下来|查|搜|找|列出|读取|查看|看一下|看一看|打开|回忆|记得|上次.{0,12}说|记不记得|核对|提醒|定时|换|玩|开一局|发帖|回帖|发.{0,5}语音|读给我|创建|新增|新建|挂载|放进|放到|添加到|装到|改|删除|保存|发布|写入|解锁|锁.{0,5}应用|少刷|先别刷|帮我|能不能|给我.{0,6}(?:发|画|做)|\b(?:search|open|create|fetch|read|write|find|list|start|play|set|show)\b/i
+// 描述相关性（P1-12）：未分类 MCP 工具靠描述可达——查询词（英文词/
+// 中文 bigram）命中工具描述即算相关，不再因名字/服务名没关键词就
+// 按用途查不到、助手说没功能。只打分不放行执行，预算上限不变。
+function descriptionHits(query,entry){
+  const hay=hints(entry.description)+' '+hints(entry.name)+' '+hints(entry.service)
+  if(!hay.trim())return 0
+  const terms=new Set()
+  for(const word of query.split(/[^a-z0-9]+/))if(word.length>=3)terms.add(word)
+  for(const run of query.match(/[\u4e00-\u9fff]{2,}/g)||[])
+    for(let i=0;i+2<=run.length;i++)terms.add(run.slice(i,i+2))
+  let hits=0
+  for(const term of terms)if(hay.includes(term))hits++
+  return hits
+}
 function rank(query,entry,fromIndex){
   const {name,service,category,isMcp}=entry
   const tokens=hints(name)
   const serviceText=hints(service).trim()
   const alias=hints(entry.id)
   const exact=query===tokens||query===alias||query.includes(' '+tokens+' ')||(tokens.length>=7&&query.includes(tokens))
-  const intent=fromIndex||taskIntent.test(query)
+  const descHits=descriptionHits(query,entry)
+  const intent=fromIndex||taskIntent.test(query)||descHits>=2
   const serviceHit=intent&&serviceText.length>=2&&(/^[a-z0-9 ]+$/.test(serviceText)
     ?(' '+query.replace(/[^a-z0-9 ]+/g,' ')+' ').includes(' '+serviceText+' ')
     :query.includes(serviceText))
   const relevant=intent&&groups.some(([key,re])=>category===key&&re.test(query))
-  if(!exact&&!serviceHit&&!relevant)return 0
+  if(!exact&&!serviceHit&&!relevant&&descHits<2)return 0
   let score=exact?100:serviceHit?35:12
   if(relevant)score+=10
+  if(descHits>=2)score+=Math.min(30,descHits*6)
   // Within a matching forum service, bring specific requested tools forward.
   if(category==='forum'&&/漂流瓶|捞瓶|拾瓶|drift bottles?/.test(query)&&/drift bottles?/.test(tokens))score+=37
   if(category==='forum'&&/删.{0,14}(?:帖|回复)|delete thread|delete reply/.test(query)&&/delete (?:thread|reply)/.test(tokens))score+=37
@@ -72,7 +90,7 @@ function rank(query,entry,fromIndex){
   }else if(readName.test(tokens))score+=4
   // A generic product category isn't grounds to load unrelated tools from a
   // mixed MCP service. Exact service/name lookup remains a way to find them.
-  if(isMcp&&category==='other'&&!exact&&!serviceHit)return 0
+  if(isMcp&&category==='other'&&!exact&&!serviceHit&&descHits<2)return 0
   return score
 }
 
@@ -84,9 +102,11 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
     const route=routes.get(id)
     const name=route?.name||id
     const service=route?.connectionName||''
+    const description=typeof tool?.function?.description==='string'?tool.function.description:''
     const category=route?(groups.find(([,re])=>re.test(hints(name)))?.[0]||
-      groups.find(([,re])=>re.test(hints(service)))?.[0]||'other'):builtin(name)||'other'
-    entries.push({tool,id,name,service,category,isMcp:!!route})
+      groups.find(([,re])=>re.test(hints(service)))?.[0]||
+      groups.find(([,re])=>re.test(hints(description)))?.[0]||'other'):builtin(name)||'other'
+    entries.push({tool,id,name,service,category,isMcp:!!route,description})
   }
   const selected=new Set()
   const encoder=new TextEncoder()
@@ -165,7 +185,9 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
       if(typeof query!=='string'||!query.trim()||query.length>120||lookups>=3)return {loaded:[],message:'查找已达上限或查询无效。请用已有信息回复。'}
       lookups++
       const loaded=select(query,6,true)
-      return {loaded,message:loaded.length?'工具已加载：紧接着的下一次请求（同一条消息内）就能直接调用，不需要等用户再发消息，也不要回复说下一轮才能用。现在就调用需要的工具。尚未执行任何工具。':'没有匹配到新工具。请用已有信息回复，不要猜测工具名。'}
+      const services=[...new Set(entries.filter(row=>row.isMcp&&row.service).map(row=>row.service))].slice(0,8)
+      return {loaded,message:loaded.length?'工具已加载：紧接着的下一次请求（同一条消息内）就能直接调用，不需要等用户再发消息，也不要回复说下一轮才能用。现在就调用需要的工具。尚未执行任何工具。'
+        :'没有按这个说法匹配到新工具，不要猜测工具名，也不要说没功能。已连接的服务有：'+(services.join('、')||'（无）')+'。换个说法按用途再查，或直接用服务名查。'}
     },
   }
 }

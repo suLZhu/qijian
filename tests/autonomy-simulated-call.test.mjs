@@ -53,7 +53,7 @@ test('busy, quiet or unavailable foreground ringer either uses a silent nudge or
   }
 })
 
-test('entering quiet while decision is in flight downgrades; failed attempts and nudges reserve an independent cooldown',async()=>{
+test('entering quiet while decision is in flight blocks (Top1 真闸); failed attempts and nudges reserve an independent cooldown',async()=>{
   for(const allowMessages of [true,false]){
     let clock=now;const storage=memory()
     seed(storage,{allowMessages,quietStart:'12:01',quietEnd:'15:00',nextAt:now-1})
@@ -63,16 +63,14 @@ test('entering quiet while decision is in flight downgrades; failed attempts and
     const runtime=createPulseRuntime({storage,now:()=>clock,decide:async({eligible})=>{
       assert(eligible.includes('call'));clock+=2_000;return choice
     },apply:(_action,ctx)=>{
-      seen++;assert(ctx.quiet)
-      return dispatchPulseCall({...ctx,interrupting:false,ring:()=>assert.fail('quiet ringer'),nudge:()=>true})
+      seen++;assert.fail('免打扰内不应 apply')
     }})
     try{
-      assert.equal(await runtime.tick(id,{timeZone:'UTC'}),allowMessages)
+      assert.equal(await runtime.tick(id,{timeZone:'UTC'}),false)
       const state=readPulse(id,storage)
-      assert.equal(seen,1);assert.equal(state.callCooldownUntil,clock+PULSE_CALL_COOLDOWN_MS)
-      assert.equal(state.counts.call,1)
-      assert.equal(state.counts.message,allowMessages?1:0)
-      assert.equal(state.trace[0]?.action,allowMessages?'message':undefined)
+      assert.equal(seen,0)
+      assert.equal(state.counts.call,0)
+      assert.equal(state.counts.message,0)
     }finally{runtime.stop()}
   }
 })

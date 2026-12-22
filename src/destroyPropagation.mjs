@@ -216,26 +216,38 @@ if (text && textMatchesDestroyed(text, phrases)) { changed++; return false}
 return true
 })
 const entriesMap = parseMap(readHeavyLocal('ai-home.memoryEntries', storage))
+let mirrorEntriesChanged = 0
 if (entriesMap && Array.isArray(entriesMap[person])) {
 const before = entriesMap[person].length
+const beforeChanged = changed
 entriesMap[person] = scrubEntries(entriesMap[person])
+mirrorEntriesChanged = changed - beforeChanged
 if (entriesMap[person].length!== before)
 await writeHeavyLocal('ai-home.memoryEntries', JSON.stringify(entriesMap), storage).catch(() => {})
 }
 const memoryMap = parseMap(readHeavyLocal('ai-home.memory', storage))
+let mirrorMemoryChanged = false
 if (memoryMap && typeof memoryMap[person] === 'string' && textMatchesDestroyed(memoryMap[person], phrases)) {
 memoryMap[person] = scrubDestroyedSentences(memoryMap[person], phrases)
-changed++
+changed++; mirrorMemoryChanged = true
 await writeHeavyLocal('ai-home.memory', JSON.stringify(memoryMap), storage).catch(() => {})
 }
 // 快照字段同改：直接改缓存对象，下一次快照保存落盘；镜像已改，
-// 启动 stripMirroredHeavyFields 也不会拿旧快照盖回。
+// 启动 stripMirroredHeavyFields 也不会拿旧快照盖回。快照字段可能
+// 正是镜像叠回的同一份（P1-16 仲裁），计数不双记：只加镜像没
+// 数到的超出部分。
 const snapshot = storage === globalThis.localStorage? readLocalStateSync(storage): null
 if (snapshot) {
-if (Array.isArray(snapshot.memoryEntries?.[person]))
+if (Array.isArray(snapshot.memoryEntries?.[person])) {
+const beforeChanged = changed
 snapshot.memoryEntries[person] = scrubEntries(snapshot.memoryEntries[person])
-if (typeof snapshot.memory?.[person] === 'string' && textMatchesDestroyed(snapshot.memory[person], phrases))
+const snapshotChanged = changed - beforeChanged
+changed = beforeChanged + Math.max(0, snapshotChanged - mirrorEntriesChanged)
+}
+if (typeof snapshot.memory?.[person] === 'string' && textMatchesDestroyed(snapshot.memory[person], phrases)) {
 snapshot.memory[person] = scrubDestroyedSentences(snapshot.memory[person], phrases)
+if (!mirrorMemoryChanged) changed++
+}
 }
 return changed
 }

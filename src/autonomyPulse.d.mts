@@ -34,6 +34,10 @@ export const PULSE_MESSAGE_MIN_GAP_MS:number
 export function pulseMessageTooSoon(lastUserAt:number,now?:number):boolean
 export function pulseQuietUntil(state:PulseState,now?:number,timeZone?:string):number
 export function pulseActivityCounts(state:PulseState,timeZone?:string,now?:number):PulseCounts
+export type AutonomyGate={allowed:boolean;reason:''|'disabled'|'quiet'|'daily-cap';retryAt:number;usedToday:number;cap:number;message:string}
+export function autonomyGateState(state:PulseState,options?:{now?:number;timeZone?:string}):AutonomyGate
+export function autonomyGate(assistantId:string,options?:{now?:number;timeZone?:string;storage?:PulseStorage}):AutonomyGate
+export function recordAutonomyMessage(assistantId:string,options?:{now?:number;timeZone?:string;storage?:PulseStorage}):number|null
 export function scorePulse(previous:PulseState,environment?:PulseEnvironment,now?:number):PulseState
 export function parsePulseDecision(decision:unknown,eligible?:ReadonlyArray<PulseActionType>):PulseAction[]
 export function classifyPulseDecision(decision:unknown,eligible?:ReadonlyArray<PulseActionType>,options?:{finishReason?:string}):{kind:'silent'|'actions'|'invalid';actions:PulseAction[]}

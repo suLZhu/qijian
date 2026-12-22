@@ -41,6 +41,9 @@ test('旧 localStorage 数据自动迁移至 IndexedDB：大字段迁出、轻�
   assert.equal(status.migrated, true)
   // localStorage 只剩轻量子集：主题/助手/时区同步可读，大字段已迁出。
   const light = JSON.parse(localStorage.getItem(STATE_KEY))
+  // 轻字段原子带快照 generation（P1-15 双槽仲裁），对外剥离。
+  assert.equal(typeof light.__qijianGeneration, 'number')
+  delete light.__qijianGeneration
   assert.deepEqual(light, {
     version: 2,
     themePrefs: { theme: 'paper' },
@@ -105,7 +108,7 @@ test('大镜像键 spill 进 IndexedDB 并可同步读回；备份恢复大快�
     applyIndexed: async () => async () => {},
     syncServer: async () => {},
   })
-  assert.deepEqual(JSON.parse(localStorage.getItem(STATE_KEY)), { version: 2, themePrefs: { theme: 'forest' } })
+  { const light = JSON.parse(localStorage.getItem(STATE_KEY)); assert.equal(typeof light.__qijianGeneration, 'number'); delete light.__qijianGeneration; assert.deepEqual(light, { version: 2, themePrefs: { theme: 'forest' } }) }
   const { state } = await readLocalState()
   assert.deepEqual(state, restored)
   assert.equal(readHeavyLocal('ai-home.worldEntries'), bigWorld)

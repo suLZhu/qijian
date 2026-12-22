@@ -45,14 +45,14 @@ test('R1 冷启动群聊发消息（小值）：预热后旧历史与新消息�
   assert.deepEqual(JSON.parse(readHeavyLocal(CIRCLE)).map(r => r.id), ['old1', 'new1'])
   await warmupIdbState()
   assert.deepEqual(JSON.parse(readHeavyLocal(CIRCLE)).map(r => r.id), ['old1', 'new1'])
-  assert.deepEqual(JSON.parse(await idbGet('local:' + CIRCLE)).map(r => r.id), ['old1', 'new1'])
+  assert.deepEqual(JSON.parse((await idbGet('local:' + CIRCLE)).text).map(r => r.id), ['old1', 'new1']) // IDB 镜像 envelope {v,text}
 })
 
 test('R1 冷启动群聊大值写：不整包覆盖 IDB 真历史', async () => {
   await seedIdb({ [CIRCLE]: JSON.stringify([msg('old1', '昨天的话')]) })
   const big = JSON.stringify([msg('new-big', 'x'.repeat(300_000))])
   assert.equal(await writeHeavyLocal(CIRCLE, big), 'indexed')
-  const rows = JSON.parse(await idbGet('local:' + CIRCLE))
+  const rows = JSON.parse((await idbGet('local:' + CIRCLE)).text)
   assert.deepEqual(rows.map(r => r.id), ['old1', 'new-big'])
 })
 
@@ -190,7 +190,7 @@ test('R1 销毁清理冷启动先等预热：已销毁条目不被冷合并复�
   assert.deepEqual(JSON.parse(readHeavyLocal(key)).yan.map(r => r.id), ['m-keep'])
   // 清理后小值回 localStorage 权威、IDB 旧副本已删，不会预热复活。
   const idbCopy = await idbGet('local:' + key)
-  assert.ok(idbCopy === undefined || !String(idbCopy).includes('m-del'))
+  assert.ok(idbCopy === undefined || !String(idbCopy.text ?? idbCopy).includes('m-del'))
 })
 
 test('R1 合并原语：文本冲突保留两边、空值不盖真值、非 JSON 冲突拒绝合并', () => {

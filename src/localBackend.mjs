@@ -421,11 +421,15 @@ async function handleModels(init) {
 // ── 本地 MCP 客户端：JSON-RPC over Streamable HTTP ─────────────────────────
 // WebView 里直接 fetch 会被远端 CORS 拦，所以优先走 Android 原生桥 AiHomeSystem.httpPost；
 // 浏览器里退回 fetch（能否连通取决于对方是否允许跨域）。
-async function mcpHttp(url, headers, body) {
+async function mcpHttp(url, headers, body, signal) {
+  // abort 透传到底层（P1-26）：按停即取消在途请求，不再后台跑满
+  // 30 秒把写操作落到外部服务；已发出的请求不可撤，见调用方明示。
+  signal?.throwIfAborted()
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 30000)
+  const combined = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal
   try {
-    const res = await directModelFetch(url, {method:'POST', headers, body, signal:controller.signal})
+    const res = await directModelFetch(url, {method:'POST', headers, body, signal:combined})
     const hs = Object.fromEntries(res.headers.entries())
     return {status:res.status, headers:hs, body:await res.text()}
   } finally {
@@ -447,12 +451,12 @@ function mcpParse(text) {
   return null
 }
 
-async function mcpRpc(url, token, payload, sessionId, customHeaders = {}) {
+async function mcpRpc(url, token, payload, sessionId, customHeaders = {}, signal) {
   const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' })
   if (token) headers.set('Authorization', 'Bearer ' + token)
   for (const [key,value] of Object.entries(normalizeMcpHeaders(customHeaders))) headers.set(key,value)
   if (sessionId) headers.set('mcp-session-id', sessionId)
-  const res = await mcpHttp(url, headers, JSON.stringify(payload))
+  const res = await mcpHttp(url, headers, JSON.stringify(payload), signal)
   if (res.status < 200 || res.status >= 300) throw new Error('MCP HTTP '+res.status)
   const sid = (res.headers && (res.headers['mcp-session-id'] || res.headers['Mcp-Session-Id'])) || ''
   return { res, sid, data: mcpParse(res.body) }
@@ -475,8 +479,9 @@ const localMcpPool = createMcpConnectionPool({
     const sid = await mcpOpen(url, token, headers)
     let nextId = 2
     return {client: {
-      async rpc(method, params) {
-        const out = await mcpRpc(url, token, {jsonrpc:'2.0', id:nextId++, method, params}, sid, headers)
+      async rpc(method, params, signal) {
+        signal?.throwIfAborted()
+        const out = await mcpRpc(url, token, {jsonrpc:'2.0', id:nextId++, method, params}, sid, headers, signal)
         if (out.data?.error) throw new Error(out.data.error.message || 'MCP 请求失败')
         if (!out.data || !Object.hasOwn(out.data,'result')) throw new Error('MCP 响应无效')
         return out.data.result
@@ -487,7 +492,7 @@ const localMcpPool = createMcpConnectionPool({
 })
 async function mcpTools(url, token, id = 'test:'+url, headers = {}, signal, provider) {
   const tools = await localMcpPool.use(id, JSON.stringify([url,token,headers,provider]), {url,token,headers,provider}, client =>
-    listMcpToolCatalog(params=>client.rpc('tools/list',params),{signal}))
+    listMcpToolCatalog(params=>client.rpc('tools/list',params,signal),{signal}))
   if (provider === 'notion') return tools.filter(tool => isNotionAllowedTool(tool.name))
   if (provider === 'gmail') return tools.filter(tool => isGmailAllowedTool(tool.name))
   if (provider === 'douyin') return tools.filter(tool => isDouyinAllowedTool(tool.name))
@@ -1354,13 +1359,19 @@ export async function localHandle(path, init) {
         const args = row.provider === 'latent'
           ? sanitizeLatentArguments(normalizedArgs, b.context)
           : normalizedArgs
-        const rawResult = await localMcpPool.use(poolId, JSON.stringify([row.url,accessToken,accessHeaders || {},row.provider]), {url:row.url,token:accessToken,headers:accessHeaders || {},provider:row.provider}, client => client.rpc('tools/call', {name, arguments: args}))
+        // 发起写操作前最后一查 abort：已按停就不发起；已发出的请求
+        // 取消只能断开等待，外部服务可能已执行，不可撤（明示边界）。
+        if (init?.signal?.aborted) return json(499, { error: '已停止：MCP 工具调用未发起，写操作没有落到外部服务' })
+        const rawResult = await localMcpPool.use(poolId, JSON.stringify([row.url,accessToken,accessHeaders || {},row.provider]), {url:row.url,token:accessToken,headers:accessHeaders || {},provider:row.provider}, client => client.rpc('tools/call', {name, arguments: args}, init?.signal))
         // Latent 活副本拦截：已销毁片段不带回模型面前，占位明示。
         const result = row.provider === 'latent'
           ? interceptDestroyedResult(rawResult, readDestroyedIntercept(person, store())).result
           : rawResult
         return json(200, { result })
-      } catch (e) { return json(502, { error: e.message || 'MCP 调用失败' }) }
+      } catch (e) {
+        if (init?.signal?.aborted) return json(499, { error: '已停止：MCP 调用已取消等待；若请求此前已发出，外部服务可能已执行，不可撤回，请到对应服务确认' })
+        return json(502, { error: e.message || 'MCP 调用失败' })
+      }
     }
 
     // ── 定时任务 / 工作流：纯本机调度，不需要云端常驻服务 ──

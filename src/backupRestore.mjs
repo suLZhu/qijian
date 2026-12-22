@@ -10,6 +10,7 @@ import { pulseOwnerFromStorageKey, pulseStateForRestore, notifyPulseChanged } fr
 import { PULSE_SURFACE_STORAGE_KEY, pulseSurfacesForRestore, notifyPulseSurfaceChanged } from './pulseSurfaces.mjs'
 import { WORKFLOW_STORAGE_KEY, workflowsForRestore } from './workflows.mjs'
 import { LIFE_EVENT, LIFE_STORAGE_PREFIX, lifeStateForRestore } from './autonomyLife.mjs'
+import { acquireRestoreWriteGate } from './restoreWriteGate.mjs'
 
 const SNAPSHOT_KEY = 'ai-home.local.state'
 // 销毁拦截指纹（Latent 活副本拦截）与销毁标记同级：恢复永不删、
@@ -82,7 +83,14 @@ export function mergeSnapshotRestore(storage, restored) {
 // 相册/附件删掉；销毁标记永不删、已销毁不复活；向量索引清空重建；
 // Latent 活副本不在作用域，调用方必须明示）。
 // snapshotMerge: 分类/按助手恢复时快照字段级合并。
-export async function executeBackupRestore({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, emotionBackup, dreamBackup, albumBackup, chatAssistant, useIndexedChats, mode = 'merge', snapshotMerge = false, clearVectors}) {
+export async function executeBackupRestore(args) {
+  // 全局写闸（P1-19）：从读当前状态到落盘/回滚全程立闸，脉冲/工作流/
+  // 追问/查岗/流式落盘/镜像与快照 flush 被排队或明示拒绝，不写回
+  // 覆盖恢复结果；finally 必释放，失败/中断不留死闸。
+  const release = acquireRestoreWriteGate('备份恢复')
+  try { return await executeBackupRestoreInner(args) } finally { release() }
+}
+async function executeBackupRestoreInner({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, emotionBackup, dreamBackup, albumBackup, chatAssistant, useIndexedChats, mode = 'merge', snapshotMerge = false, clearVectors}) {
   const replace = mode === 'replace'
   if (replace && chatAssistant) throw new Error('按助手恢复不能整份回滚')
   // R1：恢复是权威读-改-写（合并/替换/删键/回滚捕获都读当前重键），
@@ -181,7 +189,7 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
     for (const key of idb.spilledKeys || []) { try { storage.removeItem(key) } catch {} }
     if (replace) {
       for (const key of deleteKeys) {
-        if (isHeavyLocalKey(key) && storage === globalThis.localStorage) await removeHeavyLocal(key, storage)
+        if (isHeavyLocalKey(key) && storage === globalThis.localStorage) await removeHeavyLocal(key, storage, { restoreBypass: true })
         try { storage.removeItem(key) } catch {}
       }
       // 向量索引不在备份里：回滚式恢复后旧向量 snippet 可能含备份后
@@ -198,9 +206,9 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
       if (rollbackChats && largeChatEnabled(storage) && (key==='ai-home.conversations'||key==='ai-home.messages'||key==='ai-home.activeConversationIds')) continue
       try {
         if (value === null) {
-          if (isHeavyLocalKey(key) && storage === globalThis.localStorage) await removeHeavyLocal(key, storage)
+          if (isHeavyLocalKey(key) && storage === globalThis.localStorage) await removeHeavyLocal(key, storage, { restoreBypass: true })
           storage.removeItem(key)
-        } else if (isHeavyLocalKey(key) && storage === globalThis.localStorage) await writeHeavyLocal(key, value, storage)
+        } else if (isHeavyLocalKey(key) && storage === globalThis.localStorage) await writeHeavyLocal(key, value, storage, { restoreBypass: true })
         else if(rollbackChats&&key==='ai-home.local.state'){const v=JSON.parse(value);delete v.conversations;delete v.messages;delete v.activeConversationIds;storage.setItem(key,JSON.stringify(v))}
         else storage.setItem(key,value)
       } catch { failed = true }
