@@ -9,6 +9,7 @@ export const workflowBuiltinToolDefs=[
   def('read_context','查看 search_history 命中消息前后若干轮对话。',{sessionId:{type:'string'},messageId:{type:'string'},radius:{type:'number'}},['sessionId','messageId']),
   def('search_by_time','按时间范围查询历史，可带关键词；时间可用自然表达如昨天上午、上周。',{when:{type:'string'},until:{type:'string'},query:{type:'string'},limit:{type:'number'}},['when']),
   def('web_search','联网搜索网页，返回标题、链接和摘要。查最新信息、新闻、资料时用。',{query:{type:'string',description:'搜索词'}},['query']),
+  def('web_read','自主读一个公开网页：给 URL 提取标题、正文、主链接转 Markdown；GitHub 公开仓库可读信息/README/目录/分支，按 path 读源码；长文用 offset 续读。搜索结果链接可直接喂进来跟进，不弹浏览器。',{url:{type:'string',description:'公开网页或 GitHub 仓库 URL'},offset:{type:'number'},limit:{type:'number'},path:{type:'string',description:'GitHub 仓库内路径（可选）'},ref:{type:'string',description:'GitHub 分支（可选）'}},['url']),
   def('get_weather','查某城市当前天气实况。不填城市则用用户选定的地点。',{city:{type:'string',description:'城市名，可选'}}),
 ]
 export const isWorkflowBuiltinTool=name=>workflowBuiltinToolDefs.some(t=>t.function.name===name)
@@ -18,7 +19,7 @@ const clip=(s,n)=>String(s||'').replace(/\s+/g,' ').trim().slice(0,n)
 // index: historyIndex 实例（调用方已 sync 并做隐私过滤）
 // webSearch(query,signal)->{results:[{title,url,snippet}]}
 // weather(city,signal)->string 实况
-export function createWorkflowBuiltinExecutor({index,webSearch,weather,defaultCity='',now=Date.now}){
+export function createWorkflowBuiltinExecutor({index,webSearch,webRead,weather,defaultCity='',now=Date.now}){
   return async function executeBuiltin(name,args={},signal){
     signal?.throwIfAborted()
     if(name==='search_history'){
@@ -48,6 +49,13 @@ export function createWorkflowBuiltinExecutor({index,webSearch,weather,defaultCi
       return {ok:true,query,results,summary:results.length
         ?'联网搜了「'+query+'」：'+results.slice(0,3).map(r=>clip(r.title,60)+(r.snippet?'——'+clip(r.snippet,100):'')).join('；')
         :'联网搜了「'+query+'」，没有返回结果。'}
+    }
+    if(name==='web_read'){
+      const url=clip(args.url,500)
+      if(!url)throw Error('读网页需要 URL')
+      if(typeof webRead!=='function')throw Error('网页阅读通道未接通')
+      const data=await webRead(url,{offset:Number(args.offset)||0,limit:Number(args.limit)||6000,path:clip(args.path,300),ref:clip(args.ref,100),signal})
+      return {...data,summary:'读了外部网页《'+clip(data.title,60)+'》'+(data.hasMore?'（还有 '+data.remaining+' 字未读）':'')}
     }
     if(name==='get_weather'){
       const city=clip(args.city,60)||defaultCity

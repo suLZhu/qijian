@@ -53,6 +53,8 @@ import { initWorkspace, readWorkspaceConfig, saveWorkspaceConfig, runWorkspaceAc
 import { handleSubscriptionChat } from './server/subscriptionChat.mjs'
 import { initWidgets, listWidgets, createWidget, updateWidget, deleteWidget } from './server/widgets.mjs'
 import { runWebSearch } from './webSearch.mjs'
+import { readWebPage } from './webRead.mjs'
+import { lookup as dnsLookup } from 'node:dns/promises'
 import { injectTimeContext } from './timeContext.mjs'
 import { readKeyCandidates, isRetryableKeyStatus } from './vendors.mjs'
 import { subscriptionOperations } from './subscriptionOperations.mjs'
@@ -830,6 +832,19 @@ const apiServer = createServer(async (req, res) => {
     } catch (error) {
       return send(res, 502, { error: error?.message || '搜索失败', attempts: error?.attempts || [] })
     }
+  }
+
+  // AI 自主网页阅读：只读公开网、不带登录态；DNS 解析到内网在这里拦。
+  if (url.pathname === '/api/web/read' && req.method === 'POST') {
+    try {
+      const body = await readBody(req)
+      const target = String(body?.url || '').trim()
+      if (!target) return send(res, 400, { error: '缺少网页 URL' })
+      const data = await readWebPage(target, { offset: Number(body.offset) || 0, limit: Number(body.limit) || 6000,
+        path: String(body.path || ''), ref: String(body.ref || ''), fetchImpl: fetch,
+        resolveHost: async host => (await dnsLookup(host, { all: true })).map(r => r.address) })
+      return send(res, 200, data)
+    } catch (error) { return send(res, 502, { error: error.message || '网页读取失败' }) }
   }
 
   // 房间小组件：助手创建后长期存在，只有用户手动删除。

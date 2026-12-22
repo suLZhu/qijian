@@ -17,9 +17,9 @@ weather:async city=>''+city+'，气温 -12 °C，降水 0 mm。'})
 return {index,execute}
 }
 
-test('内置工具定义齐全：记忆三工具+联网搜索+天气',()=>{
+test('内置工具定义齐全：记忆三工具+联网搜索/读网页+天气',()=>{
 assert.deepEqual(workflowBuiltinToolDefs.map(t=>t.function.name),
-['search_history','read_context','search_by_time','web_search','get_weather'])
+['search_history','read_context','search_by_time','web_search','web_read','get_weather'])
 assert.ok(isWorkflowBuiltinTool('get_weather'))
 })
 

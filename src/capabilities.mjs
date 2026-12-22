@@ -4,8 +4,8 @@
 export const CAPABILITIES_TOOL='qijian_capabilities'
 
 const CATEGORIES=[
-  {id:'web',name:'联网',what:'联网搜索和打开网页，不限制次数和题材，想查什么随时自己搜，不用先问他。',
-   tools:['web_search','open_web_page'],tryIt:'web_search 搜一个你自己感兴趣的东西，回来跟他分享。'},
+  {id:'web',name:'联网',what:'联网搜索、自主读网页正文和打开网页，不限制次数和题材，想查什么随时自己搜、自己读，不用先问他。web_read 给 URL 提取标题/正文/主链接（Markdown），GitHub 公开仓库可读 README/目录/分支/源码，长文 offset 续读；搜索结果的链接可直接喂给 web_read 跟进。',
+   tools:['web_search','web_read','open_web_page'],tryIt:'web_search 搜一个你自己感兴趣的东西，再用 web_read 读其中一页，回来跟他分享。'},
   {id:'memory',name:'记忆与旧聊天',what:'跨窗口翻你们的旧聊天原文（私聊群聊相通），按关键词或时间查；他反复提到的事后台只给相关记忆加召回权重，不生成碎片候选。',
    tools:['search_history','read_context','search_by_time','conversation_search'],
    tryIt:'search_history 搜一个你们聊过的词，看看能不能翻到原话。'},

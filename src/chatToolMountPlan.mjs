@@ -35,7 +35,7 @@ function builtin(name){
   if(['conversation_search','search_history','read_context','search_by_time'].includes(name))return 'memory'
   if(name==='set_alarm')return 'workflow'
   if(name==='get_weather')return 'weather'
-  if(name==='web_search'||name==='open_web_page')return 'web'
+  if(name==='web_search'||name==='web_read'||name==='open_web_page')return 'web'
   if(name.startsWith('workflow_')||name.startsWith('life_workflow_')||name==='followup_prefs'||name==='proactive_plan_update')return 'workflow'
   if(name.startsWith('worldbook_')||name==='context_diagnose')return 'worldbook'
   if(name.startsWith('theme_pack_'))return 'theme'
