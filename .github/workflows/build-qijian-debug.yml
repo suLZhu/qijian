@@ -59,7 +59,7 @@ jobs:
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           # One retry: the startup scenario has shown timing flakes on CI
           # runners while passing locally; a real failure fails both runs.
-          node tests/smoke-startup.mjs 2>&1 | tee /tmp/smoke.log || node tests/smoke-startup.mjs 2>&1 | tee /tmp/smoke.log || { grep -E "^(FAIL|Browser errors|Current UI|AssertionError|TimeoutError|Error:)" -A3 /tmp/smoke.log | tail -c 14000 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; }
+          node tests/smoke-startup.mjs 2>&1 | tee /tmp/smoke.log || node tests/smoke-startup.mjs 2>&1 | tee /tmp/smoke.log || { grep -E "^(FAIL|Browser errors|Current UI|AssertionError|TimeoutError|Error:)" -A12 /tmp/smoke.log | tail -c 14000 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; }
       - name: Sync Capacitor
         run: npx cap sync android
       - name: Use runner native AAPT2
