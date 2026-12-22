@@ -191,8 +191,12 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
       rollbackChats=fallback.rollback
       persist(fallback.values)
     }
+    // persist 完成（提交标记已最后落）才晋升暂存镜像为活镜像（P1）：
+    // persist 前被杀重启丢弃暂存回旧代，persist 后提交前被杀重启
+    // 按标记晋升，轻重镜像同恢复代。提交失败走回滚全回旧代。
+    await idb.commit?.()
     // 已 spill 进 IndexedDB 的大镜像键清掉 localStorage 旧副本释放配额
-    // （缓存/IDB 为准，备份导出会叠回）。
+    // （缓存/IDB 为准，备份导出会叠回；提交晋升已清，这里兜底）。
     for (const key of idb.spilledKeys || []) { try { storage.removeItem(key) } catch {} }
     if (replace) {
       for (const key of deleteKeys) {

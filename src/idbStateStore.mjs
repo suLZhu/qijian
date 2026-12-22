@@ -83,6 +83,17 @@ export const STATE_GENERATION_FIELD = '__qijianGeneration'
 // 小值写 local 前先落戳、大值 IDB 记录带 envelope version，重启按
 // 版本取新：大变小/删除的合法新值不被 IDB 旧副本复活。
 export const HEAVY_VERSION_KEY = 'ai-home.local.heavyVersions.v1'
+// 恢复镜像两阶段提交（P1）：恢复镜像先写 IDB 暂存记录，不碰活镜像
+// 与版本戳；同步 persist 的最后一步落提交标记（快照轻字段在标记前
+// 一步），标记在 = persist 完成，提交/重启预热才把暂存晋升为活镜像。
+// persist 前被杀标记不在，重启丢弃暂存回旧完整代，不拼代。标记是
+// 本机内部键，不进备份（backups EXCLUDED_LOCAL_KEYS 同步登记）。
+export const RESTORE_MIRROR_COMMIT_KEY = 'ai-home.local.restoreMirrorCommit.v1'
+const RESTORE_STAGING_PREFIX = 'state.restoreStaging:'
+const restoreStagingRecord = key => RESTORE_STAGING_PREFIX + key
+// 本进程正在进行的恢复暂存（generation）：预热不得把它的暂存当
+// 上一进程残留丢弃；提交/回滚后清。重启后为 null，暂存按标记裁决。
+let pendingRestoreStaging = null
 const LEGACY_BACKUP_RECORD = 'state.legacyBackup'
 const localRecord = key => 'local:' + key
 
@@ -274,6 +285,24 @@ function parseHeavyRecord(value) {
   return null
 }
 const heavyEnvelope = (version, text) => ({ v: version, text, at: Date.now() })
+// 暂存镜像晋升为活镜像（提交/重启预热共用，幂等）：大镜像落 IDB
+// 活记录并清 local 旧副本；小镜像落 local 并清 IDB 旧副本；版本戳
+// 最后才以恢复新戳落——晋升前活镜像与戳都是旧代，重启仲裁不拼代。
+async function promoteRestoreMirrorEntry(storage, entry) {
+  if (entry.mode === 'indexed') {
+    await idbSet(localRecord(entry.key), heavyEnvelope(entry.version, entry.text))
+    try { storage?.removeItem(entry.key) } catch { /* 缓存/IDB 已为准 */ }
+    heavyLocalCache.set(entry.key, entry.text)
+  } else {
+    storage?.setItem(entry.key, entry.text)
+    await idbDelete(localRecord(entry.key))
+    heavyLocalCache.delete(entry.key)
+  }
+  writeVersionStamp(storage, entry.key, entry.version)
+  heavyLocalVersions.set(entry.key, entry.version)
+  heavyWriteErrors.delete(entry.key)
+  await idbDelete(restoreStagingRecord(entry.key))
+}
 // 写失败明示：stateStorageError + 应用报错（诊断可见）+ 记账供备份拒绝。
 function noteHeavyWriteFailure(storage, key, error) {
   const wrapped = new Error('大体积数据落盘失败（' + key + '）：' +
@@ -466,7 +495,39 @@ export function readLocalStateSync(storage = defaultStorage()) {
 }
 
 async function loadHeavyLocalCache(storage) {
-  const keys = await idbKeys()
+  let keys = await idbKeys()
+  // 恢复镜像暂存裁决（P1）：提交标记与暂存 generation 一致（或带
+  // 快照的恢复轻字段已落新 generation——persist 顺序里快照在标记
+  // 前一步、其余轻字段在快照前，两者任一成立都说明 persist 已
+  // 完成）才晋升暂存为活镜像；标记不在说明 persist 前被杀，丢弃
+  // 暂存回旧完整代。本进程正在恢复的暂存不裁决，等提交/回滚。
+  const stagingKeys = keys.filter(key => typeof key === 'string' && key.startsWith(RESTORE_STAGING_PREFIX))
+  if (stagingKeys.length || storage?.getItem(RESTORE_MIRROR_COMMIT_KEY) != null) {
+    const marker = Number(storage?.getItem(RESTORE_MIRROR_COMMIT_KEY)) || 0
+    const lightGeneration = stateGeneration(parseState(storage?.getItem(STATE_KEY)))
+    let promotedMarker = false
+    for (const stagingKey of stagingKeys) {
+      const entry = await idbGet(stagingKey)
+      if (!entry || typeof entry.text !== 'string' || typeof entry.key !== 'string') {
+        await idbDelete(stagingKey)
+        continue
+      }
+      const committed = (marker > 0 && entry.generation === marker) ||
+        (entry.hasState && lightGeneration > 0 && entry.generation === lightGeneration)
+      if (committed) {
+        await promoteRestoreMirrorEntry(storage, entry)
+        if (entry.generation === marker) promotedMarker = true
+      } else if (pendingRestoreStaging?.generation !== entry.generation) {
+        await idbDelete(stagingKey) // persist 前被杀的残留暂存，旧代为准
+      }
+    }
+    // 标记对应的暂存已全部晋升（或提交中途被杀、暂存已清）：清标记。
+    if (marker > 0 && pendingRestoreStaging?.generation !== marker &&
+        (promotedMarker || !stagingKeys.length)) {
+      try { storage?.removeItem(RESTORE_MIRROR_COMMIT_KEY) } catch { /* 下次预热再清 */ }
+    }
+    keys = await idbKeys()
+  }
   const idbRecords = new Map() // key -> {version,text}
   for (const key of keys) {
     if (typeof key !== 'string' || !key.startsWith('local:')) continue
@@ -1009,28 +1070,40 @@ export async function overlayIdbBackupLocal(local, storage = defaultStorage()) {
   }
   return local
 }
-// 备份恢复：把恢复值里的大体积部分（完整快照 + 大镜像键）先落 IndexedDB，
-// 返回给同步 persist 的轻量剩余 + 回滚函数。失败时原数据未动。
-// 恢复是权威新代：generation/镜像版本都取比现有更新，旧镜像/旧槽
-// 不得在重启仲裁时盖回恢复结果。
+// 备份恢复：把恢复值里的大体积部分（完整快照 + 大镜像键）先落
+// IndexedDB，返回给同步 persist 的轻量剩余 + 提交/回滚函数。失败时
+// 原数据未动。恢复是权威新代：generation/镜像版本都取比现有更新，
+// 旧镜像/旧槽不得在重启仲裁时盖回恢复结果。
+// 镜像两阶段（P1）：镜像只写暂存记录，活镜像与版本戳 persist 前
+// 一律不动——旧实现先落新戳+活镜像，persist 前被杀重启时恢复镜像
+// 盖旧快照（大镜像）或旧镜像凭新戳盖快照（小镜像）拼代。persist
+// 顺序由返回 values 的键序保证：其余轻字段 → 快照轻字段 → 提交
+// 标记最后落；调用方 persist 完成后调 commit 晋升暂存，persist 后
+// commit 前被杀则重启预热按标记晋升（见 loadHeavyLocalCache）。
 export async function applyIdbRestore(storage, values) {
-  if (storage !== defaultStorage()) return { values, rollback: null }
-  const rest = { ...values }
+  if (storage !== defaultStorage()) return { values, rollback: null, commit: null }
+  let rest = { ...values }
   const heavyKeys = Object.keys(rest).filter(isHeavyLocalKey)
   const hasState = typeof rest[STATE_KEY] === 'string'
-  if (!hasState && !heavyKeys.length) return { values, rollback: null }
-  if (!idbStateAvailable() && !memoryFallbackAllowed()) return { values, rollback: null }
+  if (!hasState && !heavyKeys.length) return { values, rollback: null, commit: null }
+  if (!idbStateAvailable() && !memoryFallbackAllowed()) return { values, rollback: null, commit: null }
   return enqueue(async () => {
     const previousRecords = new Map()
     for (const slot of [HEAVY_RECORD, ...HEAVY_SLOTS])
       previousRecords.set(slot, await idbGet(slot).catch(() => undefined))
     const previousLocal = new Map()
-    for (const key of heavyKeys) previousLocal.set(key, await idbGet(localRecord(key)).catch(() => undefined))
+    const previousStaging = new Map()
+    for (const key of heavyKeys) {
+      previousLocal.set(key, await idbGet(localRecord(key)).catch(() => undefined))
+      previousStaging.set(key, await idbGet(restoreStagingRecord(key)).catch(() => undefined))
+    }
     const previousCache = new Map(heavyLocalCache)
     const previousVersions = new Map(heavyLocalVersions)
     const previousStamps = storage?.getItem(HEAVY_VERSION_KEY) ?? null
+    const previousMarker = storage?.getItem(RESTORE_MIRROR_COMMIT_KEY) ?? null
     const previousState = cachedState
     const previousLightRaw = cachedLightRaw
+    let generation = 0
     const restoreRecords = async () => {
       for (const [slot, value] of previousRecords) {
         if (value === undefined) await idbDelete(slot)
@@ -1040,6 +1113,10 @@ export async function applyIdbRestore(storage, values) {
         if (value === undefined) await idbDelete(localRecord(key))
         else await idbSet(localRecord(key), value)
       }
+      for (const [key, value] of previousStaging) {
+        if (value === undefined) await idbDelete(restoreStagingRecord(key))
+        else await idbSet(restoreStagingRecord(key), value)
+      }
       heavyLocalCache.clear()
       for (const [key, value] of previousCache) heavyLocalCache.set(key, value)
       heavyLocalVersions.clear()
@@ -1047,17 +1124,28 @@ export async function applyIdbRestore(storage, values) {
       try {
         if (previousStamps === null) storage?.removeItem(HEAVY_VERSION_KEY)
         else storage?.setItem(HEAVY_VERSION_KEY, previousStamps)
-      } catch { /* 戳回滚失败时版本仲裁仍以 envelope 为准 */ }
+        if (previousMarker === null) storage?.removeItem(RESTORE_MIRROR_COMMIT_KEY)
+        else storage?.setItem(RESTORE_MIRROR_COMMIT_KEY, previousMarker)
+      } catch { /* 戳/标记回滚失败时版本仲裁仍以 envelope 为准 */ }
       cachedState = previousState; cachedLightRaw = previousLightRaw
+      if (pendingRestoreStaging?.generation === generation) pendingRestoreStaging = null
     }
+    const entries = []
+    // 有镜像待提交时内存侧也保持旧完整代：缓存/版本/cachedState
+    // 提交晋升时才换恢复值，恢复窗口内预热重跑/活读不拼代。
+    const deferVisible = heavyKeys.some(key => typeof rest[key] === 'string')
+    let pendingCleanState = null, pendingLightRaw = null
     try {
       const maxGeneration = Math.max(0,
         ...[...previousRecords.values()].map(r => Number(r?.generation) || 0),
         ...[...heavyLocalVersions.values()])
-      const generation = Math.max(Date.now(), maxGeneration + 1)
+      generation = Math.max(Date.now(), maxGeneration + 1)
+      pendingRestoreStaging = { generation }
+      let stateParsed = false
       if (hasState) {
         const parsed = parseState(rest[STATE_KEY])
         if (parsed) {
+          stateParsed = true
           const clean = stripStateGeneration(parsed)
           const { light, heavy } = splitLocalState(clean)
           // 恢复快照没有的大字段同样清掉（新代 fields 为准）。
@@ -1073,7 +1161,8 @@ export async function applyIdbRestore(storage, values) {
           const slot = HEAVY_SLOTS.find(name => name !== current?.slot) || HEAVY_SLOTS[0]
           await idbSet(slot, { fields: heavy, updatedAt: rest[STATE_UPDATED_KEY] || null, generation })
           rest[STATE_KEY] = JSON.stringify({ ...light, [STATE_GENERATION_FIELD]: generation })
-          cachedState = clean; cachedStorage = storage; cachedLightRaw = rest[STATE_KEY]
+          if (deferVisible) { pendingCleanState = clean; pendingLightRaw = rest[STATE_KEY] }
+          else { cachedState = clean; cachedStorage = storage; cachedLightRaw = rest[STATE_KEY] }
         }
       }
       let versionOffset = 1
@@ -1081,30 +1170,54 @@ export async function applyIdbRestore(storage, values) {
         const value = rest[key]
         if (typeof value !== 'string') continue
         const version = generation + versionOffset++
-        writeVersionStamp(storage, key, version)
-        heavyLocalVersions.set(key, version)
-        heavyWriteErrors.delete(key)
-        if (FORCE_INDEXED_LOCAL_KEYS.has(key) || value.length > HEAVY_LOCAL_SPILL_CHARS) {
-          await idbSet(localRecord(key), heavyEnvelope(version, value))
-          heavyLocalCache.set(key, value)
-          delete rest[key] // 同步 persist 不再写它；旧 local 副本由调用方清理
-        } else {
-          await idbDelete(localRecord(key)).catch(() => {})
-          heavyLocalCache.delete(key)
-        }
+        const mode = FORCE_INDEXED_LOCAL_KEYS.has(key) || value.length > HEAVY_LOCAL_SPILL_CHARS
+          ? 'indexed' : 'local'
+        const entry = { key, version, generation, mode, text: value, hasState: stateParsed }
+        entries.push(entry)
+        // 只落暂存：活镜像/版本戳/local 旧副本/内存缓存 persist
+        // 与提交前全不动，活读保持旧完整代。
+        await idbSet(restoreStagingRecord(key), entry)
+        if (mode === 'indexed')
+          delete rest[key] // 同步 persist 不再写它；提交晋升时清旧 local 副本
+        // 小镜像随 persist 落 local，提交时清 IDB 旧副本+落戳
+      }
+      if (entries.length) {
+        // persist 键序即提交顺序：其余轻字段先落，快照轻字段次之，
+        // 提交标记最后——标记在即 persist 全部完成，重启才晋升暂存。
+        const ordered = {}
+        for (const [key, value] of Object.entries(rest)) if (key !== STATE_KEY) ordered[key] = value
+        if (Object.hasOwn(rest, STATE_KEY)) ordered[STATE_KEY] = rest[STATE_KEY]
+        ordered[RESTORE_MIRROR_COMMIT_KEY] = String(generation)
+        rest = ordered
+      } else {
+        pendingRestoreStaging = null
       }
     } catch (error) {
       try { await restoreRecords() } catch { /* 尽力回滚 */ }
       throw error
     }
+    // persist 完成后调用：晋升暂存为活镜像并清标记。幂等——预热已
+    // 晋升过再调也只是重写同值；提交中途被杀重启按标记续晋升。
+    const commit = entries.length ? async () => enqueue(async () => {
+      for (const entry of entries) await promoteRestoreMirrorEntry(storage, entry)
+      if (pendingCleanState) {
+        cachedState = pendingCleanState; cachedStorage = storage; cachedLightRaw = pendingLightRaw
+      }
+      try {
+        if (Number(storage?.getItem(RESTORE_MIRROR_COMMIT_KEY)) === generation)
+          storage?.removeItem(RESTORE_MIRROR_COMMIT_KEY)
+      } catch { /* 标记清不掉下次预热清，活镜像已是恢复代 */ }
+      if (pendingRestoreStaging?.generation === generation) pendingRestoreStaging = null
+    }) : null
     const rollback = async () => { await enqueue(restoreRecords) }
-    return { values: rest, rollback, spilledKeys: heavyKeys.filter(key => !(key in rest)) }
+    return { values: rest, rollback, commit, spilledKeys: heavyKeys.filter(key => !(key in rest)) }
   })
 }
 // 测试辅助：清内存模拟与缓存（真实 IndexedDB 数据不动）。
 // 模拟重启：恢复 committed 标记随页面重建清零，一并清。
 export function __resetIdbStateForTests() {
   clearRestoreCommittedForTests()
+  pendingRestoreStaging = null // 模拟重启：暂存按提交标记裁决
   memoryKv.clear()
   heavyLocalCache.clear()
   heavyLocalVersions.clear()

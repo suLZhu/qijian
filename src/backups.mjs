@@ -6,7 +6,7 @@ import { sanitizeLatentCatalogForBackup } from './latentMcp.mjs'
 export const BACKUP_APP = 'qijian'
 export const BACKUP_VERSION = 1
 export const BACKUP_DIR_LABEL = '下载/栖间/'
-const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.chatStorage.v1','ai-home.local.stateStorage.v1','ai-home.local.stateStorageError','ai-home.local.stateStorageNewer.v1','ai-home.local.heavyVersions.v1','ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key','ai-home.douyin.auth'])
+const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.chatStorage.v1','ai-home.local.stateStorage.v1','ai-home.local.stateStorageError','ai-home.local.stateStorageNewer.v1','ai-home.local.heavyVersions.v1','ai-home.local.restoreMirrorCommit.v1','ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key','ai-home.douyin.auth'])
 // 诊断/调试数据不进常规备份：记忆调试面板存的是原始查询与召回片段
 // （ai-home.memoryDebug.v1.<person>），请求诊断/工具调试/生成打点存的是
 // 原始请求与工具返回片段。它们只是本机排查材料，恢复时也不带回

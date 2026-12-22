@@ -34,5 +34,6 @@ export function heavyLocalEntries(): [string, string][]
 export function writeHeavyLocal(key: string, value: string, storage?: Storage): Promise<string>
 export function removeHeavyLocal(key: string, storage?: Storage): Promise<void>
 export function overlayIdbBackupLocal(local: Record<string, string>, storage?: Storage): Promise<Record<string, string>>
-export function applyIdbRestore(storage: Storage, values: Record<string, string>): Promise<{ values: Record<string, string>; rollback: (() => Promise<void>) | null; spilledKeys?: string[] }>
+export const RESTORE_MIRROR_COMMIT_KEY: string
+export function applyIdbRestore(storage: Storage, values: Record<string, string>): Promise<{ values: Record<string, string>; rollback: (() => Promise<void>) | null; commit: (() => Promise<void>) | null; spilledKeys?: string[] }>
 export function __resetIdbStateForTests(): void
