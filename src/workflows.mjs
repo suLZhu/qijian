@@ -1,6 +1,6 @@
 // Workflow definitions and occurrence claims are one local record per workflow.
 // A claim is saved before executing anything; a crash never replays that slot.
-import {readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
+import {HEAVY_LOCAL_MERGED_EVENT,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
 export const WORKFLOW_EVENT='qijian:workflows-updated'
 export const WORKFLOW_STORAGE_KEY='ai-home.workflows.v1'
 const live=new Map()
@@ -38,6 +38,11 @@ function activeFor(storage,id){
 function changed(storage,id){
   if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(WORKFLOW_EVENT,{detail:{id}}))
 }
+// R1：冷启动新建的工作流与 IDB 旧工作流合并落盘后，再广播一次，
+// 列表重读到合并结果（旧工作流+新工作流都在），不必等重启。
+if(typeof window!=='undefined')window.addEventListener(HEAVY_LOCAL_MERGED_EVENT,event=>{
+  if(event.detail?.key===WORKFLOW_STORAGE_KEY)changed(globalThis.localStorage,undefined)
+})
 function write(storage,rows,id){
   const text=JSON.stringify(rows)
   if(storage===globalThis.localStorage)void writeHeavyLocal(WORKFLOW_STORAGE_KEY,text,storage).catch(()=>{})

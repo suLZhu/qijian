@@ -1,6 +1,6 @@
 import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
 import {CIRCLE_CHAT_KEY} from './circleMemory.mjs'
-import {isHeavyLocalKey,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
+import {HEAVY_LOCAL_MERGED_EVENT,isHeavyLocalKey,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
 import {MessageActionBar} from './MessageActionBar'
 import {MessageEditDialog} from './MessageEditDialog'
 import {ChatPoster} from './ChatPoster'
@@ -67,6 +67,18 @@ function useRows<T extends {id:string}>(key:string,validate:(row:T)=>boolean,onE
     return rows
   }
   const [rows,setRows]=useState(()=>{try{return active?read():[]}catch{return []}})
+  // R1：冷启动基于空读发的消息会与 IDB 真历史合并落盘，广播后重读，
+  // 旧历史与新消息同屏，不必等重进群聊才看得到合并结果。
+  useEffect(()=>{
+    if(!active)return
+    const onMerged=(event:Event)=>{
+      if((event as CustomEvent).detail?.key!==key)return
+      try{setRows(read())}catch{/* 合并原文读坏时保留当前屏面 */}
+    }
+    window.addEventListener(HEAVY_LOCAL_MERGED_EVENT,onMerged)
+    return()=>window.removeEventListener(HEAVY_LOCAL_MERGED_EVENT,onMerged)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[key,active])
   function update(transform:(before:T[])=>T[]){
     try{
       const next=transform(read())

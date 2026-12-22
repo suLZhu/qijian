@@ -31,6 +31,11 @@ export const STATE_KEY = 'ai-home.local.state'
 export const STATE_UPDATED_KEY = 'ai-home.local.stateUpdatedAt'
 export const STATE_MARKER_KEY = 'ai-home.local.stateStorage.v1'
 export const STATE_ERROR_KEY = 'ai-home.local.stateStorageError'
+// 冷启动改动先落 localStorage 的重键清单（预热/IDB 读取失败时的兜底）：
+// 预热恢复时按清单把本机新值与 IDB 真值合并，不被旧缓存遮蔽丢改动。
+export const STATE_NEWER_KEY = 'ai-home.local.stateStorageNewer.v1'
+// 冷写合并完成广播：界面据此重读合并后的真值（旧历史+冷启动新改动）。
+export const HEAVY_LOCAL_MERGED_EVENT = 'qijian:heavy-local-merged'
 export const LEGACY_STATE_MAX_CHARS = 4_500_000
 // 镜像键 spill 阈值：单键超过它就进 IndexedDB，给 localStorage 留余量。
 export const HEAVY_LOCAL_SPILL_CHARS = 256_000
@@ -226,6 +231,113 @@ export function stateStorageError(storage = defaultStorage()) {
 export function stateStorageMigrated(storage = defaultStorage()) {
   try { return storage?.getItem(STATE_MARKER_KEY) === 'indexed' } catch { return false }
 }
+// ── 冷写合并（R1）：预热未完成时同步读到的空值不代表真没数据 ──────────
+// 群聊/工作流/记忆镜像等重键真值可能只在 IDB 里（spill 后 localStorage
+// 无副本）。冷启动头几秒基于空读派生的写回（发一条群聊、建一个工作流、
+// 镜像防抖 flush）若整包落盘：小值进 localStorage 后被预热缓存遮蔽、
+// 新改动静默消失；大值直接整包覆盖 IDB 真历史。故冷写一律先查 IDB
+// 真值再结构合并：数组按 id 并集（同 id 深合并、新条目追加在后）、
+// 对象按key深合并、空值（''/[]/{}/null）不盖真值、文本冲突保留两边。
+// 代价：冷窗口内的删除会被并集复活——删除可重做，整包丢失不可恢复，
+// 且销毁/恢复等权威删除路径已改为先等预热（见 destroyPropagation /
+// backupRestore），不走冷合并。小手机房间/桌面布局界面层已拦未预热
+// 编辑，冷写只可能是空读派生的迁移写回，保持跳过语义不合并（空房间
+// 默认积木并进真房间反而污染）。
+const emptyish = value => value == null || value === '' ||
+  (Array.isArray(value) && value.length === 0) ||
+  (object(value) && Object.keys(value).length === 0)
+// 标量身份/时间字段冲突时以新写为准，不做文本拼接（拼接会弄坏时间戳）。
+const INCOMING_SCALAR_KEYS = new Set(['id', 'name', 'title', 'type', 'kind', 'role',
+  'authorId', 'authorName', 'assistantId', 'enabled', 'done', 'hidden', 'status'])
+export function mergeColdValues(existing, incoming, key = '') {
+  if (JSON.stringify(existing) === JSON.stringify(incoming)) return existing
+  if (emptyish(incoming)) return existing
+  if (emptyish(existing)) return incoming
+  if (Array.isArray(existing) && Array.isArray(incoming)) {
+    const identity = item => object(item) && (typeof item.id === 'string' || typeof item.id === 'number')
+      ? 'id:' + item.id : 'json:' + JSON.stringify(item)
+    const out = [...existing]
+    const indexByIdentity = new Map(out.map((item, index) => [identity(item), index]))
+    for (const item of incoming) {
+      const at = indexByIdentity.get(identity(item))
+      if (at === undefined) { indexByIdentity.set(identity(item), out.length); out.push(item) }
+      else out[at] = mergeColdValues(out[at], item)
+    }
+    return out
+  }
+  if (object(existing) && object(incoming)) {
+    const out = { ...existing }
+    for (const [field, value] of Object.entries(incoming)) {
+      if (Object.hasOwn(existing, field)) out[field] = mergeColdValues(existing[field], value, field)
+      else if (!emptyish(value)) out[field] = value // 空读派生的空字段不往真值里添
+    }
+    return out
+  }
+  if (typeof existing === 'string' && typeof incoming === 'string' &&
+      !INCOMING_SCALAR_KEYS.has(key) && !/At$/.test(key)) {
+    if (existing.includes(incoming)) return existing
+    if (incoming.includes(existing)) return incoming
+    return existing + '\n' + incoming
+  }
+  return incoming
+}
+// 合并两份重键原文；任一不是 JSON 且都非空时返回 null（无法安全合并，
+// 调用方保留真值并明示，不拿新写整包覆盖、也不静默吞）。
+export function mergeColdHeavyText(existingText, incomingText) {
+  let existing, incoming
+  try { existing = JSON.parse(existingText) } catch { existing = undefined }
+  try { incoming = JSON.parse(incomingText) } catch { incoming = undefined }
+  if (existing === undefined || incoming === undefined) {
+    if (!incomingText || incomingText === '[]' || incomingText === '{}' || incomingText === 'null') return existingText
+    if (!existingText || existingText === '[]' || existingText === '{}' || existingText === 'null') return incomingText
+    return null
+  }
+  return JSON.stringify(mergeColdValues(existing, incoming))
+}
+function isSkipColdKey(key) {
+  return FORCE_INDEXED_LOCAL_KEYS.has(key) ||
+    (typeof key === 'string' && (key.startsWith('ai-home.phoneLayout.') ||
+      key === 'ai-home.miniPhone.v1.corrupt-backup'))
+}
+function isColdProtectedKey(key) {
+  return isHeavyLocalKey(key) || key === 'ai-home.miniPhone.v1.corrupt-backup'
+}
+function readNewerKeys(storage) {
+  try {
+    const rows = JSON.parse(storage?.getItem(STATE_NEWER_KEY) || '[]')
+    return Array.isArray(rows) ? rows.filter(row => typeof row === 'string') : []
+  } catch { return [] }
+}
+function writeNewerKeys(storage, keys) {
+  try {
+    if (keys.length) storage?.setItem(STATE_NEWER_KEY, JSON.stringify([...new Set(keys)]))
+    else storage?.removeItem(STATE_NEWER_KEY)
+  } catch { /* 标记写不进时本机新值仍在 localStorage，靠 noteError 明示 */ }
+}
+function markLocalNewer(storage, key) { writeNewerKeys(storage, [...readNewerKeys(storage), key]) }
+function clearLocalNewer(storage, key) {
+  const keys = readNewerKeys(storage)
+  if (keys.includes(key)) writeNewerKeys(storage, keys.filter(row => row !== key))
+}
+function announceHeavyMerged(key) {
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(HEAVY_LOCAL_MERGED_EVENT, { detail: { key } }))
+    }
+  } catch { /* 广播失败不影响已落盘的合并结果 */ }
+}
+// 预热失败后不永久静默只读：后续重键读写顺带节流重试预热，恢复后
+// loadHeavyLocalCache 会把本机兜底新值与 IDB 真值合并。
+let lastWarmupRetryAt = 0
+function kickWarmupRetry(storage) {
+  if (!storage || storage !== defaultStorage() || cachedStorage !== storage) return
+  if (!lastWarmup || lastWarmup.ok || warmupInflight) return
+  const now = Date.now()
+  if (now - lastWarmupRetryAt < 5000) return
+  lastWarmupRetryAt = now
+  void warmupIdbState(storage).catch(() => {})
+}
+
 // 同步读合并快照（预热/PUT/GET 后可用）；未预热时回退 localStorage 原文
 // （迁移前是完整旧快照，迁移后是轻量子集——调用方只取轻字段时无碍）。
 export function readLocalStateSync(storage = defaultStorage()) {
@@ -245,13 +357,46 @@ export function readLocalStateSync(storage = defaultStorage()) {
   return parseState(raw)
 }
 
-async function loadHeavyLocalCache() {
+async function loadHeavyLocalCache(storage) {
   const keys = await idbKeys()
+  const idbValues = new Map()
   for (const key of keys) {
     if (typeof key !== 'string' || !key.startsWith('local:')) continue
     const value = await idbGet(key)
-    // 内存缓存比 IDB 读到的旧值新（刚写入未落盘），预热不得覆盖回退。
-    if (typeof value === 'string' && !heavyLocalCache.has(key.slice(6))) heavyLocalCache.set(key.slice(6), value)
+    if (typeof value === 'string') idbValues.set(key.slice(6), value)
+  }
+  // 预热/IDB 失败期间冷改动先落了 localStorage 并打了 newer 标记：
+  // 恢复预热时与 IDB 真值合并后落回 IDB，绝不让旧缓存遮蔽新改动。
+  // 合并不了（非 JSON 冲突）保留标记与本机值、明示，下次预热再试。
+  const stillNewer = []
+  for (const key of readNewerKeys(storage)) {
+    const localValue = storage?.getItem(key) ?? null
+    if (typeof localValue !== 'string') continue // 本机值已不在，标记作废
+    const idbValue = idbValues.get(key)
+    if (idbValue === undefined || idbValue === localValue) {
+      // IDB 无副本：本机值即唯一真值，同步读可见，标记可清。
+      if (idbValue === localValue) { heavyLocalCache.set(key, localValue); storage?.removeItem(key) }
+      continue
+    }
+    if (isSkipColdKey(key)) continue // 跳过类不该有兜底新值；真值在 IDB，本机副本不遮蔽
+    const merged = mergeColdHeavyText(idbValue, localValue)
+    if (merged === null) {
+      stillNewer.push(key)
+      heavyLocalCache.set(key, localValue)
+      noteError(storage, new Error('冷启动期间的本机改动与已存数据无法自动合并，已保留两边原文待处理：' + key))
+      continue
+    }
+    await idbSet(localRecord(key), merged)
+    idbValues.set(key, merged)
+    heavyLocalCache.set(key, merged)
+    try { storage?.removeItem(key) } catch { /* 缓存/IDB 已为准 */ }
+    announceHeavyMerged(key)
+  }
+  writeNewerKeys(storage, stillNewer)
+  for (const [key, value] of idbValues) {
+    // 内存缓存比 IDB 读到的旧值新（刚写入未落盘/冷写乐观缓存），
+    // 预热不得覆盖回退；冷写任务随后会与 IDB 真值合并并更新缓存。
+    if (!heavyLocalCache.has(key)) heavyLocalCache.set(key, value)
   }
 }
 
@@ -262,7 +407,7 @@ async function migrateOrLoad(storage) {
     // 镜像缓存加载失败 = spill 键（群聊/世界书/记忆镜像…）可能只在 IDB
     // 里读不到。绝不吞掉装没事：向上抛，warmup 标 backupSafe:false，
     // 备份导出据此拒绝出包，不生成看似完整实则缺项的文件。
-    try { await loadHeavyLocalCache() }
+    try { await loadHeavyLocalCache(storage) }
     catch (error) { throw new Error('大体积数据预热失败：' + String(error?.message || error), { cause: error }) }
     heavyCacheLoaded = true; heavyCacheLoadedFor = storage
   }
@@ -359,9 +504,10 @@ export async function writeLocalState(state, storage = defaultStorage(), options
   // 旧等待者随最新一份落盘一起完成（最新状态即权威）。
   if (pendingStateWrite) {
     pendingStateWrite.state = state; pendingStateWrite.storage = storage; pendingStateWrite.options = options
+    pendingStateWrite.coldAtCall = pendingStateWrite.coldAtCall || !idbStateWarmed(storage)
     return new Promise((resolve, reject) => pendingStateWrite.waiters.push({ resolve, reject }))
   }
-  const job = pendingStateWrite = { state, storage, options, waiters: [] }
+  const job = pendingStateWrite = { state, storage, options, waiters: [], coldAtCall: !idbStateWarmed(storage) }
   const run = enqueue(async () => {
     pendingStateWrite = null
     const { state, storage, options } = job
@@ -382,8 +528,34 @@ export async function writeLocalState(state, storage = defaultStorage(), options
     const { light, heavy } = splitLocalState(state)
     const cachedHeavy = cachedState && cachedStorage === storage ? splitLocalState(cachedState).heavy : null
     const skipHeavy = !!options.heavyUnchanged && !hasHeavyStateFields(state) && cachedHeavy && Object.keys(cachedHeavy).length > 0
-    const previous = skipHeavy ? undefined : await idbGet(HEAVY_RECORD).catch(() => undefined)
-    if (!skipHeavy) await idbSet(HEAVY_RECORD, { fields: heavy, updatedAt })
+    // R1：预热未完成时的整包保存可能基于空读派生（大字段为空/缺失），
+    // 与 IDB 现有大字段结构合并再落盘，不整包盖掉真聊天/记忆/世界书；
+    // 现有记录读失败时宁可保存失败明示，也不拿未知状态覆盖。
+    // 调用时未预热即算冷保存：任务排队期间预热完成，不代表这份
+    // state 是基于真值派生的。
+    const coldState = job.coldAtCall || !idbStateWarmed(storage)
+    let previous, previousReadFailed = false
+    if (!skipHeavy) {
+      try { previous = await idbGet(HEAVY_RECORD) }
+      catch (error) {
+        if (coldState) {
+          noteError(storage, error)
+          throw new Error('大体积数据尚未加载完成且读取失败，本次保存已暂停以免覆盖已有数据：' +
+            String(error?.message || error), { cause: error })
+        }
+        previous = undefined; previousReadFailed = true
+      }
+    }
+    let heavyFields = heavy
+    if (coldState && !skipHeavy && object(previous?.fields)) {
+      heavyFields = { ...previous.fields }
+      for (const field of HEAVY_STATE_FIELDS) {
+        if (Object.hasOwn(state, field)) {
+          heavyFields[field] = mergeColdValues(previous.fields[field], state[field])
+        }
+      }
+    }
+    if (!skipHeavy) await idbSet(HEAVY_RECORD, { fields: heavyFields, updatedAt })
     const lightRaw = JSON.stringify(light)
     try {
       storage.setItem(STATE_KEY, lightRaw)
@@ -391,15 +563,19 @@ export async function writeLocalState(state, storage = defaultStorage(), options
       try { storage.setItem(STATE_MARKER_KEY, 'indexed') } catch { /* 忽略 */ }
     } catch (error) {
       // 轻量写失败：IndexedDB 回滚到上一代，两边保持同一份快照。
-      if (!skipHeavy) try {
+      if (!skipHeavy && !previousReadFailed) try {
         if (previous === undefined) await idbDelete(HEAVY_RECORD)
         else await idbSet(HEAVY_RECORD, previous)
       } catch { /* 回滚失败时旧轻量+新大字段，下次 PUT 覆盖修正 */ }
       throw error
     }
     noteError(storage, null)
-    cachedState = skipHeavy ? { ...light, ...cachedHeavy } : state; cachedStorage = storage; cachedLightRaw = lightRaw
-    lastWarmup = { ok: true, migrated: true, backupSafe: true }
+    cachedState = skipHeavy ? { ...light, ...cachedHeavy }
+      : coldState ? { ...light, ...heavyFields } : state
+    cachedStorage = storage; cachedLightRaw = lightRaw
+    // 冷保存不冒充预热完成：镜像键还没进缓存，标 ok 会让后续
+    // warmupIdbState 直接复用旧结果、镜像永远加载不进来。
+    if (!coldState) lastWarmup = { ok: true, migrated: true, backupSafe: true }
     return { updatedAt, storage: 'indexed' }
   })
   run.then(value => job.waiters.forEach(w => w.resolve(value)), error => job.waiters.forEach(w => w.reject(error)))
@@ -427,6 +603,7 @@ export function purgeStateHeavyFields(fields) {
 
 // ── 大体积镜像键：同步读缓存、溢出写 IDB ─────────────────────────────────
 export function readHeavyLocal(key, storage = defaultStorage()) {
+  kickWarmupRetry(storage)
   if (heavyLocalCache.has(key)) return heavyLocalCache.get(key)
   try { return storage?.getItem(key) ?? null } catch { return null }
 }
@@ -435,22 +612,28 @@ export function heavyLocalCached(key) { return heavyLocalCache.has(key) }
 // IndexedDB + 内存缓存，并清掉 localStorage 里的旧副本释放配额。
 // 返回 Promise（落盘完成），同步调用方可以不 await，缓存已即时更新。
 const pendingHeavyWrites = new Map()
-// 冷写闸保护键：强制 indexed 的小手机房间 + 小手机自定义桌面布局。
-// 两者真数据可能只在 IndexedDB 里，预热前同步读为空；基于空值派生
-// 的写回（空房间迁移、默认布局改动）绝不能覆盖未读到的真数据。
-function isColdProtectedKey(key) {
-  return FORCE_INDEXED_LOCAL_KEYS.has(key) ||
-    (typeof key === 'string' && key.startsWith('ai-home.phoneLayout.'))
-}
 export function writeHeavyLocal(key, value, storage = defaultStorage()) {
   const text = String(value)
+  kickWarmupRetry(storage)
   // 无 IndexedDB 的真实浏览器不假装落盘：强制键也回退 localStorage 保数据。
   const forceIndexed = FORCE_INDEXED_LOCAL_KEYS.has(key) && (idbStateAvailable() || memoryFallbackAllowed())
-  // P0-3 冷写闸：预热未完成时保护键只读不写——不毒化内存缓存（否则
-  // loadHeavyLocalCache 会跳过真值）、不走小值 localStorage+删 IDB 路径。
-  // 写任务排队执行时先查 IDB 现值：已有真数据且与待写不同 → 跳过覆盖
-  // 并把真值装进缓存供后续同步读；IDB 里真没有 → 照常落盘（首次创建）。
+  // R1 冷写闸（扩到全部重键）：预热未完成时同步读到的空值可能只是
+  // 真值还没进缓存。冷写不走小值 localStorage 路径（会被预热缓存
+  // 遮蔽丢改动）、不整包覆盖 IDB（丢真历史）：排队执行时直查 IDB
+  // 真值——小手机/桌面跳过覆盖，其余重键结构合并（旧历史+新改动
+  // 都保），IDB 里真没有则照常落盘（首次创建不误拦）。
   const coldProtected = isColdProtectedKey(key) && !idbStateWarmed(storage)
+  const skipCold = coldProtected && isSkipColdKey(key)
+  // 冷写任务还没执行、预热刚完成时紧接着的热写：待写文本可能仍是
+  // 基于空读/乐观缓存派生的（没带旧历史），取消合并任务+删 IDB 会
+  // 把真历史删掉。折进原冷任务、保留冷标记，合并照常发生；冷窗口
+  // 内的删除因此可能被并集复活（可重删），好过整包丢失。
+  const pendingCold = pendingHeavyWrites.get(key)
+  if (!coldProtected && pendingCold?.cold && !pendingCold.skipCold && !pendingCold.cancelled) {
+    pendingCold.text = text; pendingCold.storage = storage
+    heavyLocalCache.set(key, text)
+    return new Promise((resolve, reject) => pendingCold.waiters.push({ resolve, reject }))
+  }
   if (!coldProtected && !forceIndexed && text.length <= HEAVY_LOCAL_SPILL_CHARS) {
     try {
       storage?.setItem(key, text)
@@ -458,44 +641,100 @@ export function writeHeavyLocal(key, value, storage = defaultStorage()) {
       const pendingJob = pendingHeavyWrites.get(key)
       if (pendingJob) { pendingJob.cancelled = true; pendingHeavyWrites.delete(key) }
       if (heavyLocalCache.delete(key) || pendingJob) void enqueue(() => idbDelete(localRecord(key))).catch(() => {})
+      clearLocalNewer(storage, key)
       return Promise.resolve('local')
     } catch { /* 配额不足 → spill */ }
   }
-  // 冷写不预先毒化缓存：真值可能还在 IDB 里，缓存先占位会让预热跳过它。
-  if (!coldProtected) heavyLocalCache.set(key, text)
-  // 225：同键连写只落最新一份，未开始的旧写直接被新值顶掉。
+  // 跳过类冷写不预先毒化缓存（真值还在 IDB 里，缓存先占位会让预热
+  // 跳过它）；合并类冷写乐观缓存新值，同步读立刻看得到本次改动，
+  // 任务执行时与 IDB 真值合并后更新缓存并广播重读。
+  if (!skipCold) heavyLocalCache.set(key, text)
+  // 225：同键连写只落最新一份，未开始的旧写直接被新值顶掉。冷标记
+  // 只增不减：任务未执行前任何一份基于空读派生，合并就必须发生，
+  // 预热刚完成时的热写也不能把合并取消掉（见上）。
   const pending = pendingHeavyWrites.get(key)
   if (pending) {
     pending.text = text; pending.storage = storage
     pending.cold = pending.cold || coldProtected
+    pending.skipCold = pending.cold && isSkipColdKey(key)
     return new Promise((resolve, reject) => pending.waiters.push({ resolve, reject }))
   }
-  const job = { text, storage, waiters: [], cold: coldProtected }
+  const job = { text, storage, waiters: [], cold: coldProtected, skipCold }
   pendingHeavyWrites.set(key, job)
   const run = enqueue(async () => {
     if (pendingHeavyWrites.get(key) === job) pendingHeavyWrites.delete(key)
     if (job.cancelled) return 'local'
+    let finalText = job.text
     if (job.cold) {
-      // 队列串行保证排在前面的预热已完成；预热没排过队时这里直查 IDB。
-      const existing = heavyLocalCache.has(key) ? heavyLocalCache.get(key) : await idbGet(localRecord(key))
-      if (typeof existing === 'string' && existing !== job.text) {
-        heavyLocalCache.set(key, existing)
-        return 'skipped-unwarmed'
+      let existing
+      try {
+        // 队列串行保证排在前面的预热已完成；预热没排过队/失败时直查 IDB。
+        existing = await idbGet(localRecord(key))
+      } catch (error) {
+        // 预热/IDB 读取失败不永久静默只读：合并类改动先落 localStorage
+        // 并打 newer 标记，预热恢复时自动与真值合并；跳过类不把空读
+        // 派生值写到任何地方。两种都写 stateStorageError 明示。
+        noteError(job.storage, new Error('大体积数据暂时无法读取（' +
+          String(error?.message || error) + '），' + (job.skipCold
+            ? '小手机暂时只读以免覆盖已有内容，恢复后自动重试'
+            : '本次改动先保存在本机，恢复后会自动与已有数据合并')))
+        if (job.skipCold) return 'skipped-unwarmed'
+        try {
+          job.storage?.setItem(key, job.text)
+          markLocalNewer(job.storage, key)
+          heavyLocalCache.set(key, job.text)
+          return 'local-fallback'
+        } catch { throw error }
       }
-      heavyLocalCache.set(key, job.text)
+      if (typeof existing === 'string' && existing !== job.text) {
+        if (job.skipCold) {
+          heavyLocalCache.set(key, existing)
+          return 'skipped-unwarmed'
+        }
+        const merged = mergeColdHeavyText(existing, job.text)
+        if (merged === null) {
+          heavyLocalCache.set(key, existing)
+          noteError(job.storage, new Error('冷启动期间的改动与已存数据无法自动合并，已保留已有数据、本次改动未落盘：' + key))
+          return 'skipped-unwarmed'
+        }
+        finalText = merged
+      } else if (typeof existing !== 'string' && !forceIndexed && !job.skipCold &&
+          job.text.length <= HEAVY_LOCAL_SPILL_CHARS && job.storage) {
+        // IDB 无副本：同步读看到的 localStorage 值（或真空）就是权威
+        // 前任，本次写是正常后继/首次创建，保持小值 local 语义，
+        // 不因冷窗口被迫 spill。local 写失败（配额）再落 IDB。
+        try {
+          job.storage.setItem(key, job.text)
+          heavyLocalCache.delete(key)
+          clearLocalNewer(job.storage, key)
+          return 'local'
+        } catch { /* 配额不足 → IDB */ }
+      }
     }
-    await idbSet(localRecord(key), job.text)
+    await idbSet(localRecord(key), finalText)
+    heavyLocalCache.set(key, finalText)
     try { job.storage?.removeItem(key) } catch { /* 旧副本清不掉也以缓存/IDB 为准 */ }
+    clearLocalNewer(job.storage, key)
+    if (finalText !== job.text) announceHeavyMerged(key)
     return 'indexed'
   })
   run.then(value => job.waiters.forEach(w => w.resolve(value)), error => job.waiters.forEach(w => w.reject(error)))
   return run
 }
-export function removeHeavyLocal(key, storage = defaultStorage()) {
+export async function removeHeavyLocal(key, storage = defaultStorage()) {
   const pendingJob = pendingHeavyWrites.get(key)
   if (pendingJob) { pendingJob.cancelled = true; pendingHeavyWrites.delete(key) }
   heavyLocalCache.delete(key)
   try { storage?.removeItem(key) } catch { /* 忽略 */ }
+  clearLocalNewer(storage, key)
+  // 删除是权威动作（恢复 replace/回滚）：先等预热把真值装进缓存，
+  // 免得删完 IDB 又被在途预热/冷写合并把旧值带回来。预热失败也照删
+  // （调用方意图明确），失败已由 stateStorageError 明示。
+  if (storage && storage === defaultStorage() && !idbStateWarmed(storage)) {
+    await warmupIdbState(storage).catch(() => {})
+    heavyLocalCache.delete(key)
+    try { storage?.removeItem(key) } catch { /* 忽略 */ }
+  }
   return enqueue(() => idbDelete(localRecord(key))).catch(() => {})
 }
 // 启动 settingsOnly 用：省略已有镜像键的大字段（见 HEAVY_FIELD_MIRROR_KEYS）。
@@ -611,5 +850,6 @@ export function __resetIdbStateForTests() {
   lastWarmup = null
   heavyCacheLoaded = false
   heavyCacheLoadedFor = null
+  lastWarmupRetryAt = 0
   dbPromise = null
 }

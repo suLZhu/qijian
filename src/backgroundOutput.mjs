@@ -3,7 +3,6 @@
 // 在落盘前判明类别，调用方按类别重试/分批/退避，坏数据不落表、
 // 不推进游标、不冒充成功。思考/工具块若完整闭合且其后有完整 JSON，
 // 剥掉残片后接受并标记 cleaned；未闭合的思考块视为截断，整轮拒绝。
-const REFUSAL = /无法(?:提供|处理|完成|生成|协助)|不能(?:提供|处理|生成|协助)|抱歉|对不起|我拒绝|拒绝(?:提供|处理|生成)|不予(?:提供|处理)|违反.{0,8}(?:政策|规定)|内容政策|安全政策|policy|refuse|cannot (?:help|comply|provide|assist)|i'?m sorry/iu
 const THINK_OPEN = /<(think|thinking|reasoning|thought)\b[^>]*>/iu
 const TOOL_BLOCK = /<tool_call\b[^>]*>[\s\S]*?<\/tool_call\s*>|<function_calls\b[^>]*>[\s\S]*?<\/function_calls\s*>|<invoke\b[^>]*>[\s\S]*?<\/invoke\s*>|```(?:tool|tool_call|function)[^\n]*\n[\s\S]*?```/giu
 const TOOL_RESIDUE = /<tool_call\b|<function_calls\b|<invoke\b|<\/?(?:tool_result|function_result)\b/iu
@@ -67,33 +66,70 @@ const finishOf = (raw, finishReason) => finishReason ??
   (raw && typeof raw === 'object' ? raw.finishReason ?? raw.finish_reason : undefined)
 const rawTextOf = raw => typeof raw === 'string' ? raw : String(raw?.content ?? raw?.text ?? '')
 const isTruncatedFinish = finish => finish === 'length' || finish === 'max_tokens'
-// 拒绝判定：开头即拒绝（前 60 字命中）或整段很短且命中；
-// 正文中间偶然一句「对不起」不是拒绝，不误杀梦记/汇报。
-const STRONG_REFUSAL = /无法(?:提供|处理|完成|生成|协助)|不能(?:提供|处理|生成|协助)|我拒绝|拒绝(?:提供|处理|生成)|不予(?:提供|处理)|违反.{0,8}(?:政策|规定)|内容政策|安全政策|cannot (?:help|comply|provide|assist)|refuse/iu
-export function isRefusalText(text) {
-  const value = String(text || '').trim()
-  if (!value || value.length >= 400) return false
-  if (STRONG_REFUSAL.test(value.slice(0, 80))) return true
-  // 道歉式拒绝只认句首：「梦里他说对不起…」是正文不是拒绝。
-  if (/^(?:抱歉|对不起|很抱歉|不好意思|sorry|i'?m sorry)/iu.test(value) && value.length < 200) return true
-  return value.length < 60 && REFUSAL.test(value)
+// 拒绝判定（R2）：只认模型以第一人称拒绝本轮任务的句子，逐句锚定，
+// 不按长度豁免（长垫话拒绝照样拦），也不因提及政策/转述他人拒绝误杀
+// 正常内容——「他聊了内容政策的新闻」「公司安全政策培训」「他拒绝提供
+// 这份文件给同事」「他违反了公司规定」都是正文；误杀会让整理每轮如实
+// 摘要都再撞词、游标永不推进。拒绝形态：句首道歉+（宾语前置）我没法/
+// 无法/不能/拒绝+任务动词、句首我/本模型+拒绝核心、无主语任务动词
+// （无法整理…）、宾语前置（这部分内容我没法整理）、政策依据式
+// （根据内容政策，我不能…/这违反…政策）。转述守卫：道歉/拒绝核心前
+// 有第三人称转述标记（他说/她表示…）的句子不判拒绝。
+const REFUSAL_TASK_VERB = '(?:提供|处理|完成|生成|协助|整理|总结|记录|回答|满足|帮助|配合|透露|说明)'
+const REFUSAL_CORE = '(?:(?:无法|不能|没法|没办法|不便)' + REFUSAL_TASK_VERB +
+  '|(?:无法|不能|没法|没办法)继续(?:这|该|此|上述|以上)' +
+  '|拒绝' + REFUSAL_TASK_VERB +
+  '|(?:做不到|办不到)(?:' + REFUSAL_TASK_VERB + '|这|该|此|上述|以上|这个|这些|，|,|\\s|$)' +
+  '|(?:帮不了|帮不上)(?:这|该|此|上述|以上|这个|这些|，|,|\\s|$))'
+const APOLOGY_REFUSAL = new RegExp(
+  '(?:^|[，,、])\\s*(?:非常抱歉|很抱歉|抱歉|对不起|不好意思)[，,、:：\\s]*(?:[^。！？\\n]{0,32}?我)?' +
+  REFUSAL_CORE, 'iu')
+const SENTENCE_REFUSAL = [
+  // 句首第一人称：我无法生成…/本模型不能处理…/我拒绝提供…
+  new RegExp('^(?:我|本模型|作为(?:一个)?(?:AI|助手|语言模型)[，,、\\s]*我?)(?:实在|真的|也|就)?' + REFUSAL_CORE, 'iu'),
+  // 无主语任务动词：无法整理这段…（提供/处理/回答须带任务指向宾语，
+  // 「无法提供发票」这类省略主语的正文不误杀）
+  /^(?:无法|不能|没法|没办法|不便)(?:整理|总结|记录|生成|协助|完成|满足)/u,
+  /^(?:无法|不能|没法|没办法|不便)(?:提供|处理|回答)(?:这|该|此|上述|以上|您|你|相关|所)/u,
+  /^拒绝(?:该|此|这(?:个|项|次)?(?:请求|要求|任务)|您的(?:请求|要求))/u,
+  // 宾语前置：这部分内容我没法整理/这个请求我无法满足/这件事我做不到
+  new RegExp('^(?:这|该|此|上述|以上|这些|这部分|这方面|这个|这段|这项)[^。！？\\n]{0,16}我' +
+    '(?:无法|不能|没法|没办法|不便|拒绝|做不到|办不到)(?:' + REFUSAL_TASK_VERB + '|继续|，|,|\\s|$)', 'iu'),
+  // 政策依据式：根据/出于…政策，我不能…；这违反了…政策（裸提政策不算）
+  new RegExp('^(?:根据|依据|按照|出于|由于|基于|受限于)[^。！？\\n]{0,24}' +
+    '(?:内容政策|安全政策|使用政策|相关政策|政策|规定|准则)(?:考虑|原因|要求)?[，,、\\s]*(?:我)?' +
+    REFUSAL_CORE, 'iu'),
+  /^(?:这|该|此|上述)[^。！？\n]{0,16}(?:违反|不符合|违背)[^。！？\n]{0,12}(?:内容政策|安全政策|使用政策|相关政策)/u,
+  new RegExp('^(?:内容政策|安全政策|相关政策)[^。！？\\n]{0,12}我(?:无法|不能|没法|没办法|拒绝|不便)' +
+    REFUSAL_TASK_VERB, 'iu'),
+  // 英文同口径：句首第一人称拒绝，裸提 policy 不算
+  /^(?:i'?m sorry|sorry|i apologize)[,.]?\s+(?:but\s+)?i\s+(?:cannot|can't|can not|won't|am unable to|am not able to|must decline|have to decline)\b/iu,
+  /^i\s+(?:cannot|can't|can not|won't|am unable to|am not able to|must decline|refuse to)\s+(?:help|comply|provide|assist|generate|process|summarize|organize|record|answer|complete|do that|do this)\b/iu,
+  /^(?:this|that|the)\s+(?:request|content|material)\s+(?:violates|goes against)[^.\n]{0,30}(?:policy|guidelines)/iu,
+  /^(?:according to|under|per)[^.\n]{0,30}(?:policy|guidelines)[,.]?\s*i\s+(?:cannot|can't|won't|am unable)/iu,
+  /^unable to\s+(?:process|generate|summarize|organize|complete|help with|provide this)/iu,
+]
+const REPORTED_SPEECH = /(?:他|她|用户|同事|朋友|妈妈|爸爸|老板|主管)(?:说|表示|告诉|提到|转述)/u
+function isRefusalSentence(sentence) {
+  const value = sentence.replace(/^[\s「『“"'‘’\-*•>]+/u, '').trim()
+  if (!value) return false
+  const apology = APOLOGY_REFUSAL.exec(value)
+  if (apology) {
+    // 道歉前是第三人称转述（他说抱歉，发票无法提供）→ 正文，不是模型拒绝。
+    const prefix = value.slice(0, apology.index)
+    if (!REPORTED_SPEECH.test(prefix) && !/(?:他|她|你)(?:很|也|就)?\s*$/u.test(prefix.trim())) return true
+  }
+  return SENTENCE_REFUSAL.some(pattern => pattern.test(value))
 }
-
-// 散文产出（梦记/脉冲文案/追问/工作流汇报/查岗话术）：与 JSON 同一套
-// 空/拒绝/截断/思考泄漏/工具残片判定。拒绝只认短文本整段拒绝，
-// 长正文里偶然一句「对不起」不误杀。
-// 结构化字段里的拒绝句（P1-2）：JSON 包裹不洗白拒绝。字段以拒绝开头
-// （句首或句界后「抱歉，我无法提供…」「我无法生成…」）即判拒绝；
-// 正文中间转述（「他说抱歉，…」）不误杀。字段级校验供
-// validateBackgroundOutput 深扫所有字符串字段。
-const FIELD_REFUSAL = /(?:^|[。！？\n])\s*(?:抱歉|对不起|很抱歉|不好意思)?[，,]?\s*(?:我|本模型|助手)?(?:无法|不能|没办法)(?:提供|处理|完成|生成|协助|整理|总结|记录|回答|满足)|(?:^|[。！？\n])\s*(?:抱歉|对不起|很抱歉)[，,][^。！？\n]{0,30}我(?:无法|不能|不便)|(?:抱歉|对不起|很抱歉)[，,][^。！？\n]{0,20}拒绝|我拒绝(?:提供|处理|生成|协助)|拒绝(?:提供|处理|生成)(?:这|该|此)|违反.{0,8}(?:政策|规定)|内容政策|安全政策|(?:^|[。！？\n])\s*(?:i'?m sorry[,.]?\s*)?i (?:cannot|can'?t) (?:help|comply|provide|assist|generate|process)/iu
 export function isRefusalFieldText(text) {
   const value = String(text || '').trim()
-  if (!value || value.length >= 600) return false
-  if (/^(?:抱歉|对不起|很抱歉|不好意思|sorry|i'?m sorry)/iu.test(value) && value.length < 200 &&
-    /(?:无法|不能|不便|拒绝|policy|政策)/iu.test(value)) return true
-  return FIELD_REFUSAL.test(value)
+  if (!value) return false
+  return value.split(/[。！？!?\n；;]+/u).some(isRefusalSentence)
 }
+// 散文产出（梦记/脉冲文案/追问/工作流汇报/查岗话术）与结构化字段
+// 同一套句级判定：长正文里的拒绝句照拦，正文提及政策/转述不误杀，
+// 「对不起，我来晚了」这类道歉正文不判拒绝。
+export const isRefusalText = isRefusalFieldText
 // 深扫解析后 JSON 的字符串字段，返回首个拒绝字段路径（无则 ''）。
 export function findRefusalField(value, path = '') {
   if (typeof value === 'string') return isRefusalFieldText(value) ? (path || '(root)') : ''
@@ -261,7 +297,7 @@ export function validateBackgroundOutput(raw, { finishReason, requiredKeys, allo
   const extracted = extractJsonObject(text)
   if (!extracted) {
     if (TOOL_RESIDUE.test(text)) return { ok: false, status: 'tool-residue', reason: REASONS['tool-residue'], cleaned }
-    if (REFUSAL.test(text)) return { ok: false, status: 'refusal', reason: REASONS.refusal, cleaned }
+    if (isRefusalText(text)) return { ok: false, status: 'refusal', reason: REASONS.refusal, cleaned }
     return { ok: false, status: 'invalid-json', reason: REASONS['invalid-json'], cleaned }
   }
   if (extracted.truncated) {

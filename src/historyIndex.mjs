@@ -53,57 +53,157 @@ for(const t of historyTokens(w))terms.set(t,Math.max(terms.get(t)||0,1))
 return terms
 }
 
-export function parseNaturalTimeRange(text,now=Date.now()){
+// 时间提及扫描（R6）：一句话可同时提今天+上周、今天+昨天、去年三月，
+// 只取首个命中会锁错范围。逐位置左最长匹配收集全部提及并分类：
+// past（昨天/上周/上月/去年/前阵子）、present（今天/早上/这周/本月/
+// 最近）、month（明确月份，可能是事件期而非聊天期）。parseNatural
+// （工具参数）仍按旧优先级取一个；parseRecall 按类决定锁哪些再取并集。
+const MONTH_CN={'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10,'十一':11,'十二':12}
+const MONTH_SRC='(?:[一二三四五六七八九十]{1,2}|\\d{1,2})月(?:份)?'
+function monthNumber(text){
+const m=String(text).match(/([一二三四五六七八九十]{1,2}|\d{1,2})月/)
+const month=m?(MONTH_CN[m[1]]||Number(m[1])):0
+return month>=1&&month<=12?month:0
+}
+function timeMentions(text,now=Date.now()){
 const s=String(text||'');const d=new Date(now)
 const day=(offset,h0=0,h1=24)=>{const a=new Date(d.getFullYear(),d.getMonth(),d.getDate()+offset,h0);const b=new Date(d.getFullYear(),d.getMonth(),d.getDate()+offset,h1);return{from:a.getTime(),to:b.getTime()}}
-if(/昨天上午|昨儿上午/.test(s))return day(-1,5,12)
-if(/昨天下午|昨天晚上|昨晚/.test(s))return day(-1,12,24)
-if(/昨天|昨儿/.test(s))return day(-1)
-if(/今天上午|今早|早上/.test(s))return day(0,5,12)
-if(/今天下午|今晚|今天晚上/.test(s))return day(0,12,24)
-if(/今天|今儿/.test(s))return day(0)
-if(/前天/.test(s))return day(-2)
-if(/上周|上星期/.test(s))return{from:day(-14).from,to:day(-7).to}
-if(/这周|本周/.test(s))return{from:day(-7).from,to:now}
-if(/上个月|上月/.test(s)){const a=new Date(d.getFullYear(),d.getMonth()-1,1);const b=new Date(d.getFullYear(),d.getMonth(),1);return{from:a.getTime(),to:b.getTime()}}
-if(/这个月|本月/.test(s)){const a=new Date(d.getFullYear(),d.getMonth(),1);return{from:a.getTime(),to:now}}
-const m=s.match(/([一二三四五六七八九十]{1,2}|\d{1,2})月/)
-if(m){const cn={'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10,'十一':11,'十二':12}
-const month=cn[m[1]]||Number(m[1]);if(month>=1&&month<=12){
-let year=d.getFullYear();if(month>d.getMonth()+1)year--
-return{from:new Date(year,month-1,1).getTime(),to:new Date(year,month,1).getTime()}}}
-if(/去年/.test(s))return{from:new Date(d.getFullYear()-1,0,1).getTime(),to:new Date(d.getFullYear(),0,1).getTime()}
-if(/前阵子|前些天|最近/.test(s))return{from:now-30*86400000,to:now}
-return null
+const monthRange=(year,month)=>({from:new Date(year,month-1,1).getTime(),to:new Date(year,month,1).getTime()})
+const bareMonthYear=month=>month>d.getMonth()+1?d.getFullYear()-1:d.getFullYear()
+const patterns=[
+[/^(?:昨天上午|昨儿上午|昨天早上|昨儿早上)/u,'past',0,()=>day(-1,5,12)],
+[/^(?:昨天下午|昨天晚上|昨晚)/u,'past',1,()=>day(-1,12,24)],
+[/^(?:昨天|昨儿)/u,'past',2,()=>day(-1)],
+[/^(?:今天上午|今天早上|今早|早上)/u,'present',3,()=>day(0,5,12)],
+[/^(?:今天下午|今天晚上|今晚)/u,'present',4,()=>day(0,12,24)],
+[/^(?:今天|今儿)/u,'present',5,()=>day(0)],
+[/^(?:前天上午|前天早上)/u,'past',6,()=>day(-2,5,12)],
+[/^(?:前天下午|前天晚上)/u,'past',6,()=>day(-2,12,24)],
+[/^前天/u,'past',6,()=>day(-2)],
+[/^(?:上周|上星期)/u,'past',7,()=>({from:day(-14).from,to:day(-7).to})],
+[/^(?:这周|本周)/u,'present',8,()=>({from:day(-7).from,to:now})],
+[/^(?:上个月|上月)/u,'past',9,()=>monthRange(d.getFullYear(),d.getMonth())],
+[/^(?:这个月|本月)/u,'present',10,()=>({from:new Date(d.getFullYear(),d.getMonth(),1).getTime(),to:now})],
+[new RegExp('^(?:去年|今年|明年)'+MONTH_SRC,'u'),'month',11,hit=>{
+const month=monthNumber(hit);if(!month)return null
+const year=d.getFullYear()+(hit.startsWith('去年')?-1:hit.startsWith('明年')?1:0)
+return monthRange(year,month)}],
+[new RegExp('^(\\d{4})年'+MONTH_SRC,'u'),'month',11,hit=>{
+const month=monthNumber(hit);if(!month)return null
+return monthRange(Number(hit.slice(0,4)),month)}],
+[new RegExp('^'+MONTH_SRC,'u'),'month',11,hit=>{
+const month=monthNumber(hit);if(!month)return null
+return monthRange(bareMonthYear(month),month)}],
+[/^去年/u,'past',12,()=>({from:new Date(d.getFullYear()-1,0,1).getTime(),to:new Date(d.getFullYear(),0,1).getTime()})],
+[/^(?:前阵子|前些天)/u,'past',13,()=>({from:now-30*86400000,to:now})],
+[/^最近/u,'present',14,()=>({from:now-30*86400000,to:now})],
+]
+const mentions=[]
+for(let pos=0;pos<s.length;){
+let best=null
+for(const[re,kind,priority,rangeOf]of patterns){
+const hit=s.slice(pos).match(re)
+if(!hit)continue
+const range=rangeOf(hit[0])
+if(!range)continue
+if(!best||hit[0].length>best.text.length||(hit[0].length===best.text.length&&priority<best.priority))
+best={text:hit[0],kind,priority,start:pos,end:pos+hit[0].length,...range}
+}
+if(!best){pos++;continue}
+// 「上周早上/前天早上」里的早上是那天的早上，不是今天早上：
+// 紧贴在过去提及之后（或明天/后天之后）的裸「早上」不单独成提及。
+const bareMorning=best.text==='早上'&&(
+(mentions.length&&mentions[mentions.length-1].end===best.start&&mentions[mentions.length-1].kind!=='present')||
+/(?:明天|后天)$/u.test(s.slice(0,best.start)))
+if(!bareMorning)mentions.push(best)
+pos=best.end
+}
+return mentions
 }
 
-// 召回专用时间锁（P1-12）：parseNaturalTimeRange 是工具参数解析
+export function parseNaturalTimeRange(text,now=Date.now()){
+const mentions=timeMentions(text,now)
+if(!mentions.length)return null
+const first=[...mentions].sort((a,b)=>a.priority-b.priority||a.start-b.start)[0]
+return{from:first.from,to:first.to}
+}
+
+// 召回专用时间锁（P1-12+R6）：parseNaturalTimeRange 是工具参数解析
 // （search_by_time 的 when 本来就是范围），召回路不能照单硬过滤——
 // 「我今天很难过，耳机找到了吗」里的今天是当下语境，不是范围限定，
-// 硬锁今天会把昨天耳机事实全挡掉。今天/早上/这周/本月/最近这类
-// 当下词只在它真的限定「问那段时间说过什么」时才锁：
-// 「今天我们聊了什么」「早上我说的地址」「最近聊了什么」锁；
-// 「今天很难过，耳机呢」「这周的安排是什么」「本月工资发了吗」不锁，
-// 靠相关度与时间权重排序。过去词（昨天/前天/上周/上月/去年/月份）
-// 仍硬锁，问昨天不用今天同词替代。
-const PAST_TIME_LOCK_RE=/昨天|昨儿|昨晚|前天|上周|上星期|上个月|上月|去年|前阵子|前些天/u
-const PRESENT_RECALL_LOCK_RE=/(?:今天|今儿|今早|早上|今晚|这周|本周|这个月|本月|最近)[^，。！？；;]{0,8}(?:说过|说的|说了|聊过|聊的|聊了|提过|提的|讲过|讲的|记得|发生|约定|定的|安排过)/u
+// 硬锁今天会把昨天耳机事实全挡掉。按提及逐个判定再取并集：
+// - 过去词（昨天/前天/上周/上月/去年/前阵子）硬锁，问昨天不用今天
+//   同词替代；「我今天想起上周的耳机」只锁上周，今天只是想起的时点。
+// - 当下词（今天/早上/这周/本月/最近）只在它限定「问那段时间说过
+//   什么」时锁：「今天我们聊了什么」「早上我说的地址」「最近聊了
+//   什么」锁；「今天很难过，耳机呢」「这周的安排是什么」「本月工资
+//   发了吗」不锁，靠相关度与时间权重排序。
+// - 明确月份多半是事件期不是聊天期：「三月工资发了吗」（12月问）
+//   不锁今年三月——聊三月工资完全可能在四月；「三月我们聊了什么」
+//   「三月我说的地址」才锁。未来月份（明年三月）永不锁。
+// - 多提及并集：「今天和昨天都聊了耳机」锁两天、「前天和昨天都
+//   说了什么」锁两天，不再只取一个把另一天材料挡掉。
+const RECALL_VERB_RE=/说过|说的|说了|说到|聊过|聊的|聊了|聊到|提过|提的|提到|讲过|讲的|记得|发生|约定|定的|安排过/u
+function mentionRecallContext(s,mention){
+const after=s.slice(mention.end,mention.end+14).split(/[，。！？；;]/u)[0]
+if(RECALL_VERB_RE.test(after.slice(0,11)))return true
+const before=s.slice(Math.max(0,mention.start-6),mention.start)
+return /(?:说说|讲讲|回顾|总结|记得)[^，。！？；;]{0,3}$/u.test(before)
+}
 export function parseRecallTimeRange(text,now=Date.now()){
 const s=String(text||'')
-const range=parseNaturalTimeRange(s,now)
-if(!range)return null
-if(PAST_TIME_LOCK_RE.test(s))return range
-// 明确月份（「三月说的」）是过去范围；这个月/本月不算（无数字月份）。
-if(/(?:\d{1,2}|[一二三四五六七八九十]{1,2})月/u.test(s)&&!/这个月|本月/u.test(s))return range
-if(PRESENT_RECALL_LOCK_RE.test(s)||isGenericTimeAsk(s))return range
-return null
+const mentions=timeMentions(s,now)
+if(!mentions.length)return null
+const locked=mentions.filter(mention=>
+mention.kind==='past'||
+((mention.kind==='present'||mention.kind==='month')&&mention.from<=now&&mentionRecallContext(s,mention)))
+if(!locked.length)return null
+return{from:Math.min(...locked.map(m=>m.from)),to:Math.max(...locked.map(m=>m.to))}
 }
 
-// 分段取样：把一段时间内的原文按时间切成 segments 段，每段取一条
-// 代表（用户原话优先、实质内容长优先），覆盖全天而不是只取尾段/
-// 中间段。泛问昨天（61 条耳机在上午）和 48h 账本共用。rows 需带
-// id/content/at（role 可选）；返回按时间升序，excludeIds 里的不取，
-// 同文同日重复（私聊/群聊副本）只留一条。
+// 分段取样：把一段时间内的原文按时间切成 segments 段，每段取代表，
+// 覆盖全天而不是只取尾段/中间段。泛问昨天（61 条耳机在上午）和
+// 48h 账本共用。rows 需带 id/content/at（role 可选）；返回按时间
+// 升序，excludeIds 里的不取，同文同日重复（私聊/群聊副本）只留一条。
+//
+// R4：旧打分按长度主导，「护照在抽屉里」这类短实质句（记不住最近
+// 的典型材料）输给同段长闲聊，首轮账本/泛问样本里没有它。改法两件：
+// ①主代表打分以实质密度为主、长度只作弱项：实词密度（去掉虚词/
+// 语气词后占比）+实词丰富度+用户原话（短句加成更高，长篇用户话
+// 本身已有长度），长填充/复读唯一字少、密度低，不再靠长取胜；
+// ②每段再给短用户实质句留一个座位（≤28 字、非应付话、实词≥3），
+// 主代表是长篇时短事实也不被挤掉。行数因此至多翻倍，调用方按
+// 预算动态截行（账本份额截短、泛问/向量路放宽段数上限并截行），
+// 总预算不变、覆盖优先于单行长度。
+const SAMPLE_STOP=new Set([...'的了是我你他她它们这那就都也还很真吗呢吧啊呀哦嗯哈个一不没在有和跟去来说想会能要把被让给对从到里上中下前后时么什怎为以而但或'])
+const SAMPLE_FILLER=/^(?:嗯+|哦+|啊+|哈+|好+|对+|行+|是的?|好的?|好呀|行吧|没事的?|随便|知道了?|对呀|对对对?|嗯嗯|哈哈|ok)[。！？.!?~～、，,\s]*$/iu
+const SAMPLE_META=/闲聊|随便说说|随便聊聊|没什么事|就这样吧|哈哈|呵呵/u
+function sampleFeatures(content){
+const text=String(content||'').trim()
+const chars=[...text.replace(/\s/gu,'')]
+const contentChars=chars.filter(ch=>!SAMPLE_STOP.has(ch)&&!/[\p{P}\p{S}]/u.test(ch))
+return{text,chars,contentChars,
+density:chars.length?contentChars.length/chars.length:0,
+contentUnique:new Set(contentChars).size,
+uniqueRatio:chars.length?new Set(chars).size/chars.length:0}
+}
+function sampleScore(content,role){
+const f=sampleFeatures(content)
+if(!f.chars.length||SAMPLE_FILLER.test(f.text))return -100+f.chars.length
+let score=(role==='user'?(f.text.length<=40?26:10):0)+
+Math.min(f.text.length,36)*0.3+f.density*56+
+Math.min(f.contentUnique,9)*2+f.uniqueRatio*16
+if(/\d{2,}|\d+\s*(?:点|号|元|块|岁|年|月|日|:\d)/u.test(f.text))score+=14
+if(/[《》“”「」]/u.test(f.text))score+=8
+if(SAMPLE_META.test(f.text))score-=18
+return score
+}
+const isShortSubstantive=(row)=>{
+if(row.role!=='user')return false
+const f=sampleFeatures(row.content)
+return f.text.length>=4&&f.text.length<=28&&!SAMPLE_FILLER.test(f.text)&&
+f.contentChars.length>=3&&f.density>=0.35
+}
 export function segmentedSample(rows,segments=6,{excludeIds}={}){
 const seen=new Set(),seenText=new Set(),pool=[]
 for(const row of [...(Array.isArray(rows)?rows:[])].sort((a,b)=>String(a?.at||'').localeCompare(String(b?.at||'')))){
@@ -118,20 +218,17 @@ if(pool.length<=count)return pool
 const picked=[]
 for(let i=0;i<count;i++){
 const chunk=pool.slice(Math.floor(i*pool.length/count),Math.floor((i+1)*pool.length/count))
-let best=null,bestScore=-1
+let best=null,bestScore=-Infinity,shortBest=null,shortScore=-Infinity
 for(const row of chunk){
-const content=String(row.content||'').trim()
-// 实质度：长度封顶后靠用字丰富度区分——长填充/复读的唯一字少，
-// 「护照放在抽屉第二层蓝色文件袋里」这类实质句唯一字多，不被
-// 同段长消息 tie 掉只剩段首。
-const unique=new Set(content.replace(/\s/gu,'')).size
-const score=Math.min(content.length,160)+Math.min(unique,48)*1.5+
-(row.role==='user'?24:0)+(/\d/u.test(content)?8:0)
+const score=sampleScore(row.content,row.role)
 if(score>bestScore){best=row;bestScore=score}
+if(isShortSubstantive(row)&&score>shortScore){shortBest=row;shortScore=score}
 }
 if(best)picked.push(best)
+// 短实质句座位：主代表之外再留一条（段太小不留，避免小样本翻倍）。
+if(chunk.length>=3&&shortBest&&shortBest!==best)picked.push(shortBest)
 }
-return picked
+return picked.sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')))
 }
 
 export function createHistoryIndex(){
@@ -274,8 +371,10 @@ const sampleExclude=new Set([...(excludeIds||[]),...chosen.map(h=>h.id)])
 const sample=index.sampleByTime?index.sampleByTime({from:range.from,to:range.to,segments:6,excludeIds:sampleExclude})
 :index.searchByTime({from:range.from,to:range.to,limit:20}).filter(h=>!sampleExclude.has(h.id)).slice(0,6).reverse()
 if(sample.length){
+// R4：每段主代表+短实质句座位至多 12 条，上限随之放宽，
+// 否则短句座位在尾段被 slice 砍掉。
 chosen=[...chosen,...sample.map(h=>({...h,visibility:'inject',timeFallback:true}))]
-.sort((a,b)=>String(a.at||'').localeCompare(String(b.at||''))).slice(0,6)
+.sort((a,b)=>String(a.at||'').localeCompare(String(b.at||''))).slice(0,12)
 timeFallback=true
 }
 }
@@ -293,10 +392,11 @@ else kept.push(h)
 chosen=kept
 }
 let used=0;const lines=[];const injected=[]
+// 分段样本行按条数动态截短保全天覆盖（R4 短句座位后至多 12 条）：
+// 总预算不变、单行变短，不再前几段长行把后面段挤掉。
+const fallbackClip=Math.min(220,Math.max(60,Math.floor(budget/Math.max(1,chosen.length))-24))
 for(const h of chosen){
-// 分段样本行截短保全天覆盖：6 段 × 220 字装得进默认预算，
-// 不再前几段长行把后面段挤掉。
-const line='· ['+(h.role==='user'?'用户':'助手')+(h.at?' '+String(h.at).slice(0,10):'')+'] '+h.content.slice(0,h.timeFallback?220:500)
+const line='· ['+(h.role==='user'?'用户':'助手')+(h.at?' '+String(h.at).slice(0,10):'')+'] '+h.content.slice(0,h.timeFallback?fallbackClip:500)
 if(used+line.length>budget)break
 used+=line.length;lines.push(line);injected.push(h)
 }

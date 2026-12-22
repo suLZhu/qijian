@@ -12,7 +12,9 @@ export const stripRecallCues = text => String(text || '')
 // 话题问句：「耳机找到了吗/露营准备得怎么样」是真在问这件事的进展，
 // 与随口提一句（「耳机好烦」）不同。证据线冷却靠它区分：问句直接
 // 豁免，提及只吃紧邻一轮的短冷却（见 injectionEvidenceCooling）。
-export const TOPIC_QUESTION_RE = /[？?]|吗|呢|怎么样|怎么了|如何|有没有|有消息|找到了|找着|在哪|哪里|后来|进展|结果|还去|还记得|记不记得|是什么|什么来着|多少|几号|什么时候/u
+// 「我想问耳机」无语气词也是真问（R5 探针：分词命中了仍被当提及
+// 挡紧邻轮）；只认第一人称想问，「他想问我工资」不算他在问。
+export const TOPIC_QUESTION_RE = /[？?]|吗|呢|怎么样|怎么了|如何|有没有|有消息|找到了|找着|在哪|哪里|后来|进展|结果|还去|还记得|记不记得|是什么|什么来着|多少|几号|什么时候|我(?:想|要)问/u
 export const asksTopicQuestion = text => TOPIC_QUESTION_RE.test(String(text || '').slice(0, 500))
 
 // 泛问某段时间（「说说昨天/回顾一下昨天/昨天我们聊了什么」）：带时间

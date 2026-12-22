@@ -2,6 +2,10 @@ export const STATE_KEY: string
 export const STATE_UPDATED_KEY: string
 export const STATE_MARKER_KEY: string
 export const STATE_ERROR_KEY: string
+export const STATE_NEWER_KEY: string
+export const HEAVY_LOCAL_MERGED_EVENT: string
+export function mergeColdValues(existing: any, incoming: any, key?: string): any
+export function mergeColdHeavyText(existingText: string, incomingText: string): string | null
 export const LEGACY_STATE_MAX_CHARS: number
 export const HEAVY_LOCAL_SPILL_CHARS: number
 export const HEAVY_STATE_FIELDS: string[]

@@ -471,10 +471,12 @@ export async function runHistoryPreRetrieval({
     at: cooldownMap['msg:' + item.id], now, query,
     evidence: !item.timeFallback && item.strong, ambientWindowMs: cooldownWindowMs,
   })
-  // 泛问分段样本需要全天覆盖：段数上限放宽到样本数（至多 6），
-  // 普通话题召回仍守 maxSegments。
+  // 泛问分段样本需要全天覆盖：段数上限放宽到样本数（R4 短句座位后
+  // 至多 12），普通话题召回仍守 maxSegments；样本行按条数动态截短，
+  // 总预算不变。
   const fallbackCount = candidates.filter(item => item.timeFallback && item.strong).length
-  const segmentCap = Math.max(maxSegments, Math.min(6, fallbackCount))
+  const segmentCap = Math.max(maxSegments, Math.min(12, fallbackCount))
+  const fallbackClip = Math.min(220, Math.max(70, Math.floor(budget / Math.max(1, segmentCap)) - 30))
   // 预算优先级：明确时间范围（昨天）与强相关先装，弱近期后装，
   // 不让弱 recent 先占满预算把昨天材料挤掉。同档内保持原排序
   // （含 rerank 结果）。
@@ -490,7 +492,7 @@ export async function runHistoryPreRetrieval({
     if (selected.length >= segmentCap) { filtered.push({ id: item.id, title: item.title, reason: '超过预检索段数上限（' + segmentCap + '）' }); continue }
     const line = '· [' + (item.role === 'user' ? '用户' : '助手') + (item.at ? ' ' + String(item.at).slice(0, 10) : '') +
       (item.title ? ' · ' + item.title.slice(0, 24) : '') + '] ' +
-      (item.timeFallback ? item.content.slice(0, 220) : item.content)
+      (item.timeFallback ? item.content.slice(0, fallbackClip) : item.content)
     if (used + line.length > budget) { filtered.push({ id: item.id, title: item.title, reason: '预检索预算不足' }); continue }
     used += line.length
     selected.push({ ...item, lanes: [...item.lanes], line })

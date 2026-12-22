@@ -116,7 +116,7 @@ const MemoryPanel = lazy(() => import('./MemoryPanel').then(module => ({ default
 import {vectorIndexKey,hasIndexedMemory,indexLocalMemoryVectors,canVectorizeMemoryQuery} from './localVectorIndex.mjs'
 import { readMemoryModels, memoryModelOptions, embeddingTarget, embedText, cosine, type MemoryModelSlot } from './memoryModels.mjs'
 import { LOCAL_MEMORY_RULES_CHANGED, collectLocalMemoryMaterial, hasExplicitRemember, localRuleSince, localTrigger, pendingStats, runLocalMemoryMaintenance, runRuleOrganize, readLocalAuto } from './memoryLocalOrganize.mjs'
-import { observeAuxiliaryRequest, resolveAuxiliarySlot } from './auxiliaryModel.mjs'
+import { observeAuxiliaryRequest, resolveAuxiliarySlot, shouldRedactOrganizeAmounts } from './auxiliaryModel.mjs'
 import { selectMemoryRecall } from './memoryRecall.mjs'
 import { validateBackgroundOutput, validateBackgroundText, deliverValidatedBackgroundText, withBackgroundTimeout, readStreamChunkWithIdleTimeout, BACKGROUND_STREAM_IDLE_MS, nextBackgroundFailure, backgroundRetryGate } from './backgroundOutput.mjs'
 import { readVectorConfig, resolveVectorTarget, vectorModelKey, embedQuery, rerankDocuments, vectorStore, sharedVectorIndexer, syncVectorIndex, messageVectorItems, memoryVectorItems, runHistoryPreRetrieval, buildRecallDebugRecord, appendRecallDebug, semanticHits } from './vectorRecall.mjs'
@@ -557,6 +557,8 @@ export default function App() {
   const importingLocalChats=useRef(false)
   const deletingConversationsRef = useRef(new Set<string>())
   const mirrorSkipNextRef = useRef(new Set<string>())
+  // 镜像防抖待写表（声明提前：水合时要能取消水合前排队的空读值）。
+  const mirrorPendingRef = useRef(new Map<string,unknown>())
   useEffect(() => { conversationsRef.current = conversations }, [conversations])
   const [modelConfig, setModelConfig] = useState<Record<Person,ModelConfig>>(() => restoreModelConfigs(read('ai-home.modelConfig', null), assistants.map(a => a.id)))
   const [apiKey, setApiKey] = useState<Record<Person,string>>(() => { const saved=read<Record<string,string>|null>('ai-home.apiKey',null); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
@@ -1174,7 +1176,15 @@ export default function App() {
       if (isLocalMode() && largeChatEnabled() && result.state) {
         const st = result.state
         // 水合值来自镜像本身，写回镜像是浪费：实际水合时标记跳过下一次镜像写。
-        const hydrate = (key:string, apply:()=>void) => { mirrorSkipNextRef.current.add(key); apply() }
+        // 但水合前防抖队列里可能躺着空读派生的旧值（初始空读后有过
+        // 状态变化），flush 在水合后落盘会把合并结果盖回空值（R1 连带）：
+        // 水合时先取消该键待写；真取消了待写则不跳过，合并值照常排队
+        // 写回镜像，盖掉任何已抢先 flush 的部分值。
+        const hydrate = (key:string, apply:()=>void) => {
+          const hadPending = mirrorPendingRef.current.delete(key)
+          if (!hadPending) mirrorSkipNextRef.current.add(key)
+          apply()
+        }
         if (!st.memory) { const v = read<Record<string,string>>('ai-home.memory',{}); if (Object.keys(v).length) hydrate('ai-home.memory',()=>setMemory(previous=>({...previous,...assistantStateMap<string>([],v,()=>'',x=>typeof x==='string')}))) }
         if (!st.memoryEntries) { const v = read<Record<string,MemoryEntry[]>>('ai-home.memoryEntries',{}); if (Object.keys(v).length) hydrate('ai-home.memoryEntries',()=>setMemoryEntries(previous=>({...previous,...assistantStateMap<MemoryEntry[]>([],v,()=>[],Array.isArray)}))) }
         if (!st.prompt) { const v = read<Record<string,string>>('ai-home.prompt',{}); if (Object.keys(v).length) hydrate('ai-home.prompt',()=>setPrompt(previous=>({...previous,...assistantStateMap<string>([],v,()=>'',x=>typeof x==='string')}))) }
@@ -1543,8 +1553,8 @@ export default function App() {
   // 照常即时写镜像；初始派生迁移（世界书默认字段等）随下一次变化或
   // 快照保存落盘，每次启动都会重新派生，不丢。
   const mirrorPrimedRef = useRef(new Set<string>())
-  // 225：镜像大字段连变时只 stringify+写最新一份（800ms 防抖，隐藏时 flush）。
-  const mirrorPendingRef = useRef(new Map<string,unknown>())
+  // 225：镜像大字段连变时只 stringify+写最新一份（800ms 防抖，隐藏时 flush；
+  // 待写表 mirrorPendingRef 声明在水合处之前，见上）。
   const mirrorTimerRef = useRef<number|undefined>(undefined)
   const flushMirrorsRef = useRef<()=>void>(()=>{})
   flushMirrorsRef.current=()=>{
@@ -1560,7 +1570,7 @@ export default function App() {
     return ()=>{document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('pagehide',flush)}
   },[])
   const writeMirror = (key:string, value:unknown) => {
-    if (mirrorSkipNextRef.current.has(key)) { mirrorSkipNextRef.current.delete(key); mirrorPrimedRef.current.add(key); return }
+    if (mirrorSkipNextRef.current.has(key)) { mirrorSkipNextRef.current.delete(key); mirrorPendingRef.current.delete(key); mirrorPrimedRef.current.add(key); return }
     if (!mirrorPrimedRef.current.has(key)) { mirrorPrimedRef.current.add(key); return }
     mirrorPendingRef.current.set(key,value)
     if(mirrorTimerRef.current!==undefined)window.clearTimeout(mirrorTimerRef.current)
@@ -3769,9 +3779,15 @@ export default function App() {
       const slot=readMemoryModels(target).organize
       const slotResolved=resolveAuxiliarySlot(slot.model?slot:undefined,vendors)
       if(slotResolved.fallback)genDebug('memory_organize_slot_fallback',{assistantId:target,slotModel:slot.model})
+      // 金额脱敏（R3）：整理与聊天同一接收方才保留工资额（salary
+      // factKey 需要具体值），换供应商/走线路一律脱敏。
+      const chatModel=resolveModelConfig(bindings[target]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[target]||{endpoint:'',model:''},vendors)
+      const redactAmounts=shouldRedactOrganizeAmounts({slotVendorId:slotResolved.vendor?.id||'',
+        chatVendorId:chatModel.vendorId||'',
+        directChat:!selectedAggregate(routeState,target)&&isDirectModel(routeState,target)})
       const result=await runOrganizeRound({person:target,manual,enabled:autoEnabled,name:displayName(target),
         conversations:conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),
-        memories,timeZone:loadChatInjection(target,timeZone).timeZone,
+        memories,timeZone:loadChatInjection(target,timeZone).timeZone,redactAmounts,
         // 生成期间删会话/归档/关自动整理后产出不照落（P1-4）。
         stillCurrent:memoryRunGuard(target,undefined,!manual),
         // 非流式请求带超时（P1-5）：挂起按失败退避，不堵维护 tick。

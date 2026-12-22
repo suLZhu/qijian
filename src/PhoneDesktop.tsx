@@ -197,8 +197,22 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     window.addEventListener(MINI_PHONE_UPDATED,update)
     window.addEventListener('storage',update)
     // IndexedDB 预热完成后状态才同步可读，补一次刷新避免首屏停在默认空间。
-    void warmupIdbState().then(update).catch(()=>{})
-    return()=>{window.removeEventListener(PHONE_LAYOUT_UPDATED,update)
+    // R1/R10：预热失败不永久静默只读——明示原因并定时重试，恢复后
+    // 自动重读真房间、清掉提示。
+    let retryTimer:ReturnType<typeof setTimeout>|undefined
+    let disposed=false
+    const attemptWarmup=()=>{
+      void warmupIdbState().then(status=>{
+        if(disposed)return
+        update()
+        if(status.ok){setError(prev=>prev.startsWith('小手机数据加载失败')?'':prev);return}
+        setError('小手机数据加载失败，房间暂时只读以免覆盖已有内容，正在自动重试：'+(status.error||'原因不明'))
+        retryTimer=setTimeout(attemptWarmup,5000)
+      }).catch(()=>{if(!disposed)retryTimer=setTimeout(attemptWarmup,5000)})
+    }
+    attemptWarmup()
+    return()=>{disposed=true;if(retryTimer)clearTimeout(retryTimer)
+      window.removeEventListener(PHONE_LAYOUT_UPDATED,update)
       window.removeEventListener(MINI_PHONE_UPDATED,update);window.removeEventListener('storage',update)}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[assistantsKey])

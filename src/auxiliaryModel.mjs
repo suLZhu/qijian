@@ -13,6 +13,16 @@ export function resolveAuxiliarySlot(preferred, vendors) {
   return { slot: undefined, vendor: undefined, fallback: true }
 }
 
+// 整理证据金额脱敏判定（R3）：redactAmounts=false 只在能证明整理请求
+// 与聊天去同一接收方时才传——整理槽位供应商与聊天供应商相同（槽位
+// 请求直达该供应商、不走线路），或未设槽位且聊天直连（整理用助手
+// 自己的聊天配置原样请求）。设了不同供应商槽位、或聊天走线路/聚合
+// 可能落到别的供应商时一律脱敏，不把工资额发给新接收方。
+export function shouldRedactOrganizeAmounts({ slotVendorId = '', chatVendorId = '', directChat = false } = {}) {
+  if (slotVendorId) return !(chatVendorId && slotVendorId === chatVendorId)
+  return !directChat
+}
+
 export async function observeAuxiliaryRequest({ storage, person, trigger, body, request, identify }) {
   const started = Date.now()
   let response

@@ -3,7 +3,7 @@
 // 都要清；Latent 私池是活副本且无删除工具——本地存内容哈希指纹，
 // Latent 读结果回来时拦截命中片段，明示用户那份还在服务器上。
 import { readMidTermState, writeMidTermState} from './midTermMemory.mjs'
-import { readHeavyLocal, writeHeavyLocal, readLocalStateSync} from './idbStateStore.mjs'
+import { readHeavyLocal, writeHeavyLocal, readLocalStateSync, warmupIdbState, idbStateWarmed} from './idbStateStore.mjs'
 import { vectorStore} from './vectorRecall.mjs'
 import { warmupLocalMemory} from './memoryDatabase.mjs'
 import { MEMORY_SCOPE, memoryScope} from './memorySchema.mjs'
@@ -200,6 +200,13 @@ try { const v = JSON.parse(raw); return v && typeof v === 'object' &&!Array.isAr
 // 含特征短语的文本行。快照只改内存缓存对应字段并经镜像写回由调用方
 // 下一次保存落盘——这里直接改镜像键，启动水合以镜像为准。
 export async function scrubDeadMemoryState(person, record, storage = defaultStorage()) {
+// R1：销毁是权威删除，先等重键预热再读镜像——冷读空值派生的清理
+// 写回会经冷写合并把已销毁条目并集复活。预热失败明示失败（调用方
+// failures 汇总），不假装清完。
+if (storage && storage === globalThis.localStorage && !idbStateWarmed(storage)) {
+const status = await warmupIdbState(storage)
+if (!status.ok) throw new Error('大体积数据预热失败，旧记忆镜像未清理：' + (status.error || '原因不明'))
+}
 const phrases = destroyedPhrases(record)
 let changed = 0
 const scrubEntries = entries => (Array.isArray(entries)? entries: []).filter(entry => {

@@ -4,7 +4,7 @@
 // 摘要带来源日期/消息 ID 可看原文；顾惟手动纠正的字段标记 manual，
 // 整理轮更新时不覆盖。数据小（7 天封顶），同步存 localStorage 供注入直读。
 import { sanitizeBackgroundItem, sanitizeBackgroundText } from './backgroundOutput.mjs'
-import { injectionEvidenceCooling } from './explicitRecall.mjs'
+import { injectionEvidenceCooling, recallQueryTerms } from './explicitRecall.mjs'
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
 export const MID_TERM_KEY = 'ai-home.midTermMemory.'
 export const MID_TERM_DAYS = 7
@@ -245,8 +245,10 @@ const yesterday = shiftDayKey(today, -1)
 // 问句豁免，证据提及只挡紧邻一轮，无证据 ambient 才吃满窗口。
 // 今天 detail 是当下上下文常驻，明确问昨天/最近豁免全部。
 const GENERIC_TERMS = new Set(['今天','昨天','明天','什么','怎么','时候','真的','觉得','知道','东西','一下','我们','你们','这个','那个','没有','有没','聊了','说了','早上','晚上','最近','找到','事情','记得'])
-const queryTerms = [...new Set(String(query || '').toLowerCase()
-  .match(/[a-z0-9]{2,}|[\u3400-\u9fff]{2}/gu) || [])].filter(term => !GENERIC_TERMS.has(term))
+// R5：与召回路同一滑窗 bigram 口径（recallQueryTerms）。旧的非重叠
+// 二字切分把「问一下耳机找到了吗」切成 问一/下耳/机找/到了，无一
+// 命中昨天摘要，判 ambient 被 2 小时硬挡——问法错位半格就漏。
+const queryTerms = recallQueryTerms(query).filter(term => !GENERIC_TERMS.has(term))
 const dayText = date => {
 const day = days.find(row => row.date === date)
 return day ? [day.detail, ...day.highlights, ...day.events.map(e => e.text)].join('\n').toLowerCase() : ''

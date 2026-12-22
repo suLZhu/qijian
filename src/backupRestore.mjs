@@ -1,5 +1,5 @@
 import {applyLargeChatRestore,isChatQuota,largeChatEnabled} from './largeChatStore.mjs'
-import {applyIdbRestore,heavyLocalEntries,isHeavyLocalKey,readHeavyLocal,readLocalStateSync,removeHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
+import {applyIdbRestore,heavyLocalEntries,idbStateWarmed,isHeavyLocalKey,readHeavyLocal,readLocalStateSync,removeHeavyLocal,warmupIdbState,writeHeavyLocal} from './idbStateStore.mjs'
 import { mergeAssistantChatRestore } from './backupAssistant.mjs'
 import { restoreDreamData } from './dreamStore.mjs'
 import { restoreTurnEmotions } from './emotionStore.mjs'
@@ -85,6 +85,15 @@ export function mergeSnapshotRestore(storage, restored) {
 export async function executeBackupRestore({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, emotionBackup, dreamBackup, albumBackup, chatAssistant, useIndexedChats, mode = 'merge', snapshotMerge = false, clearVectors}) {
   const replace = mode === 'replace'
   if (replace && chatAssistant) throw new Error('按助手恢复不能整份回滚')
+  // R1：恢复是权威读-改-写（合并/替换/删键/回滚捕获都读当前重键），
+  // 先等预热把 IDB 真值装进缓存再动手；预热不安全时拒绝恢复并明示，
+  // 不拿冷读空值当当前状态合并或删键。安全模式恢复同走此门。
+  if (storage && storage === globalThis.localStorage && !idbStateWarmed(storage)) {
+    const status = await warmupIdbState(storage)
+    if (status && status.backupSafe === false) {
+      throw new Error('大体积数据预热失败（' + (status.error || '原因不明') + '），已拒绝恢复以免覆盖未读到的本机数据；请重启应用后重试')
+    }
+  }
   // Validate the added fields before touching the existing stores. Missing fields
   // in older backups mean 'leave unchanged', not 'turn everything off'.
   let restored = {...local}
@@ -99,7 +108,8 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
         pulseOwners.add(owner)
       }
       if (key===WORKFLOW_STORAGE_KEY) {
-        restored[key] = JSON.stringify(workflowsForRestore(value, storage.getItem(key)))
+        restored[key] = JSON.stringify(workflowsForRestore(value,
+          storage === globalThis.localStorage ? readHeavyLocal(key, storage) : storage.getItem(key)))
       }
       if (key.startsWith(LIFE_STORAGE_PREFIX)) {
         restored[key] = JSON.stringify(lifeStateForRestore(value))

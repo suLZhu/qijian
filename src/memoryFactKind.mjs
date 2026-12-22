@@ -95,6 +95,14 @@ export function sensitiveRecallAllowed(record, { channel = 'facts', keywordHit =
   return channel === 'facts' && (keywordHit === true || topicHit === true)
 }
 
+// 脱敏占位（R3）：证据外发脱敏后模型只能产出「工资到手[金额]」
+// 「有[某种病]」「住在[住址]」这类占位事实。占位不是新值，绝不能
+// 按同 factKey 把已有的具体现行值退役顶掉，否则之后问工资只能答
+// [金额]。占位候选遇具体现行值整条跳过（skipped 明示原因）；
+// 无现行值或现行值同为占位时照常落表，具体新值仍可取代占位。
+const REDACTED_PLACEHOLDER = /\[(?:金额|某种病|住址|邮箱|手机号|数字|剂量|已隐藏|链接)\]/u
+export const hasRedactedPlaceholder = text => REDACTED_PLACEHOLDER.test(String(text || ''))
+
 const trim = x => typeof x === 'string' ? x.trim() : ''
 const fold = x => trim(x).normalize('NFKC').toLowerCase().replace(/[。！？.!?\s]+$/u, '')
 const validTime = x => { const t = Date.parse(x || ''); return Number.isFinite(t) ? t : 0 }
@@ -168,6 +176,13 @@ export function applyHighValueCandidates(rows, candidates, { person, now = Date.
           ['active', 'archived'].includes(row.lifecycle))
       : []
     const current = currents[0] || null
+    // 占位候选不顶具体值（R3）：同 factKey 已有具体现行值时整条跳过，
+    // 不落占位副本、不退役旧值。以 content 为准：标题带占位而正文
+    // 具体时不挡具体新值落表（标题在落表时换成正文）。
+    if (current && hasRedactedPlaceholder(content) &&
+        currents.some(row => !hasRedactedPlaceholder(row.content))) {
+      skipped.push({ candidate, reason: 'redacted-placeholder' }); continue
+    }
     if (current && fold(current.content) === fold(content)) {
       const updated = appendEventNode(current, candidate,
         evidence.at ? new Date(evidence.at).toISOString() : stamp, stamp)
@@ -186,7 +201,9 @@ export function applyHighValueCandidates(rows, candidates, { person, now = Date.
       .filter(token => !hasSensitiveContent(token)).join(' ')
     const record = normalizeMemory({
       person, id: nextId(),
-      title: (trim(candidate.title) || content).slice(0, 90),
+      // 标题是脱敏占位而正文具体时用正文作标题，不留 [金额] 标题。
+      title: (hasRedactedPlaceholder(trim(candidate.title)) && !hasRedactedPlaceholder(content)
+        ? content : trim(candidate.title) || content).slice(0, 90),
       content,
       keywords,
       category: trim(candidate.category) || '高价值沉淀',
