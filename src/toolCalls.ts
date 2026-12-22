@@ -96,6 +96,12 @@ const LOCAL_TOOL_NAMES: Record<string, string> = {
   web_search: '联网 · 搜索',
   qijian_capabilities: '栖间 · 能力清单',
   open_web_page: '联网 · 打开网页',
+  study_room: '私人书房',
+  coread_shelf: '共读小屋 · 书架',
+  coread_read: '共读小屋 · 读书',
+  coread_progress: '共读小屋 · 进度',
+  coread_annotate: '共读小屋 · 批注',
+  coread_review: '共读小屋 · 书评笔记',
 }
 export function toolDisplayName(source: ToolCallSource, serverName: string, toolName: string): string {
   void source // 本地/MCP 的区分已由 toolName 与 serverName 表达；保留参数便于后续按来源定制。

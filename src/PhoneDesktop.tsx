@@ -12,6 +12,7 @@ import {applyMiniPhoneOperation,ensureAppItems,enterSpace,MINI_PHONE_KEY,MINI_PH
 import {openInAppBrowser} from './openWebPage.mjs'
 import './PhoneSpace.css'
 import {SugarJar} from './SugarJar'
+import {CoreadRoom,StudyRoom} from './StudyRoom'
 import {RelayBalanceWidget} from './RelayBalanceWidget'
 
 export const PHONE_LAYOUT_UPDATED='qijian:phone-layout-updated'
@@ -71,7 +72,7 @@ const dockApps=[
   ['memory','记忆回廊',IconBook],['dream','夜梦回响',IconMoon],['album','私人相册',IconPhoto],
 ] as const
 export type PhoneBuiltin=(typeof dockApps)[number][0]
-export type OpenPhoneApp={owner:string;id:string;title:string;builtin?:'sugar-jar'}
+export type OpenPhoneApp={owner:string;id:string;title:string;builtin?:'sugar-jar'|'study'|'coread'}
 type DesktopAssistant={id:string;name:string}
 type DesktopApp=OpenPhoneApp&{key:string;ownerName:string;item:WidgetItem}
 const orderKey=(person:string)=>phoneLayoutKey(person)+'.launcherOrder'
@@ -288,6 +289,8 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     const action=item.props.action||{kind:'none',target:''}
     if(action.kind==='builtin'){
       if(action.target==='sugar-jar'){onSelect({owner,id:'sugar-jar',title:item.props.label||'糖罐',builtin:'sugar-jar'});return}
+      if(action.target==='study'){onSelect({owner,id:'study',title:item.props.label||'私人书房',builtin:'study'});return}
+      if(action.target==='coread'){onSelect({owner,id:'coread',title:item.props.label||'共读小屋',builtin:'coread'});return}
       open(action.target as PhoneBuiltin,owner);return
     }
     if(action.kind==='app'){openAppItem(action.target,item.props.label);return}
@@ -394,12 +397,16 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     ?`linear-gradient(${space.wallpaper.gradient.angle}deg, ${space.wallpaper.gradient.from}, ${space.wallpaper.gradient.to})`
     :space.wallpaper.mode==='image'?`center / cover no-repeat url("${space.wallpaper.image.replace(/"/g,'%22')}")`
     :space.wallpaper.color
+  // 打开内置应用（书房/共读/糖罐）时不用房间壁纸字色：夜白下房间浅色字
+  // 压在黑底上几乎看不见，应用页跟主题走；房间画布本身仍吸色。
+  const builtinOpen=!!selected?.builtin
   const canvasStyle:CSSProperties=space.id==='public'?{}:{
-    background:wallpaperBackground,color:space.themeTextColor||undefined,
+    background:wallpaperBackground,
+    color:builtinOpen?undefined:space.themeTextColor||undefined,
     ['--mini-space-bg' as string]:space.themeBgColor,
-    ['--text-primary' as string]:space.themeTextColor||undefined,
-    ['--text-secondary' as string]:space.themeTextColor||undefined,
-    ['--muted' as string]:space.themeTextColor||undefined,
+    ['--text-primary' as string]:builtinOpen?undefined:space.themeTextColor||undefined,
+    ['--text-secondary' as string]:builtinOpen?undefined:space.themeTextColor||undefined,
+    ['--muted' as string]:builtinOpen?undefined:space.themeTextColor||undefined,
   }
   // 公共页糖罐入口：注入 PhoneCalendar 的 .mini-public-apps 网格，与小游戏同排 1x1。
   const publicSugar=sugarOwner?<button type="button" className="mini-public-sugar mini-public-app" aria-label="糖罐"
@@ -409,7 +416,13 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
   </button>:undefined
   // 中转站余额同为公共页 1×1 图标（清单第 5 条）：与糖罐一起注入网格，
   // 点开才查余额，不再在网格下方常驻大卡片。
-  const publicApps=<>{publicSugar}<RelayBalanceWidget/></>
+  // 共读小屋是三人共同空间，入口放公共客厅与糖罐/余额同排 1×1。
+  const publicCoread=<button type="button" className="mini-public-coread mini-public-app" aria-label="共读小屋"
+    onClick={()=>onSelect({owner:'',id:'coread',title:'共读小屋',builtin:'coread'})}>
+    <span className="mini-public-app-icon" aria-hidden="true">{detailIcons?<span className="phone-enamel-icon"><IconBook size={22}/></span>:<IconBook size={22}/>}</span>
+    <span className="mini-public-app-name">共读小屋</span>
+  </button>
+  const publicApps=<>{publicSugar}{publicCoread}<RelayBalanceWidget/></>
   const spaceTabs=<nav className="mini-space-tabs" aria-label="小手机空间"
     data-folder-open={openFolder&&!selected||undefined} style={tabHost?.vars}>
     {SPACE_IDS.map(id=>{
@@ -433,6 +446,8 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
       <div key={mini.activeSpaceId} className={'mini-space-canvas'+(selected?'':' phone-launcher-home')}
         data-space={mini.activeSpaceId} style={canvasStyle}>
         {selected?.builtin==='sugar-jar'?<SugarJar key={selected.owner} owner={selected.owner} assistants={assistants}/>
+        : selected?.builtin==='study'?<StudyRoom key={selected.owner} owner={selected.owner} assistants={assistants}/>
+        : selected?.builtin==='coread'?<CoreadRoom assistants={assistants}/>
         : selected ? active?<div className="phone-open-widget" key={active.key}>
           <div className="phone-widget-audience">
             {players.length>1?<div role="group" aria-label="选择一起玩的助手">
@@ -464,6 +479,8 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
           </div>
           <nav className="phone-launcher-dock" aria-label="小手机固定应用">
             {dockApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id,owner)}><Icon size={24}/></button>)}
+            <button type="button" className="phone-app-icon" data-icon-action aria-label="私人书房" title="私人书房"
+              onClick={()=>onSelect({owner,id:'study',title:'私人书房',builtin:'study'})}><IconBook size={24}/></button>
           </nav>
         </>}
         {openFolder&&!selected&&<div className="mini-folder-overlay" role="dialog" aria-label={'文件夹 '+openFolder.props.label}

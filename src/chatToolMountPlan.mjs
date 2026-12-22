@@ -29,6 +29,7 @@ const groups=[
   ['game',/玩游戏|小游戏|大富翁|开一局|\b(?:game|dice|monopoly)\b/i],
   ['profile',/怎么称呼我|给我起.{0,3}昵称|叫我.{1,20}|\b(?:nickname|call name)\b/i],
   ['image',/生图|画.{0,5}(?:图|画|头像)|生成.{0,5}(?:图片|头像)|\b(?:image|draw)\b/i],
+  ['study',/书房|共读|书架|批注|书评|读书笔记|上架|继续读|读.{0,4}章|日记|灵感|草稿|愿望清单|\b(?:study room|coread|bookshelf|annotation)\b/i],
 ]
 const hints=raw=>String(raw??'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').slice(0,5000)
 function builtin(name){
@@ -44,12 +45,13 @@ function builtin(name){
   if(name.startsWith('autonomous_app_'))return 'lock'
   if(name==='chat_send_voice')return 'voice'
   if(name==='chat_send_image')return 'image'
+  if(name==='study_room'||name.startsWith('coread_'))return 'study'
   if(name==='user_choose_call_name')return 'profile'
   return ''
 }
 const readName=/\b(list|search|read|get|find|fetch|query|recall|status|view|preview)\b|查|读|列表/
 const writeName=/\b(create|send|write|add|delete|update|remove|move|save|publish|apply|start|exec|reply|post)\b|写|删|发帖|回帖/
-const taskIntent=/闹钟|每天|新闻|最新消息|天气怎么样|联网|上网|网上|记得|以前|上次|长期记忆|记下来|查|搜|找|列出|读取|查看|看一下|看一看|打开|回忆|记得|上次.{0,12}说|记不记得|核对|提醒|定时|换|玩|开一局|发帖|回帖|发.{0,5}语音|读给我|创建|新增|新建|挂载|放进|放到|添加到|装到|改|删除|保存|发布|写入|解锁|锁.{0,5}应用|少刷|先别刷|帮我|能不能|给我.{0,6}(?:发|画|做)|\b(?:search|open|create|fetch|read|write|find|list|start|play|set|show)\b/i
+const taskIntent=/书房|共读|闹钟|每天|新闻|最新消息|天气怎么样|联网|上网|网上|记得|以前|上次|长期记忆|记下来|查|搜|找|列出|读取|查看|看一下|看一看|打开|回忆|记得|上次.{0,12}说|记不记得|核对|提醒|定时|换|玩|开一局|发帖|回帖|发.{0,5}语音|读给我|创建|新增|新建|挂载|放进|放到|添加到|装到|改|删除|保存|发布|写入|解锁|锁.{0,5}应用|少刷|先别刷|帮我|能不能|给我.{0,6}(?:发|画|做)|\b(?:search|open|create|fetch|read|write|find|list|start|play|set|show)\b/i
 // 描述相关性（P1-12）：未分类 MCP 工具靠描述可达——查询词（英文词/
 // 中文 bigram）命中工具描述即算相关，不再因名字/服务名没关键词就
 // 按用途查不到、助手说没功能。只打分不放行执行，预算上限不变。

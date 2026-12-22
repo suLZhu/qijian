@@ -13,7 +13,7 @@ export const ITEM_SIZES = ['1x1', '2x1', '2x2', '4x1', '4x2']
 const TAB_LABELS = { public: '○', space_1: '01', space_2: '02' }
 const DEFAULT_BG = { public: '', space_1: '#f4ecdd', space_2: '#e6e9e2' }
 const MAX_ITEMS = 120
-const BUILTIN_ACTIONS = ['messages', 'phone-call', 'memory', 'dream', 'album', 'sugar-jar']
+const BUILTIN_ACTIONS = ['messages', 'phone-call', 'memory', 'dream', 'album', 'sugar-jar', 'study', 'coread']
 
 const str = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : ''
 const color = value => {
