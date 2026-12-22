@@ -47,7 +47,9 @@ jobs:
       - name: Validate checked-in unified Lucide PNG icons
         run: node tests/icon-system-guard.mjs
       - name: Run full unit test suite
-        run: npm test
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee /tmp/unit.log || { grep -E "^(not ok|# fail|.*AssertionError|.*ERR_ASSERTION)" -A6 /tmp/unit.log | tail -c 12000 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; }
       - name: Type-check and build web assets
         run: npm run build
       - name: Chromium startup smoke test
