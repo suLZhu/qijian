@@ -15,8 +15,7 @@ import { specForModel, withModelSpec, clearModelSpec, inferModelSpec } from './m
 import { parseKelivoModelConfigs, kelivoConfigsToVendors, kelivoImportSummary } from './kelivoImport.mjs'
 import { syncVendorProfiles, chatRequestUrl, modelListUrl, orderedKeys, DEFAULT_API_PATH, ANTIGRAVITY_GATEWAY_URL_HINT, normalizeAntigravityBaseUrl, normalizeAntigravityToken, type Vendor, type VendorUsage } from './vendors.mjs'
 import { applyVendorModelSelection, changeModelSelection, summarizeModelSelection, visibleVendorModelIds } from './vendorModelSelection.mjs'
-import { BALANCE_PRESETS, balancePreset, vendorBalanceConfig, fetchVendorBalance, type BalanceConfig } from './relayMonitor.mjs'
-import { directModelFetch } from './nativeSystem.mjs'
+import { BALANCE_PRESETS, balancePreset, vendorBalanceConfig, type BalanceConfig } from './relayMonitor.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
 const ModelSpecPage = lazy(() => import('./ModelSpecPage').then(module => ({ default: module.ModelSpecPage })))
 
@@ -102,20 +101,11 @@ function VendorUsageOptions({usage,onChange}:{usage?:VendorUsage;onChange:(usage
 // 路径与字段可配置，默认 New API token 用量接口；查不到自动按估算单价标注。
 function BalanceSettings({vendor,onChange}:{vendor:Vendor;onChange:(balance:BalanceConfig)=>void}){
   const config=vendorBalanceConfig(vendor)
-  const [notice,setNotice]=useState('')
-  const [busy,setBusy]=useState(false)
   const patch=(next:Partial<BalanceConfig>)=>onChange({...config,...next})
-  const check=async()=>{
-    const key=orderedKeys(vendor.keys).find(k=>k.value)?.value||''
-    if(!key){setNotice('先填 API Key 再查余额');return}
-    setBusy(true);setNotice('正在查余额…')
-    const result=await fetchVendorBalance({vendor:{...vendor,balance:{...config,enabled:true}},key,fetchImpl:directModelFetch as any,timeoutMs:6000})
-    setBusy(false)
-    setNotice(result.ok?'余额剩余 '+result.currency+Number(result.remaining).toFixed(4)
-      :'没查到余额'+(result.status?'（HTTP '+result.status+'）':'')+'：换个预设或填自定义路径/字段；查不到时按估算单价记账。')
-  }
-  return <div className="vendor-balance-settings">
-    <div className="vendor-config-section-title">余额监控（中转站）</div>
+  // 余额展示与查询收口到公共小手机「中转账本」；这里只留调用前后
+  // 快照的接口配置（账本复用同一份），不再重复查余额。
+  return <details className="vendor-balance-settings">
+    <summary className="vendor-config-section-title">余额监控配置（查询在中转账本）</summary>
     <label className="vendor-config-info vendor-config-switch"><span>调用前后查余额，差额记真实扣费</span>
       <input type="checkbox" checked={config.enabled} onChange={e=>patch({enabled:e.target.checked})}/></label>
     {config.enabled&&<>
@@ -136,13 +126,9 @@ function BalanceSettings({vendor,onChange}:{vendor:Vendor;onChange:(balance:Bala
       <label className="vendor-field">估算单价（元 / 次，查不到余额时用）<input aria-label="估算单价" type="number" min="0" step="0.0001"
         value={config.estimatePerCall||''} placeholder="留空记未知"
         onChange={e=>patch({estimatePerCall:Math.max(0,Number(e.target.value)||0)})}/></label>
-      <div className="vendor-detail-config-actions">
-        <button type="button" disabled={busy} onClick={()=>void check()}>查一次余额</button>
-      </div>
-      {notice&&<p className="vendor-detail-config-notice" role="status">{notice}</p>}
-      <p className="vendor-url-hint">New API 默认 500000 quota = 1 美元；各站倍率不同就改除数。并发调用时差额可能串账，用量面板会标注每笔来源。</p>
+      <p className="vendor-url-hint">余额与账单在公共小手机「中转账本」看；New API 默认 500000 quota = 1 美元，各站倍率不同就改除数。</p>
     </>}
-  </div>
+  </details>
 }
 
 export type SubscriptionRow={id:string;channelId:string;label:string;identity?:string;loggedIn:boolean;mergedInto?:string;vendorId?:string}

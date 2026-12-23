@@ -84,7 +84,7 @@ try{
  }
  const action=label=>q('.qj-circle-chat .qj-message-icon-actions [aria-label="'+label+'"]')
  await hold(sticker.closest('article'))
- check(action('存入私人相册')&&action('重新生成'),'群聊表情没有相册或重新生成入口')
+ check(action('存入相册')&&action('重新生成'),'群聊表情没有相册或重新生成入口')
  action('重新生成').click()
  await until(()=>requests.length===5&&!q('.qj-circle-typing'),'没有向同一助手重新请求')
  check(document.querySelectorAll('.qj-circle-message img.qj-chat-sticker[alt="小狗吻手礼"]').length===1,'重新生成重复插入消息')

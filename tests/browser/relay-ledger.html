@@ -1,0 +1,78 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body class="base-ui"><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
+import {MINI_PHONE_KEY} from '/src/miniPhone.mjs'
+import {removeHeavyLocal} from '/src/idbStateStore.mjs'
+import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
+import '/src/index.css'
+const q=s=>document.querySelector(s)
+const people=[{id:'a',name:'晏未晞'},{id:'b',name:'言朔'}]
+const wait=async(fn,msg)=>{for(let i=0;i<300;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20))}throw Error(msg)}
+try{
+ await removeHeavyLocal(MINI_PHONE_KEY)
+ const now=new Date().toISOString()
+ localStorage.setItem('ai-home.vendors',JSON.stringify([
+  {id:'v1',name:'酒栈',endpoint:'https://api.example.test/v1',keys:[{id:'k1',value:'sk-demo-aaaa1111'}],models:[],balance:{enabled:true,preset:'newapi-token',path:'/api/usage/token/',field:'data.total_available',divisor:500000,currency:'¥',estimatePerCall:0.04}},
+  {id:'v2',name:'萨摩耶耶',endpoint:'https://api2.example.test/v1',keys:[{id:'k2',value:'sk-demo-bbbb2222'}],models:[],balance:{enabled:true,preset:'newapi-token',path:'/api/usage/token/',field:'data.total_available',divisor:500000,currency:'¥'}},
+ ]))
+ localStorage.setItem('ai-home.relayMonitor.v1',JSON.stringify([
+  {id:'r1',at:now,kind:'chat',assistantId:'a',vendorId:'v1',vendorName:'酒栈',site:'api.example.test',model:'gpt-demo',ok:true,status:200,latencyMs:900,cost:0.32,costSource:'balance',currency:'¥',balanceAfter:18.6},
+  {id:'r2',at:now,kind:'image',assistantId:'b',vendorId:'v1',vendorName:'酒栈',site:'api.example.test',model:'img-demo',ok:true,status:200,latencyMs:3000,cost:0.04,costSource:'estimate',currency:'¥',balanceAfter:null},
+  {id:'r3',at:now,kind:'chat',assistantId:'b',vendorId:'v2',vendorName:'萨摩耶耶',site:'api2.example.test',model:'gpt-demo',ok:false,status:402,latencyMs:400,cost:null,costSource:'unknown',currency:'¥',balanceAfter:null},
+ ]))
+ localStorage.setItem('ai-home.relayLedger.v1',JSON.stringify({version:1,sites:{
+  'https://api.example.test':{method:'panel',panelToken:'pat-demo',panelUserId:'7',mergeConfirmed:true},
+  'https://api2.example.test':{method:'manual',manualBalance:3.2,manualCurrency:'¥',lowThreshold:5},
+ }}))
+ const realFetch=window.fetch.bind(window)
+ window.fetch=async(url,opts)=>{
+  const u=String(url)
+  const json=body=>new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json'}})
+  if(u.includes('/api/status'))return json({data:{quota_per_unit:500000}})
+  if(u.includes('/api/user/self'))return json({data:{id:7,username:'demo',quota:9300000}})
+  if(u.includes('/api/log/self'))return json({data:{total:2,items:[
+    {id:1,created_at:Math.floor(Date.now()/1000),type:2,model_name:'gpt-demo',quota:160000,prompt_tokens:1200,completion_tokens:300,other:JSON.stringify({cache_tokens:800,upstream_model_name:'gpt-demo-2026'})},
+    {id:2,created_at:Math.floor(Date.now()/1000)-3600,type:5,model_name:'gpt-demo',quota:0,prompt_tokens:0,completion_tokens:0,other:'{}'},
+  ]}})
+  if(u.includes('example.test'))return json({data:{total_available:1600000}})
+  return realFetch(url,opts)
+ }
+ const night=new URLSearchParams(location.search).get('theme')==='night'
+ createRoot(q('#app')).render(React.createElement(React.Fragment,null,React.createElement(AppLayout,{
+   assistants:people,appearanceStyle:themeStyle(night?{...DEFAULT_THEME,theme:'night'}:DEFAULT_THEME),
+   renderWorkflow:()=>null,renderSettings:()=>React.createElement('div',null,'设置'),
+   renderMemorySpace:(id,tab)=>React.createElement('div',{'data-memory-owner':id},tab),
+ }),React.createElement(UiDialogHost)))
+ await wait(()=>q('.qj-home-chat-entry'),'没有主页入口');q('.qj-home-chat-entry').click()
+ await wait(()=>q('button[aria-label="打开小手机"]'),'没有小手机入口');q('button[aria-label="打开小手机"]').click()
+ await wait(()=>q('[data-space="public"] .phone-launcher-dock'),'公共页底栏未出现')
+ const dock=[...document.querySelectorAll('.phone-launcher-dock button')].map(b=>b.getAttribute('aria-label'))
+ if(dock.join()!=='聊天,通话,记忆回廊,中转账本')throw Error('公共底栏不对:'+dock)
+ if(document.body.textContent.includes('小游戏与自主足迹'))throw Error('小游戏占位应去掉')
+ window.__shot='public';q('#result').textContent='PUBLIC_READY'
+ window.__openLedger=async()=>{
+  q('.phone-launcher-dock button[aria-label^="中转账本"]').click()
+  await wait(()=>document.body.textContent.includes('18.60'),'账本账户余额未查到:'+document.body.textContent.slice(0,400))
+  if(!document.body.textContent.includes('低余额'))throw Error('低余额未标识')
+  if(!document.body.textContent.includes('账户余额'))throw Error('账户余额标签缺失')
+  window.__shot='ledger';q('#result').textContent='LEDGER_READY'
+ }
+ window.__expand=async()=>{
+  const toggle=[...document.querySelectorAll('.relay-ledger-site-toggle')].find(b=>b.textContent.includes('酒栈'))
+  toggle.click()
+  await wait(()=>document.body.textContent.includes('栖间调用'),'详情未展开')
+  if(!document.body.textContent.includes('真实')||!document.body.textContent.includes('估算'))throw Error('真实/估算未分开')
+  if(!document.body.textContent.includes('未提供'))throw Error('缺失字段未显示未提供')
+  window.__shot='detail';q('#result').textContent='DETAIL_READY'
+ }
+ window.__siteLogs=async()=>{
+  ;[...document.querySelectorAll('.relay-ledger-tabs button')].find(b=>b.textContent==='站点账单').click()
+  await wait(()=>document.body.textContent.includes('gpt-demo-2026'),'站点账单未读到')
+  if(!document.body.textContent.includes('缓存 800'))throw Error('缓存命中未显示')
+  q('#result').textContent='PASS'
+ }
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

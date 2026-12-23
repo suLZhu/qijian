@@ -16,7 +16,7 @@ import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment,type ReactNode} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconChevronRight,IconGamepad,IconMore,IconPhoto,IconPlus,IconSend,IconShare,IconTrash} from './icons'
+import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconChevronRight,IconMore,IconPhoto,IconPlus,IconSend,IconShare,IconTrash} from './icons'
 import {ChatNotebookButton} from './ChatNotebook'
 import {EmojiPicker} from './EmojiPicker'
 import {groupStickerParts} from './chatStickerDisplay.mjs'
@@ -36,7 +36,6 @@ import {confirmDialog} from './uiDialog'
 import {recordUserNotice} from './safeMode.mjs'
 import {assetUrl} from './apiBase.mjs'
 import {circleDay,circleMonth,circleMonthDays} from './circleDates.mjs'
-import {readPulseSurface} from './pulseSurfaces.mjs'
 import './CompanionCircle.css'
 
 // Keep standalone pictographs visually attached to the sender, not to an empty stitched bubble.
@@ -163,28 +162,17 @@ function CircleCalendar({todos,save}:{todos:Todo[];save:(change:(old:Todo[])=>To
   </section>
 }
 
-export function PhoneCalendar({assistants,publicApps}:{assistants:Member[];publicApps?:ReactNode}){
+export function PhoneCalendar({assistants:_,publicApps}:{assistants:Member[];publicApps?:ReactNode}){
   const [error,setError]=useState('')
   const [todos,saveTodos]=useRows<Todo>(TODOS,isTodo,setError)
-  const [panel,setPanel]=useState<'calendar'|'games'|null>(null)
-  const invites=panel==='games'?assistants.slice(0,2).flatMap(member=>{
-    const game=readPulseSurface(member.id).game
-    return game?[{member,game}]:[]
-  }):[]
+  const [panel,setPanel]=useState<'calendar'|null>(null)
   function close(){setPanel(null);setError('')}
   return <div className="qj-phone-calendar">
     <MiniCalendar todos={todos} onOpen={()=>setPanel('calendar')}/>
     {panel==='calendar'&&<PaperPanel title="小日历" onClose={close}><CircleCalendar todos={todos} save={saveTodos}/>{error&&<p role="alert">{error}</p>}</PaperPanel>}
     <div className="mini-public-apps">
-      <button type="button" className="qj-action qj-circle-game mini-public-app" onClick={()=>setPanel('games')}>
-        <span className="mini-public-app-icon" aria-hidden="true"><IconGamepad size={22}/></span>
-        <span className="mini-public-app-name">小游戏与自主足迹</span>
-      </button>
       {publicApps}
     </div>
-    {panel==='games'&&<PaperPanel title="小游戏与自主足迹" onClose={close}>
-      {invites.length?invites.map(({member,game})=><article className="qj-circle-post" key={member.id}><Face member={member}/><div><strong>{member.name}</strong><p>{game.text}</p><time dateTime={game.at}>{dateTime(game.at)}</time></div></article>):<p>还没有新的游戏邀约。</p>}
-    </PaperPanel>}
   </div>
 }
 
@@ -362,7 +350,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       if(!response.ok||Number(response.headers.get('content-length'))>ALBUM_LIMIT)throw Error('图片不可用或超过相册大小限制')
       const blob=await response.blob()
       await addAlbumPhoto(owner,blob,{note:'来自群聊',date:entry.row.at.slice(0,10)})
-      if(activeChat.current)setNotice('已存入私人相册')
+      if(activeChat.current)setNotice('已存入相册')
     }catch(error){if(activeChat.current)setGroupError(error instanceof Error?error.message:'无法存入相册')}
   }
   async function speakGroup(row:CircleMessage){

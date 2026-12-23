@@ -31,7 +31,7 @@ function BrokenWidget({person,id,title}:{person:string;id:string;title:string}){
 export const phoneWidgets:Record<string,WidgetDefinition>={
   dream:{label:'夜梦回响',sizes:['2×1','2×2','4×2','4×4'],render:({note,open})=><DreamWidget note={note} open={()=>open('dream')}/>},
   memory:{label:'记忆空间',sizes:['1×1','2×1','2×2','4×2','4×4'],render:({open})=><MemoryWidget open={()=>open('river')}/>},
-  album:{label:'私人相册',sizes:['2×2','4×2','4×4'],render:({photo,open})=><AlbumWidget row={photo} open={()=>open('album')}/>},
+  album:{label:'相册',sizes:['2×2','4×2','4×4'],render:({photo,open})=><AlbumWidget row={photo} open={()=>open('album')}/>},
   custom:{label:'自定义微件',sizes:['2×2','4×2','4×4'],normalizeState:input=>{
     const raw=input as Record<string,unknown>|undefined
     const title=String(raw?.title||'自定义微件').slice(0,40)

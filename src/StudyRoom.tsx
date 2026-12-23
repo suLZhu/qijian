@@ -138,9 +138,9 @@ export function StudyRoom({owner,assistants}:{owner:string;assistants:Assistant[
   }
   const shareLabel=(item:StudyItem)=>item.sharedTo.length
     ?'已分享给'+item.sharedTo.map(id=>readerName(assistants,id)).join('、'):'未分享'
-  return <section className="qj-study" aria-label="私人书房">
+  return <section className="qj-study" aria-label="书房">
     <div className="qj-study-head">
-      <span><IconBook size={18}/> {scope.name}的私人书房</span>
+      <span><IconBook size={18}/> {scope.name}的书房</span>
       <button type="button" disabled={!canWrite} onClick={()=>{setDraft(emptyDraft());setOpenId(null)}}>
         <IconPlus size={15}/> 新单件</button>
     </div>

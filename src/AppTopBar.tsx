@@ -41,7 +41,7 @@ export type AppTopBarProps = {
   nextSettingsAssistantName?: string
   settingsPersonName: string
   phoneShareVisible: boolean
-  // 糖果柜/私人书房：助手切换收进顶栏右侧与标题同行，页面内不再占一行。
+  // 糖果柜/书房：助手切换收进顶栏右侧与标题同行，页面内不再占一行。
   phoneAssistantSwitchVisible?: boolean
   phoneAssistantName?: string
   nextPhoneAssistantName?: string

@@ -258,7 +258,7 @@ try {
   await page.click('.qj-topbar [aria-label="打开小手机"]')
   // 三空间：公共客厅默认只放日历与小游戏行，点侧签 01 进自己房间看桌面。
   await page.waitForSelector('[data-space="public"] .qj-phone-calendar')
-  assert.equal(await page.$('.phone-launcher-dock'),null,'public living room should not carry the dock')
+  assert.deepEqual(await page.$$eval('.phone-launcher-dock button',rows=>rows.map(row=>row.getAttribute('aria-label'))),['聊天','通话','记忆回廊','中转账本'],'public dock should carry chat/call/memory/ledger')
   // 207 精修几何：索引签中上部贴边且压过快捷栏把手可点、底部无分页点、
   // 日历/游戏上下两张卡且右侧留白避开索引签。
   assert.equal(await page.$('.qj-bottom'),null,'mini phone should not carry bottom pagination dots')
@@ -274,7 +274,7 @@ try {
         radius:getComputedStyle(el).borderRadius,hit:hit===el||el.contains(hit)}
     })
     const cal=document.querySelector('.qj-circle-mini-calendar').getBoundingClientRect()
-    const game=document.querySelector('.qj-circle-game').getBoundingClientRect()
+    const game=document.querySelector('.mini-public-apps').getBoundingClientRect()
     const handleEl=document.querySelector('.qj-shade-trigger')
     const hr=handleEl?.getBoundingClientRect()
     const handleHit=hr?document.elementFromPoint(hr.left+hr.width/2,hr.top+hr.height/2):null
@@ -291,15 +291,15 @@ try {
   // 224 条目17：侧签再窄（选中 18 / 未选 13，左端大圆角、无框）。
   assert(phoneGeom.tabs[0].width>=17&&phoneGeom.tabs[0].width<=19&&phoneGeom.tabs[1].width>=12&&phoneGeom.tabs[1].width<=14,'tab widths off spec: '+JSON.stringify(phoneGeom.tabs))
   assert(phoneGeom.tabs.every(tab=>tab.radius.startsWith('14px')),'tab left radius off spec: '+JSON.stringify(phoneGeom.tabs))
-  assert(phoneGeom.game.top>=phoneGeom.cal.bottom,'games card should stack below calendar card')
+  assert(phoneGeom.game.top>=phoneGeom.cal.bottom,'public apps should stack below calendar card')
   assert(phoneGeom.cal.rightGap>=24&&phoneGeom.game.rightGap>=24,'cards should keep right clearance for tabs: '+JSON.stringify(phoneGeom))
   await page.click('[data-space-tab="space_1"]')
   await page.waitForSelector(gameIcon)
   assert.equal(await page.$('.mini-canvas-grid [aria-label="情绪看板"]'),null)
   await assertGlyphPaint(gameIcon+' .ui-icon-default',{whole:true})
-  for(const icon of ['聊天','通话','记忆回廊','夜梦回响','私人相册','私人书房','糖果柜'])await assertGlyphPaint('.phone-launcher-dock [aria-label="'+icon+'"] .ui-icon-default')
+  for(const icon of ['相册','糖果柜','书房'])await assertGlyphPaint('.phone-launcher-dock [aria-label="'+icon+'"] .ui-icon-default')
   assert.equal(await page.$('.mini-canvas-grid [aria-label="糖罐"]'),null,'sugar jar should live in public, not private room')
-  assert.deepEqual(await page.$$eval('.phone-launcher-dock button',rows=>rows.map(row=>row.getAttribute('aria-label'))),['聊天','通话','记忆回廊','夜梦回响','私人相册','私人书房','糖果柜'])
+  assert.deepEqual(await page.$$eval('.phone-launcher-dock button',rows=>rows.map(row=>row.getAttribute('aria-label'))),['相册','糖果柜','书房'])
   const inPhone='.phone-open-widget'
   await page.click(gameIcon)
   await verifyBoard(inPhone)
@@ -323,6 +323,8 @@ try {
   await back()
   assert.equal(await page.$('.qj-topbar button[aria-label="切换助手"]'),null)
   assert.ok(await page.$(gameIcon),'Private room lost the original assistant app')
+  await page.click('[data-space-tab="public"]')
+  await page.waitForSelector('.phone-launcher-dock button[aria-label="记忆回廊"]')
   await page.click('.phone-launcher-dock button[aria-label="记忆回廊"]')
   await page.waitForSelector('.qj-topbar button[aria-label="切换助手"]')
   await page.click('.qj-topbar button[aria-label="切换助手"]')
@@ -330,10 +332,12 @@ try {
   assert(await page.$('[data-memory-scene="corridor"] button[aria-label="搜索记忆"]'),'Corridor search magnifier missing')
   assert.equal(await page.$$('.memory-space-tabs,.memory-space-status,.memory-emotion-filters').then(rows=>rows.length),0,'Phone should not render management navigation')
   await back()
-  await page.click('.phone-launcher-dock button[aria-label="夜梦回响"]')
+  await page.click('.mini-public-apps button[aria-label="夜梦回响"]')
   await page.waitForSelector('[data-memory-scene="dream"] [data-dream-cover=true]')
   await back()
-  await page.click('.phone-launcher-dock button[aria-label="私人相册"]')
+  await page.click('[data-space-tab="space_1"]')
+  await page.waitForSelector('.phone-launcher-dock button[aria-label="相册"]')
+  await page.click('.phone-launcher-dock button[aria-label="相册"]')
   await page.waitForFunction(()=>document.body.innerText.includes('导入照片'))
   await page.evaluate(()=>{
     const data=new DataTransfer()

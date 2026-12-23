@@ -383,7 +383,7 @@ function siteOf(endpoint) {
 // before/after: snapshotBalances 的 Map。成功节点：差额 > 0 记真实扣费；
 // 差额为 0（异步结算未落账 / 并发串账）或查不到，按估算单价记并标注；
 // 没填估算单价就记未知，不编数字。失败节点不记费用。
-export function buildRelayRecords({ attempts = [], before = new Map(), after = new Map(), vendors = [], kind = 'chat', at = new Date().toISOString() } = {}) {
+export function buildRelayRecords({ attempts = [], before = new Map(), after = new Map(), vendors = [], kind = 'chat', at = new Date().toISOString(), assistantId = '' } = {}) {
   const byId = new Map((Array.isArray(vendors) ? vendors : []).map(v => [v.id, v]))
   return (Array.isArray(attempts) ? attempts : []).filter(a => a && a.vendorId).map((a) => {
     const vendor = byId.get(a.vendorId)
@@ -406,6 +406,7 @@ export function buildRelayRecords({ attempts = [], before = new Map(), after = n
       id: 'relay-' + Math.random().toString(36).slice(2, 10) + '-' + Date.parse(at || '') ,
       at: str(at) || new Date().toISOString(),
       kind: kind === 'image' ? 'image' : 'chat',
+      assistantId: str(a.assistantId || assistantId).slice(0, 80),
       vendorId: str(a.vendorId).slice(0, 80),
       vendorName: str(a.vendorName || vendor?.name || a.vendorId).slice(0, 60),
       site: siteOf(a.endpoint || vendor?.endpoint),
@@ -431,6 +432,7 @@ export function normalizeRelayRecord(raw) {
     id: str(raw.id).slice(0, 80) || vendorId + '-' + at,
     at,
     kind: raw.kind === 'image' ? 'image' : 'chat',
+    assistantId: str(raw.assistantId).slice(0, 80),
     vendorId,
     vendorName: str(raw.vendorName).slice(0, 60) || vendorId,
     site: str(raw.site).slice(0, 120),

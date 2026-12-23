@@ -57,7 +57,7 @@ export const HEAVY_LOCAL_KEYS = new Set([
   'ai-home.memory', 'ai-home.memoryEntries', 'ai-home.prompt',
   'ai-home.characters', 'ai-home.worldEntries', 'ai-home.worldbook',
   'ai-home.projects', 'ai-home.workflows.v1', 'ai-home.miniPhone.v1',
-  // 私人书房+共读小屋：书正文可达数 MB，必须走重键（spill/备份/恢复两阶段）。
+  // 书房+共读小屋：书正文可达数 MB，必须走重键（spill/备份/恢复两阶段）。
   'ai-home.study.v1',
   // 糖果柜：快照原文+感想可累积，走重键（spill/备份/恢复两阶段）。
   'ai-home.candy.v1',

@@ -5,7 +5,7 @@ export function MessageActionBar({close,album,edit,copy,select,speak,remove,rege
   close:Click;album?:Click;edit?:Click;copy?:Click;select?:Click;speak?:Click;remove?:Click;regenerate?:Click;busy?:boolean
 }){
   return <div className="qj-message-actions qj-message-icon-actions" role="group" aria-label="消息操作">
-    {album&&<button data-icon-action="" type="button" className="qj-message-album-action" aria-label="存入私人相册" title="存入相册" onClick={album}><IconPhoto size={11}/><span>存入相册</span></button>}
+    {album&&<button data-icon-action="" type="button" className="qj-message-album-action" aria-label="存入相册" title="存入相册" onClick={album}><IconPhoto size={11}/><span>存入相册</span></button>}
     {edit&&<button data-icon-action="" type="button" aria-label="编辑消息" title="编辑" onClick={edit}><IconEdit size={11}/></button>}
     {copy&&<button data-icon-action="" type="button" aria-label="复制消息" title="复制" onClick={copy}><IconCopy size={11}/></button>}
     {select&&<button data-icon-action="" type="button" aria-label="多选消息" title="多选" onClick={select}><IconCheck size={11}/></button>}

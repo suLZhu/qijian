@@ -1,4 +1,4 @@
-// 私人书房 + 共读小屋：隔离/分享/防剧透/导入/落盘体系。
+// 书房 + 共读小屋：隔离/分享/防剧透/导入/落盘体系。
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -31,7 +31,7 @@ const chapterText = (label, n = 3) =>
   Array.from({ length: n }, (_, i) =>
     '第' + (i + 1) + '章 ' + label + (i + 1) + '\n' + ('这一章的内容。'.repeat(40))).join('\n\n')
 
-test('私人书房隔离：未分享的单件对方列不到也读不到', async () => {
+test('书房隔离：未分享的单件对方列不到也读不到', async () => {
   const h = harness()
   const created = await h.run(A.id, 'study_room', {
     operation: 'create', kind: 'diary', title: '只给自己看的日记', body: '秘密内容',

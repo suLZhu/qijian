@@ -41,3 +41,28 @@
 .relay-balance-log-count{margin-inline-start:6px;color:var(--text-secondary);font-style:normal}
 .relay-balance-log .is-failed{color:var(--ui-danger-color)}
 .relay-balance-logs-hidden{margin:2px 0 0;color:var(--text-secondary);font-size:var(--type-meta)}
+
+/* 中转账本：账本式列表 + 展开详情（站点账单/栖间调用双标签）。 */
+.relay-ledger-site-toggle{flex:1;min-inline-size:0;display:flex;align-items:center;gap:6px;padding:0;background:none;border:0;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.relay-ledger-detail{padding-block-start:6px;display:grid;gap:8px}
+.relay-ledger-stats{display:grid;gap:4px;color:var(--text-secondary);font-size:var(--type-caption);font-variant-numeric:tabular-nums}
+.relay-ledger-stat-row{display:flex;flex-wrap:wrap;gap:4px 14px;min-inline-size:0}
+.relay-ledger-filters{display:flex;flex-wrap:wrap;gap:6px;min-inline-size:0}
+.relay-ledger-filters input{min-inline-size:0;flex:1 1 90px;padding:5px 7px;background:none;border:var(--border-width) var(--border-style) var(--divider-color);border-radius:2px;color:inherit;font:inherit;font-size:var(--type-caption)}
+.relay-ledger-tabs{display:flex;gap:14px;border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
+.relay-ledger-tabs button{padding:4px 2px;background:none;border:0;border-block-end:2px solid transparent;color:var(--text-secondary);font:inherit;font-size:var(--type-caption);cursor:pointer}
+.relay-ledger-tabs button[aria-selected="true"]{color:var(--text-primary);border-block-end-color:var(--accent-color,var(--text-primary))}
+.relay-ledger-pager{display:flex;align-items:center;gap:10px;padding-block:6px;color:var(--text-secondary);font-size:var(--type-caption)}
+.relay-ledger-pager button,.relay-ledger-actions button{padding:4px 10px;background:none;border:var(--border-width) var(--border-style) var(--divider-color);border-radius:2px;color:inherit;font:inherit;font-size:var(--type-caption);cursor:pointer}
+.relay-ledger-pager button:disabled{opacity:.5;cursor:default}
+.relay-ledger-config summary{color:var(--text-secondary);font-size:var(--type-caption);cursor:pointer;padding-block:4px}
+.relay-ledger-config-body{display:grid;gap:8px;padding-block:6px}
+.relay-ledger-config-body label{display:grid;gap:4px;color:var(--text-secondary);font-size:var(--type-caption);min-inline-size:0}
+.relay-ledger-config-body input{min-inline-size:0;padding:6px 8px;background:none;border:var(--border-width) var(--border-style) var(--divider-color);border-radius:2px;color:inherit;font:inherit;font-size:var(--type-caption)}
+.relay-ledger-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;min-inline-size:0}
+.relay-ledger-check{display:flex!important;align-items:center;gap:6px}
+.relay-ledger-actions{display:flex;gap:8px;flex-wrap:wrap}
+.phone-app-icon.relay-balance-entry{position:relative}
+.relay-balance-log{flex-wrap:wrap;row-gap:2px}
+.relay-balance-log>*{white-space:nowrap}
+.relay-balance-log-model{flex:1 1 90px}

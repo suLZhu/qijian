@@ -11,7 +11,7 @@ export type BalanceConfig = {
   estimatePerCall: number
 }
 export type RelayRecord = {
-  id: string; at: string; kind: 'chat' | 'image'
+  id: string; at: string; kind: 'chat' | 'image'; assistantId: string
   vendorId: string; vendorName: string; site: string; model: string
   ok: boolean; status: number; latencyMs: number
   cost: number | null; costSource: 'balance' | 'estimate' | 'unknown'
@@ -56,7 +56,7 @@ export declare function buildRelayRecords(options: {
   attempts?: { vendorId: string; vendorName?: string; endpoint?: string; model?: string; ok?: boolean; status?: number; latencyMs?: number }[]
   before?: Map<string, { ok: boolean; remaining: number | null }>
   after?: Map<string, { ok: boolean; remaining: number | null }>
-  vendors?: Vendor[]; kind?: string; at?: string
+  vendors?: Vendor[]; kind?: string; at?: string; assistantId?: string
 }): RelayRecord[]
 export declare function normalizeRelayRecord(raw: unknown): RelayRecord | null
 export declare function readRelayCalls(storage: Storage): RelayRecord[]

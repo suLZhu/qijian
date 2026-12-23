@@ -1,7 +1,7 @@
-// 私人相册 · 助手自己存图
+// 相册 · 助手自己存图
 //
-// 糖罐存文字，相册存图片：每位助手一本自己的私人相册（小手机
-// 「私人相册」，另一位看不到也改不了，他串门浏览）。助手可以把
+// 糖罐存文字，相册存图片：每位助手一本自己的相册（小手机
+// 「相册」，另一位看不到也改不了，他串门浏览）。助手可以把
 // 聊天里的图片消息、自己刚生成的图、已有附件亲手存进来，写说明、
 // 记来源与时间；列/看/改说明/删（回收站）/恢复/彻底删/分享单件
 // 给另一位（复制一份进对方相册，原件还在自己这）。
@@ -28,7 +28,7 @@ const def = (name, description, properties, required = []) => ({
 export function privateAlbumToolSchemas() {
   return [
     def('private_album',
-      '你自己的私人相册（小手机「私人相册」，只属于你，另一位看不到也改不了；他串门浏览）。糖罐存文字，相册存图片：聊天里哪张图你想留住——他发的照片、你自己生成的图、已有附件——可以亲手存进来，说明 note、日期 date、置顶 pinned 全由你定。operation=save 存一张：给 messageId（图片所在消息，可带 conversationId、attachmentIndex 第几张图，默认第一张），或 assetId（已有附件 id；你刚用 chat_send_image 生成的图，结果里带 assetId，紧接着就能存），或 latest=true 存最近一张聊天图片。list 列相册（分页，简报带说明与来源）；get 看一张的说明与来源（工具不回传图片本身）；update 改说明/日期/置顶；delete 移入回收站（可恢复）；restore 从回收站恢复；purge 把回收站里的一张彻底删掉（原件一起清）；share 把一张分享给另一位（targetAssistantId，复制一份进对方相册，你这份还在）。存入时原图整份复制独立保存，原消息删掉相册这张仍在。这是你自己的收藏：系统不会自动存图，不做任务、不汇报、不写进长期记忆——想存就存，不想存就不存，不用告诉他，也不用在回复里提。',
+      '你自己的相册（小手机「相册」，只属于你，另一位看不到也改不了；他串门浏览）。糖罐存文字，相册存图片：聊天里哪张图你想留住——他发的照片、你自己生成的图、已有附件——可以亲手存进来，说明 note、日期 date、置顶 pinned 全由你定。operation=save 存一张：给 messageId（图片所在消息，可带 conversationId、attachmentIndex 第几张图，默认第一张），或 assetId（已有附件 id；你刚用 chat_send_image 生成的图，结果里带 assetId，紧接着就能存），或 latest=true 存最近一张聊天图片。list 列相册（分页，简报带说明与来源）；get 看一张的说明与来源（工具不回传图片本身）；update 改说明/日期/置顶；delete 移入回收站（可恢复）；restore 从回收站恢复；purge 把回收站里的一张彻底删掉（原件一起清）；share 把一张分享给另一位（targetAssistantId，复制一份进对方相册，你这份还在）。存入时原图整份复制独立保存，原消息删掉相册这张仍在。这是你自己的收藏：系统不会自动存图，不做任务、不汇报、不写进长期记忆——想存就存，不想存就不存，不用告诉他，也不用在回复里提。',
       {
         operation: { type: 'string', enum: ['save', 'list', 'get', 'update', 'delete', 'restore', 'purge', 'share'] },
         id: { type: 'string', description: '相册照片 id（get/update/delete/restore/purge/share 用）' },
@@ -81,8 +81,8 @@ const defaultStore = { listAlbum, addAlbumPhoto, editAlbumPhoto, purgeAlbumPhoto
 // messageId, conversationId, senderName, at, name} 或 null，绝不编造。
 export async function runPrivateAlbumTool(name, args, options = {}) {
   const { assistantId, assistants = [], resolveImage, store = defaultStore } = options
-  if (!assistantId) throw Error('私人相册工具需要当前助手身份')
-  if (name !== 'private_album') throw Error('未知私人相册工具')
+  if (!assistantId) throw Error('相册工具需要当前助手身份')
+  if (name !== 'private_album') throw Error('未知相册工具')
   const input = args && typeof args === 'object' ? args : {}
   const operation = String(input.operation || '')
   const rows = await store.listAlbum(assistantId)
@@ -106,7 +106,7 @@ export async function runPrivateAlbumTool(name, args, options = {}) {
       total: paged.total, offset: paged.offset, nextOffset: paged.nextOffset,
       trashCount: rows.length - live.length,
       note: live.length
-        ? '这是你自己的私人相册。save 存新图，share 分享单件给另一位。' + SNAPSHOT_NOTE
+        ? '这是你自己的相册。save 存新图，share 分享单件给另一位。' + SNAPSHOT_NOTE
         : '相册还是空的。聊天里哪张图想留住，用 save 存进来；不想存就先空着，系统不会自动存。',
     }
   }
@@ -145,7 +145,7 @@ export async function runPrivateAlbumTool(name, args, options = {}) {
     })
     return {
       ok: true, photo: albumPhotoBrief(row),
-      message: '存进你的私人相册了。这是你自己的收藏，不用汇报。' + SNAPSHOT_NOTE,
+      message: '存进你的相册了。这是你自己的收藏，不用汇报。' + SNAPSHOT_NOTE,
     }
   }
   if (operation === 'get') {

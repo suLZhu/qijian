@@ -487,7 +487,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       const line=nearby?.content.trim().split(/[。！？\n]/)[0].slice(0,160)||'来自聊天图片'
       const date=message.at?.slice(0,10)
       await addAlbumPhoto(person,blob,{note:line,...(/^\d{4}-\d{2}-\d{2}$/.test(date||'')?{date}: {})})
-      setAlbumNotice({scope,text:'已存入私人相册'})
+      setAlbumNotice({scope,text:'已存入相册'})
     }catch(error){const text=error instanceof Error?error.message:'无法保存照片';setAlbumNotice({scope,text,failed:true});recordUserNotice(text,'短暂提示 · 相册')}
     finally{savingAlbum.current.delete(id)}
   }
@@ -766,7 +766,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     return false
   } })
   useEffect(()=>pushBackHandler(()=>backState.current()),[])
-  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (livePhoneTitle||phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
+  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (livePhoneTitle||phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '相册' :
     view === 'settings' ? (section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
   const aggregateTabs=section?aggregateSettingTabs[section]:undefined

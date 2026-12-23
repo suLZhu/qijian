@@ -1,6 +1,6 @@
-// 私人书房 + 共读小屋（2026-12-22 顾惟拍板路线第一件）。
+// 书房 + 共读小屋（2026-12-22 顾惟拍板路线第一件）。
 //
-// 私人书房：晏未晞、言朔各自独立（日记/灵感/收藏/草稿/作品/愿望/
+// 书房：晏未晞、言朔各自独立（日记/灵感/收藏/草稿/作品/愿望/
 // 文件夹），默认不互开——工具层按 assistantId 隔离，未分享的单件对方
 // 读不到也列不到；可单件分享给顾惟（'user'）或对方（对方 assistantId）。
 // 顾惟的界面能看两人书房，但明确分区，不混排。
@@ -449,7 +449,7 @@ export const isStudyTool = name => STUDY_TOOL_NAMES.includes(name)
 export function studyToolSchemas() {
   return [
     def('study_room',
-      '你的私人书房（只属于你，另一位默认看不到；他能在界面分区查看）。日记/灵感/收藏/草稿/作品/愿望/文件夹都放这里，自己增删改整理归档，权限全开不用先问。operation=list 看自己书房+对方分享给你的单件；read 读一件（自己的或对方分享给你的，未分享的对方单件读不到）；create/update/delete 管理单件（kind: diary日记/inspiration灵感/collection收藏/draft草稿/work作品/wish愿望）；share/unshare 把单件分享给顾惟（shareTo=user）或对方（shareTo=peer）或取消；folder_create/folder_rename/folder_delete 管文件夹（删文件夹不删里面的单件）。',
+      '你的书房（只属于你，另一位默认看不到；他能在界面分区查看）。日记/灵感/收藏/草稿/作品/愿望/文件夹都放这里，自己增删改整理归档，权限全开不用先问。operation=list 看自己书房+对方分享给你的单件；read 读一件（自己的或对方分享给你的，未分享的对方单件读不到）；create/update/delete 管理单件（kind: diary日记/inspiration灵感/collection收藏/draft草稿/work作品/wish愿望）；share/unshare 把单件分享给顾惟（shareTo=user）或对方（shareTo=peer）或取消；folder_create/folder_rename/folder_delete 管文件夹（删文件夹不删里面的单件）。',
       {
         operation: { type: 'string', enum: ['list', 'read', 'create', 'update', 'delete', 'share', 'unshare', 'folder_create', 'folder_rename', 'folder_delete'] },
         id: { type: 'string', description: '单件或文件夹 id（read/update/delete/share/folder_rename/folder_delete 时）' },
@@ -500,7 +500,7 @@ export function studyToolSchemas() {
         reveal: { type: 'boolean' },
       }, ['operation']),
     def('coread_review',
-      '共读书评与读书笔记。operation=add 写一篇（kind=review 书评/note 笔记）；list 看这本书的书评笔记；delete 删自己的。想整理成自己的读书笔记也可以写回私人书房（study_room create kind=collection）。',
+      '共读书评与读书笔记。operation=add 写一篇（kind=review 书评/note 笔记）；list 看这本书的书评笔记；delete 删自己的。想整理成自己的读书笔记也可以写回书房（study_room create kind=collection）。',
       {
         operation: { type: 'string', enum: ['add', 'list', 'delete'] },
         bookId: { type: 'string' },
@@ -542,7 +542,7 @@ function runStudyRoom(state, assistantId, assistants, args) {
         sharedWithMe: sharedWithMe(state, assistantId)
           .filter(({ item }) => match(item))
           .map(({ ownerId, item }) => ({ ...itemBrief(item), ownerId, readOnly: true })),
-        note: '这是你自己的私人书房；sharedWithMe 是对方单件分享给你的（只读）。未分享的对方书房你看不到。',
+        note: '这是你自己的书房；sharedWithMe 是对方单件分享给你的（只读）。未分享的对方书房你看不到。',
       },
     }
   }
@@ -577,7 +577,7 @@ function runStudyRoom(state, assistantId, assistants, args) {
     if (!trimmed(args.title, 200) && !trimmed(args.body, 1000)) throw Error('新建单件需要标题或正文')
     if (item.folderId && !study.folders.some(f => f.id === item.folderId)) item.folderId = null
     study.items.unshift(item)
-    return { changed: true, result: { ok: true, item: itemBrief(item), message: '已放进你的私人书房（默认只有你和顾惟界面分区可见，对方看不到）' } }
+    return { changed: true, result: { ok: true, item: itemBrief(item), message: '已放进你的书房（默认只有你和顾惟界面分区可见，对方看不到）' } }
   }
   if (operation === 'folder_create') {
     if (study.folders.length >= MAX_FOLDERS_PER_STUDY) throw Error('文件夹已达上限')

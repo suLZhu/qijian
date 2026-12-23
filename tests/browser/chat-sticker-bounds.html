@@ -86,7 +86,7 @@ try{
  check(qa('.qj-message.mine img.qj-chat-sticker').every(img=>img.closest('.qj-user-sticker-bubble')),'独立或旧用户表情仍在气泡外')
  check(!mixedSticker.hasAttribute('data-chat-photo-open'),'贴纸被误当普通照片')
  mixedSticker.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
- await until(()=>q('.qj-message.mine [aria-label="存入私人相册"]'),'贴纸移动后丢失长按动作')
+ await until(()=>q('.qj-message.mine [aria-label="存入相册"]'),'贴纸移动后丢失长按动作')
  q('.qj-message.mine [aria-label="关闭操作"]').click()
  function exact(selector,value){return qa(selector).find(node=>node.textContent===value)}
  function lines(node){

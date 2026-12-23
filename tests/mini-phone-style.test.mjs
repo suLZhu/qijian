@@ -62,7 +62,7 @@ test('224 tabs are narrower rounded-left, active only longer, dock splits evenly
   const phone=css('PhoneSpace.css')
   assert.match(phone,/button\.mini-space-tab\{width:13px;height:60px;[^}]*border-radius:14px 0 0 14px/)
   // 底栏左右对称出血+对称内边距；2026-12-23 修正助手页底栏相册+
-  // 糖果柜+私人书房三项三等分
+  // 糖果柜+书房三项三等分
   assert.match(phone,/\.mini-phone \.phone-launcher-dock\{margin-inline:-12px -28px;padding:8px 12px /)
   assert.match(phone,/\.phone-launcher-dock\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/)
   const base=css('base-layout.css')
@@ -70,20 +70,21 @@ test('224 tabs are narrower rounded-left, active only longer, dock splits evenly
   assert.match(base,/\.mini-space-tabs button\.mini-space-tab\.is-active\{inline-size:18px!important/)
 })
 
-test('2026-12-23 小手机布局：默认公共页、四项糖罐排下、书房回助手页、切换全在顶栏',()=>{
+test('2026-12-23 小手机布局：默认公共页、四项公共底栏、书房回助手页、切换全在顶栏',()=>{
   const desktop=src('PhoneDesktop.tsx')
   // 默认进公共页（挂载校正，手动切过不抢）
   assert.match(desktop,/resetToPublic/)
   assert.match(desktop,/manualSpaceRef/)
-  // 公共页：糖罐排小游戏/糖罐/共读/夜梦，下一排聊天/通话/记忆/中转
+  // 公共页：网格糖罐/共读/夜梦，最下面纯图标底栏聊天/通话/记忆/中转账本
   assert.match(desktop,/publicAppsList/)
-  assert.match(desktop,/onClick=\{\(\)=>open\(id,sugarOwner\)\}/)
-  assert.match(desktop,/publicApps=<>\{publicSugar\}\{publicCoread\}\{publicAppButton\(publicDreamApp\)\}/)
-  assert.match(desktop,/publicRowApps\.map\(publicAppButton\)\}<RelayBalanceWidget\/>/)
-  // 私人书房是助手的：回助手页底栏（相册+糖果柜+书房），不在公共页
-  assert.match(desktop,/const dockApps=\[\['album','私人相册',IconPhoto\]\]/)
-  assert.match(desktop,/aria-label="私人书房" title="私人书房"/)
-  assert.match(desktop,/onSelect\(\{owner,id:'study',title:'私人书房',builtin:'study'\}\)/)
+  assert.match(desktop,/publicApps=<>\{publicSugar\}\{publicCoread\}\{publicAppButton\(publicDreamApp\)\}<\/>/)
+  assert.match(desktop,/publicDock=<nav className="phone-launcher-dock" aria-label="公共页固定应用"/)
+  assert.match(desktop,/<RelayBalanceWidget dock assistants=\{assistants\}\/>/)
+  assert.doesNotMatch(src('CompanionCircle.tsx'),/小游戏与自主足迹/)
+  // 书房是助手的：回助手页底栏（相册+糖果柜+书房），不在公共页
+  assert.match(desktop,/const dockApps=\[\['album','相册',IconPhoto\]\]/)
+  assert.match(desktop,/aria-label="书房" title="书房"/)
+  assert.match(desktop,/onSelect\(\{owner,id:'study',title:'书房',builtin:'study'\}\)/)
   // 页内不双名：共享组件玩家选择、糖罐范围选择都撤掉，切换走顶栏事件
   assert.doesNotMatch(desktop,/选择一起玩的助手/)
   assert.match(desktop,/qijian:phone-switch-space/)

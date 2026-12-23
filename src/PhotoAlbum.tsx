@@ -20,7 +20,7 @@ export function AlbumImage({row,decorative=false}:{row:AlbumPhoto;decorative?:bo
     return()=>{active=false;if(objectUrl)URL.revokeObjectURL(objectUrl)}
   },[key])
   return image?.key===key&&image.url
-    ?<img className="phone-album-image" src={image.url} alt={decorative?'':row.note||'私人相册照片'} loading={decorative?'lazy':'eager'}/>
+    ?<img className="phone-album-image" src={image.url} alt={decorative?'':row.note||'相册照片'} loading={decorative?'lazy':'eager'}/>
     :<small>{image?.key===key?'原件暂不可用':'正在读取…'}</small>
 }
 
@@ -122,7 +122,7 @@ function ScopedAlbum({person}:{person:string}){
     const next=browseRows[selectedIndex+offset]
     if(next)setSelectedId(next.id)
   }
-  return <section className="private-album" aria-label={trash?'私人相册回收站':'私人相册'}>
+  return <section className="private-album" aria-label={trash?'相册回收站':'相册'}>
     <input ref={file} hidden type="file" aria-label="选取相册照片" accept="image/jpeg,image/png,image/webp,image/gif" multiple onChange={async event=>{
       const files=Array.from(event.currentTarget.files||[]);event.currentTarget.value=''
       if(!files.length)return

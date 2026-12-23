@@ -311,7 +311,7 @@ try{
  test(!q('.qj-bottom')&&q('[data-space-tab]')&&q('.qj-root-swipe'),'小手机没有作为第二根页面或仍有分页点')
  const swap=q('.qj-topbar [aria-label="切换助手"]')
  test(!swap&&!q('[aria-label="打开侧边栏"]'),'合并桌面不需要助手切换按钮或旧侧边栏')
- q('.phone-launcher-dock [aria-label="私人相册"]').click()
+ q('.phone-launcher-dock [aria-label="相册"]').click()
  const albumSwap=await until(()=>q('.qj-topbar [aria-label="切换助手"]'),'相册内没有助手切换')
  const nextName=albumSwap.title
  albumSwap.click()

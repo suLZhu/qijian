@@ -37,7 +37,7 @@ const groups=[
   ['study',/书房|共读|书架|批注|书评|读书笔记|上架|继续读|读.{0,4}章|日记|灵感|草稿|愿望清单|\b(?:study room|coread|bookshelf|annotation)\b/i],
   ['sugar',/代码收藏|代码.{0,12}糖罐|糖罐.{0,12}(?:代码|源码)|源码.{0,12}糖罐|sugar jar/i],
   ['candy',/糖果柜|糖罐|收藏.{0,6}糖|做成糖|摸一颗糖|糖纸|\b(?:candy cabinet|candy jar)\b/i],
-  ['album',/私人相册|相册|存.{0,4}(?:图|照片)|收藏.{0,4}(?:图|照片)|照片.{0,4}(?:存|收藏|留)|\b(?:private album|photo album)\b/i],
+  ['album',/相册|相册|存.{0,4}(?:图|照片)|收藏.{0,4}(?:图|照片)|照片.{0,4}(?:存|收藏|留)|\b(?:private album|photo album)\b/i],
 ]
 const hints=raw=>String(raw??'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').slice(0,5000)
 function builtin(name){
