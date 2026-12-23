@@ -9,7 +9,7 @@ export function detectGoodnight(text:unknown):boolean
 export function detectStopCheck(text:unknown):boolean
 export function sentinelEvent(id:string,event:any,now?:number,storage?:any):{life:any;action:string|null}
 export function sentinelDue(id:string,now?:number,storage?:any):boolean
-export function claimSentinelDuty(ids:string[],now?:number,storage?:any):string
+export function claimSentinelDuty(ids:string[],now?:number,storage?:any,options?:{eligible?:(id:string)=>boolean}):string
 export function proactiveGate(id:string,now?:number,storage?:any):any
 export function recordProactiveSent(id:string,now?:number,storage?:any):any
 export function recordUserReply(id:string,now?:number,storage?:any):any
@@ -43,7 +43,7 @@ export function deleteLifeWorkflow(id:string,workflowId:string,storage?:any):boo
 export function setLifeWorkflowPaused(id:string,workflowId:string,pause:boolean,now?:number,storage?:any):boolean
 export function dueLifeWorkflows(id:string,now?:number,storage?:any):any[]
 export function claimLifeWorkflow(id:string,workflowId:string,now?:number,storage?:any):any
-export function deferLifeWorkflow(id:string,workflowId:string,reason?:string,now?:number,storage?:any):{id:string;retryAt:number}|null
+export function deferLifeWorkflow(id:string,workflowId:string,reason?:string,now?:number,storage?:any):{id:string;retryAt:number;paused?:boolean}|null
 export const WORKFLOW_CLAIM_LEASE_MS:number
 export function recoverExpiredWorkflowClaims(id:string,now?:number,storage?:any):Array<{id:string;name:string;retryAt:number;claimedWakeAt?:number;rescheduled?:boolean}>
 export function finishLifeWorkflow(id:string,workflowId:string,result?:any,now?:number,storage?:any):any
@@ -61,3 +61,10 @@ export function recordLifeExecution(id:string,entry:Partial<LifeExecution>&Pick<
 export function listLifeExecutions(id:string,storage?:any):LifeExecution[]
 export function deferCheckpoint(id:string,checkpoint:any,now?:number,storage?:any):any
 export function deferRoutines(id:string,ids:string[],now?:number,storage?:any):boolean
+export const FOLLOWUP_SEEN_MAX:number
+export const FOLLOWUP_DECISION_MAX:number
+export function pickGoodnightDuty(ids:string[],gateOf:(id:string)=>{allowed:boolean;messagesAllowed:boolean}|null|undefined,now?:number,storage?:any):string
+export function sentinelEventFromUserText(id:string,text:string,now?:number,storage?:any):{life:any;action:string|null}
+export function wakeDeferredAlarms(id:string,now?:number,storage?:any):{checkpoint:boolean;routines:string[];workflows:string[]}
+export function planDueAlarmRound(id:string,now?:number,storage?:any):{checkpoint:any;routines:any[];due:boolean;combined:boolean}
+export function settleDueAlarmRound(id:string,round:any,ok:boolean,now?:number,storage?:any):boolean

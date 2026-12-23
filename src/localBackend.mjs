@@ -8,7 +8,7 @@ import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {linkAbortSignals} from './requestAbort.mjs'
 import {normalizeToolArguments,repairKnownToolSchema} from './toolSchema.mjs'
 import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
-import {readLocalState, readLocalStateSync, stripMirroredHeavyFields, writeLocalState} from './idbStateStore.mjs'
+import {markStateReadDelivered, readLocalState, readLocalStateSync, stripMirroredHeavyFields, writeLocalState} from './idbStateStore.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { INTIMATE_MEMORY_LEVEL, isPrivateMemory, memoryPrivacyLevel } from './memoryPrivacy.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
@@ -80,20 +80,49 @@ function store() {
   try { return typeof localStorage !== 'undefined' ? localStorage : null } catch { return null }
 }
 
+// 按 key 形状表（rescan P1-1）：解析成功但形状不对（keys 存数组、
+// mcp 存对象…）同样算损坏保留原文，不再 normalize/回退空后首写
+// 抹掉密钥映射/MCP 配置。表外键按 fallback/incoming 类型推断。
+const plainObject = value => !!value && typeof value === 'object' && !Array.isArray(value)
+const LOCAL_KEY_SHAPES = {
+  [K.keys]: plainObject,
+  [K.toolLogs]: Array.isArray,
+  [K.mcp]: Array.isArray,
+[K.mcpBindings]: plainObject,
+  [K.inbox]: Array.isArray,
+  [K.proactive]: plainObject,
+  [K.proactiveEvents]: Array.isArray,
+  [K.hearingEvents]: Array.isArray,
+  [K.policies]: plainObject,
+  [K.widgets]: Array.isArray,
+  'ai-home.local.agentRuns': Array.isArray,
+  'ai-home.activeConversationIds': plainObject,
+}
+export function localKeyShapeValidator(key, sample) {
+  if (LOCAL_KEY_SHAPES[key]) return LOCAL_KEY_SHAPES[key]
+  if (key.startsWith('ai-home.hearing.lastTrigger.')) return value => Number.isFinite(value)
+  if (key.startsWith('ai-home.hearing.')) return plainObject
+  if (Array.isArray(sample)) return Array.isArray
+  if (plainObject(sample)) return plainObject
+  if (typeof sample === 'number') return value => Number.isFinite(value)
+  if (typeof sample === 'string') return value => typeof value === 'string'
+  if (typeof sample === 'boolean') return value => typeof value === 'boolean'
+  return undefined
+}
 function readJSON(key, fallback) {
   const s = store()
   if (!s) return fallback
   // 损坏不当空（残留 P1）：原文保留到 <key>.corrupt-backup 后才回退，
   // 首个写回不抹掉唯一原文（MCP/绑定/密钥/小组件等普通键同口径）。
-  return readStoredJsonGuarded(s, key, fallback).value
+  return readStoredJsonGuarded(s, key, fallback, localKeyShapeValidator(key, fallback)).value
 }
 
 function writeJSON(key, value) {
   const s = store()
   if (!s) throw new Error('本地存储不可用（隐私模式？）')
   if (leftoverRestoreJournal(s)) throw new Error('上次备份恢复未完成，已拒绝写入（' + key + '）以免拼代；请重新完成一次恢复')
-  const guard = guardCorruptOverwrite(s, key, value)
-  if (guard.blocked) throw new Error('本地数据损坏（' + key + '）且原文无法保留，已拒绝覆盖；请从备份恢复或清理存储后重试')
+  const guard = guardCorruptOverwrite(s, key, value, localKeyShapeValidator(key, value))
+  if (guard.blocked) throw new Error('本地数据损坏（' + key + '）且原文无法保留，空写回已拒绝覆盖；请从备份恢复或清理存储后重试')
   s.setItem(key, JSON.stringify(value))
 }
 
@@ -157,9 +186,39 @@ function attTx(mode, run) {
 export async function exportLocalAttachments() {
   return await attTx('readonly', store => store.getAll())
 }
+// 附件指纹流式版（rescan P2）：cursor 逐条哈希，不 getAll 把全部
+// base64 常驻内存（2.6GB OOM 前科）；全量哈希每条 data，不抽样
+// （同长同样本替换也检出）。cheapBackupFingerprint 应改调此函数。
+export async function localAttachmentsFingerprint() {
+  const db = await openAttDb()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(ATT_STORE, 'readonly')
+    const req = tx.objectStore(ATT_STORE).openCursor()
+    let h = 5381, count = 0
+    const mix = text => { for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0 }
+    req.onsuccess = () => {
+      const cursor = req.result
+      if (!cursor) return
+      const row = cursor.value || {}
+      count++
+      mix(String(row.id || '') + ':' + String(row.mime || '') + ':')
+      const data = typeof row.data === 'string' ? row.data : ''
+      mix(data.length + ':')
+      for (let i = 0; i < data.length; i += 65536) mix(data.slice(i, i + 65536))
+      mix(';')
+      cursor.continue()
+    }
+    req.onerror = () => reject(req.error || new Error('附件指纹读取失败'))
+    tx.oncomplete = () => resolve('attachments:' + count + ':' + (h >>> 0).toString(36))
+    tx.onabort = () => reject(tx.error || new Error('附件指纹读取失败'))
+  })
+}
 
 // 原子合并：只改备份提供的 id，返回这些 id 的旧值供后续操作失败时回滚。
-export async function applyLocalAttachments(records, {preserveExisting = false, replace = false} = {}) {
+export async function applyLocalAttachments(records, {preserveExisting = false, replace = false, restoreBypass = false} = {}) {
+  // journal 禁写（rescan P1-4）：恢复自身传 restoreBypass。
+  if (!restoreBypass && store() && leftoverRestoreJournal(store()))
+    throw new Error('上次备份恢复未完成，已拒绝附件写入以免拼代；请重新完成一次恢复')
   if (!Array.isArray(records) || records.some(r => !r || !/^[0-9a-f-]{36}$/i.test(r.id) || typeof r.data !== 'string' || r.data.length > 32 * 1024 * 1024 || typeof r.mime !== 'string')) throw new Error('附件备份数据无效')
   if (new Set(records.map(r => r.id)).size !== records.length) throw new Error('附件备份包含重复编号')
   const db = await openAttDb()
@@ -196,7 +255,9 @@ export async function applyLocalAttachments(records, {preserveExisting = false, 
   })
 }
 
-export async function rollbackLocalAttachments(previous) {
+export async function rollbackLocalAttachments(previous, { restoreBypass = false } = {}) {
+  if (!restoreBypass && store() && leftoverRestoreJournal(store()))
+    throw new Error('上次备份恢复未完成，已拒绝附件回滚写入以免拼代；请重新完成一次恢复')
   const db = await openAttDb()
   return new Promise((resolve, reject) => {
     const tx = db.transaction(ATT_STORE, 'readwrite'), store = tx.objectStore(ATT_STORE)
@@ -678,6 +739,7 @@ export async function localHandle(path, init) {
       // 冷热分离：先预热/自动迁移旧 localStorage 快照（失败时旧数据只读
       // 兜底并带回 stateStorageError 供界面提示重试，绝不丢数据）。
       const localState = await readLocalState(store())
+      markStateReadDelivered()
       // 大聊天模式下会话已由 largeChatStore 直接装进 App 内存，启动路径
       // 带 settingsOnly=1 时只回设置部分，避免整包历史再走一次全量
       // stringify+parse 往返（启动卡死的主因之一）；applySnapshot 无

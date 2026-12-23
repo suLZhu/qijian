@@ -16,5 +16,7 @@ export declare function localAttachmentUrl(preview: unknown): string
 
 export type BackupAttachment = {id:string; data:string; mime:string; [key:string]:unknown}
 export function exportLocalAttachments(): Promise<BackupAttachment[]>
-export function applyLocalAttachments(records: BackupAttachment[], options?: {preserveExisting?: boolean}): Promise<Array<{id:string;value:BackupAttachment|null}>>
-export function rollbackLocalAttachments(previous: Array<{id:string;value:BackupAttachment|null}>): Promise<void>
+export function applyLocalAttachments(records: BackupAttachment[], options?: {preserveExisting?: boolean; replace?: boolean; restoreBypass?: boolean}): Promise<Array<{id:string;value:BackupAttachment|null}>>
+export function rollbackLocalAttachments(previous: Array<{id:string;value:BackupAttachment|null}>, options?: {restoreBypass?: boolean}): Promise<void>
+export function localAttachmentsFingerprint(): Promise<string>
+export function localKeyShapeValidator(key: string, sample?: unknown): ((value: unknown) => boolean) | undefined

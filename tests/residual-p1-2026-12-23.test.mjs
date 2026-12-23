@@ -51,8 +51,8 @@ test('App/localBackend 普通键接守卫（源码断言）', () => {
   assert.ok(app.includes('safeLocalSet(SUBSCRIPTION_STORAGE_KEY'), 'subscriptions 写走守卫')
   assert.ok(app.includes('guardCorruptOverwrite(localStorage,key'), 'safeLocalSet 覆盖守卫')
   const lb = read('../src/localBackend.mjs')
-  assert.ok(lb.includes('readStoredJsonGuarded(s, key, fallback)'), 'localBackend readJSON 守卫')
-  assert.ok(lb.includes('guardCorruptOverwrite(s, key, value)'), 'localBackend writeJSON 守卫')
+  assert.ok(lb.includes('readStoredJsonGuarded(s, key, fallback, localKeyShapeValidator(key, fallback))'), 'localBackend readJSON 守卫')
+  assert.ok(lb.includes('guardCorruptOverwrite(s, key, value, localKeyShapeValidator(key, value))'), 'localBackend writeJSON 守卫')
 })
 
 test('大聊天异类队列交替三段不丢段、waiter 全 resolve、顺序执行', async () => {
@@ -90,14 +90,14 @@ test('journal：applyIndexed 失败保留 journal 不清', async () => {
 
 test('冷启动 GET 半修：预热完成未交付时快照保存按冷合并（源码断言）', () => {
   const idb = read('../src/idbStateStore.mjs')
-  assert.ok(idb.includes('setTimeout(() => coldReadMirrorKeys.clear(), 5000)'),
+  assert.ok(idb.includes('markStateReadDelivered') && idb.includes('COLD_READ_FLUSH_WINDOW_MS'),
     '冷读标记保留防抖窗口，GET 后 flush 的空读待写仍冷合并')
 })
 
 test('备份指纹含附件（源码断言）', () => {
   const svc = read('../src/backupService.mjs')
   assert.ok(svc.includes("parts.push('attachments:'"), '指纹含附件段')
-  assert.ok(svc.includes('exportLocalAttachments'), '附件库纳入')
+  assert.ok(svc.includes('localAttachmentsFingerprint'), '附件库纳入')
 })
 
 test('云端 PUT 校验：空覆盖拒绝 + baseUpdatedAt 乐观锁（源码断言）', () => {

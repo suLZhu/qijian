@@ -11,7 +11,8 @@
 import { BACKUP_KINDS, isDiagnosticLocalKey, parseBackup } from './backups.mjs'
 import { attachBackupManifest, canonicalJson, verifyBackupManifest } from './backupManifest.mjs'
 import { yieldToMain } from './perfYield.mjs'
-import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
+import { guardCorruptOverwrite, isCorruptBackupKey, parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
+import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
 import { RELAY_LEDGER_KEY, sanitizeRelayLedgerBackupValue } from './relayLedger.mjs'
 
 export const BACKUP_CATEGORIES = [
@@ -101,6 +102,9 @@ export function splitFullPayload(payload) {
   // 诊断原始查询/片段（记忆调试等）不进束文件，哪怕上游 payload 混了进来。
   for (const key of Object.keys(local).sort()) {
     if (isDiagnosticLocalKey(key)) continue
+    // corrupt-backup 原文不进备份（rescan P2）：它是本机损坏保留，
+    // 进束后 replace 恢复还可能把本机保留原文删掉。
+    if (isCorruptBackupKey(key)) continue
     if (key === SNAPSHOT_KEY) {
       const snapshot = parseSnapshotValue(local[key])
       if (snapshot) {
@@ -149,6 +153,7 @@ export function mergeCategoryPayloads(payloads) {
   for (const payload of list) {
     const data = payload.data || {}
     for (const [key, value] of Object.entries(data.local || {})) {
+      if (isCorruptBackupKey(key)) continue // 旧束里的保留原文不恢复覆盖本机
       if (key === SNAPSHOT_KEY) {
         const incoming = parseSnapshotValue(value)
         const existing = parseSnapshotValue(merged.data.local[key])
@@ -334,12 +339,12 @@ export function readBundleIndex(storage) {
   return parsed.status === 'ok' ? parsed.value : []
 }
 export function writeBundleIndex(storage, entries) {
-  try {
-    const current = storage?.getItem(BACKUP_PLAN_INDEX_KEY) ?? null
-    if (parseStoredJson(current, validBundleIndex).status === 'corrupt')
-      preserveCorruptRaw(storage, BACKUP_PLAN_INDEX_KEY, current)
-    storage?.setItem(BACKUP_PLAN_INDEX_KEY, JSON.stringify(entries || []))
-  } catch { /* 索引丢了可由文件重建 */ }
+  // journal 禁写 + 守卫（rescan P1-4/3）：返回是否落盘，不假成功。
+  try { assertNoLeftoverRestoreJournal(storage, '备份索引保存') } catch { return false }
+  const next = entries || []
+  if (guardCorruptOverwrite(storage, BACKUP_PLAN_INDEX_KEY, next, validBundleIndex).blocked) return false
+  try { storage?.setItem(BACKUP_PLAN_INDEX_KEY, JSON.stringify(next)); return true }
+  catch { return false /* 索引丢了可由文件重建 */ }
 }
 
 export function readBackupPlanState(storage) {
@@ -379,14 +384,12 @@ export function readBackupPlanState(storage) {
   } catch { return { enabled: false, corrupt: true, lastDailyDate: '', lastWeeklyAt: 0, hashes: {}, lastError: null, failureNotifiedDate: '', fingerprint: '' } }
 }
 export function writeBackupPlanState(storage, state) {
-  try {
-    // 覆盖损坏原文前先保留备份键（用户重新开关即恢复路径）。
-    const current = storage?.getItem(BACKUP_PLAN_STATE_KEY) ?? null
-    if (parseStoredJson(current, v => !!v && typeof v === 'object' && !Array.isArray(v)).status === 'corrupt')
-      preserveCorruptRaw(storage, BACKUP_PLAN_STATE_KEY, current)
-    const { corrupt, ...rest } = state || {}
-    storage?.setItem(BACKUP_PLAN_STATE_KEY, JSON.stringify(rest))
-  } catch { /* 配额满时下次重试 */ }
+  try { assertNoLeftoverRestoreJournal(storage, '自动备份状态保存') } catch { return false }
+  const { corrupt, ...rest } = state || {}
+  const validState = v => !!v && typeof v === 'object' && !Array.isArray(v)
+  if (guardCorruptOverwrite(storage, BACKUP_PLAN_STATE_KEY, rest, validState).blocked) return false
+  try { storage?.setItem(BACKUP_PLAN_STATE_KEY, JSON.stringify(rest)); return true }
+  catch { return false /* 配额满时下次重试，返回值明示 */ }
 }
 
 // 到期判断：每周全量优先（距上次 ≥7 天或从未存过且已有每日记录/文件），

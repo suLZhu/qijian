@@ -4,6 +4,7 @@ import { eligibleForRecall, tierForMemory } from './memoryActivity.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 import { memoryPrivacyLevel } from './memoryPrivacy.mjs'
 import { recallQueryTerms, isGenericRecallTerm, expandRecallTerms } from './explicitRecall.mjs'
+import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
 // Independent local memory database. Legacy localStorage remains untouched.
 export const MEMORY_DATABASE = 'qijian-memory-v1'
 export const MEMORY_DB_VERSION = 6
@@ -229,6 +230,10 @@ export function warmupLocalMemory() {
 }
 
 export async function memoryTransaction(person, mutate, db, partition, controlIds = [], emotionId) {
+  // journal 禁写（rescan P1-4）：写事务入口检查；只读不拦，恢复
+  // 走 restoreLocalMemories 自身通道。
+  if (mutate) assertNoLeftoverRestoreJournal(
+    typeof localStorage !== 'undefined' ? localStorage : null, '记忆库写入')
   db ??= await warmupLocalMemory()
   return new Promise((resolve, reject) => {
     const names = ['items']

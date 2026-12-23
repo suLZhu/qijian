@@ -44,7 +44,7 @@ test('查岗接线：status 白名单、群聊锁工具、投递复检、相册 
   assert.match(app,/!appLockStatusTool&&!weatherTool/)
   assert.match(app,/circleLockTools/)
   assert.match(app,/投递前自主生活闸门已关闭/)
-  assert.match(app,/晚安消息不绕闸/)
+  assert.match(app,/messagesAllowed/)
   assert.match(app,/allowedAssetIds\.includes\(query\.assetId\)/)
   assert.match(app,/claimCrossUnlockGroupLine/)
   assert.match(app,/name:'get_weather'/)

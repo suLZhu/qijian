@@ -16,3 +16,4 @@ export function cosine(a: unknown, b: unknown): number
 export function validMemoryVector(value: unknown): value is number[]
 export function isCheapOrganizeModel(model: string): boolean
 export function pickOrganizeSlot(vendors: any[], options?: {slot?: MemoryModelSlot | null; chatVendorId?: string}): {slot: MemoryModelSlot | undefined; source: string; cheap: boolean}
+export declare const validMemoryModelsShape: (value: unknown) => boolean

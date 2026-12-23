@@ -28,7 +28,7 @@
 //      模拟，语义一致。
 
 import { clearRestoreCommittedForTests, isRestoreCommittedAwaitingReload, isRestoreWriteGateActive, leftoverRestoreJournal, restoreCommittedError, restoreJournalError, restoreWriteGateError } from './restoreWriteGate.mjs'
-import { preserveCorruptRaw } from './corruptBackup.mjs'
+import { isCorruptBackupKey, preserveCorruptRaw, preserveCorruptRawDetailed } from './corruptBackup.mjs'
 import { recordError } from './safeMode.mjs'
 
 export const STATE_KEY = 'ai-home.local.state'
@@ -231,10 +231,45 @@ let heavyCacheLoadedFor = null
 // GET 交付前镜像键/快照保存与已存真值结构合并，不整包覆盖；
 // GET 交付后恢复正常权威写（删除照常生效）。
 let stateReadDelivered = false
-// 预热完成前被同步读过的镜像键：读到的是空值/旧副本，界面状态
-// 由此派生；GET 交付前这些键的写回与真值合并。没冷读过的键
-// （基于预热缓存真值的权威写，如工具/测试直写）不合并。
-const coldReadMirrorKeys = new Set()
+// GET 交付前被同步读过的镜像键：读到的是空值/旧副本，界面状态
+// 由此派生；这些键的写回与真值合并。没冷读过的键（基于预热
+// 缓存真值的权威写，如工具/测试直写）不合并。key -> protectUntil
+// 时间戳：GET 交付后保护延 5 秒（防抖 flush 窗口，rescan P2 冷读
+// 窗）；GET 永不来（云模式不走本地 GET）时标记 60 秒后自动过期，
+// 镜像删除不被永久挡住（rescan P1-6 云模式标记清理）；云端快照
+// 交付时 App 应调 markStateReadDelivered() 立即进入 5 秒收尾窗。
+const coldReadMirrorKeys = new Map()
+const COLD_READ_MAX_PROTECT_MS = 60_000
+const COLD_READ_FLUSH_WINDOW_MS = 5_000
+function coldReadProtected(key) {
+  const until = coldReadMirrorKeys.get(key)
+  if (until === undefined) return false
+  if (Date.now() > until) { coldReadMirrorKeys.delete(key); return false }
+  return true
+}
+// 快照已交付界面（本地 GET 或云端 GET 后 App 调用）：冷读标记
+// 进入 5 秒 flush 收尾窗后清，之后恢复权威写。多次交付只影响
+// 交付前已标记的键，首个 timer 不提前清后来标记的键（P2）。
+export function markStateReadDelivered() {
+  stateReadDelivered = true
+  const until = Date.now() + COLD_READ_FLUSH_WINDOW_MS
+  const marked = [...coldReadMirrorKeys.keys()]
+  for (const key of marked) coldReadMirrorKeys.set(key, until)
+  const timer = setTimeout(() => {
+    for (const key of marked)
+      if ((coldReadMirrorKeys.get(key) || 0) <= Date.now()) coldReadMirrorKeys.delete(key)
+  }, COLD_READ_FLUSH_WINDOW_MS + 50)
+  timer?.unref?.()
+}
+// 云模式/模式切换时清冷读标记出口：云端状态为准，本地镜像删除
+// 立即生效，不等过期。
+export function clearColdReadMarkers() { coldReadMirrorKeys.clear(); coldSnapshotRead = false }
+// GET 交付前同步读过快照（界面初始 state 由此派生）：之后的整包
+// 保存按冷合并。没冷读过的权威直写（工具/测试）不误合并。
+let coldSnapshotRead = false
+const coldSnapshotPending = storage => storage === defaultStorage() && !stateReadDelivered &&
+  (coldSnapshotRead || coldReadMirrorKeys.size > 0)
+export function coldReadMarkerKeys() { return [...coldReadMirrorKeys.keys()].filter(coldReadProtected) }
 export function idbStateWarmed(storage = defaultStorage()) {
   // 无 IndexedDB 的真实浏览器数据全在 localStorage，同步读即权威。
   if (!idbStateAvailable() && !memoryFallbackAllowed()) return true
@@ -506,6 +541,7 @@ function kickWarmupRetry(storage) {
 // 同步读合并快照（预热/PUT/GET 后可用）；未预热时回退 localStorage 原文
 // （迁移前是完整旧快照，迁移后是轻量子集——调用方只取轻字段时无碍）。
 export function readLocalStateSync(storage = defaultStorage()) {
+  if (storage === defaultStorage() && !stateReadDelivered) coldSnapshotRead = true
   const raw = storage?.getItem(STATE_KEY) ?? null
   if (cachedState && cachedStorage === storage) {
     if (raw === cachedLightRaw) return cachedState
@@ -762,14 +798,7 @@ export function idbWarmupStatus() { return lastWarmup }
 // GET /api/state：返回合并后的完整快照（与旧结构同构），无快照返回 null。
 export async function readLocalState(storage = defaultStorage()) {
   const status = await warmupIdbState(storage)
-  if (storage === defaultStorage()) {
-    stateReadDelivered = true
-    // 冷读标记不立即清（残留 P1 只修一半）：界面镜像写有 800ms 防抖，
-    // GET 前空读派生的待写可能在 GET 交付后才 flush 落盘；标记保留
-    // 5 秒让这批待写仍走冷合并，之后清掉恢复权威写（删除照常生效）。
-    const timer = setTimeout(() => coldReadMirrorKeys.clear(), 5000)
-    timer?.unref?.()
-  }
+  if (storage === defaultStorage()) markStateReadDelivered()
   // 迁移失败时 cachedState 是 localStorage 旧完整快照（只读兜底）。
   return { state: cachedState, error: status.ok ? '' : (status.error || stateStorageError(storage)) }
 }
@@ -787,12 +816,18 @@ export async function writeLocalState(state, storage = defaultStorage(), options
   if (gated) throw gated
   // 225：连点保存背靠背排队全量链——队列里未开始的只留最新一份，
   // 旧等待者随最新一份落盘一起完成（最新状态即权威）。
+  // 冷判定（rescan P1-6）：预热未完成或 GET 未交付都算冷——预热
+  // 完成只代表镜像进缓存，界面 state 仍可能是 GET 前空读派生，
+  // 整包保存不得权威覆盖轻+重大字段。非默认 storage（测试/隔离）
+  // 不看全局交付标记。
+  const coldAtCallNow = () => !idbStateWarmed(storage) ||
+    (coldSnapshotPending(storage) && !options.restoreBypass)
   if (pendingStateWrite) {
     pendingStateWrite.state = state; pendingStateWrite.storage = storage; pendingStateWrite.options = options
-    pendingStateWrite.coldAtCall = pendingStateWrite.coldAtCall || !idbStateWarmed(storage)
+    pendingStateWrite.coldAtCall = pendingStateWrite.coldAtCall || coldAtCallNow()
     return new Promise((resolve, reject) => pendingStateWrite.waiters.push({ resolve, reject }))
   }
-  const job = pendingStateWrite = { state, storage, options, waiters: [], coldAtCall: !idbStateWarmed(storage) }
+  const job = pendingStateWrite = { state, storage, options, waiters: [], coldAtCall: coldAtCallNow() }
   const run = enqueue(async () => {
     pendingStateWrite = null
     const { state, storage, options } = job
@@ -811,7 +846,14 @@ export async function writeLocalState(state, storage = defaultStorage(), options
     const updatedAt = new Date().toISOString()
     const cleanState = stripStateGeneration(state)
     if (!idbStateAvailable() && !memoryFallbackAllowed()) {
-      const payload = JSON.stringify(cleanState)
+      // 无 IDB 回退路径同样认 GET 未交付（rescan P1-6）：冷保存与
+      // 已存快照结构合并，空读派生不权威覆盖整包。
+      let effectiveState = cleanState
+      if (coldSnapshotPending(storage) && !options.restoreBypass) {
+        const existing = parseState(storage.getItem(STATE_KEY))
+        if (object(existing)) effectiveState = mergeColdValues(stripStateGeneration(existing), cleanState)
+      }
+      const payload = JSON.stringify(effectiveState)
       if (payload.length > LEGACY_STATE_MAX_CHARS) {
         const error = new Error('本地数据超过 4.5 MB 存储限制（此设备 IndexedDB 不可用）')
         error.code = 'STATE_TOO_LARGE'
@@ -819,7 +861,7 @@ export async function writeLocalState(state, storage = defaultStorage(), options
       }
       storage.setItem(STATE_KEY, payload)
       storage.setItem(STATE_UPDATED_KEY, updatedAt)
-      cachedState = cleanState; cachedStorage = storage; cachedLightRaw = payload
+      cachedState = effectiveState; cachedStorage = storage; cachedLightRaw = payload
       return { updatedAt, storage: 'local' }
     }
     const { light: incomingLight, heavy } = splitLocalState(cleanState)
@@ -832,7 +874,8 @@ export async function writeLocalState(state, storage = defaultStorage(), options
     // 同样：读失败当无旧副本会让回滚删掉上一代，P1-15）。
     // 调用时未预热即算冷保存：任务排队期间预热完成，不代表这份
     // state 是基于真值派生的。
-    const coldState = job.coldAtCall || !idbStateWarmed(storage)
+    const coldState = job.coldAtCall || !idbStateWarmed(storage) ||
+      (coldSnapshotPending(storage) && !options.restoreBypass)
     let records = new Map(), previous = null, previousGeneration = 0
     try {
       records = await readHeavyRecords()
@@ -858,6 +901,12 @@ export async function writeLocalState(state, storage = defaultStorage(), options
           if (Object.hasOwn(existingLight, field) && !emptyish(existingLight[field]))
             mergedLight[field] = mergeColdValues(existingLight[field], value, field)
         }
+        // GET 未交付的冷保存：incoming 缺失的轻字段同样可能是空读
+        // 派生（整包还没水合），已存非空字段保留不权威删；窗口内
+        // 真删除会被保留，可重做（与冷合并同口径）。
+        if (!stateReadDelivered && storage === defaultStorage())
+          for (const [field, value] of Object.entries(existingLight))
+            if (!Object.hasOwn(mergedLight, field) && !emptyish(value)) mergedLight[field] = value
         light = mergedLight
       }
     }
@@ -906,6 +955,8 @@ export async function writeLocalState(state, storage = defaultStorage(), options
 // IndexedDB 大字段里的旧副本，防止 GET 合并时旧聊天复活。
 export function purgeStateHeavyFields(fields) {
   return enqueue(async () => {
+    const gated = gateReject('快照大字段清理', {}, defaultStorage())
+    if (gated) { noteError(defaultStorage(), gated); throw gated }
     if (!idbStateAvailable() && !memoryFallbackAllowed()) return
     // 双槽 + legacy 全清：只清同代槽，另一代回退时会把已删字段复活。
     for (const slot of [HEAVY_RECORD, ...HEAVY_SLOTS]) {
@@ -925,8 +976,10 @@ export function purgeStateHeavyFields(fields) {
 
 // ── 大体积镜像键：同步读缓存、溢出写 IDB ─────────────────────────────────
 export function readHeavyLocal(key, storage = defaultStorage()) {
-  if (storage === defaultStorage() && !stateReadDelivered && !idbStateWarmed(storage) &&
-      Object.values(HEAVY_FIELD_MIRROR_KEYS).includes(key)) coldReadMirrorKeys.add(key)
+  // 冷读标记（rescan P1-6）：GET 未交付时读过的重键都登记（不限
+  // 预热前、不限快照镜像键），写回走冷合并；交付后读不登记。
+  if (storage === defaultStorage() && !stateReadDelivered && isHeavyLocalKey(key))
+    coldReadMirrorKeys.set(key, Date.now() + COLD_READ_MAX_PROTECT_MS)
   kickWarmupRetry(storage)
   if (heavyLocalCache.has(key)) return heavyLocalCache.get(key)
   try { return storage?.getItem(key) ?? null } catch { return null }
@@ -952,19 +1005,30 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
   // 空写回明示；带真实新内容的写在保留原文后照常落盘。恢复
   // bypass 与权威删除（销毁清理）不受此拦。
   if (!options?.restoreBypass && !options?.authoritativeWrite &&
-      typeof prevText === 'string' && prevText && !key.endsWith('.corrupt-backup')) {
+      typeof prevText === 'string' && prevText && !isCorruptBackupKey(key)) {
+    // 形状损坏同算损坏（rescan P1-1）：重键存标量/null 不是合法
+    // 镜像形状，读侧回退空后首写不得抹原文。
     let prevCorrupt = false
-    try { JSON.parse(prevText) } catch { prevCorrupt = true }
+    try { const parsed = JSON.parse(prevText); if (!parsed || typeof parsed !== 'object') prevCorrupt = true }
+    catch { prevCorrupt = true }
     if (prevCorrupt) {
-      preserveCorruptRaw(storage, key, prevText)
+      const detail = preserveCorruptRawDetailed(storage, key, prevText)
       let incomingEmpty = !text
       if (!incomingEmpty) {
         try { incomingEmpty = emptyish(JSON.parse(text)) } catch { incomingEmpty = false }
       }
       if (incomingEmpty) {
-        const error = new Error('大体积数据损坏（' + key + '），原文已保留到 ' + key + '.corrupt-backup，空写回已拒绝以免抹掉原文；请从备份恢复')
+        const error = new Error('大体积数据损坏（' + key + '），空写回已拒绝以免抹掉损坏原文（原文' + (detail.preserved ? '已保留到 ' + key + '.corrupt-backup' : '无法保留') + '）；请从备份恢复或写入真实内容')
         noteError(storage, error)
         return Promise.reject(error)
+      }
+      if (!detail.preserved) {
+        // 真实非空内容照常落盘不锁死（rescan P1-3），诊断明示
+        // 原文未能保留已被覆盖，不谎报已保留。
+        const error = new Error('大体积数据损坏（' + key + '）且原文无法保留到 ' + key +
+          '.corrupt-backup，本次新内容已照常保存、损坏原文已被覆盖无法找回；请清理存储空间并从备份核对')
+        noteError(storage, error)
+        try { if (storage) recordError(storage, error, { source: '存储落盘' }) } catch { /* 诊断写不进不掩盖 */ }
       }
     }
   }
@@ -979,9 +1043,11 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
   // （销毁清理，先等预热读真值）走 authoritativeWrite 不合并，
   // 已销毁条目不复活。
   const snapshotMirrorKey = Object.values(HEAVY_FIELD_MIRROR_KEYS).includes(key)
+  // skip 类键（小手机/桌面）只在未预热时跳过：预热后缓存即真值，
+  // GET 未交付的读标记不该把正常写跳过成 skipped-unwarmed。
   const coldProtected = isColdProtectedKey(key) && !options?.authoritativeWrite &&
     (!idbStateWarmed(storage) ||
-      (snapshotMirrorKey && coldReadMirrorKeys.has(key) && storage === defaultStorage() && !options?.restoreBypass))
+      (!isSkipColdKey(key) && coldReadProtected(key) && storage === defaultStorage() && !options?.restoreBypass))
   const skipCold = coldProtected && isSkipColdKey(key)
   const bypass = !!options?.restoreBypass
   const pendingCold = pendingHeavyWrites.get(key)
@@ -1201,7 +1267,10 @@ export async function overlayIdbBackupLocal(local, storage = defaultStorage()) {
     throw new Error('有大体积数据未成功落盘（' + key + '：' + error.message
       + '），已拒绝生成包含未落盘值的备份；请先解决落盘失败后重试，旧备份未动')
   }
-  for (const [key, value] of heavyLocalCache) local[key] = value
+  for (const [key, value] of heavyLocalCache) {
+    if (isCorruptBackupKey(key)) continue // 保留原文不进备份（P2）
+    local[key] = value
+  }
   if (cachedState && (stateStorageMigrated(storage) || hasHeavyStateFields(cachedState))) {
     local[STATE_KEY] = JSON.stringify(stripStateGeneration(cachedState))
   }
@@ -1371,6 +1440,7 @@ export function __resetIdbStateForTests() {
   heavyCacheLoadedFor = null
   stateReadDelivered = false
   coldReadMirrorKeys.clear()
+  coldSnapshotRead = false
   lastWarmupRetryAt = 0
   dbPromise = null
 }

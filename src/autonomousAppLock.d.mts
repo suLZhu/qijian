@@ -36,6 +36,8 @@ export function createAutonomousLockRuntime(options:{
   readState?:()=>Promise<AutonomousLockStatus|null>;lastUserAt:(assistantId:string)=>number;
   requestDecision:(assistantId:string,context:{app:string;idleMinutes:number;foregroundMinutes:number},signal:AbortSignal)=>Promise<unknown>;
   apply?:typeof applyAutonomousAppLock;publish?:(assistantId:string,decision:Exclude<AutonomousDecision,{action:'ignore'}>)=>void|Promise<void>;
-  clock?:()=>number;storage?:()=>Storage|undefined;sentinelWatching?:(assistantId:string)=>boolean|string;onTickState?:(state:any)=>void;onForeground?:(assistantId:string,app:{label:string;pkg:string})=>void;autonomyGate?:(assistantId:string)=>{allowed:boolean;reason?:string;retryAt?:number;message?:string};
+  clock?:()=>number;storage?:()=>Storage|undefined;sentinelWatching?:(assistantId:string)=>boolean|string;onTickState?:(state:any)=>void;onForeground?:(assistantId:string,app:{label:string;pkg:string})=>void;autonomyGate?:(assistantId:string)=>{allowed:boolean;reason?:string;retryAt?:number;message?:string;messagesAllowed?:boolean};
 }):{tick:()=>Promise<void>;stop:()=>void}
 export function unlockAutonomousAppLock(assistantId:string):Promise<boolean>
+export const AUTONOMOUS_LOCK_COOLDOWN_KEY:string
+export const AUTONOMOUS_REMIND_COOLDOWN_MS:number

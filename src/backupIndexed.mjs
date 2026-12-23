@@ -23,16 +23,20 @@ export async function applyBackupIndexed(kind, data, ops = defaults, {preserveEx
   let previousAttachments, previousAssets, assetsChanged = false
   const rollback = async () => {
     let failed = false
-    if (previousAttachments) try { await ops.rollbackLocalAttachments(previousAttachments) } catch { failed = true }
-    if (assetsChanged) try { await ops.writeStoredCustomAssets(previousAssets) } catch { failed = true }
+    if (previousAttachments) try { await ops.rollbackLocalAttachments(previousAttachments, { restoreBypass: true }) } catch { failed = true }
+    if (assetsChanged) try { await ops.writeStoredCustomAssets(previousAssets, { restoreBypass: true }) } catch { failed = true }
     if (failed) throw new Error('附件或主题素材回滚失败，请保留备份并停止恢复')
   }
   try {
-    if (restoreAssets) { previousAssets = await ops.readStoredCustomAssets(); await ops.writeStoredCustomAssets(data.customAssets); assetsChanged = true }
-    if (restoreAttachments) previousAttachments = await ops.applyLocalAttachments(data.attachments,{preserveExisting, replace})
+    if (restoreAssets) { previousAssets = await ops.readStoredCustomAssets(); await ops.writeStoredCustomAssets(data.customAssets, { restoreBypass: true }); assetsChanged = true }
+    if (restoreAttachments) previousAttachments = await ops.applyLocalAttachments(data.attachments,{preserveExisting, replace, restoreBypass: true})
     return rollback
   } catch (error) {
-    await rollback()
+    // 干净失败标记（rescan P2）：内部回滚完整成功 = 本阶段没留下
+    // 拼代，调用方据此不清/不 orphan journal（无残留时可正常清，
+    // 不把干净失败也禁写）；回滚也失败才标不干净。
+    try { await rollback(); error.restoreCleanFailure = true }
+    catch (rollbackError) { error.restoreCleanFailure = false; error.rollbackError = rollbackError }
     throw error
   }
 }

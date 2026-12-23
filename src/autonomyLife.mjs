@@ -1,7 +1,10 @@
 // 自主生活改版核心：哨兵 + 自定闹钟 + own-time。
 // 原则：AI 的事交给 AI。用户只划边界（免打扰、每日上限、紧急应用不锁、说别查立即停），
 // 闸内助手自己定下次醒来时间、自己决定探索/分享/查岗。纯逻辑模块，不联网不写记忆。
-import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
+import { parseStoredJson, preserveCorruptRaw, preserveCorruptRawOk } from './corruptBackup.mjs'
+import { lockPermissions } from './appLockPlay.mjs'
+import { backgroundRetryGate } from './backgroundOutput.mjs'
+import { isRestoreWriteGateActive, leftoverRestoreJournal } from './restoreWriteGate.mjs'
 export const LIFE_STORAGE_PREFIX = 'qijian.autonomyLife.v1.'
 export const LIFE_EVENT = 'qijian:autonomy-life-changed'
 const MIN = 60_000, HOUR = 60 * MIN
@@ -10,6 +13,10 @@ const stamp = x => Number.isFinite(x) && x > 0 ? Math.trunc(x) : 0
 const clamp = (x, max) => Math.max(0, Math.min(max, Number.isFinite(x) ? x : 0))
 const keyOf = id => typeof id === 'string' && id.trim() && id.length <= 180 ? LIFE_STORAGE_PREFIX + encodeURIComponent(id) : ''
 const fallbackStorage = () => { try { return globalThis.localStorage } catch { return undefined } }
+// 追问 seen 上限：30 条太小，淘汰后同一问句可重新烧判断；放宽到
+// 120 且淘汰时优先保留 decisions 达上限的墓碑（见 pruneFollowupSeen）。
+export const FOLLOWUP_SEEN_MAX = 120
+export const FOLLOWUP_DECISION_MAX = 6
 
 // 紧急/系统类应用永不锁：电话、支付、导航、闹钟、设置、桌面。
 export const NEVER_LOCK_HINTS = Object.freeze(['电话', '拨号', '支付', '支付宝', '微信支付', '银行', '导航', '地图', '闹钟', '时钟', '设置', '桌面', '相机', '短信', '紧急'])
@@ -36,7 +43,7 @@ function initial() {
 function normalized(raw) {
   const p = initial(), a = raw && typeof raw === 'object' ? raw : {}
   const c = a.checkpoint
-  if (c && stamp(c.wakeAt)) p.checkpoint = { goal: clean(c.goal, 200), state: clean(c.state, 200), stopCondition: clean(c.stopCondition, 200), wakeAt: stamp(c.wakeAt), reason: clean(c.reason, 200), setAt: stamp(c.setAt), pausedMs: stamp(c.pausedMs), failures: Math.floor(clamp(c.failures, 99)) }
+  if (c && stamp(c.wakeAt)) p.checkpoint = { goal: clean(c.goal, 200), state: clean(c.state, 200), stopCondition: clean(c.stopCondition, 200), wakeAt: stamp(c.wakeAt), reason: clean(c.reason, 200), setAt: stamp(c.setAt), pausedMs: stamp(c.pausedMs), failures: Math.floor(clamp(c.failures, 99)), deferred: c.deferred === true }
   const s = a.sentinel || {}
   p.sentinel = {
     state: SENTINEL_STATES.includes(s.state) ? s.state : 'daily',
@@ -55,7 +62,7 @@ function normalized(raw) {
     .map(r => ({ id: clean(r.id, 120), name: clean(r.name, 80), instruction: clean(r.instruction, 600), time: r.time,
       days: Array.isArray(r.days) ? [...new Set(r.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [],
       lastFiredDay: /^\d{4}-\d{2}-\d{2}$/.test(r.lastFiredDay || '') ? r.lastFiredDay : '', retryAt: stamp(r.retryAt),
-      sourceWorkflowId: clean(r.sourceWorkflowId, 120), paused: r.paused === true, resumeAfter: stamp(r.resumeAfter), failures: Math.floor(clamp(r.failures, 99)) })) : []
+      sourceWorkflowId: clean(r.sourceWorkflowId, 120), paused: r.paused === true, resumeAfter: stamp(r.resumeAfter), failures: Math.floor(clamp(r.failures, 99)), deferred: r.deferred === true })) : []
   p.workflows = Array.isArray(a.workflows) ? a.workflows.filter(w => w && clean(w.name, 80)).slice(0, 20).map(w => ({
     id: clean(w.id, 120) || ('life-wf-' + Math.random().toString(36).slice(2, 10)),
     name: clean(w.name, 80),
@@ -72,6 +79,10 @@ function normalized(raw) {
     claimedAt: stamp(w.claimedAt), claimExpiresAt: stamp(w.claimExpiresAt),
     claimedWakeAt: stamp(w.claimedWakeAt),
     failureStreak: Math.floor(clamp(w.failureStreak, 99)),
+    // 连败自动暂停与用户手动暂停分开记：手动恢复时前者要立刻重排，
+    // 后者保留「暂停期间错过不补跑」语义（P1-11）。
+    pausedByFailure: w.pausedByFailure === true,
+    deferred: w.deferred === true,
     runs: Array.isArray(w.runs) ? w.runs.filter(r => r && stamp(r.at)).slice(-10).map(r => ({
       at: stamp(r.at), summary: clean(r.summary, 400), toolCalls: Math.floor(clamp(r.toolCalls, 999)),
       nextWakeAt: stamp(r.nextWakeAt), trial: r.trial === true, failed: r.failed === true,
@@ -81,13 +92,14 @@ function normalized(raw) {
   p.followup = {
     afterMinutes: Math.max(15, Math.min(7 * 24 * 60, Math.round(Number(fu.afterMinutes) || 180))),
     maxTimes: Math.max(0, Math.min(10, Math.round(Number.isFinite(fu.maxTimes) ? fu.maxTimes : 2))),
-    seen: fu.seen && typeof fu.seen === 'object' ? Object.fromEntries(Object.entries(fu.seen).slice(-30)
+    // seen 读侧不盲截断：超上限走 pruneFollowupSeen 保墓碑（P2）。
+    seen: fu.seen && typeof fu.seen === 'object' ? pruneFollowupSeen(Object.fromEntries(Object.entries(fu.seen)
       .filter(([k, v]) => k && v && (stamp(v.lastAt) || stamp(v.retryAt) || stamp(v.decidedAt))).map(([k, v]) => [String(k).slice(0, 180),
         { count: Math.floor(clamp(v.count, 99)), lastAt: stamp(v.lastAt),
         retryAt: stamp(v.retryAt), decidedAt: stamp(v.decidedAt),
         // 连败次数必须落盘保留，否则每次读回都清零、退避永远停在第一档无限重试。
         failures: Math.floor(clamp(v.failures, 99)),
-        decisions: Math.floor(clamp(v.decisions, 99)) }])) : {},
+        decisions: Math.floor(clamp(v.decisions, 99)) }]))) : {},
   }
   return p
 }
@@ -139,13 +151,14 @@ export function lifeStateForRestore(raw, now = Date.now()) {
   const today = new Date(now)
   const dayKey = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0')
   const hhmm = String(today.getHours()).padStart(2, '0') + ':' + String(today.getMinutes()).padStart(2, '0')
+  if (life.checkpoint) life.checkpoint.deferred = false
   for (const r of life.routines) {
-    r.retryAt = 0; r.failures = 0
+    r.retryAt = 0; r.failures = 0; r.deferred = false
     if (r.time <= hhmm && r.lastFiredDay < dayKey) r.lastFiredDay = dayKey
   }
   for (const w of life.workflows) {
     // 备份里的认领租约不复活：恢复后没有正在跑的回合。
-    w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0
+    w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.deferred = false
     if (w.nextWakeAt && w.nextWakeAt <= now) w.nextWakeAt = w.trigger.type === 'daily' ? workflowDailyNextAt(w, now) : 0
   }
   life.followup.seen = {}
@@ -167,10 +180,17 @@ export function readLife(id, storage = fallbackStorage()) {
 }
 function save(id, state, storage) {
   const k = keyOf(id); if (!k || !storage) return false
+  // journal 禁写（P1-4）：恢复进行中/上次恢复未完成时
+  // 本模块一律不落盘，不把恢复前状态写回拼代；调用方拿 false 明示。
+  // 已提交等刷新窗口不拦：本模块每次都读落盘真值再改写，派生自
+  // 恢复后数据，不像排队 flush 那样携带恢复前快照。
+  if (isRestoreWriteGateActive() || leftoverRestoreJournal(storage)) return false
   try {
     const raw = storage.getItem(k)
-    if (parseStoredJson(raw, v => v && typeof v === 'object' && !Array.isArray(v)).status === 'corrupt')
-      preserveCorruptRaw(storage, k, raw)
+    // 裸写守卫（P1-2）：已存原文损坏时先确认保留成功，保留失败
+    // （如配额满）拒绝覆盖——绝不抹掉唯一原文还报保存成功。
+    if (parseStoredJson(raw, v => v && typeof v === 'object' && !Array.isArray(v)).status === 'corrupt' &&
+        !preserveCorruptRawOk(storage, k, raw)) return false
     const { corrupt, ...rest } = state || {}
     storage.setItem(k, JSON.stringify(rest)); globalThis.window?.dispatchEvent(new CustomEvent(LIFE_EVENT, { detail: { assistantId: id } })); return true } catch { return false }
 }
@@ -214,7 +234,7 @@ const alarmBackoffMs = failures => Math.min(6 * HOUR, 5 * MIN * Math.pow(2, fail
 export function deferCheckpoint(id, checkpoint, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage)
   if (!life.checkpoint || life.checkpoint.pausedMs || life.checkpoint.wakeAt !== checkpoint?.wakeAt) return null
-  life.checkpoint = { ...life.checkpoint, wakeAt: now + 15 * MIN }
+  life.checkpoint = { ...life.checkpoint, wakeAt: now + 15 * MIN, deferred: true }
   save(id, life, storage)
   return life.checkpoint
 }
@@ -231,7 +251,7 @@ export function failCheckpoint(id, checkpoint, now = Date.now(), storage = fallb
     save(id, life, storage)
     return null
   }
-  life.checkpoint = { ...life.checkpoint, failures, wakeAt: now + alarmBackoffMs(failures) }
+  life.checkpoint = { ...life.checkpoint, failures, wakeAt: now + alarmBackoffMs(failures), deferred: false }
   save(id, life, storage)
   return life.checkpoint
 }
@@ -329,18 +349,19 @@ export function setAlarmPaused(id, kind, alarmId, pause, now = Date.now(), stora
 // 无会话暂缓：推后 15 分钟不计失败，不把当天闹钟消费掉。
 export function deferRoutines(id, ids, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage), set = new Set(ids)
-  for (const r of life.routines) if (set.has(r.id)) r.retryAt = now + 15 * MIN
+  for (const r of life.routines) if (set.has(r.id)) { r.retryAt = now + 15 * MIN; r.deferred = true }
   return save(id, life, storage)
 }
 export function markRoutinesFired(id, ids, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage), set = new Set(ids)
-  for (const r of life.routines) if (set.has(r.id)) { r.lastFiredDay = dayKey(now); r.retryAt = 0; r.failures = 0 }
+  for (const r of life.routines) if (set.has(r.id)) { r.lastFiredDay = dayKey(now); r.retryAt = 0; r.failures = 0; r.deferred = false }
   return save(id, life, storage)
 }
 export function failRoutines(id, ids, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage), set = new Set(ids)
   for (const r of life.routines) {
     if (!set.has(r.id)) continue
+    r.deferred = false
     const failures = (r.failures || 0) + 1
     if (failures >= ALARM_MAX_FAILURES) {
       // 今天到此为止：标已跑过跳过今天，明天按日常排程重新来（连败清零），
@@ -354,6 +375,50 @@ export function failRoutines(id, ids, now = Date.now(), storage = fallbackStorag
     }
   }
   return save(id, life, storage)
+}
+
+// 退避聊天结束唤醒（P2）：因无会话/忙被暂缓（deferred 标记）的
+// 检查点/routine/生活工作流，在一轮真实聊天结束后立刻到期，不再
+// 干等 15 分钟退避或调度 300 秒上限。只动带 deferred 标记的，
+// 正常未来排程不受影响。relievePulse（聊天结束）已接此接口。
+export function wakeDeferredAlarms(id, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  const woken = { checkpoint: false, routines: [], workflows: [] }
+  if (life.checkpoint?.deferred && !life.checkpoint.pausedMs) {
+    life.checkpoint = { ...life.checkpoint, wakeAt: Math.min(life.checkpoint.wakeAt, now), deferred: false }
+    woken.checkpoint = true
+  }
+  for (const r of life.routines) {
+    if (r.deferred && !r.paused) { r.retryAt = 0; r.deferred = false; woken.routines.push(r.id) }
+  }
+  for (const w of life.workflows) {
+    if (w.deferred && !w.paused && w.nextWakeAt > now) {
+      w.nextWakeAt = now; w.deferred = false; w.updatedAt = now; woken.workflows.push(w.id)
+    }
+  }
+  if (woken.checkpoint || woken.routines.length || woken.workflows.length) save(id, life, storage)
+  return woken
+}
+// routine/checkpoint 同到期合并一轮（P2 双回合去重）：调用方用
+// plan 取同轮到期集合、一个回合里一起处理，settle 一次确认/退避，
+// 不再 routine 一轮、checkpoint 又一轮双烧量。
+export function planDueAlarmRound(id, now = Date.now(), storage = fallbackStorage()) {
+  const checkpoint = peekCheckpoint(id, now, storage)
+  const routines = dueRoutines(id, now, storage)
+  return { checkpoint, routines, due: Boolean(checkpoint || routines.length),
+    combined: Boolean(checkpoint && routines.length) }
+}
+export function settleDueAlarmRound(id, round, ok, now = Date.now(), storage = fallbackStorage()) {
+  if (!round) return false
+  const routineIds = (round.routines || []).map(r => r.id)
+  if (ok) {
+    if (round.checkpoint) ackCheckpoint(id, round.checkpoint, storage)
+    if (routineIds.length) markRoutinesFired(id, routineIds, now, storage)
+  } else {
+    if (round.checkpoint) failCheckpoint(id, round.checkpoint, now, storage)
+    if (routineIds.length) failRoutines(id, routineIds, now, storage)
+  }
+  return true
 }
 
 // ── 晚安识别与哨兵状态机 ────────────────────────────────────────────────
@@ -436,12 +501,34 @@ export function sentinelDue(id, now = Date.now(), storage = fallbackStorage()) {
   const s = readLife(id, storage).sentinel
   return ['watching', 'chaining'].includes(s.state) && s.nextCheckAt > 0 && s.nextCheckAt <= now
 }
-// 双助手协调：同一时刻只许一位查岗执法，防双锁双查
-export function claimSentinelDuty(ids, now = Date.now(), storage = fallbackStorage()) {
-  const active = ids.filter(id => ['watching', 'chaining'].includes(readLife(id, storage).sentinel.state))
+// 双助手协调：同一时刻只许一位查岗执法，防双锁双查。
+// duty 选择按锁权限（P1-12）：能锁的人（晏未晞）优先值班，言朔
+// 先说晚安也不抢 duty 导致整夜只提醒不上锁；都没锁权限才按
+// goodnightAt 最早者。options.eligible(id) 可再按闸过滤（P1-13）。
+export function claimSentinelDuty(ids, now = Date.now(), storage = fallbackStorage(), options = {}) {
+  let active = ids.filter(id => ['watching', 'chaining'].includes(readLife(id, storage).sentinel.state))
+  if (typeof options?.eligible === 'function') active = active.filter(id => options.eligible(id))
   if (!active.length) return ''
-  active.sort((a, b) => readLife(a, storage).sentinel.goodnightAt - readLife(b, storage).sentinel.goodnightAt)
+  const goodnightAt = id => readLife(id, storage).sentinel.goodnightAt || Infinity
+  active.sort((a, b) =>
+    (lockPermissions(b).lock ? 1 : 0) - (lockPermissions(a).lock ? 1 : 0) ||
+    goodnightAt(a) - goodnightAt(b))
   return active[0]
+}
+// 晚安 duty 被闸挡补发（P1-13）：在 watching 者中选闸开且允许
+// 主动消息的人发晚安+解锁（锁权限优先）；全被挡返回 ''，调用方
+// 此时不要推进任何人的 sentinel 状态，等闸开后下一 tick 补发，
+// 不再 duty 被 continue、另一位照常 sleeping 导致零发零解锁。
+export function pickGoodnightDuty(ids, gateOf, now = Date.now(), storage = fallbackStorage()) {
+  return claimSentinelDuty(ids, now, storage, {
+    eligible: id => { const gate = gateOf?.(id); return Boolean(gate?.allowed && gate?.messagesAllowed) },
+  })
+}
+// 失败回合也认晚安（P2）：用户说了晚安/别查，哪怕模型空回复或
+// 接口失败，哨兵状态机也必须进。调用方对每条真实用户消息无条件
+// 调此入口，不要挂在「助手成功回复」条件后面。
+export function sentinelEventFromUserText(id, text, now = Date.now(), storage = fallbackStorage()) {
+  return sentinelEvent(id, { type: detectStopCheck(text) ? 'stop' : detectGoodnight(text) ? 'goodnight' : 'user-return' }, now, storage)
 }
 
 // ── 主动消息节奏：越多越好被惦记；回应降频；约5条未回暂停，隔时再问 ────
@@ -573,6 +660,7 @@ function workflowFromInput(input = {}, now = Date.now(), existing = null) {
     // 运行中助手 update 定下一次唤醒不许清掉认领租约（被杀仍可恢复）。
     claimedAt: existing?.claimedAt || 0, claimExpiresAt: existing?.claimExpiresAt || 0,
     claimedWakeAt: existing?.claimedWakeAt || 0, failureStreak: existing?.failureStreak || 0,
+    pausedByFailure: existing?.pausedByFailure === true, deferred: existing?.deferred === true,
     runs: existing?.runs || [],
   }
 }
@@ -608,8 +696,29 @@ export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), s
   const w = life.workflows.find(item => item.id === workflowId)
   if (!w || w.paused === pause) return false
   w.paused = pause
-  if (!pause && w.trigger.type === 'daily' && (!w.nextWakeAt || w.nextWakeAt <= now)) w.nextWakeAt = workflowDailyNextAt(w, now)
-  if (!pause && w.nextWakeAt && w.nextWakeAt <= now) w.nextWakeAt = 0 // 暂停期间错过的不补跑
+  if (!pause) {
+    // 手动恢复真恢复（P1-11）：连败清零（failureStreak + runs 尾部
+    // 失败标记，免得 daily 恢复后下一次失败立刻再暂停），且必须
+    // 有下一次唤醒——once/self 此前 nextWakeAt 被置 0 后永不再跑。
+    const wasFailurePaused = w.pausedByFailure === true
+    w.pausedByFailure = false
+    w.failureStreak = 0
+    if (wasFailurePaused) {
+      // 连败暂停的恢复 = 重试那次没跑成的：尽快重排，不等明天。
+      w.nextWakeAt = now + MIN
+    } else if (w.trigger.type === 'daily' && (!w.nextWakeAt || w.nextWakeAt <= now)) {
+      w.nextWakeAt = workflowDailyNextAt(w, now)
+    } else if (!w.nextWakeAt) {
+      // 从未排程的 once/self/sentinel：恢复即排一次，不假成功。
+      w.nextWakeAt = now + MIN
+    } else if (w.nextWakeAt <= now) {
+      w.nextWakeAt = 0 // 用户暂停期间错过的不补跑（语义不变）
+    }
+    if (w.runs.at(-1)?.failed) {
+      w.runs = [...w.runs, { at: now, summary: '已手动恢复，重新排程', toolCalls: 0,
+        nextWakeAt: w.nextWakeAt, trial: false, failed: false }].slice(-10)
+    }
+  }
   w.updatedAt = now
   return save(id, life, storage)
 }
@@ -632,8 +741,20 @@ export function deferLifeWorkflow(id, workflowId, reason = '', now = Date.now(),
   if (!w || w.paused || !w.nextWakeAt || w.nextWakeAt > now) return null
   let streak = 1
   for (let i = w.runs.length - 1; i >= 0 && w.runs[i].failed; i--) streak++
+  w.failureStreak = streak; w.updatedAt = now
+  // defer 上限（P1-11）：无会话/认领失败连 defer 到上限就暂停并
+  // 留可见记录，不再永不停刷执行账；手动恢复走 setLifeWorkflowPaused
+  // 真重排。暂停前 deferred 标记清掉，聊天结束不再误唤醒。
+  if (streak >= ALARM_MAX_FAILURES) {
+    w.paused = true; w.pausedByFailure = true; w.nextWakeAt = 0; w.deferred = false
+    w.runs = [...w.runs, { at: now, summary: (clean(reason, 300) || '暂时无法执行') +
+      '；连续 ' + streak + ' 次暂缓，已暂停重试，可在工作流页手动恢复',
+      toolCalls: 0, nextWakeAt: 0, trial: false, failed: true }].slice(-10)
+    appendWorkflowExecution(life,w,'failed',now,w.runs.at(-1))
+    return save(id, life, storage) ? { id: w.id, retryAt: 0, paused: true } : null
+  }
   const retryAt = now + Math.min(6 * HOUR, 5 * MIN * Math.pow(2, streak - 1))
-  w.nextWakeAt = retryAt; w.failureStreak = streak; w.updatedAt = now
+  w.nextWakeAt = retryAt; w.deferred = true
   w.runs = [...w.runs, { at: now, summary: clean(reason, 400) || '暂时无法执行，已退避重试',
     toolCalls: 0, nextWakeAt: retryAt, trial: false, failed: true }].slice(-10)
   appendWorkflowExecution(life,w,'failed',now,w.runs.at(-1))
@@ -652,7 +773,7 @@ export function claimLifeWorkflow(id, workflowId, now = Date.now(), storage = fa
   if (w.claimExpiresAt > now) return null // 已被认领且租约未过期，不双跑
   w.claimedWakeAt = w.nextWakeAt
   w.claimedAt = now; w.claimExpiresAt = now + WORKFLOW_CLAIM_LEASE_MS
-  w.nextWakeAt = 0; w.lastRunAt = now; w.updatedAt = now
+  w.nextWakeAt = 0; w.lastRunAt = now; w.updatedAt = now; w.deferred = false
   appendWorkflowExecution(life,w,'triggered',now)
   const claimed = { ...w }
   return save(id, life, storage) ? claimed : null
@@ -677,7 +798,7 @@ export function recoverExpiredWorkflowClaims(id, now = Date.now(), storage = fal
     w.nextWakeAt = retryAt; w.failureStreak = streak
     // 迁移任务上限同样适用于被杀恢复路径（残留 P1 旁路）。
     if (w.source === 'migrated' && streak >= ALARM_MAX_FAILURES) {
-      w.paused = true; w.nextWakeAt = 0
+      w.paused = true; w.pausedByFailure = true; w.nextWakeAt = 0; w.deferred = false
       appendExecution(life, { source: 'workflow', status: 'failed', id: w.id,
         name: w.name || '定时任务', summary: '连续 ' + streak + ' 次中断/失败，已暂停重试，可在工作流页手动恢复' }, now)
     }
@@ -696,7 +817,7 @@ export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0
   const w = life.workflows.find(item => item.id === workflowId)
   if (!w) return null
   // 正式回合结束清认领租约；试运行没认领，不许清掉正在跑的正式租约。
-  if (!trial) { w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0 }
+  if (!trial) { w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.deferred = false }
   if (!trial && !failed && w.trigger.type === 'daily' && !w.nextWakeAt) w.nextWakeAt = workflowDailyNextAt(w, now)
   if (failed && !trial) {
     // 连败指数退避熔断：5m→10m→…封顶 6h；一次性不删、daily 不推进
@@ -709,7 +830,7 @@ export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0
     // 迁移来的 routine/checkpoint 保留失败上限（残留 P1）：连败到
     // 上限暂停并留可见记录，不再 6 小时一轮无限重试。
     if (w.source === 'migrated' && streak >= ALARM_MAX_FAILURES) {
-      w.paused = true; w.nextWakeAt = 0
+      w.paused = true; w.pausedByFailure = true; w.nextWakeAt = 0; w.deferred = false
       appendExecution(life, { source: 'workflow', status: 'failed', id: w.id,
         name: w.name || '定时任务', summary: '连续 ' + streak + ' 次失败，已暂停重试，可在工作流页手动恢复' }, now)
     }
@@ -811,13 +932,22 @@ export function followupCandidate(id, messages = [], now = Date.now(), storage =
   if (!askedAt) return null
   const seen = prefs.seen[question.id] || { count: 0, lastAt: 0 }
   if (seen.count >= prefs.maxTimes) return null
-  if ((seen.decisions || 0) >= 6) return null // 判断总上限：拒绝/失败不无限重试烧量，用户回复后新问题重新计
+  if ((seen.decisions || 0) >= FOLLOWUP_DECISION_MAX) return null // 判断总上限：拒绝/失败不无限重试烧量，用户回复后新问题重新计
+  // 熔断账入口查（P2）：后台失败账（backgroundFailure.followup.*）
+  // 此前只写不读，追问入口不查会绕过连败退避继续打模型。账在
+  // 同一 storage，读不到/损坏按无熔断（不误挡正常追问）。
+  let circuitRetryAt = 0
+  try {
+    const ledger = JSON.parse(storage?.getItem('ai-home.backgroundFailure.followup.' + id) || 'null')
+    const gate = backgroundRetryGate(ledger, now)
+    if (!gate.allowed) circuitRetryAt = gate.nextRetryAt
+  } catch { circuitRetryAt = 0 }
   // 间隔逐次拉长：afterMinutes × 2^count；quiet 时段顺延到结束再追。
   const nextAt = Math.max(Math.max(askedAt, seen.lastAt) + prefs.afterMinutes * Math.pow(2, seen.count) * MIN,
-    seen.retryAt || 0, Number(quietUntil) || 0)
+    seen.retryAt || 0, Number(quietUntil) || 0, circuitRetryAt)
   return { messageId: question.id, question: question.content.trim().slice(0, 600), askedAt,
     count: seen.count, maxTimes: prefs.maxTimes, afterMinutes: prefs.afterMinutes,
-    nextAt, due: now >= nextAt,
+    nextAt, due: now >= nextAt, circuitRetryAt,
     context: rows.slice(-8).map(m => ({ role: m.role, content: m.content.trim().slice(0, 400) })) }
 }
 // 追问已到期但被暂缓（连发未回暂停等）时，下一次调度取暂缓解除时刻，
@@ -829,13 +959,27 @@ export function followupEffectiveNextAt(candidate, proactive, now = Date.now()) 
     return Math.max(candidate.nextAt || 0, proactive.retryAt || now + 15 * MIN)
   return candidate.nextAt || 0
 }
+// seen 淘汰（P2）：超上限先淘汰最旧的普通条目，decisions 达上限
+// 的墓碑最后才淘汰——淘汰墓碑等于同一问句可重新烧满判断上限。
+function pruneFollowupSeen(seen) {
+  const keys = Object.keys(seen)
+  if (keys.length <= FOLLOWUP_SEEN_MAX) return seen
+  const stampOf = k => Math.max(seen[k]?.lastAt || 0, seen[k]?.decidedAt || 0)
+  const evictable = keys.sort((a, b) =>
+    ((seen[a]?.decisions || 0) >= FOLLOWUP_DECISION_MAX ? 1 : 0) -
+    ((seen[b]?.decisions || 0) >= FOLLOWUP_DECISION_MAX ? 1 : 0) ||
+    stampOf(a) - stampOf(b))
+  for (const k of evictable.slice(0, keys.length - FOLLOWUP_SEEN_MAX)) delete seen[k]
+  return seen
+}
 export function recordFollowup(id, messageId, now = Date.now(), storage = fallbackStorage()) {
   if (!messageId) return null
   const life = readLife(id, storage)
   const seen = life.followup.seen[messageId] || { count: 0, lastAt: 0 }
-  life.followup.seen[messageId] = { count: seen.count + 1, lastAt: now, retryAt: 0, decidedAt: now }
-  const keys = Object.keys(life.followup.seen)
-  if (keys.length > 30) for (const k of keys.slice(0, keys.length - 30)) delete life.followup.seen[k]
+  // 成功投递不清零 decisions/failures（P2）：清零会让判断总上限
+  // 被反复重置、总判断无界。只推进 count/lastAt。
+  life.followup.seen[messageId] = { ...seen, count: seen.count + 1, lastAt: now, retryAt: 0, decidedAt: now }
+  pruneFollowupSeen(life.followup.seen)
   return save(id, life, storage) ? life.followup.seen[messageId] : null
 }
 
@@ -854,7 +998,6 @@ export function recordFollowupDecision(id, messageId, kind = 'declined', now = D
     : life.followup.afterMinutes * MIN
   life.followup.seen[messageId] = { count: seen.count, lastAt: seen.lastAt || 0, failures, decisions: (seen.decisions || 0) + 1,
     retryAt: now + backoff, decidedAt: now }
-  const keys = Object.keys(life.followup.seen)
-  if (keys.length > 30) for (const k of keys.slice(0, keys.length - 30)) delete life.followup.seen[k]
+  pruneFollowupSeen(life.followup.seen)
   return save(id, life, storage) ? life.followup.seen[messageId] : null
 }

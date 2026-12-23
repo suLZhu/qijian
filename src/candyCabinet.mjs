@@ -850,8 +850,14 @@ async function runCandyToolOnce(name, args, { assistantId, load, save, resolveMe
     }
   } else throw Error('未知糖果柜工具')
   if (outcome.changed) {
-    try { await save(JSON.stringify(state)) }
+    // save 查返回值（P1-16）：重键层 skipped-unwarmed/superseded =
+    // 改动没落盘，不报成功回执（此前只靠调用方查 skipped-unwarmed，
+    // superseded 丢失不报错）。调用方 save 应原样返回落盘状态。
+    let status
+    try { status = await save(JSON.stringify(state)) }
     catch (error) { throw Error('落盘失败，未保存：' + (error instanceof Error ? error.message : String(error))) }
+    if (status === 'skipped-unwarmed' || status === 'superseded')
+      throw Error('落盘失败，未保存：糖果柜数据未落盘（' + status + '），请重试')
   }
   return outcome.result
 }

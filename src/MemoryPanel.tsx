@@ -250,7 +250,7 @@ function MidTermCard({person,sourceConversations,onOrganize}:{person:string;sour
   const [,setTick]=useState(0)
   const refresh=()=>setDays(listMidTermDays(person,{timeZone}))
   // 面板开着也刷新整理状态（后台补跑完成/失败能看见，不用重进页面）。
-  useEffect(()=>{const timer=window.setInterval(()=>{refresh();setTick(v=>v+1)},3000);return ()=>window.clearInterval(timer)},[person])
+  useEffect(()=>{const timer=window.setInterval(()=>{if(document.hidden)return;refresh();setTick(v=>v+1)},3000);return ()=>window.clearInterval(timer)},[person])
   const organize=async()=>{
     if(!onOrganize||busy)return
     setBusy(true);setNotice('')
@@ -359,6 +359,7 @@ function LocalAutoCard({ person, personMessages, onRun }: {
   useEffect(()=>{
     let latest=readLocalAuto(person).lastRuleRun?.finishedAt
     const timer=window.setInterval(()=>{
+      if(document.hidden)return
       const next=readLocalAuto(person)
       if(next.lastRuleRun?.finishedAt!==latest){
         latest=next.lastRuleRun?.finishedAt

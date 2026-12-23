@@ -14,3 +14,4 @@ export function loadSkills(person: string, storage?: Storage | null): SkillRecor
 export function saveSkills(person: string, list: unknown, storage?: Storage | null): SkillRecord[]
 export function parseSkillMarkdown(text: string): { name: string; description: string; instructions: string }
 export function enabledSkillsBlock(list: unknown, budget?: number): string
+export declare const validSkillsShape: (value: unknown) => boolean

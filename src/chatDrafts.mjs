@@ -5,24 +5,43 @@
 // time. Persistence is unchanged: the same localStorage key, written on
 // every change, empty strings kept after a send clears the draft.
 
-export const CHAT_DRAFTS_KEY = 'ai-home.chatDrafts'
+import { guardCorruptOverwrite, readStoredJsonGuarded } from './corruptBackup.mjs'
+import { leftoverRestoreJournal } from './restoreWriteGate.mjs'
 
+export const CHAT_DRAFTS_KEY = 'ai-home.chatDrafts'
+// 形状校验（rescan P1-1/2）：存成数组/标量/值非字符串算损坏，
+// 原文保留到 .corrupt-backup，首个击键不再整包抹掉全部草稿。
+export const validChatDraftsShape = value =>
+  !!value && typeof value === 'object' && !Array.isArray(value)
 function readDrafts(storage) {
-  try {
-    const raw = storage?.getItem(CHAT_DRAFTS_KEY)
-    const parsed = raw ? JSON.parse(raw) : {}
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    return Object.fromEntries(Object.entries(parsed).filter(([, value]) => typeof value === 'string'))
-  } catch {
-    return {}
-  }
+  const parsed = readStoredJsonGuarded(storage, CHAT_DRAFTS_KEY, {}, validChatDraftsShape).value
+  return Object.fromEntries(Object.entries(parsed).filter(([, value]) => typeof value === 'string'))
 }
 
 export function createChatDraftStore(storage) {
   let drafts = readDrafts(storage)
   const listeners = new Map()
+  let persistError = ''
   const persist = () => {
-    try { storage?.setItem(CHAT_DRAFTS_KEY, JSON.stringify(drafts)) } catch { /* quota: draft stays in memory */ }
+    // journal 禁写（rescan P1-4）+ 损坏守卫：打字不抛错打断输入，
+    // 草稿留内存，persistError 明示未落盘（界面/诊断可读）。
+    if (storage && leftoverRestoreJournal(storage)) {
+      persistError = '上次备份恢复未完成，草稿暂未落盘（仍保留在本页内存）'
+      return false
+    }
+    const guard = guardCorruptOverwrite(storage, CHAT_DRAFTS_KEY, drafts, validChatDraftsShape)
+    if (guard.blocked) {
+      persistError = '已存草稿损坏且原文无法保留，本次草稿暂未落盘以免抹掉原文'
+      return false
+    }
+    try {
+      storage?.setItem(CHAT_DRAFTS_KEY, JSON.stringify(drafts))
+      persistError = guard.unpreservedOverwrite ? guard.diagnostic : ''
+      return true
+    } catch (error) { /* quota: draft stays in memory */
+      persistError = '草稿落盘失败（' + String(error?.message || error) + '），仍保留在本页内存'
+      return false
+    }
   }
   const notify = key => {
     for (const listener of [...(listeners.get(key) || [])]) listener()
@@ -57,6 +76,9 @@ export function createChatDraftStore(storage) {
       }
     },
     snapshot: () => ({ ...drafts }),
+    persistError: () => persistError,
+    // journal 解禁/空间释放后重试落盘。
+    flush: () => persist(),
   }
 }
 

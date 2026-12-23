@@ -6,6 +6,8 @@ export type ChatDraftStore = {
   setIf(key: string, expected: string, value: string): boolean
   subscribe(key: string, listener: () => void): () => void
   snapshot(): Record<string, string>
+  persistError(): string
+  flush(): boolean
 }
 
 export function createChatDraftStore(
@@ -15,3 +17,4 @@ export function getChatDraft(key: string): string
 export function setChatDraft(key: string, value: string | ((previous: string) => string)): string
 export function setChatDraftIf(key: string, expected: string, value: string): boolean
 export function subscribeChatDraft(key: string, listener: () => void): () => void
+export declare const validChatDraftsShape: (value: unknown) => boolean

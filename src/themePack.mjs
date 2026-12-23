@@ -1,4 +1,5 @@
-import { guardCorruptOverwrite } from './corruptBackup.mjs'
+import { guardCorruptOverwrite, readStoredJsonGuarded } from './corruptBackup.mjs'
+import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
 import { readZip, bytesToDataUrl } from './zip.mjs'
 import { setThemeIcons } from './themeIconStore.mjs'
 import { themeIconCandidate } from './themeIconAssets.mjs'
@@ -202,21 +203,24 @@ export function parseThemePack(text) {
 
 let packsCacheRaw, packsCacheList
 export function loadThemePacks(storage = globalThis.localStorage) {
-  try {
-    const raw = storage?.getItem(PACKS_KEY)
-    if (storage === globalThis.localStorage && raw === packsCacheRaw && packsCacheList) return packsCacheList
-    const list = raw ? JSON.parse(raw) : []
-    if (!Array.isArray(list)) return []
-    const packs = list.map((p) => { try { return normalizeThemePack(p) } catch { return null } }).filter(Boolean)
-    if (storage === globalThis.localStorage) { packsCacheRaw = raw; packsCacheList = packs }
-    return packs
-  } catch { return [] }
+  const raw = (() => { try { return storage?.getItem(PACKS_KEY) ?? null } catch { return null } })()
+  if (storage === globalThis.localStorage && raw === packsCacheRaw && packsCacheList) return packsCacheList
+  // 形状/解析损坏保留原文（rescan P1-1），不再静默回空被首写抹掉。
+  const list = readStoredJsonGuarded(storage, PACKS_KEY, [], Array.isArray).value
+  const packs = list.map((p) => { try { return normalizeThemePack(p) } catch { return null } }).filter(Boolean)
+  if (storage === globalThis.localStorage) { packsCacheRaw = raw; packsCacheList = packs }
+  return packs
 }
 
-export function saveThemePacks(list, storage = globalThis.localStorage) {
+export function saveThemePacks(list, storage = globalThis.localStorage, { explicitDelete = false } = {}) {
+  assertNoLeftoverRestoreJournal(storage, '主题包保存')
   const clean = (Array.isArray(list) ? list : []).map((p) => normalizeThemePack(p)).slice(0, 24)
   const rawText = JSON.stringify(clean)
-  if (guardCorruptOverwrite(storage, PACKS_KEY, clean, Array.isArray).blocked) throw new Error('已导入主题包数据损坏且原文无法保留，已拒绝覆盖。')
+  // explicitDelete（用户主动删包腾配额，rescan P2）：损坏原文保留
+  // 失败也不锁死删除——删包正是腾空间的修复动作；普通空保存仍拦。
+  const guard = guardCorruptOverwrite(storage, PACKS_KEY,
+    explicitDelete && clean.length === 0 ? [{ id: '__explicit-delete__' }] : clean, Array.isArray)
+  if (guard.blocked) throw new Error('已导入主题包数据损坏且原文无法保留，已拒绝覆盖。')
   try { storage?.setItem(PACKS_KEY, rawText) } catch { throw new Error('主题包太大，存不下，未导入。先删几个旧包再试。') }
   // 回读校验，防假成功（写了但重启即丢）。32：只比对回读原文，
   // 不再把数 MB 的包全量 JSON.parse+normalize 一遍（导入大包时
@@ -235,7 +239,7 @@ export function upsertThemePack(pack, storage = globalThis.localStorage) {
 export function removeThemePack(id, storage = globalThis.localStorage) {
   const list = loadThemePacks(storage).filter((p) => p.id !== id)
   if (getActivePackId(storage) === id) setActivePack('', storage)
-  return saveThemePacks(list, storage)
+  return saveThemePacks(list, storage, { explicitDelete: true })
 }
 
 export function getActivePackId(storage = globalThis.localStorage) {
@@ -243,6 +247,7 @@ export function getActivePackId(storage = globalThis.localStorage) {
 }
 
 export function setActivePack(id, storage = globalThis.localStorage) {
+  assertNoLeftoverRestoreJournal(storage, '主题选择保存')
   try { if (id) storage?.setItem(ACTIVE_PACK_KEY, id); else storage?.removeItem(ACTIVE_PACK_KEY) } catch { throw new Error('主题选择保存失败。') }
 }
 

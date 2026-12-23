@@ -162,7 +162,7 @@ test('P1-6 assistants 落盘 effect 恢复（safeLocalSet），读口径一致',
   const app = src('App.tsx')
   assert.match(app, /useEffect\(\(\) => \{ safeLocalSet\('ai-home\.assistants', JSON\.stringify\(assistants\)\) \}, \[assistants\]\)/)
   // safeLocalSet 失败明示进诊断不抛错、恢复闸/committed 拒绝
-  assert.match(app, /function safeLocalSet[\s\S]{0,600}recordUserNotice\('本地存储写入失败/)
+  assert.match(app, /function safeLocalSet[\s\S]{0,1200}recordUserNotice\('本地存储写入失败/)
   for (const file of ['SafeModePage.tsx', 'AppLayout.tsx', 'destroyPropagation.mjs'])
     assert.ok(src(file).includes("'ai-home.assistants'"), file + ' 读同一副本键')
 })

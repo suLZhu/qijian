@@ -1,6 +1,7 @@
 // Workflow definitions and occurrence claims are one local record per workflow.
 // A claim is saved before executing anything; a crash never replays that slot.
 import {HEAVY_LOCAL_MERGED_EVENT,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
+import {isRestoreWriteGateActive,leftoverRestoreJournal,restoreJournalError} from './restoreWriteGate.mjs'
 export const WORKFLOW_EVENT='qijian:workflows-updated'
 export const WORKFLOW_STORAGE_KEY='ai-home.workflows.v1'
 const live=new Map()
@@ -44,25 +45,30 @@ if(typeof window!=='undefined')window.addEventListener(HEAVY_LOCAL_MERGED_EVENT,
   if(event.detail?.key===WORKFLOW_STORAGE_KEY)changed(globalThis.localStorage,undefined)
 })
 let lastWriteError=null
+export function lastWorkflowWriteError(){return lastWriteError}
 function write(storage,rows,id){
   const text=JSON.stringify(rows)
   if(storage===globalThis.localStorage){
     const pending=writeHeavyLocal(WORKFLOW_STORAGE_KEY,text,storage)
-    // 落盘失败不吞（残留 P1 假成功）：记账并广播，下一次保存/认领
-    // 先抛明示；claim 路径直接 await 本 promise 确认落盘才执行。
-    pending.then(()=>{lastWriteError=null},error=>{
+    // 落盘失败不吞、也不乐观假成功（P1-16）：changed 广播等落盘
+    // 真完成才发（UI 不再先显示已保存、重启才丢）；失败记账 +
+    // 广播错误并 changed 让 UI 重读回滚后的真值。lastWriteError
+    // 只记账明示，不再全局锁死后续保存——下一次 save 照常尝试，
+    // 成功即清账（此前 assert 在写之前，重试 save 自清不了）。
+    pending.then(()=>{lastWriteError=null;changed(storage,id)},error=>{
       lastWriteError=error
       if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(WORKFLOW_EVENT,{detail:{id,error:String(error?.message||error)}}))
+      changed(storage,id)
     })
-    changed(storage,id)
     return pending
   }
+  // journal 禁写（P1-4）：非重键路径（自定义 storage）同样不拼代。
+  if(isRestoreWriteGateActive()||leftoverRestoreJournal(storage))
+    throw restoreJournalError('工作流写入')
   storage.setItem(WORKFLOW_STORAGE_KEY,text)
+  lastWriteError=null
   changed(storage,id)
   return Promise.resolve('local')
-}
-function assertLastWriteOk(){
-  if(lastWriteError)throw Error('工作流上次落盘失败，未持久化：'+String(lastWriteError?.message||lastWriteError))
 }
 function normalizeTrigger(raw){
   if(raw?.type==='manual')return {type:'manual'}
@@ -132,7 +138,8 @@ function normalizeSteps(raw){
   })
 }
 export function saveWorkflow(draft,storage=globalThis.localStorage,now=Date.now(),createdBy){
-  assertLastWriteOk()
+  // 上次落盘失败不锁死本次保存（P1-16）：照常尝试写，成功清账、
+  // 失败经 WORKFLOW_EVENT 明示，不再 assert 在写之前自清不了。
   const rows=readRaw(storage),id=idOf(draft?.id)||makeId()
   const previous=rows.find(row=>row?.id===id)
   const assistantId=idOf(draft?.assistantId),name=text(draft?.name,160)
@@ -238,7 +245,13 @@ async function runClaim({id,execute,finalize,manual=false,now=Date.now(),timeZon
     controller=new AbortController()
     if(!live.has(storage))live.set(storage,new Map())
     live.get(storage).set(id,controller)
-    await write(storage,rows.map(item=>item?.id===id?claimed:item),id)
+    // claim 查落盘返回值（P1-16）：skipped-unwarmed/superseded =
+    // 认领没真落盘，崩溃后时隙会重放——不执行，明示跳过。
+    const claimStatus=await write(storage,rows.map(item=>item?.id===id?claimed:item),id)
+    if(claimStatus==='skipped-unwarmed'||claimStatus==='superseded')
+      return skip('claim-not-persisted')
+    if(readRaw(storage).find(item=>item?.id===id)?._claim!==runId)
+      return skip('claim-not-persisted')
     const check=()=>{
       const latest=readRaw(storage).find(item=>item?.id===id)
       if(!latest||(!latest.enabled&&workflow.enabled)||latest._claim!==runId)controller.abort()
@@ -286,8 +299,11 @@ async function runClaim({id,execute,finalize,manual=false,now=Date.now(),timeZon
       const finish=(rows,logs)=>rows.map(item=>item?.id===id&&item._claim===runId?{
         ...item,lastRun:{at:now,status,...(detail?{detail}:{}),...(logs&&stepResults.length?{stepResults}:{})},
       }:item)
-      try{write(storage,boundedRunDetails(finish(latest,true),id),id)}
-      catch{write(storage,finish(latest,false),id)}
+      try{
+        const finishStatus=await write(storage,boundedRunDetails(finish(latest,true),id),id)
+        if(finishStatus==='skipped-unwarmed'||finishStatus==='superseded')
+          detail=(detail?detail+'；':'')+'运行记录未落盘（'+finishStatus+'），时隙认领仍在不重放'
+      }catch{try{await write(storage,finish(latest,false),id)}catch{}}
     }
     return {status,runId,...(detail?{detail}:{})}
   }catch(error){return {status:'failed',...(runId?{runId}:{}),detail:detailOf(error)}}

@@ -15,7 +15,7 @@ const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.chatStorage.v1','ai-home.local.sta
 // 正常聊天与记忆键不受影响。
 const DIAGNOSTIC_LOCAL_KEY_PREFIXES = ['ai-home.memoryDebug.', 'ai-home.requestDiag', 'ai-home.toolDebug', 'ai-home.genDebug', 'ai-home.bootDiag']
 export const isDiagnosticLocalKey = key => DIAGNOSTIC_LOCAL_KEY_PREFIXES.some(prefix => String(key || '').startsWith(prefix))
-const excludedLocalKey=key=>EXCLUDED_LOCAL_KEYS.has(key) || isDiagnosticLocalKey(key) || key.startsWith('ai-home.speech.local-key.') || key.startsWith('ai-home.image.local-key.') || key.startsWith('ai-home.widgetContext.') && key.endsWith('.grant')
+const excludedLocalKey=key=>String(key||'').includes('.corrupt-backup') || EXCLUDED_LOCAL_KEYS.has(key) || isDiagnosticLocalKey(key) || key.startsWith('ai-home.speech.local-key.') || key.startsWith('ai-home.image.local-key.') || key.startsWith('ai-home.widgetContext.') && key.endsWith('.grant')
 // qijian.* 只白名单收无凭证的用户数据键：自主生活（定时/闹钟/哨兵/驱力）、
 // 通知偏好、桌面顺序、抓娃娃收藏、快捷栏位置。Gmail/Notion/OAuth 凭证键
 // 与桌面 audience 授权键永不进备份；未知 qijian.* 也不收（防伪造键注入）。

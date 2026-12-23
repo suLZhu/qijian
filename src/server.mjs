@@ -67,6 +67,113 @@ import { normalizeMcpHeaders } from './mcpCredentials.mjs'
 import { exportRecordBackup, restoreRecordBackup } from './server/recordBackup.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 
+
+// ---- 云端快照 PUT 校验（P1-8/9/10）----
+// 纯函数导出供集成测/复用；深形状 + 关键集合缩水 + force 收窄。
+// 空读快照自带默认 assistants/memory 键、甚至带 1 条新消息时，旧的
+// 「零消息才拒」会被绕过整包覆盖；现在按消息实数与关键集合计数
+// 的大幅缩水拒绝，真删除走 intentionalShrink（须带当前 base 戳，
+// 客户端先经用户确认），恢复/修复走带意图+新鲜度+内容非空的 force。
+const isPlainObj = v => !!v && typeof v === 'object' && !Array.isArray(v)
+export function cloudStateShapeProblem(state) {
+  if (!isPlainObj(state)) return 'state 不是对象'
+  const objField = (k, valueOk) => {
+    if (state[k] === undefined) return null
+    if (!isPlainObj(state[k])) return k + ' 不是对象'
+    for (const [id, v] of Object.entries(state[k])) if (!valueOk(v)) return k + '.' + id + ' 形状无效'
+    return null
+  }
+  const arrField = (k, itemOk) => {
+    if (state[k] === undefined) return null
+    if (!Array.isArray(state[k])) return k + ' 不是数组'
+    for (const v of state[k]) if (!itemOk(v)) return k + ' 元素形状无效'
+    return null
+  }
+  const msgOk = m => isPlainObj(m)
+  const convOk = c => isPlainObj(c) && (c.messages === undefined || (Array.isArray(c.messages) && c.messages.every(msgOk)))
+  return objField('conversations', v => Array.isArray(v) && v.every(convOk))
+    || objField('messages', v => Array.isArray(v) && v.every(msgOk))
+    || arrField('assistants', a => isPlainObj(a) && typeof a.id === 'string' && !!a.id.trim())
+    || objField('memory', v => typeof v === 'string')
+    || objField('memoryEntries', v => Array.isArray(v) && v.every(isPlainObj))
+    || objField('prompt', v => typeof v === 'string')
+    || objField('worldbook', v => typeof v === 'string')
+    || (state.worldEntries === undefined || Array.isArray(state.worldEntries)
+      ? arrField('worldEntries', isPlainObj)
+      : objField('worldEntries', v => Array.isArray(v) && v.every(isPlainObj)))
+    || objField('bindings', isPlainObj)
+    || objField('modelConfig', isPlainObj)
+    || objField('characters', isPlainObj)
+    || objField('userSettings', isPlainObj)
+    || objField('mcpConnections', v => Array.isArray(v) && v.every(isPlainObj))
+    || objField('activeConversationIds', v => typeof v === 'string')
+    || arrField('projects', isPlainObj)
+    || arrField('modelProfiles', isPlainObj)
+    || (state.themePrefs === undefined || isPlainObj(state.themePrefs) ? null : 'themePrefs 不是对象')
+    || (state.chatPool === undefined || isPlainObj(state.chatPool) ? null : 'chatPool 不是对象')
+    || (state.timeZone === undefined || typeof state.timeZone === 'string' ? null : 'timeZone 不是字符串')
+}
+export function cloudStateCounts(state) {
+  const counts = { messages: 0, conversations: 0, assistants: 0, memoryEntries: 0, memoryTexts: 0, worldEntries: 0, bindings: 0, characters: 0, projects: 0, modelProfiles: 0 }
+  if (!isPlainObj(state)) return counts
+  let convMessages = 0
+  for (const list of Object.values(state.conversations || {})) if (Array.isArray(list)) {
+    counts.conversations += list.length
+    for (const c of list) if (Array.isArray(c?.messages)) convMessages += c.messages.length
+  }
+  let legacyMessages = 0
+  for (const list of Object.values(state.messages || {})) if (Array.isArray(list)) legacyMessages += list.length
+  // messages 是活跃会话镜像，与 conversations 重叠计数会稀释缩水比；
+  // 有会话结构时以会话内消息为准，纯旧快照才用 messages。
+  counts.messages = state.conversations !== undefined ? convMessages : legacyMessages
+  counts.assistants = Array.isArray(state.assistants) ? state.assistants.length : 0
+  for (const list of Object.values(state.memoryEntries || {})) if (Array.isArray(list)) counts.memoryEntries += list.length
+  for (const v of Object.values(state.memory || {})) if (typeof v === 'string' && v.trim()) counts.memoryTexts += 1
+  counts.worldEntries = Array.isArray(state.worldEntries) ? state.worldEntries.length
+    : Object.values(state.worldEntries || {}).reduce((n, list) => n + (Array.isArray(list) ? list.length : 0), 0)
+  counts.bindings = isPlainObj(state.bindings) ? Object.keys(state.bindings).length : 0
+  counts.characters = isPlainObj(state.characters) ? Object.keys(state.characters).length : 0
+  counts.projects = Array.isArray(state.projects) ? state.projects.length : 0
+  counts.modelProfiles = Array.isArray(state.modelProfiles) ? state.modelProfiles.length : 0
+  return counts
+}
+// 大幅缩水判定：[键, 标签, prev 下限, 保留比例上限, 最少减少量]。
+// 小量日常删除（删几条消息/一条世界书）不触发；空读整包覆盖必触发。
+const CLOUD_SHRINK_RULES = [
+  ['messages', '聊天消息', 20, 0.5, 10],
+  ['conversations', '会话', 10, 0.5, 5],
+  ['assistants', '助手', 2, 1, 1],
+  ['memoryEntries', '记忆条目', 10, 0.5, 5],
+  ['worldEntries', '世界书条目', 5, 0.5, 3],
+  ['bindings', '模型绑定', 2, 1, 1],
+  ['characters', '角色卡', 2, 1, 1],
+  ['projects', '项目', 5, 0.5, 3],
+  ['modelProfiles', '模型预设', 3, 0.5, 2],
+]
+export function cloudStateShrinkProblem(prev, next) {
+  const before = cloudStateCounts(prev), after = cloudStateCounts(next)
+  if (before.messages > 0 && after.messages === 0)
+    return { key: 'messages', label: '聊天消息', prev: before.messages, next: 0, prevCounts: before, nextCounts: after }
+  for (const [key, label, minPrev, ratio, minDrop] of CLOUD_SHRINK_RULES) {
+    if (before[key] >= minPrev && after[key] < before[key] * ratio && before[key] - after[key] >= minDrop)
+      return { key, label, prev: before[key], next: after[key], prevCounts: before, nextCounts: after }
+  }
+  return null
+}
+// force 收窄：裸 force:true 不再绕过全部校验。须声明意图
+// （restore=备份恢复同步 / repair-cloud=云端损坏用本机修复）、
+// 意图时间新鲜（15 分钟内，防残留 flag 跨模式/跨天触发）、
+// 且内容非空（只有默认助手+空集合的空读快照不许 force 覆盖）。
+export function cloudForceProblem(body, state, now = Date.now()) {
+  if (!['restore', 'repair-cloud'].includes(body?.forceIntent)) return 'force 缺少恢复意图（forceIntent），已拒绝覆盖云端'
+  const at = Number(body?.forceAt)
+  if (!Number.isFinite(at) || Math.abs(now - at) > 15 * 60_000) return 'force 意图已过期或时间无效，已拒绝覆盖云端；请重新恢复/确认后再同步'
+  const c = cloudStateCounts(state)
+  if (!(c.messages > 0 || c.memoryEntries > 0 || c.worldEntries > 0 || c.projects > 0 || c.modelProfiles > 0 || c.memoryTexts > 0))
+    return 'force 快照内容为空（无消息/记忆/世界书等），已拒绝覆盖云端数据'
+  return null
+}
+
 const password = process.env.AI_HOME_PASSWORD
 if (!password || password.length < 16) {
   console.error('AI_HOME_PASSWORD must be set to a password of at least 16 characters.')
@@ -1072,8 +1179,8 @@ const apiServer = createServer(async (req, res) => {
     // 快照损坏绝不能伪装成「无快照」(state:null)：客户端会走首次
     // 迁移把本机初始空状态上传覆盖云端损坏原文。明示 500，客户端
     // 按云端暂不可用保留本地、关闭云写入，等人工修复。
-    try { state = JSON.parse(row.payload) } catch { return send(res, 500, { error: '云端快照损坏，已停止同步以免覆盖；请修复服务器数据后重试' }) }
-    if (!state || typeof state !== 'object' || Array.isArray(state)) return send(res, 500, { error: '云端快照损坏，已停止同步以免覆盖；请修复服务器数据后重试' })
+    try { state = JSON.parse(row.payload) } catch { return send(res, 500, { error: '云端快照损坏，已停止同步以免覆盖；可用本机数据修复或修复服务器数据后重试', code: 'cloud-corrupt' }) }
+    if (!state || typeof state !== 'object' || Array.isArray(state)) return send(res, 500, { error: '云端快照损坏，已停止同步以免覆盖；可用本机数据修复或修复服务器数据后重试', code: 'cloud-corrupt' })
     // v2 -> v3 (assistantId keys) is persisted once; repeat GETs are no-ops.
     const migrated = migrateSnapshot(state)
     if (migrated) {
@@ -1087,41 +1194,50 @@ const apiServer = createServer(async (req, res) => {
     try {
       const body = await readBody(req)
       if (!body.state || typeof body.state !== 'object' || Array.isArray(body.state)) return send(res, 400, { error: 'state 格式无效' })
-      const payload = JSON.stringify(migrateSnapshot(body.state) || body.state)
+      // 深形状校验在迁移前：conversations:{a:"x"}、assistants:[null]
+      // 等顶层类型对、内层坏的快照此前放行并整包覆盖（P1-8）。
+      const shapeProblem = cloudStateShapeProblem(body.state)
+      if (shapeProblem) return send(res, 400, { error: 'state 核心字段形状无效：' + shapeProblem, code: 'shape' })
+      const nextState = migrateSnapshot(body.state) || body.state
+      const payload = JSON.stringify(nextState)
       if (Buffer.byteLength(payload) > MAX_BODY) return send(res, 413, { error: '云端数据超过 2 MB 限制' })
-      // PUT 校验（残留 P1）：空读快照自带默认 assistants/memory 键，
-      // 以任一核心字段非空判定会被绕过。按消息实数判定：云端有消息
-      // 而入参零消息拒绝；形状坏拒绝；已有快照时无 baseUpdatedAt
-      // （旧客户端/空串）拒绝，真清空/恢复走显式 force。
-      const shapeOk = ['conversations','messages','memory','memoryEntries','characters','bindings']
-        .every(k => body.state[k] === undefined || (body.state[k] && typeof body.state[k] === 'object' && !Array.isArray(body.state[k])))
-        && (body.state.assistants === undefined || Array.isArray(body.state.assistants))
-      if (!shapeOk) return send(res, 400, { error: 'state 核心字段形状无效' })
-      const messageCount = state => {
-        let n = 0
-        for (const list of Object.values(state?.conversations || {}))
-          if (Array.isArray(list)) for (const c of list) n += Array.isArray(c?.messages) ? c.messages.length : 0
-        for (const list of Object.values(state?.messages || {}))
-          if (Array.isArray(list)) n += list.length
-        return n
-      }
       const existing = db.prepare('SELECT payload, updated_at FROM app_state WHERE id=1').get()
-      if (existing && body.force !== true) {
+      if (existing) {
         let prev = null
-        try { prev = JSON.parse(existing.payload) } catch { /* 损坏原文不许覆盖 */ }
-        if (!prev) return send(res, 409, { error: '云端快照损坏，已拒绝覆盖原文；请修复服务器数据或显式 force 恢复' })
-        if (messageCount(prev) > 0 && messageCount(body.state) === 0)
-          return send(res, 409, { error: '云端已有聊天，零消息快照已拒绝覆盖；请刷新后重试' })
-        if (existing.updated_at && (typeof body.baseUpdatedAt !== 'string' || !body.baseUpdatedAt))
-          return send(res, 409, { error: '缺少版本戳，已拒绝覆盖云端数据；请刷新后重试', updatedAt: existing.updated_at })
-        if (existing.updated_at && body.baseUpdatedAt !== existing.updated_at)
-          return send(res, 409, { error: '云端数据已被其他设备更新，已拒绝覆盖；请刷新后重试', updatedAt: existing.updated_at })
+        try { prev = JSON.parse(existing.payload) } catch { /* 损坏原文不许普通覆盖 */ }
+        // prev 解析成功但非对象（"x"/[]/null）同样算损坏（P1-8）。
+        const prevCorrupt = !isPlainObj(prev)
+        if (body.force === true) {
+          // force 只绕 base 戳/缩水/云损坏，仍须意图+新鲜度+内容非空，
+          // 裸 force 或残留 flag 触发的空读覆盖一律拒绝（P1-10）。
+          const forceProblem = cloudForceProblem(body, nextState)
+          if (forceProblem) return send(res, 409, { error: forceProblem, code: 'force-invalid', updatedAt: existing.updated_at })
+        } else if (prevCorrupt) {
+          return send(res, 409, { error: '云端快照损坏，已拒绝覆盖原文；可用本机数据修复（forceIntent=repair-cloud）或修复服务器数据', code: 'cloud-corrupt', updatedAt: existing.updated_at })
+        } else if (existing.updated_at && (typeof body.baseUpdatedAt !== 'string' || !body.baseUpdatedAt || body.baseUpdatedAt !== existing.updated_at)) {
+          // 409 自愈出口（P1-9）：code=stale，客户端拉取云端合并后
+          // 以新戳重存，不再砖死到手动刷新。
+          return send(res, 409, { error: (typeof body.baseUpdatedAt !== 'string' || !body.baseUpdatedAt) ? '缺少版本戳，已拒绝覆盖云端数据；请拉取合并后重试' : '云端数据已被其他设备更新，已拒绝覆盖；请拉取合并后重试', code: 'stale', updatedAt: existing.updated_at })
+        } else {
+          // 缩水校验（P1-8）：带 1 条新消息的空读快照、或关键集合
+          // 大幅缩水，base 戳正确也拒绝；真删光/真清空由客户端经
+          // 用户确认后带 intentionalShrink + 当前 base 戳重发（P1-9 出口）。
+          const shrink = cloudStateShrinkProblem(prev, nextState)
+          if (shrink && body.intentionalShrink !== true)
+            return send(res, 409, {
+              error: (shrink.key === 'messages' && shrink.next === 0 ? '云端已有聊天，零消息快照已拒绝覆盖；' : '') + '本机快照的' + shrink.label + '从云端 ' + shrink.prev + ' 大幅缩水到 ' + shrink.next + '，已拒绝覆盖以防空读丢数据；确认是主动删除后可强制保存',
+              code: 'shrink', updatedAt: existing.updated_at, shrink,
+            })
+        }
+      } else if (body.force === true) {
+        const forceProblem = cloudForceProblem(body, nextState)
+        if (forceProblem) return send(res, 409, { error: forceProblem, code: 'force-invalid' })
       }
       const updatedAt = new Date().toISOString()
       db.exec('BEGIN IMMEDIATE')
       try {
         db.prepare('INSERT INTO app_state (id,payload,updated_at) VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at').run(payload, updatedAt)
-        rebuildMemoryIndex(db, body.state)
+        rebuildMemoryIndex(db, nextState)
         db.exec('COMMIT')
       } catch (error) { db.exec('ROLLBACK'); throw error }
       return send(res, 200, { ok: true, updatedAt })

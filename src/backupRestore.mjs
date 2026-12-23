@@ -11,6 +11,7 @@ import { PULSE_SURFACE_STORAGE_KEY, pulseSurfacesForRestore, notifyPulseSurfaceC
 import { WORKFLOW_STORAGE_KEY, workflowsForRestore } from './workflows.mjs'
 import { LIFE_EVENT, LIFE_STORAGE_PREFIX, lifeStateForRestore } from './autonomyLife.mjs'
 import { acquireRestoreWriteGate, beginRestoreJournal, clearRestoreJournal, markRestoreCommittedAwaitingReload, orphanRestoreJournal } from './restoreWriteGate.mjs'
+import { isCorruptBackupKey } from './corruptBackup.mjs'
 
 const SNAPSHOT_KEY = 'ai-home.local.state'
 // 销毁拦截指纹（Latent 活副本拦截）与销毁标记同级：恢复永不删、
@@ -97,7 +98,13 @@ export async function executeBackupRestore(args) {
     return result
   } finally { release() }
 }
-async function executeBackupRestoreInner({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, emotionBackup, dreamBackup, albumBackup, chatAssistant, useIndexedChats, mode = 'merge', snapshotMerge = false, clearVectors}) {
+async function executeBackupRestoreInner({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, emotionBackup, dreamBackup, albumBackup, chatAssistant, useIndexedChats, mode = 'merge', snapshotMerge = false, clearVectors, restoreScope}) {
+  // full/categorised 区分（rescan P1-5）：调用方应显式传
+  // restoreScope:'full'|'partial'（分类/按助手/分项恢复=partial）；
+  // 未传时按 snapshotMerge/chatAssistant 推断。小恢复成功不清
+  // 残留 journal（没恢复当初拼代的存储，不洗白）。
+  const scope = restoreScope === 'partial' || restoreScope === 'full' ? restoreScope
+    : (snapshotMerge || chatAssistant ? 'partial' : 'full')
   const replace = mode === 'replace'
   if (replace && chatAssistant) throw new Error('按助手恢复不能整份回滚')
   // 恢复校验核心键（P1）：任何改动前先验核心键可解析/形状正确，
@@ -116,7 +123,9 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
   }
   // Validate the added fields before touching the existing stores. Missing fields
   // in older backups mean 'leave unchanged', not 'turn everything off'.
-  let restored = {...local}
+  // corrupt-backup 原文永不被恢复覆盖/删除（rescan P2）：旧备份
+  // 里混进来的保留键直接剔除，本机保留原文原样留着。
+  let restored = Object.fromEntries(Object.entries(local).filter(([key]) => !isCorruptBackupKey(key)))
   const pulseOwners = new Set()
   const lifeOwners = new Set()
   let surfaceOwners
@@ -157,13 +166,13 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
   if (replace) {
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i)
-      if (key && isWholeBackupKey(key) && !Object.hasOwn(restored, key)) deleteKeys.push(key)
+      if (key && isWholeBackupKey(key) && !isCorruptBackupKey(key) && !Object.hasOwn(restored, key)) deleteKeys.push(key)
     }
     // spill 后不在 localStorage 的重镜像键也要查：以镜像层为准枚举由
     // 调用方保证不了时，至少删掉已知的重键候选（读到才删）。
     if (storage === globalThis.localStorage)
       for (const [key] of heavyLocalEntries())
-        if (isWholeBackupKey(key) && !Object.hasOwn(restored, key) && !deleteKeys.includes(key))
+        if (isWholeBackupKey(key) && !isCorruptBackupKey(key) && !Object.hasOwn(restored, key) && !deleteKeys.includes(key))
           deleteKeys.push(key)
   }
   const keys = [...Object.keys(restored), ...deleteKeys]
@@ -173,17 +182,23 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
   // 恢复 journal（P1 防拼代）：第一次改动前落 journal，成功提交
   // 或回滚完整结束才清除；中途被杀重启后存储层明示并禁普通写入，
   // 直到重新完成一次恢复。
-  const journalId = beginRestoreJournal(storage, { mode })
+  const journalId = beginRestoreJournal(storage, { mode, scope })
   let rollbackIndexed
   try { rollbackIndexed = await applyIndexed() }
   catch (error) {
+    if (error?.restoreCleanFailure) {
+      // 干净失败（内部回滚完整、本阶段未留拼代，rescan P2）：清
+      // 本次 journal（接管过残留则残留原文写回），不无谓禁写。
+      clearRestoreJournal(storage, journalId, { scope, completed: false })
+      throw new Error('恢复在附件/素材阶段失败，本机数据未改动：' + String(error?.message || error), { cause: error })
+    }
     // applyIndexed 可能已部分落盘（附件/素材）且其内部回滚也可能
     // 失败：无条件清 journal 会让重启后拼代状态被当正常（残留 P1）。
     // 保留 journal，重启禁普通写入明示，重新完成一次恢复才清。
     orphanRestoreJournal()
     throw new Error('恢复在附件/素材阶段失败，恢复 journal 已保留以防拼代；请重新完成一次恢复：' + String(error?.message || error), { cause: error })
   }
-  let rollbackMemory, rollbackEmotions, rollbackDream, rollbackAlbum, rollbackChats, rollbackIdb
+  let rollbackMemory, rollbackEmotions, rollbackDream, rollbackAlbum, rollbackChats, rollbackIdb, journalClearFailed = false
   try {
     if (memoryBackup !== undefined || memoryTombstones !== undefined) rollbackMemory = await restoreLocalMemories(memoryBackup ?? '[]', undefined, memoryTombstones || [], { replace })
     if (emotionBackup !== undefined) rollbackEmotions = await restoreTurnEmotions(emotionBackup, undefined, { replace })
@@ -226,7 +241,15 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     }
     if (markPending) storage.setItem('ai-home.restorePending','1')
     await syncServer()
-    clearRestoreJournal(storage, journalId)
+    // 全量完整成功才清 journal（completed）；小恢复保留残留。
+    // 清失败明示（rescan P2）：数据已恢复但 journal 还在会禁写，
+    // 不假装一切正常——重做全量恢复或确认放弃清 journal 解禁。
+    if (!clearRestoreJournal(storage, journalId, { scope, completed: scope === 'full' })) {
+      // 不在此抛错：抛错会进 catch 把已成功的恢复回滚掉。标记后
+      // 在 try 外明示（数据已恢复、journal 还在禁写）。
+      orphanRestoreJournal()
+      journalClearFailed = true
+    }
   } catch (error) {
     let failed = false
     try { await rollbackChats?.() } catch { failed = true }
@@ -247,11 +270,15 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     try { await rollbackEmotions?.() } catch { failed = true }
     try { await rollbackMemory?.() } catch { failed = true }
     try { await rollbackIndexed() } catch { failed = true }
-    // 回滚完整才清 journal；回滚不完整保留 journal，重启后禁写明示。
-    if (!failed) clearRestoreJournal(storage, journalId)
+    // 回滚完整才清本次 journal（接管过残留则残留写回、小恢复保留
+    // 残留）；回滚不完整保留 journal，重启后禁写明示。清失败同样
+    // 按不完整处理，不吞。
+    if (!failed && !clearRestoreJournal(storage, journalId, { scope, completed: false })) failed = true
     if (failed) { orphanRestoreJournal(); throw new Error('恢复失败且本地回滚不完整，请保留备份并停止恢复') }
     throw error
   }
+  if (journalClearFailed)
+    throw new Error('恢复已完成，但恢复 journal 清除失败，普通写入暂被拒绝以防拼代；请清理存储空间后重新完成一次全量恢复，或在备份中心确认放弃后清除 journal')
   // Storage events do not fire in the writing tab. Refresh only after commit.
   for (const owner of pulseOwners) notifyPulseChanged(owner)
   for (const owner of lifeOwners) { try { globalThis.window?.dispatchEvent(new CustomEvent(LIFE_EVENT,{detail:{assistantId:owner}})) } catch {} }

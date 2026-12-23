@@ -1,5 +1,7 @@
 import { validateBackgroundOutput, validateBackgroundText } from './backgroundOutput.mjs'
-import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
+import { parseStoredJson, preserveCorruptRaw, preserveCorruptRawOk } from './corruptBackup.mjs'
+import { isRestoreWriteGateActive, leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { wakeDeferredAlarms } from './autonomyLife.mjs'
 // Local affect and scheduling state. No network and no memory writes in this module.
 // A persisted claim gates a model decision; only the host can perform a whitelisted action.
 export const PULSE_EVENT = 'qijian:autonomy-pulse-changed'
@@ -88,10 +90,14 @@ export function notifyPulseChanged(assistantId){
 function save(assistantId,state,storage){
   const key=keyOf(assistantId)
   if(!key||!storage)return false
+  // journal 禁写（P1-4）：恢复进行中/上次恢复未完成
+  // 时不落盘，不把恢复前状态写回拼代。
+  if(isRestoreWriteGateActive()||leftoverRestoreJournal(storage))return false
   try{
     const raw=storage.getItem(key)
-    if(parseStoredJson(raw,v=>v&&typeof v==='object'&&!Array.isArray(v)).status==='corrupt')
-      preserveCorruptRaw(storage,key,raw)
+    // 裸写守卫（P1-2）：原文损坏且保留失败时拒绝覆盖，不抹原文。
+    if(parseStoredJson(raw,v=>v&&typeof v==='object'&&!Array.isArray(v)).status==='corrupt'&&
+      !preserveCorruptRawOk(storage,key,raw))return false
     const {corrupt,...rest}=state||{}
     storage.setItem(key,JSON.stringify(rest));notifyPulseChanged(assistantId);return true
   }catch{return false}
@@ -127,7 +133,11 @@ export function relievePulse(assistantId,{id,now=Date.now(),random=Math.random}=
     const missing=Math.max(0,old.drives.missing-50),sharing=Math.max(0,old.drives.sharing-45)
     next=push({...next,drives:{...old.drives,missing,sharing},scoredAt:now},{at:now,kind:'relief',dominant:'missing',delta:missing-old.drives.missing})
   }
-  return save(assistantId,next,storage)?next:old
+  const saved=save(assistantId,next,storage)
+  // 聊天结束唤醒退避（P2）：因忙/无会话被暂缓的闹钟/工作流在
+  // 这轮聊完后立刻到期，不干等退避或调度上限。
+  try{wakeDeferredAlarms(assistantId,now,storage)}catch{}
+  return saved?next:old
 }
 
 const clockFormatters=new Map()
@@ -187,6 +197,20 @@ export function autonomyGateState(state,{now=Date.now(),timeZone}={}){
 }
 export function autonomyGate(assistantId,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
   return autonomyGateState(readPulse(assistantId,storage),{now,timeZone})
+}
+// 投递复查闸（P2）：长回合生成完投递前复查，不只查 allowed
+// （总开关/免打扰/上限），「允许主动发消息」关了同样不投递——
+// 此前 deliver 只查 allowed，messagesAllowed 关着照样投递记账，
+// 且投递失败记 failure streak、关几次闸可暂停迁移任务。返回
+// gate 全字段 + ok/reason，调用方 ok=false 时撤回残留且不要按
+// 模型失败记 streak（这是闸门暂缓，不是产出失败）。
+export function autonomyDeliveryGate(assistantId,{now=Date.now(),timeZone,storage=fallbackStorage(),manual=false}={}){
+  const gate=autonomyGate(assistantId,{now,timeZone,storage})
+  if(manual)return {...gate,ok:true,deliveryReason:''}
+  if(!gate.allowed)return {...gate,ok:false,deliveryReason:gate.reason}
+  if(!gate.messagesAllowed)return {...gate,ok:false,deliveryReason:'messages-not-allowed',
+    message:'「允许主动发消息」已关：本次投递暂缓，不记失败'}
+  return {...gate,ok:true,deliveryReason:''}
 }
 // 工作流/追问/查岗真投递后记进同一每日账（脉冲消息由 runtime 预留计数，
 // 不走这里防双记）。失败返回 null，调用方明示不静默。

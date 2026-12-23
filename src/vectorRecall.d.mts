@@ -33,3 +33,4 @@ export function buildRecallDebugRecord(input: Record<string, any>): Record<strin
 export function appendRecallDebug(storage: Pick<Storage, 'getItem' | 'setItem'> | null | undefined, person: string, record: Record<string, any>, cap?: number): boolean
 export function clearRecallDebug(storage: Pick<Storage, 'removeItem'> | null | undefined, person: string): boolean
 export const recallDebugKey: (person: string) => string
+export declare const validVectorConfigShape: (value: unknown) => boolean

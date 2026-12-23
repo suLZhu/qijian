@@ -1,6 +1,7 @@
 import {Capacitor,registerPlugin} from '@capacitor/core'
 import {lockPermissions,unlockCard,stashUnlockEvent} from './appLockPlay.mjs'
 import {validateBackgroundOutput,validateBackgroundText} from './backgroundOutput.mjs'
+import {isRestoreWriteGateActive,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 
 const name='QijianAutonomousLock'
 let native
@@ -9,6 +10,11 @@ export const AUTONOMOUS_LOCK_OPTIONS=Object.freeze([10,20,30])
 export const AUTONOMOUS_LOCK_IDLE_MS=2*60*60*1000
 export const AUTONOMOUS_LOCK_MIN_FOREGROUND_MS=60*1000
 const attemptsKey='ai-home.autonomousLock.decisions.v1'
+// remind/ignore 冷却落盘（P1-15）：此前全内存，进程被杀重启 1 分钟
+// 后再次打模型+发提醒，20 分钟冷却形同虚设。按应用|会话拆分存，
+// 不再靠全局 retryAfter 挡住其他应用/会话的执法。
+export const AUTONOMOUS_LOCK_COOLDOWN_KEY='ai-home.autonomousLock.cooldowns.v1'
+export const AUTONOMOUS_REMIND_COOLDOWN_MS=20*60*1000
 
 export function autonomousAppLockAvailable(){
   return Capacitor.getPlatform()==='android'&&Capacitor.isPluginAvailable(name)
@@ -162,16 +168,53 @@ export function createAutonomousLockRuntime({
 }){
   let busy=false,closed=false,controller=null
   let lastTriedAt=-Infinity
-  let failureStreak=0,retryAfter=0,ignoreStreak=0,ignoreKey='',remindKey='',remindAt=0
+  // retryAfter 只管模型连败/闸退避；remind/ignore 冷却按应用|会话
+  // 拆分落盘，不再串账全局挡执法（P1-15）。
+  let failureStreak=0,retryAfter=0
   const decisions=new Map()
+  const journalBlocked=store=>isRestoreWriteGateActive()||leftoverRestoreJournal(store)
   function didDecide(id,at){
     try{return decisions.get(id)===at||JSON.parse(storage()?.getItem(attemptsKey)||'{}')?.[id]===at}catch{return decisions.get(id)===at}
   }
   function remember(id,at){
     decisions.set(id,at)
     try{
-      const store=storage(),old=JSON.parse(store?.getItem(attemptsKey)||'{}')
-      store?.setItem(attemptsKey,JSON.stringify({...old,[id]:at}))
+      const store=storage()
+      if(!store||journalBlocked(store))return // journal 禁写（P1-4）
+      const old=JSON.parse(store.getItem(attemptsKey)||'{}')
+      const next={...old,[id]:at}
+      // attempts 账有界：只留最近 20 条，不无限膨胀。
+      const keys=Object.keys(next).sort((a,b)=>(next[a]||0)-(next[b]||0))
+      for(const k of keys.slice(0,Math.max(0,keys.length-20)))delete next[k]
+      store.setItem(attemptsKey,JSON.stringify(next))
+    }catch{}
+  }
+  // 内存兜底：storage 不可用/journal 禁写时冷却仍在本进程生效，
+  // 落盘只是让它跨重启不清零（P1-15），不是唯一载体。
+  const memoryCooldowns={}
+  function readCooldowns(){
+    let persisted={}
+    try{
+      const parsed=JSON.parse(storage()?.getItem(AUTONOMOUS_LOCK_COOLDOWN_KEY)||'{}')
+      if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))persisted=parsed
+    }catch{}
+    return {...persisted,...memoryCooldowns}
+  }
+  function writeCooldown(key,patch){
+    memoryCooldowns[key]={...readCooldowns()[key],...patch}
+    try{
+      const store=storage()
+      if(!store||journalBlocked(store))return
+      const all=readCooldowns(),now=clock()
+      all[key]={...all[key],...patch}
+      // 过期条目顺手清，条数有界。
+      for(const k of Object.keys(all)){
+        const row=all[k]
+        if(!row||Math.max(row.remindAt||0,row.ignoreUntil||0)<now-24*3600000)delete all[k]
+      }
+      const keys=Object.keys(all)
+      if(keys.length>40)for(const k of keys.slice(0,keys.length-40))delete all[k]
+      store.setItem(AUTONOMOUS_LOCK_COOLDOWN_KEY,JSON.stringify(all))
     }catch{}
   }
   return {
@@ -195,12 +238,23 @@ export function createAutonomousLockRuntime({
         if(clock()<retryAfter||clock()-lastTriedAt<(watching?45000:5*60000))return
         const context=autonomousLockContext(state,lastUserAt(dutyId),clock(),watching,dutyId)
         if(!context||(!watching&&didDecide(context.assistantId,context.lastUserAt)))return
+        // remind/ignore 冷却按应用|会话拆分（P1-15）：同应用同会话
+        // 冷却内不进决策回合（不打模型），换应用/换会话不受影响，
+        // 不再全局 retryAfter 挡住本该 lock 的执法。落盘，重启不清零。
+        const cooldownKey=context.pkg+'|'+context.session
+        const cooldown=readCooldowns()[cooldownKey]||{}
+        if(cooldown.remindAt&&clock()-cooldown.remindAt<AUTONOMOUS_REMIND_COOLDOWN_MS)return
+        if(cooldown.ignoreUntil&&clock()<cooldown.ignoreUntil)return
         // 自主生活真闸：总开关关/免打扰/达每日上限时查岗全停，不打模型、
         // 不记 foreground；闸开后照常（分工语义不变）。
         const gate=autonomyGate?.(dutyId)
         // 总开关关（retryAt=0）不设退避：他一打开总开关，下一 tick 立刻
         // 恢复查岗，不被 5 分钟退避压住；免打扰/达上限才退到闸开时刻。
         if(gate&&!gate.allowed){if(gate.retryAt>clock())retryAfter=Math.max(retryAfter,gate.retryAt);return}
+        // messagesAllowed 关且 duty 不能锁（只能提醒）时，决策结果
+        // 必然被吞——决策前退避不打模型（P1-14），不再 watching 期
+        // 每 45 秒打一轮模型烧量。能锁时照常决策，锁动作与消息分开。
+        if(gate&&gate.messagesAllowed===false&&!lockPermissions(dutyId).lock){lastTriedAt=clock();return}
         lastTriedAt=clock()
         const deadline=lastTriedAt+20000
         controller=new AbortController()
@@ -226,14 +280,14 @@ export function createAutonomousLockRuntime({
         remember(context.assistantId, context.lastUserAt)
         if(decision.action==='ignore'){
           // ignore 是模型明确决定不打扰：显著退避（10m→20m→30m 封顶），
-          // 不再 45 秒一轮打模型；换应用/换会话重置退避。ignore 不记
-          // onForeground，不污染查岗 checks 计数。
-          const key=context.pkg+'|'+context.session
-          ignoreStreak=key===ignoreKey?ignoreStreak+1:1;ignoreKey=key
-          retryAfter=clock()+Math.min(30*60000,10*60000*Math.pow(2,ignoreStreak-1))
+          // 不再 45 秒一轮打模型；按应用|会话拆分落盘，换应用/换会话
+          // 不被挡，重启不清零。ignore 不记 onForeground。
+          const streak=(readCooldowns()[cooldownKey]?.ignoreStreak||0)+1
+          writeCooldown(cooldownKey,{ignoreStreak:streak,
+            ignoreUntil:clock()+Math.min(30*60000,10*60000*Math.pow(2,streak-1))})
           return
         }
-        ignoreStreak=0;ignoreKey=''
+        writeCooldown(cooldownKey,{ignoreStreak:0,ignoreUntil:0})
         // 真发现（remind/lock）才记 foreground 计数，尝试本身不污染。
         if(watching)onForeground?.(dutyId,{label:context.appLabel,pkg:context.pkg})
         const current=await readState()
@@ -242,24 +296,31 @@ export function createAutonomousLockRuntime({
           next.session!==context.session||next.lastUserAt!==context.lastUserAt)return
         const gateNow=autonomyGate?.(dutyId)
         if(gateNow&&!gateNow.allowed)return
-        // 主动开关关：提醒消息不发（锁动作与消息分开判定，残留 P1）
-        if(decision.action==='remind'&&gateNow&&gateNow.messagesAllowed===false)return
-        // remind 冷却（残留 P1）：同应用同会话 20 分钟内只提醒一次，
-        // 不再 watching 期每 45 秒打模型发提醒记账。
+        // messagesAllowed 全旁路堵（P1-14）：remind、言朔 lock 降级
+        // remind、晏未晞 lock 的发布消息三条路都查。锁动作本身与
+        // 消息分开判定——开关关时照样上锁，只是不发消息不记账。
+        const messagesAllowed=!gateNow||gateNow.messagesAllowed!==false
         if(decision.action==='remind'){
-          const key=context.pkg+'|'+context.session
-          if(key===remindKey&&clock()-remindAt<20*60000)return
-          remindKey=key;remindAt=clock()
-          // 冷却挡打模型不只挡发布：提醒后 20 分钟内不再进决策回合
-          retryAfter=Math.max(retryAfter,clock()+20*60000)
+          // remind 冷却落盘拆分（P1-15）：同应用同会话 20 分钟内
+          // 只提醒一次，冷却挡打模型不只挡发布；消息被吞时也记
+          // 冷却，不再 watching 期每 45 秒打模型。
+          const prev=readCooldowns()[cooldownKey]||{}
+          if(prev.remindAt&&clock()-prev.remindAt<AUTONOMOUS_REMIND_COOLDOWN_MS)return
+          writeCooldown(cooldownKey,{remindAt:clock()})
+          if(messagesAllowed&&!closed)await publish?.(dutyId,decision)
+          return
         }
         if(decision.action==='lock'&&!lockPermissions(dutyId).lock){
-          // 言朔查岗只能提醒，不能借晏未晞的权限上锁。
-          if(decision.message&&!closed)await publish?.(dutyId,{action:'remind',message:decision.message})
+          // 言朔查岗只能提醒，不能借晏未晞的权限上锁；降级提醒
+          // 同样受 messagesAllowed 与 remind 冷却管（此前两条都绕）。
+          const prev=readCooldowns()[cooldownKey]||{}
+          if(prev.remindAt&&clock()-prev.remindAt<AUTONOMOUS_REMIND_COOLDOWN_MS)return
+          writeCooldown(cooldownKey,{remindAt:clock()})
+          if(messagesAllowed&&decision.message&&!closed)await publish?.(dutyId,{action:'remind',message:decision.message})
           return
         }
         if(decision.action==='lock'&&!await apply({...context,assistantId:dutyId,minutes:decision.minutes,message:decision.message}))return
-        if(!closed)await publish?.(dutyId,decision)
+        if(messagesAllowed&&!closed)await publish?.(dutyId,decision)
         }finally{clearTimeout(timer)}
       }catch{ /* no response / no usable model -> no new lock */ }
       finally{busy=false;controller=null}

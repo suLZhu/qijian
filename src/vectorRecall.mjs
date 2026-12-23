@@ -1,4 +1,5 @@
-import { guardCorruptOverwrite } from './corruptBackup.mjs'
+import { guardCorruptOverwrite, readStoredJsonGuarded } from './corruptBackup.mjs'
+import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
 // 221 G2：硅基流动向量预检索（BAAI/bge-m3 + 可选 bge-reranker-v2-m3）。
 //
 // 设计边界：
@@ -44,15 +45,25 @@ export function normalizeVectorConfig(raw) {
     endpoint: typeof v.endpoint === 'string' ? v.endpoint.trim() : '',
   }
 }
+// 形状校验（rescan P1-1）：存成数组/标量、字段类型不对算损坏保留原文。
+export const validVectorConfigShape = value =>
+  !!value && typeof value === 'object' && !Array.isArray(value) &&
+  (value.enabled === undefined || typeof value.enabled === 'boolean') &&
+  (value.rerank === undefined || typeof value.rerank === 'boolean') &&
+  (value.apiKey === undefined || typeof value.apiKey === 'string') &&
+  (value.endpoint === undefined || typeof value.endpoint === 'string')
 export function readVectorConfig(person = '', storage) {
-  try {
-    const store = storage || globalThis.localStorage
-    return normalizeVectorConfig(JSON.parse(store?.getItem(vectorConfigKey(person)) || 'null'))
-  } catch { return normalizeVectorConfig(null) }
+  const store = storage || globalThis.localStorage
+  return normalizeVectorConfig(readStoredJsonGuarded(store, vectorConfigKey(person), null, validVectorConfigShape).value)
 }
 export function writeVectorConfig(person, next, storage) {
   const normalized = normalizeVectorConfig(next)
-  try { const store = storage || globalThis.localStorage; if (!guardCorruptOverwrite(store, vectorConfigKey(person), normalized).blocked) store?.setItem(vectorConfigKey(person), JSON.stringify(normalized)) } catch { /* 私密模式忽略 */ }
+  const store = storage || globalThis.localStorage
+  assertNoLeftoverRestoreJournal(store, '向量召回配置保存')
+  const guard = guardCorruptOverwrite(store, vectorConfigKey(person), normalized, validVectorConfigShape)
+  if (guard.blocked) throw new Error('已存向量召回配置损坏且原文无法保留，空保存已拒绝以免抹掉原文；请清理存储空间或从备份恢复')
+  if (!store) throw new Error('本地存储不可用，向量召回配置未保存')
+  store.setItem(vectorConfigKey(person), JSON.stringify(normalized))
   return normalized
 }
 
@@ -220,6 +231,7 @@ export function createVectorStore({ indexed } = {}) {
   }
   async function putMany(rows) {
     if (!rows.length) return 0
+    assertNoLeftoverRestoreJournal(globalThis.localStorage, '向量索引写入')
     await tx('readwrite', store => { for (const row of rows) store.put(row) })
     for (const row of rows) {
       if (!cache.has(row.person)) cache.set(row.person, new Map())
@@ -227,8 +239,9 @@ export function createVectorStore({ indexed } = {}) {
     }
     return rows.length
   }
-  async function deleteKeys(keys) {
+  async function deleteKeys(keys, { restoreBypass = false } = {}) {
     if (!keys.length) return 0
+    if (!restoreBypass) assertNoLeftoverRestoreJournal(globalThis.localStorage, '向量索引删除')
     await tx('readwrite', store => { for (const key of keys) store.delete(key) })
     for (const rows of cache.values()) for (const key of keys) rows.delete(key)
     return keys.length
@@ -239,7 +252,7 @@ export function createVectorStore({ indexed } = {}) {
       request.onsuccess = () => resolve(request.result || [])
       request.onerror = () => reject(request.error)
     })).then(promise => promise)
-    if (rows.length) await deleteKeys(rows.map(row => row.key))
+    if (rows.length) await deleteKeys(rows.map(row => row.key), { restoreBypass: true }) // clearAll 是恢复/重建通道
     cache.clear()
     return rows.length
   }
@@ -555,10 +568,14 @@ export function appendRecallDebug(storage, person, record, cap = RECALL_DEBUG_CA
     const store = storage || globalThis.localStorage
     if (!store || !person) return false
     const key = recallDebugKey(person)
-    const parsed = JSON.parse(store.getItem(key) || '[]')
-    const list = Array.isArray(parsed) ? parsed : []
+    // journal 禁写 + 形状损坏保留原文（rescan P1-1/4）：调试记录
+    // 是诊断数据，禁写期直接不写并返回 false 明示，不拼代。
+    try { assertNoLeftoverRestoreJournal(store, '记忆调试记录') } catch { return false }
+    const list = readStoredJsonGuarded(store, key, [], Array.isArray).value
     list.push(record)
-    store.setItem(key, JSON.stringify(list.slice(-Math.max(1, cap))))
+    const next = list.slice(-Math.max(1, cap))
+    if (guardCorruptOverwrite(store, key, next, Array.isArray).blocked) return false
+    store.setItem(key, JSON.stringify(next))
     return true
   } catch { return false }
 }

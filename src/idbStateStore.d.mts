@@ -37,3 +37,6 @@ export function overlayIdbBackupLocal(local: Record<string, string>, storage?: S
 export const RESTORE_MIRROR_COMMIT_KEY: string
 export function applyIdbRestore(storage: Storage, values: Record<string, string>): Promise<{ values: Record<string, string>; rollback: (() => Promise<void>) | null; commit: (() => Promise<void>) | null; spilledKeys?: string[] }>
 export function __resetIdbStateForTests(): void
+export function markStateReadDelivered(): void
+export function clearColdReadMarkers(): void
+export function coldReadMarkerKeys(): string[]

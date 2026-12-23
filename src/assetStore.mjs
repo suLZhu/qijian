@@ -9,12 +9,38 @@
 //   - 成功读过之后保存才是权威（用户真清空照常生效）；
 //   - 保存前严格重读已存值，读失败明示抛错不覆盖未知状态。
 import { preserveCorruptRaw } from './corruptBackup.mjs'
+import { assertNoLeftoverRestoreJournal, leftoverRestoreJournal } from './restoreWriteGate.mjs'
 
 const DB_NAME = 'ai-home-assets'
 const STORE = 'kv'
 const ASSETS_KEY = 'customAssets'
 const LEGACY_KEY = 'ai-home.customAssets'
 
+// 素材指纹戳（rescan P1-7）：customAssets 在 IDB 里，备份指纹的
+// localStorage 扫描看不见，只换背景/字体时每日备份误跳过。每次
+// 保存/恢复/严格读取后把全量哈希戳写回 localStorage 小键，指纹
+// 扫描自动纳入。全量哈希不抽样（同长同样本替换也检出，P2）。
+export const CUSTOM_ASSETS_FINGERPRINT_KEY = 'ai-home.customAssets.fingerprint.v1'
+export function customAssetsFingerprint(assets) {
+  if (!assets || typeof assets !== 'object') return 'customAssets:0:0'
+  let h = 5381
+  const mix = text => { for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0 }
+  const keys = Object.keys(assets).sort()
+  for (const key of keys) {
+    const value = assets[key]
+    const text = typeof value === 'string' ? value : JSON.stringify(value ?? null)
+    mix(key + ':' + text.length + ':')
+    for (let i = 0; i < text.length; i += 65536) mix(text.slice(i, i + 65536))
+    mix(';')
+  }
+  return 'customAssets:' + keys.length + ':' + (h >>> 0).toString(36)
+}
+function stampCustomAssetsFingerprint(assets) {
+  try {
+    if (typeof localStorage !== 'undefined' && !leftoverRestoreJournal(localStorage))
+      localStorage.setItem(CUSTOM_ASSETS_FINGERPRINT_KEY, customAssetsFingerprint(assets))
+  } catch { /* 戳写不进时指纹可能误判不变，下次保存/读取再补 */ }
+}
 let loadSucceeded = false
 export function __resetAssetStoreForTests() { loadSucceeded = false }
 
@@ -58,6 +84,7 @@ const hasAssetValue = assets => !!assets && typeof assets === 'object' &&
   Object.values(assets).some(value => typeof value === 'string' ? value.length > 0 : value != null && value !== '')
 
 export async function saveCustomAssets(assets) {
+  assertNoLeftoverRestoreJournal(typeof localStorage !== 'undefined' ? localStorage : null, '主题素材保存')
   // 保存前严格重读：读失败/已存值损坏时抛错，绝不覆盖未知状态。
   const stored = await readStoredCustomAssets()
   let next = assets
@@ -83,6 +110,7 @@ export async function saveCustomAssets(assets) {
   // 合并保存不等于界面已读到全部已存字段：只有原本已成功读过、
   // 或已存本就为空时，本次保存后才算权威基线。
   if (!hasAssetValue(stored)) loadSucceeded = true
+  stampCustomAssetsFingerprint(next)
   try {
     if (typeof localStorage !== 'undefined') {
       const raw = localStorage.getItem(LEGACY_KEY)
@@ -107,9 +135,12 @@ export async function readStoredCustomAssets() {
   })
   if (value !== null && (typeof value !== 'object' || Array.isArray(value)))
     throw new Error('主题素材数据损坏，已拒绝当作空素材处理')
+  stampCustomAssetsFingerprint(value)
   return value
 }
-export async function writeStoredCustomAssets(value) {
+export async function writeStoredCustomAssets(value, { restoreBypass = false } = {}) {
+  if (!restoreBypass)
+    assertNoLeftoverRestoreJournal(typeof localStorage !== 'undefined' ? localStorage : null, '主题素材写入')
   if (value !== null && (typeof value !== 'object' || Array.isArray(value))) throw new Error('主题素材备份无效')
   const db = await openDb()
   await new Promise((resolve, reject) => {
@@ -120,4 +151,5 @@ export async function writeStoredCustomAssets(value) {
     tx.onabort = () => reject(tx.error || new Error('主题素材恢复失败'))
   })
   loadSucceeded = true
+  stampCustomAssetsFingerprint(value)
 }

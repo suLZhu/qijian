@@ -213,7 +213,7 @@ export async function runMemorySelfTool(name, args = {}, options = {}) {
     if (input[key] !== undefined && String(input[key]) !== String(assistantId))
       throw Error('拒绝：记忆按助手隔离，只能维护自己名下的，不能改另一位的（' + key + ' 与当前助手不一致）')
   if (['delete', 'destroy', 'purge', 'remove'].includes(String(input.operation || input.action || '')))
-    throw Error('拒绝：永久删除不由助手执行。归档用 memory_archive；彻底删需顾惟在界面回收站确认销毁')
+    throw Error('拒绝：永久删除不由助手执行。归档用 memory_archive；彻底删需用户在界面回收站确认销毁')
   const db = store || defaultMemorySelfStore(assistantId, options.db)
   const visible = row => context !== 'group' || !isPrivateMemory(row)
   const guardVisible = row => { if (!visible(row)) throw Error('群聊上下文不读私密（L3）记忆，回私聊再看'); return row }

@@ -1,4 +1,5 @@
-import { guardCorruptOverwrite } from './corruptBackup.mjs'
+import { guardCorruptOverwrite, readStoredJsonGuarded } from './corruptBackup.mjs'
+import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
 // 记忆专用模型：整理模型与向量（embedding）模型各占一个槽位，和聊天模型解耦。
 // 留空 = 跟随聊天模型 / 不做向量检索，保证老数据零影响。
@@ -17,13 +18,27 @@ export function normalizeMemoryModels(raw) {
 }
 
 function memoryModelsKey(person) { return person ? MEMORY_MODELS_KEY + '.' + encodeURIComponent(person) : MEMORY_MODELS_KEY }
-export function readMemoryModels(person = '') {
-  try { return normalizeMemoryModels(JSON.parse(localStorage.getItem(memoryModelsKey(person)) ?? localStorage.getItem(MEMORY_MODELS_KEY) ?? 'null')) } catch { return normalizeMemoryModels(null) }
+// 形状校验（rescan P1-1）：存成数组/标量、槽位非对象算损坏保留原文。
+const validSlotShape = value => value === undefined ||
+  (!!value && typeof value === 'object' && !Array.isArray(value) &&
+    (value.vendorId === undefined || typeof value.vendorId === 'string') &&
+    (value.model === undefined || typeof value.model === 'string'))
+export const validMemoryModelsShape = value =>
+  !!value && typeof value === 'object' && !Array.isArray(value) &&
+  validSlotShape(value.organize) && validSlotShape(value.embed)
+export function readMemoryModels(person = '', storage = globalThis.localStorage) {
+  const own = readStoredJsonGuarded(storage, memoryModelsKey(person), null, validMemoryModelsShape)
+  if (own.value !== null || own.corrupt) return normalizeMemoryModels(own.value)
+  return normalizeMemoryModels(readStoredJsonGuarded(storage, MEMORY_MODELS_KEY, null, validMemoryModelsShape).value)
 }
 
-export function writeMemoryModels(next, person = '') {
+export function writeMemoryModels(next, person = '', storage = globalThis.localStorage) {
   const normalized = normalizeMemoryModels(next)
-  try { if (!guardCorruptOverwrite(localStorage, memoryModelsKey(person), normalized).blocked) localStorage.setItem(memoryModelsKey(person), JSON.stringify(normalized)) } catch { /* 私密模式忽略 */ }
+  assertNoLeftoverRestoreJournal(storage, '记忆模型配置保存')
+  const guard = guardCorruptOverwrite(storage, memoryModelsKey(person), normalized, validMemoryModelsShape)
+  if (guard.blocked) throw new Error('已存记忆模型配置损坏且原文无法保留，空保存已拒绝以免抹掉原文；请清理存储空间或从备份恢复')
+  if (!storage) throw new Error('本地存储不可用，记忆模型配置未保存')
+  storage.setItem(memoryModelsKey(person), JSON.stringify(normalized))
   return normalized
 }
 

@@ -53,3 +53,4 @@ export function createPulseRuntime(options:{
 export function pulseOwnerFromStorageKey(key:string):string
 export function pulseStateForRestore(raw:string):PulseState
 export function notifyPulseChanged(assistantId:string):void
+export function autonomyDeliveryGate(assistantId:string,options?:{now?:number;timeZone?:string;storage?:PulseStorage;manual?:boolean}):AutonomyGate&{ok:boolean;deliveryReason:string}

@@ -2,6 +2,10 @@ import {localDayKey} from './timeContext.mjs'
 import { warmupLocalMemory } from './memoryDatabase.mjs'
 import { MEMORY_SCOPE, memoryScope } from './memorySchema.mjs'
 import { journalStore,journalStores } from './memoryJournal.mjs'
+import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+// journal 禁写（rescan P1-4）：相册普通写入口统一检查；恢复走
+// restoreAlbumSnapshot（恢复自身通道）不受此拦。
+const assertAlbumWritable=action=>assertNoLeftoverRestoreJournal(typeof localStorage!=='undefined'?localStorage:null,action)
 export const ALBUM_UPDATED='aihome:album-updated'
 export const ALBUM_LIMIT=12*1024*1024
 const types={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif'}
@@ -56,6 +60,7 @@ export async function albumAsset(row,db){
 export async function addAlbumPhoto(person,blob,{note='',date=localDayKey(),pinned=false,
   savedBy,sourceKind,sourceMessageId,sourceConversationId,sourceSenderName,sourceAt,sourceName,
   sharedFromAssistantId,sharedFromName,originPhotoId,idempotencyKey}={},db,partition){
+  assertAlbumWritable('相册保存')
   if(!person || !blob || blob.size<8 || blob.size>ALBUM_LIMIT || !Object.hasOwn(types,blob.type))throw Error('请选择 12 MB 以内的 JPEG、PNG、WebP 或 GIF')
   const bytes=new Uint8Array(await blob.arrayBuffer())
   if(!verifiedType(bytes,blob.type))throw Error('照片内容与格式不符')
@@ -86,6 +91,7 @@ export async function addAlbumPhoto(person,blob,{note='',date=localDayKey(),pinn
   return row
 }
 export async function editAlbumPhoto(person,id,patch,db,partition){
+  assertAlbumWritable('相册编辑')
   db ??= await warmupLocalMemory()
   await new Promise((resolve,reject)=>{
     const tx=db.transaction(journalStores(['albums']),'readwrite')
@@ -113,6 +119,7 @@ export async function editAlbumPhoto(person,id,patch,db,partition){
 // 彻底删除：只许删回收站里的（deletedAt 已标记），索引与原件同事务清掉，
 // 不留快照。没进回收站的先 editAlbumPhoto trash:true，给后悔留一步。
 export async function purgeAlbumPhoto(person,id,db,partition){
+  assertAlbumWritable('相册彻底删除')
   db ??= await warmupLocalMemory()
   await new Promise((resolve,reject)=>{
     const tx=db.transaction(journalStores(['albums','albumAssets']),'readwrite')

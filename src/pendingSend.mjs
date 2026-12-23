@@ -1,4 +1,5 @@
-import { guardCorruptOverwrite } from './corruptBackup.mjs'
+import { guardCorruptOverwrite, readStoredJsonGuarded } from './corruptBackup.mjs'
+import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
 // Pure, serializable "pending send" state machine — a conversation queue, NOT a
 // timed defer. A pending item is created while the assistant is still generating:
 // the user's typed message is parked (not yet sent to the model) and auto-sent the
@@ -136,12 +137,13 @@ export function recoverPending(raw) {
   return item
 }
 
+// 形状校验（rescan P1-1）：存成数组/标量算损坏保留原文；条目级
+// 无效仍逐条丢弃（单条坏不连坐整包）。
+export const validPendingShape = value =>
+  !!value && typeof value === 'object' && !Array.isArray(value)
 // Load all persisted pending items keyed by scope.
 export function loadPendingSends(storage) {
-  let raw
-  try { raw = JSON.parse((storage && storage.getItem(PENDING_STORAGE_KEY)) || '{}') }
-  catch { return {} }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const raw = readStoredJsonGuarded(storage, PENDING_STORAGE_KEY, {}, validPendingShape).value
   const valid = {}
   for (const [key, value] of Object.entries(raw)) {
     const item = recoverPending(value)
@@ -160,7 +162,13 @@ export function savePendingSends(storage, store) {
     if (!item || pendingScopeKey(item.assistantId, item.conversationId) !== key) continue
     sanitized[key] = item
   }
-  try { if (storage && !guardCorruptOverwrite(storage, PENDING_STORAGE_KEY, sanitized).blocked) storage.setItem(PENDING_STORAGE_KEY, JSON.stringify(sanitized)) } catch { /* keep in-memory */ }
+  // 假成功改抛错（rescan P1-3/4）：journal 禁写/损坏空写回被拦/
+// 配额失败明示，内存 map 由调用方保留重试。
+  assertNoLeftoverRestoreJournal(storage, '待发送消息保存')
+  const guard = guardCorruptOverwrite(storage, PENDING_STORAGE_KEY, sanitized, validPendingShape)
+  if (guard.blocked) throw new Error('已存待发送消息损坏且原文无法保留，空保存已拒绝以免抹掉原文')
+  if (!storage) throw new Error('本地存储不可用，待发送消息未保存')
+  storage.setItem(PENDING_STORAGE_KEY, JSON.stringify(sanitized))
   return sanitized
 }
 
