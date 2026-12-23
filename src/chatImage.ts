@@ -7,7 +7,6 @@ import type {SubscriptionAccount} from './subscriptionChannels.mjs'
 import {subscriptionToken} from './subscriptionAccountCatalog.mjs'
 import {IMAGE_RATIOS,IMAGE_QUALITIES,imageOutputOptions} from './imageOutputOptions.mjs'
 import type {RouteAggregate} from './routeState.mjs'
-import {snapshotBalances,buildRelayRecords,recordRelayCalls,vendorBalanceConfig} from './relayMonitor.mjs'
 
 export type ChatImageConfig={
   vendor:string;model:string;path:string;source?:'api'|'subscription';subscriptionId?:string;subscriptionModel?:string;
@@ -216,20 +215,9 @@ export async function generateConfiguredImage(text:string,sources:Sources,signal
   signal?.throwIfAborted()
   signal?.addEventListener('abort',forwardAbort,{once:true})
   const timer=setTimeout(()=>controller.abort(new DOMException('生图请求超时','TimeoutError')),candidates[0].account?310000:150000)
-  // 中转监控：调用前查各家余额，结束后差额记真实扣费；查不到按估算标注，不阻塞生图。
-  const monitorEntries=candidates.filter(c=>!c.account&&vendorBalanceConfig(c.vendor).enabled)
-    .map(c=>({vendor:c.vendor,key:c.key}))
-  const before=monitorEntries.length?await snapshotBalances(monitorEntries,directModelFetch as any,2000).catch(()=>new Map()):new Map()
+  // 生图调用记录走 usageLedger（App 侧 recordMediaUsage），不在这里
+  // 查余额差额；attempts 只供调用方知道试过哪家。
   const attempts:any[]=[]
-  const finishMonitor=()=>{
-    if(!monitorEntries.length||!attempts.length)return
-    void (async()=>{
-      try{
-        const after=await snapshotBalances(monitorEntries,directModelFetch as any,2000)
-        recordRelayCalls(localStorage,buildRelayRecords({attempts,before,after,vendors:sources.vendors,kind:'image'}))
-      }catch{/* 监控失败不影响生图 */}
-    })()
-  }
   let lastError:unknown=null
   try{
     for(const chosen of candidates){
@@ -260,7 +248,6 @@ export async function generateConfiguredImage(text:string,sources:Sources,signal
         controller.signal.throwIfAborted()
         const format=generatedImageType(base64)
         attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:true,status:response.status,latencyMs:Date.now()-startedAt})
-        finishMonitor()
         return {...format,base64,model,vendor,account,attempts}
       }catch(error){
         attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt})
@@ -268,7 +255,6 @@ export async function generateConfiguredImage(text:string,sources:Sources,signal
         lastError=error
       }
     }
-    finishMonitor()
     throw lastError instanceof Error?lastError:new Error('生图请求失败')
   }catch(error){
     if(controller.signal.aborted)throw controller.signal.reason

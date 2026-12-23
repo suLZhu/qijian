@@ -218,8 +218,8 @@ test('清单13/14/15 MCP 描述可达、余额整回合、abort 透传接线', (
   const plan = createChatToolMountPlan(tools, { text: '帮我看一下今天日历上有什么安排', routes })
   assert.ok(plan.selectedIds().includes('mcp_x_1') || plan.lookup('日历日程').loaded.length)
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
-  assert.match(app, /turnRelay/)
-  assert.doesNotMatch(app, /roundRelay/)
+  // 调用记录与余额监控解耦：聊天前后不再查余额快照。
+  assert.doesNotMatch(app, /turnRelay|snapshotBalances|recordRelayCalls/)
   assert.ok(app.includes("signal:abortController.signal,body:JSON.stringify({person:target,name:route!.name"))
   const lb = readFileSync(new URL('../src/localBackend.mjs', import.meta.url), 'utf8')
   assert.match(lb, /AbortSignal\.any/)

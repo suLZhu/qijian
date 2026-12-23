@@ -57,7 +57,7 @@ try{
  const mini=await until(()=>q('.qj-circle-mini-calendar'),'未显示小日历')
  const tile=mini.getBoundingClientRect(),grid=mini.querySelector('.qj-circle-mini-grid').getBoundingClientRect()
  check(tile.width>tile.height&&grid.height>tile.height*.50&&!q('.phone-icon-grid')&&!q('.qj-bottom'),'蜡笔日历不是公共客厅整宽卡或仍有分页点')
- check(getComputedStyle(mini).borderRadius==='2px'&&getComputedStyle(mini).borderTopWidth==='0px'&&getComputedStyle(mini).backgroundImage.includes('linear-gradient')&&getComputedStyle(q('.qj-circle-game')).borderRadius==='2px'&&q('.qj-circle-game').getBoundingClientRect().top>=tile.bottom,'日历/游戏不是 212 上下断角卡 r='+getComputedStyle(mini).borderRadius+' bw='+getComputedStyle(mini).borderTopWidth+' bg='+getComputedStyle(mini).backgroundColor+' gameTop='+q('.qj-circle-game').getBoundingClientRect().top+' tileBottom='+tile.bottom+' img='+getComputedStyle(mini).backgroundImage.slice(0,100)+' gameR='+getComputedStyle(q('.qj-circle-game')).borderRadius+' gameImg='+getComputedStyle(q('.qj-circle-game')).backgroundImage.slice(0,60))
+ check(getComputedStyle(mini).borderRadius==='2px'&&getComputedStyle(mini).borderTopWidth==='0px'&&getComputedStyle(mini).backgroundImage.includes('linear-gradient')&&!q('.qj-circle-game'),'日历不是 212 断角卡或小游戏占位未去掉')
  const head=await until(()=>printed('phone'),'小手机顶栏没有大图或装饰截获按钮')
  check(head.getBoundingClientRect().bottom<=tile.top,'小手机大图挡住日历')
  const foot=await until(()=>footer('phone'),'小手机底部缺少插画')

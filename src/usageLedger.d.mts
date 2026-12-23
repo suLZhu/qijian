@@ -12,3 +12,5 @@ export declare function readMediaUsage(storage:Storage,person:string):unknown[]
 export declare function recordMediaUsage(storage:Storage,person:string,usage:unknown):void
 export declare function mediaUsageKey(person:string):string
 export declare function readMediaUsageState(storage:Storage,person:string):{rows:unknown[];corrupt:boolean;corruptBackupKey?:string}
+export type UsageCallRow = { id:string; at:string; kind:string; assistantId:string; vendorId:string; vendorName:string; site:string; model:string; responseModel:string|null; promptTokens:number|null; completionTokens:number|null; cacheTokens:number|null; subscription:boolean; ok:boolean|null; status:number|null; latencyMs:number|null; cost:null; costSource:'unknown'; currency:string; balanceAfter:null; balanceChange:null }
+export declare function usageCallRows(mediaByAssistant:Record<string,unknown[]>,vendors?:VendorName[]):UsageCallRow[]

@@ -12,6 +12,7 @@ import { BACKUP_KINDS, isDiagnosticLocalKey, parseBackup } from './backups.mjs'
 import { attachBackupManifest, canonicalJson, verifyBackupManifest } from './backupManifest.mjs'
 import { yieldToMain } from './perfYield.mjs'
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
+import { RELAY_LEDGER_KEY, sanitizeRelayLedgerBackupValue } from './relayLedger.mjs'
 
 export const BACKUP_CATEGORIES = [
   { id: 'chat', label: '聊天', kinds: ['chat'] },
@@ -113,7 +114,9 @@ export function splitFullPayload(payload) {
       }
       // 快照解析不了：原样归设置，拼回不丢（恢复时裁剪/校验再拦）。
     }
-    out[categoryOfLocalKey(key)].data.local[key] = local[key]
+    // 每日增量/每周全量束同样抹账本面板令牌，哪怕上游 payload 混了进来。
+    out[categoryOfLocalKey(key)].data.local[key] = key === RELAY_LEDGER_KEY
+      ? sanitizeRelayLedgerBackupValue(local[key]) : local[key]
   }
   const server = data.server && typeof data.server === 'object' ? data.server : {}
   for (const [field, value] of Object.entries(server)) {
@@ -152,7 +155,7 @@ export function mergeCategoryPayloads(payloads) {
         if (incoming && existing) { merged.data.local[key] = JSON.stringify({ ...existing, ...incoming }); continue }
         if (incoming && merged.data.local[key] !== undefined && !existing) continue // 已有不可解析原文不被部分快照盖掉
       }
-      merged.data.local[key] = value
+      merged.data.local[key] = key === RELAY_LEDGER_KEY ? sanitizeRelayLedgerBackupValue(value) : value
     }
     Object.assign(merged.data.server, data.server || {})
     if (data.indexed) Object.assign((merged.data.indexed ||= {}), data.indexed)

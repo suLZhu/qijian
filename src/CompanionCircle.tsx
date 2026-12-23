@@ -16,7 +16,7 @@ import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment,type ReactNode} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconChevronRight,IconMore,IconPhoto,IconPlus,IconSend,IconShare,IconTrash} from './icons'
+import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconChevronRight,IconGamepad,IconMore,IconPhoto,IconPlus,IconSend,IconShare,IconTrash} from './icons'
 import {ChatNotebookButton} from './ChatNotebook'
 import {EmojiPicker} from './EmojiPicker'
 import {groupStickerParts} from './chatStickerDisplay.mjs'
@@ -36,6 +36,7 @@ import {confirmDialog} from './uiDialog'
 import {recordUserNotice} from './safeMode.mjs'
 import {assetUrl} from './apiBase.mjs'
 import {circleDay,circleMonth,circleMonthDays} from './circleDates.mjs'
+import {readPulseSurface,PULSE_SURFACE_EVENT} from './pulseSurfaces.mjs'
 import './CompanionCircle.css'
 
 // Keep standalone pictographs visually attached to the sender, not to an empty stitched bubble.
@@ -162,17 +163,35 @@ function CircleCalendar({todos,save}:{todos:Todo[];save:(change:(old:Todo[])=>To
   </section>
 }
 
-export function PhoneCalendar({assistants:_,publicApps}:{assistants:Member[];publicApps?:ReactNode}){
+export function PhoneCalendar({assistants,publicApps}:{assistants:Member[];publicApps?:ReactNode}){
   const [error,setError]=useState('')
   const [todos,saveTodos]=useRows<Todo>(TODOS,isTodo,setError)
-  const [panel,setPanel]=useState<'calendar'|null>(null)
+  const [panel,setPanel]=useState<'calendar'|'games'|null>(null)
+  const [,refresh]=useState(0)
+  useEffect(()=>{
+    const onChange=()=>refresh(v=>v+1)
+    window.addEventListener(PULSE_SURFACE_EVENT,onChange)
+    return ()=>window.removeEventListener(PULSE_SURFACE_EVENT,onChange)
+  },[])
+  // 小游戏占位栏已去掉；只有真有游戏邀约时才出现入口，不留空占位。
+  const invites=assistants.slice(0,2).flatMap(member=>{
+    const game=readPulseSurface(member.id).game
+    return game?[{member,game}]:[]
+  })
   function close(){setPanel(null);setError('')}
   return <div className="qj-phone-calendar">
     <MiniCalendar todos={todos} onOpen={()=>setPanel('calendar')}/>
     {panel==='calendar'&&<PaperPanel title="小日历" onClose={close}><CircleCalendar todos={todos} save={saveTodos}/>{error&&<p role="alert">{error}</p>}</PaperPanel>}
     <div className="mini-public-apps">
+      {invites.length>0&&<button type="button" className="qj-action qj-circle-game mini-public-app" aria-label="游戏邀约" onClick={()=>setPanel('games')}>
+        <span className="mini-public-app-icon" aria-hidden="true"><IconGamepad size={22}/></span>
+        <span className="mini-public-app-name">游戏邀约</span>
+      </button>}
       {publicApps}
     </div>
+    {panel==='games'&&<PaperPanel title="游戏邀约" onClose={close}>
+      {invites.map(({member,game})=><article className="qj-circle-post" key={member.id}><Face member={member}/><div><strong>{member.name}</strong><p>{game.text}</p><time dateTime={game.at}>{dateTime(game.at)}</time></div></article>)}
+    </PaperPanel>}
   </div>
 }
 

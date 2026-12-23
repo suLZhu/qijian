@@ -158,7 +158,7 @@ test('站点日志：参数齐全，缺失字段 null 不填假数，other 字�
   assert.deepEqual(out.rows[0], {
     id: 1, at: new Date(1766484000 * 1000).toISOString(), model: 'gpt-x',
     responseModel: 'gpt-x-up', promptTokens: 100, completionTokens: 50,
-    cacheTokens: 30, cost: 0.5, currency: '$', ok: true, kind: 2,
+    cacheTokens: 30, cost: 0.5, amount: 0.5, currency: '$', ok: true, kind: 2, category: 'consume',
   })
   assert.deepEqual(
     [out.rows[1].ok, out.rows[1].kind, out.rows[1].cacheTokens, out.rows[1].promptTokens, out.rows[1].cost, out.rows[1].responseModel],
@@ -194,7 +194,7 @@ test('合并：多 Key 同账户只取一份不加总，token 额度单独列', 
   assert.deepEqual(merged.separate, [])
 })
 
-test('合并：未确认且不同账户返回 separate、total 为 null；确认后只取一份', () => {
+test('合并：不同账户 ID 返回 separate、total 为 null，确认合并也不合并；ID 不明确认后只取一份', () => {
   const results = [
     { ok: true, remaining: 10, currency: '$', source: 'account', accountId: 7 },
     { ok: true, remaining: 4, currency: '$', source: 'account', accountId: 8 },
@@ -203,8 +203,9 @@ test('合并：未确认且不同账户返回 separate、total 为 null；确认
   assert.equal(separate.total, null)
   assert.equal(separate.separate.length, 2)
   const confirmed = mergeSiteBalances(results, true)
-  assert.equal(confirmed.merged, true)
-  assert.equal(confirmed.total, 4) // 不加总，取较小值宁可早报低余额
+  assert.equal(confirmed.merged, false) // 已知账户 ID 不同，勾了合并也不合并
+  assert.equal(confirmed.total, null)
+  assert.equal(confirmed.separate.length, 2)
   const unknownIds = mergeSiteBalances([
     { ok: true, remaining: 10, currency: '$', source: 'account' },
     { ok: true, remaining: 10, currency: '$', source: 'account' },
@@ -262,7 +263,7 @@ test('手动记录：填了才有结果，没填不编 0；手动余额可合并
   assert.equal(isLowBalance(result, 20), true)
 })
 
-test('费用汇总：按币种分开，真实扣费与估算不混加，今日/近7天/本月口径对', () => {
+test('费用汇总：按币种分开，本地只有估算与账户变化、真实扣费恒零，今日/近7天/本月口径对', () => {
   const now = new Date(2026, 11, 23, 12, 0, 0)
   const at = (d, h = 10) => new Date(2026, 11, d, h).toISOString()
   const { currencies, totalCalls } = summarizeLedgerCosts([
@@ -280,12 +281,15 @@ test('费用汇总：按币种分开，真实扣费与估算不混加，今日/�
   const cny = currencies.find(c => c.currency === '¥')
   assert.deepEqual(
     [usd.today.calls, usd.today.ok, usd.today.failed, usd.today.balanceCost, usd.today.estimateCost],
-    [2, 1, 1, 1, 0.2],
+    [2, 1, 1, 0, 0.2],
   )
-  assert.equal(usd.last7Days.balanceCost, 3)
-  assert.equal(usd.month.balanceCost, 7)
-  assert.equal(cny.today.balanceCost, 7)
-  assert.equal(cny.today.unknownCalls, 2) // f + 旧记录（币种缺省 ¥、金额未知）
+  assert.equal(usd.today.accountChange, 1)
+  assert.equal(usd.last7Days.accountChange, 3)
+  assert.equal(usd.month.accountChange, 7)
+  assert.equal(cny.today.accountChange, 7)
+  assert.equal(cny.today.unknownCalls, 2) // e 旧差额 + f 未知
+  const noCurrency = currencies.find(c => c.currency === '')
+  assert.equal(noCurrency.today.unknownCalls, 1) // 旧记录无币种不编 ¥
 })
 
 test('记录筛选分页：供应商/助手/模型/时间范围，倒序，页码钳制，旧记录无助手不冒充', () => {
@@ -309,4 +313,71 @@ test('记录筛选分页：供应商/助手/模型/时间范围，倒序，页�
   assert.equal(filterLedgerCalls(rows, { vendorIds: 'other', assistantId: 'yan-shuo', pageSize: 5 }).rows.length, 5)
   const empty = filterLedgerCalls([], {})
   assert.deepEqual([empty.total, empty.pages, empty.page], [0, 0, 1])
+})
+
+
+test('账单类型：消费才真实扣费，充值/退款/错误/管理/系统按类型分开', () => {
+  const parsed = parseSiteLogRows({ data: { total: 6, items: [
+    { id: 1, type: 1, quota: 5000000 },
+    { id: 2, type: 2, quota: 250000 },
+    { id: 3, type: 3, quota: 100000 },
+    { id: 4, type: 4, quota: 100000 },
+    { id: 5, type: 5, quota: 250000 },
+    { id: 6, type: 6, quota: 500000 },
+  ] } }, { divisor: 500000, currency: '$' })
+  assert.deepEqual(parsed.rows.map(r => r.category),
+    ['topup', 'consume', 'manage', 'system', 'error', 'refund'])
+  assert.deepEqual(parsed.rows.map(r => r.cost), [null, 0.5, null, null, null, null])
+  assert.deepEqual(parsed.rows.map(r => r.amount), [10, 0.5, 0.2, 0.2, 0.5, 1])
+  assert.deepEqual(parsed.rows.map(r => r.ok), [null, true, null, null, false, null])
+})
+
+test('备份脱敏：全量/增量束/恢复都抹面板令牌，假令牌带不回', async () => {
+  const { collectBackupLocal, localKeysForRestore, makeBackupEnvelope } = await import('../src/backups.mjs')
+  const { splitFullPayload, mergeCategoryPayloads } = await import('../src/backupPlan.mjs')
+  const fake = 'pat-fake-ledger-secret'
+  const ledgerValue = JSON.stringify({ version: 1, sites: {
+    'https://api.jiuzhan.top': { method: 'panel', panelToken: fake, panelUserId: '7', manualBalance: 3 },
+  } })
+  const storage = fakeStorage({ [RELAY_LEDGER_KEY]: ledgerValue, 'ai-home.vendors': '[]' })
+  storage.key = i => [...storage.map.keys()][i] ?? null
+  Object.defineProperty(storage, 'length', { get: () => storage.map.size })
+  const full = collectBackupLocal(storage, 'full')
+  assert.equal(JSON.stringify(full).includes(fake), false)
+  assert.equal(JSON.parse(full[RELAY_LEDGER_KEY]).sites['https://api.jiuzhan.top'].hasPanelToken, true)
+  // 每日增量束切分（settings 类）同样抹
+  const split = splitFullPayload(makeBackupEnvelope('full', { [RELAY_LEDGER_KEY]: ledgerValue }))
+  assert.equal(JSON.stringify(split).includes(fake), false)
+  const merged = mergeCategoryPayloads(Object.values(split))
+  assert.equal(JSON.stringify(merged).includes(fake), false)
+  // 手改备份塞假令牌，恢复侧抹掉但保留其余配置
+  const restored = localKeysForRestore(
+    makeBackupEnvelope('full', { [RELAY_LEDGER_KEY]: ledgerValue }), 'full')
+  assert.equal(JSON.stringify(restored).includes(fake), false)
+  const restoredConfig = JSON.parse(restored[RELAY_LEDGER_KEY]).sites['https://api.jiuzhan.top']
+  assert.equal(restoredConfig.panelUserId, '7')
+  assert.equal(restoredConfig.manualBalance, 3)
+})
+
+test('栖间调用复用 usage 真实字段：逐轮展开、去重、未提供与 0 分开', async () => {
+  const { usageCallRows } = await import('../src/usageLedger.mjs')
+  const rows = usageCallRows({
+    a: [
+      { role: 'assistant', usage: { ledgerId: 'u1', at: '2026-12-23T10:00:00.000Z', model: 'gpt-x', rounds: [
+        { model: 'gpt-x', vendorId: 'jiuzhan', vendor: '酒栈', site: 'api.jiuzhan.top', promptTokens: 100, completionTokens: 0, cachedTokens: 30 },
+        { model: 'gpt-x', vendorId: 'jiuzhan', vendor: '酒栈', site: 'api.jiuzhan.top' },
+      ] } },
+      { role: 'assistant', usage: { ledgerId: 'u1', at: '2026-12-23T10:00:00.000Z', model: 'gpt-x' } },
+    ],
+    b: [{ role: 'assistant', usage: { at: '2026-12-23T11:00:00.000Z', model: 'img', vendorId: 'jiuzhan', vendor: '酒栈', site: 'api.jiuzhan.top' } }],
+  }, [vendor()])
+  assert.equal(rows.length, 3)
+  assert.equal(rows[0].assistantId, 'b')
+  const first = rows.find(r => r.promptTokens === 100)
+  assert.deepEqual([first.completionTokens, first.cacheTokens, first.cost, first.ok], [0, 30, null, null])
+  const missing = rows.find(r => r.id.endsWith('#1'))
+  assert.deepEqual([missing.promptTokens, missing.completionTokens, missing.cacheTokens], [null, null, null])
+  const filtered = filterLedgerCalls(rows, { vendorIds: ['jiuzhan'], assistantId: 'a' })
+  assert.equal(filtered.total, 2)
+  assert.equal(filtered.rows[0].promptTokens, 100)
 })

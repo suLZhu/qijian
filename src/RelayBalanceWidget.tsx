@@ -1,7 +1,6 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
-import {
-  readRelayCalls,fetchVendorBalance,vendorBalanceConfig,RELAY_MONITOR_CHANGED,
-} from './relayMonitor.mjs'
+import {fetchVendorBalance,vendorBalanceConfig} from './relayMonitor.mjs'
+import {readMediaUsage,usageCallRows,MEDIA_USAGE_CHANGED} from './usageLedger.mjs'
 import {
   groupLedgerSites,readRelayLedger,writeRelayLedger,ledgerSiteConfig,withLedgerSiteConfig,
   applyQueryResult,manualBalanceResult,mergeSiteBalances,summarizeLedgerCosts,filterLedgerCalls,
@@ -18,16 +17,18 @@ import {MaskedInput} from './MaskedInput'
 import './RelayBalanceWidget.css'
 
 // 中转账本（公共小手机底栏末位，两位助手共用）：
-// - 自动关联已配置供应商按站点分组，复用 relayMonitor 余额查询与本地
-//   调用记录；模型管理不再展示/查询余额，只留接口配置。
+// - 自动关联已配置供应商按站点分组，余额按需查；本地调用记录复用
+//   usageLedger 真实字段（与余额监控解耦），模型管理只留接口配置。
 // - 三种查询：模型 Key / 面板访问令牌+用户 ID / 手动记录。账户余额、
 //   Key 额度、订阅额度分开标注，Key 不限额不等于账户有钱。
 // - 点开才查（按需刷新不轮询），失败保留上次成功结果与时间。
-// - 站点账单走面板令牌读 /api/log/self；栖间调用是本地记录，真实
-//   扣费与估算分开、各币种分开，缺失字段显示「未提供」不填假数。
+// - 站点账单走面板令牌读 /api/log/self，真实扣费只认消费行，充值/
+//   退款/错误按类型分开；栖间调用是 usage 记录，估算与账户变化分开、
+//   各币种分开，缺失字段显示「未提供」不填假数。
 const VENDORS_KEY='ai-home.vendors'
 const SOURCE_LABEL:Record<string,string>={account:'账户余额',token:'Key 额度',billing:'账单额度',manual:'手动记录'}
 const METHOD_LABEL:Record<LedgerMethod,string>={key:'模型 Key 查询',panel:'面板令牌查询',manual:'手动记录'}
+const LOG_CATEGORY_LABEL:Record<string,string>={consume:'消费',topup:'充值',refund:'退款',error:'错误',manage:'管理',system:'系统',unknown:'未提供类型'}
 
 function readVendors():Vendor[]{
   try{
@@ -57,21 +58,25 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
   const [localPage,setLocalPage]=useState(1)
   const [siteLogs,setSiteLogs]=useState<Record<string,SiteLogsState>>({})
   const querying=useRef<Set<string>>(new Set())
+  const logSeq=useRef<Map<string,number>>(new Map())
 
   useEffect(()=>{
     const onChange=()=>setRevision(v=>v+1)
-    window.addEventListener(RELAY_MONITOR_CHANGED,onChange)
+    window.addEventListener(MEDIA_USAGE_CHANGED,onChange)
     window.addEventListener('storage',onChange)
     return ()=>{
-      window.removeEventListener(RELAY_MONITOR_CHANGED,onChange)
+      window.removeEventListener(MEDIA_USAGE_CHANGED,onChange)
       window.removeEventListener('storage',onChange)
     }
   },[])
 
   const records=useMemo(()=>{
-    try{return readRelayCalls(localStorage)}catch{return []}
+    try{
+      const mediaByAssistant=Object.fromEntries(assistants.map(a=>[a.id,readMediaUsage(localStorage,a.id)]))
+      return usageCallRows(mediaByAssistant,vendors)
+    }catch{return []}
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[revision,open])
+  },[revision,open,vendors,assistants])
   const sites=useMemo(()=>groupLedgerSites(vendors,records),[vendors,records])
   const hasLow=sites.some(site=>{
     const config=ledgerSiteConfig(ledger,site.id)
@@ -144,10 +149,13 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
   },[open])
 
   const loadSiteLogs=useCallback(async(site:LedgerSite,page=1)=>{
+    const seq=(logSeq.current.get(site.id)||0)+1
+    logSeq.current.set(site.id,seq)
+    const isCurrent=()=>logSeq.current.get(site.id)===seq
     const config=ledgerSiteConfig(ledger,site.id)
     const vendor=vendors.find(v=>site.vendorIds.includes(v.id))
     if(!vendor||!config.panelToken||!config.panelUserId){
-      setSiteLogs(prev=>({...prev,[site.id]:{rows:[],total:0,page:1,pages:1,
+      if(isCurrent())setSiteLogs(prev=>({...prev,[site.id]:{rows:[],total:0,page:1,pages:1,
         error:'站点账单要面板访问令牌＋用户 ID 才能读（在下面配置里填）；没填也能看「栖间调用」本地记录。'}}))
       return
     }
@@ -157,10 +165,22 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
       startTs:fromDate?Math.floor(Date.parse(fromDate)/1000):undefined,
       endTs:toDate?Math.floor(Date.parse(toDate+'T23:59:59')/1000):undefined,
       model:modelFilter||undefined})
+    // 筛选/切换/翻页连发时旧响应不覆盖新结果。
+    if(!isCurrent())return
     setSiteLogs(prev=>({...prev,[site.id]:result.ok
       ?{rows:result.rows,total:result.total,page:result.page,pages:result.pages}
       :{rows:[],total:0,page:1,pages:1,error:relayLedgerFailureText(result)+' 站点没给账单时，栖间本地记录照常可看。'}}))
   },[ledger,vendors,fromDate,toDate,modelFilter])
+
+  // 展开站点、切到站点账单、改模型/日期筛选都重查第一页；旧响应由
+  // loadSiteLogs 的序号守卫丢弃，不覆盖新筛选结果。
+  useEffect(()=>{
+    if(!open||tab!=='site'||!expandedId)return
+    const site=sites.find(item=>item.id===expandedId)
+    if(site)void loadSiteLogs(site,1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[open,tab,expandedId,modelFilter,fromDate,toDate,
+    expandedId?ledgerSiteConfig(ledger,expandedId).panelToken+'|'+ledgerSiteConfig(ledger,expandedId).panelUserId:''])
 
   const assistantName=(id:string)=>assistants.find(a=>a.id===id)?.name||(id?'未记录':'未记录')
 
@@ -181,10 +201,10 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
         {result.unlimitedTokenCount} 把 Key 不限额——只说明 Key 没设上限，不等于账户余额无限，账户没钱照样扣不动。</p>}
       <div className="relay-ledger-stats">
         {costs.currencies.length===0?<span>本地暂无调用记录</span>:costs.currencies.map(c=><div key={c.currency} className="relay-ledger-stat-row">
-          <span>{c.currency}</span>
-          <span>今日 真实 {money(c.currency,c.today.balanceCost)} · 估算 {money(c.currency,c.today.estimateCost)}</span>
-          <span>近七天 真实 {money(c.currency,c.last7Days.balanceCost)} · 估算 {money(c.currency,c.last7Days.estimateCost)}</span>
-          <span>本月 真实 {money(c.currency,c.month.balanceCost)} · 估算 {money(c.currency,c.month.estimateCost)}</span>
+          <span>{c.currency||'未提供币种'}</span>
+          <span>今日 估算 {money(c.currency,c.today.estimateCost)}{c.today.accountChangeCalls>0?' · 账户变化 '+money(c.currency,c.today.accountChange):''}</span>
+          <span>近七天 估算 {money(c.currency,c.last7Days.estimateCost)}{c.last7Days.accountChangeCalls>0?' · 账户变化 '+money(c.currency,c.last7Days.accountChange):''}</span>
+          <span>本月 估算 {money(c.currency,c.month.estimateCost)}{c.month.accountChangeCalls>0?' · 账户变化 '+money(c.currency,c.month.accountChange):''}</span>
           <span>调用 {c.month.calls} 次（本月）</span>
         </div>)}
       </div>
@@ -210,8 +230,11 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
           <small>{row.at?timeOf(row.at):'未提供'}</small>
           <span className="relay-balance-log-model">{row.model||'未提供'}{row.responseModel?' → '+row.responseModel:''}</span>
           <span>入 {numOr(row.promptTokens)} / 出 {numOr(row.completionTokens)} / 缓存 {numOr(row.cacheTokens)}</span>
-          <span className={row.ok?'':'is-failed'}>{row.ok?'成功':'失败'}</span>
-          <span>{row.cost===null?'未提供':money(row.currency,row.cost)}</span>
+          <span className={row.category==='error'?'is-failed':''}>{LOG_CATEGORY_LABEL[row.category]||'未提供类型'}</span>
+          <span>{row.category==='consume'
+            ?(row.cost===null?'未提供':money(row.currency,row.cost)+'（真实扣费）')
+            :row.amount===null?'未提供'
+            :(row.category==='topup'||row.category==='refund'?'+':'')+money(row.currency,row.amount)}</span>
         </div>)}
         {logs&&logs.pages>1&&<div className="relay-ledger-pager">
           <button type="button" disabled={logs.page<=1} onClick={()=>void loadSiteLogs(site,logs.page-1)}>上一页</button>
@@ -224,9 +247,11 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
           <small>{timeOf(row.at)}</small>
           <span>{assistantName(row.assistantId)}</span>
           <span className="relay-balance-log-model">{row.model||'未提供'}{row.kind==='image'?' · 生图':''}</span>
-          <span>入 未提供 / 出 未提供 / 缓存 未提供</span>
-          <span className={row.ok?'':'is-failed'}>{row.ok?'成功':'失败'+(row.status?' HTTP '+row.status:'')}</span>
-          <span>{row.cost===null?'未提供':money(row.currency,row.cost)+(row.costSource==='estimate'?'（估算）':row.costSource==='balance'?'（真实扣费）':'')}</span>
+          <span>入 {numOr(row.promptTokens)} / 出 {numOr(row.completionTokens)} / 缓存 {numOr(row.cacheTokens)}</span>
+          <span className={row.ok===false?'is-failed':''}>{row.ok===true?'成功':row.ok===false?'失败'+(row.status?' HTTP '+row.status:''):'已记录'}</span>
+          <span>{row.cost!==null?money(row.currency,row.cost)+'（估算）'
+            :row.balanceChange!==null&&row.balanceChange!==undefined?'账户变化 '+money(row.currency,row.balanceChange)
+            :'未提供'}</span>
         </div>)}
         {local.pages>1&&<div className="relay-ledger-pager">
           <button type="button" disabled={local.page<=1} onClick={()=>setLocalPage(local.page-1)}>上一页</button>
@@ -313,7 +338,7 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
               :<span className="relay-balance-unknown">{result&&result.unlimitedTokenCount>0?'Key 不限额，账户未查到':'余额未查到'}</span>}
         <span className="relay-balance-today">
           {today.length===0?<span>今日无调用</span>:today.map(c=><span key={c.currency}>
-            今日 {money(c.currency,c.today.balanceCost)} 真{c.today.estimateCalls>0?' / '+money(c.currency,c.today.estimateCost)+' 估':''}</span>)}
+            今日调用 {c.today.calls} 次{c.today.estimateCalls>0?' · '+money(c.currency,c.today.estimateCost)+' 估':''}</span>)}
           <span>{busy?'查询中':config.lastError&&result?'查询失败，已保留上次':config.lastSuccess?timeOf(config.lastSuccess.at)+' 更新':METHOD_LABEL[config.method]}</span>
         </span>
         {site.kind==='relay'&&<button type="button" className="relay-balance-refresh" data-icon-action aria-label={'刷新 '+site.name}

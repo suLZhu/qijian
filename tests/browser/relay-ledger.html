@@ -18,10 +18,12 @@ try{
   {id:'v1',name:'酒栈',endpoint:'https://api.example.test/v1',keys:[{id:'k1',value:'sk-demo-aaaa1111'}],models:[],balance:{enabled:true,preset:'newapi-token',path:'/api/usage/token/',field:'data.total_available',divisor:500000,currency:'¥',estimatePerCall:0.04}},
   {id:'v2',name:'萨摩耶耶',endpoint:'https://api2.example.test/v1',keys:[{id:'k2',value:'sk-demo-bbbb2222'}],models:[],balance:{enabled:true,preset:'newapi-token',path:'/api/usage/token/',field:'data.total_available',divisor:500000,currency:'¥'}},
  ]))
- localStorage.setItem('ai-home.relayMonitor.v1',JSON.stringify([
-  {id:'r1',at:now,kind:'chat',assistantId:'a',vendorId:'v1',vendorName:'酒栈',site:'api.example.test',model:'gpt-demo',ok:true,status:200,latencyMs:900,cost:0.32,costSource:'balance',currency:'¥',balanceAfter:18.6},
-  {id:'r2',at:now,kind:'image',assistantId:'b',vendorId:'v1',vendorName:'酒栈',site:'api.example.test',model:'img-demo',ok:true,status:200,latencyMs:3000,cost:0.04,costSource:'estimate',currency:'¥',balanceAfter:null},
-  {id:'r3',at:now,kind:'chat',assistantId:'b',vendorId:'v2',vendorName:'萨摩耶耶',site:'api2.example.test',model:'gpt-demo',ok:false,status:402,latencyMs:400,cost:null,costSource:'unknown',currency:'¥',balanceAfter:null},
+ localStorage.setItem('ai-home.mediaUsage.a',JSON.stringify([
+  {role:'assistant',usage:{ledgerId:'u1',at:now,model:'gpt-demo',rounds:[{model:'gpt-demo',vendorId:'v1',vendor:'酒栈',site:'api.example.test',subscription:false,promptTokens:1200,completionTokens:300,cachedTokens:800}]}},
+ ]))
+ localStorage.setItem('ai-home.mediaUsage.b',JSON.stringify([
+  {role:'assistant',usage:{ledgerId:'u2',at:now,model:'img-demo',vendorId:'v1',vendor:'酒栈',site:'api.example.test',subscription:false}},
+  {role:'assistant',usage:{ledgerId:'u3',at:now,model:'gpt-demo',vendorId:'v2',vendor:'萨摩耶耶',site:'api2.example.test',subscription:false,promptTokens:10,completionTokens:5}},
  ]))
  localStorage.setItem('ai-home.relayLedger.v1',JSON.stringify({version:1,sites:{
   'https://api.example.test':{method:'panel',panelToken:'pat-demo',panelUserId:'7',mergeConfirmed:true},
@@ -64,7 +66,8 @@ try{
   const toggle=[...document.querySelectorAll('.relay-ledger-site-toggle')].find(b=>b.textContent.includes('酒栈'))
   toggle.click()
   await wait(()=>document.body.textContent.includes('栖间调用'),'详情未展开')
-  if(!document.body.textContent.includes('真实')||!document.body.textContent.includes('估算'))throw Error('真实/估算未分开')
+  if(document.body.textContent.includes('真实扣费'))throw Error('本地记录不应标真实扣费')
+  if(!document.body.textContent.includes('入 1200 / 出 300 / 缓存 800'))throw Error('usage 真实 Token 未显示')
   if(!document.body.textContent.includes('未提供'))throw Error('缺失字段未显示未提供')
   window.__shot='detail';q('#result').textContent='DETAIL_READY'
  }
@@ -72,6 +75,8 @@ try{
   ;[...document.querySelectorAll('.relay-ledger-tabs button')].find(b=>b.textContent==='站点账单').click()
   await wait(()=>document.body.textContent.includes('gpt-demo-2026'),'站点账单未读到')
   if(!document.body.textContent.includes('缓存 800'))throw Error('缓存命中未显示')
+  if(!document.body.textContent.includes('消费')||!document.body.textContent.includes('错误'))throw Error('账单类型未分开')
+  if(!document.body.textContent.includes('真实扣费'))throw Error('消费行应标真实扣费')
   q('#result').textContent='PASS'
  }
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}

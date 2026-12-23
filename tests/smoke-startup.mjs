@@ -321,7 +321,7 @@ try {
   await sandbox.click('[data-action=save]')
   await sandbox.waitForFunction(()=>document.querySelector('[data-output=note]')?.textContent==='沙盒照常使用')
   await back()
-  assert.equal(await page.$('.qj-topbar button[aria-label="切换助手"]'),null)
+  assert.ok(await page.$('.qj-topbar button[aria-label="切换助手"]'),'phone room switching should live in top bar')
   assert.ok(await page.$(gameIcon),'Private room lost the original assistant app')
   await page.click('[data-space-tab="public"]')
   await page.waitForSelector('.phone-launcher-dock button[aria-label="记忆回廊"]')

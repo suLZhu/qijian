@@ -1,5 +1,4 @@
 import type { Vendor } from './vendors.mjs'
-import type { RelayRecord } from './relayMonitor.mjs'
 
 export type LedgerMethod = 'key' | 'panel' | 'manual'
 export type LedgerBalanceSource = 'account' | 'token' | 'billing' | 'manual'
@@ -50,7 +49,8 @@ export type SiteLogRow = {
   id: string | number | null; at: string | null
   model: string | null; responseModel: string | null
   promptTokens: number | null; completionTokens: number | null; cacheTokens: number | null
-  cost: number | null; currency: string; ok: boolean; kind: number | null
+  cost: number | null; amount: number | null; currency: string; ok: boolean | null; kind: number | null
+  category: 'topup' | 'consume' | 'manage' | 'system' | 'error' | 'refund' | 'unknown'
 }
 export type SiteLogsResult =
   | { ok: true; rows: SiteLogRow[]; total: number; page: number; pageSize: number; pages: number; currency: string; status: number }
@@ -76,14 +76,22 @@ export type MergedSiteBalances = {
 
 export type LedgerCostBucket = {
   calls: number; ok: number; failed: number
-  balanceCost: number; estimateCost: number
+  balanceCost: number; settledCost: number; estimateCost: number
   balanceCalls: number; estimateCalls: number; unknownCalls: number
+  accountChange: number; accountChangeCalls: number
 }
 export type LedgerCurrencyCosts = {
   currency: string
   today: LedgerCostBucket; last7Days: LedgerCostBucket; month: LedgerCostBucket; total: LedgerCostBucket
 }
-export type LedgerCallRow = RelayRecord & { assistantId: string }
+export type LedgerCallRow = {
+  id: string; at: string; kind: string; assistantId: string
+  vendorId: string; vendorName: string; site: string; model: string; responseModel: string | null
+  promptTokens: number | null; completionTokens: number | null; cacheTokens: number | null
+  subscription: boolean; ok: boolean | null; status: number | null; latencyMs: number | null
+  cost: number | null; costSource: 'estimate' | 'unknown'; currency: string
+  balanceAfter: number | null; balanceChange: number | null
+}
 
 export declare const RELAY_LEDGER_KEY: string
 export declare const LEDGER_METHODS: LedgerMethod[]
@@ -97,6 +105,8 @@ export declare function withLedgerSiteConfig(ledger: RelayLedger | null | undefi
 export declare function readRelayLedger(storage: Storage): RelayLedgerRead
 export declare function writeRelayLedger(storage: Storage, ledger: RelayLedger, options?: { force?: boolean }): boolean
 export declare function redactRelayLedgerForExport(ledger: RelayLedger | null | undefined): RelayLedgerExport
+export declare function sanitizeRelayLedgerBackupValue(raw: unknown): unknown
+export declare function normalizeLedgerCallRow(raw: unknown): LedgerCallRow | null
 export declare function applyQueryResult(
   siteConfig: Partial<LedgerSiteConfig> | null | undefined,
   result: LedgerBalanceInput | null | undefined,

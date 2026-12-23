@@ -91,6 +91,58 @@ export function groupUsageRows(rows) {
   return [...groups.values()].sort((a,b)=>Number(b.identified)-Number(a.identified))
 }
 
+// 栖间调用记录（中转账本本地标签）直接复用 usage 真实字段：逐轮展开
+// mediaUsage，保留入/出/缓存 Token 的「未提供」（null）与真实 0 的区别，
+// 不经余额监控、不编费用。同一 ledgerId/ledgerRunId 只算一次。
+export function usageCallRows(mediaByAssistant, vendors = []) {
+  const vendorNames = new Map((vendors || []).map(v => [v.id, v.name]))
+  const nullableCount = v => v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Math.max(0, Number(v))
+  const rows = [], seen = new Set()
+  const entries = mediaByAssistant && typeof mediaByAssistant === 'object' && !Array.isArray(mediaByAssistant)
+    ? Object.entries(mediaByAssistant) : []
+  for (const [assistantId, list] of entries) {
+    ;(Array.isArray(list) ? list : []).forEach((entry, entryIndex) => {
+      const usage = entry?.usage && typeof entry.usage === 'object' ? entry.usage : entry
+      if (!usage || typeof usage !== 'object') return
+      const baseId = text(usage.ledgerId) ? 'u:' + text(usage.ledgerId)
+        : text(usage.ledgerRunId) ? 'run:' + text(usage.ledgerRunId)
+        : 'media:' + assistantId + ':' + entryIndex
+      if (seen.has(baseId)) return
+      seen.add(baseId)
+      const rounds = Array.isArray(usage.rounds) && usage.rounds.length ? usage.rounds : [usage]
+      rounds.forEach((round, index) => {
+        if (!round || typeof round !== 'object') return
+        const vendorId = text(round.vendorId)
+        const site = usageSite(round.site ? 'https://' + round.site : round.endpoint)
+        const vendorName = (text(round.vendor) !== unknown ? text(round.vendor) : '') || vendorNames.get(vendorId) || site
+        const promptTokens = nullableCount(round.promptTokens)
+        const cacheRaw = nullableCount(round.cachedTokens) ?? nullableCount(round.cacheReadTokens)
+        rows.push({
+          id: baseId + '#' + index,
+          at: text(round.at || usage.at || entry?.at),
+          kind: text(round.kind || usage.kind) || 'chat',
+          assistantId,
+          vendorId,
+          vendorName,
+          site: round.subscription === true ? '' : site,
+          model: text(round.model) || text(usage.model),
+          responseModel: text(round.responseModel || round.upstreamModel) || null,
+          promptTokens,
+          completionTokens: nullableCount(round.completionTokens),
+          cacheTokens: cacheRaw === null ? null : (promptTokens === null ? cacheRaw : Math.min(promptTokens, cacheRaw)),
+          subscription: round.subscription === true,
+          ok: typeof round.ok === 'boolean' ? round.ok : (typeof usage.ok === 'boolean' ? usage.ok : null),
+          status: nullableCount(round.status ?? usage.status),
+          latencyMs: nullableCount(round.latencyMs ?? usage.elapsedMs),
+          cost: null, costSource: 'unknown', currency: '', balanceAfter: null, balanceChange: null,
+        })
+      })
+    })
+  }
+  return rows.filter(row => row.at && !Number.isNaN(Date.parse(row.at)))
+    .sort((a, b) => b.at.localeCompare(a.at))
+}
+
 export const MEDIA_USAGE_CHANGED = 'qijian:media-usage'
 export const mediaUsageKey=person=>'ai-home.mediaUsage.'+person
 // 损坏与无数据分开：读坏保留原文备份键并标 corrupt，禁止当空表覆盖。

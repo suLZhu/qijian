@@ -1,13 +1,13 @@
-// 中转站监控：余额查询（可配置路径 + 字段映射）+ 每次调用的真实扣费记录。
+// 中转站余额查询（可配置路径 + 字段映射）+ 账户变化记录。
 //
 // 背景：酒栈 / 萨摩耶耶这类中转站多为 New API 类面板，动态计费时按标价估算不准。
-// 做法：调用前、调用后各查一次余额接口，差额记为真实扣费；查不到（无接口 /
-// 失败 / 异步结算未落账）就按用户填的估算单价记，并标注来源，绝不阻塞主调用。
+// 调用前、调用后余额差只说明这段时间账户变了多少：可能混入并发调用、
+// 充值、退款与异步结算，绝不分摊到某次调用、绝不标真实扣费。真实扣费
+// 只认站点账单结算（/api/log/self 消费行）；本地估算单价单独标注。
 //
 // 安全边界：记录里只有供应商名 / 域名 / 模型 / 金额 / 耗时，永不写 Key、
 // 完整 URL 或查询参数；余额配置本身不含凭证（复用供应商已有的 Key）。
-// 并发调用时差额会串账（两笔同时扣），这是余额差额法的固有限制，记录里
-// 用 costSource 标注来源，界面上如实说明。
+// 同一窗口多笔尝试只在第一条记录上记一次 balanceChange，不重复分摊。
 
 const str = (v) => String(v ?? '').trim()
 const num = (v, fallback = 0) => {
@@ -327,7 +327,6 @@ export function collapseRelayLogs(rows, limit = 5) {
       if (row.cost !== null && row.cost !== undefined) {
         last.cost = (last.cost ?? 0) + row.cost
         if (row.costSource === 'estimate') last.costSource = 'estimate'
-        else if (last.costSource === 'unknown') last.costSource = row.costSource
       }
     } else {
       groups.push({ ...row, count: 1, firstAt: row.at, lastAt: row.at })
@@ -378,30 +377,25 @@ function siteOf(endpoint) {
   } catch { return '' }
 }
 
-// 把一次调用的各节点尝试整理成监控记录（纯函数，可测）。
-// attempts: [{vendorId, vendorName, endpoint, model, ok, status, latencyMs}]
-// before/after: snapshotBalances 的 Map。成功节点：差额 > 0 记真实扣费；
-// 差额为 0（异步结算未落账 / 并发串账）或查不到，按估算单价记并标注；
-// 没填估算单价就记未知，不编数字。失败节点不记费用。
+// 把一次调用的各节点尝试整理成记录（纯函数，可测）。before/after 差额
+// 只记账户变化（同供应商窗口内一次），永不标真实扣费。
 export function buildRelayRecords({ attempts = [], before = new Map(), after = new Map(), vendors = [], kind = 'chat', at = new Date().toISOString(), assistantId = '' } = {}) {
   const byId = new Map((Array.isArray(vendors) ? vendors : []).map(v => [v.id, v]))
+  const changeRecorded = new Set()
   return (Array.isArray(attempts) ? attempts : []).filter(a => a && a.vendorId).map((a) => {
     const vendor = byId.get(a.vendorId)
     const config = vendorBalanceConfig(vendor || {})
     const b = before.get(a.vendorId)
     const af = after.get(a.vendorId)
-    let cost = null
-    let costSource = 'unknown'
-    if (a.ok) {
-      const delta = b?.ok && af?.ok ? b.remaining - af.remaining : null
-      if (delta !== null && delta > 0) {
-        cost = delta
-        costSource = 'balance'
-      } else if (config.estimatePerCall > 0) {
-        cost = config.estimatePerCall
-        costSource = 'estimate'
-      }
+    // 差额 = 窗口内账户变化（正数余额减少、负数余额增加），只记一次，
+    // 不分摊、不当本次真实扣费；费用只有估算单价一种本地口径。
+    let balanceChange = null
+    if (!changeRecorded.has(a.vendorId) && b?.ok && af?.ok
+      && Number.isFinite(b.remaining) && Number.isFinite(af.remaining)) {
+      balanceChange = b.remaining - af.remaining
+      changeRecorded.add(a.vendorId)
     }
+    const estimated = a.ok === true && config.estimatePerCall > 0
     return {
       id: 'relay-' + Math.random().toString(36).slice(2, 10) + '-' + Date.parse(at || '') ,
       at: str(at) || new Date().toISOString(),
@@ -414,10 +408,11 @@ export function buildRelayRecords({ attempts = [], before = new Map(), after = n
       ok: a.ok === true,
       status: Math.max(0, Math.floor(num(a.status))),
       latencyMs: Math.max(0, Math.round(num(a.latencyMs))),
-      cost,
-      costSource,
+      cost: estimated ? config.estimatePerCall : null,
+      costSource: estimated ? 'estimate' : 'unknown',
       currency: config.currency,
       balanceAfter: af?.ok ? af.remaining : null,
+      balanceChange,
     }
   })
 }
@@ -427,7 +422,13 @@ export function normalizeRelayRecord(raw) {
   const vendorId = str(raw.vendorId).slice(0, 80)
   const at = str(raw.at)
   if (!vendorId || !at || Number.isNaN(Date.parse(at))) return null
-  const cost = raw.cost === null || raw.cost === undefined ? null : num(raw.cost, NaN)
+  const rawCost = raw.cost === null || raw.cost === undefined ? null : num(raw.cost, NaN)
+  // 旧版 costSource:'balance' 是余额差冒充真实扣费：归一为账户变化，
+  // 费用清掉，汇总与界面都不再把它当结算扣费。
+  const legacyBalance = raw.costSource === 'balance'
+  const cost = legacyBalance ? null : rawCost
+  const rawChange = raw.balanceChange === null || raw.balanceChange === undefined
+    ? (legacyBalance ? rawCost : null) : num(raw.balanceChange, NaN)
   return {
     id: str(raw.id).slice(0, 80) || vendorId + '-' + at,
     at,
@@ -441,7 +442,8 @@ export function normalizeRelayRecord(raw) {
     status: Math.max(0, Math.floor(num(raw.status))),
     latencyMs: Math.max(0, Math.round(num(raw.latencyMs))),
     cost: Number.isFinite(cost) ? Math.max(0, cost) : null,
-    costSource: ['balance', 'estimate'].includes(raw.costSource) ? raw.costSource : 'unknown',
+    costSource: raw.costSource === 'estimate' ? 'estimate' : 'unknown',
+    balanceChange: Number.isFinite(rawChange) ? rawChange : null,
     currency: str(raw.currency).slice(0, 4) || '¥',
     balanceAfter: raw.balanceAfter === null || raw.balanceAfter === undefined || !Number.isFinite(Number(raw.balanceAfter))
       ? null : Number(raw.balanceAfter),
@@ -470,7 +472,7 @@ const dayKey = (date) => date.getFullYear() + '-' + String(date.getMonth() + 1).
 
 // 汇总：每家今日 / 本月花费、调用数、成功率、最近余额、平均耗时；
 // 最近 14 天每日花费（柱状图数据）。花费只统计有金额的记录，
-// 并分开标注真实扣费与估算的笔数，界面据此如实展示。
+// 费用只含估算；账户变化单独统计，真实扣费只认站点账单。
 export function summarizeRelayCalls(records, now = new Date()) {
   const rows = (Array.isArray(records) ? records : []).map(normalizeRelayRecord).filter(Boolean)
     .sort((a, b) => a.at.localeCompare(b.at))
@@ -483,7 +485,7 @@ export function summarizeRelayCalls(records, now = new Date()) {
     days.push({ date: dayKey(d), cost: 0, calls: 0 })
   }
   const dayMap = new Map(days.map(d => [d.date, d]))
-  const blank = () => ({ cost: 0, calls: 0, ok: 0, balanceCalls: 0, estimateCalls: 0 })
+  const blank = () => ({ cost: 0, calls: 0, ok: 0, balanceCalls: 0, estimateCalls: 0, accountChange: 0, accountChangeCalls: 0 })
   for (const row of rows) {
     let v = byVendor.get(row.vendorId)
     if (!v) {
@@ -508,16 +510,20 @@ export function summarizeRelayCalls(records, now = new Date()) {
     for (const bucket of buckets) {
       bucket.calls++
       if (row.ok) bucket.ok++
-      if (row.cost !== null) {
+      if (row.cost !== null && row.costSource === 'estimate') {
         bucket.cost += row.cost
-        if (row.costSource === 'balance') bucket.balanceCalls++
-        else if (row.costSource === 'estimate') bucket.estimateCalls++
+        bucket.estimateCalls++
+      }
+      if (row.balanceChange !== null) {
+        bucket.accountChange += row.balanceChange
+        bucket.accountChangeCalls++
+        bucket.balanceCalls++
       }
     }
     const day = dayMap.get(date)
     if (day) {
       day.calls++
-      if (row.cost !== null) day.cost += row.cost
+      if (row.cost !== null && row.costSource === 'estimate') day.cost += row.cost
     }
   }
   const vendors = [...byVendor.values()].map(v => ({

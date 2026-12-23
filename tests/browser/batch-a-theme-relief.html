@@ -63,7 +63,7 @@ try{
  const widget=await until(()=>q('.phone-open-widget iframe'),'缺少独立组件')
  check(cs('.phone-open-widget','::before').backgroundImage!=='none','花笺组件宿主纹理缺失:'+cs('.phone-open-widget','::before').backgroundImage.slice(0,80))
  await back()
- await click('[data-space-tab="public"]');await click('.mini-public-apps [aria-label="通话"]');await flat('.phone-call-page')
+ await click('[data-space-tab="public"]');await click('.phone-launcher-dock [aria-label="通话"]');await flat('.phone-call-page')
  await back();await back();await openSettings()
  await enter('全局主题')
  check(document.body.classList.contains('qj-base')&&!document.body.classList.contains('plain-base'),'骨架常驻类未生效')

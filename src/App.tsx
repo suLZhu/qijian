@@ -203,8 +203,7 @@ const SubscriptionAccounts = lazy(() => import('./SubscriptionAccounts').then(mo
 import { logicalModelId, buildRoutePlan, buildAggregatePlan, MAX_ROUTE_ATTEMPTS } from './modelRoutes.mjs'
 import { ROUTE_STATE_KEY, normalizeRouteState, activeLogicalId, fixedRouteId, isDirectModel, selectedAggregate, saveRouteAggregate, removeRouteAggregate, type RouteState } from './routeState.mjs'
 import { summarizeRouteReport } from './routeFallback.mjs'
-import { observeRouteTrace, refreshRouteHealth, readRouteHealth, parseRouteTrace } from './routeHealth.mjs'
-import { snapshotBalances, relayBalanceEntries, buildRelayRecords, recordRelayCalls, vendorBalanceConfig } from './relayMonitor.mjs'
+import { observeRouteTrace, refreshRouteHealth, readRouteHealth } from './routeHealth.mjs'
 // 统一简洁下拉：替换原生 select，避免 Android WebView 弹系统白方框。
 const ModelAggregatePanel = lazy(() => import('./ModelRoutesPanel').then(module => ({default:module.ModelAggregatePanel})))
 const ModelPickerSheet = lazy(() => import('./ModelPickerSheet').then(module => ({ default: module.ModelPickerSheet })))
@@ -226,7 +225,7 @@ import { loadCustomAssets, saveCustomAssets } from './assetStore.mjs'
 const AndroidSystemSettings = lazy(() => import('./AndroidSystemSettings').then(module => ({ default: module.AndroidSystemSettings })))
 import { channelPlan, isAutomatedNotification, notificationPayload, decideNotification, loadNotified, markNotified, routeFromNotificationOpen } from './notificationDispatch.mjs'
 import { readNotificationPrefs } from './notificationPreferences.mjs'
-import { registerSystemHandlers, clearConversationNotifications, systemBridgeAvailable, syncSystemChannels, showSystemNotification, consumePendingOpen, readNativeDelivered, setGenerationForeground, nativeTextZoomAvailable, setAppTextZoom, nativeHttpStreamAvailable, directModelFetch, openNativeWebView, openExternalUrl, writeClipboardText, appVersion, appVersionCode} from './nativeSystem.mjs'
+import { registerSystemHandlers, clearConversationNotifications, systemBridgeAvailable, syncSystemChannels, showSystemNotification, consumePendingOpen, readNativeDelivered, setGenerationForeground, nativeTextZoomAvailable, setAppTextZoom, nativeHttpStreamAvailable, openNativeWebView, openExternalUrl, writeClipboardText, appVersion, appVersionCode} from './nativeSystem.mjs'
 import { friendlyHttpError, routeInfoFromError, upstreamHint, readHttpErrorDetail } from './chatHttpError.mjs'
 import { miniChatSnapshot } from './miniChat.mjs'
 import { dataUrlFromBlob } from './visionAttachments.mjs'
@@ -396,23 +395,8 @@ const MODEL_PROFILES_KEY = 'ai-home.modelProfiles'
 const BINDINGS_KEY = 'ai-home.bindings'
 // 供应商（含 API Key）只存本机，不进云端快照；勾选池不含凭证，随快照同步。
 const VENDORS_KEY = 'ai-home.vendors'
-// 中转站监控：调用前查各家余额，流结束后查成功那家，差额记真实扣费。
-// 查不到不阻塞聊天（超时 2 秒、失败走估算标注），记录不含 Key。
-type RelaySnapshot={entries:{vendor:Vendor;key:string}[];before:Map<string,{ok:boolean;remaining:number|null}>}
-async function beginRelaySnapshot(entries:{vendor:Vendor;key:string}[]):Promise<RelaySnapshot|null>{
-  const usable=entries.filter(entry=>vendorBalanceConfig(entry.vendor).enabled)
-  if(!usable.length)return null
-  try{return {entries:usable,before:await snapshotBalances(usable,directModelFetch as any,2000)}}catch{return null}
-}
-function finishRelaySnapshot(snapshot:RelaySnapshot|null,attempts:any[],vendors:Vendor[],kind='chat',assistantId=''){
-  if(!snapshot||!attempts.length)return
-  void (async()=>{
-    try{
-      const after=await snapshotBalances(snapshot.entries,directModelFetch as any,2000)
-      recordRelayCalls(localStorage,buildRelayRecords({attempts,before:snapshot.before,after,vendors,kind,assistantId}))
-    }catch{/* 监控失败不影响聊天 */}
-  })()
-}
+// 调用记录与余额监控解耦：用量走 usageLedger 真实字段落 mediaUsage，
+// 余额只在中转账本按需查，聊天前后不再查余额、不拿差额当扣费。
 const DEFAULT_MODEL_KEY = 'ai-home.defaultModel'
 const CHAT_POOL_KEY = 'ai-home.chatPool'
 type ProjectTask={id:string;text:string;done:boolean}
@@ -2972,11 +2956,6 @@ export default function App() {
       let countedFollowupMessages=initialMessageCount
       const knownComponentCalls=new Set<string>()
       const toolBudget=createToolExecutionBudget({roundLimit:options.agent?.toolRoundLimit??chatPrefs.toolRoundLimit})
-      // 余额快照整回合首尾各查一次（P1-25）：工具多轮复用同一
-      // before 快照、attempts 累积，回合结束才 finish 查 after，
-      // 不再每轮首尾各查一次打爆限流。
-      let turnRelay:{snapshot:RelaySnapshot|null;attempts:any[]}|null=null
-      const finishTurnRelay=()=>{if(turnRelay){finishRelaySnapshot(turnRelay.snapshot,turnRelay.attempts,vendors,'chat',target);turnRelay=null}}
       const reportedRounds: {promptTokens?:number;completionTokens?:number;cachedTokens?:number;cacheReadTokens?:number;reasoningTokens?:number}[] = []
       for(let round=0;round<=toolBudget.roundLimit&&!finished;round++){
         const wrapUpRound=round>=toolBudget.roundLimit
@@ -3021,18 +3000,11 @@ export default function App() {
             return new Response(JSON.stringify({error:aggregateResult}),{status:503})
           }
           const routes=aggregate?refreshRouteHealth(routeConfig,localStorage):routeConfig
-          const relayEntries=routeMode?relayBalanceEntries(routes,vendors)
-            :activeVendor&&activeApiKey&&!subscriptionProtocol?[{vendor:activeVendor,key:activeApiKey}]:[]
-          if(!turnRelay)turnRelay={snapshot:await beginRelaySnapshot(relayEntries),attempts:[]}
-          const relayStartedAt=Date.now()
           const response=await apiFetch('/api/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:abortController.signal,body:JSON.stringify({
             assistantId:target,timeZone:injection.timeZone,timeEnabled:injection.timeEnabled,body:requestBody,
             ...(routeMode?{routes}:{endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates}),
             ...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{})
           })})
-          const relayAttempts=routeMode?parseRouteTrace(response.headers.get('X-Route-Trace'),routes)
-            :activeVendor?[{vendorId:activeVendor.id,vendorName:activeVendor.name,endpoint:activeVendor.endpoint,model:activeModel.model,ok:response.ok,status:response.status,latencyMs:Date.now()-relayStartedAt}]:[]
-          turnRelay.attempts.push(...relayAttempts)
           if(aggregate){
             const trace=observeRouteTrace(localStorage,response.headers.get('X-Route-Trace'),routes)
             aggregateResult=trace || (response.ok?'':'聚合线路没有完成请求（HTTP '+response.status+'）')
@@ -3112,7 +3084,7 @@ export default function App() {
             }
             if(done)break
           }
-        }catch(error){void reader.cancel().catch(()=>{});finishTurnRelay();throw error}
+        }catch(error){void reader.cancel().catch(()=>{});throw error}
         // 本轮流结束：冲刷清洗器缓冲，把暂缓的尾部补回；未闭合的抑制块由 flush 丢弃，
         // 绝不把半截系统注入写进聊天记录或下一轮工具请求。
         const contentTail=contentCleanup.flush()
@@ -3126,7 +3098,7 @@ export default function App() {
         // A completed request can still be counted if the gateway omits Token usage.
         if(!usageRounds.includes(roundUsage))usageRounds.push(roundUsage)
         const toolCalls=Object.keys(calls).map(k=>calls[Number(k)]).filter(c=>c.id&&c.function.name)
-        if(!toolCalls.length){agentFinalText=roundText;finished=true;finishTurnRelay();break}
+        if(!toolCalls.length){agentFinalText=roundText;finished=true;break}
         // Keep known routes for a gateway that replays an omitted schema, but
         // never dispatch a second start to Latent.
         const duplicateOpening=(name:string)=>Boolean(latentOpening?.completed(toolRoutes.get(name)))
@@ -3619,7 +3591,6 @@ export default function App() {
         }
         if(toolBudget.isLastRound(round))requestMessages.push({role:'user',content:'【系统】工具轮数已到上限（'+toolBudget.roundLimit+' 轮）。不要再调用任何工具，基于已经拿到的结果直接回复：做了什么、看到什么、还有什么没做完，如实说清。'})
       }
-      finishTurnRelay()
       abortController.signal.throwIfAborted()
       if (!showLiveReply) {
         latestStreamContent=answer
@@ -4107,11 +4078,6 @@ export default function App() {
     if (!routeMode && access.error) throw new Error(access.error)
     if (subscriptionProtocol && isLocalMode() && !nativeHttpStreamAvailable()) throw new Error('订阅模型需要 App 原生网络桥，请用最新 APK 或连接服务器。')
     if (!routeMode && !subscriptionProtocol && (!activeModel.endpoint.trim() || !activeModel.model.trim() || !activeApiKey.trim())) throw new Error('尚未配置可用的模型。')
-    const relayEntries=routeMode?relayBalanceEntries(routePlan,vendors)
-      :activeVendor&&activeApiKey&&!subscriptionProtocol?[{vendor:activeVendor,key:activeApiKey}]:[]
-    const relaySnapshot=await beginRelaySnapshot(relayEntries)
-    const relayStartedAt=Date.now()
-    let relayAttempts:any[]=[]
     const observed=await observeAuxiliaryRequest({storage:localStorage,person:target,trigger,body,
       request:()=>aggregate&&!routePlan.length
         ?Promise.resolve(new Response(null,{status:503}))
@@ -4121,8 +4087,6 @@ export default function App() {
           ...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId:access.accountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{})
         })}),
       identify:response=>{
-        relayAttempts=routeMode?parseRouteTrace(response.headers.get('X-Route-Trace'),routePlan)
-          :activeVendor?[{vendorId:activeVendor.id,vendorName:activeVendor.name,endpoint:activeVendor.endpoint,model:activeModel.model,ok:response.ok,status:response.status,latencyMs:Date.now()-relayStartedAt}]:[]
         const routeTrace=aggregate?(observeRouteTrace(localStorage,response.headers.get('X-Route-Trace'),routePlan)||(!response.ok?'聚合线路没有完成请求（HTTP '+response.status+'）':'')):''
         return {...requestUsageSource(response.headers, {
           routed:routeMode,routes:routePlan,vendors,
@@ -4130,7 +4094,6 @@ export default function App() {
             endpoint:activeChatUrl||activeModel.endpoint,subscription:!!subscriptionProtocol},
         }),routeTrace}
       }})
-    finishRelaySnapshot(relaySnapshot,relayAttempts,vendors,'chat',target)
     return observed
   }
 

@@ -2,6 +2,7 @@
 import { pulseOwnerFromStorageKey } from './autonomyPulse.mjs'
 import { PULSE_SURFACE_STORAGE_KEY } from './pulseSurfaces.mjs'
 import { sanitizeLatentCatalogForBackup } from './latentMcp.mjs'
+import { RELAY_LEDGER_KEY, sanitizeRelayLedgerBackupValue } from './relayLedger.mjs'
 
 export const BACKUP_APP = 'qijian'
 export const BACKUP_VERSION = 1
@@ -69,7 +70,9 @@ export function backupKind(id) {
 
 // Latent 双 token 不进任何备份（同模式整体/MCP 备份也剥）：只留卡片与绑定，
 // 恢复后重新连接填 token；恢复侧同样剥，防手改备份把 token 带回来。
-const backupValue=(key,value)=>key==='ai-home.local.mcp'?sanitizeLatentCatalogForBackup(value):value
+// 中转账本面板令牌同 Latent token 口径：任何备份都不带，恢复也不带回。
+const backupValue=(key,value)=>key==='ai-home.local.mcp'?sanitizeLatentCatalogForBackup(value)
+  :key===RELAY_LEDGER_KEY?sanitizeRelayLedgerBackupValue(value):value
 
 export function collectBackupLocal(storage, kindId) {
   const kind = backupKind(kindId)
@@ -94,7 +97,8 @@ export function collectBackupLocal(storage, kindId) {
   return out
 }
 
-const restoreValue=(key,value)=>key==='ai-home.local.mcp'?sanitizeLatentCatalogForBackup(value):value
+const restoreValue=(key,value)=>key==='ai-home.local.mcp'?sanitizeLatentCatalogForBackup(value)
+  :key===RELAY_LEDGER_KEY?sanitizeRelayLedgerBackupValue(value):value
 const sanitizeRestore=out=>Object.fromEntries(Object.entries(out).map(([key,value])=>[key,restoreValue(key,value)]))
 
 export function localKeysForRestore(payload, kindId) {
@@ -133,7 +137,7 @@ export function cropBackupLocalToKind(local, kindId) {
   for (const [key, value] of Object.entries(local)) {
     if (typeof value !== 'string') continue
     if (matchesKindKey(kind,key))
-      out[key] = value
+      out[key] = backupValue(key, value)
   }
   const fields = SNAPSHOT_FIELDS_BY_KIND[kindId]
   const rawSnapshot = local['ai-home.local.state']

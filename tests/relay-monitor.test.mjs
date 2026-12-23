@@ -80,7 +80,7 @@ test('快照只查开了监控的家并去重，聚合计划挑供应商与 Key�
   assert.equal(snap.get('jiuzhan').remaining, 1)
 })
 
-test('真实扣费取余额差额，查不到/差额为零按估算标注，无估算记未知，失败不记费', () => {
+test('余额差只记账户变化一次不分摊不标真实扣费，估算单独标，失败不记费', () => {
   const vendor = relay({ balance: { enabled: true, estimatePerCall: 0.5 } })
   const attempts = [
     { vendorId: 'jiuzhan', vendorName: '酒栈', endpoint: vendor.endpoint, model: 'gpt-x', ok: false, status: 429, latencyMs: 300 },
@@ -89,8 +89,8 @@ test('真实扣费取余额差额，查不到/差额为零按估算标注，无�
   const before = new Map([['jiuzhan', { ok: true, remaining: 10 }]])
   const after = new Map([['jiuzhan', { ok: true, remaining: 9.75 }]])
   const [failed, ok] = buildRelayRecords({ attempts, before, after, vendors: [vendor], at: '2026-12-17T10:00:00.000Z' })
-  assert.deepEqual([failed.cost, failed.costSource], [null, 'unknown'])
-  assert.deepEqual([ok.cost, ok.costSource, ok.balanceAfter, ok.site, ok.latencyMs], [0.25, 'balance', 9.75, 'api.jiuzhan.top', 1200])
+  assert.deepEqual([failed.cost, failed.costSource, failed.balanceChange], [null, 'unknown', 0.25])
+  assert.deepEqual([ok.cost, ok.costSource, ok.balanceChange, ok.balanceAfter, ok.site, ok.latencyMs], [0.5, 'estimate', null, 9.75, 'api.jiuzhan.top', 1200])
   const [estimated] = buildRelayRecords({ attempts: [attempts[1]], before, after: new Map(), vendors: [vendor] })
   assert.deepEqual([estimated.cost, estimated.costSource], [0.5, 'estimate'])
   const [pending] = buildRelayRecords({ attempts: [attempts[1]], before, after: before, vendors: [vendor] })
@@ -112,11 +112,12 @@ test('汇总今日/本月花费、成功率、余额与 14 天柱状数据', () 
   const summary = summarizeRelayCalls(rows, now)
   const [v] = summary.vendors
   assert.equal(v.today.calls, 2)
-  assert.equal(Math.round(v.today.cost * 100), 30)
+  assert.equal(v.today.cost, 0) // 旧 balance 差额不算花费
+  assert.equal(Math.round(v.today.accountChange * 100), 30)
   assert.equal(v.todayRate, 0.5)
   assert.equal(v.month.calls, 3)
-  assert.equal(Math.round(v.month.cost * 100), 50)
-  assert.deepEqual([v.month.balanceCalls, v.month.estimateCalls], [1, 1])
+  assert.equal(Math.round(v.month.cost * 100), 20) // 只含估算
+  assert.deepEqual([v.month.accountChangeCalls, v.month.estimateCalls], [1, 1])
   assert.equal(v.lastBalance, 9.7)
   assert.equal(summary.days.length, 14)
   assert.equal(summary.days.at(-1).calls, 2)
@@ -280,7 +281,7 @@ test('日志折叠：连续同模型同状态合并计数，超限组数折叠�
   })
   const rows = [
     ...Array.from({ length: 10 }, (_, i) => row('f' + i)),
-    row('ok1', { ok: true, status: 200, cost: 0.1, costSource: 'balance' }),
+    row('ok1', { ok: true, status: 200, cost: 0.1, costSource: 'estimate' }),
     row('ok2', { ok: true, status: 200, cost: 0.2, costSource: 'estimate' }),
     ...Array.from({ length: 8 }, (_, i) => row('g' + i, { model: 'other-' + i })),
   ]

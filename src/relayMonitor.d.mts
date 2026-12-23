@@ -14,10 +14,10 @@ export type RelayRecord = {
   id: string; at: string; kind: 'chat' | 'image'; assistantId: string
   vendorId: string; vendorName: string; site: string; model: string
   ok: boolean; status: number; latencyMs: number
-  cost: number | null; costSource: 'balance' | 'estimate' | 'unknown'
-  currency: string; balanceAfter: number | null
+  cost: number | null; costSource: 'estimate' | 'unknown'
+  currency: string; balanceAfter: number | null; balanceChange: number | null
 }
-export type RelayBucket = { cost: number; calls: number; ok: number; balanceCalls: number; estimateCalls: number }
+export type RelayBucket = { cost: number; calls: number; ok: number; balanceCalls: number; estimateCalls: number; accountChange: number; accountChangeCalls: number }
 export type RelayVendorSummary = {
   vendorId: string; vendorName: string; site: string; currency: string
   today: RelayBucket; month: RelayBucket; total: RelayBucket

@@ -97,16 +97,16 @@ function VendorUsageOptions({usage,onChange}:{usage?:VendorUsage;onChange:(usage
 }
 
 
-// 中转站余额监控设置：调用前后查余额接口，差额记真实扣费（用量面板看图）。
-// 路径与字段可配置，默认 New API token 用量接口；查不到自动按估算单价标注。
+// 中转站余额查询设置：只供中转账本按需查余额，聊天前后不查、差额不记扣费。
+// 路径与字段可配置，默认 New API token 用量接口。
 function BalanceSettings({vendor,onChange}:{vendor:Vendor;onChange:(balance:BalanceConfig)=>void}){
   const config=vendorBalanceConfig(vendor)
   const patch=(next:Partial<BalanceConfig>)=>onChange({...config,...next})
-  // 余额展示与查询收口到公共小手机「中转账本」；这里只留调用前后
-  // 快照的接口配置（账本复用同一份），不再重复查余额。
+  // 余额展示与查询收口到公共小手机「中转账本」；这里只留接口配置
+  // （账本复用同一份），不再重复查余额。
   return <details className="vendor-balance-settings">
     <summary className="vendor-config-section-title">余额监控配置（查询在中转账本）</summary>
-    <label className="vendor-config-info vendor-config-switch"><span>调用前后查余额，差额记真实扣费</span>
+    <label className="vendor-config-info vendor-config-switch"><span>允许中转账本查这家余额</span>
       <input type="checkbox" checked={config.enabled} onChange={e=>patch({enabled:e.target.checked})}/></label>
     {config.enabled&&<>
       <div className="vendor-config-info"><span>余额接口</span>
@@ -123,7 +123,7 @@ function BalanceSettings({vendor,onChange}:{vendor:Vendor;onChange:(balance:Bala
         <label className="vendor-field">币种符号<input aria-label="余额币种" type="text" maxLength={4}
           value={config.currency} onChange={e=>patch({currency:e.target.value})}/></label>
       </div>
-      <label className="vendor-field">估算单价（元 / 次，查不到余额时用）<input aria-label="估算单价" type="number" min="0" step="0.0001"
+      <label className="vendor-field">估算单价（元 / 次，本地估算用）<input aria-label="估算单价" type="number" min="0" step="0.0001"
         value={config.estimatePerCall||''} placeholder="留空记未知"
         onChange={e=>patch({estimatePerCall:Math.max(0,Number(e.target.value)||0)})}/></label>
       <p className="vendor-url-hint">余额与账单在公共小手机「中转账本」看；New API 默认 500000 quota = 1 美元，各站倍率不同就改除数。</p>

@@ -6,8 +6,8 @@
 // - groupLedgerSites 的展示结构里 Key 只给掩码尾号；明文只放在单独的
 //   keyForQuery 字段供当场查询，界面不渲染、不落盘（与 activeBalanceTargets
 //   的 key 约定一致）。
-// - 面板令牌只存在账本本地配置里，永不进查询结果、日志与导出结构
-//   （redactRelayLedgerForExport 把它抹掉）。
+// - 面板令牌只存在账本本地配置里，永不进查询结果、日志、导出与任何
+//   备份（全量/增量/恢复都走 sanitizeRelayLedgerBackupValue 抹掉）。
 // - 查询永不抛错、永不把令牌或上游原文带进结果；查不到就如实报 reason，
 //   不编数字。unlimited-token 只说明令牌不限额，不等于账户有钱。
 
@@ -53,6 +53,46 @@ const hostOf = (endpoint) => {
 
 const isSubscriptionVendor = (vendor) =>
   !!(vendor?.subscription || vendor?.subscriptionChannel || vendor?.subscriptionAccountId)
+
+const nullableNum = (v) => {
+  if (v === null || v === undefined || v === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) ? n : null
+}
+
+// 本地调用行归一：usageLedger 真实字段行（入/出/缓存、ok 可为 null）与
+// 旧 relayMonitor 记录都收。旧 costSource:'balance' 已在 relayMonitor
+// 归一为 balanceChange，费用不冒充账单结算。
+export function normalizeLedgerCallRow(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const at = str(raw.at)
+  if (!at || Number.isNaN(Date.parse(at))) return null
+  const legacy = normalizeRelayRecord(raw)
+  const cost = nullableNum(raw.cost)
+  return {
+    id: str(raw.id) || (str(raw.vendorId) + '-' + at),
+    at,
+    kind: str(raw.kind) || 'chat',
+    assistantId: str(raw.assistantId || raw.assistant_id),
+    vendorId: str(raw.vendorId),
+    vendorName: str(raw.vendorName || raw.vendor) || str(raw.vendorId),
+    site: str(raw.site),
+    model: str(raw.model),
+    responseModel: str(raw.responseModel) || null,
+    promptTokens: nullableNum(raw.promptTokens),
+    completionTokens: nullableNum(raw.completionTokens),
+    cacheTokens: nullableNum(raw.cacheTokens ?? raw.cachedTokens ?? raw.cacheReadTokens),
+    subscription: raw.subscription === true,
+    ok: typeof raw.ok === 'boolean' ? raw.ok : null,
+    status: nullableNum(raw.status),
+    latencyMs: nullableNum(raw.latencyMs),
+    cost: raw.costSource === 'estimate' && cost !== null ? Math.max(0, cost) : null,
+    costSource: raw.costSource === 'estimate' && cost !== null ? 'estimate' : 'unknown',
+    currency: str(raw.currency).slice(0, 4),
+    balanceAfter: legacy?.balanceAfter ?? nullableNum(raw.balanceAfter),
+    balanceChange: legacy?.balanceChange ?? nullableNum(raw.balanceChange),
+  }
+}
 
 // 按站点 origin 分组：同站多供应商、多 Key 归一站；订阅类不并入中转站，
 // 单独成项标 kind:'subscription'；没有供应商但有本地记录的站也列
@@ -114,8 +154,8 @@ export function groupLedgerSites(vendors, records) {
     if (!siteByVendorId.has(vendorId)) siteByVendorId.set(vendorId, site)
   }
   for (const raw of Array.isArray(records) ? records : []) {
-    const record = normalizeRelayRecord(raw)
-    if (!record) continue
+    const record = normalizeLedgerCallRow(raw)
+    if (!record || (!record.vendorId && !record.site)) continue
     let site = siteByVendorId.get(record.vendorId)
     if (!site && record.site) site = siteByHost.get(record.site)
     if (!site) {
@@ -128,7 +168,7 @@ export function groupLedgerSites(vendors, records) {
     site.recordCount++
     if (record.at > site.lastRecordAt) site.lastRecordAt = record.at
     if (record.currency && !site.currencies.includes(record.currency)) site.currencies.push(record.currency)
-    if (!site.vendorIds.includes(record.vendorId)) site.vendorIds.push(record.vendorId)
+    if (record.vendorId && !site.vendorIds.includes(record.vendorId)) site.vendorIds.push(record.vendorId)
   }
   return sites
     .sort((a, b) =>
@@ -249,6 +289,18 @@ export function redactRelayLedgerForExport(ledger) {
     sites[siteId] = { ...rest, hasPanelToken: !!panelToken }
   }
   return { version: 1, sites }
+}
+
+// 备份/恢复用：账本键的原始字符串进任何备份前先抹面板令牌（全量、
+// 每日增量、手动导出同一口径）；恢复时同样抹，防手改备份把假令牌带回。
+// 解析不了的原文不原样进备份（可能含令牌），只留空账本结构。
+export function sanitizeRelayLedgerBackupValue(raw) {
+  if (typeof raw !== 'string') return raw
+  try {
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return JSON.stringify({ version: 1, sites: {} })
+    return JSON.stringify(redactRelayLedgerForExport(parsed))
+  } catch { return JSON.stringify({ version: 1, sites: {} }) }
 }
 
 // 一次查询结果落到单站配置（纯函数）：成功更新 lastSuccess 并清 lastError；
@@ -425,6 +477,13 @@ export function parseSiteLogRows(json, { divisor = 500000, currency = '$' } = {}
     const other = parseOther(item.other)
     const type = firstFinite(item.type)
     const quota = firstFinite(item.quota)
+    const kind = type === null ? null : Math.floor(type)
+    // New API 日志类型：1 充值 / 2 消费 / 3 管理 / 4 系统 / 5 错误 /
+    // 6 退款。真实扣费只认消费行；充值/退款是账户增减，错误无扣费，
+    // 不能一律当成功消费把 quota 加进花费。
+    const category = kind === 1 ? 'topup' : kind === 2 ? 'consume' : kind === 3 ? 'manage'
+      : kind === 4 ? 'system' : kind === 5 ? 'error' : kind === 6 ? 'refund' : 'unknown'
+    const amount = quota === null ? null : quota / safeDivisor
     return {
       id: item.id === null || item.id === undefined ? null : item.id,
       at: isoOfEpoch(item.created_at),
@@ -433,10 +492,12 @@ export function parseSiteLogRows(json, { divisor = 500000, currency = '$' } = {}
       promptTokens: firstFinite(item.prompt_tokens),
       completionTokens: firstFinite(item.completion_tokens),
       cacheTokens: firstFinite(other.cache_tokens, other.cache_read_tokens, other.cached_tokens, item.cache_tokens),
-      cost: quota === null ? null : quota / safeDivisor,
+      cost: category === 'consume' ? amount : null,
+      amount,
       currency,
-      ok: type !== 5,
-      kind: type === null ? null : Math.floor(type),
+      ok: category === 'consume' ? true : category === 'error' ? false : null,
+      kind,
+      category,
     }
   })
   const total = firstFinite(data?.total)
@@ -535,7 +596,9 @@ export function mergeSiteBalances(results, mergeConfirmed = false) {
   } else if (accountResults.length > 1 && currencies.length === 1) {
     const ids = accountResults.map(e => e.accountId)
     const sameAccount = ids.every(id => id !== null && String(id) === String(ids[0]))
-    if (sameAccount || mergeConfirmed === true) {
+    const knownIds = new Set(ids.filter(id => id !== null).map(String))
+    // 已知账户 ID 不同 = 不同账户，用户勾了合并也不合并、不取一份冒充。
+    if (sameAccount || (mergeConfirmed === true && knownIds.size <= 1)) {
       balances = [pickOne(accountResults)]
       merged = true
     } else {
@@ -549,6 +612,7 @@ export function mergeSiteBalances(results, mergeConfirmed = false) {
       groups.set(key, [...(groups.get(key) || []), entry])
     }
     balances = [...groups.values()].map(pickOne)
+    merged = false
   }
   const total = merged && balances.length === 1 ? balances[0].remaining : null
   return {
@@ -571,14 +635,17 @@ const dayKey = (date) =>
 
 const blankCostBucket = () => ({
   calls: 0, ok: 0, failed: 0,
-  balanceCost: 0, estimateCost: 0, balanceCalls: 0, estimateCalls: 0, unknownCalls: 0,
+  // balanceCost 旧名保留兼容，恒为 0：本地记录没有账单结算真实扣费。
+  balanceCost: 0, settledCost: 0, estimateCost: 0,
+  balanceCalls: 0, estimateCalls: 0, unknownCalls: 0,
+  accountChange: 0, accountChangeCalls: 0,
 })
 
-// 按币种分别统计今日 / 近 7 天（含今天）/ 本月 / 全部；真实扣费
-// （costSource:'balance'）与估算（'estimate'）分开记，永不混加成一个数；
-// 不同币种永不相加。旧记录缺字段按 relayMonitor 的 normalize 兼容。
+// 按币种分别统计今日 / 近 7 天（含今天）/ 本月 / 全部。本地记录只有
+// 估算费用与账户变化，真实扣费只认站点账单消费行，不在这里产生；
+// 不同币种永不相加。无币种的 usage 行归 '' 组（只数调用，不编币种）。
 export function summarizeLedgerCosts(records, now = new Date()) {
-  const rows = (Array.isArray(records) ? records : []).map(normalizeRelayRecord).filter(Boolean)
+  const rows = (Array.isArray(records) ? records : []).map(normalizeLedgerCallRow).filter(Boolean)
   const today = dayKey(now)
   const month = today.slice(0, 7)
   const weekStart = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6))
@@ -600,16 +667,18 @@ export function summarizeLedgerCosts(records, now = new Date()) {
     if (date.startsWith(month)) buckets.push(entry.month)
     for (const bucket of buckets) {
       bucket.calls++
-      if (row.ok) bucket.ok++
-      else bucket.failed++
-      if (row.cost !== null && row.costSource === 'balance') {
-        bucket.balanceCost += row.cost
-        bucket.balanceCalls++
-      } else if (row.cost !== null && row.costSource === 'estimate') {
+      if (row.ok === true) bucket.ok++
+      else if (row.ok === false) bucket.failed++
+      if (row.cost !== null && row.costSource === 'estimate') {
         bucket.estimateCost += row.cost
         bucket.estimateCalls++
       } else {
         bucket.unknownCalls++
+      }
+      if (row.balanceChange !== null) {
+        bucket.accountChange += row.balanceChange
+        bucket.accountChangeCalls++
+        bucket.balanceCalls++
       }
     }
   }
@@ -643,10 +712,7 @@ export function filterLedgerCalls(records, { vendorIds, assistantId, model, from
   const fromMs = boundTime(from, false)
   const toMs = boundTime(to, true)
   const rows = (Array.isArray(records) ? records : [])
-    .map(raw => {
-      const record = normalizeRelayRecord(raw)
-      return record ? { ...record, assistantId: str(raw?.assistantId || raw?.assistant_id) } : null
-    })
+    .map(normalizeLedgerCallRow)
     .filter(Boolean)
     .filter(row => !vendorSet.size || vendorSet.has(row.vendorId))
     .filter(row => !wantAssistant || row.assistantId === wantAssistant)
