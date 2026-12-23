@@ -1,4 +1,5 @@
 // 互动式锁定页：文案库、分助手权限、审计与群聊联动（本地，不耗模型额度）
+import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
 export const LOCK_PLAY_KEY='ai-home.appLockPlay.v1'
 export const YANWEIXI='assistant-yanweixi'
 export const YANSHUO='assistant-yanshuo'
@@ -16,6 +17,8 @@ export function readLockPlay(storage=globalThis.localStorage){
 try{const raw=JSON.parse(storage?.getItem(LOCK_PLAY_KEY)||'{}');return {enabled:raw.enabled===true,groupKey:typeof raw.groupKey==='string'?raw.groupKey:''}}catch{return {enabled:false,groupKey:''}}
 }
 export function writeLockPlay(patch,storage=globalThis.localStorage){
+// 残留 journal 期间设置不落盘拼代：返回现值，界面显示未改动。
+if(leftoverRestoreJournal(storage))return readLockPlay(storage)
 const next={...readLockPlay(storage),...patch}
 try{storage?.setItem(LOCK_PLAY_KEY,JSON.stringify(next))}catch{}
 return next
@@ -47,6 +50,7 @@ export const CROSS_UNLOCK_ONCE_KEY='ai-home.appLockCrossUnlockOnce.v1'
 export function claimCrossUnlockGroupLine({locker,unlocker,playEnabled,episode},storage=globalThis.localStorage,rand=Math.random){
 const line=crossUnlockGroupLine({locker,unlocker,playEnabled},rand)
 if(!line||!episode)return null
+if(leftoverRestoreJournal(storage))return null // 认领不落盘就不发，免重启重放刷屏
 try{
 const seen=JSON.parse(storage?.getItem(CROSS_UNLOCK_ONCE_KEY)||'[]')
 const rows=Array.isArray(seen)?seen:[]
@@ -78,6 +82,7 @@ emotion:typeof emotion==='string'?emotion.trim().slice(0,16):'',at:new Date().to
 export const UNLOCK_EVENT_KEY='ai-home.appLockUnlockEvent.v1'
 export function stashUnlockEvent(card,storage=globalThis.localStorage){
 if(!card?.assistantId)return null
+if(leftoverRestoreJournal(storage))return null // 待注入上下文不落盘拼代
 try{storage?.setItem(UNLOCK_EVENT_KEY+'.'+card.assistantId,JSON.stringify(card))}catch{}
 return card
 }

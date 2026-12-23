@@ -47,6 +47,7 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
   const [open,setOpen]=useState(false)
   const [vendors,setVendors]=useState<Vendor[]>([])
   const [ledger,setLedger]=useState(()=>readRelayLedger(localStorage))
+  const [writeError,setWriteError]=useState('')
   const [merged,setMerged]=useState<Record<string,MergedSiteBalances>>({})
   const [busyIds,setBusyIds]=useState<Set<string>>(new Set())
   const [expandedId,setExpandedId]=useState('')
@@ -86,7 +87,13 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
   const saveConfig=useCallback((siteId:string,patch:Parameters<typeof withLedgerSiteConfig>[2])=>{
     setLedger(prev=>{
       const next=withLedgerSiteConfig(prev,siteId,patch)
-      writeRelayLedger(localStorage,next)
+      // 写不进（损坏守卫/残留 journal/配额）不假装已保存：保留旧
+      // 账面并明示，配置没有落盘。
+      if(!writeRelayLedger(localStorage,next)){
+        setWriteError('账本配置未能保存（数据损坏保护、恢复未完成或存储空间不足），本次修改没有落盘。')
+        return prev
+      }
+      setWriteError('')
       return {...next,corrupt:prev.corrupt}
     })
   },[])
@@ -125,7 +132,11 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
           :{ok:false,reason:result.failures[0]?.reason||'parse',status:result.failures[0]?.status??undefined}
       setLedger(prev=>{
         const next=withLedgerSiteConfig(prev,site.id,applyQueryResult(ledgerSiteConfig(prev,site.id),primary))
-        writeRelayLedger(localStorage,next)
+        if(!writeRelayLedger(localStorage,next)){
+          setWriteError('余额已查到，但结果未能保存（数据损坏保护、恢复未完成或存储空间不足），下次打开仍是上次结果。')
+          return prev
+        }
+        setWriteError('')
         return {...next,corrupt:prev.corrupt}
       })
     }finally{
@@ -374,6 +385,7 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
           </button>
         </div>
         {ledger.corrupt&&<p className="relay-balance-reason" role="alert">账本配置数据损坏，原文已保留备份，暂停写入以免覆盖。</p>}
+        {writeError&&<p className="relay-balance-reason" role="alert">{writeError}</p>}
         {sites.length===0
           ?<p className="relay-balance-empty">还没有可查的中转站。在「模型管理 → 供应商」里给中转站填好 Key 后，这里会自动关联并查每家的余额。</p>
           :sites.map(renderSite)}

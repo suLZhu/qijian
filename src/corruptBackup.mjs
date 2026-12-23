@@ -79,6 +79,15 @@ export function emptyishValue(value) {
   if (value == null || value === '') return true
   if (Array.isArray(value)) return value.length === 0
   if (typeof value === 'object') return Object.values(value).every(emptyishValue)
+  if (typeof value === 'string') {
+    // 调用方可能传 JSON 序列化后的字符串（safeLocalSet 的 value）：
+    // '[]'/'{}'/'null'/'""'/'{"a":[]}' 都是空读派生的空写，绝不能
+    // 当「真实新内容」放行覆盖唯一原文（rescan P1-A 注入确认）。
+    // 解析不出的普通文本、数字/布尔字符串是真实内容，不算空。
+    const text = value.trim()
+    if (!/^[[{"]/.test(text) && text !== 'null') return false
+    try { return emptyishValue(JSON.parse(text)) } catch { return false }
+  }
   return false
 }
 // 返回 {blocked, corrupt, preserved, unpreservedOverwrite?}：

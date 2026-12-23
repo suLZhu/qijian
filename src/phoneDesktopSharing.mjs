@@ -1,4 +1,5 @@
 // These grants belong to the desktop, not to the assistant-authored widget config.
+import {assertNoLeftoverRestoreJournal} from './restoreWriteGate.mjs'
 export const desktopOrderKey='qijian.phone-desktop.order.v1'
 export const desktopItemKey=(owner,id)=>JSON.stringify([owner,id])
 const grantKey=(owner,id)=>'qijian.phone-desktop.audience.v1:'+desktopItemKey(owner,id)
@@ -11,6 +12,7 @@ export function desktopPlayers(storage,owner,id,available){
   return [owner,...[...new Set(available)].filter(person=>person!==owner&&peers.includes(person))]
 }
 export function saveDesktopPlayers(storage,owner,id,available,shared){
+  assertNoLeftoverRestoreJournal(storage,'桌面共享授权保存')
   if(!available.includes(owner))throw Error('找不到应用所属助手')
   if(shared){
     const peers=[...new Set(available)].filter(person=>person!==owner)

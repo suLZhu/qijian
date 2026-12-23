@@ -53,7 +53,7 @@ async function collectBackupPayloadOnce(kindId, people, options = {}) {
     const local=collectBackupLocal(storage,kindId)
     // 冷热分离后大字段在 IndexedDB：导出时叠回完整快照与大镜像键，
     // 备份文件格式与迁移前 100% 同构。读取失败即终止，不出缺项备份。
-    if(localMode&&(kindId==='full'||kindId==='world'||kindId==='chat')) await overlayIdbBackupLocal(local,storage)
+    if(localMode&&(kindId==='full'||kindId==='world'||kindId==='chat')) await overlayIdbBackupLocal(local,storage,{allowLeftoverJournal:!!options.allowLeftoverJournal})
     // overlay 叠的是全部重镜像+完整快照：分项（世界书/聊天）裁回本类，
     // 文件不夹带聊天/记忆明文（完整备份不裁）。
     if(kindId==='world'||kindId==='chat'){
@@ -173,7 +173,10 @@ export async function buildBackupPayload(kindId, people, options = {}) {
   const localMode = options.localMode ?? isLocalMode()
   if (!localMode) return collectBackupPayloadOnce(kindId, people, options)
   if (isRestoreWriteGateActive()) throw restoreWriteGateError('备份收集')
-  if (leftoverRestoreJournal(storage)) throw restoreJournalError('备份收集')
+  // allowLeftoverJournal 只给恢复前保险备份：存当前混合状态原样，
+  // 文件名另标「恢复未完成保险」，不冒充干净恢复点。普通备份/
+  // 自动备份仍拒绝，不把拼代状态当正常备份轮换掉好恢复点。
+  if (!options.allowLeftoverJournal && leftoverRestoreJournal(storage)) throw restoreJournalError('备份收集')
   // 先预热完成迁移/装载，迁移写不算收集期间的变化。
   if (storage === globalThis.localStorage) {
     await warmupIdbState(storage).catch(() => {})
@@ -183,7 +186,7 @@ export async function buildBackupPayload(kindId, people, options = {}) {
     const before = await collectStamp(storage)
     const payload = await collectBackupPayloadOnce(kindId, people, options)
     if (isRestoreWriteGateActive()) throw restoreWriteGateError('备份收集')
-    if (leftoverRestoreJournal(storage)) throw restoreJournalError('备份收集')
+    if (!options.allowLeftoverJournal && leftoverRestoreJournal(storage)) throw restoreJournalError('备份收集')
     const after = await collectStamp(storage)
     if (!before || !after || before === after) return payload
     if (attempt === 1) throw new Error('备份收集期间本机数据持续变化，已拒绝生成可能拼代的备份；请稍后重试，旧备份未动')
@@ -195,7 +198,7 @@ export async function buildBackupPayload(kindId, people, options = {}) {
 // 残文件（不能冒充保险备份），已有备份一份不动。
 async function saveVerifiedFullBackup(people, label, action, options = {}) {
   if (!(options.available || backupFilesAvailable)()) throw new Error('本机备份服务不可用，已取消' + action)
-  const payload = await (options.build || buildBackupPayload)('full', people)
+  const payload = await (options.build || buildBackupPayload)('full', people, options.buildOptions)
   if (options.requiredState?.conversations && payload.data?.local?.['ai-home.conversations'] !== JSON.stringify(options.requiredState.conversations)) throw new Error('最新聊天尚未保存到本机，已取消' + action + '，请稍后重试')
   if (options.verify && !options.verify()) throw new Error('备份期间数据发生变化，已取消' + action + '，请重试')
   const content = JSON.stringify(payload)
@@ -225,7 +228,10 @@ async function saveVerifiedFullBackup(people, label, action, options = {}) {
 
 // 恢复前保险：覆盖恢复前先把当前整体数据存一份并校验，存不好就不恢复。
 export async function savePreRestoreBackup(people, options = {}) {
-  return saveVerifiedFullBackup(people, '恢复前保险', '恢复', options)
+  const storage = options.storage || globalThis.localStorage
+  const leftover = leftoverRestoreJournal(storage)
+  return saveVerifiedFullBackup(people, leftover ? '恢复未完成保险' : '恢复前保险', '恢复',
+    { ...options, buildOptions: { ...options.buildOptions, storage, allowLeftoverJournal: true } })
 }
 
 // 每日指纹：localStorage 各键长度+抽样、spill 镜像键、聊天消息指纹、

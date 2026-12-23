@@ -80,7 +80,7 @@ test('助手语音 ID：按助手独立保存，清空只恢复该助手的全�
 test('助手语音 ID：存储不可读时仍回退全局，存储失败不能冒充保存成功',async()=>{
  const {readAssistantVoiceId,writeAssistantVoiceId}=await import('../src/assistantVoice.mjs')
  const unreadable={getItem(){throw Error('storage disabled')}}
- const readonly={setItem(){throw Error('storage readonly')}}
+ const readonly={getItem(){return null},setItem(){throw Error('storage readonly')}}
  assert.equal(readAssistantVoiceId(PEOPLE[0],unreadable),'')
  assert.throws(()=>writeAssistantVoiceId(PEOPLE[0],'Voice-A',readonly),/storage readonly/)
 })

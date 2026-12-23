@@ -13,6 +13,7 @@ import { MEMORY_IDENTITY_RULES } from './userSettings.mjs'
 import { isRepeatedMentionLegacy} from './repeatedMentions.mjs'
 import { isHardSensitiveText, isStillCurrent, redactEvidenceText, sanitizeBackgroundItem, validateBackgroundOutput} from './backgroundOutput.mjs'
 import { parseStoredJson, preserveCorruptRaw} from './corruptBackup.mjs'
+import { leftoverRestoreJournal} from './restoreWriteGate.mjs'
 
 const DAY = 86400000
 const HARD_EVIDENCE = /密码|验证码|身份证|银行卡|密钥|手机号|住址|病历|用药|api[ _-]?key|token/iu
@@ -31,6 +32,9 @@ return parsed.value
 }
 // 221 G1：画像整理并入 memoryOrganizeRound 共用整理轮，状态仍存这里。
 export function writeProfileState(person, state, storage = defaultStorage()) {
+// 残留 journal 期间画像游标状态不落盘拼代：跳过本次，下轮重试
+// （游标没推进不会跳料；画像本体写入走 dreamStore 同样禁写）。
+if (leftoverRestoreJournal(storage)) return
 const key = stateKey(person)
 try {
   const raw = storage?.getItem(key)

@@ -15,6 +15,7 @@ import {
   readBackupPlanState, readBundleIndex, runBackupPlan, saveVerifiedBackupFile, writeBackupPlanState, writeBundleIndex,
 } from './backupPlan.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from './backupRestore.mjs'
+import { abandonRestoreJournal, leftoverRestoreJournal, restoreJournalStatus } from './restoreWriteGate.mjs'
 import { prepareBackupAttachments } from './backupAttachments.mjs'
 import { prepareBackupStorage } from './backupStorage.mjs'
 import { prepareBackupMcp } from './backupMcp.mjs'
@@ -70,6 +71,11 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   const [operitPrivate, setOperitPrivate] = useState(true)
   const [showAllBundles, setShowAllBundles] = useState(false)
   const [unconfirmedNames, setUnconfirmedNames] = useState<Set<string>>(new Set())
+  // 残留恢复 journal 出口（rescan P1-C）：上次恢复中途被结束时
+  // 普通写入被禁防拼代；这里明示状态并给「确认放弃」人工出口，
+  // 错误文案说的「在备份中心确认放弃」必须真有路可走。
+  const [journal, setJournal] = useState(() => restoreJournalStatus(localStorage))
+  const refreshJournal = () => { if (mounted.current) setJournal(restoreJournalStatus(localStorage)) }
   const operitBusy = useRef(false)
   const operitFile = useRef<HTMLInputElement>(null)
   const mounted = useRef(true)
@@ -239,6 +245,12 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       && payload.data?.albums !== undefined && payload.data?.dreaming !== undefined
       && payload.data?.emotionStates !== undefined && payload.data?.indexed !== undefined
       && typeof local['ai-home.local.state'] === 'string'
+    // journal scope 显式传参（rescan P1-C）：只有段落齐全的整份
+    // 恢复才算 full、成功后清残留 journal；每日增量束（只有变化
+    // 分类）、分类/按助手/分项、段落不齐的旧备份、跨模式一律
+    // partial，恢复成功也不洗白当初拼代的 journal。
+    const restoreScope: 'full' | 'partial' = replaceable ? 'full' : 'partial'
+    const journalLeftover = restoreJournalStatus(localStorage).leftover
     const scopeLine = target
       ? '只恢复「' + target.name + '」一位助手，其他助手不受影响。'
       : opts.allAssistants ? '恢复全部助手的这一类数据。'
@@ -254,6 +266,11 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         : (kindId === 'chat' && target ? '会替换这位助手当前的聊天记录。' : '这一类按并集恢复，备份之后新建的内容保留，其他分类保持现状。')
     const message = '从「' + sourceName + '」恢复' + (opts.label || kind.label) + '？\n'
       + scopeLine + '\n' + semanticsLine + '\n包含：' + details
+      + (journalLeftover
+        ? (restoreScope === 'full'
+          ? '\n上次恢复未完成留下的禁写标记，会在这次完整恢复成功后解除。'
+          : '\n注意：上次恢复未完成、普通写入正被禁写防拼代。这次不是段落齐全的完整恢复，成功后禁写标记仍保留；要解除请完成一次完整恢复，或在本页上方确认放弃。')
+        : '')
       + (converted.crossMode ? '\n跨模式恢复会保留当前连接模式，并迁移记忆、图片和 MCP 配置。' : '')
       + (native ? '\n恢复前会先自动存一份当前数据的保险备份。' : '\n当前环境无法存恢复前保险备份，请确认已有手动备份。')
     let restoreMode: 'merge' | 'replace' = 'merge'
@@ -292,6 +309,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       storage: localStorage,
       local,
       mode: restoreMode,
+      restoreScope,
       snapshotMerge: !!opts.categoryId || scoped,
       clearVectors: restoreMode === 'replace' ? () => vectorStore().clearAll() : undefined,
       markPending: needsRestoredSnapshotSync(local, kindId, restoreLocalMode, converted.crossMode),
@@ -348,6 +366,9 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   }
 
   async function importKelivoConfigs(configs: any[], sourceName: string) {
+    // journal 期间供应商写不进盘，只改界面状态是假成功，拒绝明示。
+    if (leftoverRestoreJournal(localStorage))
+      throw new Error('上次备份恢复未完成，模型配置导入已被拒绝以免拼代；请先重新完成完整恢复或确认放弃。')
     const converted = kelivoConfigsToVendors(configs, vendors)
     if (!converted.length) throw new Error('这个文件里没有可导入的供应商（需要接口地址、Key 或模型名）')
     const summary = kelivoImportSummary(converted)
@@ -430,6 +451,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       setError(err instanceof Error ? err.message : '恢复失败')
     } finally {
       setBusy('')
+      refreshJournal()
     }
   }
 
@@ -546,6 +568,28 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     }
   }
 
+  async function abandonJournal() {
+    if (busy || journal.active) return
+    const ok = await confirmDialog({
+      title: '确认放弃未完成的恢复？',
+      message: '上次备份恢复在中途被结束，本机数据可能处于新旧混合状态，普通写入正被拒绝以免继续拼代。\n'
+        + '· 推荐：重新完成一次段落齐全的完整恢复，成功后禁写自动解除。\n'
+        + '· 确认放弃：清除禁写标记，接受当前可能混合的状态继续使用。之后再恢复仍可覆盖，但混合状态下新写的内容可能与恢复结果不一致。\n'
+        + '放弃不会删除任何数据，只解除禁写。',
+      confirmLabel: '确认放弃，解除禁写', danger: true,
+    })
+    if (!ok) return
+    try {
+      abandonRestoreJournal(localStorage, { acknowledged: true })
+      setError('')
+      setMessage('已确认放弃未完成的恢复，禁写解除，接受当前数据状态。建议尽快备份一份。')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '清除恢复标记失败')
+    } finally {
+      refreshJournal()
+    }
+  }
+
   async function runManualBundle() {
     if (busy) return
     setBusy('snapshot')
@@ -625,6 +669,18 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     <span className="backup-kind-text"><b>{title}</b><small>{sub}</small></span>
     <QjChevron/></summary>
   return <section className="backup-center">
+    {journal.leftover && <div className="backup-journal-alert" role="alert">
+      <b>上次备份恢复未完成</b>
+      <small>
+        恢复在中途被结束，本机数据可能处于新旧混合状态；为防继续拼代，普通写入（聊天、记忆、设置、账本等）正被拒绝。
+        {journal.entry?.at ? '未完成恢复开始于 ' + formatDate(journal.entry.at) + '。' : ''}
+        重新完成一次段落齐全的完整恢复（下方「全部」/完整备份）成功后自动解除；分类恢复和每日增量「恢复本次变化」不会解除。
+      </small>
+      <button type="button" className="backup-journal-abandon" disabled={!!busy || journal.active}
+        onClick={() => void abandonJournal()}>
+        {journal.active ? '恢复进行中…' : '确认放弃恢复，解除禁写'}
+      </button>
+    </div>}
     {/* 预览图版式（顾惟 2026-12-16）：状态卡 → 大按钮 → 自动备份卡 →
         日期×分类表格 → 旧快照/分项/Operit/云同步收成行。文字说人话。 */}
     <div className={'backup-status' + (latestAt ? ' ok' : '')} role="status">
@@ -652,7 +708,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
           {!native ? '浏览器模式不可用' : planEnabled ? '已开启' : '已关闭'}</span></div>
       <p>每天只存有变化的，每周存一份完整的，旧的自动清理。恢复前还会先存一份保险。</p>
       <label className="backup-auto-toggle"><input type="checkbox" checked={planEnabled} disabled={!native}
-        onChange={event => { const next = event.currentTarget.checked; setPlanEnabled(next); writeBackupPlanState(localStorage, { ...readBackupPlanState(localStorage), enabled: next }) }} />
+        onChange={event => { const next = event.currentTarget.checked; if (writeBackupPlanState(localStorage, { ...readBackupPlanState(localStorage), enabled: next })) setPlanEnabled(next); else setError('自动备份开关未能保存（恢复未完成期间暂停写入，或存储空间不足）。') }} />
         <span>按计划自动存</span></label>
       {native && <small className="backup-auto-meta">本机共 {files.length} 份 · 占用 {formatBytes(totalBytes)} / 上限 {formatBytes(RETENTION.maxTotalBytes)}</small>}
       {planError && <p className="mcp-error" role="alert">最近一次自动备份失败{planError.at ? '（' + formatDate(planError.at) + '）' : ''}：{planError.message}。下次打开会重试，也可以点上面「备份一份」手动存。</p>}

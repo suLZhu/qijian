@@ -6,6 +6,7 @@
 import { sanitizeBackgroundItem, sanitizeBackgroundText } from './backgroundOutput.mjs'
 import { injectionEvidenceCooling, recallQueryTerms, asksExplicitRecall, isGenericTimeAsk } from './explicitRecall.mjs'
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
+import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
 export const MID_TERM_KEY = 'ai-home.midTermMemory.'
 export const MID_TERM_DAYS = 7
 export const MID_TERM_BUDGET_TOKENS = 900
@@ -115,6 +116,7 @@ return normalizeMidTermState(parsed.value)
 }
 
 export function writeMidTermState(person, state, storage = defaultStorage()) {
+assertNoLeftoverRestoreJournal(storage, '中期记忆写入')
 const normalized = normalizeMidTermState(state)
 const key = storageKey(person)
 try {

@@ -154,7 +154,7 @@ test('P1-15 恢复不删销毁指纹：replace/旧设置/并集都只增不减�
   const memoryRestore = localKeysForRestore(makeBackupEnvelope('full', { [key]: '["p1"]' }), 'memory')
   assert.equal(memoryRestore[key], '["p1"]', '记忆分项恢复带指纹')
   const run = (storage, local, mode) => executeBackupRestore({
-    storage, local, mode, applyIndexed: async () => async () => {}, syncServer: async () => {},
+    storage, local, mode, restoreScope: 'full', applyIndexed: async () => async () => {}, syncServer: async () => {},
   })
   // 回到那一天：销毁前备份里没有指纹键，当前指纹不被删。
   const s1 = memStorage({ [key]: '["newprint"]', 'ai-home.theme': 'x' })

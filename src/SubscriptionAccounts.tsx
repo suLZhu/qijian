@@ -14,6 +14,7 @@ import { apiFetch } from './apiBase.mjs'
 import { IconChat, QjChevron, IconPlus, IconRefresh, IconSparkles, IconStar, IconTrash, type IconComponent } from './icons'
 import { normalizeModelIds } from './subscriptionModels.mjs'
 import { guardCorruptOverwrite } from './corruptBackup.mjs'
+import { assertNoLeftoverRestoreJournal, leftoverRestoreJournal } from './restoreWriteGate.mjs'
 import { accountVendorId, applyMergedAccountCatalog, matchGrokLogin, grokMergeSource, mergeGrokAccounts, reconcileAccountCatalog, removeAccountCatalog, subscriptionToken, PENDING_SUBSCRIPTION_DEVICE_KEY as DEVICE_KEY, readPendingSubscriptionDevice as readPendingDevice, type SubscriptionDevice as Device } from './subscriptionAccountCatalog.mjs'
 
 type Props = {
@@ -99,13 +100,22 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
   const setStatus=(id:string,delta:Partial<SyncState>)=>setSync(prev=>({...prev,[id]:{...(prev[id]??{loading:false,status:''}),...delta}}))
 
   function commit(nextVendors:Vendor[],nextSubs:SubscriptionAccount[],durable=false){
+    // 残留 journal 期间凭证类数据绝不落盘拼代；非 durable 只改
+    // 界面状态同样拒绝，免得显示已保存、刷新后消失的假成功。
+    if(leftoverRestoreJournal(localStorage)){
+      setNotice('上次备份恢复未完成，供应商/订阅修改已被拒绝以免拼代；请先在备份中心重新完成恢复或确认放弃。')
+      assertNoLeftoverRestoreJournal(localStorage,'供应商/订阅写入')
+    }
     if(durable){
       // Native keeps the exchange result until both credential and owner are persisted.
       const oldVendors=localStorage.getItem('ai-home.vendors')
       try {
-        if (guardCorruptOverwrite(localStorage,'ai-home.vendors',nextVendors,Array.isArray).blocked
-          || guardCorruptOverwrite(localStorage,SUBSCRIPTION_STORAGE_KEY,nextSubs,Array.isArray).blocked)
+        const vendorsGuard=guardCorruptOverwrite(localStorage,'ai-home.vendors',nextVendors,Array.isArray)
+        const subsGuard=guardCorruptOverwrite(localStorage,SUBSCRIPTION_STORAGE_KEY,nextSubs,Array.isArray)
+        if (vendorsGuard.blocked || subsGuard.blocked)
           throw new Error('本地供应商/订阅数据损坏且原文无法保留，已拒绝覆盖')
+        if (vendorsGuard.unpreservedOverwrite || subsGuard.unpreservedOverwrite)
+          setNotice('本地供应商/订阅数据曾损坏且原文无法保留，已被本次新内容覆盖；请从备份核对配置。')
         localStorage.setItem('ai-home.vendors',JSON.stringify(nextVendors))
         localStorage.setItem(SUBSCRIPTION_STORAGE_KEY,JSON.stringify(nextSubs))
       }catch(e){
@@ -130,7 +140,7 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
     const available=normalizeModelIds([...a.availableModels,...a.pickedModels])
     if(!available.includes(model))return
     const pickedModels=checked?normalizeModelIds([...a.pickedModels,model]):a.pickedModels.filter(id=>id!==model)
-    persist({...a,pickedModels,modelCount:pickedModels.length})
+    try{persist({...a,pickedModels,modelCount:pickedModels.length})}catch{/* commit 已明示原因 */}
   }
   async function refreshAccount(id:string){
     const a=account(id)
@@ -187,6 +197,7 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
       if(gotWindows?.length){
         // 额度小字缓存：供应商列表栏直接显示剩多少，不必点开才知道。
         try{
+          if(leftoverRestoreJournal(localStorage))throw Error('journal')
           const key='ai-home.subscriptionQuota.v1'
           const cache=JSON.parse(localStorage.getItem(key)||'{}')
           cache[id]={windows:gotWindows,at:Date.now()}
@@ -287,6 +298,7 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
         const job:Device={code:String(data.device_code),userCode:String(data.user_code),url,target,attempt:crypto.randomUUID(),
           expiresAt:Date.now()+Math.min(1800,Math.max(60,Number(data.expires_in)||600))*1000,
           interval:Math.min(60,Math.max(2,Number(data.interval)||5))*1000}
+        assertNoLeftoverRestoreJournal(localStorage,'订阅登录任务保存')
         localStorage.setItem(DEVICE_KEY,JSON.stringify(job))
         setDevice(job)
         await openDeviceAuthorization(url,job.userCode)

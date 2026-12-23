@@ -1,6 +1,7 @@
 import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
 import {CIRCLE_CHAT_KEY} from './circleMemory.mjs'
 import {HEAVY_LOCAL_MERGED_EVENT,isHeavyLocalKey,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
+import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {MessageActionBar} from './MessageActionBar'
 import {MessageEditDialog} from './MessageEditDialog'
 import {ChatPoster} from './ChatPoster'
@@ -83,12 +84,19 @@ function useRows<T extends {id:string}>(key:string,validate:(row:T)=>boolean,onE
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[key,active])
   function update(transform:(before:T[])=>T[]){
+    // 残留 journal 期间群聊记录不落盘：明示拒绝，不显示假成功
+    // （旧实现 writeHeavyLocal 拒绝被 catch 吞、界面照常上屏，
+    // 刷新后无声消失）。
+    if(leftoverRestoreJournal(localStorage)){
+      onError('上次备份恢复未完成，群聊记录暂不能保存以免拼代；请先在备份中心重新完成恢复或确认放弃。')
+      return false
+    }
     try{
       const next=transform(read())
       const text=JSON.stringify(next)
       rawCache.current={raw:text,rows:next}
       // 群聊记录超阈值 spill 进 IndexedDB（缓存同步可读）；小值旧语义。
-      if(isHeavyLocalKey(key))void writeHeavyLocal(key,text).catch(()=>{})
+      if(isHeavyLocalKey(key))void writeHeavyLocal(key,text).catch(()=>onError('这台设备未能保存内容，刷新后可能消失；原有记录没有更改。'))
       else localStorage.setItem(key,text)
       setRows(next)
       return true
@@ -233,6 +241,10 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   })
   function savePrefs(next:typeof prefs){
     setPrefs(next)
+    if(leftoverRestoreJournal(localStorage)){
+      setGroupError('上次备份恢复未完成，回复设置只在本次使用中生效，未落盘。')
+      return
+    }
     try{localStorage.setItem(prefsKey,JSON.stringify(next))}
     catch{setGroupError('回复设置只在本次使用中生效，设备未能保存。')}
   }

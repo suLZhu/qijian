@@ -515,14 +515,16 @@ export function claimSentinelDuty(ids, now = Date.now(), storage = fallbackStora
     goodnightAt(a) - goodnightAt(b))
   return active[0]
 }
-// 晚安 duty 被闸挡补发（P1-13）：在 watching 者中选闸开且允许
-// 主动消息的人发晚安+解锁（锁权限优先）；全被挡返回 ''，调用方
-// 此时不要推进任何人的 sentinel 状态，等闸开后下一 tick 补发，
-// 不再 duty 被 continue、另一位照常 sleeping 导致零发零解锁。
-export function pickGoodnightDuty(ids, gateOf, now = Date.now(), storage = fallbackStorage()) {
-  return claimSentinelDuty(ids, now, storage, {
-    eligible: id => { const gate = gateOf?.(id); return Boolean(gate?.allowed && gate?.messagesAllowed) },
-  })
+// 晚安 duty 被闸挡补发（P1-13，App onTickState 真接线）：先按
+// allowed 筛 eligible，全被挡返回 ''（调用方不推进任何状态，闸开
+// 补发）；能发消息者优先当 duty（锁权限优先），messagesAllowed
+// 全关时仍选 eligible 者解锁（只解锁不发消息），不零发零解锁。
+export function pickGoodnightDuty(ids, gateOf) {
+  const eligible = (ids || []).filter(id => gateOf?.(id)?.allowed)
+  if (!eligible.length) return ''
+  const senders = eligible.filter(id => gateOf?.(id)?.messagesAllowed)
+  const pool = senders.length ? senders : eligible
+  return [...pool].sort((a, b) => (lockPermissions(b).lock ? 1 : 0) - (lockPermissions(a).lock ? 1 : 0))[0]
 }
 // 失败回合也认晚安（P2）：用户说了晚安/别查，哪怕模型空回复或
 // 接口失败，哨兵状态机也必须进。调用方对每条真实用户消息无条件
@@ -712,7 +714,12 @@ export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), s
       // 从未排程的 once/self/sentinel：恢复即排一次，不假成功。
       w.nextWakeAt = now + MIN
     } else if (w.nextWakeAt <= now) {
-      w.nextWakeAt = 0 // 用户暂停期间错过的不补跑（语义不变）
+      // 暂停期间错过的 once/self（残留僵尸）：此前置 0 返回成功
+      // 却永不再跑。手动点恢复即明示要它继续，1 分钟后重排并
+      // 留记录；不想跑的用户可删除/继续暂停，不静默变僵尸。
+      w.nextWakeAt = now + MIN
+      w.runs = [...w.runs, { at: now, summary: '暂停期间已错过原定时间，已手动恢复并重新排程', toolCalls: 0,
+        nextWakeAt: w.nextWakeAt, trial: false, failed: false }].slice(-10)
     }
     if (w.runs.at(-1)?.failed) {
       w.runs = [...w.runs, { at: now, summary: '已手动恢复，重新排程', toolCalls: 0,
@@ -777,6 +784,24 @@ export function claimLifeWorkflow(id, workflowId, now = Date.now(), storage = fa
   appendWorkflowExecution(life,w,'triggered',now)
   const claimed = { ...w }
   return save(id, life, storage) ? claimed : null
+}
+// 闸门暂缓释放认领：回合已生成但投递前闸关了（总开关/免打扰/
+// messagesAllowed），这不是产出失败——清租约、15 分钟后重试、
+// 不记 failureStreak、不暂停迁移任务。deferLifeWorkflow 对认领中
+// （nextWakeAt=0）无效，此前只能 finish failed 误记连败。
+export function releaseLifeWorkflowClaim(id, workflowId, reason = '', now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  const w = life.workflows.find(item => item.id === workflowId)
+  if (!w || !w.claimExpiresAt) return null
+  w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0
+  // 助手运行中已定的更晚唤醒保留；没定/已过则 15 分钟后重试。
+  if (!w.nextWakeAt || w.nextWakeAt <= now) w.nextWakeAt = now + 15 * MIN
+  w.deferred = true; w.updatedAt = now
+  w.runs = [...w.runs, { at: now, summary: clean(reason, 400) || '投递前闸门已关闭，本次暂缓不记失败',
+    toolCalls: 0, nextWakeAt: w.nextWakeAt, trial: false, failed: false }].slice(-10)
+  appendExecution(life, { source: 'workflow', status: 'silent', id: w.id,
+    name: w.name || '定时任务', summary: w.runs.at(-1).summary }, now)
+  return save(id, life, storage) ? { id: w.id, retryAt: w.nextWakeAt } : null
 }
 // 恢复过期认领：助手运行中已定下一次唤醒的只清租约；没定的按连败
 // 退避（5m→10m…封顶 6h，与 finish 失败同口径）排重试并记一条失败

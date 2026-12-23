@@ -174,7 +174,10 @@ export function abandonRestoreJournal(storage, { acknowledged = false } = {}) {
     throw new Error('清除恢复 journal 需要确认放弃重做恢复并接受当前数据状态（acknowledged），未清除')
   const entry = readRestoreJournal(storage)
   if (!entry) return null
-  if (activeRestoreJournalId && entry.id === activeRestoreJournalId)
+  // 本进程有恢复在跑就绝不清：小恢复进行中 journal 条目 id 是
+  // 残留 id、不是 attempt id，只比 id 会放行 abandon，恢复还在
+  // 写、普通写入却已解禁并发拼代。
+  if (activeRestoreJournalId)
     throw new Error('备份恢复正在进行，不能清除 journal')
   storage?.removeItem(RESTORE_JOURNAL_KEY)
   if (storage?.getItem(RESTORE_JOURNAL_KEY) != null)

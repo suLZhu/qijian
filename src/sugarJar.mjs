@@ -1,10 +1,10 @@
-import {assertNoRestoreWriteGate,isRestoreCommittedAwaitingReload,restoreCommittedError} from './restoreWriteGate.mjs'
+import {assertNoLeftoverRestoreJournal,assertNoRestoreWriteGate,isRestoreCommittedAwaitingReload,restoreCommittedError} from './restoreWriteGate.mjs'
 // Local text-only cards. A caller must supply the owning assistant; no password,
 // execution, network, sharing, or implicit access to another assistant's cards.
 const key=owner=>'ai-home.sugarJar.v1.'+encodeURIComponent(owner)
 export const SUGAR_JAR_UPDATED='qijian:sugar-jar-updated'
 const MAX_CARDS=36
-const checkWrite=()=>{assertNoRestoreWriteGate('糖罐写入');if(isRestoreCommittedAwaitingReload())throw restoreCommittedError('糖罐写入')}
+const checkWrite=storage=>{assertNoRestoreWriteGate('糖罐写入');assertNoLeftoverRestoreJournal(storage,'糖罐写入');if(isRestoreCommittedAwaitingReload())throw restoreCommittedError('糖罐写入')}
 const changed=owner=>{if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(SUGAR_JAR_UPDATED,{detail:owner}))}
 function ownerKey(owner){
   if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw Error('找不到这只糖罐')
@@ -30,7 +30,7 @@ export function readSugarJar(storage,owner){
   })
 }
 export function saveSugarCard(storage,owner,raw){
-  checkWrite()
+  checkWrite(storage)
   const path=ownerKey(owner), cards=readSugarJar(storage,owner), card=tidy(raw)
   const id=typeof raw.id==='string'?raw.id:''
   const previous=id?cards.find(row=>row.id===id):undefined
@@ -46,7 +46,7 @@ export function saveSugarCard(storage,owner,raw){
   return saved
 }
 export function removeSugarCard(storage,owner,id){
-  checkWrite()
+  checkWrite(storage)
   const path=ownerKey(owner), cards=readSugarJar(storage,owner)
   if(!cards.some(row=>row.id===id))return false
   storage.setItem(path,JSON.stringify(cards.filter(row=>row.id!==id)))

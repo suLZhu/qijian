@@ -1,4 +1,5 @@
 // Version 3 identity migration. Pure functions: never write or delete legacy data here.
+import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
 export type AssistantRecord = { id: string; name: string; createdAt: string }
 export const LEGACY_ASSISTANTS = [
   { id: 'assistant-yanweixi', name: '晏未晞' },
@@ -76,6 +77,9 @@ function remapPersonKeys(value: unknown): unknown {
 }
 export function migrateLocalStorage(): void {
   if (typeof localStorage === 'undefined') return
+  // 残留 journal（恢复中途被结束、数据可能拼代）期间不做键迁移
+  // 改写混合状态；journal 解除后下次启动再迁，幂等不丢。
+  if (leftoverRestoreJournal(localStorage)) return
   try {
     for (const key of PERSON_KEYED_STORAGE) {
       const raw = localStorage.getItem(key)

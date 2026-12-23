@@ -4,6 +4,7 @@ import {memoryDataVersion,memoryTransaction} from './memoryDatabase.mjs'
 import {normalizeMemory,reviseMemory} from './memorySchema.mjs'
 import {canRecallMemory,isPrivateMemory} from './memoryPrivacy.mjs'
 import {eligibleForRecall} from './memoryActivity.mjs'
+import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {hasUnresolvedMemoryWork} from './memoryWorkState.mjs'
 import {recallQueryTerms} from './explicitRecall.mjs'
 
@@ -184,6 +185,7 @@ export function formatMemoryHandoff(handoff,ledger,person,sourceAllowed=()=>true
 
 export function rememberMemoryHandoff(storage,person,sessionId,message){
   if(!person||!sessionId||!message?.id||message.role!=='user'||isPrivateMemory(message)||!validTime(message.at))return
+  if(leftoverRestoreJournal(storage))return // 残留 journal 期间接力标记不落盘拼代
   try{
     const key=handoffKey(person)
     const existing=JSON.parse(storage.getItem(key)||'null')

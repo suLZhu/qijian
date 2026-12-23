@@ -8,6 +8,7 @@ import { appVersion } from './nativeSystem.mjs'
 import { MEMORY_DATABASE, MEMORY_DB_VERSION, memoryTombstoneOf, warmupLocalMemory } from './memoryDatabase.mjs'
 import { DIRECTORY_STATE_KEY, JOURNALED_TABLES, OUTBOX, JOURNAL_META, directoryState, enqueueJournalEvent } from './memoryJournal.mjs'
 import { createFixedSnapshot, parseFixedSnapshot, createLogSegment, parseLogSegment, replayFixedLogs, sha256, textEncoder, validateFixedPayload, fixedPayloadScopes, chatJournalRows } from './fixedMemoryFormat.mjs'
+import { assertNoLeftoverRestoreJournal, leftoverRestoreJournal } from './restoreWriteGate.mjs'
 
 const CHAT_KEYS={assistants:'ai-home.assistants',conversations:'ai-home.conversations',activeConversationIds:'ai-home.activeConversationIds'}
 const STATUS_KEY='ai-home.fixedMemoryStatus'
@@ -261,6 +262,7 @@ export async function bindFixedDirectory({bridge=memoryDirectoryBridge()}={}) {
 let lastFlushedChatRef=null,lastFlushedAssistantsRaw=null,lastFlushedActiveRaw=null,lastFlushedEpoch=''
 export function flushFixedDirectory({bridge=memoryDirectoryBridge(),storage=globalThis.localStorage,db}={}) {
   return serialized(async()=>{
+    if (leftoverRestoreJournal(storage)) return 0 // 混合状态不导出增量日志拼代
     const state=directoryState(storage)
     if (!bridge || !state || state.needsBaseline) return 0
     const status=await bridge.status()
@@ -289,6 +291,10 @@ export function flushFixedDirectory({bridge=memoryDirectoryBridge(),storage=glob
 
 export function saveFixedDirectory({bridge=memoryDirectoryBridge(),storage=globalThis.localStorage,db,manual=false,preUpgrade=false}={}) {
   return serialized(async()=>{
+    // 残留 journal 期间不把可能混合的状态存成已验证快照/基线；
+    // 先重做完整恢复或确认放弃，再备份。升级前 checkpoint 同理
+    // 拒绝（调用方明示），不拿混合状态当升级保险。
+    assertNoLeftoverRestoreJournal(storage,'固定目录备份')
     if (!bridge) return null
     const existing=directoryState(storage)
     if (!manual && !existing) return null
@@ -509,6 +515,10 @@ function mergeRestoreChat(current,incoming,scopes) {
 
 export function applyFixedRestore(candidate,{bridge=memoryDirectoryBridge(),storage=globalThis.localStorage,db,verify}={}) {
   return serialized(async()=>{
+    // 固定目录恢复只覆盖记忆+聊天（partial scope），不能清备份
+    // 恢复的残留 journal；journal 期间叠加恢复只会更拼代。先在
+    // 备份中心重做完整恢复或确认放弃，再走固定目录恢复。
+    assertNoLeftoverRestoreJournal(storage,'固定目录恢复')
     const latest=await findFixedRestore({bridge})
     if (latest.binding!==candidate.binding || latest.file!==candidate.file || latest.checksum!==candidate.checksum ||
         JSON.stringify(latest.payload)!==JSON.stringify(candidate.payload)) throw new Error('备份或增量日志已改变，请重新确认恢复')
@@ -588,6 +598,7 @@ export async function checkpointBeforeMemoryUpgrade({bridge=memoryDirectoryBridg
 export function scheduleFixedCheckpoint({storage=globalThis.localStorage,...options}={}) {
   const state=directoryState(storage)
   if (!state) return Promise.resolve(null)
+  assertNoLeftoverRestoreJournal(storage,'固定目录备份')
   storage.setItem(CHECKPOINT_KEY,state.epoch+':'+crypto.randomUUID())
   return saveFixedDirectory({storage,...options})
 }

@@ -405,7 +405,10 @@ public class AppLockActivity extends Activity {
             finish();
             return;
         }
-        error.setText("PIN 不正确");
+        long retryMs = AppLockStore.pinRetryAfterMs(this);
+        error.setText(retryMs > 0
+            ? "试错太多次，" + ((retryMs + 999) / 1000) + " 秒后再试"
+            : "PIN 不正确");
         pin.setText("");
     }
 

@@ -86,11 +86,32 @@ final class AppLockStore {
         return true;
     }
 
+    // PIN 试错节流：4 位 PIN 无限次试错可被拿着手机的人爆破。
+    // 连续失败 5 次起冷却 30 秒、翻倍封顶 5 分钟，成功清零；
+    // 冷却用墙钟落盘，重启进程不清零（改系统时间可绕，但那已是
+    // 机主权限）。机主打错 5 次只等 30 秒，不锁死逃生口。
+    static long pinRetryAfterMs(Context c) {
+        return Math.max(0L, prefs(c).getLong("pinLockUntil", 0L) - System.currentTimeMillis());
+    }
+
     static boolean verifyPin(Context c, String pin) {
         String salt = prefs(c).getString(KEY_SALT, "");
         String saved = prefs(c).getString(KEY_PIN, "");
         if (TextUtils.isEmpty(salt) || TextUtils.isEmpty(saved) || pin == null) return false;
-        return saved.equals(hash(salt, pin.trim()));
+        if (pinRetryAfterMs(c) > 0) return false;
+        boolean ok = saved.equals(hash(salt, pin.trim()));
+        if (ok) {
+            prefs(c).edit().remove("pinFailCount").remove("pinLockUntil").apply();
+        } else {
+            int fails = prefs(c).getInt("pinFailCount", 0) + 1;
+            SharedPreferences.Editor edit = prefs(c).edit().putInt("pinFailCount", fails);
+            if (fails >= 5) {
+                long cooldown = Math.min(5 * 60_000L, 30_000L << Math.min(4, fails - 5));
+                edit.putLong("pinLockUntil", System.currentTimeMillis() + cooldown);
+            }
+            edit.apply();
+        }
+        return ok;
     }
 
     /** 临时解锁到期时间（毫秒），0 表示没有临时解锁。 */

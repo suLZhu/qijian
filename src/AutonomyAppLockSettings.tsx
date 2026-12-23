@@ -126,7 +126,7 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
         : '规则未开启。'}</p>
       <label className="autonomy-app-lock__row qj-switch-row">
         <span className="qj-switch-row-label">互动式锁定玩法（找他理论 / 蒙混过关；晏未晞可锁定，言朔仅解锁。随时可关，不影响 PIN 解锁）</span>
-        <input type="checkbox" className="ui-switch" checked={play} onChange={async (e) => { const on = e.target.checked; setPlay(on); writeLockPlay({ enabled: on }); if (!await syncLockPlayProfile({ assistantId, playEnabled: on })) { setPlay(!on); writeLockPlay({ enabled: !on }); setMessage('互动开关没同步到锁定页，已恢复原状态，请重试。') } }} />
+        <input type="checkbox" className="ui-switch" checked={play} onChange={async (e) => { const on = e.target.checked; const saved = writeLockPlay({ enabled: on }); setPlay(saved.enabled); if (saved.enabled !== on) { setMessage('互动开关未能保存（恢复未完成期间暂停写入），请先在备份中心处理恢复。'); return } if (!await syncLockPlayProfile({ assistantId, playEnabled: on })) { setPlay(!on); writeLockPlay({ enabled: !on }); setMessage('互动开关没同步到锁定页，已恢复原状态，请重试。') } }} />
       </label>
       <p>分助手权限：{lockPermissions(assistantId).lock ? '当前助手可锁定、解锁、查询。' : lockPermissions(assistantId).unlock ? '当前助手仅可解锁，不能新增或延长锁定。' : '当前助手无应用锁权限。'}</p>
       {auditRows.length > 0 && <details><summary><span className="qj-disclosure-label">锁定 / 解锁记录</span><QjChevron/></summary>{auditRows.slice(-10).reverse().map((row: any, i: number) => <p key={i}>{new Date(row.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {row.action === 'lock' ? '锁定' : '解锁'} · {row.app} · {row.ok ? '成功' : '未成功'}</p>)}</details>}

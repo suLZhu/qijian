@@ -111,11 +111,13 @@ test('P1-13 晚安 duty 被闸挡时另一位补发，全挡返回空不推进',
   sentinelEvent(YAN, { type: 'goodnight' }, T0, s)
   sentinelEvent(SHUO, { type: 'goodnight' }, T0 + MIN, s)
   const gates = { [YAN]: { allowed: false, messagesAllowed: true }, [SHUO]: { allowed: true, messagesAllowed: true } }
-  assert.equal(pickGoodnightDuty([YAN, SHUO], id => gates[id], T0 + 2 * MIN, s), SHUO, '晏未晞被闸挡，言朔补发')
+  assert.equal(pickGoodnightDuty([YAN, SHUO], id => gates[id]), SHUO, '晏未晞被闸挡，言朔补发')
   gates[SHUO] = { allowed: true, messagesAllowed: false }
-  assert.equal(pickGoodnightDuty([YAN, SHUO], id => gates[id], T0 + 2 * MIN, s), '', '全被挡不选 duty，等闸开补发')
+  assert.equal(pickGoodnightDuty([YAN, SHUO], id => gates[id]), SHUO, 'messagesAllowed 关仍选 duty 解锁（只解锁不发）')
+  gates[SHUO] = { allowed: false, messagesAllowed: false }
+  assert.equal(pickGoodnightDuty([YAN, SHUO], id => gates[id]), '', '全被 allowed 挡不选 duty，等闸开补发')
   gates[YAN] = { allowed: true, messagesAllowed: true }
-  assert.equal(pickGoodnightDuty([YAN, SHUO], id => gates[id], T0 + 2 * MIN, s), YAN)
+  assert.equal(pickGoodnightDuty([YAN, SHUO], id => gates[id]), YAN)
 })
 
 test('P2 sentinel 失败回合认晚安：用户文本入口直接进状态机', () => {

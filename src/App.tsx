@@ -12,8 +12,8 @@ import {isHeavyLocalKey, markStateReadDelivered, readHeavyLocal, writeHeavyLocal
 import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {fitWebReadPayloadText} from './webRead.mjs'
 import {bootLog} from './bootLog.mjs'
-import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,classifyPulseDecision,pulseQuietUntil,pulseMessageTooSoon,autonomyGate,pulseNextWakeAt,recordAutonomyMessage,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
-import {readLife,setCheckpoint,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,detectGoodnight,detectStopCheck,sentinelEvent,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,deferRoutines,deferCheckpoint,wakeReason,ideaDue,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,deferLifeWorkflow,migrateLegacyLifeToWorkflows,followupCandidate,followupEffectiveNextAt,recordFollowup,recordFollowupDecision,setFollowupPrefs,recordLifeExecution} from './autonomyLife.mjs'
+import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,classifyPulseDecision,pulseQuietUntil,pulseMessageTooSoon,autonomyGate,autonomyDeliveryGate,pulseNextWakeAt,recordAutonomyMessage,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
+import {readLife,setCheckpoint,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,sentinelEvent,sentinelEventFromUserText,pickGoodnightDuty,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,deferRoutines,deferCheckpoint,wakeReason,ideaDue,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,deferLifeWorkflow,releaseLifeWorkflowClaim,migrateLegacyLifeToWorkflows,followupCandidate,followupEffectiveNextAt,recordFollowup,recordFollowupDecision,setFollowupPrefs,recordLifeExecution} from './autonomyLife.mjs'
 import {migrateWorkflowsToAlarms,WORKFLOW_RETIRED_NOTE} from './workflowRetirement.mjs'
 import {scheduleAutonomyWake} from './autonomyWake.mjs'
 import {subscriptionNeedsRefresh,refreshSubscriptionToken} from './subscriptionRefresh.mjs'
@@ -190,7 +190,7 @@ import { assetIdsOfMessages, collectReferencedAssetIds, releasedAssetIds } from 
 import { messageWithVision, historyVisionMessageIndexes, historicalMessageWithoutVision, historicalMessageWithVision, createHistoryVisionCache } from './visionAttachments.mjs'
 // 会话内消息搜索（微信式）：纯字符串匹配 + 上一条/下一条循环 + messageId 定位。
 // 云端恢复决策（数据安全）：启动动作判定、覆盖前本地备份、快照→视图提取。
-import { backupBeforeCloudApply, syncRestoredSnapshot, restoreConversationLists, decideCloudLoadAction, classifyCloudLoadError, pickActiveConversationIds, pickActiveMessagesFromSnapshot } from './cloudRecovery.mjs'
+import { backupBeforeCloudApply, syncRestoredSnapshot, restoreConversationLists, decideCloudLoadAction, classifyCloudLoadError, pickActiveConversationIds, pickActiveMessagesFromSnapshot, mergeCloudSnapshot } from './cloudRecovery.mjs'
 // 模型请求诊断（黑匣子）：只旁路观察最终 payload，绝不改请求、绝不记录凭证。
 // 资源库绑定层：设置区一次性添加模型/MCP/世界书，聊天窗口按助手选择由哪个使用。
 import { createToolExecutionBudget, ownTimeRoundLimit } from './toolExecutionBudget.mjs'
@@ -488,9 +488,16 @@ function safeLocalSet(key:string,value:string,onError?:(error:unknown)=>void,opt
   // 形状损坏也守（与 read 同表）：旧值形状不对先保留原文再写，
   // 保留失败拒绝覆盖。聊天大镜像键跳过守卫的全量 parse（启动已由
   // read() 保留损坏原文，流式 flush 再 parse 整包会卡），其余照守。
-  if(!opts?.skipCorruptGuard&&/^[\[{\"]/.test(value.trimStart())){
-    const guard=guardCorruptOverwrite(localStorage,key,value,(v:unknown)=>readShapeOk(key,v))
+  // incoming 必须传解析后的值：传 JSON 字符串 '[]'/'{}' 时守卫曾
+  // 误判「真实新内容」放行空写抹掉唯一原文（rescan P1-A）。
+  // 'null'/空字符串同样是空写形态，一并过守卫；普通文本/数字串
+  // 是真实内容且旧值可能是合法纯文本（更新地址等），不误判损坏。
+  if(!opts?.skipCorruptGuard&&(/^[\[{\"]/.test(value.trimStart())||value.trim()==='null'||value==='')){
+    let incoming:unknown=value
+    try{incoming=JSON.parse(value)}catch{/* 解析不出按原字符串判空 */}
+    const guard=guardCorruptOverwrite(localStorage,key,incoming,(v:unknown)=>readShapeOk(key,v))
     if(guard.blocked){recordUserNotice('数据损坏（'+key+'）原文无法保留，拒绝覆盖','存储落盘');return false}
+    if(guard.unpreservedOverwrite)recordUserNotice(guard.diagnostic||('数据损坏（'+key+'）原文无法保留，已被新内容覆盖'),'存储落盘')
   }
   try{localStorage.setItem(key,value);return true}
   catch(error){
@@ -1269,6 +1276,13 @@ export default function App() {
   // state after every local change and can resurrect deleted conversations.
   const latestSnapshot = useRef<any>(null)
   const cloudUpdatedAtRef = useRef<string>('')
+  // 上次与云端同步一致的快照（409 三方合并的共同祖先，残留 P1-E）：
+  // 加载 apply / 保存 ack / force 成功时更新为云端当时内容，深拷贝
+  // 防后续本机编辑污染祖先。无祖先时合并退化为并集+云端胜。
+  const cloudBaseSnapshotRef = useRef<any>(null)
+  const rememberCloudBase = useCallback((state:any)=>{
+    try{cloudBaseSnapshotRef.current=state?JSON.parse(JSON.stringify(state)):null}catch{cloudBaseSnapshotRef.current=null}
+  },[])
   // 409 自愈后强制重存一轮（合并结果与本机相同时状态引用不变，
   // 靠 tick 触发保存 effect 以新 base 戳落盘，不砖死）。
   const [cloudRetryTick,setCloudRetryTick]=useState(0)
@@ -1309,49 +1323,46 @@ export default function App() {
     // 勾选池是附加字段：旧快照没有时保持本机值。供应商与 Key 从不进快照。
     if (data.chatPool && typeof data.chatPool === 'object') setChatPool(normalizePool(data.chatPool))
   }, [])
-  // 409 自愈合并（P1-9）：另一设备更新后不再恒 409 砖死。会话按
-  // id 并集、消息按 id 并集（本机同 id 为准），本机为空的关键集合
-  // 采用云端；回填 base 戳并触发重存，本机未保存编辑不丢。
-  const mergeCloudIntoLocal=useCallback((cloudState:any,updatedAt:unknown)=>{
+  // 409 自愈合并（P1-9 + 残留 P1-E）：以祖先快照三方合并全部字段，
+  // 不再只并会话后整包重存把云端新字段盖回本机旧值。只本机改的
+  // 保留、只云端改的采用、两边同改云端胜并返回 conflicts 明示；
+  // cloudWins（shrink 取消）时本机删除/改动让位于云端，独有会话
+  // 与消息仍并集保留。回填 base 戳+祖先并触发重存。
+  const mergeCloudIntoLocal=useCallback((cloudState:any,updatedAt:unknown,options?:{cloudWins?:boolean})=>{
     if(typeof updatedAt==='string'&&updatedAt)cloudUpdatedAtRef.current=updatedAt
-    if(!cloudState||typeof cloudState!=='object')return
-    const localConvs=conversationsRef.current
-    const cloudConvs=(cloudState.conversations&&typeof cloudState.conversations==='object')?cloudState.conversations:{}
-    let convChanged=false
-    const mergedConvs:Record<string,any[]>={...localConvs}
-    for(const person of Object.keys(cloudConvs)){
-      const cloudList=Array.isArray(cloudConvs[person])?cloudConvs[person]:[]
-      const localList=Array.isArray(localConvs[person])?localConvs[person]:[]
-      const byId=new Map(localList.map((c:any)=>[c.id,c]))
-      const out=[...localList]
-      for(const cloudConv of cloudList){
-        if(!cloudConv||typeof cloudConv!=='object')continue
-        const localConv=byId.get(cloudConv.id)
-        if(!localConv){out.push(cloudConv);convChanged=true;continue}
-        const localMsgs=Array.isArray(localConv.messages)?localConv.messages:[]
-        const cloudMsgs=Array.isArray(cloudConv.messages)?cloudConv.messages:[]
-        const seen=new Set(localMsgs.map((m:any)=>m.id||((m.at||'')+'|'+(m.content||''))))
-        const extra=cloudMsgs.filter((m:any)=>!seen.has(m.id||((m.at||'')+'|'+(m.content||''))))
-        if(extra.length){
-          const messages=[...localMsgs,...extra].sort((a:any,b:any)=>(Date.parse(a.at||'')||0)-(Date.parse(b.at||'')||0))
-          out[out.indexOf(localConv)]={...localConv,messages};convChanged=true
-        }
-      }
-      mergedConvs[person]=out
+    if(!cloudState||typeof cloudState!=='object')return {conflicts:[] as string[]}
+    const local={...(latestSnapshot.current||{}),conversations:conversationsRef.current,activeConversationIds:activeConversationIdsRef.current}
+    const {state:merged,conflicts}=mergeCloudSnapshot({base:cloudBaseSnapshotRef.current,local,cloud:cloudState,cloudWins:!!options?.cloudWins})
+    if(options?.cloudWins){
+      try{backupBeforeCloudApply(localStorage,conversationsRef.current,activeConversationIdsRef.current,merged.conversations)}catch{/* 备份失败不挡合并，合并本身保留独有消息 */}
     }
-    if(convChanged){
-      conversationsRef.current=mergedConvs as Record<Person,Conversation[]>
-      setConversations(mergedConvs as Record<Person,Conversation[]>)
-      setMessages(pickActiveMessagesFromSnapshot(mergedConvs,activeConversationIdsRef.current) as Record<Person,ChatMessage[]>)
-    }
-    const snap=latestSnapshot.current||{}
-    const partial:any={}
-    const total=(v:any)=>Array.isArray(v)?v.length:(v&&typeof v==='object'?Object.values(v).reduce((n:number,x:any)=>n+(Array.isArray(x)?x.length:(typeof x==='string'&&x.trim()?1:0)),0):0)
-    for(const field of ['memory','memoryEntries','worldEntries','projects','modelProfiles','worldbook','prompt'])
-      if(total(snap[field])===0&&total(cloudState[field])>0)partial[field]=cloudState[field]
-    if(Object.keys(partial).length)applySnapshot(partial)
+    rememberCloudBase(cloudState)
+    conversationsRef.current=merged.conversations as Record<Person,Conversation[]>
+    applySnapshot(merged)
+    // applySnapshot 对 themePrefs 只认内置主题名、缺键保留本机值；
+    // 合并结果须精确落 state，否则重存又把本机旧主题/时区盖回云端。
+    if(merged.themePrefs&&typeof merged.themePrefs==='object')setThemePrefs({...DEFAULT_THEME,...merged.themePrefs})
+    if(typeof merged.timeZone==='string'&&merged.timeZone.trim())setTimeZone(normalizeTimeZone(merged.timeZone))
     setCloudRetryTick(t=>t+1)
-  },[applySnapshot])
+    return {conflicts}
+  },[applySnapshot,rememberCloudBase])
+  // force 覆盖统一入口：服务端判定大幅缩水（force-shrink）时先给
+  // 用户看数字二次确认，再带 shrinkAck 回显重发；取消返回原 409，
+  // 调用方按失败处理、云端原文不动。
+  const forcePutCloudState=useCallback(async(state:any,forceIntent:string)=>{
+    const put=(shrinkAck?:any)=>apiFetch('/api/state',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({state,force:true,forceIntent,forceAt:Date.now(),...(shrinkAck?{shrinkAck}:{})})})
+    let response=await put()
+    if(response.status===409){
+      let body:any=null
+      try{body=await response.clone().json()}catch{/* 非 JSON */}
+      if(body?.code==='force-shrink'&&body.shrink){
+        const shrink=body.shrink
+        const confirmed=await confirmDialog({title:'确认覆盖云端？',message:'这次覆盖会让'+(shrink.label||'数据')+'从云端 '+(shrink.prev??'?')+' 大幅减少到 '+(shrink.next??'?')+'。确认以本机数据覆盖云端吗？取消则保留云端原文。',confirmLabel:'确认覆盖',cancelLabel:'取消，保留云端'})
+        if(confirmed)response=await put({key:shrink.key,prev:shrink.prev,next:shrink.next})
+      }
+    }
+    return response
+  },[])
   const loadCloudState = useCallback(async () => {
     bootLog('load-state-start')
     setApiKeysReady(false)
@@ -1373,13 +1384,10 @@ export default function App() {
         let restoreError=''
         try {
           await syncRestoredSnapshot(localStorage, latestSnapshot.current, async state => {
-            const response=await apiFetch('/api/state', {
-              method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ state, force: true, forceIntent:'restore', forceAt:Date.now() }),
-            })
+            const response=await forcePutCloudState(state,'restore')
             // force 成功回填 base 戳（P1-9）：此前不回填，恢复后每次
             // 普通保存恒 409 直到手动刷新。
-            try{const ack=await response.clone().json();if(typeof ack?.updatedAt==='string')cloudUpdatedAtRef.current=ack.updatedAt;if(!response.ok&&ack?.error)restoreError=String(ack.error)}catch{/* 无戳不挡 */}
+            try{const ack=await response.clone().json();if(typeof ack?.updatedAt==='string')cloudUpdatedAtRef.current=ack.updatedAt;if(response.ok)rememberCloudBase(state);if(!response.ok&&ack?.error)restoreError=String(ack.error)}catch{/* 无戳不挡 */}
             return response
           })
           if (gen !== cloudLoadGen.current) return
@@ -1407,10 +1415,10 @@ export default function App() {
         const repair=await confirmDialog({title:'云端快照损坏',message:'云端保存的数据已损坏，无法读取。用本机当前数据覆盖修复云端吗？本机数据为空时服务器会拒绝覆盖。取消则离线保留本机数据。',confirmLabel:'用本机修复云端',cancelLabel:'离线保留本机'})
         if(gen!==cloudLoadGen.current)return
         if(repair){
-          const fixed=await apiFetch('/api/state',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:latestSnapshot.current,force:true,forceIntent:'repair-cloud',forceAt:Date.now()})})
+          const fixed=await forcePutCloudState(latestSnapshot.current,'repair-cloud')
           if(gen!==cloudLoadGen.current)return
           if(fixed.ok){
-            try{const ack=await fixed.clone().json();if(typeof ack?.updatedAt==='string')cloudUpdatedAtRef.current=ack.updatedAt}catch{/* 无戳不挡 */}
+            try{const ack=await fixed.clone().json();if(typeof ack?.updatedAt==='string')cloudUpdatedAtRef.current=ack.updatedAt;rememberCloudBase(latestSnapshot.current)}catch{/* 无戳不挡 */}
             setCloudReady(true);setCloudStatus('saved');return
           }
           let fixedError='';try{fixedError=String((await fixed.clone().json())?.error||'')}catch{/* 忽略 */}
@@ -1437,6 +1445,7 @@ export default function App() {
     const loadAction = decideCloudLoadAction({ cloudState: result.state ?? null })
     if (loadAction === 'offline-keep-local') throw new Error('云端快照损坏，已保留本机数据且未上传覆盖云端；请修复云端数据后重连')
     if (loadAction === 'apply-cloud') {
+      rememberCloudBase(result.state)
       // 本地模式的会话镜像先于 700ms 防抖快照落盘。快速重启时以镜像为准，避免覆盖刚发出的附件。
       // 没有镜像（旧数据首次迁移）或使用真实云端时，仍按原逻辑完整应用快照。
       if (isLocalMode() && !largeChatEnabled() && localConversationMirrorOwners.length) {
@@ -1482,7 +1491,7 @@ export default function App() {
         err.status = saved.status
         throw err
       }
-      try { const ack = await saved.clone().json(); if (typeof ack?.updatedAt === 'string') cloudUpdatedAtRef.current = ack.updatedAt } catch { /* 无戳不挡 */ }
+      try { const ack = await saved.clone().json(); if (typeof ack?.updatedAt === 'string') cloudUpdatedAtRef.current = ack.updatedAt; rememberCloudBase(latestSnapshot.current) } catch { /* 无戳不挡 */ }
     }
     if (gen !== cloudLoadGen.current) return
     setCloudReady(true)
@@ -1498,7 +1507,7 @@ export default function App() {
       })
       setApiKeysReady(true)
     }).catch(() => { /* 非关键路径，失败则仅用本机缓存 */ })
-  }, [applySnapshot, localConversationMirrorOwners])
+  }, [applySnapshot, localConversationMirrorOwners, rememberCloudBase, forcePutCloudState])
   // 云端凭证失效的统一降级（根治「一直弹云端登录页」）：清掉残留的服务器地址
   // 切回完整本地模式——LocalBackend 接管 /api/*、loadCloudState 读本机快照，
   // cloudReady 恢复 true，保存链路照常工作；同时用一次性横幅告知，给「去设置
@@ -1666,8 +1675,8 @@ export default function App() {
                 const pulled=await apiFetch('/api/state',{credentials:'include'})
                 if(!pulled.ok)throw new Error('HTTP '+pulled.status)
                 const cloud=await pulled.json()
-                mergeCloudIntoLocal(cloud.state,cloud.updatedAt)
-                recordUserNotice('云端已被其他设备更新，已把云端内容与本机合并后重新保存，本机编辑未丢','云端同步')
+                const merged=mergeCloudIntoLocal(cloud.state,cloud.updatedAt)
+                recordUserNotice('云端已被其他设备更新，已把云端内容与本机合并后重新保存'+(merged.conflicts.length?'；两边同时改了 '+merged.conflicts.join('、')+'，已以云端为准':'，本机编辑未丢'),'云端同步')
                 queuedCloudSnapshot.current=null
                 return
               }
@@ -1675,28 +1684,27 @@ export default function App() {
                 const shrink=conflict.shrink||{}
                 const confirmed=await confirmDialog({title:'确认覆盖云端？',message:'本机快照的'+(shrink.label||'数据')+'比云端少很多（云端 '+(shrink.prev??'?')+' → 本机 '+(shrink.next??'?')+'）。这是你主动删除的结果吗？确认将以本机为准覆盖云端；取消则把云端内容合并回本机。',confirmLabel:'是主动删除，覆盖云端',cancelLabel:'取消，合并云端'})
                 if(confirmed){
-                  response=await apiFetch('/api/state',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:payloadState,baseUpdatedAt:typeof conflict.updatedAt==='string'?conflict.updatedAt:cloudUpdatedAtRef.current,intentionalShrink:true})})
+                  response=await apiFetch('/api/state',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:payloadState,baseUpdatedAt:typeof conflict.updatedAt==='string'?conflict.updatedAt:cloudUpdatedAtRef.current,intentionalShrink:true,shrinkAck:{key:shrink.key,prev:shrink.prev,next:shrink.next}})})
                   if(!response.ok)throw new Error('HTTP '+response.status)
                 }else{
                   const pulled=await apiFetch('/api/state',{credentials:'include'})
                   if(!pulled.ok)throw new Error('HTTP '+pulled.status)
                   const cloud=await pulled.json()
-                  if(cloud.state)applySnapshot(cloud.state)
-                  mergeCloudIntoLocal(cloud.state,cloud.updatedAt)
-                  recordUserNotice('已取消覆盖，云端内容已合并回本机','云端同步')
+                  mergeCloudIntoLocal(cloud.state,cloud.updatedAt,{cloudWins:true})
+                  recordUserNotice('已取消覆盖，云端内容已合并回本机（本机独有消息保留）','云端同步')
                   queuedCloudSnapshot.current=null
                   return
                 }
               }else if(conflict?.code==='cloud-corrupt'){
                 const repair=await confirmDialog({title:'云端快照损坏',message:'云端保存的数据已损坏。用本机当前数据覆盖修复云端吗？取消将暂停云同步、本机数据保留，可稍后重连再修复。',confirmLabel:'用本机修复云端',cancelLabel:'暂停云同步'})
                 if(!repair){setCloudReady(false);setCloudStatus('error');recordUserNotice('云端快照损坏，已暂停云同步并保留本机数据；重连时可选择用本机修复','云端同步');return}
-                response=await apiFetch('/api/state',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:payloadState,force:true,forceIntent:'repair-cloud',forceAt:Date.now()})})
+                response=await forcePutCloudState(payloadState,'repair-cloud')
                 if(!response.ok)throw new Error('HTTP '+response.status)
               }else throw new Error('HTTP 409'+(conflict?.error?'：'+conflict.error:''))
             }finally{cloudHealBusyRef.current=false}
           }
           if (!response.ok) throw new Error('HTTP '+response.status)
-          try { const ack = await response.clone().json(); if (typeof ack?.updatedAt === 'string') cloudUpdatedAtRef.current = ack.updatedAt } catch { /* 无戳不挡保存 */ }
+          try { const ack = await response.clone().json(); if (typeof ack?.updatedAt === 'string') cloudUpdatedAtRef.current = ack.updatedAt; if(!isLocalMode())rememberCloudBase(payloadState) } catch { /* 无戳不挡保存 */ }
           lastSaved = nextSnapshot
           savedHeavyRef.current = nextSnapshot
           nextSnapshot = queuedCloudSnapshot.current
@@ -2357,6 +2365,11 @@ export default function App() {
           ? [...prev,assistantDraft]
           : [...(pendingUserId ? prev.filter(m => m.id !== pendingUserId && m.id !== pendingReplyId) : prev),userMessage,{...assistantDraft,nonFactual:asksForDream||undefined}],sendConversationId)
     if(options.insertUser!==false)options.onUserAccepted?.()
+    // 晚安/别查在用户消息上屏时就登记（失败回合也认晚安）：此前挂在
+    // 模型成功回复后，空回复/接口失败时他说了晚安哨兵却不知道，
+    // 查岗不启动或「别查了」不停。工作流/重新生成不是真实用户回合。
+    if(!options.agent&&!options.onAnswer&&!options.regenerate&&(options.insertUser!==false||options.existingUserMessageId))
+      sentinelEventFromUserText(target,text)
     // 成功才落账：本地冷却 + DB lastRecalledAt 一起后移到这里，只记真进
     // 了最终请求文本的 ids；原轮 ids 存 ref 供重新生成剔除冷却。
     const commitInjectionAccounting=()=>{
@@ -3862,7 +3875,6 @@ export default function App() {
       // 生成都清未回复计数、甚至误开误停查岗。
       if(!options.agent&&!options.onAnswer&&!options.regenerate&&(answer||voiceSent||widgetSent||imageSent)&&(options.insertUser!==false||options.existingUserMessageId)){
         relievePulse(target,{id:options.existingUserMessageId||userMessage.id||assistantMessageId})
-        sentinelEvent(target,{type:detectStopCheck(text)?'stop':detectGoodnight(text)?'goodnight':'user-return'})
       }
       if (answer.trim() && sendConversationId && isLocalMode() && !asksForDream && !privateTurn && !options.agent) {
         const streakKey='ai-home.emotion-streak.'+target
@@ -4071,7 +4083,9 @@ export default function App() {
     taskDetails:string,contextNote:string,rawAnswer:unknown,usage?:TokenUsage,manual=false){
     // 投递复检闸门：长回合期间他关了总开关/进免打扰/达上限，生成完
     // 也不投递（撤回残留，调用方按失败退避，任务不消费）。
-    if(!manual&&(!autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone}).allowed||isRestoreWriteGateActive())){
+    // 投递复查接线（此前 autonomyDeliveryGate 写了没接）：allowed
+    // 之外 messagesAllowed 关了同样不投递，调用方按暂缓处理不记失败。
+    if(!manual&&(!autonomyDeliveryGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone}).ok||isRestoreWriteGateActive())){
       withdrawTaskReply(target,conversationId,runId)
       return {ok:false,status:'gate-closed',reason:'投递前自主生活闸门已关闭',cleaned:[],text:'',delivered:false}
     }
@@ -4526,6 +4540,10 @@ export default function App() {
               ?await deliverValidatedTaskReply(target,conversation.id,runId,taskDetails,'自主生活',String(result?.answer||''),result?.usage)
               :(withdrawTaskReply(target,conversation.id,runId),{ok:false,status:'send-failed',reason:'回合未完成',cleaned:[],text:'',delivered:false})
             noteBackgroundOutput('workflow',target,wfChecked)
+            if(wfChecked.status==='gate-closed'){
+              releaseLifeWorkflowClaim(target,wf.id,'投递前闸门已关闭，本次暂缓不记失败，闸开后重试')
+              return {actions:[]}
+            }
             if(status!=='ok'||!wfChecked.ok)throw Error('工作流回合未完成（'+(status!=='ok'?'状态异常':wfChecked.reason)+'，按失败退避，不删一次性任务）')
             result={...result,answer:wfChecked.text}
           }catch(error){
@@ -4606,6 +4624,10 @@ export default function App() {
               ?await deliverValidatedTaskReply(target,conversation.id,runId,taskDetails,'工作流',String(result?.answer||''),result?.usage)
               :(withdrawTaskReply(target,conversation.id,runId),{ok:false,status:'send-failed',reason:'回合未完成',cleaned:[],text:'',delivered:false})
             noteBackgroundOutput('own-time',target,routineChecked)
+            if(routineChecked.status==='gate-closed'){
+              deferRoutines(target,routines.map(r=>r.id));recordLifeExecution(target,{source:'routine',status:'silent',id:runId,name:'自由活动',summary:'投递前闸门已关闭，本次暂缓不记失败'})
+              return {actions:[]}
+            }
             if(status!=='ok'||!routineChecked.ok)throw Error('own-time 回合未完成（'+(status!=='ok'?'状态异常':routineChecked.reason)+'，按失败退避，不消费闹钟）')
             result={...result,answer:routineChecked.text}
           }catch(error){
@@ -4897,8 +4919,7 @@ export default function App() {
         const gates=new Map(due.map(a=>[a.id,autonomyGate(a.id,{timeZone:loadChatInjection(a.id,timeZone).timeZone})]))
         const eligible=due.filter(a=>gates.get(a.id)?.allowed)
         if(!eligible.length)return
-        const senders=eligible.filter(a=>gates.get(a.id)?.messagesAllowed)
-        const duty=pickLockDuty((senders.length?senders:eligible).map(a=>a.id),id=>lockPermissions(id).lock)
+        const duty=pickGoodnightDuty(due.map(a=>a.id),id=>gates.get(id))
         for(const a of due){
           // 被闸挡者也推进状态（另一位已补发），不留 watching 明早误发。
           if(!(sentinelEvent(a.id,{type:'screen-off-no-use'}).action==='unlock-goodnight'&&a.id===duty))continue
@@ -5360,7 +5381,13 @@ export default function App() {
       finally{ticking=false}
     }
     const queue=()=>{if(timer!==undefined)window.clearTimeout(timer);timer=window.setTimeout(()=>void tick(),200)}
-    const sync=()=>{if(active){setWorkflows(readWorkflows());queue()}}
+    const sync=(event?:Event)=>{
+      // 落盘失败明示（此前 WORKFLOW_EVENT 的 error detail 无人读，
+      // saveWorkflow 同步返回已保存行、失败只靠事件，等于假成功）。
+      const detail=(event as CustomEvent<{error?:string}>|undefined)?.detail
+      if(detail?.error)recordUserNotice('工作流保存失败：'+detail.error+'。列表已按落盘真值刷新，请重试','工作流')
+      if(active){setWorkflows(readWorkflows());queue()}
+    }
     const changed=(e:StorageEvent)=>{if(!e.key||e.key===WORKFLOW_STORAGE_KEY)sync()}
     const interval=window.setInterval(()=>void tick(),15000)
     window.addEventListener(WORKFLOW_EVENT,sync)

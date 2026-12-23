@@ -137,6 +137,8 @@ test('云 PUT：深形状/缩水/stale/force 收窄/删光出口/云损坏修复
   r = await put({ state: cleared, intentionalShrink: true })
   assert.equal(r.status, 409, 'intentionalShrink 无当前 base 仍拒')
   r = await put({ state: cleared, baseUpdatedAt: base, intentionalShrink: true })
+  assert.equal(r.status, 409, 'intentionalShrink 无 shrinkAck 回显仍拒（盲目 flag 不放行）')
+  r = await put({ state: cleared, baseUpdatedAt: base, intentionalShrink: true, shrinkAck: { key: r.body.shrink.key, prev: r.body.shrink.prev, next: r.body.shrink.next } })
   assert.equal(r.status, 200, JSON.stringify(r.body)); base = r.body.updatedAt
   assert.equal(msgCount((await get()).body.state), 0)
   // 恢复大状态（增长放行）
@@ -222,7 +224,7 @@ test('App duty 按锁权限选 + 晚安补发/文案/记账（P1-12/13/P2）', (
   assert.match(app, /sentinelWatching:[\s\S]{0,600}pickLockDuty\(watchers,id=>lockPermissions\(id\)\.lock\)/, '查岗 duty 按锁权限')
   assert.match(app, /const eligible=due\.filter\(a=>gates\.get\(a\.id\)\?\.allowed\)/, '晚安先按闸筛可发者')
   assert.match(app, /if\(!eligible\.length\)return/, '无人可发不推进状态，闸开补发')
-  assert.match(app, /const duty=pickLockDuty\(\(senders\.length\?senders:eligible\)\.map/, 'duty 被闸挡另一位补发')
+  assert.match(app, /const duty=pickGoodnightDuty\(due\.map\(a=>a\.id\),id=>gates\.get\(id\)\)/, 'duty 被闸挡另一位补发（pickGoodnightDuty 真接线）')
   assert.match(app, /wasLocked&&unlocked/, '真有锁且真解锁才称解锁')
   assert.match(app, /if\(published\)recordAutonomyMessage/, '晚安无会话不记账')
   assert.match(app, /if\(autonomousPublishRef\.current\(target,text\)\)\s*\n\s*recordAutonomyMessage/, '查岗 publish 无会话不记账')
@@ -232,8 +234,8 @@ test('App 糖果柜 superseded 报错 + 熔断入口 + 409 自愈接线（P1-16/
   assert.equal((app.match(/r==='skipped-unwarmed'\|\|r==='superseded'\)throw Error\('糖果柜数据未落盘/g) || []).length, 2, '私聊+群聊糖果柜都查 superseded')
   assert.match(app, /backgroundGateOpen\('followup',target\)/, 'follow-up 入口查熔断账')
   assert.match(app, /backgroundGateOpen\('workflow',target\)/)
-  assert.match(app, /forceIntent:'restore', forceAt:Date\.now\(\)/, '恢复 force 带意图+新鲜度')
-  assert.match(app, /forceIntent:'repair-cloud',forceAt:Date\.now\(\)/, '云损坏修复 force 带意图')
+  assert.match(app, /forcePutCloudState\(state,'restore'\)/, '恢复 force 走统一入口（意图+新鲜度+缩水二次确认）')
+  assert.match(app, /forcePutCloudState\([^)]*,'repair-cloud'\)/, '云损坏修复 force 走统一入口')
   assert.match(app, /restoreSessionHint\|\|isLocalMode\(\)/, '残留 restore flag 无同会话标记先确认')
   assert.match(app, /intentionalShrink:true/, 'shrink 确认后带 intentionalShrink 重发')
   assert.match(app, /mergeCloudIntoLocal\(cloud\.state,cloud\.updatedAt\)/, 'stale 拉取合并')

@@ -5,6 +5,7 @@ import createDOMPurify from 'dompurify'
 import {handleWidgetRequest,widgetMessage,widgetStorageKey} from '../widgetContext.mjs'
 import {normalizeSandboxConfig,prepareSandboxMarkup,sandboxDocument,widgetLinkMessage} from '../sandboxWidget.mjs'
 import {normalizeWidgetCommand,parseWidgetRealtimeMessage,runWidgetJob,type WidgetBridge,type WidgetEventKind,type WidgetJson,type WidgetUpdateCommand} from '../phoneWidgetBridge.mjs'
+import {leftoverRestoreJournal} from '../restoreWriteGate.mjs'
 
 // RichText has its own stricter policy and global hooks. Do not share their purifier.
 const widgetPurifier=createDOMPurify(window)
@@ -100,6 +101,7 @@ function WidgetFrame({person,id,state,onEvent}:WidgetProps) {
           const command=normalizeWidgetCommand(response,'custom')
           const previous=readInteraction(runtimeKey,configKey)
           if(previous&&previous.at>at)return
+          if(leftoverRestoreJournal(localStorage))return // journal 期间微件命令状态不落盘拼代
           localStorage.setItem(runtimeKey,JSON.stringify({config:configKey,opened:true,at,command:command||previous?.command}))
           if(command)window.dispatchEvent(new CustomEvent(commandChanged,{detail:runtimeKey}))
         }finally{
@@ -173,6 +175,7 @@ function WidgetFrame({person,id,state,onEvent}:WidgetProps) {
     {canInteract&&<label><input type="checkbox" checked={interactive} onChange={event=>{
       try{
         const enabled=event.target.checked
+        if(leftoverRestoreJournal(localStorage))throw Error('恢复未完成')
         localStorage.setItem(interactiveGrantKey,enabled?configKey:'')
         if(!enabled)requests.get(runtimeKey)?.forEach(controller=>controller.abort())
         setInteractiveGrant(enabled?configKey:null)

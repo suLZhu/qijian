@@ -94,3 +94,10 @@ body.qj-base .qj-preview .backup-center .backup-save{border:none;border-radius:2
 /* 213 备份表格子裸字按钮补断角框（全部格已有框后去下划线） */
 .backup-table-cell{border:none;border-radius:2px;background-color:transparent;padding:0 8px;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .backup-table-all{text-decoration:none}
+
+/* 残留恢复 journal 出口：禁写明示 + 确认放弃按钮，跟随主题变量 */
+.backup-journal-alert{display:grid;gap:var(--space-1);padding:var(--space-2);border-radius:var(--radius-control);background:color-mix(in srgb,var(--danger) 8%,transparent)}
+.backup-journal-alert b{font-size:var(--type-caption);color:var(--danger)}
+.backup-journal-alert small{font-size:var(--type-meta);line-height:1.55;color:var(--ink)}
+.backup-journal-abandon{justify-self:start;min-height:var(--ui-control-height);padding:0 var(--space-2);border:var(--border-width) var(--border-style) var(--danger);border-radius:var(--radius-control);background:transparent;color:var(--danger);font-size:var(--type-meta);font-weight:600;cursor:pointer}
+.backup-journal-abandon:disabled{opacity:.55;cursor:default}

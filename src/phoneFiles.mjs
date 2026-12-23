@@ -1,5 +1,6 @@
 import {Capacitor,registerPlugin} from '@capacitor/core'
 import {readSystemCapabilities} from './nativeSystem.mjs'
+import {assertNoLeftoverRestoreJournal,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 
 const plugin=registerPlugin('QijianPhoneFiles')
 const STORAGE_KEY='ai-home.phoneFiles.enabled'
@@ -32,6 +33,8 @@ export function readPhoneFilesEnabled(storage=undefined){
 export function setPhoneFilesEnabled(enabled,storage=undefined){
   try{
     const store=storage??globalThis.localStorage
+    // 残留 journal 期间不落盘拼代：返回现值，界面据此明示保存失败。
+    if(leftoverRestoreJournal(store))return readPhoneFilesEnabled(store)
     store.setItem(STORAGE_KEY,enabled?'1':'0')
     return readPhoneFilesEnabled(store)
   }catch{return false}
@@ -56,6 +59,9 @@ export async function runPhoneFileTool(toolName,person,args,{signal,confirm, ava
     if(!available()||!enabled())throw Error('请在「工具箱 → 权限」中开启助手文件访问')
   }
   guard()
+  // 新建/修改是数据类写入：残留 journal 期间拒绝（列出/读取照常）。
+  if(operation==='create'||operation==='replace')
+    assertNoLeftoverRestoreJournal(globalThis.localStorage,'助手文件写入')
   const request={assistant:person,operation}
   if(operation==='list')return run(request)
   const name=request.name=validName(args?.name)

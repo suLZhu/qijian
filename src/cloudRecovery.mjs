@@ -176,3 +176,204 @@ export async function syncRestoredSnapshot(storage, snapshot, send) {
   if (!response.ok) throw new Error('HTTP ' + response.status)
   storage.removeItem('ai-home.restorePending')
 }
+
+// ---- 409 stale 三方合并（残留 P1-E）----
+// 旧 mergeCloudIntoLocal 只并会话/消息 + 本机为空的集合，随后以新
+// base 戳整包重存：另一设备改的 bindings/worldEntries/assistants/
+// userSettings 等被本机旧值静默盖回。现以「上次同步快照」为 base
+// 做三方合并：只本机改的留本机、只云端改的取云端、两边都改同一
+// 条目以云端为准并记 conflicts 明示；删除同理（一边删、一边没动
+// = 删除生效；一边删、一边改 = 改后版本保留）。无 base（旧会话）
+// 时退化为并集 + 同条目云端胜，仍不回滚云端新字段。
+// cloudWins（shrink 取消合并回云端）：本机删除/改动让位于云端，
+// 但本机独有会话/消息仍并集保留，不丢新消息。
+const deepEqual = (a, b) => {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  const ka = Object.keys(a), kb = Object.keys(b)
+  if (ka.length !== kb.length) return false
+  return ka.every(k => Object.hasOwn(b, k) && deepEqual(a[k], b[k]))
+}
+const MISSING = Symbol('missing')
+// 三方选一：返回胜出值或 MISSING（删除生效）。
+function pick3(base, local, cloud, cloudWins, onConflict) {
+  if (cloudWins) return cloud !== MISSING ? cloud : local
+  if (deepEqual(local, cloud)) return local
+  if (base === MISSING) {
+    // 无共同祖先：两边都有且不同 = 冲突，云端（更新的 base）胜；
+    // 只有一边有 = 新增，保留。
+    if (local !== MISSING && cloud !== MISSING) { onConflict?.(); return cloud }
+    return local !== MISSING ? local : cloud
+  }
+  const localChanged = !deepEqual(local, base)
+  const cloudChanged = !deepEqual(cloud, base)
+  if (localChanged && cloudChanged) {
+    // 一边删除、一边修改：保留修改版，不让删除吞掉新内容。
+    if (local === MISSING) return cloud
+    if (cloud === MISSING) return local
+    onConflict?.()
+    return cloud
+  }
+  return localChanged ? local : cloud
+}
+const objOr = v => plainObject(v) ? v : {}
+const arrOr = v => Array.isArray(v) ? v : []
+// 按 id 合并数组条目（assistants/worldEntries/projects/modelProfiles
+// 与每人 memoryEntries/mcpConnections、会话列表）。
+function mergeById(baseList, localList, cloudList, cloudWins, onConflict, mergeItem) {
+  const index = list => {
+    const map = new Map(), loose = []
+    for (const item of arrOr(list)) {
+      if (item && typeof item === 'object' && typeof item.id === 'string' && item.id) map.set(item.id, item)
+      else loose.push(item)
+    }
+    return { map, loose }
+  }
+  const b = index(baseList), l = index(localList), c = index(cloudList)
+  const out = []
+  const seen = new Set()
+  // 顺序：本机顺序优先，云端独有条目按云端顺序补尾。
+  for (const item of arrOr(localList)) {
+    const id = item && typeof item === 'object' ? item.id : null
+    if (typeof id !== 'string' || !id || seen.has(id)) continue
+    seen.add(id)
+    const picked = mergeItem
+      ? mergeItem(b.map.get(id) ?? MISSING, item, c.map.get(id) ?? MISSING)
+      : pick3(b.map.get(id) ?? MISSING, item, c.map.get(id) ?? MISSING, cloudWins, onConflict)
+    if (picked !== MISSING) out.push(picked)
+  }
+  for (const item of arrOr(cloudList)) {
+    const id = item && typeof item === 'object' ? item.id : null
+    if (typeof id !== 'string' || !id || seen.has(id)) continue
+    seen.add(id)
+    const picked = mergeItem
+      ? mergeItem(b.map.get(id) ?? MISSING, MISSING, item)
+      : pick3(b.map.get(id) ?? MISSING, MISSING, item, cloudWins, onConflict)
+    if (picked !== MISSING) out.push(picked)
+  }
+  // 无 id 条目无法逐条对齐：整组三方选一（云端胜冲突），不静默丢。
+  if (b.loose.length || l.loose.length || c.loose.length) {
+    const picked = pick3(b.loose.length ? b.loose : MISSING, l.loose.length ? l.loose : MISSING,
+      c.loose.length ? c.loose : MISSING, cloudWins, onConflict)
+    if (picked !== MISSING) out.push(...picked)
+  }
+  return out
+}
+// 按键合并 map（memory/prompt/worldbook/bindings/characters/
+// modelConfig/userSettings/activeConversationIds/themePrefs/chatPool）。
+// 删除生效的键写字段空值墓碑：applySnapshot 是 {...previous,...data}
+// 合并语义，缺键会被本机旧值复活，空值才能真正盖掉。
+function mergeMap(baseMap, localMap, cloudMap, cloudWins, onConflict, emptyValue) {
+  const b = objOr(baseMap), l = objOr(localMap), c = objOr(cloudMap)
+  const out = {}
+  for (const key of new Set([...Object.keys(b), ...Object.keys(l), ...Object.keys(c)])) {
+    const picked = pick3(
+      Object.hasOwn(b, key) ? b[key] : MISSING,
+      Object.hasOwn(l, key) ? l[key] : MISSING,
+      Object.hasOwn(c, key) ? c[key] : MISSING,
+      cloudWins, onConflict)
+    if (picked === MISSING) {
+      const empty = emptyValue(key)
+      // undefined 墓碑 = 省略键（themePrefs apply 时以默认值垫底）。
+      if (empty !== undefined) out[key] = empty
+    } else out[key] = picked
+  }
+  return out
+}
+const messageKey = m => (m && typeof m === 'object' && m.id) ? 'id:' + m.id : 'at:' + ((m?.at || '') + '|' + (m?.content || ''))
+function mergeConversation(base, local, cloud, cloudWins, onConflict) {
+  if (local === MISSING || cloud === MISSING)
+    return pick3(base, local, cloud, cloudWins, onConflict)
+  if (!cloudWins && base !== MISSING) {
+    if (deepEqual(local, base)) return cloud
+    if (deepEqual(cloud, base)) return local
+  }
+  // 两边都动过同一会话：消息按 id 并集（同 id 三方选一），
+  // 会话属性（标题/摘要等）云端改过则云端胜，否则本机。
+  const baseMsgs = new Map(arrOr(base?.messages).map(m => [messageKey(m), m]))
+  const cloudMsgs = new Map(arrOr(cloud.messages).map(m => [messageKey(m), m]))
+  const messages = []
+  const seen = new Set()
+  for (const m of arrOr(local.messages)) {
+    const k = messageKey(m)
+    if (seen.has(k)) continue
+    seen.add(k)
+    const picked = pick3(baseMsgs.get(k) ?? MISSING, m, cloudMsgs.get(k) ?? MISSING, cloudWins, onConflict)
+    if (picked !== MISSING) messages.push(picked)
+  }
+  for (const m of arrOr(cloud.messages)) {
+    const k = messageKey(m)
+    if (seen.has(k)) continue
+    seen.add(k)
+    const picked = pick3(baseMsgs.get(k) ?? MISSING, MISSING, m, cloudWins, onConflict)
+    if (picked !== MISSING) messages.push(picked)
+  }
+  messages.sort((x, y) => (Date.parse(x?.at || '') || 0) - (Date.parse(y?.at || '') || 0))
+  const { messages: _bm, ...baseProps } = base && typeof base === 'object' ? base : {}
+  const { messages: _lm, ...localProps } = local
+  const { messages: _cm, ...cloudProps } = cloud
+  const props = cloudWins || !deepEqual(cloudProps, baseProps) ? { ...localProps, ...cloudProps } : localProps
+  return { ...props, messages }
+}
+const normalizeWorldEntries = v => Array.isArray(v) ? v
+  : Object.entries(objOr(v)).flatMap(([person, list]) => arrOr(list).map(e => ({ ...e, boundCharacters: [person] })))
+export function mergeCloudSnapshot({ base, local, cloud, cloudWins = false } = {}) {
+  const b = plainObject(base) ? base : {}
+  const l = plainObject(local) ? local : {}
+  const c = plainObject(cloud) ? cloud : {}
+  const conflicts = []
+  const mark = field => () => { if (!conflicts.includes(field)) conflicts.push(field) }
+  const state = {}
+  // 会话：逐人逐会话三方合并；人键取三边并集，删光写 [] 墓碑
+  // （restoreConversationLists 以 previous 为底，缺键会复活旧列表）。
+  const convPersons = new Set([...Object.keys(objOr(b.conversations)), ...Object.keys(objOr(l.conversations)), ...Object.keys(objOr(c.conversations))])
+  state.conversations = {}
+  for (const person of convPersons) {
+    state.conversations[person] = mergeById(
+      objOr(b.conversations)[person], objOr(l.conversations)[person], objOr(c.conversations)[person],
+      cloudWins, mark('conversations'),
+      (bv, lv, cv) => mergeConversation(bv, lv, cv, cloudWins, mark('conversations')))
+  }
+  state.activeConversationIds = mergeMap(b.activeConversationIds, l.activeConversationIds, c.activeConversationIds, cloudWins, mark('activeConversationIds'), () => '')
+  state.messages = pickActiveMessagesFromSnapshot(state.conversations, state.activeConversationIds)
+  for (const field of ['assistants', 'projects', 'modelProfiles'])
+    state[field] = mergeById(b[field], l[field], c[field], cloudWins, mark(field))
+  state.worldEntries = mergeById(normalizeWorldEntries(b.worldEntries), normalizeWorldEntries(l.worldEntries), normalizeWorldEntries(c.worldEntries), cloudWins, mark('worldEntries'))
+  for (const field of ['memoryEntries', 'mcpConnections']) {
+    const persons = new Set([...Object.keys(objOr(b[field])), ...Object.keys(objOr(l[field])), ...Object.keys(objOr(c[field]))])
+    state[field] = {}
+    for (const person of persons)
+      state[field][person] = mergeById(objOr(b[field])[person], objOr(l[field])[person], objOr(c[field])[person], cloudWins, mark(field))
+  }
+  const empties = {
+    memory: () => '', prompt: () => '', worldbook: () => '',
+    bindings: () => ({ modelProfileId: '', mcpIds: null, keyId: '' }),
+    characters: () => ({ name: '', avatar: '', description: '', definition: '', greeting: '', language: '', tags: [], notes: '', temperature: '' }),
+    modelConfig: () => ({ endpoint: '', model: '', inputPrice: '', outputPrice: '', cachedInputPrice: '', usdToCny: '7.2' }),
+    userSettings: () => ({ callName: '', userName: '', pronoun: '', identity: '', relationship: '', preferences: '', notes: '', avatar: '' }),
+    themePrefs: () => undefined, chatPool: () => null,
+  }
+  for (const field of ['memory', 'prompt', 'worldbook', 'bindings', 'characters', 'modelConfig', 'userSettings', 'themePrefs', 'chatPool'])
+    state[field] = mergeMap(b[field], l[field], c[field], cloudWins, mark(field), empties[field])
+  for (const field of ['timeZone', 'version']) {
+    const picked = pick3(
+      Object.hasOwn(b, field) ? b[field] : MISSING,
+      Object.hasOwn(l, field) ? l[field] : MISSING,
+      Object.hasOwn(c, field) ? c[field] : MISSING,
+      cloudWins, mark(field))
+    if (picked !== MISSING) state[field] = picked
+  }
+  // 未知字段（前向兼容）：三方整值选一，不丢云端新字段。
+  const known = new Set([...Object.keys(state), 'conversations', 'messages'])
+  for (const field of new Set([...Object.keys(b), ...Object.keys(l), ...Object.keys(c)])) {
+    if (known.has(field)) continue
+    const picked = pick3(
+      Object.hasOwn(b, field) ? b[field] : MISSING,
+      Object.hasOwn(l, field) ? l[field] : MISSING,
+      Object.hasOwn(c, field) ? c[field] : MISSING,
+      cloudWins, mark(field))
+    if (picked !== MISSING) state[field] = picked
+  }
+  return { state, conflicts }
+}

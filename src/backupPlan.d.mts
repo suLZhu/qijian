@@ -31,7 +31,7 @@ export function formatBytes(n: number): string
 export function backupTableRows(entries: any[]): any[]
 export function bundleIndexEntry(name: string, bundle: any): any
 export function readBundleIndex(storage: any): any[]
-export function writeBundleIndex(storage: any, entries: any[]): void
+export function writeBundleIndex(storage: any, entries: any[]): boolean
 export function readBackupPlanState(storage: any): { enabled: boolean; lastDailyDate: string; lastWeeklyAt: number; hashes: Record<string, string>; lastError: { at: number; mode: string; message: string } | null; failureNotifiedDate: string }
 export function saveVerifiedBackupFile(deps: { name: string; content: string; list: () => any[]; save: (name: string, content: string) => any; read: (name: string) => any; remove: (name: string) => any; validate?: (content: string) => any }): Promise<string>
 export function requireBackupList(list: () => any): any[]
@@ -40,7 +40,7 @@ export function verifyCompleteBackupFile(name: string, read: (name: string) => a
 export function verifiedCompleteBackups(files: any[], read: (name: string) => any): Promise<{ verified: string[]; unknown: string[]; unconfirmed: string[] }>
 export function backupTextUnconfirmed(text: string): boolean
 export function backupFailureNotice(files: any[], verifiedNames?: string[]): string
-export function writeBackupPlanState(storage: any, state: any): void
+export function writeBackupPlanState(storage: any, state: any): boolean
 export function dueBackupMode(state: any, now?: number, files?: any[]): string
 export function runBackupPlan(deps: any): Promise<{ skipped?: string; mode?: string; saved: string[]; pruned: string[]; categories?: string[] }>
 export function isCompleteBundleCategories(categories: any): boolean

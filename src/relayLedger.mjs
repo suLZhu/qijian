@@ -13,6 +13,7 @@
 
 import { normalizeRelayRecord, vendorBalanceConfig } from './relayMonitor.mjs'
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
+import { leftoverRestoreJournal } from './restoreWriteGate.mjs'
 
 const str = (v) => String(v ?? '').trim()
 const finiteOrNull = (v) => {
@@ -268,6 +269,9 @@ export function readRelayLedger(storage) {
 // 只有调用方明确 force（用户确认重建）才覆盖，原文仍在 backup 键里。
 export function writeRelayLedger(storage, ledger, { force = false } = {}) {
   if (!storage) return false
+  // 残留 journal 期间账本配置（含面板令牌）不落盘拼代，返回 false
+  // 由界面明示未保存；force 只绕损坏守卫，不绕 journal。
+  if (leftoverRestoreJournal(storage)) return false
   try {
     const raw = storage.getItem(RELAY_LEDGER_KEY)
     const parsed = parseStoredJson(raw, v => !!v && typeof v === 'object' && !Array.isArray(v))

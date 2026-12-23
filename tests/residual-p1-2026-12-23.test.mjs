@@ -107,7 +107,7 @@ test('云端 PUT 校验：空覆盖拒绝 + baseUpdatedAt 乐观锁（源码断�
   assert.ok(server.includes('baseUpdatedAt !== existing.updated_at'), '版本不符 409')
   const app = read('../src/App.tsx')
   assert.ok(app.includes('baseUpdatedAt:cloudUpdatedAtRef.current'), '客户端带版本戳')
-  assert.ok(app.includes('force: true'), '恢复同步显式 force')
+  assert.ok(app.includes('force:true,forceIntent')&&app.includes("forcePutCloudState(state,'restore')"), '恢复同步显式 force（统一入口）')
 })
 
 test('调度空转与晚安双发（源码断言）', () => {

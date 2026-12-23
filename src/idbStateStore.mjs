@@ -1250,14 +1250,17 @@ export function stripMirroredHeavyFields(state, storage = defaultStorage()) {
 // 备份导出：把 IDB 里的镜像键与完整快照叠回 local 收集结果，
 // 保证导出文件与旧格式 100% 同构（完整 ai-home.local.state 字符串）。
 export function heavyLocalEntries() { return [...heavyLocalCache.entries()] }
-export async function overlayIdbBackupLocal(local, storage = defaultStorage()) {
+export async function overlayIdbBackupLocal(local, storage = defaultStorage(), options = {}) {
   if (!object(local) || storage !== defaultStorage()) return local
   // 恢复期间导出会拼代；有未落盘/落盘失败的大字段时导出未落盘值
   // 等于假备份——先等队列落盘，失败明示拒绝，旧备份未动（P1-18/19）。
+  // 例外：恢复前保险备份（allowLeftoverJournal）正是要在重做恢复
+  // 前把当前（可能混合的）状态原样存下，否则残留 journal 把
+  // 「重新完成恢复」这条修复之路也堵死、只剩放弃。
   if (isRestoreWriteGateActive()) throw restoreWriteGateError('备份导出')
-  if (leftoverRestoreJournal(storage)) throw restoreJournalError('备份导出')
+  if (!options.allowLeftoverJournal && leftoverRestoreJournal(storage)) throw restoreJournalError('备份导出')
   const status = await warmupIdbState(storage)
-  if (status && status.backupSafe === false) {
+  if (status && status.backupSafe === false && !(options.allowLeftoverJournal && status.recoverableByRestore)) {
     throw new Error('大体积数据预热失败（' + (status.error || '原因不明')
       + '），已拒绝生成可能缺项的备份；请重启应用后重试，旧备份未动')
   }

@@ -2,6 +2,7 @@ import {friendlyHttpError,readHttpErrorDetail} from './chatHttpError.mjs'
 import { modelListUrl, orderedKeys } from './vendors.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
 import { readAssistantVoiceId,writeAssistantVoiceId } from './assistantVoice.mjs'
+import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
 
 export const SPEECH_SETTINGS_KEY = 'ai-home.media.audio'
 export const ELEVENLABS_KEY = 'ai-home.speech.elevenlabs-key'
@@ -109,6 +110,7 @@ export function readElevenLabsKey(storage = globalThis.localStorage) {
 }
 
 export function saveSpeechSettings(settings, {elevenLabsApiKey,storage=globalThis.localStorage} = {}) {
+  assertNoLeftoverRestoreJournal(storage,'语音设置保存')
   const normalized = normalizeSpeechSettings(settings)
   const previous = storage.getItem(SPEECH_SETTINGS_KEY)
   storage.setItem(SPEECH_SETTINGS_KEY,JSON.stringify(normalized))
@@ -141,6 +143,7 @@ export function readAssistantSpeechSettings(assistantId,storage=globalThis.local
 }
 
 export function setAssistantSpeechVoice(assistantId,voiceId,storage=globalThis.localStorage) {
+  assertNoLeftoverRestoreJournal(storage,'助手音色保存')
   const {settings,scoped}=readAssistantSpeechSettings(assistantId,storage)
   if(!scoped){
     writeAssistantVoiceId(assistantId,voiceId,storage)

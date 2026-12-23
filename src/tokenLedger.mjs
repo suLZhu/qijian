@@ -5,7 +5,7 @@
 // seen 与消息同源，不重复折算；新机无账本时存量一次性折算补齐历史。
 import { usageSite } from './usageLedger.mjs'
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
-import { isRestoreCommittedAwaitingReload, isRestoreWriteGateActive, restoreCommittedError } from './restoreWriteGate.mjs'
+import { assertNoLeftoverRestoreJournal, isRestoreCommittedAwaitingReload, isRestoreWriteGateActive, leftoverRestoreJournal, restoreCommittedError } from './restoreWriteGate.mjs'
 import { recordError } from './safeMode.mjs'
 
 export const TOKEN_LEDGER_KEY = 'ai-home.tokenLedger.v1'
@@ -172,6 +172,8 @@ export function loadTokenLedger(storage) {
 export function saveTokenLedger(storage, ledger) {
   // 恢复已提交等刷新窗口：本页账本是恢复前状态，直写会拼代，拒绝明示。
   if (isRestoreCommittedAwaitingReload()) throw restoreCommittedError('Token 账本写入')
+  // 残留 journal 期间账本不落盘拼代（凭证/账本类同口径）。
+  assertNoLeftoverRestoreJournal(storage, 'Token 账本写入')
   // 损坏状态禁止写回：账本本身标 corrupt，或盘上原文已损坏，都不许
   // 用空账/新账覆盖原文（原文已另存备份键）。
   if (ledger?.corrupt) throw Error('Token 账本数据损坏，已保留原文并暂停写入')
@@ -197,6 +199,10 @@ export function flushTokenLedger(storage) {
   // 保留 dirty 排队重试，恢复失败回滚后照常落，恢复成功刷新后
   // 缓存随页面重建、账本以恢复值为准。
   if (isRestoreWriteGateActive()) { scheduleLedgerFlush(storage); return false }
+  // 残留 journal：保留 dirty 不落盘、不起重试循环；journal 清除
+  // （重做恢复/确认放弃）后下一次入账/flush 把累计账一并写下，
+  // 只增账本不丢数也不拼代。
+  if (leftoverRestoreJournal(storage)) return false
   // 闸释放到 reload 窗口（P1）：恢复已提交，排队 flush 落盘会把
   // 恢复前账本写回拼代。丢弃脏缓存并明示进诊断，不静默。
   if (isRestoreCommittedAwaitingReload()) {

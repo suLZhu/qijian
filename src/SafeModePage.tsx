@@ -123,6 +123,8 @@ export default function SafeModePage() {
         storage: localStorage,
         local,
         mode: restoreMode,
+        // 段落齐全的整份恢复才清残留 journal；旧备份缺段=partial 不洗白。
+        restoreScope: replaceable ? 'full' : 'partial',
         clearVectors: restoreMode === 'replace' ? () => vectorStore().clearAll() : undefined,
         markPending: needsRestoredSnapshotSync(local, 'full', true, converted.crossMode),
         memoryBackup,

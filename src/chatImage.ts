@@ -7,6 +7,7 @@ import type {SubscriptionAccount} from './subscriptionChannels.mjs'
 import {subscriptionToken} from './subscriptionAccountCatalog.mjs'
 import {IMAGE_RATIOS,IMAGE_QUALITIES,imageOutputOptions} from './imageOutputOptions.mjs'
 import type {RouteAggregate} from './routeState.mjs'
+import {assertNoLeftoverRestoreJournal} from './restoreWriteGate.mjs'
 
 export type ChatImageConfig={
   vendor:string;model:string;path:string;source?:'api'|'subscription';subscriptionId?:string;subscriptionModel?:string;
@@ -43,6 +44,7 @@ export function loadImageConfig(assistantId?:string):ChatImageConfig {
   }catch{return normalizeImageConfig(null)}
 }
 export function saveImageConfig(assistantId:string|undefined,config:ChatImageConfig){
+  assertNoLeftoverRestoreJournal(localStorage,'生图配置保存')
   const {apiKey,...settings}=normalizeImageConfig(config)
   const key=storageKey(assistantId,SECRET_KEY)
   const oldSecret=localStorage.getItem(key)

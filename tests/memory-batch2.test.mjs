@@ -206,7 +206,7 @@ test('完整恢复：并集保留备份后内容，回滚删掉且销毁不复�
   const run = mode => executeBackupRestore({
     storage,
     local: { 'ai-home.local.state': JSON.stringify({ version: 2, themePrefs: { theme: 'old' } }) },
-    mode,
+    mode, restoreScope: 'full',
     memoryBackup: JSON.stringify([keepRecord]),
     applyIndexed: async () => async () => {},
     syncServer: async () => {},

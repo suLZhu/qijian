@@ -99,14 +99,20 @@ export async function executeBackupRestore(args) {
   } finally { release() }
 }
 async function executeBackupRestoreInner({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, emotionBackup, dreamBackup, albumBackup, chatAssistant, useIndexedChats, mode = 'merge', snapshotMerge = false, clearVectors, restoreScope}) {
-  // full/categorised 区分（rescan P1-5）：调用方应显式传
-  // restoreScope:'full'|'partial'（分类/按助手/分项恢复=partial）；
-  // 未传时按 snapshotMerge/chatAssistant 推断。小恢复成功不清
-  // 残留 journal（没恢复当初拼代的存储，不洗白）。
-  const scope = restoreScope === 'partial' || restoreScope === 'full' ? restoreScope
-    : (snapshotMerge || chatAssistant ? 'partial' : 'full')
+  // full/categorised 区分（rescan P1-5/C）：调用方必须显式传
+  // restoreScope:'full'|'partial'，且只有段落齐全的整份恢复才配
+  // full（分类/按助手/分项/增量束/段落不齐的旧备份=partial）。
+  // 未显式声明一律 partial：靠 snapshotMerge 推断曾让每日增量束
+  // （kind=full、无 category）洗白残留 journal。小恢复成功不清
+  // 残留 journal（没恢复当初拼代的存储，不洗白）；无残留时
+  // partial 自立的 journal 完整结束照常清除，不无谓禁写。
+  const scope = restoreScope === 'full' ? 'full' : 'partial'
   const replace = mode === 'replace'
   if (replace && chatAssistant) throw new Error('按助手恢复不能整份回滚')
+  // replace 会删掉备份里没有的整体键：只有段落齐全的 full scope
+  // 才允许，partial/未声明 scope 配 replace 会把没恢复的分类
+  // 当「备份后新建」删掉，底层直接拒绝、数据未动。
+  if (replace && scope !== 'full') throw new Error('回到那一天（replace）只允许段落齐全的完整恢复，已拒绝以免误删未恢复分类的数据')
   // 恢复校验核心键（P1）：任何改动前先验核心键可解析/形状正确，
   // replace 还要求有效核心快照，坏备份绝不落盘覆盖本机好数据。
   validateRestoreCoreKeys(local, { replace })
