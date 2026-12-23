@@ -10,3 +10,5 @@ export const EVIDENCE_COOLDOWN_MS:number
 export const AMBIENT_COOLDOWN_MS:number
 export function injectionEvidenceCooling(options:{at?:number;now?:number;query?:string;evidence?:boolean;explicit?:boolean;updatedAt?:string|number;ambientWindowMs?:number;evidenceWindowMs?:number}):boolean
 export function recallQueryTerms(text:unknown,limit?:number):string[]
+export const GENERIC_RECALL_TERMS:Set<string>
+export function isGenericRecallTerm(term:string):boolean

@@ -83,7 +83,7 @@ export function rankMemoryRecords(records, query, queryVector, cosine, queryMode
 // Chat recall candidates: ask the backend to pre-filter by clue and return
 // only a bounded candidate set. Timeout/failure is reported as an explicit
 // incomplete state — callers must not present "not searched" as "not found".
-export async function fetchMemoryCandidatesWithin(person, lifecycle, {query = '', signal, timeoutMs = 900,
+export async function fetchMemoryCandidatesWithin(person, lifecycle, {query = '', signal, timeoutMs = 2200,
   fetchApi = apiFetch, includeEmbedding = false, recall = false, limit = 128, vectorScores = null} = {}) {
   if (signal?.aborted) return {records:[], complete:false, reason:'cancelled'}
   const params = new URLSearchParams({person, candidates:'1', q:String(query || '').slice(0,500),

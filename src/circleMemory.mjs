@@ -2,12 +2,19 @@ import {isPrivateMemory} from './memoryPrivacy.mjs'
 import {selectMemoryRecall} from './memoryRecall.mjs'
 
 export function circleMemoryQuery(history){
+// 只用当前句查记忆（2026-12-23）：旧版拼最近 3 条用户消息，上一条
+// 带「昨天」会把当前问的时间锁到昨天，今天的事实全被过滤（群聊
+// 像失忆）。当前句太短（「那个呢」）才带上一条补话题，且剥掉时间
+// 词不让它污染时间锁。
 const recent=[]
-for(let i=history.length-1;i>=0&&recent.length<3;i--){
+for(let i=history.length-1;i>=0&&recent.length<2;i--){
 const row=history[i]
 if(row?.authorId===null)recent.push(String(row.text||'').trim().slice(0,320))
 }
-return recent.filter(Boolean).join('\n').slice(0,500)
+const current=recent[0]||''
+if(current.length>=8||!recent[1])return current.slice(0,500)
+const prev=recent[1].replace(/昨天|昨儿|昨晚|前天|上周|上星期|那天|那晚|今天|今晚/gu,' ')
+return (current+'\n'+prev).slice(0,500)
 }
 
 const CHANNEL_PRIORITY={facts:0,unfinished:1,recent:2,stable:3}
@@ -21,7 +28,7 @@ const owner=row.assistantId||row.person
 if(row.assistantId&&row.person&&row.assistantId!==row.person)return false
 return (!owner||members.has(owner))&&!isPrivateMemory(row)&&row.scope!=='ops'&&!row.life&&!row.source?.redacted
 })
-const {hits}=selectMemoryRecall(own,query,{...options,budget:2600,render:row=>{
+const {hits}=selectMemoryRecall(own,query,{...options,budget:2600,ignoreDbRecall:true,render:row=>{
 const title=String(row.currentState?.title||row.title||'').trim().slice(0,38)
 const summary=String(row.currentState?.summary||row.summary||row.content||'').trim()
 return summary? (title?title+'：':'')+summary: ''

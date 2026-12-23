@@ -21,6 +21,7 @@ import { eligibleForRecall, tierForMemory } from './memoryActivity.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { normalizeFactKey, recordFactKind } from './memoryFactKind.mjs'
 import { selectMemoryRecall } from './memoryRecall.mjs'
+import { recallQueryTerms, expandRecallTerms, isGenericRecallTerm } from './explicitRecall.mjs'
 import { correctMidTermDay, listMidTermDays, readMidTermState, searchMidTermIndex } from './midTermMemory.mjs'
 
 export const MEMORY_SELF_TOOL_NAMES = [
@@ -232,11 +233,11 @@ export async function runMemorySelfTool(name, args = {}, options = {}) {
   if (name === 'memory_search') {
     const query = clip(input.query, 200)
     if (!query) throw Error('memory_search 需要 query')
-    const terms = query.toLowerCase().split(/[\s，。！？、；：,.!?;:]+/u).filter(t => t.length >= 2)
+    const terms = expandRecallTerms(recallQueryTerms(query), query).filter(t => !isGenericRecallTerm(t))
     const rows = (await db.read()).filter(visible).filter(r => !r.deletedAt)
       .filter(r => input.includeArchived === false ? r.lifecycle === 'active' : ['active', 'archived'].includes(r.lifecycle))
       .map(row => {
-        const hay = (row.title + '\n' + (row.summary ?? row.content) + '\n' + (row.keywords || '')).toLowerCase()
+        const hay = (row.title + '\n' + (row.summary || '') + '\n' + (row.content || '') + '\n' + (row.keywords || '')).toLowerCase()
         const score = terms.reduce((s, t) => s + (hay.includes(t) ? t.length : 0), 0) +
           (hay.includes(query.toLowerCase()) ? query.length : 0)
         return { row, score }

@@ -2392,7 +2392,7 @@ export default function App() {
       // 同义零词面重叠的旧记忆也能进池（不再只在候选内重排）。
       const candidateVectorScores=preVector?.queryVector?new Map(semanticHits(preVector.rows||[],preVector.queryVector,{kind:'memory',limit:32,minScore:0.35,model:preVector.modelKey}).map(hit=>[hit.row.refId,hit.score])):null
       const [memoryCandidateResult, queryEmotion, dreamDashboard] = await Promise.all([
-        fetchMemoryCandidatesWithin(target, localRecall ? undefined : 'active', {query:recallQuery, signal:abortController.signal, timeoutMs:900, recall:localRecall, includeEmbedding:!privateTurn&&!!memoryModelConfig.embed.model, vectorScores:candidateVectorScores}),
+        fetchMemoryCandidatesWithin(target, localRecall ? undefined : 'active', {query:recallQuery, signal:abortController.signal, recall:localRecall, includeEmbedding:!privateTurn&&!!memoryModelConfig.embed.model, vectorScores:candidateVectorScores}),
         localRecall ? settleWithin(readLatestEmotion(target).catch(()=>null),200,null) : null,
         localRecall ? settleWithin(readDreamDashboard(target).catch(()=>null),200,null) : null,
       ])
@@ -4729,6 +4729,25 @@ export default function App() {
             ||historyPreflight(index,currentUser.text,safeHistory.slice(-6).map(row=>({content:row.text})),{now:Date.now(),timeZone,excludeIds:new Set([...history.map(row=>row.id),currentUser.id]),cooldownMap:circleCooldownMap})
           if(pre.context)historyContext='【私聊与群聊相通的历史原话】与本轮话题相关的旧话，带【私聊·…】的是私聊里说的、【群聊·…】的是群里说的，分清说话人，自然接上，不要逐条复述：'+pre.context
           if(pre.hits?.length)circleAccount(pre.hits.map((hit:any)=>'msg:'+hit.id),'history',pre.context)
+          // 群聊原话账本（2026-12-23 补齐）：整理未追平时同义问句
+          // （那个证件放哪了）群聊旧版无账本兜底，零词面重叠即漏；
+          // 与私聊同口径按发言者整理状态注入 48h 未整理原文。
+          if(isLocalMode()){try{
+            // 两位成员任一未整理都兜底（群聊相通），游标取较旧、缺天并集；
+            // 账本组装失败不清空已建好的历史预检上下文。
+            const circleStates=circleMembers.map(m=>readMidTermState(m.id))
+            const circleOrganizeState={cursor:Math.min(...circleStates.map(st=>st.cursor||0)),
+              missingDates:[...new Set(circleStates.flatMap(st=>st.missingDates||[]))],
+              backlog:circleStates.some(st=>st.backlog),bootstrapped:circleStates.every(st=>st.bootstrapped)}
+            if(shouldInjectOriginalLedger({query:currentUser.text,state:circleOrganizeState,now:Date.now()})){
+              const ledger=buildRecentOriginalLedger(index,{now:Date.now(),budget:1800,query:currentUser.text,
+                cooldownMap:circleCooldownMap,missingDates:circleOrganizeState.missingDates,
+                organizeCursor:circleOrganizeState.cursor,
+                excludeIds:new Set([...history.map(row=>row.id),currentUser.id,...(pre.hits||[]).map((h:any)=>h.id)])})
+              if(ledger.context){historyContext=[historyContext,ledger.context].filter(Boolean).join('\n\n')
+                circleAccount(ledger.ids||[],'ledger',ledger.context)}
+            }
+          }catch{}}
         }catch{historyContext=''}
       }
       let memoryContext=''
@@ -4739,7 +4758,7 @@ export default function App() {
         // 向量桶按成员下发语义命中分，同义零重叠记忆也能进群聊候选池。
         const candidateResults=await Promise.all(circleMembers.map(m=>{
           const scores=circleQueryVector?new Map(semanticHits(circleVectorRows.filter((row:any)=>row.person===m.id),circleQueryVector,{kind:'memory',limit:32,minScore:0.35,model:circleModelKey}).map(hit=>[hit.row.refId,hit.score])):null
-          return fetchMemoryCandidatesWithin(m.id,local?undefined:'active',{query,signal:timed,timeoutMs:900,recall:local,
+          return fetchMemoryCandidatesWithin(m.id,local?undefined:'active',{query,signal:timed,recall:local,
             includeEmbedding:!!embedTarget,vectorScores:scores})
         }))
         const seenRecords=new Set<string>()

@@ -34,7 +34,9 @@ test('昨天专项：五种问法预检/lookup/冷却统一词表', async () => 
   }
   for (const q of ['昨天我们聊了什么？', '昨天我丢的那个听歌的东西，有消息吗', '前天聊了什么', '上周我们聊了什么']) {
     const pre = historyPreflight(idx, q, [], { now: NOW })
-    if (q.startsWith('昨天')) assert.equal(pre.diagnostic.outcome, 'time-fallback', q)
+    // 听歌的东西经同义词表直达耳机原文（injected）优于分段取样兜底
+    if (q.startsWith('昨天')) assert.ok(['time-fallback','injected'].includes(pre.diagnostic.outcome), q + ' ' + pre.diagnostic.outcome)
+    if (q.includes('听歌')) assert.ok(pre.context.includes('蓝牙耳机'), q)
   }
   for (const q of ['昨天耳机的事后来怎么办了', '前天说的那件事呢', '上周聊的那个呢', '那天说的呢']) {
     assert.equal(asksForOlderChat(q), true, q)

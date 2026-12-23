@@ -4,7 +4,7 @@
 // 摘要带来源日期/消息 ID 可看原文；顾惟手动纠正的字段标记 manual，
 // 整理轮更新时不覆盖。数据小（7 天封顶），同步存 localStorage 供注入直读。
 import { sanitizeBackgroundItem, sanitizeBackgroundText } from './backgroundOutput.mjs'
-import { injectionEvidenceCooling, recallQueryTerms } from './explicitRecall.mjs'
+import { injectionEvidenceCooling, recallQueryTerms, asksExplicitRecall, isGenericTimeAsk } from './explicitRecall.mjs'
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
 export const MID_TERM_KEY = 'ai-home.midTermMemory.'
 export const MID_TERM_DAYS = 7
@@ -231,15 +231,25 @@ return sanitizeBackgroundText(kept.join('')).text
 }
 function fitLine(line, budgetTokens) {
 if (estimateMidTermTokens(line) <= budgetTokens) return line
+// 头尾保留：长日摘要关键句常在尾部（护照放进抽屉），只截头会把
+// 显式问的那件事截没；头 60% + 尾 40%。
 let lo = 0, hi = line.length
 while (lo < hi) {
 const mid = Math.ceil((lo + hi) / 2)
-if (estimateMidTermTokens(line.slice(0, mid) + '…') <= budgetTokens) lo = mid
+const head = Math.floor(mid * 0.6), tail = mid - head
+if (estimateMidTermTokens(line.slice(0, head) + '…' + line.slice(line.length - tail)) <= budgetTokens) lo = mid
 else hi = mid - 1
 }
-return lo > 8? line.slice(0, lo) + '…': ''
+if (lo <= 8) return ''
+const head = Math.floor(lo * 0.6), tail = lo - head
+return line.slice(0, head) + '…' + line.slice(line.length - tail)
 }
-export function buildMidTermSelection(person, { now = Date.now(), timeZone, storage, budgetTokens = MID_TERM_BUDGET_TOKENS, blockedPhrases = [], cooldownMap = null, query = '', cooldownWindowMs = 2 * 3600000} = {}) {
+export function buildMidTermSelection(person, { now = Date.now(), timeZone, storage, budgetTokens: budgetArg = MID_TERM_BUDGET_TOKENS, blockedPhrases = [], cooldownMap = null, query = '', cooldownWindowMs = 2 * 3600000} = {}) {
+// 明确问昨天/前天/最近聊了什么时扩预算：900 token 里昨天 detail 只
+// 分到约四成详细份额、长日摘要被截得只剩开头，正是「昨天想不起来」
+// 的一环；显式问是他主动要，预算给到 1500（群聊传 600 时同样扩）。
+const explicitTimeAsk = asksExplicitRecall(query) || isGenericTimeAsk(query)
+const budgetTokens = explicitTimeAsk ? Math.max(budgetArg, 1500) : budgetArg
 const blocked = (Array.isArray(blockedPhrases)? blockedPhrases: []).map(foldPhrase).filter(phrase => phrase.length >= 5)
 const days = listMidTermDays(person, { now, timeZone, storage})
 if (!days.length) return { context: '', ids: [] }
@@ -270,6 +280,9 @@ const day = days.find(row => row.date === date)
 return day? cleanSummaryText(day.detail, blocked): ''
 }
 const todayDetail = detailOf(today), yesterdayDetail = cooling(yesterday) ? '' : detailOf(yesterday)
+const day2 = shiftDayKey(today, -2)
+const day2Detail = (/前天/u.test(String(query || '')) || isGenericTimeAsk(query)) && !cooling(day2)
+  ? detailOf(day2) : ''
 const highlightFloor = shiftDayKey(today, -2)
 const highlightDays = days.filter(day => day.date >= highlightFloor && !cooling(day.date))
 .map(day => ({ date: day.date, items: day.highlights
@@ -281,14 +294,18 @@ const highlightDays = days.filter(day => day.date >= highlightFloor && !cooling(
 // 泛 bigram（今天/什么/找到…）不算话题命中，按命中词数+新近排序，
 // 不再取最旧 3 条（P1-13）。
 const indexHits = queryTerms.length ? days
-  .filter(day => day.date < highlightFloor && !cooling(day.date))
+  // 前天（highlightFloor 当天）highlights 为空时事件也要补位——旧版
+  // 只看三天窗外的事件，前天只剩 detail（不注入）+空 highlights，
+  // 前天的事在中期层整段消失（2026-12-23 实验复现）。
+  .filter(day => (day.date < highlightFloor ||
+    (day.date === highlightFloor && !day.highlights.length)) && !cooling(day.date))
   .flatMap(day => day.events.map(event => ({ date: day.date, text: sanitizeBackgroundItem(event.text) })))
   .filter(row => row.text && !blocked.some(phrase => foldPhrase(row.text).includes(phrase)))
   .map(row => ({ ...row, score: queryTerms.filter(term => row.text.toLowerCase().includes(term)).length }))
   .filter(row => row.score > 0)
   .sort((a, b) => b.score - a.score || b.date.localeCompare(a.date))
   .slice(0, 3) : []
-if (!todayDetail && !yesterdayDetail && !highlightDays.length && !indexHits.length) return { context: '', ids: [] }
+if (!todayDetail && !yesterdayDetail && !day2Detail && !highlightDays.length && !indexHits.length) return { context: '', ids: [] }
 
 const header = '【中期记忆：最近几天的滚动摘要，背景参考；他当下说的话优先，摘要可能滞后于刚聊的内容；他明确问起昨天/最近的事时可以依据摘要回答，没问到不要主动复述】'
 // 段标签（最近三天重点/近24小时详细）也吃预算，一并扣除——否则
@@ -317,18 +334,22 @@ const detailBudget = Math.floor((budget - indexReserve) * 0.55)
 // 昨天保底：今天 detail 再长也给昨天留至少四成详细预算（截断昨天原文
 // 而不是整段丢弃），昨天是「记不住最近」的主战场。
 const detailLines = []
+const day2Line = day2Detail
+  ? fitLine('前天（' + day2 + '）：' + day2Detail, Math.max(60, Math.floor(detailBudget * 0.34))) : ''
+const detailRoom = detailBudget - (day2Line ? estimateMidTermTokens(day2Line) + 1 : 0)
 if (todayDetail && yesterdayDetail) {
-const yesterdayLine = fitLine('昨天（' + yesterday + '）：' + yesterdayDetail, Math.max(40, Math.floor(detailBudget * 0.42)))
-const todayLine = fitLine('今天（' + today + '）：' + todayDetail, Math.max(40, detailBudget - estimateMidTermTokens(yesterdayLine)))
+const yesterdayLine = fitLine('昨天（' + yesterday + '）：' + yesterdayDetail, Math.max(40, Math.floor(detailRoom * 0.45)))
+const todayLine = fitLine('今天（' + today + '）：' + todayDetail, Math.max(40, detailRoom - estimateMidTermTokens(yesterdayLine)))
 if (yesterdayLine) detailLines.push(yesterdayLine)
 if (todayLine) detailLines.push(todayLine)
 } else if (yesterdayDetail) {
-const line = fitLine('昨天（' + yesterday + '）：' + yesterdayDetail, detailBudget)
+const line = fitLine('昨天（' + yesterday + '）：' + yesterdayDetail, detailRoom)
 if (line) detailLines.push(line)
 } else if (todayDetail) {
-const line = fitLine('今天（' + today + '）：' + todayDetail, detailBudget)
+const line = fitLine('今天（' + today + '）：' + todayDetail, detailRoom)
 if (line) detailLines.push(line)
 }
+if (day2Line) detailLines.unshift(day2Line)
 // 重点同样保昨天：先装昨天行，再装今天/前天，展示按日期升序。
 const highlightBudget = budget - indexReserve - detailBudget
 const highlightLines = new Map()
@@ -357,6 +378,7 @@ const includedDates = new Set([
 ...indexLines.filter(row => context.includes(row.line)).map(row => row.date),
 ...(detailLines.some(line => line.startsWith('今天') && context.includes(line)) ? [today] : []),
 ...(detailLines.some(line => line.startsWith('昨天') && context.includes(line)) ? [yesterday] : []),
+...(detailLines.some(line => line.startsWith('前天') && context.includes(line)) ? [day2] : []),
 ])
 return { context, ids: [...includedDates].map(date => 'midterm:' + person + ':' + date) }
 }

@@ -9,6 +9,7 @@ const SYNONYMS=[
 ['约定','说好','答应','安排','定好'],['猫','猫咪','小猫'],['纸箱','箱子'],
 ['喜欢','爱','偏好'],['去','出发','前往'],['买','购买'],['名字','叫啥','叫什么'],
 ['相机','胶片相机'],['日落','夕阳','落日'],['工作','上班'],['生日','生辰'],
+['护照','证件','身份证'],['耳机','听歌'],
 ]
 const STOP=new Set(['的','了','吗','呢','吧','啊','我','你','他','她','我们','你们','这个','那个','什么','怎么','后来','还','就','都','也','是','在','有','和','跟','去','来','说','想','要','会','能','一下','来着','后来怎么','怎么定','定的','安排后来'])
 const norm=s=>String(s||'').normalize('NFKC').toLowerCase()
@@ -116,6 +117,8 @@ return monthRange(bareMonthYear(month),month)}],
 [/^去年/u,'past',12,()=>({from:wall(year-1,1,1),to:wall(year,1,1)})],
 [/^(?:前阵子|前些天)/u,'past',13,()=>({from:now-30*86400000,to:now})],
 [/^最近/u,'present',14,()=>({from:now-30*86400000,to:now})],
+[/^(?:这几天|近几天)/u,'present',15,()=>({from:day(-3).from,to:now})],
+[/^前几天/u,'past',16,()=>({from:day(-6).from,to:day(-1).to})],
 ]
 const mentions=[]
 for(let pos=0;pos<s.length;){
@@ -328,11 +331,11 @@ for(const[term,weight]of terms){
 const set=postings.get(term);if(!set)continue
 const idf=Math.log(1+docs.size/(1+set.size))
 // 单强词：低频实质词（耳机这类）单独命中也够格；泛词（找到/事情）不算。
-const strongTerm=term.length>=2&&!GENERIC_TERMS.has(term)&&set.size<=Math.max(3,docs.size*0.03)&&(term.length>=3||idf>=0.6||isNumericTerm(term))
+const strongTerm=term.length>=2&&!GENERIC_TERMS.has(term)&&set.size<=Math.max(8,Math.min(50,docs.size*0.03))&&(term.length>=3||idf>=0.6||isNumericTerm(term))
 for(const key of set){scores.set(key,(scores.get(key)||0)+weight*idf);matched.set(key,(matched.get(key)||0)+1);if(strongTerm)strongKeys.add(key)}
 }
 // 单强词注入只开放给显式问旧事/带时间范围/短续问，普通长闲聊不因一个词翻旧账。
-const singleStrongGate=asksExplicitRecall(query)||from!=null||to!=null||String(query||'').trim().length<=14
+const singleStrongGate=asksExplicitRecall(query)||from!=null||to!=null||String(query||'').trim().length<=14||(String(query||'').trim().length<=20&&/[？?]|吗|呢|哪|怎么|什么|不见了|找到了/u.test(String(query||'')))
 const q=norm(query).trim()
 const hits=[]
 for(const[key,score]of scores){
@@ -382,7 +385,9 @@ return{sync,search,readContext,searchByTime,sampleByTime,get,has:(s,i)=>docs.has
 // 返回 context + diagnostic（组装预览：注入了什么、为什么、预算）。
 export function historyPreflight(index,text,recent=[],{now=Date.now(),budget=2400,excludeIds,cooldownMap=null,cooldownWindowMs,timeZone}={}){
 const recentText=(Array.isArray(recent)?recent:[]).slice(-6).map(m=>typeof m==='string'?m:m?.content||'').join(' ')
-const range=parseRecallTimeRange(text,now,timeZone)
+// 泛问最近/这几天：present 提及不锁范围，但分段取样需要范围，
+// 合成近 7 天（不影响关键词 search 的范围锁定语义）。
+const range=parseRecallTimeRange(text,now,timeZone)||(isGenericTimeAsk(text)?{from:now-7*86400000,to:now+1}:null)
 const hits=index.search(text,{limit:10,excludeIds,...(range?{from:range.from,to:range.to}:{})})
 // 兜底只服务短指代续问（「后来呢」）；有实质内容的问句无命中就是无命中，
  // 不能拿最近几轮的词把无关旧话注入进来（实验发现无匹配注入5条闲聊）。
@@ -405,16 +410,20 @@ let chosen=merged.filter(h=>h.visibility==='inject').slice(0,5)
 // 话题）或只有弱命中时也补分段样本，强话题命中不补（不浪费预算）。
 let timeFallback=false
 const genericAsk=isGenericTimeAsk(text)
-const questionish=/什么|吗|呢|怎么|后来|记得|聊了|说了|发生|有消息|找到了|那件|那个|说说|讲讲|回顾|总结/u.test(text)
+const questionish=/什么|吗|呢|怎么|后来|记得|聊了|说了|发生|有消息|找到了|那件|那个|说说|讲讲|回顾|总结|干嘛|怎么样|新鲜事/u.test(text)
 // 弱命中补充：已有命中若真含实质话题词（「昨天胶片」命中胶片）就
 // 不补样本；只沾泛词（东西/事情）的弱命中不算答上，补分段样本。
 const substantive=historyTokens(stripRecallCues(text)).filter(t=>!GENERIC_TERMS.has(t)&&t.length>=2)
 const weakOnly=chosen.length>0&&substantive.length>0&&
 !chosen.some(h=>substantive.some(t=>norm(h.content).includes(t)))
-if(range&&asksTimeRecall(text)&&(genericAsk||(!chosen.length&&questionish)||(weakOnly&&questionish))){
+// 泛问最近/这几天/前几天同样走分段取样兜底（旧版只认昨天类时间词，
+// 「最近聊了什么」range 有了却不补样本，预检直接 no-hit）。
+if(range&&(asksTimeRecall(text)||genericAsk)&&(genericAsk||(!chosen.length&&questionish)||(weakOnly&&questionish))){
 const sampleExclude=new Set([...(excludeIds||[]),...chosen.map(h=>h.id)])
-const sample=index.sampleByTime?index.sampleByTime({from:range.from,to:range.to,segments:6,excludeIds:sampleExclude})
-:index.searchByTime({from:range.from,to:range.to,limit:20}).filter(h=>!sampleExclude.has(h.id)).slice(0,6).reverse()
+// 泛问最近样本聚焦近 7 天：30 天均匀分段会把昨天挤出样本。
+const sampleFrom=genericAsk?Math.max(range.from,range.to-7*86400000):range.from
+const sample=index.sampleByTime?index.sampleByTime({from:sampleFrom,to:range.to,segments:6,excludeIds:sampleExclude})
+:index.searchByTime({from:sampleFrom,to:range.to,limit:20}).filter(h=>!sampleExclude.has(h.id)).slice(0,6).reverse()
 if(sample.length){
 // R4：每段主代表+短实质句座位至多 12 条，上限随之放宽，
 // 否则短句座位在尾段被 slice 砍掉。

@@ -3,7 +3,7 @@ import { MEMORY_PARTITION, MEMORY_SCOPE, memoryKey, memoryScope, normalizeMemory
 import { eligibleForRecall, tierForMemory } from './memoryActivity.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 import { memoryPrivacyLevel } from './memoryPrivacy.mjs'
-import { recallQueryTerms } from './explicitRecall.mjs'
+import { recallQueryTerms, isGenericRecallTerm, expandRecallTerms } from './explicitRecall.mjs'
 // Independent local memory database. Legacy localStorage remains untouched.
 export const MEMORY_DATABASE = 'qijian-memory-v1'
 export const MEMORY_DB_VERSION = 6
@@ -392,7 +392,7 @@ const CANDIDATE_FIELDS = ['id','person','assistantId','workspaceId','userId','pe
 export function memoryCandidateTerms(query) {
   // 与最终召回同一分词口径（recallQueryTerms）：预筛分词更粗会把
   // 「尾号呢」这类明确话题的证据线记录切在候选集外。
-  return recallQueryTerms(query)
+  return expandRecallTerms(recallQueryTerms(query), query)
 }
 function projectCandidate(record, includeEmbedding) {
   const out = {}
@@ -416,7 +416,7 @@ function cosineOf(a, b) {
   return na && nb ? dot / Math.sqrt(na * nb) : 0
 }
 function memoryCandidateCollector({query = '', lifecycle, trash = false, since = '', forRecall = false,
-  includeEmbedding = false, limit = 128, vectorScores = null, queryVector = null, vectorModel = ''} = {}) {
+  includeEmbedding = false, limit = 128, vectorScores = null, queryVector = null, vectorModel = '', now = Date.now()} = {}) {
   const cap = Math.max(8, Math.min(256, Math.trunc(limit) || 128))
   const text = String(query || '').normalize('NFKC').toLowerCase().slice(0, 500)
   const terms = memoryCandidateTerms(text)
@@ -426,18 +426,24 @@ function memoryCandidateCollector({query = '', lifecycle, trash = false, since =
   const scoreOf = vectorScores instanceof Map ? id => vectorScores.get(id)
     : vectorScores && typeof vectorScores === 'object' ? id => vectorScores[id] : null
   const buckets = {lexical:[], vector:[], pinned:[], unfinished:[], recent:[], relationship:[], emotion:[]}
-  const caps = {lexical:64, vector:32, pinned:16, unfinished:12, recent:24, relationship:12, emotion:12}
+  const caps = {lexical:48, vector:32, pinned:16, unfinished:12, recent:36, relationship:12, emotion:12}
   let eligibleCount = 0
-  const keep = (name, score, record) => {
+  const keep = (name, score, record, dayKey = '') => {
     const bucket = buckets[name]
-    if (bucket.length >= caps[name]) {
-      let weakest = 0
-      for (let i=1;i<bucket.length;i++) if (bucket[i].score < bucket[weakest].score) weakest = i
-      if (score <= bucket[weakest].score) return
-      bucket[weakest] = {score, record}
+    // recent 按天保底（2026-12-23）：整理一批造几十条新记录时，
+    // 纯按时间抢位会把昨天/前天的事实整批挤出候选（泛问最近查不到
+    // 昨天）。同一天最多占 12 席，满了只跟同日最弱的换。
+    const dayCap = name === 'recent' ? 12 : Infinity
+    const sameDay = dayKey ? bucket.filter(row => row.dayKey === dayKey) : []
+    if (bucket.length >= caps[name] || sameDay.length >= dayCap) {
+      const pool = sameDay.length >= dayCap ? sameDay : bucket
+      let weakest = pool[0]
+      for (const row of pool) if (row.score < weakest.score) weakest = row
+      if (!weakest || score <= weakest.score) return
+      bucket[bucket.indexOf(weakest)] = {score, record, dayKey}
       return
     }
-    bucket.push({score, record})
+    bucket.push({score, record, dayKey})
   }
   const feed = record => {
     const eligible = (!record.deletedAt || trash) &&
@@ -446,7 +452,11 @@ function memoryCandidateCollector({query = '', lifecycle, trash = false, since =
       (!since || String(record.occurredAt || record.createdAt || '') >= since)
     if (!eligible) return
     eligibleCount++
-    const time = Date.parse(record.source?.occurredAt || record.occurredAt || record.updatedAt || record.createdAt) || 0
+    // recent 口径取最近活动（发生或更新，未来时间钳到现在）：旧事件
+    // 昨天有新进展也要算近期，误标未来不长期霸席。
+    const occurred = Date.parse(record.source?.occurredAt || record.occurredAt || record.createdAt) || 0
+    const updated = Date.parse(record.updatedAt || '') || 0
+    const time = Math.min(now, Math.max(occurred, updated))
     let similarity = scoreOf ? Number(scoreOf(record.id)) || 0 : 0
     if (!similarity && queryVector && Array.isArray(record.embedding) &&
       (!vectorModel || record.embedModel === vectorModel || !record.embedModel)) {
@@ -454,11 +464,12 @@ function memoryCandidateCollector({query = '', lifecycle, trash = false, since =
     }
     if (similarity >= 0.35) keep('vector', similarity * 1e13 + time, record)
     if (terms.length) {
-      const haystack = (String(record.title||'')+'\n'+String(record.summary ?? record.content ?? '')+'\n'+String(record.keywords||'')).normalize('NFKC').toLowerCase()
+      const haystack = (String(record.title||'')+'\n'+String(record.summary||'')+'\n'+String(record.content||'')+'\n'+String(record.keywords||'')).normalize('NFKC').toLowerCase()
       const keywordHits = String(record.keywords||'').normalize('NFKC').toLowerCase().split(/[,，、\s]+/)
-        .filter(word => word.length >= 2 && text.includes(word)).length
+        .filter(word => word.length >= 2 && !isGenericRecallTerm(word) && text.includes(word)).length
       const numbers = new Set(haystack.match(/\d+(?:\.\d+)?/g) || [])
-      const termHits = terms.filter(term => /^\d+(?:\.\d+)?$/.test(term) ? numbers.has(term) : haystack.includes(term)).length
+      const termHits = terms.filter(term => !isGenericRecallTerm(term) &&
+        (/^\d+(?:\.\d+)?$/.test(term) ? numbers.has(term) : haystack.includes(term))).length
       const matched = keywordHits * 2 + termHits
       // repeatWeight 只在最终召回排序加权一处，候选预筛不重复 +0.6。
       const score = matched
@@ -466,21 +477,38 @@ function memoryCandidateCollector({query = '', lifecycle, trash = false, since =
     }
     if ((record.tier ?? record.activityTier) === 'pinned') keep('pinned', time, record)
     if (hasUnresolvedMemoryWork(record)) keep('unfinished', time, record)
-    keep('recent', time, record)
+    const localDay = ms => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') }
+    const dayKey = time ? localDay(time) : ''
+    // 明确问昨天/前天：该日记录在 recent 桶保底加权，不被今天新造
+    // 的几十条整批挤出候选（泛问/同义问记忆层兜底靠它进池）。
+    const targetBoost = (/昨天|昨儿|昨晚/u.test(text) && dayKey === localDay(now - 86400000)) ||
+      (/前天/u.test(text) && dayKey === localDay(now - 2 * 86400000))
+      ? 3 * 86400000 : 0
+    keep('recent', time + targetBoost, record, dayKey)
     if (record.category === '相处潜规则' || record.channel === 'relationship') keep('relationship', time, record)
     if (record.emotion?.primaryEmotion || record.emotion?.secondaryEmotion) keep('emotion', time, record)
   }
   const finish = () => {
     const seen = new Set(), records = []
-    // 装桶顺序即预算优先级：词面/向量强相关先于近期/情绪弱桶，
-    // 弱 recent 不挤掉语义命中的旧记忆。
-    for (const name of ['lexical','vector','pinned','unfinished','recent','relationship','emotion']) {
-      const bucket = buckets[name].sort((a,b)=>b.score-a.score).slice(0,caps[name])
-      for (const {record} of bucket) {
-        if (seen.has(record.id) || records.length >= cap) continue
-        seen.add(record.id); records.push(projectCandidate(record, includeEmbedding))
+    // 两段装桶：先给 pinned/unfinished/recent/relationship/emotion
+    // 保底份额（桶配额之和>总 cap，旧版 lexical+vector 填满后
+    // recent 只剩 4 席、relationship 0 席），再让词面/向量填剩余，
+    // 最后各桶余量补位。
+    const sorted = Object.fromEntries(Object.entries(buckets)
+      .map(([name, rows]) => [name, [...rows].sort((a, b) => b.score - a.score).slice(0, caps[name])]))
+    const take = (name, count) => {
+      let taken = 0
+      for (const {record} of sorted[name]) {
+        if (taken >= count || records.length >= cap) break
+        if (seen.has(record.id)) continue
+        seen.add(record.id); records.push(projectCandidate(record, includeEmbedding)); taken++
       }
     }
+    take('lexical', 8); take('vector', 4)
+    take('pinned', 12); take('unfinished', 8); take('recent', 24)
+    take('relationship', 8); take('emotion', 6)
+    take('lexical', caps.lexical); take('vector', caps.vector)
+    for (const name of ['recent','pinned','unfinished','relationship','emotion']) take(name, caps[name])
     // complete 诚实：候选被桶上限/总上限截断就不是 complete，
     // 调用方/调试面板能看到丢了多少，不再恒报 true。
     const dropped = Math.max(0, eligibleCount - records.length)
@@ -509,7 +537,8 @@ export async function scanMemoryCandidates(person, options = {}, db) {
   // paying the per-row IndexedDB cursor overhead.
   const collect=memoryCandidateCollector(options)
   const scope=memoryScope(person), high=[...scope,[]], batchSize=128
-  let scanned=0
+  let scanned=0, partial=false
+  const deadline=Number(options.deadlineAt)||0
   await new Promise((resolve,reject)=>{
     const tx=db.transaction('items','readonly')
     const store=tx.objectStore('items')
@@ -523,6 +552,9 @@ export async function scanMemoryCandidates(person, options = {}, db) {
         try{
           const rows=request.result
           for(const row of rows){scanned++;collect.feed(row)}
+          // 超时部分返回：已扫到的候选照用并标 truncated，不再整轮
+          // 记忆召回为空（数千条长摘要时 900ms 全有全无是失忆一环）。
+          if(deadline&&Date.now()>deadline&&rows.length===batchSize){partial=true;return}
           if(rows.length===batchSize)next(memoryKey(rows.at(-1)),true)
         }catch(error){failure=error;stop()}
       }
@@ -532,7 +564,7 @@ export async function scanMemoryCandidates(person, options = {}, db) {
     next(scope,false)
   })
   const finished = collect.finish()
-  return {records:finished.records,scanned,scanComplete:true,
-    complete:!finished.truncated,truncated:finished.truncated,
+  return {records:finished.records,scanned,scanComplete:!partial,
+    complete:!finished.truncated&&!partial,truncated:finished.truncated||partial,
     eligible:finished.eligible,dropped:finished.dropped,buckets:finished.buckets}
 }

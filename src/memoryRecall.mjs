@@ -5,7 +5,7 @@ import { hasDirectMemoryTopic } from './memoryFade.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 import { isSensitiveMemory, sensitiveRecallAllowed, recordFactKind, factKindRecallable } from './memoryFactKind.mjs'
 import { numericTokens, parseRecallTimeRange } from './historyIndex.mjs'
-import { asksExplicitRecall, asksTopicQuestion, recallQueryTerms } from './explicitRecall.mjs'
+import { asksExplicitRecall, asksTopicQuestion, recallQueryTerms, isGenericRecallTerm, isGenericTimeAsk, expandRecallTerms } from './explicitRecall.mjs'
 
 const DAY = 86400000
 // 反复提及权重半衰期衰减（220 清单 23）：repeatWeightAt 起每 14 天减半，
@@ -56,7 +56,7 @@ export function recallTimeFactor(time, now = Date.now()) {
   return 0.55 + 0.45 * Math.pow(0.5, (now - time) / (180 * DAY))
 }
 
-export function selectMemoryRecall(records, query, { now = Date.now(), vector, cosine, model, sessionId, budget = 2000, render, queryEmotion, assistantId, privacyContext, quota, cooldownMap = null, ignoreCooldown = false, timeZone } = {}) {
+export function selectMemoryRecall(records, query, { now = Date.now(), vector, cosine, model, sessionId, budget = 2000, render, queryEmotion, assistantId, privacyContext, quota, cooldownMap = null, ignoreCooldown = false, timeZone, ignoreDbRecall = false } = {}) {
   const quotas = { ...RECALL_QUOTA, ...(quota || {}) }
   const text = String(query).normalize('NFKC').toLowerCase().slice(0, 500)
   // 明确时间问句（昨天/前天/上周…）只在该范围内找，不拿今天的同词
@@ -64,7 +64,12 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
   // 找到了吗」不能把昨天耳机事实挡掉）。
   const timeRange = parseRecallTimeRange(text, now, timeZone)
   const subject=text.replace(/(?:就是|我|你)?(?:以前|之前|上次|上回|前阵子|前些天|昨天|昨儿|昨晚|前天|上周|上星期|那天|那晚)(?:我|你|跟|和|还|又){0,7}(?:说过|讲过|提过|聊过|聊的|提的|说的)?(?:的那个|那个|的)?|你(?:还)?记得(?:我)?|是什么来着|是什么|什么来着|那个|昨天|昨儿|昨晚|前天|上周|上星期|那天|那晚/gu,' ')
-  const terms = recallQueryTerms(subject)
+  const terms = expandRecallTerms(recallQueryTerms(subject), subject)
+  const genericAsk = isGenericTimeAsk(text)
+  // 短话题句（「京都」「护照呢」实质词≤2）单命中就是真话题；
+  // 长闲聊里随口沾一个词不算。
+  const focusedQuery = terms.filter(term => !isGenericRecallTerm(term)).length <= 2 ||
+    subject.replace(/[\s，。！？、；：,.!?;:]/gu, '').length <= 6
   const moods = Object.keys(emotionTerms).filter(key => emotionTerms[key].test(text))
   const cues = Object.keys(tensionTerms).filter(key=>tensionTerms[key].test(text))
   const affinity = tag => !tag || tag === '平淡' ? 0 : cues.includes(tag) ? 1 : tag === queryEmotion?.primaryEmotion ? 0.55 : tag === queryEmotion?.secondaryEmotion ? 0.4 : 0
@@ -93,8 +98,11 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     if (reason) { excluded.push({ id: record.id, title: String(record.title || ''), channel: '', score: 0, reason }); return false }
     return true
   }).map(record => {
-    const value = (record.title + '\n' + (record.summary ?? record.content)).normalize('NFKC').toLowerCase()
-    const keyword = String(record.keywords || '').normalize('NFKC').toLowerCase().split(/[,，、\s]+/).filter(word => word.length >= 2 && text.includes(word)).length
+    // 摘要+正文都查：摘要改述掉关键词（听歌设备）时正文（蓝牙耳机）
+    // 还能命中，旧版只查 summary??content 二选一。
+    const value = (record.title + '\n' + (record.summary || '') + '\n' + (record.content || '')).normalize('NFKC').toLowerCase()
+    const keywordWords = String(record.keywords || '').normalize('NFKC').toLowerCase().split(/[,，、\s]+/).filter(word => word.length >= 2 && !isGenericRecallTerm(word) && text.includes(word))
+    const keyword = keywordWords.length
     // 数字按完整数字串精确命中：查 48291 不命中 148291/48292 的子串；全角已 NFKC 归一。
     const numbers = new Set(numericTokens(value))
     const isNumeric = term => /^\d+(?:\.\d+)?$/.test(term)
@@ -102,8 +110,28 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     // 难过/委屈词面把旧难过记忆顶进来，情绪只加权（emotionScore）；
     // 有实质话题词（考试/耳机）时照常召回。旧版靠今天硬锁掩盖此洞。
     const EMOTION_TERMS = new Set(['难过','委屈','想哭','伤心','失落','生气','愤怒','火大','恼火','焦虑','紧张','害怕','担心','开心','高兴','快乐','兴奋','孤单','孤独','寂寞'])
-    const matches = terms.filter(term => !EMOTION_TERMS.has(term) &&
-      (isNumeric(term) ? numbers.has(term) : value.includes(term))).length
+    // 日常高频词（工作/吃饭/火锅）闲聊随口提不算话题证据，真问
+    // （问句/明确追忆/短话题）时照常计。
+    const DAILY_TERMS = new Set(['工作','上班','吃饭','火锅','睡觉','好忙','好累','忙碌','加班','下班','起床','洗澡','出门','回家'])
+    const dailyCounts = asksTopicQuestion(text) || asksExplicitRecall(text) || focusedQuery
+    const matchedTerms = terms.filter(term => !EMOTION_TERMS.has(term) && !isGenericRecallTerm(term) &&
+      (dailyCounts || !DAILY_TERMS.has(term)) &&
+      (isNumeric(term) ? numbers.has(term) : value.includes(term)))
+    const matches = matchedTerms.length
+    // 实质命中去重计数：关键词字段与正文撞同一个词只算一处——闲聊
+    // 随口提「工作」，keywords 含工作+正文含工作旧版算强证据连塞
+    // 7 条；真话题问句（护照呢/耳机找到了吗）单命中仍放行。
+    // 相邻 bigram 折叠成一个概念：回声式摘要「工作好忙晚上想吃火锅」
+    // 与问句整段重叠时，工作/作好/好忙是同一概念不是三处证据。
+    const positions = [...new Set(matchedTerms.map(term => subject.indexOf(term)).filter(i => i >= 0))].sort((a, b) => a - b)
+    const synonymHits = matchedTerms.filter(term => subject.indexOf(term) < 0).length
+    let concepts = 0, lastPos = -10
+    for (const pos of positions) { if (pos - lastPos > 1) concepts++; lastPos = pos }
+    concepts += Math.min(1, synonymHits)
+    const distinctHits = Math.max(concepts, new Set(keywordWords).size ? concepts + (keywordWords.some(w => !matchedTerms.includes(w)) ? 1 : 0) : concepts)
+    // 长关键词整词命中（航班改签）本身就是强话题，不按单词面弱命中挡。
+    if (!dailyCounts) { for (let i = keywordWords.length - 1; i >= 0; i--) if (DAILY_TERMS.has(keywordWords[i])) keywordWords.splice(i, 1) }
+    const strongKeyword = keywordWords.some(word => word.length >= 4 && !/^(工作|吃饭|睡觉|手机|最近|今天|明天|安排|事情)/u.test(word))
     const exactNumeric = terms.some(term => isNumeric(term) && numbers.has(term))
     const similarity = vector && record.embedding && (record.embedModel === model || (!record.embedModel&&!String(model||'').startsWith('qj-vector:'))) ? cosine?.(vector,record.embedding) || 0 : 0
     const tier = memoryRecallTier(record,now)
@@ -127,7 +155,8 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     // 向量≥0.5/数字精确）或明确追忆是证据线，冷却只挡紧邻上一轮
     // （horizon=1，30 分钟内连轮不原样重复），不再 2 小时硬排除；
     // 无证据保底浮现（ambient）才吃满 2 小时冷却且每轮上限 1 条。
-    const evidence = explicitAsk || keyword > 0 || matches >= 2 || similarity >= 0.5 || exactNumeric
+    const evidence = explicitAsk || genericAsk || strongKeyword || distinctHits >= 2 || similarity >= 0.5 || exactNumeric ||
+      ((asksTopicQuestion(text)||focusedQuery) && distinctHits >= 1)
     // sensitive/L2 的话题命中（证据线口径）：关键词字段命中、多词面
     // 命中、数字精确、语义强相似、慢层直达话题，或明确追忆/话题
     // 问句 + 至少一处词面命中（「我工资现在多少」「尾号是多少」）。
@@ -135,7 +164,9 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     // 随口提及只沾一个词面也不算，ambient 仍受控。
     const topicHit = keyword > 0 || matches >= 2 || exactNumeric || similarity >= 0.6 ||
       direct || ((explicitAsk || asksTopicQuestion(text)) && matches >= 1)
-    const injectedAt = Math.max(lastRecalled, ledgerAt)
+    // 群聊分账：DB lastRecalledAt 不分发言者，甲刚注入过的记忆不能
+    // 挡乙（230 回归残留通道）；群聊只认按发言者分的本地账本。
+    const injectedAt = ignoreDbRecall ? ledgerAt : Math.max(lastRecalled, ledgerAt)
     const horizonMs = evidence ? 30 * 60000 : 2 * 3600000
     // 证据+话题问句（「耳机找到了吗」）直接豁免 horizon，与中期/事件/
     // 历史路同一口径（P1-10）；只是提及仍挡紧邻一轮防连轮重复。
@@ -144,7 +175,7 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
       injectedAt > 0 && now - injectedAt < horizonMs &&
       !((Date.parse(record.updatedAt || '') || 0) > injectedAt)
     const penalty = (Date.parse(record.cooldownUntil) > now && !ignoreCooldown ? 0.25 : 1) *
-      recallCooldownFactor(record, now, ignoreCooldown || (strong && explicitAsk))
+      recallCooldownFactor(ignoreDbRecall ? {...record, lastRecalledAt: null} : record, now, ignoreCooldown || (strong && explicitAsk))
     const weight = tier==='fading'?0.4:tier==='archived'?0.35:1
     const time = Date.parse(record.source?.occurredAt || record.occurredAt || record.updatedAt || record.createdAt) || 0
     const emotional = moods.some(key => emotionTerms[key].test(value) || record.emotion?.primaryEmotion === key)
@@ -155,7 +186,7 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     const stable = tier === 'pinned' || record.category === '相处潜规则' || record.channel === 'relationship'
     const unfinished = hasUnresolvedMemoryWork(record)
     const importance = (tier === 'pinned' ? 1.2 : 1) * (IMPORTANT_CATEGORIES.has(record.category) ? 1.15 : 1) * (unfinished ? 1.1 : 1)
-    return {record, tier, slow, direct, penalty, weight, keyword, matches, exactNumeric, similarity, time, emotionScore, primary, secondary, strong, evidence, topicHit, lastRecalled, recentlyInjected,
+    return {record, tier, slow, direct, penalty, weight, keyword, matches, distinctHits, strongKeyword, exactNumeric, similarity, time, emotionScore, primary, secondary, strong, evidence, topicHit, lastRecalled, recentlyInjected,
       stable, unfinished, importance, timeFactor: recallTimeFactor(time, now)}
   })
   const hits = [], seen = new Set()
@@ -226,12 +257,25 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     return (item.tier === 'pinned' ? 2 : 1) + factual(item) * 0.5
   },
     item => ({stable:true, pinned:item.tier === 'pinned', relationship:item.record.category === '相处潜规则' || item.record.channel === 'relationship'}))
-  pick('unfinished', quotas.unfinished, item => item.unfinished && relevant(item)
+  pick('unfinished', quotas.unfinished, item => item.unfinished && relevant(item) && (item.strongKeyword || item.distinctHits >= 2 || item.similarity >= 0.35 || focusedQuery || asksTopicQuestion(text) || asksExplicitRecall(text))
     ? (0.5 + factual(item)) * item.timeFactor * item.importance : 0,
     () => ({unfinished:true}))
-  pick('recent', quotas.recent, item => {
+  // 泛问昨天/前天/最近（无实质话题词）：记忆层也要兜底——旧版
+  // relevant() 恒 false，泛问只靠中期+历史，摘要没整理到就整段空。
+  // 按时间范围取最新几条（配额内），与中期/原话互补不重复占满。
+  pick('recent', genericAsk ? Math.min(quotas.recent, 3) : quotas.recent, item => {
     if (!item.time || item.time > now || now - item.time > 7*DAY) return 0
+    if (genericAsk && timeRange && item.time >= timeRange.from && item.time < timeRange.to)
+      return (1 + item.importance + (1 - (now - item.time) / (7 * DAY)) * 0.5)
+    if (genericAsk && !timeRange && now - item.time <= 3 * DAY)
+      return (1 + item.importance + (1 - (now - item.time) / (7 * DAY)) * 0.5)
     if (!relevant(item)) return 0
+    // 弱单命中（闲聊随口提「工作」撞上近期记录一个词）不进近期通道
+    // 连塞 4 条轮换——那是「老提旧事」噪声源。真问（话题问句/明确
+    // 追忆）或强命中（关键词/≥2 实质词/语义）照常；48h 内新事实
+    // 单命中且是问句也放行（「护照呢」）。
+    const weakSingle = !(item.strongKeyword || item.distinctHits >= 2 || item.similarity >= 0.35 || item.exactNumeric)
+    if (weakSingle && !focusedQuery && !asksExplicitRecall(text) && !asksTopicQuestion(text)) return 0
     return ((item.record.source?.sessionId === sessionId ? 2 : 1) + (1-(now-item.time)/(7*DAY))
       + Math.min(2,factual(item))*0.25 + item.emotionScore*0.15) * item.importance
   }, item => ({sameSession:item.record.source?.sessionId === sessionId, occurredAt:item.time}))
@@ -241,7 +285,7 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     if (item.direct) return Math.max(1,factual(item)) * item.timeFactor
     // topicHit+单词面：明确话题问句（「尾号是多少」）只沾一处词面也
     // 是真在问这件事，计分门与敏感门同一口径，不放行了又计零分。
-    if (!(item.keyword>0||item.matches>=2||item.exactNumeric||item.similarity>=0.6||(asksExplicitRecall(text)&&item.matches>=1)||(item.topicHit&&item.matches>=1))) return 0
+    if (!(item.strongKeyword||item.distinctHits>=2||item.exactNumeric||(item.similarity>=0.5&&(asksTopicQuestion(text)||asksExplicitRecall(text)||focusedQuery||item.distinctHits>=1))||((asksExplicitRecall(text)||asksTopicQuestion(text)||focusedQuery)&&item.distinctHits>=1))) return 0
     const yesterdayBoost = timeRange && item.time >= timeRange.from && item.time < timeRange.to ? 1.5 : 1
     return (factual(item) + (item.exactNumeric?2:0) + item.emotionScore*0.4) * item.timeFactor * item.importance * yesterdayBoost
   }

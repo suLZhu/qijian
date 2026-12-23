@@ -751,11 +751,12 @@ export async function localHandle(path, init) {
           since, forRecall, includeEmbedding: q.get('includeEmbedding') === '1',
           vectorScores: Object.keys(vectorScores).length ? vectorScores : null,
           limit: Math.min(256, Math.max(8, Math.trunc(Number(q.get('limit')) || 128))),
+          deadlineAt: Date.now() + 1800,
         })
         return json(200, {records: result.records, scanned: result.scanned,
           complete: result.complete, truncated: result.truncated,
           eligible: result.eligible, dropped: result.dropped, buckets: result.buckets,
-          reason: result.truncated ? 'candidate-truncated' : '', candidate: true, days})
+          reason: result.scanComplete === false ? 'partial-scan' : result.truncated ? 'candidate-truncated' : '', scanComplete: result.scanComplete !== false, candidate: true, days})
       }
       // 225：单次全量排序后分页缓存（按记忆数据版本失效），每页不再
       // 重读全库 getAll+sort；列表默认不带 embedding（显式 includeEmbedding=1 才带）。

@@ -29,9 +29,12 @@ test('220 repeatWeight 按 repeatWeightAt 半衰期衰减', () => {
   assert.equal(decayedRepeatWeight({ repeatWeight: 0.6 }, now), 0.6, '无时间戳兼容存量')
 })
 
-test('220 facts 门槛：单词面沾边不进，关键词/双词面进', () => {
+test('220 facts 门槛：长句单词面沾边不进，短话题/关键词/双词面进', () => {
   const weak = rec('weak', { title: '桂花', content: '桂花开了' })
-  const hitsWeak = selectMemoryRecall([weak], '桂花', { now }).hits
+  // 2026-12-23 修订：只说「桂花」是短话题句，单命中就是真话题；
+  // 长闲聊里沾一个词才算弱沾边不进 facts。
+  assert.equal(selectMemoryRecall([weak], '桂花', { now }).hits.some(h => h.channel === 'facts'), true)
+  const hitsWeak = selectMemoryRecall([weak], '今天路上看到桂花心情不错晚上想吃火锅', { now }).hits
   assert.equal(hitsWeak.some(h => h.channel === 'facts'), false)
   const strong = rec('strong', { keywords: '桂花糯米藕' })
   const hitsStrong = selectMemoryRecall([strong], '桂花糯米藕', { now }).hits
