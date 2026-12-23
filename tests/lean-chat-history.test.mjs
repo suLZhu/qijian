@@ -29,6 +29,21 @@ test('huge history entries obey a total budget; truncation preserves images, end
   assert.equal(clipLeanHistoryContent('没事啦'),'没事啦')
 })
 
+test('long-message window: chunk lag cannot inflate lean volume past one extra long message',()=>{
+  // 复刻浏览器场景夹具形态：420 条约 683 字的长消息。旧 1.5 倍放宽
+  // 分块多带 5 条，轻量体积达标准 82.5%（25428/30818）；收紧后
+  // 窗口回到预算内的 7 条，召回靠历史索引/旧原文召回补，不靠多带。
+  const body='旧记录。'+'很长的一段日常聊天，'.repeat(75)
+  const history=Array.from({length:420},(_,i)=>({role:i%2?'assistant':'user',content:body}))
+  const start=leanHistoryStart(history)
+  assert.equal(history.length-start,7)
+  const chars=history.slice(start).reduce((sum,m)=>sum+m.content.length,0)
+  assert.ok(chars<=6000,'窗口字数应在预算内，实际 '+chars)
+  // 短消息仍分块滞后保前缀缓存（起点取整到 8 的倍数）。
+  const short=Array.from({length:420},(_,i)=>({role:'user',content:'短句'+i}))
+  assert.equal(leanHistoryStart(short)%8,0)
+})
+
 test('explicit questions about older chats reopen search without turning ordinary greetings into searches',()=>{
   assert(asksForOlderChat('你还记得我们在灯塔那次吗？'))
   assert(asksForOlderChat('帮我查聊天记录里的那句话'))

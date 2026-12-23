@@ -43,10 +43,12 @@ export function leanHistoryStart(history) {
   }
   const chunked=chunkedStart(start)
   if(chunked<start){
-    // 分块多带的消息若把字数撑过预算 1.5 倍就不分块，长消息窗口保持原样。
+    // 分块多带的消息总量最多抵一条长消息（perMessage）：旧的 1.5 倍
+    // 放宽在长消息窗口把轻量体积撑到标准的 82.5%，轻量名存实亡；
+    // 短消息分块多带几条仍远低于此线，前缀缓存不受影响。
     let extra=0
     for(let i=chunked;i<start;i++)extra+=Math.min(LEAN_HISTORY_LIMITS.perMessage,conversationTextWithVoice(list[i]).length)
-    if(total+extra>LEAN_HISTORY_LIMITS.chars*1.5)return start
+    if(total+extra>LEAN_HISTORY_LIMITS.chars+LEAN_HISTORY_LIMITS.perMessage)return start
   }
   return chunked
 }

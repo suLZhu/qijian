@@ -48,7 +48,12 @@ final class AutonomyWakeStore {
                 if (at > now && (earliest == 0 || at < earliest)) earliest = at;
             }
         } catch (Exception ignored) {}
-        if (earliest == 0) { am.cancel(pending(c)); return false; }
+        if (earliest == 0) {
+            am.cancel(pending(c));
+            // 无未来条目时清掉过期 nextAt，状态面板不报一个已过去的时刻。
+            prefs(c).edit().remove("nextAt").apply();
+            return false;
+        }
         if (canExact(c)) {
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, earliest, pending(c));
         } else {

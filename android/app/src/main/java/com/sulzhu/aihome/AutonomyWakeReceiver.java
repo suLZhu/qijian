@@ -15,7 +15,16 @@ public class AutonomyWakeReceiver extends BroadcastReceiver {
             AutonomyWakeWorker.enqueue(context);
             return;
         }
-        ContextCompat.startForegroundService(context,
-            new Intent(context, AutonomyWakeService.class));
+        try {
+            ContextCompat.startForegroundService(context,
+                new Intent(context, AutonomyWakeService.class));
+        } catch (RuntimeException rejected) {
+            // 无精确闹钟授权时普通闹钟不豁免后台 FGS 限制，启动会被系统
+            // 拒绝抛 ForegroundServiceStartNotAllowedException：不崩接收器，
+            // 留一条可点开的通知并重排下一次，唤醒不无声丢失。
+            AutonomyWakeService.postFallbackNotification(context);
+            AutonomyWakeStore.rearm(context);
+            AutonomyWakeWorker.enqueue(context);
+        }
     }
 }

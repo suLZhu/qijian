@@ -80,6 +80,18 @@ test('哨兵到期推进不反复唤醒；面板取消哨兵真停', async () =>
   assert.equal(readLife('a', s).sentinel.state, 'watching')
 })
 
+test('锁屏唤醒兜底：FGS 被拒不崩、进程已死通知留驻、过期 nextAt 清除', () => {
+  const read = p => readFileSync(new URL(p, import.meta.url), 'utf8')
+  const receiver = read('../android/app/src/main/java/com/sulzhu/aihome/AutonomyWakeReceiver.java')
+  assert.ok(receiver.includes('catch (RuntimeException'), '接收器须兜住 FGS 启动拒绝')
+  assert.ok(receiver.includes('postFallbackNotification'), '被拒后留可点开通知')
+  const service = read('../android/app/src/main/java/com/sulzhu/aihome/AutonomyWakeService.java')
+  assert.ok(service.includes('STOP_FOREGROUND_DETACH'), '轻推不到 JS 时通知留驻不消失')
+  assert.ok(service.includes('removeCallbacks(stopTask)'), '重复唤醒顺延同一次停机')
+  const store = read('../android/app/src/main/java/com/sulzhu/aihome/AutonomyWakeStore.java')
+  assert.ok(store.includes('remove("nextAt")'), '无未来条目清过期 nextAt')
+})
+
 test('后台唤醒不拉界面：服务只通知+轻推 JS，到期任务后台静默跑', () => {
   const service = readFileSync(new URL('../android/app/src/main/java/com/sulzhu/aihome/AutonomyWakeService.java', import.meta.url), 'utf8')
   assert.ok(!/startActivity\(open\)/.test(service), '唤醒服务不得 startActivity 拉前台')
