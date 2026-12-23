@@ -172,14 +172,18 @@ export function autonomyGateState(state,{now=Date.now(),timeZone}={}){
   const clock=localClock(now,timeZone)
   const usedToday=p.day===clock.day?(p.counts?.message||0):0
   const cap=Number.isFinite(p.dailyMessageCap)?p.dailyMessageCap:30
-  if(!p.enabled)return {allowed:false,reason:'disabled',retryAt:0,usedToday,cap,
+  // 「允许主动发消息」不只拦脉冲消息：工作流/追问/每日闹钟的投递同样
+  // 是主动发消息，开关关时三条线暂缓（不烧整轮）；脉冲的状态/邀约
+  // 等非消息动作不受影响。allowed 本身仍只管总开关/免打扰/上限。
+  const messagesAllowed=p.allowMessages===true
+  if(!p.enabled)return {allowed:false,reason:'disabled',retryAt:0,usedToday,cap,messagesAllowed,
     message:'自主生活总开关已关：工作流、追问、查岗全部暂停'}
-  if(quietAt(p,clock))return {allowed:false,reason:'quiet',retryAt:pulseQuietUntil(p,now,timeZone),usedToday,cap,
+  if(quietAt(p,clock))return {allowed:false,reason:'quiet',retryAt:pulseQuietUntil(p,now,timeZone),usedToday,cap,messagesAllowed,
     message:'免打扰时段（'+p.quietStart+'–'+p.quietEnd+'）：工作流、追问、查岗全部暂停'}
   if(usedToday>=cap)return {allowed:false,reason:'daily-cap',
-    retryAt:now+((24*60-(clock.hour*60+clock.minute))*MIN),usedToday,cap,
+    retryAt:now+((24*60-(clock.hour*60+clock.minute))*MIN),usedToday,cap,messagesAllowed,
     message:'今日主动消息已达上限（'+usedToday+'/'+cap+'）：工作流、追问、查岗暂停到明天'}
-  return {allowed:true,reason:'',retryAt:0,usedToday,cap,message:''}
+  return {allowed:true,reason:'',retryAt:0,usedToday,cap,messagesAllowed,message:''}
 }
 export function autonomyGate(assistantId,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
   return autonomyGateState(readPulse(assistantId,storage),{now,timeZone})
@@ -338,7 +342,13 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     const eligible=eligibleActions(next,dominant,started,!p.runId&&started-p.nextAt<=CALL_DUE_GRACE)
     const delta=Math.round(next.drives[dominant]-p.drives[dominant])
     const canRun=typeof decide==='function'&&typeof apply==='function'
-    p=schedule({...next,runId:'',leaseUntil:0},started,false,random)
+    // force 唤醒（工作流/追问/查岗到期）不等于脉冲到期：脉冲没到期时
+    // 不重排它的随机窗口（否则查岗每 5 分钟把脉冲永远推后），并把
+    // pulseDue 交给 decide——查岗/暂缓追问只推进各自时钟，不跌落成
+    // 整轮 own-time 烧量。nextAt 为 0（从未排过）时照常首排。
+    const pulseDue=p.nextAt>0&&p.nextAt<=started
+    p=(pulseDue||!p.nextAt)?schedule({...next,runId:'',leaseUntil:0},started,false,random)
+      :{...next,runId:'',leaseUntil:0}
     if(!canRun){
       save(id,push(p,{at:started,kind:'scored',dominant,delta}),storage)
       return null
@@ -346,7 +356,7 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     const sequence=p.sequence+1,claim=String(started)+'-'+sequence
     const leased={...p,runId:claim,leaseUntil:started+LEASE,sequence}
     if(!save(id,push(leased,{at:started,kind:'decision',dominant,delta}),storage))return null
-    return {claim,started,drives:next.drives,dominant,eligible}
+    return {claim,started,drives:next.drives,dominant,eligible,pulseDue}
   }
   async function tick(id,environment={},options={}){
     const background=!!options.background
@@ -373,7 +383,7 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
       if(latest.runId!==claim.claim)return
       // Persist the recurrence before awaiting the model for crash recovery; in the
       // normal path anchor that same random interval to completion, not initiation.
-      const elapsed=clamp(where-claim.started,LEASE)
+      const elapsed=claim.pulseDue?clamp(where-claim.started,LEASE):0
       latest={...latest,runId:'',leaseUntil:0,nextAt:latest.nextAt+elapsed,
         windowStart:latest.windowStart+elapsed,windowEnd:latest.windowEnd+elapsed}
       if(reset)latest={...latest,drives:{...latest.drives,[claim.dominant]:15}}
@@ -391,7 +401,7 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     let applied=false,errorWhileApplying=false
     try{
       if(!current())return false
-      const answer=await untilAbort(()=>decide({assistantId:id,dominant:claim.dominant,drives:claim.drives,eligible:claim.eligible,signal,turnId:claim.claim}))
+      const answer=await untilAbort(()=>decide({assistantId:id,dominant:claim.dominant,drives:claim.drives,eligible:claim.eligible,signal,turnId:claim.claim,pulseDue:claim.pulseDue}))
       if(!current()){release(now(),{kind:globalThis.document?.hidden&&!background?'silent':undefined});return false}
       const requested=decisionArray(answer)
       const actions=parsePulseDecision({actions:requested},claim.eligible)

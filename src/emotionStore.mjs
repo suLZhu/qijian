@@ -132,9 +132,11 @@ export async function restoreTurnEmotions(rows, db, { replace = false } = {}) {
     return {key,row:{...row,state}}
   })
   db ??= await warmupLocalMemory()
+  // 恢复写入走 journal（P1）：固定目录/Latent 副本靠 outbox 同步，
+  // 直写绕过 journal 会让副本停在恢复前一代拼代。
   const transaction = (entries,apply) => new Promise((resolve,reject)=>{
-    const tx = db.transaction('emotionStates','readwrite')
-    const store = tx.objectStore('emotionStates')
+    const tx = db.transaction(journalStores(['emotionStates']),'readwrite')
+    const store = journalStore(tx,'emotionStates')
     const changes = []
     let failure
     for (const entry of entries) {
@@ -156,8 +158,8 @@ export async function restoreTurnEmotions(rows, db, { replace = false } = {}) {
   if (replace) {
     const incomingKeys = new Set(incoming.map(entry => JSON.stringify(entry.key)))
     const deletions = await new Promise((resolve,reject)=>{
-      const tx = db.transaction('emotionStates','readwrite')
-      const store = tx.objectStore('emotionStates')
+      const tx = db.transaction(journalStores(['emotionStates']),'readwrite')
+      const store = journalStore(tx,'emotionStates')
       const read = store.getAll(); const changed = []
       read.onsuccess=()=>{
         for (const row of read.result||[]) {

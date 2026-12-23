@@ -4,7 +4,7 @@ import {autonomousLockContext,createAutonomousLockRuntime,parseAutonomousDecisio
 
 const now=1765152000000
 const before=now-121*60000
-const good={enabled:true,assistantId:'a',pkg:'com.fixture.chosen',packages:['com.fixture.chosen','com.fixture.other'],label:'测试应用',session:'once',eligible:true,foregroundSince:now-2*60000,lockedUntil:0,hasPin:true,accessibility:true}
+const good={enabled:true,assistantId:'assistant-yanweixi',owners:['assistant-yanweixi'],pkg:'com.fixture.chosen',packages:['com.fixture.chosen','com.fixture.other'],label:'测试应用',session:'once',eligible:true,foregroundSince:now-2*60000,lockedUntil:0,hasPin:true,accessibility:true}
 
 test('requires user opt-in, two hours of inactivity and eligible selected foreground use',()=>{
   assert.equal(autonomousLockContext(good,before,now).idleMinutes,121)
@@ -36,12 +36,12 @@ test('sends only the eligible app and durations; only one intervention per quiet
   const args={
     clock:()=>now,storage:()=>state,readState:async()=>good,lastUserAt:()=>before,
     requestDecision:async(assistant,context)=>{
-      assert.equal(assistant,'a')
+      assert.equal(assistant,'assistant-yanweixi')
       assert.deepEqual(context,{app:'测试应用',idleMinutes:121,foregroundMinutes:2})
       requests++;return '{"action":"lock","minutes":20}'
     },
     apply:async spec=>{applied.push(spec);return true},
-    publish:async(assistant,decision)=>{assert.equal(assistant,'a');assert.equal(decision.minutes,20);published++},
+    publish:async(assistant,decision)=>{assert.equal(assistant,'assistant-yanweixi');assert.equal(decision.minutes,20);published++},
   }
   const runtime=createAutonomousLockRuntime(args)
   await Promise.all([runtime.tick(),runtime.tick()])
@@ -84,4 +84,38 @@ test('chat app lock is mounted by device consent and assistant ownership, not te
   for(const args of [{app:'',minutes:10},{app:'抖音',minutes:60},{app:'抖音',minutes:'10'},{app:'抖音',minutes:10,assistantId:'other'}]){
     assert.equal(normalizeChatAppLockArgs(args),null)
   }
+})
+
+test('duty 身份对齐：言朔规则不由晏未晞执法，言朔查岗只提醒不上锁',async()=>{
+  const {appLockToolSchemas,lockPackagesFor}=await import('../src/autonomousAppLock.mjs')
+  // status 工具 schema 与挂载同源
+  assert.deepEqual(appLockToolSchemas({canLock:true,canQuery:true,canUnlock:true}).map(t=>t.function.name),
+    ['autonomous_app_lock','autonomous_app_lock_status','autonomous_app_unlock'])
+  const dual={...good,assistantId:'assistant-yanshuo',owners:['assistant-yanweixi','assistant-yanshuo'],
+    packages:['com.fixture.chosen'],packagesByOwner:{'assistant-yanweixi':['com.fixture.other'],'assistant-yanshuo':['com.fixture.chosen']}}
+  assert.deepEqual(lockPackagesFor(dual,'assistant-yanweixi'),['com.fixture.other'])
+  // pkg 只在言朔名单、晏未晞在查岗：duty=晏未晞但名单不含 pkg，不借言朔名单执法
+  let requests=0
+  const runtime=createAutonomousLockRuntime({
+    clock:()=>now,storage:()=>undefined,readState:async()=>dual,lastUserAt:()=>before,
+    sentinelWatching:()=>'assistant-yanweixi',
+    requestDecision:async()=>{requests++;return '{"action":"lock","minutes":10}'},
+    apply:async()=>{throw Error('不应执法')},
+  })
+  await runtime.tick();assert.equal(requests,0)
+  // 言朔查岗、pkg 在他名单：决定 lock 也只降级提醒，不上锁
+  const published=[]
+  const runtime2=createAutonomousLockRuntime({
+    clock:()=>now,storage:()=>undefined,readState:async()=>dual,lastUserAt:()=>before,
+    sentinelWatching:()=>'assistant-yanshuo',
+    requestDecision:async(id)=>{assert.equal(id,'assistant-yanshuo');return '{"action":"lock","minutes":10,"message":"先别刷了"}'},
+    apply:async()=>{throw Error('言朔不能上锁')},
+    publish:async(id,decision)=>published.push([id,decision]),
+  })
+  await runtime2.tick()
+  assert.deepEqual(published,[['assistant-yanshuo',{action:'remind',message:'先别刷了'}]])
+  // canMount 看本人名单+本人开启
+  assert.equal(canMountChatAppLock({...dual,usageAccess:true},'assistant-yanweixi'),true)
+  assert.equal(canMountChatAppLock({...dual,usageAccess:true,owners:['assistant-yanshuo']},'assistant-yanweixi'),false)
+  assert.equal(canMountChatAppLock({...dual,usageAccess:true,packagesByOwner:{'assistant-yanweixi':[]}},'assistant-yanweixi'),false)
 })

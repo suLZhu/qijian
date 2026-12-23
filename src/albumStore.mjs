@@ -1,3 +1,4 @@
+import {localDayKey} from './timeContext.mjs'
 import { warmupLocalMemory } from './memoryDatabase.mjs'
 import { MEMORY_SCOPE, memoryScope } from './memorySchema.mjs'
 import { journalStore,journalStores } from './memoryJournal.mjs'
@@ -52,7 +53,7 @@ export async function albumAsset(row,db){
     tx.onabort=()=>reject(tx.error)
   })
 }
-export async function addAlbumPhoto(person,blob,{note='',date=new Date().toISOString().slice(0,10),pinned=false,
+export async function addAlbumPhoto(person,blob,{note='',date=localDayKey(),pinned=false,
   savedBy,sourceKind,sourceMessageId,sourceConversationId,sourceSenderName,sourceAt,sourceName,
   sharedFromAssistantId,sharedFromName,originPhotoId,idempotencyKey}={},db,partition){
   if(!person || !blob || blob.size<8 || blob.size>ALBUM_LIMIT || !Object.hasOwn(types,blob.type))throw Error('请选择 12 MB 以内的 JPEG、PNG、WebP 或 GIF')
@@ -235,8 +236,10 @@ export async function restoreAlbumSnapshot(snapshot,{replace=false}={},db){
   }
   db ??= await warmupLocalMemory()
   const run=apply=>new Promise((resolve,reject)=>{
-    const tx=db.transaction(['albums','albumAssets'],'readwrite')
-    const albums=tx.objectStore('albums'),assets=tx.objectStore('albumAssets')
+    // 恢复写入走 journal（P1）：albums 行进 outbox 同步目录副本，
+    // 直写会让副本停在恢复前一代拼代（albumAssets 本地原件不 journal）。
+    const tx=db.transaction(journalStores(['albums','albumAssets']),'readwrite')
+    const albums=journalStore(tx,'albums'),assets=tx.objectStore('albumAssets')
     const readRows=albums.getAll(),readAssets=assets.getAll()
     let result,failure,pending=2
     const start=()=>{

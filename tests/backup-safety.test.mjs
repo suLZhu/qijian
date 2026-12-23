@@ -33,7 +33,7 @@ function memoryStorage(seed = {}) {
 }
 function payloadFixture(marker) {
   const payload = makeBackupEnvelope('full', {
-    'ai-home.conversations': JSON.stringify([{ id: 'c-' + marker }]),
+    'ai-home.conversations': JSON.stringify({ a: [{ id: 'c-' + marker, messages: [] }] }),
     'ai-home.messages': JSON.stringify({ ['c-' + marker]: [{ role: 'user', content: '聊天-' + marker }] }),
     'ai-home.local.memoryRecords': JSON.stringify([{ id: 'm-' + marker, text: '记忆-' + marker }]),
     'ai-home.vendors': JSON.stringify([{ id: 'v-' + marker }]),
@@ -109,7 +109,7 @@ async function restoreBundleContent(content) {
   const merged = mergeCategoryPayloads(await decodeBundle(bundle))
   const local = localKeysForRestore(merged, 'full')
   const storage = memoryStorage({
-    'ai-home.conversations': '[{"id":"current"}]',
+    'ai-home.conversations': '{"a":[{"id":"current","messages":[]}]}',
     'ai-home.local.memoryRecords': '[{"id":"current-memory"}]',
   })
   await executeBackupRestore({
@@ -120,7 +120,7 @@ async function restoreBundleContent(content) {
   return { storage, bundle, merged }
 }
 function assertRestoredMarker(storage, marker) {
-  assert.equal(storage.getItem('ai-home.conversations'), JSON.stringify([{ id: 'c-' + marker }]))
+  assert.equal(storage.getItem('ai-home.conversations'), JSON.stringify({ a: [{ id: 'c-' + marker, messages: [] }] }))
   assert.match(storage.getItem('ai-home.messages'), new RegExp('聊天-' + marker))
   assert.match(storage.getItem('ai-home.local.memoryRecords'), new RegExp('记忆-' + marker))
 }
@@ -225,7 +225,7 @@ test('每日增量成功不删最后一份完整恢复点，且只恢复本次�
   const { storage: restored, merged } = await restoreBundleContent(dailyContent)
   assert.equal(merged.data.local['ai-home.conversations'], undefined)
   assert.match(restored.getItem('ai-home.local.memoryRecords'), /记忆-new/)
-  assert.equal(restored.getItem('ai-home.conversations'), '[{"id":"current"}]')
+  assert.equal(restored.getItem('ai-home.conversations'), '{"a":[{"id":"current","messages":[]}]}')
   // 每周束四类齐全，标签才是「全部」，且仍能真恢复整份。
   const weeklyContent = await bridge.diskContent(weeklyName)
   assert.equal(bundleRestoreLabel(parseBundle(weeklyContent).categories), '全部')
@@ -303,7 +303,7 @@ test('自动快照失败不清理超额旧份，成功后才轮换到保留份�
 
 test('诊断原始查询与片段不进常规备份，正常聊天记忆不受影响', () => {
   const storage = memoryStorage({
-    'ai-home.conversations': '[{"id":"c1"}]',
+    'ai-home.conversations': '{"a":[{"id":"c1","messages":[]}]}',
     'ai-home.messages': '{"c1":[{"role":"user","content":"你好"}]}',
     'ai-home.local.memoryRecords': '[{"id":"m1","text":"正常记忆"}]',
     'ai-home.memoryDebug.v1.assistant-a': JSON.stringify([{ query: '原始查询', layers: [{ name: '召回', text: '记忆片段' }] }]),
@@ -314,7 +314,7 @@ test('诊断原始查询与片段不进常规备份，正常聊天记忆不受�
   })
   const full = collectBackupLocal(storage, 'full')
   for (const key of Object.keys(full)) assert.ok(!/memoryDebug|requestDiag|toolDebug|genDebug|bootDiag/.test(key), key)
-  assert.equal(full['ai-home.conversations'], '[{"id":"c1"}]')
+  assert.equal(full['ai-home.conversations'], '{"a":[{"id":"c1","messages":[]}]}')
   assert.match(full['ai-home.local.memoryRecords'], /正常记忆/)
   assert.deepEqual(Object.keys(collectBackupLocal(storage, 'memory')), ['ai-home.local.memoryRecords'])
   // 上游 payload 混入诊断键时，分类切分也剥掉；老备份恢复同样不带回。
@@ -345,7 +345,7 @@ test('备份中心每日行文案：恢复本次变化，不冒充完整恢复�
 // ── 手动备份保护（2026-12-19 拍板）：异名写入 + 回读校验，失败不动旧份 ──
 async function restoreManualContent(content) {
   const payload = parseBackup(content)
-  const storage = memoryStorage({ 'ai-home.conversations': '[{"id":"current"}]' })
+  const storage = memoryStorage({ 'ai-home.conversations': '{"a":[{"id":"current","messages":[]}]}' })
   await executeBackupRestore({
     storage, local: localKeysForRestore(payload, 'full'),
     applyIndexed: async () => async () => {}, syncServer: async () => {},

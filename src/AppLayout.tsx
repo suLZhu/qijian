@@ -1,4 +1,5 @@
 import type {AvatarFrameTheme} from './ThemeAvatarFrames'
+import {localDayKey} from './timeContext.mjs'
 import './ThemeAvatarFrames.css'
 import LaunchSplash from './LaunchSplash'
 import {writeClipboardText} from './nativeSystem.mjs'
@@ -485,7 +486,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       const blob=await response.blob()
       const nearby=actualMessages.slice(0,actualMessages.indexOf(message)+1).reverse().find(row=>row.content?.trim())
       const line=nearby?.content.trim().split(/[。！？\n]/)[0].slice(0,160)||'来自聊天图片'
-      const date=message.at?.slice(0,10)
+      const date=message.at?localDayKey(message.at):undefined
       await addAlbumPhoto(person,blob,{note:line,...(/^\d{4}-\d{2}-\d{2}$/.test(date||'')?{date}: {})})
       setAlbumNotice({scope,text:'已存入相册'})
     }catch(error){const text=error instanceof Error?error.message:'无法保存照片';setAlbumNotice({scope,text,failed:true});recordUserNotice(text,'短暂提示 · 相册')}
@@ -993,7 +994,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}
         <PaperFooterPrint slot={paperSlot}/>
-        <PhoneDesktop sugarOwner={person} onSwitchInfo={setPhoneSwitchInfo} detailIcons={Boolean(sceneTheme)} desktopTop={<PhoneCalendar assistants={data.assistants}/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}
+        <PhoneDesktop userName={props.userName} sugarOwner={person} onSwitchInfo={setPhoneSwitchInfo} detailIcons={Boolean(sceneTheme)} desktopTop={<PhoneCalendar assistants={data.assistants}/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}
           candyMessageExists={target=>{
             // 删会话/删消息不清糖：快照保留，这里只判定原消息还在不在，
             // 不在了糖果柜界面明示已删，不假装能跳回。

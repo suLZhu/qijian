@@ -2,7 +2,7 @@
 //
 // 书房：晏未晞、言朔各自独立（日记/灵感/收藏/草稿/作品/愿望/
 // 文件夹），默认不互开——工具层按 assistantId 隔离，未分享的单件对方
-// 读不到也列不到；可单件分享给顾惟（'user'）或对方（对方 assistantId）。
+// 读不到也列不到；可单件分享给用户（'user'）或对方（对方 assistantId）。
 // 顾惟的界面能看两人书房，但明确分区，不混排。
 //
 // 共读小屋：三人共同书架，各自独立进度与批注；批注公开/私密、可回复；
@@ -449,7 +449,7 @@ export const isStudyTool = name => STUDY_TOOL_NAMES.includes(name)
 export function studyToolSchemas() {
   return [
     def('study_room',
-      '你的书房（只属于你，另一位默认看不到；他能在界面分区查看）。日记/灵感/收藏/草稿/作品/愿望/文件夹都放这里，自己增删改整理归档，权限全开不用先问。operation=list 看自己书房+对方分享给你的单件；read 读一件（自己的或对方分享给你的，未分享的对方单件读不到）；create/update/delete 管理单件（kind: diary日记/inspiration灵感/collection收藏/draft草稿/work作品/wish愿望）；share/unshare 把单件分享给顾惟（shareTo=user）或对方（shareTo=peer）或取消；folder_create/folder_rename/folder_delete 管文件夹（删文件夹不删里面的单件）。',
+      '你的书房（只属于你，另一位默认看不到；他能在界面分区查看）。日记/灵感/收藏/草稿/作品/愿望/文件夹都放这里，自己增删改整理归档，权限全开不用先问。operation=list 看自己书房+对方分享给你的单件；read 读一件（自己的或对方分享给你的，未分享的对方单件读不到）；create/update/delete 管理单件（kind: diary日记/inspiration灵感/collection收藏/draft草稿/work作品/wish愿望）；share/unshare 把单件分享给用户（shareTo=user）或对方（shareTo=peer）或取消；folder_create/folder_rename/folder_delete 管文件夹（删文件夹不删里面的单件）。',
       {
         operation: { type: 'string', enum: ['list', 'read', 'create', 'update', 'delete', 'share', 'unshare', 'folder_create', 'folder_rename', 'folder_delete'] },
         id: { type: 'string', description: '单件或文件夹 id（read/update/delete/share/folder_rename/folder_delete 时）' },
@@ -458,14 +458,14 @@ export function studyToolSchemas() {
         folderId: { type: ['string', 'null'], description: '放进哪个文件夹，null 移出' },
         tags: { type: 'array', items: { type: 'string' } },
         archived: { type: 'boolean' },
-        shareTo: { type: 'string', description: 'user=分享给顾惟，peer=分享给另一位，或直接填对方名字/id' },
+        shareTo: { type: 'string', description: 'user=分享给用户，peer=分享给另一位，或直接填对方名字/id' },
         name: { type: 'string', description: '文件夹名' },
         query: { type: 'string', description: 'list 时按标题/正文关键词过滤' },
         offset: { type: 'number', description: 'read 长正文时分页起点' },
         limit: { type: 'number', description: 'read 每段字数，默认 4000' },
       }, ['operation']),
     def('coread_shelf',
-      '共读小屋的共同书架（三人共享）。operation=list 看书架和各自进度；shelve 上架一本书（title+text 粘贴正文，自动分章；长文分册上架）；remove 下架（连带进度批注书评一起删，慎用）。想自己读就上架后用 coread_read 按章读，工作流唤醒时也可以自己来读几章。',
+      '共读小屋的共同书架（三人共享）。operation=list 看书架和各自进度；shelve 上架一本书（title+text 粘贴正文，自动分章；长文分册上架）；remove 下架（只能下架自己上架、且别人还没读/批注/写书评的书，不连带删对方的进度批注）。想自己读就上架后用 coread_read 按章读，工作流唤醒时也可以自己来读几章。',
       {
         operation: { type: 'string', enum: ['list', 'shelve', 'remove'] },
         id: { type: 'string', description: 'remove 时的书 id' },
@@ -482,7 +482,7 @@ export function studyToolSchemas() {
         revealSpoilers: { type: 'boolean', description: '明确想看未读到位置的批注才填 true' },
       }, ['bookId']),
     def('coread_progress',
-      '你的共读进度（与另一位和顾惟各自独立）。operation=get 看自己进度；set 设定读到第几章第几字；finish 标记读完（之后批注不再遮蔽）。',
+      '你的共读进度（与另一位和用户各自独立）。operation=get 看自己进度；set 设定读到第几章第几字；finish 标记读完（之后批注不再遮蔽）。',
       {
         operation: { type: 'string', enum: ['get', 'set', 'finish'] },
         bookId: { type: 'string' },
@@ -513,7 +513,7 @@ export function studyToolSchemas() {
 
 function resolveShareTarget(shareTo, assistantId, assistants) {
   const raw = trimmed(shareTo, 80)
-  if (!raw) throw Error('分享需要 shareTo：user（顾惟）或 peer（另一位）')
+  if (!raw) throw Error('分享需要 shareTo：user（用户）或 peer（另一位）')
   if (raw === 'user' || raw === USER_READER_ID) return USER_READER_ID
   const peer = (assistants || []).find(row => row.id !== assistantId)
   if (raw === 'peer') {
@@ -522,10 +522,10 @@ function resolveShareTarget(shareTo, assistantId, assistants) {
   }
   const named = (assistants || []).find(row => row.id === raw || row.name === raw)
   if (named && named.id !== assistantId) return named.id
-  throw Error('分享对象只能是顾惟（user）或另一位助手（peer），不能分享给自己或不存在的人')
+  throw Error('分享对象只能是用户（user）或另一位助手（peer），不能分享给自己或不存在的人')
 }
 
-function runStudyRoom(state, assistantId, assistants, args) {
+function runStudyRoom(state, assistantId, assistants, args, userName = '用户') {
   const study = studyOf(state, assistantId)
   const operation = String(args.operation || '')
   const now = new Date().toISOString()
@@ -577,7 +577,7 @@ function runStudyRoom(state, assistantId, assistants, args) {
     if (!trimmed(args.title, 200) && !trimmed(args.body, 1000)) throw Error('新建单件需要标题或正文')
     if (item.folderId && !study.folders.some(f => f.id === item.folderId)) item.folderId = null
     study.items.unshift(item)
-    return { changed: true, result: { ok: true, item: itemBrief(item), message: '已放进你的书房（默认只有你和顾惟界面分区可见，对方看不到）' } }
+    return { changed: true, result: { ok: true, item: itemBrief(item), message: '已放进你的书房（默认只有你和用户界面分区可见，对方看不到）' } }
   }
   if (operation === 'folder_create') {
     if (study.folders.length >= MAX_FOLDERS_PER_STUDY) throw Error('文件夹已达上限')
@@ -624,7 +624,7 @@ function runStudyRoom(state, assistantId, assistants, args) {
     if (operation === 'share' && !item.sharedTo.includes(target)) item.sharedTo.push(target)
     if (operation === 'unshare') item.sharedTo = item.sharedTo.filter(row => row !== target)
     item.updatedAt = now
-    const targetName = target === USER_READER_ID ? '顾惟'
+    const targetName = target === USER_READER_ID ? (userName || '用户')
       : (assistants || []).find(row => row.id === target)?.name || '对方'
     return {
       changed: true,
@@ -679,6 +679,14 @@ function runCoread(state, assistantId, name, args, resultCap) {
     }
     if (args.operation === 'remove') {
       const book = findBook(state, args.id)
+      // 删书不连带对方：不是自己上架的不能删；别人已有进度/批注/书评
+      // 时也不能删（那会把对方的阅读痕迹一起抹掉），请用户在界面下架。
+      if (book.addedBy !== assistantId) throw Error('这本书不是你上架的，不能替别人下架；想下架请让他在共读小屋操作')
+      const othersTouched =
+        Object.values(state.shelf.progress).some(row => row.bookId === book.id && row.readerId !== assistantId) ||
+        state.shelf.annotations.some(row => row.bookId === book.id && row.authorId !== assistantId) ||
+        state.shelf.reviews.some(row => row.bookId === book.id && row.authorId !== assistantId)
+      if (othersTouched) throw Error('别人已经在读这本书（有进度/批注/书评），下架会连带删掉对方的痕迹，已拦下；请让他在共读小屋确认下架')
       state.shelf.books = state.shelf.books.filter(row => row.id !== book.id)
       state.shelf.annotations = state.shelf.annotations.filter(row => row.bookId !== book.id)
       state.shelf.reviews = state.shelf.reviews.filter(row => row.bookId !== book.id)
@@ -922,9 +930,9 @@ export function mutateStudyState(context, change) {
 }
 
 // 工具执行入口：load/save 由调用方注入（App 走重键层，测试走内存）。
-export async function runStudyTool(name, args, { assistantId, assistants = [], load, save, resultCap = 6000 }) {
+export async function runStudyTool(name, args, { assistantId, assistants = [], load, save, resultCap = 6000, userName }) {
   if (!assistantId) throw Error('书房工具需要当前助手身份')
   return studyTransaction({ load, save }, state => name === 'study_room'
-    ? runStudyRoom(state, assistantId, assistants, args || {})
+    ? runStudyRoom(state, assistantId, assistants, args || {}, userName)
     : runCoread(state, assistantId, name, args || {}, resultCap))
 }

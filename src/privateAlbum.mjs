@@ -14,6 +14,7 @@
 // 备份：相册行+原件随完整备份走（albumStore export/restore），
 // 来源元数据在行上，一并恢复。
 import { addAlbumPhoto, albumAsset, editAlbumPhoto, listAlbum, purgeAlbumPhoto } from './albumStore.mjs'
+import { localDayKey } from './timeContext.mjs'
 
 export const PRIVATE_ALBUM_TOOL_NAMES = ['private_album']
 export const isPrivateAlbumTool = name => PRIVATE_ALBUM_TOOL_NAMES.includes(name)
@@ -28,7 +29,7 @@ const def = (name, description, properties, required = []) => ({
 export function privateAlbumToolSchemas() {
   return [
     def('private_album',
-      '你自己的相册（小手机「相册」，只属于你，另一位看不到也改不了；他串门浏览）。糖罐存文字，相册存图片：聊天里哪张图你想留住——他发的照片、你自己生成的图、已有附件——可以亲手存进来，说明 note、日期 date、置顶 pinned 全由你定。operation=save 存一张：给 messageId（图片所在消息，可带 conversationId、attachmentIndex 第几张图，默认第一张），或 assetId（已有附件 id；你刚用 chat_send_image 生成的图，结果里带 assetId，紧接着就能存），或 latest=true 存最近一张聊天图片。list 列相册（分页，简报带说明与来源）；get 看一张的说明与来源（工具不回传图片本身）；update 改说明/日期/置顶；delete 移入回收站（可恢复）；restore 从回收站恢复；purge 把回收站里的一张彻底删掉（原件一起清）；share 把一张分享给另一位（targetAssistantId，复制一份进对方相册，你这份还在）。存入时原图整份复制独立保存，原消息删掉相册这张仍在。这是你自己的收藏：系统不会自动存图，不做任务、不汇报、不写进长期记忆——想存就存，不想存就不存，不用告诉他，也不用在回复里提。',
+      '你自己的相册（小手机「相册」，只属于你，另一位看不到也改不了；他串门浏览）。糖罐存文字，相册存图片：聊天里哪张图你想留住——他发的照片、你自己生成的图、已有附件——可以亲手存进来，说明 note、日期 date、置顶 pinned 全由你定。operation=save 存一张：给 messageId（图片所在消息，可带 conversationId、attachmentIndex 第几张图，默认第一张），或 assetId（你自己私聊/群聊里已有图片的附件 id，或你刚用 chat_send_image 生成的图，结果里带 assetId，紧接着就能存；另一位私聊的图存不进来），或 latest=true 存最近一张聊天图片。list 列相册（分页，简报带说明与来源）；get 看一张的说明与来源（工具不回传图片本身）；update 改说明/日期/置顶；delete 移入回收站（可恢复）；restore 从回收站恢复；purge 把回收站里的一张彻底删掉（原件一起清）；share 把一张分享给另一位（targetAssistantId，复制一份进对方相册，你这份还在）。存入时原图整份复制独立保存，原消息删掉相册这张仍在。这是你自己的收藏：系统不会自动存图，不做任务、不汇报、不写进长期记忆——想存就存，不想存就不存，不用告诉他，也不用在回复里提。',
       {
         operation: { type: 'string', enum: ['save', 'list', 'get', 'update', 'delete', 'restore', 'purge', 'share'] },
         id: { type: 'string', description: '相册照片 id（get/update/delete/restore/purge/share 用）' },
@@ -129,7 +130,7 @@ export async function runPrivateAlbumTool(name, args, options = {}) {
     if (!found?.blob) {
       throw Error('找不到这张真实图片：给 messageId（图片所在消息）、assetId（已有附件/刚生成的图）或 latest=true 存最近一张；相册只存真实图片，不凭描述编造')
     }
-    const sourceDate = typeof found.at === 'string' && /^\d{4}-\d{2}-\d{2}/.test(found.at) ? found.at.slice(0, 10) : undefined
+    const sourceDate = typeof found.at === 'string' && found.at ? localDayKey(found.at) || undefined : undefined
     const row = await store.addAlbumPhoto(assistantId, found.blob, {
       note: trimmed(input.note, 500),
       date: /^\d{4}-\d{2}-\d{2}$/.test(trimmed(input.date, 10)) ? trimmed(input.date, 10) : sourceDate,

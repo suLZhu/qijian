@@ -7,3 +7,9 @@ export function markRestoreCommittedAwaitingReload():void
 export function isRestoreCommittedAwaitingReload():boolean
 export function clearRestoreCommittedForTests():void
 export function restoreCommittedError(action?:string):Error&{code:string}
+export const RESTORE_JOURNAL_KEY:string
+export function beginRestoreJournal(storage:any,info?:{mode?:string}):string
+export function clearRestoreJournal(storage:any,id:string):void
+export function readRestoreJournal(storage:any):{id:string;at?:number;mode?:string;corrupt?:boolean}|null
+export function leftoverRestoreJournal(storage:any):{id:string;at?:number;mode?:string;corrupt?:boolean}|null
+export function restoreJournalError(action?:string):Error&{code:string}

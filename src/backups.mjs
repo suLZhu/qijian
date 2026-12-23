@@ -7,7 +7,7 @@ import { RELAY_LEDGER_KEY, sanitizeRelayLedgerBackupValue } from './relayLedger.
 export const BACKUP_APP = 'qijian'
 export const BACKUP_VERSION = 1
 export const BACKUP_DIR_LABEL = '下载/栖间/'
-const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.chatStorage.v1','ai-home.local.stateStorage.v1','ai-home.local.stateStorageError','ai-home.local.stateStorageNewer.v1','ai-home.local.heavyVersions.v1','ai-home.local.restoreMirrorCommit.v1','ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key','ai-home.douyin.auth'])
+const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.chatStorage.v1','ai-home.local.stateStorage.v1','ai-home.local.stateStorageError','ai-home.local.stateStorageNewer.v1','ai-home.local.heavyVersions.v1','ai-home.local.restoreMirrorCommit.v1','ai-home.local.restoreJournal.v1','ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key','ai-home.douyin.auth'])
 // 诊断/调试数据不进常规备份：记忆调试面板存的是原始查询与召回片段
 // （ai-home.memoryDebug.v1.<person>），请求诊断/工具调试/生成打点存的是
 // 原始请求与工具返回片段。它们只是本机排查材料，恢复时也不带回
@@ -97,9 +97,61 @@ export function collectBackupLocal(storage, kindId) {
   return out
 }
 
+// 恢复核心键校验（P1）：备份文件/恢复入参里的核心数据键只要出现，
+// 就必须是可解析且形状正确的 JSON——损坏/截断的核心键绝不能落盘
+// 覆盖本机好数据（旧实现只看键名过滤，坏字符串原样 persist，重启
+// 后读侧当空、首写回把损坏原文也抹掉）。非核心键不拦（旧备份兼容）。
+const isPlainObject = value => !!value && typeof value === 'object' && !Array.isArray(value)
+const objectOfArrays = value => isPlainObject(value) && Object.values(value).every(row => Array.isArray(row))
+const CORE_RESTORE_KEYS = {
+  'ai-home.local.state': isPlainObject,
+  'ai-home.conversations': objectOfArrays,
+  'ai-home.messages': objectOfArrays,
+  'ai-home.activeConversationIds': value => isPlainObject(value) && Object.values(value).every(row => typeof row === 'string'),
+  'ai-home.memory': isPlainObject,
+  'ai-home.memoryEntries': objectOfArrays,
+  'ai-home.prompt': isPlainObject,
+  'ai-home.characters': isPlainObject,
+  'ai-home.worldEntries': value => Array.isArray(value) || objectOfArrays(value),
+  'ai-home.worldbook': isPlainObject,
+  'ai-home.projects': Array.isArray,
+  'ai-home.workflows.v1': value => Array.isArray(value) || isPlainObject(value),
+  'ai-home.miniPhone.v1': isPlainObject,
+  'ai-home.study.v1': isPlainObject,
+  'ai-home.candy.v1': isPlainObject,
+  'ai-home.local.memoryRecords': Array.isArray,
+}
+export const RESTORE_CORE_KEYS = Object.keys(CORE_RESTORE_KEYS)
+export function validateRestoreCoreKeys(local, { replace = false } = {}) {
+  if (!isPlainObject(local)) throw new Error('恢复数据格式无效，未修改本机数据')
+  for (const [key, validate] of Object.entries(CORE_RESTORE_KEYS)) {
+    if (!Object.hasOwn(local, key)) continue
+    const raw = local[key]
+    let value
+    try { value = typeof raw === 'string' && raw ? JSON.parse(raw) : undefined } catch { value = undefined }
+    if (value === undefined || !validate(value))
+      throw new Error('备份核心数据损坏（' + key + ' 无法解析或形状无效），已拒绝恢复，未修改本机数据')
+  }
+  if (replace) {
+    // 回到那一天会删掉备份里没有的键：快照核心键缺失/为空壳时
+    // 绝不执行，否则等于拿空备份清空本机。
+    const raw = local['ai-home.local.state']
+    let state = null
+    try { state = typeof raw === 'string' ? JSON.parse(raw) : null } catch { state = null }
+    const recognized = ['version', 'assistants', 'themePrefs', 'modelConfig', 'conversations', 'messages', 'memoryEntries', 'worldEntries']
+    if (!isPlainObject(state) || !recognized.some(field => Object.hasOwn(state, field)))
+      throw new Error('完整恢复备份缺少有效的核心快照（ai-home.local.state），已拒绝回到那一天，未修改本机数据')
+  }
+  return true
+}
+
 const restoreValue=(key,value)=>key==='ai-home.local.mcp'?sanitizeLatentCatalogForBackup(value)
   :key===RELAY_LEDGER_KEY?sanitizeRelayLedgerBackupValue(value):value
-const sanitizeRestore=out=>Object.fromEntries(Object.entries(out).map(([key,value])=>[key,restoreValue(key,value)]))
+const sanitizeRestore=out=>{
+  const clean=Object.fromEntries(Object.entries(out).map(([key,value])=>[key,restoreValue(key,value)]))
+  validateRestoreCoreKeys(clean)
+  return clean
+}
 
 export function localKeysForRestore(payload, kindId) {
   const kind = backupKind(kindId)

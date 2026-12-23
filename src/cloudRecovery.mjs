@@ -44,14 +44,40 @@ export function countConversationMessages(convs) {
 //   upload-local        云端无快照：把本机状态首次迁移上去
 // 关键安全性质：cloudState 非空时永远不会返回 upload-local——
 // 空本地/初始状态没有任何路径可以覆盖非空云端。
+// 云端快照形状校验：核心字段只要出现就必须形状正确。损坏的云端
+// 快照（截断/手改/服务端存了坏 payload 后被解析成怪形状）绝不能
+// apply 后再被本地空状态保存覆盖上传，也绝不能当「无快照」走
+// upload-local 把本机初始空状态盖上去抹掉云端原文。
+const plainObject = value => !!value && typeof value === 'object' && !Array.isArray(value)
+export function cloudStateShapeValid(state) {
+  if (!plainObject(state)) return false
+  const objectFields = ['themePrefs', 'conversations', 'messages', 'activeConversationIds',
+    'modelConfig', 'memory', 'memoryEntries', 'prompt', 'characters', 'userSettings',
+    'worldbook', 'mcpConnections', 'bindings', 'chatPool']
+  for (const field of objectFields)
+    if (Object.hasOwn(state, field) && state[field] != null && !plainObject(state[field])) return false
+  const arrayFields = ['assistants', 'worldEntries', 'projects', 'modelProfiles']
+  for (const field of arrayFields)
+    if (Object.hasOwn(state, field) && state[field] != null && !Array.isArray(state[field])
+      && !(field === 'worldEntries' && plainObject(state[field]))) return false
+  for (const field of ['conversations', 'messages', 'memoryEntries'])
+    if (plainObject(state[field]) && !Object.values(state[field]).every(row => Array.isArray(row))) return false
+  return true
+}
+
 export function decideCloudLoadAction({ error, cloudState, _localHasData }) {
   if (error) return classifyCloudLoadError(error.status) === 'auth' ? 'sign-out' : 'offline-keep-local'
+  // 云端明确无快照（null/undefined）：上传本机（新设备首次迁移 /
+  // 服务器空）。空云端本来就没有可覆盖的数据，本机即使是初始空
+  // 状态也无害。
+  if (cloudState == null) return 'upload-local'
   // 云端有快照（哪怕只有主题配置）：走 apply-cloud，applySnapshot 逐字段
   // 「有才设」，缺 conversations/messages 的字段不会清掉本地对应部分。
-  if (cloudState && typeof cloudState === 'object' && !Array.isArray(cloudState)) return 'apply-cloud'
-  // 云端无快照：上传本机（新设备首次迁移 / 服务器空）。空云端本来就没有
-  // 可覆盖的数据，本机即使是初始空状态也无害。
-  return 'upload-local'
+  if (cloudStateShapeValid(cloudState)) return 'apply-cloud'
+  // 云端快照损坏（非对象/核心字段形状坏）：当云端暂不可用处理——
+  // 本地照常进入、cloudReady 保持 false、所有云写入门控关闭，
+  // 绝不空上传覆盖云端损坏原文，等人工/服务端修复后重连。
+  return 'offline-keep-local'
 }
 
 // 覆盖前备份判定：仅当本地有消息、且本地持有云端没有的内容时备份。

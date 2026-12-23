@@ -1,3 +1,4 @@
+import {localDayKey} from './timeContext.mjs'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useRef,useState} from 'react'
 import {addAlbumPhoto,albumAsset,ALBUM_UPDATED,editAlbumPhoto,listAlbum,purgeAlbumPhoto,type AlbumPhoto} from './albumStore.mjs'
@@ -35,7 +36,7 @@ export function albumSourceLine(row:AlbumPhoto){
   else if(row.savedBy==='assistant')parts.push(kind==='generated'?'他自己生成的图，自己存的':kind==='attachment'?'他自己存的附件':'聊天里的图，他自己存的')
   else parts.push('你导入的')
   if(row.sourceSenderName&&kind!=='shared')parts.push('原图来自 '+row.sourceSenderName)
-  if(row.sourceAt)parts.push(row.sourceAt.slice(0,10))
+  if(row.sourceAt)parts.push(localDayKey(row.sourceAt))
   return parts.join(' · ')
 }
 

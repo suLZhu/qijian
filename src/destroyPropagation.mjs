@@ -248,14 +248,14 @@ const beforeChanged = changed
 entriesMap[person] = scrubEntries(entriesMap[person])
 mirrorEntriesChanged = changed - beforeChanged
 if (entriesMap[person].length!== before)
-await writeHeavyLocal('ai-home.memoryEntries', JSON.stringify(entriesMap), storage).catch(() => {})
+await writeHeavyLocal('ai-home.memoryEntries', JSON.stringify(entriesMap), storage, { authoritativeWrite: true }).catch(() => {})
 }
 const memoryMap = parseMap(readHeavyLocal('ai-home.memory', storage))
 let mirrorMemoryChanged = false
 if (memoryMap && typeof memoryMap[person] === 'string' && textMatchesDestroyed(memoryMap[person], phrases)) {
 memoryMap[person] = scrubDestroyedSentences(memoryMap[person], phrases)
 changed++; mirrorMemoryChanged = true
-await writeHeavyLocal('ai-home.memory', JSON.stringify(memoryMap), storage).catch(() => {})
+await writeHeavyLocal('ai-home.memory', JSON.stringify(memoryMap), storage, { authoritativeWrite: true }).catch(() => {})
 }
 // 快照字段同改：直接改缓存对象，下一次快照保存落盘；镜像已改，
 // 启动 stripMirroredHeavyFields 也不会拿旧快照盖回。快照字段可能

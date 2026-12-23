@@ -8,7 +8,7 @@ import { buildMidTermSelection, writeMidTermState, normalizeMidTermState } from 
 import { circleMemorySelection } from '../src/circleMemory.mjs'
 import { canVectorizeMemoryQuery } from '../src/localVectorIndex.mjs'
 import { rerankDocuments, syncVectorIndex, runHistoryPreRetrieval, messageVectorItems, memoryVectorItems } from '../src/vectorRecall.mjs'
-import { readInjectionCooldown, recordInjectionCooldown, injectionCooling, scopedCooldownIds, scopedCooldownMap, groupCooldownMap } from '../src/injectionCooldown.mjs'
+import { readInjectionCooldown, recordInjectionCooldown, injectionCooling, scopedCooldownIds, scopedCooldownMap } from '../src/injectionCooldown.mjs'
 import { guardRequestBudget } from '../src/contextBudget.mjs'
 import { assembleRequestMessages } from '../src/contextAssembly.mjs'
 
@@ -239,12 +239,9 @@ test('注入预算：昨天/强相关不被弱 recent 与弱背景挤掉', async
   assert.ok(selected.hits.some(h => h.record.id === 'strong'), JSON.stringify(selected.hits.map(h => h.record.id)))
 })
 
-test('冷却按助手分账：甲注入不挡乙，群聊全员冷却才挡', () => {
+test('冷却按助手分账：甲注入不挡乙', () => {
   const raw = {}
   for (const id of scopedCooldownIds('a', ['msg:shared'])) raw[id] = now
   assert.equal(scopedCooldownMap(raw, 'a')['msg:shared'], now)
   assert.equal(scopedCooldownMap(raw, 'b')['msg:shared'], undefined)
-  assert.equal(groupCooldownMap(raw, ['a', 'b'])['msg:shared'], undefined)
-  for (const id of scopedCooldownIds('b', ['msg:shared'])) raw[id] = now + 1000
-  assert.equal(groupCooldownMap(raw, ['a', 'b'])['msg:shared'], now)
 })

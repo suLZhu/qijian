@@ -301,11 +301,12 @@ export async function restoreDreamData(data, db, { replace = false } = {}) {
   db ??= await warmupLocalMemory()
   function change(rows,rollback) {
     return new Promise((resolve,reject)=>{
-      const tx=db.transaction(DREAM_TABLES,'readwrite')
+      // 恢复写入走 journal（P1），目录副本不拼代（同 emotionStore）。
+      const tx=db.transaction(journalStores(DREAM_TABLES),'readwrite')
       const changed=[]
       let failure
       for (const entry of rows) {
-        const table=tx.objectStore(entry.name)
+        const table=journalStore(tx,entry.name)
         const read=table.get(entry.key)
         read.onsuccess=()=>{
           const current=read.result
@@ -330,7 +331,7 @@ export async function restoreDreamData(data, db, { replace = false } = {}) {
     const presentTables = new Set(entries.map(entry => entry.name))
     for (const name of DREAM_TABLES) if (Object.hasOwn(data, name)) presentTables.add(name)
     const deletions = await new Promise((resolve,reject)=>{
-      const tx=db.transaction(DREAM_TABLES,'readwrite')
+      const tx=db.transaction(journalStores(DREAM_TABLES),'readwrite')
       const changed=[]; let failure
       const incomingKeys=new Set(entries.map(entry=>entry.name+'\0'+JSON.stringify(entry.key)))
       for (const name of presentTables) {
@@ -340,7 +341,7 @@ export async function restoreDreamData(data, db, { replace = false } = {}) {
             const key=[...MEMORY_SCOPE,'id'].map(field=>row[field])
             if (incomingKeys.has(name+'\0'+JSON.stringify(key))) continue
             changed.push({name,key,row:undefined,previous:row})
-            tx.objectStore(name).delete(key)
+            journalStore(tx,name).delete(key)
           }
         }
       }

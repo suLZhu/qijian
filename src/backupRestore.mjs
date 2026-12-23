@@ -5,12 +5,12 @@ import { restoreDreamData } from './dreamStore.mjs'
 import { restoreTurnEmotions } from './emotionStore.mjs'
 import { restoreLocalMemories } from './memoryDatabase.mjs'
 import { restoreAlbumSnapshot } from './albumStore.mjs'
-import { isWholeBackupKey } from './backups.mjs'
+import { isWholeBackupKey, validateRestoreCoreKeys } from './backups.mjs'
 import { pulseOwnerFromStorageKey, pulseStateForRestore, notifyPulseChanged } from './autonomyPulse.mjs'
 import { PULSE_SURFACE_STORAGE_KEY, pulseSurfacesForRestore, notifyPulseSurfaceChanged } from './pulseSurfaces.mjs'
 import { WORKFLOW_STORAGE_KEY, workflowsForRestore } from './workflows.mjs'
 import { LIFE_EVENT, LIFE_STORAGE_PREFIX, lifeStateForRestore } from './autonomyLife.mjs'
-import { acquireRestoreWriteGate, markRestoreCommittedAwaitingReload } from './restoreWriteGate.mjs'
+import { acquireRestoreWriteGate, beginRestoreJournal, clearRestoreJournal, markRestoreCommittedAwaitingReload } from './restoreWriteGate.mjs'
 
 const SNAPSHOT_KEY = 'ai-home.local.state'
 // 销毁拦截指纹（Latent 活副本拦截）与销毁标记同级：恢复永不删、
@@ -100,14 +100,19 @@ export async function executeBackupRestore(args) {
 async function executeBackupRestoreInner({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, emotionBackup, dreamBackup, albumBackup, chatAssistant, useIndexedChats, mode = 'merge', snapshotMerge = false, clearVectors}) {
   const replace = mode === 'replace'
   if (replace && chatAssistant) throw new Error('按助手恢复不能整份回滚')
+  // 恢复校验核心键（P1）：任何改动前先验核心键可解析/形状正确，
+  // replace 还要求有效核心快照，坏备份绝不落盘覆盖本机好数据。
+  validateRestoreCoreKeys(local, { replace })
   // R1：恢复是权威读-改-写（合并/替换/删键/回滚捕获都读当前重键），
   // 先等预热把 IDB 真值装进缓存再动手；预热不安全时拒绝恢复并明示，
   // 不拿冷读空值当当前状态合并或删键。安全模式恢复同走此门。
   if (storage && storage === globalThis.localStorage && !idbStateWarmed(storage)) {
     const status = await warmupIdbState(storage)
-    if (status && status.backupSafe === false) {
+    if (status && status.backupSafe === false && !status.recoverableByRestore) {
       throw new Error('大体积数据预热失败（' + (status.error || '原因不明') + '），已拒绝恢复以免覆盖未读到的本机数据；请重启应用后重试')
     }
+    // 快照损坏/上次恢复未完成时恢复本身就是修复手段，放行（核心键
+    // 已校验，journal 重新登记覆盖残留）。
   }
   // Validate the added fields before touching the existing stores. Missing fields
   // in older backups mean 'leave unchanged', not 'turn everything off'.
@@ -165,7 +170,13 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
   if (markPending && !keys.includes('ai-home.restorePending')) keys.push('ai-home.restorePending')
   let previous = chatAssistant ? {} : Object.fromEntries(keys.map(key => [key,
     isHeavyLocalKey(key) && storage === globalThis.localStorage ? readHeavyLocal(key, storage) : storage.getItem(key)]))
-  const rollbackIndexed = await applyIndexed()
+  // 恢复 journal（P1 防拼代）：第一次改动前落 journal，成功提交
+  // 或回滚完整结束才清除；中途被杀重启后存储层明示并禁普通写入，
+  // 直到重新完成一次恢复。
+  const journalId = beginRestoreJournal(storage, { mode })
+  let rollbackIndexed
+  try { rollbackIndexed = await applyIndexed() }
+  catch (error) { clearRestoreJournal(storage, journalId); throw error }
   let rollbackMemory, rollbackEmotions, rollbackDream, rollbackAlbum, rollbackChats, rollbackIdb
   try {
     if (memoryBackup !== undefined || memoryTombstones !== undefined) rollbackMemory = await restoreLocalMemories(memoryBackup ?? '[]', undefined, memoryTombstones || [], { replace })
@@ -209,6 +220,7 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     }
     if (markPending) storage.setItem('ai-home.restorePending','1')
     await syncServer()
+    clearRestoreJournal(storage, journalId)
   } catch (error) {
     let failed = false
     try { await rollbackChats?.() } catch { failed = true }
@@ -229,6 +241,8 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     try { await rollbackEmotions?.() } catch { failed = true }
     try { await rollbackMemory?.() } catch { failed = true }
     try { await rollbackIndexed() } catch { failed = true }
+    // 回滚完整才清 journal；回滚不完整保留 journal，重启后禁写明示。
+    if (!failed) clearRestoreJournal(storage, journalId)
     if (failed) throw new Error('恢复失败且本地回滚不完整，请保留备份并停止恢复')
     throw error
   }

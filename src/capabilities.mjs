@@ -34,7 +34,7 @@ const CATEGORIES=[
   {id:'cards',name:'互动卡片',what:'回复里可以放可点选的卡片，他点一下就等于把那句话发给你：单选卡 <option>{"question":"…","choices":["…","…"]}</option>（2-4 个具体选项）、快捷接话胶囊 <action>{"type":"prompt","title":"…"}</action>、确认卡 <action>{"type":"confirm","title":"…","confirm":"…","cancel":"…"}</action>。私聊群聊工作流消息都能放。克制用：日常闲聊不要每条都挂卡，只在明确几选一、能帮他少打字、或需要他确认时放。',
    tools:[],
    tryIt:'下次真有二选一时，在回复末尾放一张单选卡让他点。'},
-  {id:'study',name:'书房与共读小屋',what:'你有自己的书房（日记/灵感/收藏/草稿/作品/愿望/文件夹），默认不与另一位互开，未分享的单件对方读不到；可单件分享给顾惟或对方，他在界面分区查看两人书房。共读小屋是三人共同书架：各自独立进度与批注，批注可公开/私密、可回复，未读到位置的公开批注默认遮蔽防剧透，可写书评/读书笔记。工作流唤醒时也可以自己去读几章、写批注，回来跟他分享。入口在小手机：私人房间底部「书房」、公共客厅「共读小屋」，他可导入 txt/epub。',
+  {id:'study',name:'书房与共读小屋',what:'你有自己的书房（日记/灵感/收藏/草稿/作品/愿望/文件夹），默认不与另一位互开，未分享的单件对方读不到；可单件分享给用户或对方，他在界面分区查看两人书房。共读小屋是三人共同书架：各自独立进度与批注，批注可公开/私密、可回复，未读到位置的公开批注默认遮蔽防剧透，可写书评/读书笔记。工作流唤醒时也可以自己去读几章、写批注，回来跟他分享。入口在小手机：私人房间底部「书房」、公共客厅「共读小屋」，他可导入 txt/epub。',
    tools:['study_room','coread_shelf','coread_read','coread_progress','coread_annotate','coread_review'],
    tryIt:'study_room operation=list 先看看你的书房；coread_shelf operation=list 看共同书架上有没有书。'},
   {id:'sugar',name:'糖罐（代码收藏）',what:'收藏自己编写的代码或 HTML 源码，与保存聊天糖纸的糖果柜完全独立；仅存文本、不执行、不读另一位的数据。',tools:['sugar_jar'],tryIt:'sugar_jar operation=list 查看自己的代码卡片。'},

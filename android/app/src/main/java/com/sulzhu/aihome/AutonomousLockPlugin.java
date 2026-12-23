@@ -68,8 +68,15 @@ public class AutonomousLockPlugin extends Plugin {
                 boolean eligible = live && AutonomousAppLock.eligible(c, observed);
                 List<String> sorted = new ArrayList<>(selected);
                 Collections.sort(sorted);
+                JSObject byOwner = new JSObject();
+                for (String owner : AutonomousAppLock.selectedOwners(c)) {
+                    java.util.List<String> own = new ArrayList<>(AutonomousAppLock.packagesFor(c, owner));
+                    Collections.sort(own);
+                    byOwner.put(owner, new JSArray(own));
+                }
                 result = new JSObject().put("enabled", AutonomousAppLock.enabled(c))
-                    .put("assistantId", AutonomousAppLock.assistant(c)).put("owners", new JSArray(new java.util.ArrayList<>(AutonomousAppLock.owners(c)))).put("packages", new JSArray(sorted))
+                    .put("assistantId", AutonomousAppLock.assistant(c)).put("owners", new JSArray(new java.util.ArrayList<>(AutonomousAppLock.owners(c))))
+                    .put("packagesByOwner", byOwner).put("packages", new JSArray(sorted))
                     .put("pkg", pkg).put("eligible", eligible).put("lockedPkg", locked)
                     .put("session", live ? AutonomousAppLock.session() : "")
                     .put("foregroundSince", live ? AutonomousAppLock.foregroundSince() : 0L)

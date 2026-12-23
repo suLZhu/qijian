@@ -58,6 +58,19 @@ function formatUtcOffset(minutes) {
   return 'UTC' + sign + hh + ':' + mm
 }
 
+// 日期口径统一：用户看的日期一律本地日（设备时区），不再 UTC 切片
+// （凌晨 0-8 点 UTC 日期还停在昨天）。配置时区场景用 dayKeyInTimeZone。
+export function localDayKey(at=Date.now()){
+  const d=at instanceof Date?at:new Date(at)
+  if(!Number.isFinite(d.getTime()))return ''
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')
+}
+export function dayKeyInTimeZone(at=Date.now(),timeZone){
+  const d=at instanceof Date?at:new Date(at)
+  if(!Number.isFinite(d.getTime()))return ''
+  return new Intl.DateTimeFormat('en-CA',{timeZone:normalizeTimeZone(timeZone),year:'numeric',month:'2-digit',day:'2-digit'}).format(d)
+}
+
 // 生成结构化时间上下文。now 可注入以便测试固定时刻。
 export function buildTimeContext(now, timeZone) {
   const instant = now instanceof Date ? now : new Date(now)

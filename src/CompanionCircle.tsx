@@ -7,6 +7,7 @@ import {ChatPoster} from './ChatPoster'
 import {ChatDraftAttachment} from './ChatDraftAttachment'
 import {writeClipboardText} from './nativeSystem.mjs'
 import {addAlbumPhoto,ALBUM_LIMIT} from './albumStore.mjs'
+import {localDayKey} from './timeContext.mjs'
 import {cleanupMessageText} from './messageCleanup.mjs'
 import {TagletMessageText} from './TagletCards'
 import {applyTagletResolution,hasTagletCards,parseTagletBlocks,stripTagletCards,type TagletResolution,type TagletResolutions} from './tagletCards.mjs'
@@ -368,7 +369,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       const response=entry.src.startsWith('/api/attachments/')?await localHandle(entry.src,{method:'GET'}):await fetch(entry.src)
       if(!response.ok||Number(response.headers.get('content-length'))>ALBUM_LIMIT)throw Error('图片不可用或超过相册大小限制')
       const blob=await response.blob()
-      await addAlbumPhoto(owner,blob,{note:'来自群聊',date:entry.row.at.slice(0,10)})
+      await addAlbumPhoto(owner,blob,{note:'来自群聊',date:localDayKey(entry.row.at)})
       if(activeChat.current)setNotice('已存入相册')
     }catch(error){if(activeChat.current)setGroupError(error instanceof Error?error.message:'无法存入相册')}
   }

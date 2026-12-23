@@ -28,6 +28,9 @@ public final class GenerationService extends Service {
     public static final String ACTION_STOP = "com.sulzhu.aihome.generation.STOP";
     private static final int FOREGROUND_ID = 73001;
     private PowerManager.WakeLock wakeLock;
+    // WakeLock 必须带超时：JS 被杀/释放路径漏掉时 CPU 不能被无限期占住。
+    // 30 分钟足够一轮带工具生成；每次进度刷新 showOwner 会续期。
+    private static final long WAKE_LOCK_TIMEOUT_MS = 30L * 60 * 1000;
     private static GenerationService active;
     private static boolean appVisible;
     private static final java.util.concurrent.ConcurrentHashMap<String, String> pendingStages = new java.util.concurrent.ConcurrentHashMap<>();
@@ -143,7 +146,10 @@ public final class GenerationService extends Service {
     private void acquireWakeLock() {
         try {
             if (wakeLock == null) return;
-            if (!wakeLock.isHeld()) wakeLock.acquire();
+            // 带超时获取/续期：已持有时先释放再带超时重获，重置超时时钟；
+            // 任何释放路径漏掉，系统也会在超时后自动释放，不整夜耗电。
+            if (wakeLock.isHeld()) wakeLock.release();
+            wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS);
         } catch (Exception ignored) { }
     }
 

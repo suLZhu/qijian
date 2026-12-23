@@ -1,3 +1,4 @@
+import {localDayKey} from './timeContext.mjs'
 import {useEffect,useRef,useState,type ChangeEvent} from 'react'
 import {IconBook,IconFolder,IconLock,IconPlus,IconShare} from './icons'
 import {confirmDialog} from './uiDialog'
@@ -13,9 +14,9 @@ import {
 import './StudyRoom.css'
 
 type Assistant={id:string;name:string}
-const readerName=(assistants:Assistant[],id:string)=>
-  id===USER_READER_ID?'顾惟':assistants.find(row=>row.id===id)?.name||id
-const dateLabel=(iso:string)=>iso?iso.slice(0,10):''
+const readerName=(assistants:Assistant[],id:string,userName='我')=>
+  id===USER_READER_ID?userName:assistants.find(row=>row.id===id)?.name||id
+const dateLabel=(iso:string)=>iso?localDayKey(iso):''
 
 // 书房/共读状态：重键落盘（idbStateStore），损坏只读不覆盖，
 // 未预热只读等预热（冷读空值派生写回会覆盖真数据，同小手机口径）。
@@ -73,7 +74,7 @@ function useStudyState(){
 type ItemDraft={id:string|null;kind:string;title:string;body:string;folderId:string;tags:string}
 const emptyDraft=():ItemDraft=>({id:null,kind:'diary',title:'',body:'',folderId:'',tags:''})
 
-export function StudyRoom({owner,assistants}:{owner:string;assistants:Assistant[]}){
+export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assistants:Assistant[];userName?:string}){
   const {state,broken,warmed,canWrite,mutate,notice}=useStudyState()
   // 助手切换在顶栏右侧（与标题同行）：切换改 owner 并重挂载本组件，
   // 页面内不再占一行切换。selected 只认 owner。
@@ -137,14 +138,14 @@ export function StudyRoom({owner,assistants}:{owner:string;assistants:Assistant[
       {id:studyId('folder'),name,createdAt:new Date().toISOString()})},'文件夹已建'))setFolderName('')
   }
   const shareLabel=(item:StudyItem)=>item.sharedTo.length
-    ?'已分享给'+item.sharedTo.map(id=>readerName(assistants,id)).join('、'):'未分享'
+    ?'已分享给'+item.sharedTo.map(id=>readerName(assistants,id,userName)).join('、'):'未分享'
   return <section className="qj-study" aria-label="书房">
     <div className="qj-study-head">
       <span><IconBook size={18}/> {scope.name}的书房</span>
       <button type="button" disabled={!canWrite} onClick={()=>{setDraft(emptyDraft());setOpenId(null)}}>
         <IconPlus size={15}/> 新单件</button>
     </div>
-    <p className="qj-study-note">两人书房默认不互开，未分享的单件对方读不到；你在这里分区查看。单件可分享给顾惟或对方。</p>
+    <p className="qj-study-note">两人书房默认不互开，未分享的单件对方读不到；你在这里分区查看。单件可分享给你或对方。</p>
     {broken&&<p role="alert" className="qj-study-alert">书房/共读数据损坏：原文已保留，暂停改动，不会用空书房覆盖。</p>}
     {!warmed&&<p role="status" className="qj-study-note">书房数据加载中…</p>}
     {draft?<form className="qj-study-form" onSubmit={event=>{event.preventDefault();void saveDraft()}}>
@@ -185,7 +186,7 @@ export function StudyRoom({owner,assistants}:{owner:string;assistants:Assistant[
         <span><IconShare size={15}/> 分享这一件</span>
         <button type="button" disabled={!canWrite} aria-pressed={open.sharedTo.includes(USER_READER_ID)}
           onClick={()=>void toggleShare(open,USER_READER_ID)}>
-          {open.sharedTo.includes(USER_READER_ID)?'已分享给顾惟（点取消）':'分享给顾惟'}</button>
+          {open.sharedTo.includes(USER_READER_ID)?'已分享给'+userName+'（点取消）':'分享给'+userName}</button>
         {peer&&<button type="button" disabled={!canWrite} aria-pressed={open.sharedTo.includes(peer.id)}
           onClick={()=>void toggleShare(open,peer.id)}>
           {open.sharedTo.includes(peer.id)?'已分享给'+peer.name+'（点取消）':'分享给'+peer.name}</button>}
@@ -237,7 +238,7 @@ export function StudyRoom({owner,assistants}:{owner:string;assistants:Assistant[
 }
 
 type BookDraft={title:string;author:string;note:string;text:string}
-export function CoreadRoom({assistants}:{assistants:Assistant[]}){
+export function CoreadRoom({assistants,userName='我'}:{assistants:Assistant[];userName?:string}){
   const {state,broken,warmed,canWrite,mutate,notice,setNotice}=useStudyState()
   const [openBookId,setOpenBookId]=useState<string|null>(null)
   const [chapterIndex,setChapterIndex]=useState(0)
@@ -355,9 +356,9 @@ export function CoreadRoom({assistants}:{assistants:Assistant[]}){
   }
   const progressLabel=(row:StudyBook,readerId:string)=>{
     const progress=progressOf(state,row.id,readerId)
-    if(progress.finishedAt)return readerName(assistants,readerId)+' 已读完'
-    if(!progress.updatedAt)return readerName(assistants,readerId)+' 还没开始'
-    return readerName(assistants,readerId)+' 读到第 '+(progress.chapterIndex+1)+' 章'
+    if(progress.finishedAt)return readerName(assistants,readerId,userName)+' 已读完'
+    if(!progress.updatedAt)return readerName(assistants,readerId,userName)+' 还没开始'
+    return readerName(assistants,readerId,userName)+' 读到第 '+(progress.chapterIndex+1)+' 章'
   }
   const annotations=book?visibleAnnotations(state,book.id,USER_READER_ID):[]
   const chapterAnnotations=annotations.filter(row=>row.chapterIndex===chapterIndex)
@@ -365,7 +366,7 @@ export function CoreadRoom({assistants}:{assistants:Assistant[]}){
     const masked=row.masked&&!revealed.has(row.id)
     const full=masked?null:state.shelf.annotations.find(entry=>entry.id===row.id)
     return <li key={row.id} className={row.replyTo?'qj-coread-reply':undefined}>
-      <p className="qj-coread-meta">{readerName(assistants,row.authorId)}
+      <p className="qj-coread-meta">{readerName(assistants,row.authorId,userName)}
         {' · 第 '+(row.chapterIndex+1)+' 章'}
         {row.visibility==='private'?' · 私密':''}
         {row.replyTo?' · 回复':''} · {dateLabel(row.createdAt)}</p>
@@ -476,7 +477,7 @@ export function CoreadRoom({assistants}:{assistants:Assistant[]}){
         {state.shelf.reviews.filter(row=>row.bookId===book.id).length
           ?<ul className="qj-coread-notes">{state.shelf.reviews
             .filter(row=>row.bookId===book.id).map(row=><li key={row.id}>
-              <p className="qj-coread-meta">{readerName(assistants,row.authorId)}
+              <p className="qj-coread-meta">{readerName(assistants,row.authorId,userName)}
                 {' · '}{row.kind==='review'?'书评':'读书笔记'} · {dateLabel(row.createdAt)}</p>
               {row.title&&<h4>{row.title}</h4>}
               <div className="qj-study-body">{row.text}</div>

@@ -220,8 +220,8 @@ function themedWidgetIcon(title:string){
   if(/文件|清单/.test(title))return IconFolder
   return IconGamepad
 }
-export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopTop,detailIcons=false,sugarOwner,onSwitchInfo,onOpenCandyChat,candyMessageExists}:{
-  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin,owner?:string)=>void;onSelect:(app:OpenPhoneApp|null)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode;detailIcons?:boolean;sugarOwner?:string;onSwitchInfo?:(info:PhoneSwitchInfo|null)=>void;onOpenCandyChat?:(target:CandyChatTarget)=>void;candyMessageExists?:(target:CandyChatTarget)=>boolean
+export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopTop,detailIcons=false,sugarOwner,onSwitchInfo,onOpenCandyChat,candyMessageExists,userName}:{
+  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin,owner?:string)=>void;onSelect:(app:OpenPhoneApp|null)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode;detailIcons?:boolean;sugarOwner?:string;onSwitchInfo?:(info:PhoneSwitchInfo|null)=>void;onOpenCandyChat?:(target:CandyChatTarget)=>void;candyMessageExists?:(target:CandyChatTarget)=>boolean;userName?:string
 }){
   const [,refresh]=useState(0)
   const [error,setError]=useState('')
@@ -550,9 +550,9 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
       <div key={mini.activeSpaceId} className={'mini-space-canvas'+(selected?'':' phone-launcher-home')}
         data-space={mini.activeSpaceId} style={canvasStyle}>
         {selected?.builtin==='sugar-jar'?<SugarJar key={selected.owner} owner={selected.owner} assistants={assistants}/>
-        : selected?.builtin==='study'?<StudyRoom key={selected.owner} owner={selected.owner} assistants={assistants}/>
-        : selected?.builtin==='coread'?<CoreadRoom assistants={assistants}/>
-        : selected?.builtin==='candy'?<CandyCabinet key={selected.owner} owner={selected.owner} assistants={assistants} onOpenChat={onOpenCandyChat} messageExists={candyMessageExists}/>
+        : selected?.builtin==='study'?<StudyRoom key={selected.owner} owner={selected.owner} assistants={assistants} userName={userName}/>
+        : selected?.builtin==='coread'?<CoreadRoom assistants={assistants} userName={userName}/>
+        : selected?.builtin==='candy'?<CandyCabinet key={selected.owner} owner={selected.owner} assistants={assistants} onOpenChat={onOpenCandyChat} messageExists={candyMessageExists} userName={userName}/>
         : selected ? active?<div className="phone-open-widget" key={active.key}>
           <div className="phone-widget-audience">
             <small>{players.length>1?names.get(actor||'')+'在玩（顶栏切换）':active.ownerName+'的应用'}</small>

@@ -159,7 +159,7 @@ test('P1-15 恢复不删销毁指纹：replace/旧设置/并集都只增不减�
   // 回到那一天：销毁前备份里没有指纹键，当前指纹不被删。
   const s1 = memStorage({ [key]: '["newprint"]', 'ai-home.theme': 'x' })
   globalThis.localStorage = s1
-  await run(s1, { 'ai-home.theme': 'old' }, 'replace')
+  await run(s1, { 'ai-home.theme': 'old', 'ai-home.local.state': '{"version":2}' }, 'replace')
   assert.equal(s1.getItem(key), '["newprint"]', 'replace 不删销毁指纹')
   // 旧备份带旧指纹：并集，新的不被盖掉。
   const s2 = memStorage({ [key]: '["newprint"]' })

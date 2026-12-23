@@ -6,7 +6,6 @@ export function injectionCooling(map:Record<string,number>,id:string,options?:{n
 export function recordInjectionCooldown(storage:Storage|undefined,ids:string|string[],options?:{now?:number}):{ok:boolean;recorded:number;error?:string}
 export function scopedCooldownIds(person:string,ids:string|string[]):string[]
 export function scopedCooldownMap(map:Record<string,number>,person:string):Record<string,number>
-export function groupCooldownMap(map:Record<string,number>,members:string[]):Record<string,number>
 export function groupTurnCooldownMap(map:Record<string,number>,speaker:string):Record<string,number>
 export function groupTurnCooldownIds(speaker:string,ids:string|string[]):string[]
 export function recordGroupTurnInjection(storage:Storage|undefined,speaker:string,ids:string|string[],options?:{now?:number}):{ok:boolean;recorded:number;error?:string}

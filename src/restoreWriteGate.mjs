@@ -54,3 +54,52 @@ export function restoreCommittedError(action = '写入') {
   error.code = 'RESTORE_COMMITTED_AWAITING_RELOAD'
   return error
 }
+
+// 恢复 journal（P1 防拼代）：恢复跨多个存储（附件/记忆/梦记/情绪/
+// 相册/镜像/聊天/轻字段）顺序落盘，进程在中途被杀时各存储停在不同
+// 代。恢复开始（第一次改动前）先把 journal 落 localStorage，成功
+// 提交或回滚完整结束才清除；重启后 journal 还在 = 上次恢复未完成、
+// 数据可能拼代——存储层据此明示并拒绝普通写入/备份导出（恢复自身
+// bypass 通道除外），直到重新完成一次恢复，不让新旧两代继续拼着写。
+// journal 是本机内部键，不进备份（backups EXCLUDED_LOCAL_KEYS 登记）。
+export const RESTORE_JOURNAL_KEY = 'ai-home.local.restoreJournal.v1'
+// 本进程正在进行的恢复 journal id：预热/写闸不把自己的 journal
+// 当上一进程残留拦截；重启后为 null，残留 journal 按未完成处理。
+let activeRestoreJournalId = null
+export function beginRestoreJournal(storage, info = {}) {
+  const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)
+  const entry = { id, at: Date.now(), mode: info.mode || 'merge' }
+  // journal 落不下去就不开始恢复：没有 journal 的跨存储恢复中途
+  // 被杀无从识别拼代，宁可明示中止、原数据未动。
+  try { storage.setItem(RESTORE_JOURNAL_KEY, JSON.stringify(entry)) }
+  catch (error) { throw new Error('恢复 journal 无法落盘，已中止恢复且未修改本机数据：' + String(error?.message || error), { cause: error }) }
+  activeRestoreJournalId = id
+  return id
+}
+export function clearRestoreJournal(storage, id) {
+  if (activeRestoreJournalId === id) activeRestoreJournalId = null
+  try {
+    const current = readRestoreJournal(storage)
+    if (!current || current.id === id) storage?.removeItem(RESTORE_JOURNAL_KEY)
+  } catch { /* 清不掉时下次恢复覆盖 journal */ }
+}
+export function readRestoreJournal(storage) {
+  try {
+    const raw = storage?.getItem(RESTORE_JOURNAL_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' && typeof parsed.id === 'string' ? parsed : { id: 'corrupt', corrupt: true }
+  } catch { return { id: 'corrupt', corrupt: true } }
+}
+// 上一进程遗留的未完成恢复 journal（本进程自己的不算）。
+export function leftoverRestoreJournal(storage) {
+  const entry = readRestoreJournal(storage)
+  if (!entry || entry.id === activeRestoreJournalId) return null
+  return entry
+}
+export function restoreJournalError(action = '写入') {
+  const error = new Error('上次备份恢复未完成（进程在恢复中途被结束），本机数据可能处于新旧混合状态，' + action +
+    '已被拒绝以免继续拼代：请重新完成一次备份恢复，恢复完成前不要继续写入')
+  error.code = 'RESTORE_JOURNAL_LEFTOVER'
+  return error
+}

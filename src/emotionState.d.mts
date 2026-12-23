@@ -6,14 +6,10 @@ export interface EmotionState {
   confidence?: number
   innerPhrase: string
 }
-export type EmotionRequest = {stream:false;temperature:number;messages:{role:string;content:string}[]}
 export const EMOTION_TAGS: readonly EmotionTag[]
 export const EMOTION_FACES: Readonly<Record<EmotionTag,string>>
 export function cleanInnerPhrase(value:unknown):string
 export function normalizeEmotionState(value:unknown):EmotionState|null
-export function parseEmotionResponse(value:unknown):EmotionState|null
-export function buildEmotionRequest(userText:string,assistantText:string):EmotionRequest
-export function classifyTurnEmotion(input:{userText:string;assistantText:string;request:(body:EmotionRequest,signal?:AbortSignal)=>Promise<Response>;signal?:AbortSignal}):Promise<EmotionState|null>
 
 export function classifyLocalTurnEmotion(assistantText: unknown): ReturnType<typeof normalizeEmotionState>
 export const EMOTION_DECAY_MS:number

@@ -299,7 +299,21 @@ test('工具挂载与能力清单：书房/共读意图命中、清单可见', (
   assert.ok(study.tools.every(tool => tool.available))
 })
 
-test('大书上限与下架连带清理', async () => {
+test('删书不连带对方：非上架者/别人已读都拦下', async () => {
+  const h = harness()
+  const shelved = await h.run(A.id, 'coread_shelf', {
+    operation: 'shelve', title: '共读书', text: chapterText('共', 1),
+  })
+  const bookId = shelved.book.id
+  await assert.rejects(h.run(B.id, 'coread_shelf', { operation: 'remove', id: bookId }), /不是你上架/)
+  await h.run(B.id, 'coread_annotate', { operation: 'add', bookId, text: '言朔的批注' })
+  await assert.rejects(h.run(A.id, 'coread_shelf', { operation: 'remove', id: bookId }), /连带删掉对方/)
+  const { state } = normalizeStudyState(h.raw())
+  assert.equal(state.shelf.books.length, 1)
+  assert.equal(state.shelf.annotations.length, 1)
+})
+
+test('大书上限与自己下架清理自己痕迹', async () => {
   assert.throws(() => makeBook({
     title: '巨著', chapters: [{ id: 'ch-0', title: '一', text: '字'.repeat(6_000_001) }],
   }), /太大/)

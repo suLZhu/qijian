@@ -34,3 +34,12 @@ export function saveChatInjection(assistantId,value,storage){
   store.setItem(CHAT_INJECTION_KEY,JSON.stringify({...readAll(store),[assistantId]:saved}))
   return saved
 }
+
+// 面板闸门与 App 同口径：读全局 ai-home.timeZone 再叠助手自己的注入时区，
+// 不再面板按设备时区、App 按配置时区各算一份免打扰/今日计数。
+export function configuredTimeZone(assistantId,storage){
+  const store=storage??globalThis.localStorage
+  let legacy=''
+  try{legacy=JSON.parse(store?.getItem('ai-home.timeZone')||'""')}catch{}
+  return loadChatInjection(assistantId,typeof legacy==='string'?legacy:'',store).timeZone
+}

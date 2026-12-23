@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { appLockApps, appLockOpenSettings, type AppLockApp } from './appLock.mjs'
 import { autonomousAppLockAvailable, configureAutonomousAppLock, openAutonomousUsageSettings, readAutonomousAppLock, syncLockPlayProfile } from './autonomousAppLock.mjs'
-import { readLockPlay, writeLockPlay, readLockAudit, lockPermissions } from './appLockPlay.mjs'
+import { readLockPlay, writeLockPlay, lockPermissions } from './appLockPlay.mjs'
 import './AutonomyAppLockSettings.css'
 import { QjChevron } from './icons'
 
-type Status = NonNullable<Awaited<ReturnType<typeof readAutonomousAppLock>>> & { allowedPackages?: string[]; owners?: string[] }
+type Status = NonNullable<Awaited<ReturnType<typeof readAutonomousAppLock>>> & { allowedPackages?: string[]; owners?: string[]; packagesByOwner?: Record<string,string[]>; audit?: string }
 
 function time(ms: number, withSeconds = false) {
   const seconds = Math.max(0, Math.ceil(ms / 1000))
@@ -61,9 +61,10 @@ function useAutonomyLock(assistantId: string) {
       document.removeEventListener('visibilitychange', resume)
     }
   }, [available])
-  const ownsRule = status?.assistantId === assistantId || (status?.owners ?? []).includes(assistantId)
+  // 双人分开：开关看本人是否在开启名单，勾选看本人名单，不共用覆盖。
+  const ownsRule = (status?.owners ?? []).includes(assistantId)
   const enabled = ownsRule && !!status?.enabled
-  const stored = ownsRule ? status?.packages ?? [] : []
+  const stored = status?.packagesByOwner?.[assistantId] ?? (status?.assistantId === assistantId ? status?.packages ?? [] : [])
   const ready = !!status?.hasPin && !!status?.accessibility && !!status?.usageAccess
   const configure = async (packages: string[], nextEnabled: boolean) => {
     if (saveInFlight.current) return false
@@ -86,6 +87,7 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
   const [pending, setPending] = useState(false)
   const [play, setPlay] = useState(() => readLockPlay().enabled)
   const [now, setNow] = useState(Date.now)
+  const auditRows = (() => { try { const rows = JSON.parse(status?.audit || '[]'); return Array.isArray(rows) ? rows : [] } catch { return [] } })()
   const remaining = enabled ? Math.max(0, (status?.lockedUntil ?? 0) - now) : 0
   const hasCountdown = enabled && (status?.lockedUntil ?? 0) > 0
   useEffect(() => {
@@ -124,10 +126,10 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
         : '规则未开启。'}</p>
       <label className="autonomy-app-lock__row qj-switch-row">
         <span className="qj-switch-row-label">互动式锁定玩法（找他理论 / 蒙混过关；晏未晞可锁定，言朔仅解锁。随时可关，不影响 PIN 解锁）</span>
-        <input type="checkbox" className="ui-switch" checked={play} onChange={(e) => { const on = e.target.checked; setPlay(on); writeLockPlay({ enabled: on }); void syncLockPlayProfile({ assistantId, playEnabled: on }) }} />
+        <input type="checkbox" className="ui-switch" checked={play} onChange={async (e) => { const on = e.target.checked; setPlay(on); writeLockPlay({ enabled: on }); if (!await syncLockPlayProfile({ assistantId, playEnabled: on })) { setPlay(!on); writeLockPlay({ enabled: !on }); setMessage('互动开关没同步到锁定页，已恢复原状态，请重试。') } }} />
       </label>
       <p>分助手权限：{lockPermissions(assistantId).lock ? '当前助手可锁定、解锁、查询。' : lockPermissions(assistantId).unlock ? '当前助手仅可解锁，不能新增或延长锁定。' : '当前助手无应用锁权限。'}</p>
-      {!!readLockAudit().length && <details><summary><span className="qj-disclosure-label">锁定 / 解锁记录</span><QjChevron/></summary>{readLockAudit().slice(-10).reverse().map((row: any, i: number) => <p key={i}>{row.at?.slice(0, 16).replace('T', ' ')} · {row.action === 'lock' ? '锁定' : '解锁'} · {row.app} · {row.ok ? '成功' : '未成功'}</p>)}</details>}
+      {auditRows.length > 0 && <details><summary><span className="qj-disclosure-label">锁定 / 解锁记录</span><QjChevron/></summary>{auditRows.slice(-10).reverse().map((row: any, i: number) => <p key={i}>{new Date(row.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {row.action === 'lock' ? '锁定' : '解锁'} · {row.app} · {row.ok ? '成功' : '未成功'}</p>)}</details>}
       {message && <p role="status">{message}</p>}
     </>}
   </section>

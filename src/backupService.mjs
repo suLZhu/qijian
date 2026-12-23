@@ -10,6 +10,7 @@ import {collectBackupIndexed} from './backupIndexed.mjs'
 import {backupFilesAvailable, saveBackupFile, readBackupFile, listBackupFiles, deleteBackupFile} from './nativeSystem.mjs'
 import {attachBackupManifest, verifyBackupManifest} from './backupManifest.mjs'
 import {parseBackup} from './backups.mjs'
+import {isRestoreWriteGateActive, leftoverRestoreJournal, restoreJournalError, restoreWriteGateError} from './restoreWriteGate.mjs'
 
 const MAX_SERVER_ATTACHMENT_BYTES = 36 * 1024 * 1024
 async function collectServerAttachments(fetchApi, ids) {
@@ -40,7 +41,7 @@ async function collectServerAttachments(fetchApi, ids) {
 }
 
 // 手动备份的数据收集（自动备份走 backupPlan 按时间计划，更新不触发备份），读取失败即终止，不生成缺项的成功备份。
-export async function buildBackupPayload(kindId, people, options = {}) {
+async function collectBackupPayloadOnce(kindId, people, options = {}) {
   const kind = backupKind(kindId)
   if (!kind) throw new Error('未知备份类型')
   const storage = options.storage || localStorage
@@ -136,6 +137,57 @@ export async function buildBackupPayload(kindId, people, options = {}) {
   const scoped = selected ? scopeAssistantBackup(payload,kindId,selected.id,{exporting:true,name:selected.name}) : payload
   // 完整性清单最后附（按助手裁剪之后），恢复前逐段校验。
   return attachBackupManifest(scoped)
+}
+
+// 备份收集原子（P1）：收集跨 local/镜像/聊天/记忆/附件/相册多
+// 存储顺序读取，期间并发写入会让备份拼代（聊天是新代、记忆是旧
+// 代）。收集前后各取一次数据指纹（cheapBackupFingerprint 覆盖
+// local+镜像+聊天+记忆表；取不到时退回 local+镜像戳），变化则
+// 整份重收集一次，仍在变明示拒绝出包，旧备份不动。恢复进行中/
+// 上次恢复未完成时直接拒绝收集。
+function localCollectStamp(storage) {
+  try {
+    const parts = []
+    const keys = []
+    for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k) keys.push(k) }
+    keys.sort()
+    for (const key of keys) {
+      if (key.startsWith('qijian.backupPlan') || key === 'ai-home.requestDiag.v1') continue
+      const value = storage.getItem(key) || ''
+      parts.push(key + ':' + value.length + ':' + fnv(sampleOf(value)))
+    }
+    for (const [key, value] of heavyLocalEntries().sort((a, b) => a[0].localeCompare(b[0])))
+      parts.push('heavy:' + key + ':' + value.length + ':' + fnv(sampleOf(value)))
+    const chats = currentLargeChats()?.conversations
+    if (chats) parts.push('chat:' + fnv(JSON.stringify(Object.entries(chats).map(([person, list]) =>
+      [person, (list || []).map(c => [c?.id, c?.messages?.length || 0, c?.updatedAt || ''])]))))
+    return fnv(parts.join('\n')) + ':' + parts.length
+  } catch { return '' }
+}
+async function collectStamp(storage) {
+  const cheap = await cheapBackupFingerprint(storage).catch(() => '')
+  return cheap || localCollectStamp(storage)
+}
+export async function buildBackupPayload(kindId, people, options = {}) {
+  const storage = options.storage || localStorage
+  const localMode = options.localMode ?? isLocalMode()
+  if (!localMode) return collectBackupPayloadOnce(kindId, people, options)
+  if (isRestoreWriteGateActive()) throw restoreWriteGateError('备份收集')
+  if (leftoverRestoreJournal(storage)) throw restoreJournalError('备份收集')
+  // 先预热完成迁移/装载，迁移写不算收集期间的变化。
+  if (storage === globalThis.localStorage) {
+    await warmupIdbState(storage).catch(() => {})
+    if (largeChatEnabled(storage)) await warmupLargeChats()
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const before = await collectStamp(storage)
+    const payload = await collectBackupPayloadOnce(kindId, people, options)
+    if (isRestoreWriteGateActive()) throw restoreWriteGateError('备份收集')
+    if (leftoverRestoreJournal(storage)) throw restoreJournalError('备份收集')
+    const after = await collectStamp(storage)
+    if (!before || !after || before === after) return payload
+    if (attempt === 1) throw new Error('备份收集期间本机数据持续变化，已拒绝生成可能拼代的备份；请稍后重试，旧备份未动')
+  }
 }
 
 // 写一份整体备份并读回校验（内容一致 + 完整性清单），失败抛错不留假成功。

@@ -158,7 +158,7 @@ export function WindowHome({scrapbook=false,radio=false,gingerbread=false,sceneT
     try{localStorage.setItem(CLAW_CAUGHT_KEY,JSON.stringify(caught))}catch{/* Still keep this visit's collection. */}
     const owner=windows.find(item=>item.id===ids[0])
     setClawBonus(bonus&&ids.length>1)
-    setClawNotice(bonus&&ids.length>1?'抓到顾惟！他俩一起掉出来啦。':owner?'抓到'+owner.name+'啦！':'抓到了！')
+    setClawNotice(bonus&&ids.length>1?'抓到你啦！他俩一起掉出来啦。':owner?'抓到'+owner.name+'啦！':'抓到了！')
   }
   const moment=windowMoment(date)
   return <div className="qj-home" data-home-layout={sceneTheme??(gingerbread?'gingerbread':radio?'radio':scrapbook?'scrapbook':undefined)} data-window-phase={moment.phase} data-stable-paint={(Capacitor.getPlatform()==='android'||!globalThis.CSS?.supports('color','color-mix(in srgb, black, white)'))||undefined}>

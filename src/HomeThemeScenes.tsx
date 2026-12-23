@@ -23,7 +23,7 @@ const bonusPlayTime=1670
 type ClawTarget={key:string;id?:string;name:string;variant:number|'bonus'}
 export function ClawCabinet({dolls,caught,onCatch,dollImage,bonusImage}:{dolls:{id:string;name:string}[];caught:string[];onCatch:(ids:string[],bonus:boolean)=>void;dollImage?:string;bonusImage?:string}){
   const targets:ClawTarget[]=dolls.map((d,i)=>({...d,key:'assistant:'+d.id,variant:i}))
-  if(targets.length)targets.splice(1,0,{key:'bonus',name:'顾惟',variant:'bonus'})
+  if(targets.length)targets.splice(1,0,{key:'bonus',name:'我',variant:'bonus'})
   const [target,setTarget]=useState('')
   const [playing,setPlaying]=useState<string|null>(null)
   const timer=useRef<number|undefined>(undefined)

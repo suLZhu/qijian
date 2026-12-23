@@ -27,7 +27,8 @@
 //      路径（含 4.5MB 保护）；Node 测试环境无 indexedDB 时回退内存 Map
 //      模拟，语义一致。
 
-import { clearRestoreCommittedForTests, isRestoreCommittedAwaitingReload, isRestoreWriteGateActive, restoreCommittedError, restoreWriteGateError } from './restoreWriteGate.mjs'
+import { clearRestoreCommittedForTests, isRestoreCommittedAwaitingReload, isRestoreWriteGateActive, leftoverRestoreJournal, restoreCommittedError, restoreJournalError, restoreWriteGateError } from './restoreWriteGate.mjs'
+import { preserveCorruptRaw } from './corruptBackup.mjs'
 import { recordError } from './safeMode.mjs'
 
 export const STATE_KEY = 'ai-home.local.state'
@@ -225,6 +226,15 @@ let lastWarmup = null // {ok, migrated, error}
 // 冷写闸与 PhoneDesktop 的 idbStateWarmed 门）。
 let heavyCacheLoaded = false
 let heavyCacheLoadedFor = null
+// 冷启动 GET /api/state 是否已把合并快照交付界面（P1）：预热完成
+// 只代表镜像进缓存，界面初始 state 仍可能是镜像就绪前的空读。
+// GET 交付前镜像键/快照保存与已存真值结构合并，不整包覆盖；
+// GET 交付后恢复正常权威写（删除照常生效）。
+let stateReadDelivered = false
+// 预热完成前被同步读过的镜像键：读到的是空值/旧副本，界面状态
+// 由此派生；GET 交付前这些键的写回与真值合并。没冷读过的键
+// （基于预热缓存真值的权威写，如工具/测试直写）不合并。
+const coldReadMirrorKeys = new Set()
 export function idbStateWarmed(storage = defaultStorage()) {
   // 无 IndexedDB 的真实浏览器数据全在 localStorage，同步读即权威。
   if (!idbStateAvailable() && !memoryFallbackAllowed()) return true
@@ -245,6 +255,12 @@ function parseState(raw) {
     const parsed = JSON.parse(raw)
     return object(parsed) ? parsed : null
   } catch { return null }
+}
+// 快照原文损坏判定：有内容但解析不出对象。损坏绝不当空——原文
+// 保留到 .corrupt-backup、预热标 backupSafe:false、普通保存拒绝
+// 覆盖（恢复是修复手段，走 persist 直写不经 writeLocalState）。
+function corruptSnapshotRaw(raw) {
+  return typeof raw === 'string' && raw.trim() !== '' && !parseState(raw)
 }
 function noteError(storage, error) {
   try {
@@ -317,9 +333,12 @@ function noteHeavyWriteFailure(storage, key, error) {
   return wrapped
 }
 export function heavyWriteFailure(key) { return heavyWriteErrors.get(key) || null }
-function gateReject(action, options) {
+function gateReject(action, options, storage) {
   if (options?.restoreBypass) return null
   if (isRestoreWriteGateActive()) return restoreWriteGateError(action)
+  // 上次恢复未完成（journal 残留）：数据可能拼代，普通写入拒绝
+  // 直到重新完成一次恢复（恢复自身 bypass 通道除外）。
+  if (storage && leftoverRestoreJournal(storage)) return restoreJournalError(action)
   // 恢复已提交等刷新窗口：本页内存仍是恢复前状态，排队 flush 落盘
   // 会拼代，一并拒绝（恢复自身 bypass 通道不受影响）。
   if (isRestoreCommittedAwaitingReload()) return restoreCommittedError(action)
@@ -389,7 +408,8 @@ const emptyish = value => value == null || value === '' ||
   (object(value) && Object.keys(value).length === 0)
 // 标量身份/时间字段冲突时以新写为准，不做文本拼接（拼接会弄坏时间戳）。
 const INCOMING_SCALAR_KEYS = new Set(['id', 'name', 'title', 'type', 'kind', 'role',
-  'authorId', 'authorName', 'assistantId', 'enabled', 'done', 'hidden', 'status'])
+  'authorId', 'authorName', 'assistantId', 'enabled', 'done', 'hidden', 'status',
+  'theme', 'timeZone', 'locale', 'language', 'version', 'model', 'provider'])
 export function mergeColdValues(existing, incoming, key = '') {
   if (JSON.stringify(existing) === JSON.stringify(incoming)) return existing
   if (emptyish(incoming)) return existing
@@ -629,6 +649,13 @@ async function migrateOrLoad(storage) {
   }
   if (!idbStateAvailable() && !memoryFallbackAllowed()) {
     heavyCacheLoaded = true; heavyCacheLoadedFor = storage
+    if (corruptSnapshotRaw(raw)) {
+      preserveCorruptRaw(storage, STATE_KEY, raw)
+      const error = new Error('本机快照损坏，原文已保留到 ' + STATE_KEY + '.corrupt-backup，未当空数据处理；请从备份恢复')
+      noteError(storage, error)
+      cachedState = null; cachedStorage = storage; cachedLightRaw = raw
+      return { ok: false, migrated: false, backupSafe: false, recoverableByRestore: true, error: error.message }
+    }
     // 浏览器无 IndexedDB：不迁移、旧数据原样保留，错误可见。
     if (hasHeavyStateFields(stored)) {
       const error = new Error('此设备 IndexedDB 不可用，大体积数据仍保存在原位置，未迁移')
@@ -643,6 +670,18 @@ async function migrateOrLoad(storage) {
   const lightGeneration = stateGeneration(stored)
   const selected = selectHeavyRecord(heavyRecords, lightGeneration)
   const storedHeavy = selected ? selected.fields : null
+  if (corruptSnapshotRaw(raw)) {
+    // 快照损坏不空上传（P1）：GET 带回错误而非空快照，界面不会走
+    // 首次迁移把初始空状态 PUT 回来抹掉损坏原文；大字段缓存仍供
+    // 只读查看，备份导出拒绝（backupSafe:false）不生成缺项文件。
+    preserveCorruptRaw(storage, STATE_KEY, raw)
+    const error = new Error('本机快照损坏，原文已保留到 ' + STATE_KEY + '.corrupt-backup，未当空数据处理；请从备份恢复')
+    noteError(storage, error)
+    cachedState = storedHeavy
+      ? overlayNewerMirrors({ ...storedHeavy }, storage, lightGeneration) : null
+    cachedStorage = storage; cachedLightRaw = raw
+    return { ok: false, migrated: false, backupSafe: false, recoverableByRestore: true, error: error.message }
+  }
   const maxGeneration = Math.max(0, ...[...heavyRecords.values()].map(r => r.generation))
   if (hasHeavyStateFields(stored)) {
     // 旧快照（或外部整包写入）含大字段：先备份保险、写 IDB、读回校验，
@@ -704,6 +743,11 @@ export function warmupIdbState(storage = defaultStorage()) {
   warmupPromise = enqueue(async () => {
     try {
       lastWarmup = await migrateOrLoad(storage)
+      if (leftoverRestoreJournal(storage)) {
+        const error = restoreJournalError('备份导出与普通写入')
+        noteError(storage, error)
+        lastWarmup = { ...lastWarmup, ok: false, backupSafe: false, recoverableByRestore: true, error: error.message }
+      }
     } catch (error) {
       noteError(storage, error)
       lastWarmup = { ok: false, migrated: false, backupSafe: false, error: String(error?.message || error) }
@@ -718,6 +762,7 @@ export function idbWarmupStatus() { return lastWarmup }
 // GET /api/state：返回合并后的完整快照（与旧结构同构），无快照返回 null。
 export async function readLocalState(storage = defaultStorage()) {
   const status = await warmupIdbState(storage)
+  if (storage === defaultStorage()) { stateReadDelivered = true; coldReadMirrorKeys.clear() }
   // 迁移失败时 cachedState 是 localStorage 旧完整快照（只读兜底）。
   return { state: cachedState, error: status.ok ? '' : (status.error || stateStorageError(storage)) }
 }
@@ -731,7 +776,7 @@ export async function readLocalState(storage = defaultStorage()) {
 let pendingStateWrite = null
 export async function writeLocalState(state, storage = defaultStorage(), options = {}) {
   // 恢复写闸：恢复期间快照保存明示拒绝，不把恢复前状态写回拼代。
-  const gated = gateReject('快照保存', options)
+  const gated = gateReject('快照保存', options, storage)
   if (gated) throw gated
   // 225：连点保存背靠背排队全量链——队列里未开始的只留最新一份，
   // 旧等待者随最新一份落盘一起完成（最新状态即权威）。
@@ -744,9 +789,18 @@ export async function writeLocalState(state, storage = defaultStorage(), options
   const run = enqueue(async () => {
     pendingStateWrite = null
     const { state, storage, options } = job
-    const gatedNow = gateReject('快照保存', options)
+    const gatedNow = gateReject('快照保存', options, storage)
     if (gatedNow) throw gatedNow
     if (!storage) throw new Error('本地存储不可用（隐私模式？）')
+    // 快照损坏不空上传（P1）：已存原文损坏时普通保存拒绝覆盖，
+    // 原文保留到 .corrupt-backup；恢复 persist 直写修复后照常。
+    const existingRaw = storage.getItem(STATE_KEY)
+    if (!options.restoreBypass && corruptSnapshotRaw(existingRaw)) {
+      preserveCorruptRaw(storage, STATE_KEY, existingRaw)
+      const error = new Error('本机快照损坏，原文已保留到 ' + STATE_KEY + '.corrupt-backup，本次保存已拒绝以免空覆盖；请从备份恢复')
+      noteError(storage, error)
+      throw error
+    }
     const updatedAt = new Date().toISOString()
     const cleanState = stripStateGeneration(state)
     if (!idbStateAvailable() && !memoryFallbackAllowed()) {
@@ -761,7 +815,8 @@ export async function writeLocalState(state, storage = defaultStorage(), options
       cachedState = cleanState; cachedStorage = storage; cachedLightRaw = payload
       return { updatedAt, storage: 'local' }
     }
-    const { light, heavy } = splitLocalState(cleanState)
+    const { light: incomingLight, heavy } = splitLocalState(cleanState)
+    let light = incomingLight
     const cachedHeavy = cachedState && cachedStorage === storage ? splitLocalState(cachedState).heavy : null
     const skipHeavy = !!options.heavyUnchanged && !hasHeavyStateFields(cleanState) && cachedHeavy && Object.keys(cachedHeavy).length > 0
     // R1：预热未完成时的整包保存可能基于空读派生（大字段为空/缺失），
@@ -780,6 +835,24 @@ export async function writeLocalState(state, storage = defaultStorage(), options
       noteError(storage, error)
       throw new Error('大体积数据读取失败，本次保存已暂停以免覆盖已有数据：' +
         String(error?.message || error), { cause: error })
+    }
+    // 冷启动 GET 未回先写（P1）：GET 交付前保存的轻字段同样可能
+    // 基于空读派生（助手/模型配置/主题为空壳），与已存轻字段结构
+    // 合并，空值不盖真值；GET 交付后的保存照常权威替换。
+    if (coldState && !options.restoreBypass) {
+      const existing = parseState(storage?.getItem(STATE_KEY))
+      if (object(existing)) {
+        const existingLight = splitLocalState(stripStateGeneration(existing)).light
+        // 只救 present-but-empty/部分字段：incoming 缺失的字段按
+        // 整包快照语义删除，不复活（与大字段缺失保留不同，轻字段
+        // 是整包替换契约）。
+        const mergedLight = { ...light }
+        for (const [field, value] of Object.entries(light)) {
+          if (Object.hasOwn(existingLight, field) && !emptyish(existingLight[field]))
+            mergedLight[field] = mergeColdValues(existingLight[field], value, field)
+        }
+        light = mergedLight
+      }
     }
     let heavyFields = heavy
     if (coldState && !skipHeavy && object(previous?.fields)) {
@@ -845,6 +918,8 @@ export function purgeStateHeavyFields(fields) {
 
 // ── 大体积镜像键：同步读缓存、溢出写 IDB ─────────────────────────────────
 export function readHeavyLocal(key, storage = defaultStorage()) {
+  if (storage === defaultStorage() && !stateReadDelivered && !idbStateWarmed(storage) &&
+      Object.values(HEAVY_FIELD_MIRROR_KEYS).includes(key)) coldReadMirrorKeys.add(key)
   kickWarmupRetry(storage)
   if (heavyLocalCache.has(key)) return heavyLocalCache.get(key)
   try { return storage?.getItem(key) ?? null } catch { return null }
@@ -856,7 +931,7 @@ export function heavyLocalCached(key) { return heavyLocalCache.has(key) }
 const pendingHeavyWrites = new Map()
 export function writeHeavyLocal(key, value, storage = defaultStorage(), options = {}) {
   const text = String(value)
-  const gated = gateReject('大体积数据写入（' + key + '）', options)
+  const gated = gateReject('大体积数据写入（' + key + '）', options, storage)
   if (gated) { noteError(storage, gated); return Promise.reject(gated) }
   kickWarmupRetry(storage)
   // 无 IndexedDB 的真实浏览器不假装落盘：强制键也回退 localStorage 保数据。
@@ -865,12 +940,41 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
   const prevText = heavyLocalCache.has(key) ? heavyLocalCache.get(key)
     : (() => { try { return storage?.getItem(key) ?? null } catch { return null } })()
   const prevVersion = knownHeavyVersion(key, storage)
+  // 损坏当空首写回（P1）：已存原文损坏时读侧回退空值，首个写回
+  // 若是空值派生绝不能抹掉损坏原文——先抄 .corrupt-backup 并拒绝
+  // 空写回明示；带真实新内容的写在保留原文后照常落盘。恢复
+  // bypass 与权威删除（销毁清理）不受此拦。
+  if (!options?.restoreBypass && !options?.authoritativeWrite &&
+      typeof prevText === 'string' && prevText && !key.endsWith('.corrupt-backup')) {
+    let prevCorrupt = false
+    try { JSON.parse(prevText) } catch { prevCorrupt = true }
+    if (prevCorrupt) {
+      preserveCorruptRaw(storage, key, prevText)
+      let incomingEmpty = !text
+      if (!incomingEmpty) {
+        try { incomingEmpty = emptyish(JSON.parse(text)) } catch { incomingEmpty = false }
+      }
+      if (incomingEmpty) {
+        const error = new Error('大体积数据损坏（' + key + '），原文已保留到 ' + key + '.corrupt-backup，空写回已拒绝以免抹掉原文；请从备份恢复')
+        noteError(storage, error)
+        return Promise.reject(error)
+      }
+    }
+  }
   // R1 冷写闸（扩到全部重键）：预热未完成时同步读到的空值可能只是
   // 真值还没进缓存。冷写不走小值 localStorage 路径（会被预热缓存
   // 遮蔽丢改动）、不整包覆盖 IDB（丢真历史）：排队执行时直查 IDB
   // 真值——小手机/桌面跳过覆盖，其余重键结构合并（旧历史+新改动
   // 都保），IDB 里真没有则照常落盘（首次创建不误拦）。
-  const coldProtected = isColdProtectedKey(key) && !idbStateWarmed(storage)
+  // 冷启动 GET 未回先写（P1）：预热完成但 GET /api/state 尚未把
+  // 快照交付界面时，快照镜像键的写回可能基于空读派生——与已存
+  // 真值结构合并（同冷写口径），GET 交付后恢复权威写。权威删除
+  // （销毁清理，先等预热读真值）走 authoritativeWrite 不合并，
+  // 已销毁条目不复活。
+  const snapshotMirrorKey = Object.values(HEAVY_FIELD_MIRROR_KEYS).includes(key)
+  const coldProtected = isColdProtectedKey(key) && !options?.authoritativeWrite &&
+    (!idbStateWarmed(storage) ||
+      (snapshotMirrorKey && coldReadMirrorKeys.has(key) && storage === defaultStorage() && !stateReadDelivered && !options?.restoreBypass))
   const skipCold = coldProtected && isSkipColdKey(key)
   const bypass = !!options?.restoreBypass
   const pendingCold = pendingHeavyWrites.get(key)
@@ -923,7 +1027,7 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
     try {
       // 执行时才撞闸（排队期间恢复立闸/提交）：与落盘失败同口径
       // 回滚乐观缓存+记账明示，不留未落盘值毒化读与备份导出（P1）。
-      const gatedNow = gateReject('大体积数据写入（' + key + '）', job.options)
+      const gatedNow = gateReject('大体积数据写入（' + key + '）', job.options, job.storage)
       if (gatedNow) throw gatedNow
       if (job.cold) {
         let existingRecord
@@ -944,8 +1048,15 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
             return 'local-fallback'
           } catch { throw error }
         }
-        const existing = existingRecord?.text
+        let existing = existingRecord?.text
+        // 镜像小值只在 localStorage（未 spill）时 IDB 无记录：GET
+        // 未回的合并基准是 local 已存值，不拿空读派生整包覆盖。
+        if (typeof existing !== 'string' && snapshotMirrorKey) {
+          try { existing = job.storage?.getItem(key) ?? undefined } catch { existing = undefined }
+          if (typeof existing === 'string' && existing === job.text) existing = undefined
+        }
         if (typeof existing === 'string' && existing !== job.text) {
+          try { JSON.parse(existing) } catch { preserveCorruptRaw(job.storage, key, existing) }
           if (job.skipCold) {
             if (!superseded()) {
               heavyLocalCache.set(key, existing)
@@ -1023,7 +1134,7 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
   return run
 }
 export async function removeHeavyLocal(key, storage = defaultStorage(), options = {}) {
-  const gated = gateReject('大体积数据删除（' + key + '）', options)
+  const gated = gateReject('大体积数据删除（' + key + '）', options, storage)
   if (gated) throw gated
   const pendingJob = pendingHeavyWrites.get(key)
   if (pendingJob) { pendingJob.cancelled = true; pendingHeavyWrites.delete(key) }
@@ -1071,6 +1182,7 @@ export async function overlayIdbBackupLocal(local, storage = defaultStorage()) {
   // 恢复期间导出会拼代；有未落盘/落盘失败的大字段时导出未落盘值
   // 等于假备份——先等队列落盘，失败明示拒绝，旧备份未动（P1-18/19）。
   if (isRestoreWriteGateActive()) throw restoreWriteGateError('备份导出')
+  if (leftoverRestoreJournal(storage)) throw restoreJournalError('备份导出')
   const status = await warmupIdbState(storage)
   if (status && status.backupSafe === false) {
     throw new Error('大体积数据预热失败（' + (status.error || '原因不明')
@@ -1250,6 +1362,8 @@ export function __resetIdbStateForTests() {
   lastWarmup = null
   heavyCacheLoaded = false
   heavyCacheLoadedFor = null
+  stateReadDelivered = false
+  coldReadMirrorKeys.clear()
   lastWarmupRetryAt = 0
   dbPromise = null
 }

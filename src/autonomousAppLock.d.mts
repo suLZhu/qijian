@@ -1,6 +1,6 @@
 export type AutonomousLockMinutes = 10|20|30
 export type AutonomousLockStatus = {
-  enabled:boolean;assistantId:string;pkg:string;packages:string[];eligible:boolean;session:string;
+  enabled:boolean;assistantId:string;owners?:string[];packagesByOwner?:Record<string,string[]>;pkg:string;packages:string[];eligible:boolean;session:string;
   foregroundSince:number;lockedUntil:number;lockedPkg?:string;label?:string;hasPin:boolean;accessibility:boolean;
   usageAccess:boolean;lockOwner?:string;lockMessage?:string;lockEmotion?:string;playClicks?:number;allowedPackages?:string[];usage?:Array<{pkg:string;label:string;usedMs:number}>;installed?:boolean
 }
@@ -19,11 +19,15 @@ export function consumeLockEvent():Promise<any>
 export function normalizeChatUnlockArgs(args:unknown):{message:string;emotion:string}|null
 export function releaseAutonomousAppLockWithCard(assistantId:string,expectedPackage:string,args?:{message?:string;emotion?:string}):Promise<{ok:boolean;card:any}>
 export function releaseAutonomousAppLock(assistantId:string,expectedPackage:string,args?:{message?:string;emotion?:string}):Promise<boolean>
+export function lockEnabledOwners(state:AutonomousLockStatus|null):string[]
+export function lockPackagesFor(state:AutonomousLockStatus|null,assistantId:string):string[]
 export function canMountChatAppLock(state:AutonomousLockStatus|null,assistantId:string):boolean
+export function appLockToolSchemas(options?:{canLock?:boolean;canQuery?:boolean;canUnlock?:boolean;lockedLabel?:string}):any[]
+export const APP_LOCK_TOOL_NAMES: readonly string[]
 export function normalizeChatAppLockArgs(args:unknown):{app:string;minutes:AutonomousLockMinutes;message:string;emotion:string;reason:string}|null
 export function applyChatAppLock(assistantId:string,request:{app:string;minutes:AutonomousLockMinutes;message?:string;emotion?:string;reason?:string}):Promise<boolean>
 export function requestsAutonomousUnlock(text:string):boolean
-export function autonomousLockContext(state:AutonomousLockStatus|null,lastUserAt:number,now?:number,sentinelWatching?:boolean):null|{
+export function autonomousLockContext(state:AutonomousLockStatus|null,lastUserAt:number,now?:number,sentinelWatching?:boolean,dutyId?:string):null|{
   assistantId:string;pkg:string;session:string;lastUserAt:number;appLabel:string;idleMinutes:number;foregroundMinutes:number
 }
 export type AutonomousDecision = {action:'ignore'}|{action:'remind';message:string}|{action:'lock';minutes:AutonomousLockMinutes;message:string}

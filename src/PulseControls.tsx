@@ -2,6 +2,7 @@
 // 设置 → 生活日常 → 自主生活（App.tsx 渲染处，内容直接呈现）。
 import {useEffect,useState} from 'react'
 import {autonomyGateState,configurePulse,PULSE_EVENT,readPulse} from './autonomyPulse.mjs'
+import {configuredTimeZone} from './chatInjectionPrefs.mjs'
 import {LIFE_EVENT,readLife,setFollowupPrefs} from './autonomyLife.mjs'
 import {configureHomePhraseDeck,PULSE_SURFACE_EVENT,readPulseSurface} from './pulseSurfaces.mjs'
 import {HOME_PHRASE_REFRESH_DAYS,normalizeHomePhrases,type HomePhraseDeck} from './homePhrases.mjs'
@@ -73,7 +74,7 @@ export function MoodPulseControls({person}:{person:string}){
     <div className="qj-field-row"><span className="qj-field-row-label">免打扰结束</span><TimeSelect label="免打扰结束" value={pulse.quietEnd} onChange={quietEnd=>configure({quietEnd})}/></div>
     <label className="qj-field-row"><span className="qj-field-row-label">每日主动消息上限</span><input type="number" min={0} max={200} value={pulse.dailyMessageCap??30} onChange={e=>configure({dailyMessageCap:Number(e.target.value)})}/></label>
     <p>边界由你划，闸内他自己定闹钟、自己探索、自己查岗。免打扰起止相同表示不免打扰。</p>
-    <p>总开关关、免打扰时段内、或今日主动消息达上限时，工作流、追问、查岗全部暂停（上限填 0 就是一条都不发）。{(()=>{const gate=autonomyGateState(pulse);return gate.allowed?'现在三条线可运行，今日已发 '+gate.usedToday+'/'+gate.cap+'。':'现在被拦：'+gate.message+'。'})()}</p>
+    <p>总开关关、免打扰时段内、或今日主动消息达上限时，工作流、追问、查岗全部暂停（上限填 0 就是一条都不发）；「允许主动发消息」关时工作流、追问、每日闹钟同样暂缓，不只拦随机主动消息。{(()=>{const gate=autonomyGateState(pulse,{timeZone:configuredTimeZone(person)});return gate.allowed?'现在三条线可运行，今日已发 '+gate.usedToday+'/'+gate.cap+'。':'现在被拦：'+gate.message+'。'})()}</p>
     <label className="qj-switch-row"><span className="qj-switch-row-label">自动更新主页短语</span><input type="checkbox" className="ui-switch" checked={phraseDeck.enabled} onChange={e=>setPhraseSettings({enabled:e.target.checked})}/></label>
     {phraseDeck.enabled&&<div className="pulse-phrase-settings">
       <div className="qj-field-row"><span className="qj-field-row-label">换批间隔</span>

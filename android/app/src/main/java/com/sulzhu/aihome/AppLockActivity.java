@@ -154,9 +154,11 @@ public class AppLockActivity extends Activity {
         // 言朔不能锁，没有他的锁定页；锁定页一律按晏未晞渲染。
         String owner = AutonomousAppLock.lockOwner(this);
         if (owner.isEmpty()) owner = AutonomousAppLock.assistant(this);
-        return owner.contains("yanshuo") ? "assistant-yanweixi" : owner;
+        return "assistant-yanweixi".equals(owner) ? owner : "assistant-yanweixi";
     }
-    private boolean interactive() { return AutonomousAppLock.remaining(this, pkg) > 0L; }
+    // 互动开关真闸：关掉后只剩留言/倒计时/PIN，三个趣味按钮不出现、
+    // 蒙混点击也不计数；锁本身与 PIN 解锁不受影响。
+    private boolean interactive() { return AutonomousAppLock.playEnabled(this) && AutonomousAppLock.remaining(this, pkg) > 0L; }
 
     private void revealPin() {
         pinBox.setVisibility(android.view.View.VISIBLE);
@@ -164,6 +166,7 @@ public class AppLockActivity extends Activity {
     }
 
     private void argue() {
+        if (!interactive()) return;
         try {
             JSONObject event = new JSONObject()
                 .put("assistantId", ownerId()).put("app", label)
@@ -182,6 +185,7 @@ public class AppLockActivity extends Activity {
     }
 
     private void sneak() {
+        if (!interactive()) return;
         AutonomousAppLock.bumpPlayClicks(this);
         String[] lines = LINES_YWX; // 锁定页只归晏未晞
         List<Integer> pool = new ArrayList<>();
@@ -382,6 +386,11 @@ public class AppLockActivity extends Activity {
         } else {
             countdownView.setText(label);
         }
+        boolean play = interactive();
+        argue.setVisibility(play ? android.view.View.VISIBLE : android.view.View.GONE);
+        sneak.setVisibility(play ? android.view.View.VISIBLE : android.view.View.GONE);
+        obey.setVisibility(play ? android.view.View.VISIBLE : android.view.View.GONE);
+        if (!play) playLineView.setText("");
         title.setText(configured ? "" : "还没有设置 PIN，请先回栖间设置");
         sub.setText("");
         return true;

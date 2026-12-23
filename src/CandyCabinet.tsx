@@ -12,7 +12,7 @@ type Assistant={id:string;name:string}
 export type CandyChatTarget={owner:string;conversationId:string;messageId:string;source:'private'|'group'}
 
 // 糖果柜状态：重键落盘，损坏只读不覆盖，未预热只读等预热（同书房口径）。
-// 界面是顾惟串门浏览：只读，不改柜子、不通知 AI——装修收藏都是他自己的事。
+// 界面是用户串门浏览：只读，不改柜子、不通知 AI——装修收藏都是他自己的事。
 function useCandyState(){
   const [loaded,setLoaded]=useState(()=>normalizeCandyState(readHeavyLocal(CANDY_KEY)))
   const [warmed,setWarmed]=useState(()=>idbStateWarmed())
@@ -145,8 +145,8 @@ export function CandyCabinetWidget({owner,ownerName,onOpen}:{
   </button>
 }
 
-export function CandyCabinet({owner,assistants,onOpenChat,messageExists}:{
-  owner:string;assistants:Assistant[]
+export function CandyCabinet({owner,assistants,onOpenChat,messageExists,userName='我'}:{
+  owner:string;assistants:Assistant[];userName?:string
   onOpenChat?:(target:CandyChatTarget)=>void
   messageExists?:(target:CandyChatTarget)=>boolean
 }){
@@ -218,7 +218,7 @@ export function CandyCabinet({owner,assistants,onOpenChat,messageExists}:{
               <small className="qj-candy-paper-kicker">糖纸正面 · 原话</small>
               <p className="qj-candy-paper-text">{openCandy.snapshot.text}</p>
               <footer>
-                <span>{openCandy.snapshot.senderName||(openCandy.snapshot.role==='user'?'顾惟':scope.name)}</span>
+                <span>{openCandy.snapshot.senderName||(openCandy.snapshot.role==='user'?userName:scope.name)}</span>
                 {openCandy.snapshot.at&&<span>{dateTimeLabel(openCandy.snapshot.at)}</span>}
                 <span>{openCandy.snapshot.source==='group'?'三人群聊':openCandy.snapshot.conversationTitle||'私聊'}</span>
               </footer>

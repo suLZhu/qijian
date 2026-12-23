@@ -3,7 +3,9 @@
 // the mode marker is written. Do not truncate any owner or conversation.
 import {pickActiveConversationIds,pickActiveMessagesFromSnapshot,restoreConversationLists} from './cloudRecovery.mjs'
 import {bootLog} from './bootLog.mjs'
-import {purgeStateHeavyFields} from './idbStateStore.mjs'
+import {mergeColdValues,purgeStateHeavyFields} from './idbStateStore.mjs'
+import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive,leftoverRestoreJournal,restoreCommittedError,restoreJournalError,restoreWriteGateError} from './restoreWriteGate.mjs'
+import {preserveCorruptRaw} from './corruptBackup.mjs'
 
 export const CHAT_STORE_MARKER='ai-home.chatStorage.v1'
 export const CHAT_CONVERSATIONS='ai-home.conversations'
@@ -13,6 +15,14 @@ export const CHAT_KEYS=[CHAT_CONVERSATIONS,CHAT_ACTIVE,CHAT_MESSAGES]
 const STATE='ai-home.local.state'
 const SLOT='current'
 let dbPromise, warming, cache, pending=0, saving=null, queuedSave=null
+// 预热状态（P0）：indexed 模式下 cache 未装载 = 真历史还没读到，
+// 此时基于空读派生的保存绝不能整包覆盖 IDB 快照。预热失败记
+// lastWarmupError，保存先重试预热、仍失败明示拒绝不写。
+let lastWarmupError=null
+export function largeChatWarmupError(){return lastWarmupError}
+export function __resetLargeChatForTests(){
+  dbPromise=undefined;warming=undefined;cache=undefined;pending=0;saving=null;queuedSave=null;lastWarmupError=null
+}
 const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x)
 export function largeChatEnabled(storage=globalThis.localStorage) {
   try { return storage===globalThis.localStorage && storage?.getItem(CHAT_STORE_MARKER)==='indexed' }
@@ -80,13 +90,17 @@ export async function warmupLargeChats() {
     // 点进聊天的时刻就是一次假死。旧快照原样保留，不覆盖、不清数据。
     // activeIds 的小键比快照新（切换会话只写小键，见 noteActiveConversationIds），
     // 启动时以它为准合并。
+    const localActiveRaw=globalThis.localStorage?.getItem(CHAT_ACTIVE)??null
     try{
-      const localActive=JSON.parse(globalThis.localStorage?.getItem(CHAT_ACTIVE)||'null')
+      const localActive=JSON.parse(localActiveRaw||'null')
       if(object(localActive))for(const [owner,id] of Object.entries(localActive))
         if(typeof id==='string'&&id)data.activeConversationIds[owner]=id
-    }catch{/* 小键损坏就用快照里的 */}
+      else if(localActiveRaw)preserveCorruptRaw(globalThis.localStorage,CHAT_ACTIVE,localActiveRaw)
+    }catch{/* 小键损坏就用快照里的，原文保留不被下次小键写抹掉 */
+      preserveCorruptRaw(globalThis.localStorage,CHAT_ACTIVE,localActiveRaw)}
     cache ??= data
-  }).finally(()=>{warming=undefined})
+    lastWarmupError=null
+  }).catch(error=>{lastWarmupError=error;throw error}).finally(()=>{warming=undefined})
   await warming
   bootLog('idb-warmup-done')
 }
@@ -97,8 +111,18 @@ export function currentLargeChats(){return largeChatEnabled()?cache:undefined}
 // 下一次真实保存会把最新 activeIds 一并写进快照，启动时小键优先合并。
 export function noteActiveConversationIds(activeConversationIds){
   if(!object(activeConversationIds))return
+  // 恢复进行中/已提交等刷新/上次恢复未完成：小键也是聊天代际的
+  // 一部分，恢复前状态不写回拼代。indexed 未预热时空读派生的
+  // activeIds 同样不写（真值还在 IDB 里）。
+  if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload())return
+  if(leftoverRestoreJournal(globalThis.localStorage))return
+  if(largeChatEnabled()&&!cache)return
   if(cache)cache.activeConversationIds=activeConversationIds
-  try{globalThis.localStorage?.setItem(CHAT_ACTIVE,JSON.stringify(activeConversationIds))}catch{/* 快照里仍有旧值，下次保存修正 */}
+  try{
+    const raw=globalThis.localStorage?.getItem(CHAT_ACTIVE)
+    if(raw){try{if(!object(JSON.parse(raw)))preserveCorruptRaw(globalThis.localStorage,CHAT_ACTIVE,raw)}catch{preserveCorruptRaw(globalThis.localStorage,CHAT_ACTIVE,raw)}}
+    globalThis.localStorage?.setItem(CHAT_ACTIVE,JSON.stringify(activeConversationIds))
+  }catch{/* 快照里仍有旧值，下次保存修正 */}
 }
 export function readChatStorage(key,storage=globalThis.localStorage){
   const row=currentLargeChats()
@@ -144,26 +168,69 @@ async function writeLargeChats(row) {
     try{storage.setItem(CHAT_ACTIVE,JSON.stringify(row.activeConversationIds))}catch{/* 快照仍是权威 */}
   }
   cache=row
+  lastWarmupError=null
   return row
+}
+function chatGateError(options){
+  if(options?.restoreBypass)return null
+  if(isRestoreWriteGateActive())return restoreWriteGateError('聊天保存')
+  if(isRestoreCommittedAwaitingReload())return restoreCommittedError('聊天保存')
+  if(leftoverRestoreJournal(globalThis.localStorage))return restoreJournalError('聊天保存')
+  return null
 }
 // 保存合并（latest-wins）：整包快照写入很慢，启动/流式期间若每次变更都排队
 // 一份完整副本，队列本身就会把内存撑爆。正在写时只保留最新一份待写，
 // 旧的等待者随最新一份落盘一起完成（最新状态即权威状态）。
-export function saveLargeChats(conversations,activeConversationIds) {
+// P0 预热闸：indexed 模式 cache 未装载（预热未完成/已失败）时保存
+// 先等预热，预热失败明示拒绝、绝不把空读派生的空聊天整包写回覆盖
+// IDB 真历史；预热成功后冷窗口内的保存与真历史结构合并（新消息
+// 保留、旧历史不丢，冷窗口删除可能复活——删除可重做，整包丢失
+// 不可恢复）。恢复自身走 restoreBypass 权威替换，不合并。
+export function saveLargeChats(conversations,activeConversationIds,options={}) {
   if(!object(conversations)||!object(activeConversationIds))return Promise.reject(new Error('本机聊天数据格式无效'))
+  const gated=chatGateError(options)
+  if(gated)return Promise.reject(gated)
   const row={conversations,activeConversationIds}
+  const warmedAtCall=!!cache
+  const enabledAtCall=largeChatEnabled()
   pending++
   return new Promise((resolve,reject)=>{
     const waiter={resolve:value=>{pending--;resolve(value)},reject:error=>{pending--;reject(error)}}
+    const bypass=!!options?.restoreBypass
     if(saving){
-      if(queuedSave){queuedSave.row=row;queuedSave.waiters.push(waiter)}
-      else queuedSave={row,waiters:[waiter]}
+      // 异类（恢复 bypass 与普通保存）不合并：合并会吞掉 bypass
+      // 语义或让普通保存搭恢复的车绕过写闸。排在队尾顺序执行。
+      if(queuedSave&&queuedSave.bypass===bypass){
+        queuedSave.row=row;queuedSave.waiters.push(waiter)
+        queuedSave.warmedAtCall=queuedSave.warmedAtCall&&warmedAtCall
+        queuedSave.enabledAtCall=queuedSave.enabledAtCall||enabledAtCall
+      }else if(queuedSave){
+        const tail=queuedSave
+        queuedSave={row,waiters:[waiter],bypass,warmedAtCall,enabledAtCall,after:tail}
+      }else queuedSave={row,waiters:[waiter],bypass,warmedAtCall,enabledAtCall}
       return
     }
     const run=async(current)=>{
       saving=current
       try{
-        const saved=await writeLargeChats(current.row)
+        const gatedNow=chatGateError({restoreBypass:current.bypass})
+        if(gatedNow)throw gatedNow
+        let finalRow=current.row
+        if(largeChatEnabled()&&!cache){
+          // 预热失败直接抛：本次保存不落盘，IDB 真历史原样保留。
+          await warmupLargeChats()
+        }
+        if(largeChatEnabled()&&cache&&!current.warmedAtCall&&!current.bypass){
+          finalRow={
+            conversations:mergeColdValues(cache.conversations,current.row.conversations),
+            activeConversationIds:{...cache.activeConversationIds,...Object.fromEntries(
+              Object.entries(current.row.activeConversationIds).filter(([,id])=>typeof id==='string'&&id))},
+          }
+        }
+        const saved=await writeLargeChats(finalRow)
+        // 迁移写（调用时未 indexed）是权威整包：排队后继保存基于
+        // 同一份内存真值，不再按冷读与刚写的 cache 合并复活旧会话。
+        if(!current.enabledAtCall&&queuedSave)queuedSave.warmedAtCall=true
         for(const w of current.waiters)w.resolve(saved)
       }catch(error){
         for(const w of current.waiters)w.reject(error)
@@ -171,10 +238,15 @@ export function saveLargeChats(conversations,activeConversationIds) {
         saving=null
         const next=queuedSave
         queuedSave=null
-        if(next)void run(next)
+        if(next){
+          if(next.after&&next.after!==current){
+            // 异类队尾：等它前面的 queued 先跑完再跑它。
+            const head=next.after;delete next.after;queuedSave=next;void run(head)
+          }else void run(next)
+        }
       }
     }
-    void run({row,waiters:[waiter]})
+    void run({row,waiters:[waiter],bypass,warmedAtCall,enabledAtCall})
   })
 }
 
@@ -195,6 +267,6 @@ export async function applyLargeChatRestore(storage, values, allowMigration=fals
   const nextActive=pickActiveConversationIds(nextConvs,nextVal(CHAT_ACTIVE)??oldActive)
   const light=Object.fromEntries(Object.entries(values).filter(([key])=>!CHAT_KEYS.includes(key)))
   if(typeof light[STATE]==='string') light[STATE]=JSON.stringify(stripChatSnapshot(JSON.parse(light[STATE])))
-  await saveLargeChats(nextConvs,nextActive)
-  return {values:light,rollback:async()=>{await saveLargeChats(oldConvs,oldActive)}}
+  await saveLargeChats(nextConvs,nextActive,{restoreBypass:true})
+  return {values:light,rollback:async()=>{await saveLargeChats(oldConvs,oldActive,{restoreBypass:true})}}
 }

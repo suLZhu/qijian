@@ -38,18 +38,7 @@ export function scopedCooldownMap(map, person) {
     if (id.startsWith(prefix)) out[id.slice(prefix.length)] = at
   return out
 }
-// 群聊读取（旧语义，保留兼容）：全员都冷却才挡。注意它与「写全员」
-// 配套时是 230 回归的来源——第一位发言注入的内容记到两人名下，第二位
-// 调用时全员冷却四路全挡，像没记忆；另一位私聊也被误烧。群聊新接线
-// 应改用下面的 groupTurn* 按发言者分账，不要再写全员。
-export function groupCooldownMap(map, members) {
-  const list = (members || []).map(String).filter(Boolean)
-  if (!list.length) return {}
-  const maps = list.map(person => scopedCooldownMap(map, person)), out = {}
-  for (const id of Object.keys(maps[0]))
-    if (maps.every(m => m[id])) out[id] = Math.min(...maps.map(m => m[id]))
-  return out
-}
+// 旧全员冷却图已删：群聊只按发言者分账（groupTurn*）。
 
 // 群聊按发言者分账（P1-7）：一轮群聊回复的注入只进发言者自己的提示
 // 词，另一位没看见注入原文（只看见回复），所以读冷却、记账都只认

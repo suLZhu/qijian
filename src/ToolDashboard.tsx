@@ -1,3 +1,4 @@
+import {localDayKey} from './timeContext.mjs'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import { SoftSelect } from './SoftSelect'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -205,7 +206,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
     else if (log.status === 'failed' || log.status === 'cancelled') counts.failed++
     else if (log.status === 'timed_out') counts.timedOut++
   }
-  const todayCount = logs.filter(l => String(l.startedAt).slice(0, 10) === today).length
+  const todayCount = logs.filter(l => localDayKey(l.startedAt) === today).length
 
   const chipRow = (label: string, value: string, setValue: (v: string) => void, options: { key: string; text: string }[]) =>
     <SoftSelect ariaLabel={label} value={value} onChange={setValue} options={options.map(o=>({value:o.key,label:o.text}))}/>

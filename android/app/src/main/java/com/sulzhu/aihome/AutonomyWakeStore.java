@@ -36,17 +36,51 @@ final class AutonomyWakeStore {
         return rearm(c);
     }
 
+    // 错过唤醒补跑窗口：关机/Doze/被杀错过 24 小时内的唤醒补跑一次；
+    // 更久的视为过期条目直接清掉，不隔几天突然诈尸唤醒。
+    static final long CATCH_UP_WINDOW_MS = 24L * 60 * 60 * 1000;
+
+    /**
+     * 检查并消费已错过的唤醒：有 24 小时内错过的条目返回 true（调用方
+     * 负责起服务/留通知补跑），并把全部过期条目从存储清掉，补跑只发生
+     * 一次、不循环。JS 下次同步会按自主生活状态重新排未来条目。
+     */
+    static synchronized boolean consumeMissedWake(Context c) {
+        long now = System.currentTimeMillis();
+        boolean missed = false;
+        try {
+            JSONArray entries = new JSONArray(prefs(c).getString("entries", "[]"));
+            JSONArray kept = new JSONArray();
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject e = entries.optJSONObject(i);
+                long at = e == null ? 0 : e.optLong("wakeAt", 0);
+                if (at > now) kept.put(e);
+                else if (at > 0 && now - at <= CATCH_UP_WINDOW_MS) missed = true;
+            }
+            if (kept.length() != entries.length())
+                prefs(c).edit().putString("entries", kept.toString()).apply();
+        } catch (Exception ignored) {}
+        return missed;
+    }
+
     static synchronized boolean rearm(Context c) {
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return false;
         long now = System.currentTimeMillis(), earliest = 0;
         try {
             JSONArray entries = new JSONArray(prefs(c).getString("entries", "[]"));
+            JSONArray kept = new JSONArray();
             for (int i = 0; i < entries.length(); i++) {
                 JSONObject e = entries.optJSONObject(i);
                 long at = e == null ? 0 : e.optLong("wakeAt", 0);
-                if (at > now && (earliest == 0 || at < earliest)) earliest = at;
+                if (at > now) {
+                    kept.put(e);
+                    if (earliest == 0 || at < earliest) earliest = at;
+                }
             }
+            // 过期条目顺手清掉：已触发/已补跑的不留在存储里反复被当错过。
+            if (kept.length() != entries.length())
+                prefs(c).edit().putString("entries", kept.toString()).apply();
         } catch (Exception ignored) {}
         if (earliest == 0) {
             am.cancel(pending(c));

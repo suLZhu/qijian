@@ -78,6 +78,7 @@ export declare function runStudyTool(
   context: {
     assistantId: string
     resultCap?: number
+    userName?: string
     assistants?: readonly { id: string; name: string }[]
     load: () => string | null
     save: (text: string) => Promise<unknown>

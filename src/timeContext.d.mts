@@ -25,3 +25,5 @@ export function injectTimeContext(
   now?: Date | string | number,
   timeZone?: unknown,
 ): Array<{ role: string; content: string }>
+export function localDayKey(at?: Date | string | number): string
+export function dayKeyInTimeZone(at?: Date | string | number, timeZone?: unknown): string

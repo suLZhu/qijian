@@ -35,19 +35,53 @@ final class AutonomousAppLock {
     private AutonomousAppLock() {}
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences(KEYS, Context.MODE_PRIVATE); }
-    static boolean enabled(Context c) { return prefs(c).getBoolean("enabled", false); }
-    static String assistant(Context c) { return prefs(c).getString("assistant", ""); }
-    static java.util.Set<String> owners(Context c) { java.util.Set<String> s=new HashSet<>(prefs(c).getStringSet("owners", Collections.emptySet())); String a=assistant(c); if(!a.isEmpty())s.add(a); return s; }
+    static boolean enabled(Context c) { return !owners(c).isEmpty(); }
+    // 双人名单分开存：packages.<owner> 各自勾选，owners 是已开启的人，
+    // assistant 是主执法者（能锁的开启者优先）。旧版共享 packages/assistant
+    // 只作迁移来源：首次读到时归到旧 assistant 名下，不再双人共用覆盖。
+    static java.util.Set<String> owners(Context c) {
+        java.util.Set<String> out = new HashSet<>(prefs(c).getStringSet("owners", Collections.emptySet()));
+        // 迁移：没有 owners 键的旧状态，enabled+assistant 就是开启者。
+        if (out.isEmpty() && !prefs(c).contains("owners") && prefs(c).getBoolean("enabled", false)) {
+            String legacy = prefs(c).getString("assistant", "");
+            if (!legacy.isEmpty()) out.add(legacy);
+        }
+        return out;
+    }
     static boolean isOwner(Context c,String owner){ return owner!=null && owners(c).contains(owner); }
+    static String assistant(Context c) {
+        java.util.Set<String> on=owners(c);
+        for (String id : on) if (canLock(id)) return id;
+        if (!on.isEmpty()) return on.iterator().next();
+        return prefs(c).getString("assistant", "");
+    }
+    static java.util.Set<String> selectedOwners(Context c) {
+        java.util.Set<String> out=new HashSet<>();
+        for (String key : prefs(c).getAll().keySet())
+            if (key.startsWith("packages.")) out.add(key.substring("packages.".length()));
+        String legacy=prefs(c).getString("assistant", "");
+        if (out.isEmpty() && !legacy.isEmpty() && !prefs(c).getStringSet("packages", Collections.emptySet()).isEmpty()) out.add(legacy);
+        return out;
+    }
+    static java.util.Set<String> packagesFor(Context c, String owner) {
+        if (owner == null || owner.isEmpty()) return Collections.emptySet();
+        if (prefs(c).contains("packages." + owner))
+            return new HashSet<>(prefs(c).getStringSet("packages." + owner, Collections.emptySet()));
+        // 迁移：旧共享名单只归旧 assistant 一人。
+        if (owner.equals(prefs(c).getString("assistant", "")) && selectedOwners(c).size() <= 1)
+            return new HashSet<>(prefs(c).getStringSet("packages", Collections.emptySet()));
+        return Collections.emptySet();
+    }
     static String lockMessage(Context c){ return prefs(c).getString("lockMessage",""); }
     static String lockOwner(Context c){ return prefs(c).getString("lockOwner",""); }
     static String lockEmotion(Context c){ return prefs(c).getString("lockEmotion",""); }
     static String lockReason(Context c){ return prefs(c).getString("lockReason",""); }
     static int playClicks(Context c){ return prefs(c).getInt("playClicks",0); }
     static boolean playEnabled(Context c){ return prefs(c).getBoolean("playEnabled",false); }
-    // 分助手权限：晏未晞可锁定，言朔仅解锁（原生层硬闸，不靠 JS 自觉）
-    static boolean canLock(String owner){ return owner!=null && owner.contains("yanweixi"); }
-    static boolean canUnlock(String owner){ return owner!=null && (owner.contains("yanweixi")||owner.contains("yanshuo")); }
+    // 分助手权限：晏未晞可锁定，言朔仅解锁（原生层硬闸，精确 ID 不用子串，
+    // 免得 "x-yanweixi-y" 之类仿冒 ID 拿到锁权）。
+    static boolean canLock(String owner){ return "assistant-yanweixi".equals(owner); }
+    static boolean canUnlock(String owner){ return canLock(owner) || "assistant-yanshuo".equals(owner); }
     static synchronized void setPlayProfile(Context c,String id,String name,String avatar,String face,String emotion){
         prefs(c).edit().putString("profile."+id+".name",clean(name,24)).putString("profile."+id+".avatar",avatar==null?"":avatar)
             .putString("profile."+id+".face",clean(face,8)).putString("profile."+id+".emotion",clean(emotion,16)).apply();
@@ -56,9 +90,10 @@ final class AutonomousAppLock {
     static synchronized void setPlayEnabled(Context c,boolean on){ prefs(c).edit().putBoolean("playEnabled",on).apply(); }
     static synchronized int bumpPlayClicks(Context c){ int n=playClicks(c)+1; prefs(c).edit().putInt("playClicks",n).apply(); return n; }
     static String clean(String v,int max){ if(v==null)return ""; String t=v.replaceAll("[\\u0000-\\u001f\\u007f]"," ").trim(); return t.length()>max?t.substring(0,max):t; }
-    static synchronized void audit(Context c,String action,String owner,String pkg,boolean ok){
+    static synchronized void audit(Context c,String action,String owner,String pkg,boolean ok){ audit(c,action,owner,pkg,ok,""); }
+    static synchronized void audit(Context c,String action,String owner,String pkg,boolean ok,String by){
         try{ org.json.JSONArray rows=new org.json.JSONArray(prefs(c).getString("audit","[]"));
-            rows.put(new org.json.JSONObject().put("at",System.currentTimeMillis()).put("action",action).put("assistantId",owner==null?"":owner).put("app",label(c,pkg)).put("ok",ok));
+            rows.put(new org.json.JSONObject().put("at",System.currentTimeMillis()).put("action",action).put("assistantId",owner==null?"":owner).put("app",label(c,pkg)).put("ok",ok).put("by",by==null?"":by));
             while(rows.length()>100)rows.remove(0);
             prefs(c).edit().putString("audit",rows.toString()).apply();
         }catch(Exception ignored){}
@@ -66,7 +101,12 @@ final class AutonomousAppLock {
     static String auditJson(Context c){ return prefs(c).getString("audit","[]"); }
     static synchronized void stashLockEvent(Context c,String json){ prefs(c).edit().putString("pendingLockEvent",json).apply(); }
     static synchronized String consumeLockEvent(Context c){ String v=prefs(c).getString("pendingLockEvent",""); if(!v.isEmpty())prefs(c).edit().remove("pendingLockEvent").apply(); return v; }
-    static Set<String> packages(Context c) { return new HashSet<>(prefs(c).getStringSet("packages", Collections.emptySet())); }
+    /** 已开启者的名单并集（前台观察/eligible 用）；执法再按本人名单核。 */
+    static Set<String> packages(Context c) {
+        Set<String> out=new HashSet<>();
+        for (String owner : owners(c)) out.addAll(packagesFor(c, owner));
+        return out;
+    }
 
     private static int boot(Context c) {
         try { return Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, -1); }
@@ -115,24 +155,36 @@ final class AutonomousAppLock {
     }
 
     static synchronized boolean configure(Context c, String owner, Set<String> selected, boolean on) {
-        // 双助手可共同授权，共享名单，JS 层协调防双锁
-        if (on) {
-            if (owner == null || owner.trim().isEmpty() || owner.length() > 128 || selected.isEmpty() || selected.size() > 64
-                || !AppLockStore.hasPin(c) || !AppLockStore.accessibilityEnabled(c) || !usageAccess(c) || boot(c) < 0) return false;
-            for (String pkg : selected) if (!allowed(c, pkg)) return false;
-        }
-        boolean same = on ? (isOwner(c,owner) && packages(c).equals(selected)) : !isOwner(c,owner);
-        if (same) return true;
+        // 语义：保存本人勾选 + 设置本人开关。关着保存勾选就是真保存
+        // （不再假成功/清名单），关开关只关自己，不动另一人的名单与锁。
+        if (owner == null || owner.trim().isEmpty() || owner.length() > 128 || selected == null || selected.size() > 64) return false;
+        if (on && (selected.isEmpty() || !AppLockStore.hasPin(c) || !AppLockStore.accessibilityEnabled(c) || !usageAccess(c) || boot(c) < 0)) return false;
+        boolean unchangedSelection = packagesFor(c, owner).equals(selected);
+        // 新勾选必须都可选；原样关开关时不因应用已卸载/变系统应用而关不掉。
+        if (!unchangedSelection) for (String pkg : selected) if (!allowed(c, pkg)) return false;
         String active = lockedPackage(c);
-        SharedPreferences.Editor edit = prefs(c).edit().putBoolean("enabled", on)
-            .putString("assistant", on ? owner : (owners(c).stream().filter(o->!o.equals(owner)).findFirst().orElse(""))).putStringSet("packages", on ? selected : (owners(c).size()>1 ? packages(c) : Collections.emptySet()));
-        if (!on || !isOwner(c,owner) || !selected.contains(active)) {
+        String activeOwner = lockOwner(c);
+        java.util.Set<String> nextOwners = owners(c);
+        if (on) nextOwners.add(owner); else nextOwners.remove(owner);
+        SharedPreferences.Editor edit = prefs(c).edit();
+        // 先把旧共享名单落到旧 assistant 名下，再删旧键，另一人先保存也不吞名单。
+        String legacyOwner = prefs(c).getString("assistant", "");
+        if (!legacyOwner.isEmpty() && !prefs(c).contains("packages." + legacyOwner))
+            edit.putStringSet("packages." + legacyOwner,
+                new HashSet<>(prefs(c).getStringSet("packages", Collections.emptySet())));
+        edit.putStringSet("packages." + owner, new HashSet<>(selected))
+            .putStringSet("owners", nextOwners)
+            .putBoolean("enabled", !nextOwners.isEmpty())
+            .remove("packages");
+        // 本人关开关或把正锁的应用移出本人名单，才解这把锁；另一人改名单不连带。
+        if (!active.isEmpty() && owner.equals(activeOwner) && (!on || !selected.contains(active))) {
             unbindLock(edit);
-            if (!active.isEmpty()) setCooldown(c, edit, active);
+            setCooldown(c, edit, active);
         }
-        java.util.Set<String> nextOwners=new HashSet<>(owners(c)); if(on)nextOwners.add(owner); else nextOwners.remove(owner);
-        edit.putStringSet("owners",nextOwners).putBoolean("enabled",!nextOwners.isEmpty());
         edit.apply();
+        // 主执法者随开启集合变，assistant 旧键只留迁移/兜底。
+        String primary = assistant(c);
+        if (!primary.isEmpty()) prefs(c).edit().putString("assistant", primary).apply();
         clearObservation();
         return true;
     }
@@ -190,9 +242,11 @@ final class AutonomousAppLock {
     }
 
     static synchronized boolean apply(Context c, String owner, String pkg, String token, int minutes) {
-        if ((minutes != 10 && minutes != 20 && minutes != 30) || !canLock(owner) || !isOwner(c,owner)
-            || !session.equals(token) || !eligible(c, pkg)) return false;
-        boolean ok=storeLock(c, pkg, minutes); if(ok){prefs(c).edit().putString("lockOwner",owner).putInt("playClicks",0).apply(); audit(c,"lock",owner,pkg,true);} return ok;
+        boolean ok = (minutes == 10 || minutes == 20 || minutes == 30) && canLock(owner) && isOwner(c,owner)
+            && packagesFor(c, owner).contains(pkg) && session.equals(token) && eligible(c, pkg) && storeLock(c, pkg, minutes);
+        if (ok) prefs(c).edit().putString("lockOwner",owner).putInt("playClicks",0).apply();
+        audit(c,"lock",owner,pkg,ok,"sentinel");
+        return ok;
     }
 
     /** An authorized chat tool schedules one temporary lock for the next launch.
@@ -201,16 +255,19 @@ final class AutonomousAppLock {
         if ((minutes != 10 && minutes != 20 && minutes != 30) || owner.isEmpty() || !canLock(owner) || !isOwner(c,owner)
             || app.trim().isEmpty() || app.length() > 40 || !enabled(c) || !AppLockService.connected()
             || !AppLockStore.hasPin(c) || !AppLockStore.accessibilityEnabled(c) || !usageAccess(c) || !interactive(c)
-            || !lockedPackage(c).isEmpty()) return false;
+            || !lockedPackage(c).isEmpty()) { audit(c,"lock",owner,app,false,"chat"); return false; }
         String target = "";
-        for (String pkg : packages(c)) {
+        for (String pkg : packagesFor(c, owner)) {
             if (!app.equalsIgnoreCase(pkg) && !app.equalsIgnoreCase(label(c, pkg).trim())) continue;
             if (!target.isEmpty()) return false; // Never guess between identical app labels.
             target = pkg;
         }
-        if (!allowed(c, target) || AppLockStore.isLocked(c, target)
-            || AppLockStore.unlockedUntil(c, target) > System.currentTimeMillis() || cooling(c, target)) return false;
-        boolean ok=storeLock(c, target, minutes); if(ok){prefs(c).edit().putString("lockOwner",owner).putInt("playClicks",0).apply(); audit(c,"lock",owner,target,true);} return ok;
+        boolean ok = allowed(c, target) && !AppLockStore.isLocked(c, target)
+            && AppLockStore.unlockedUntil(c, target) <= System.currentTimeMillis() && !cooling(c, target)
+            && storeLock(c, target, minutes);
+        if (ok) prefs(c).edit().putString("lockOwner",owner).putInt("playClicks",0).apply();
+        audit(c,"lock",owner,target.isEmpty()?app:target,ok,"chat");
+        return ok;
     }
 
     static synchronized boolean storeLockMessage(Context c,String message){ return storeLockMessage(c,message,"",""); }
@@ -229,8 +286,9 @@ final class AutonomousAppLock {
     }
 
     static synchronized boolean release(Context c, String owner, String pkg) {
+        String locker = lockOwner(c);
         boolean ok=canUnlock(owner) && releaseAfterPin(c, pkg);
-        audit(c,"unlock",owner,pkg,ok);
+        audit(c,"unlock",owner,pkg,ok,!locker.isEmpty() && !locker.equals(owner) ? "cross" : "self");
         return ok;
     }
 

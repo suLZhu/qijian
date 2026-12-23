@@ -13,3 +13,5 @@ export function makeBackupEnvelope(kindId: string, local: Record<string, string>
 export function summarizeBackup(payload: any): { localKeys: number; memoryPeople: number; memoryCount: number; apiKeys: number }
 export function isDiagnosticLocalKey(key: string): boolean
 export function cropBackupLocalToKind(local: Record<string,string>, kindId: string): Record<string,string>
+export const RESTORE_CORE_KEYS: string[]
+export function validateRestoreCoreKeys(local: Record<string,string>, options?: {replace?: boolean}): boolean

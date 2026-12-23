@@ -8,6 +8,7 @@ import './WorkflowPanel.css'
 import {setAlarmPaused,setSentinelCheck,LIFE_EVENT,listLifeWorkflows,setLifeWorkflowPaused,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,migrateLegacyLifeToWorkflows,readLife,listLifeExecutions,proactiveGate} from './autonomyLife.mjs'
 import {readPulse,PULSE_EVENT,autonomyGate,pulseNextWakeAt} from './autonomyPulse.mjs'
 import {autonomyWakeStatus,openExactAlarmSettings} from './autonomyWake.mjs'
+import {configuredTimeZone} from './chatInjectionPrefs.mjs'
 
 // 自主生活只剩工作流：本质是规定时间执行，触发方式不同而已（每天/一次性/
 // 自己定下一次/晚安查岗）。助手自己定的和用户看到的是同一种卡、同一种节点图。
@@ -122,7 +123,7 @@ const SOURCE_LABELS={workflow:'工作流',checkpoint:'闹钟',routine:'日常定
 const STATUS_LABELS={created:'已创建',triggered:'已触发',delivered:'已投递',silent:'保持安静',failed:'失败',cancelled:'已取消'}
 function LifeStatus({person,wake}:{person:{id:string;name:string};wake:any}){
   const p=readPulse(person.id), life=readLife(person.id), sen=life.sentinel
-  const gate=autonomyGate(person.id), proactive=proactiveGate(person.id)
+  const gate=autonomyGate(person.id,{timeZone:configuredTimeZone(person.id)}), proactive=proactiveGate(person.id)
   const watching=['watching','chaining'].includes(sen.state)&&!sen.pausedMs&&!sen.stoppedByUser
   const reason=!gate.allowed?gate.message:sen.stoppedByUser?'你已要求停止查岗':sen.pausedMs?'查岗已暂停':watching?'晚安后的检查计划仍有效':'当前没有待检查的晚安计划'
   const ledger=[...listLifeExecutions(person.id)].reverse()
@@ -132,7 +133,7 @@ function LifeStatus({person,wake}:{person:{id:string;name:string};wake:any}){
       <dt>哨兵</dt><dd>{watching&&gate.allowed?'正在等待检查':'未在盯'}</dd>
       <dt>原因</dt><dd>{reason}</dd>
       <dt>下次检查</dt><dd>{watching&&gate.allowed?fmtAt(sen.nextCheckAt):'—'}</dd>
-      <dt>下次随机窗口</dt><dd>{fmtAt(pulseNextWakeAt(person.id))}</dd>
+      <dt>下次随机窗口</dt><dd>{fmtAt(pulseNextWakeAt(person.id,{timeZone:configuredTimeZone(person.id)}))}</dd>
       <dt>上次主动</dt><dd>{fmtAt(life.proactive.lastSentAt)}</dd>
       <dt>主动消息</dt><dd>{gate.usedToday}/{gate.cap} · {!p.allowMessages?'发送未授权':!gate.allowed?'暂停':!proactive.allowed?'未回复暂缓':'可发送'}</dd>
       <dt>精确闹钟</dt><dd>{wake==null?'检查中':!wake.available?'此环境不支持':wake.exact?'已授权':'未授权'}</dd>

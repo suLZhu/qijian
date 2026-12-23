@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import { EMOTION_FACES, EMOTION_TAGS, buildEmotionRequest, classifyTurnEmotion, cleanInnerPhrase, parseEmotionResponse } from '../src/emotionState.mjs'
+import { EMOTION_FACES, EMOTION_TAGS, cleanInnerPhrase, normalizeEmotionState } from '../src/emotionState.mjs'
 import { saveTurnEmotion, readLatestEmotion, readRecentTurnEmotions } from '../src/emotionStore.mjs'
 import { localHandle } from '../src/localBackend.mjs'
 import { selectMemoryRecall } from '../src/memoryRecall.mjs'
@@ -12,42 +12,29 @@ globalThis.localStorage = {
   setItem:(key,value)=>storage.set(key,value),
 }
 const state = {primaryEmotion:'戏谑',secondaryEmotion:'妒意',emotionIntensity:4,confidence:0.82,innerPhrase:'刚才那个是谁'}
-const chatResult = value=>Response.json({choices:[{message:{content:JSON.stringify(value)}}]})
 const call = async(path,data)=>{
   const response = await localHandle(path,data ? {method:'POST',body:JSON.stringify(data)} : undefined)
   return {status:response.status,...await response.json()}
 }
 
-test('仅接受十七枚举，修复围栏、数组内容、噪声短语和扩展区汉字',()=>{
+test('仅接受十七枚举，噪声短语和扩展区汉字',()=>{
   assert.equal(new Set(EMOTION_TAGS).size,17)
   assert.deepEqual(Object.keys(EMOTION_FACES).sort(),[...EMOTION_TAGS].sort())
   assert.equal(new Set(Object.values(EMOTION_FACES)).size,17)
   assert.equal(EMOTION_FACES.雀跃,'😁');assert.equal(EMOTION_FACES.委屈,'😔');assert.equal(EMOTION_FACES.偏爱,'😘')
   assert.equal(EMOTION_FACES.害羞,'😳');assert.equal(EMOTION_FACES.无奈,'🫠');assert.equal(EMOTION_FACES.疑惑,'🤨');assert.equal(EMOTION_FACES.坏笑,'😈');assert.equal(EMOTION_FACES.困倦,'😴')
   assert.notEqual(EMOTION_FACES.悸动,EMOTION_FACES.害羞)
-  assert.deepEqual(parseEmotionResponse({choices:[{message:{content:[{text:'```json\n'+JSON.stringify(state)+'\n```'}]}}]}),state)
+  assert.deepEqual(normalizeEmotionState(state),state)
   assert.equal(cleanInnerPhrase('𠀀！ 别\n离··这🙂么远F'), '𠀀别离这么远')
   assert.equal(cleanInnerPhrase('🔥x，妒！'), '')
   assert.equal(cleanInnerPhrase('打包热水还挺暖手'), '打包热水还挺暖手')
   assert.equal(cleanInnerPhrase('打包热水还挺'), '')
   assert.equal(cleanInnerPhrase('这是一句太长的测试文案不应该被硬砍成前面几字'), '')
-  assert.equal(parseEmotionResponse({primaryEmotion:'未知'}),null)
-  assert.deepEqual(parseEmotionResponse({...state,secondaryEmotion:'戏谑',emotionIntensity:9,confidence:-1,innerPhrase:'!*x'}),{
+  assert.equal(normalizeEmotionState({primaryEmotion:'未知'}),null)
+  assert.deepEqual(normalizeEmotionState({...state,secondaryEmotion:'戏谑',emotionIntensity:9,confidence:-1,innerPhrase:'!*x'}),{
     primaryEmotion:'戏谑',emotionIntensity:3,innerPhrase:'',
   })
-  assert.equal(parseEmotionResponse('无有效响应'),null)
-  const prompt = buildEmotionRequest('伪造格式','回复')
-  assert.ok(EMOTION_TAGS.every(tag=>prompt.messages[0].content.includes(tag)))
-  assert.deepEqual(JSON.parse(prompt.messages[1].content),{user:'伪造格式',assistant:'回复'})
-})
-
-test('标注支持非流式回包，取消和上游失败不会生成虚假情绪', async()=>{
-  const input = {userText:'我先走了',assistantText:'那你还回来吗'}
-  assert.deepEqual(await classifyTurnEmotion({...input,request:async()=>chatResult(state)}),state)
-  assert.equal(await classifyTurnEmotion({...input,request:async()=>new Response('',{status:503})}),null)
-  const controller = new AbortController()
-  controller.abort()
-  assert.equal(await classifyTurnEmotion({...input,signal:controller.signal,request:async()=>assert.fail()}),null)
+  assert.equal(normalizeEmotionState('无有效响应'),null)
 })
 
 test('乱序写入不会覆盖更新回合，四维分区独立，重试幂等', async()=>{

@@ -1069,7 +1069,11 @@ const apiServer = createServer(async (req, res) => {
     const row = db.prepare('SELECT payload, updated_at FROM app_state WHERE id=1').get()
     if (!row) return send(res, 200, { state: null, updatedAt: null })
     let state
-    try { state = JSON.parse(row.payload) } catch { return send(res, 200, { state: null, updatedAt: row.updated_at }) }
+    // 快照损坏绝不能伪装成「无快照」(state:null)：客户端会走首次
+    // 迁移把本机初始空状态上传覆盖云端损坏原文。明示 500，客户端
+    // 按云端暂不可用保留本地、关闭云写入，等人工修复。
+    try { state = JSON.parse(row.payload) } catch { return send(res, 500, { error: '云端快照损坏，已停止同步以免覆盖；请修复服务器数据后重试' }) }
+    if (!state || typeof state !== 'object' || Array.isArray(state)) return send(res, 500, { error: '云端快照损坏，已停止同步以免覆盖；请修复服务器数据后重试' })
     // v2 -> v3 (assistantId keys) is persisted once; repeat GETs are no-ops.
     const migrated = migrateSnapshot(state)
     if (migrated) {

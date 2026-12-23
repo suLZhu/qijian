@@ -36,7 +36,7 @@ function initial() {
 function normalized(raw) {
   const p = initial(), a = raw && typeof raw === 'object' ? raw : {}
   const c = a.checkpoint
-  if (c && stamp(c.wakeAt)) p.checkpoint = { goal: clean(c.goal, 200), state: clean(c.state, 200), stopCondition: clean(c.stopCondition, 200), wakeAt: stamp(c.wakeAt), reason: clean(c.reason, 200), setAt: stamp(c.setAt), pausedMs: stamp(c.pausedMs) }
+  if (c && stamp(c.wakeAt)) p.checkpoint = { goal: clean(c.goal, 200), state: clean(c.state, 200), stopCondition: clean(c.stopCondition, 200), wakeAt: stamp(c.wakeAt), reason: clean(c.reason, 200), setAt: stamp(c.setAt), pausedMs: stamp(c.pausedMs), failures: Math.floor(clamp(c.failures, 99)) }
   const s = a.sentinel || {}
   p.sentinel = {
     state: SENTINEL_STATES.includes(s.state) ? s.state : 'daily',
@@ -55,7 +55,7 @@ function normalized(raw) {
     .map(r => ({ id: clean(r.id, 120), name: clean(r.name, 80), instruction: clean(r.instruction, 600), time: r.time,
       days: Array.isArray(r.days) ? [...new Set(r.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [],
       lastFiredDay: /^\d{4}-\d{2}-\d{2}$/.test(r.lastFiredDay || '') ? r.lastFiredDay : '', retryAt: stamp(r.retryAt),
-      sourceWorkflowId: clean(r.sourceWorkflowId, 120), paused: r.paused === true, resumeAfter: stamp(r.resumeAfter) })) : []
+      sourceWorkflowId: clean(r.sourceWorkflowId, 120), paused: r.paused === true, resumeAfter: stamp(r.resumeAfter), failures: Math.floor(clamp(r.failures, 99)) })) : []
   p.workflows = Array.isArray(a.workflows) ? a.workflows.filter(w => w && clean(w.name, 80)).slice(0, 20).map(w => ({
     id: clean(w.id, 120) || ('life-wf-' + Math.random().toString(36).slice(2, 10)),
     name: clean(w.name, 80),
@@ -84,7 +84,9 @@ function normalized(raw) {
     seen: fu.seen && typeof fu.seen === 'object' ? Object.fromEntries(Object.entries(fu.seen).slice(-30)
       .filter(([k, v]) => k && v && (stamp(v.lastAt) || stamp(v.retryAt) || stamp(v.decidedAt))).map(([k, v]) => [String(k).slice(0, 180),
         { count: Math.floor(clamp(v.count, 99)), lastAt: stamp(v.lastAt),
-        retryAt: stamp(v.retryAt), decidedAt: stamp(v.decidedAt) }])) : {},
+        retryAt: stamp(v.retryAt), decidedAt: stamp(v.decidedAt),
+        // 连败次数必须落盘保留，否则每次读回都清零、退避永远停在第一档无限重试。
+        failures: Math.floor(clamp(v.failures, 99)) }])) : {},
   }
   return p
 }
@@ -137,7 +139,7 @@ export function lifeStateForRestore(raw, now = Date.now()) {
   const dayKey = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0')
   const hhmm = String(today.getHours()).padStart(2, '0') + ':' + String(today.getMinutes()).padStart(2, '0')
   for (const r of life.routines) {
-    r.retryAt = 0
+    r.retryAt = 0; r.failures = 0
     if (r.time <= hhmm && r.lastFiredDay < dayKey) r.lastFiredDay = dayKey
   }
   for (const w of life.workflows) {
@@ -177,7 +179,7 @@ export function setCheckpoint(id, { goal, state, stopCondition, wakeAt, wakeInMi
   const at = stamp(wakeAt) || (Number.isFinite(wakeInMinutes) && wakeInMinutes > 0 ? now + Math.min(wakeInMinutes, 7 * 24 * 60) * MIN : 0)
   if (!at || at <= now) return null
   const life = readLife(id, storage)
-  life.checkpoint = { goal: clean(goal, 200), state: clean(state, 200), stopCondition: clean(stopCondition, 200), wakeAt: at, reason: clean(reason, 200), setAt: now, pausedMs: life.checkpoint?.pausedMs ? at - now : 0 }
+  life.checkpoint = { goal: clean(goal, 200), state: clean(state, 200), stopCondition: clean(stopCondition, 200), wakeAt: at, reason: clean(reason, 200), setAt: now, pausedMs: life.checkpoint?.pausedMs ? at - now : 0, failures: 0 }
   return save(id, life, storage) ? life.checkpoint : null
 }
 export function dueCheckpoint(id, now = Date.now(), storage = fallbackStorage()) {
@@ -202,10 +204,24 @@ export function ackCheckpoint(id, checkpoint, storage = fallbackStorage()) {
   life.checkpoint = null
   return save(id, life, storage)
 }
+// routine/checkpoint 重试有界：指数退避（5m→10m→…）且连败到上限就停，
+// 不再每 5 分钟无限重试烧量；停掉时留一条可见失败执行记录，不静默丢。
+export const ALARM_MAX_FAILURES = 5
+const alarmBackoffMs = failures => Math.min(6 * HOUR, 5 * MIN * Math.pow(2, failures - 1))
 export function failCheckpoint(id, checkpoint, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage)
   if (!life.checkpoint || life.checkpoint.pausedMs || life.checkpoint.wakeAt !== checkpoint?.wakeAt) return null
-  life.checkpoint = { ...life.checkpoint, wakeAt: now + 5 * MIN }
+  const failures = (life.checkpoint.failures || 0) + 1
+  if (failures >= ALARM_MAX_FAILURES) {
+    const stopped = life.checkpoint
+    life.checkpoint = null
+    appendExecution(life, { source: 'checkpoint', status: 'failed', id: 'checkpoint',
+      name: stopped.goal || stopped.reason || '自定闹钟',
+      summary: '闹钟连续 ' + failures + ' 次唤醒失败，已停止重试（不再无限重试烧量）' }, now)
+    save(id, life, storage)
+    return null
+  }
+  life.checkpoint = { ...life.checkpoint, failures, wakeAt: now + alarmBackoffMs(failures) }
   save(id, life, storage)
   return life.checkpoint
 }
@@ -245,11 +261,11 @@ export function addRoutine(id, routine = {}, storage = fallbackStorage()) {
   const life = readLife(id, storage)
   const entry = { id: clean(routine.id, 120) || ('routine-' + (clean(routine.sourceWorkflowId, 100) || Date.now())),
     name: clean(routine.name, 80), instruction: clean(routine.instruction, 600), time: routine.time,
-    days: Array.isArray(routine.days) ? routine.days : [], lastFiredDay: '', retryAt: 0,
+    days: Array.isArray(routine.days) ? routine.days : [], lastFiredDay: '', retryAt: 0, failures: 0,
     sourceWorkflowId: clean(routine.sourceWorkflowId, 120) }
   if (!entry.instruction || !/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.time || '')) return null
   const at = life.routines.findIndex(r => r.id === entry.id || (entry.sourceWorkflowId && r.sourceWorkflowId === entry.sourceWorkflowId))
-  if (at >= 0) life.routines[at] = { ...entry, lastFiredDay: life.routines[at].lastFiredDay, paused: life.routines[at].paused, resumeAfter: life.routines[at].resumeAfter }
+  if (at >= 0) life.routines[at] = { ...entry, lastFiredDay: life.routines[at].lastFiredDay, paused: life.routines[at].paused, resumeAfter: life.routines[at].resumeAfter, failures: life.routines[at].failures || 0 }
   else { if (life.routines.length >= 20) return null; life.routines.push(entry) }
   return save(id, life, storage) ? entry : null
 }
@@ -264,7 +280,7 @@ export function listAlarms(id, now = Date.now(), storage = fallbackStorage()) {
   for (const r of life.routines) { const at = routineNextAt(r, now)
     rows.push({ kind: 'routine', id: r.id, wakeAt: at, time: r.time, days: r.days, name: r.name,
       reason: r.instruction, lastFiredDay: r.lastFiredDay, paused: r.paused,
-      status: r.paused ? '已取消' : r.retryAt > now ? '失败退避，稍后重试' : at && at <= now ? '已到期，等待唤醒' : '等待中' }) }
+      status: r.paused ? '已取消' : r.retryAt > now ? '失败退避，稍后重试（已连败 ' + (r.failures || 0) + ' 次）' : at && at <= now ? '已到期，等待唤醒' : '等待中' }) }
   if (life.sentinel.nextCheckAt || life.sentinel.pausedMs) rows.push({ kind: 'sentinel', id: 'sentinel', wakeAt: life.sentinel.nextCheckAt,
     reason: '哨兵查岗下一次检查', paused: !!life.sentinel.pausedMs, remainingMs: life.sentinel.pausedMs, status: life.sentinel.pausedMs ? '已取消' : life.sentinel.state === 'sleeping' ? '已确认睡着' : '查岗中' })
   return rows.sort((a, b) => (a.wakeAt || Infinity) - (b.wakeAt || Infinity))
@@ -288,7 +304,7 @@ export function setAlarmPaused(id, kind, alarmId, pause, now = Date.now(), stora
     const r = life.routines.find(item => item.id === alarmId)
     if (!r || Boolean(r.paused) === pause) return false
     r.paused = pause
-    if (!pause) { r.resumeAfter = now; r.retryAt = 0 }
+    if (!pause) { r.resumeAfter = now; r.retryAt = 0; r.failures = 0 }
   } else if (kind === 'sentinel') {
     const s = life.sentinel
     if (pause && s.nextCheckAt && !s.pausedMs) {
@@ -302,12 +318,25 @@ export function setAlarmPaused(id, kind, alarmId, pause, now = Date.now(), stora
 }
 export function markRoutinesFired(id, ids, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage), set = new Set(ids)
-  for (const r of life.routines) if (set.has(r.id)) { r.lastFiredDay = dayKey(now); r.retryAt = 0 }
+  for (const r of life.routines) if (set.has(r.id)) { r.lastFiredDay = dayKey(now); r.retryAt = 0; r.failures = 0 }
   return save(id, life, storage)
 }
 export function failRoutines(id, ids, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage), set = new Set(ids)
-  for (const r of life.routines) if (set.has(r.id)) r.retryAt = now + 5 * MIN
+  for (const r of life.routines) {
+    if (!set.has(r.id)) continue
+    const failures = (r.failures || 0) + 1
+    if (failures >= ALARM_MAX_FAILURES) {
+      // 今天到此为止：标已跑过跳过今天，明天按日常排程重新来（连败清零），
+      // 留可见失败记录；不再整天每 5 分钟无限重试。
+      r.lastFiredDay = dayKey(now); r.retryAt = 0; r.failures = 0
+      appendExecution(life, { source: 'routine', status: 'failed', id: r.id,
+        name: r.name || '自由活动',
+        summary: '每日闹钟连续 ' + failures + ' 次失败，今天停止重试，明天再来' }, now)
+    } else {
+      r.failures = failures; r.retryAt = now + alarmBackoffMs(failures)
+    }
+  }
   return save(id, life, storage)
 }
 
@@ -479,7 +508,7 @@ export function updateRoutine(id, routineId, patch = {}, storage = fallbackStora
   const next = { ...life.routines[at], name: clean(patch.name ?? life.routines[at].name, 80),
     instruction: clean(patch.instruction ?? life.routines[at].instruction, 600),
     time: patch.time || life.routines[at].time,
-    days: Array.isArray(patch.days) ? patch.days : life.routines[at].days, retryAt: 0 }
+    days: Array.isArray(patch.days) ? patch.days : life.routines[at].days, retryAt: 0, failures: 0 }
   if (!next.instruction || !/^([01]\d|2[0-3]):[0-5]\d$/.test(next.time)) return null
   life.routines[at] = next
   return save(id, life, storage) ? next : null
@@ -760,6 +789,15 @@ export function followupCandidate(id, messages = [], now = Date.now(), storage =
     count: seen.count, maxTimes: prefs.maxTimes, afterMinutes: prefs.afterMinutes,
     nextAt, due: now >= nextAt,
     context: rows.slice(-8).map(m => ({ role: m.role, content: m.content.trim().slice(0, 400) })) }
+}
+// 追问已到期但被暂缓（连发未回暂停等）时，下一次调度取暂缓解除时刻，
+// 不让调度器每 15 秒空转、更不跌落成整轮脉冲烧量。proactive 为
+// proactiveGate 的结果；未暂缓时原样返回候选到期时刻。
+export function followupEffectiveNextAt(candidate, proactive, now = Date.now()) {
+  if (!candidate) return 0
+  if (candidate.due && proactive && !proactive.allowed)
+    return Math.max(candidate.nextAt || 0, proactive.retryAt || now + 15 * MIN)
+  return candidate.nextAt || 0
 }
 export function recordFollowup(id, messageId, now = Date.now(), storage = fallbackStorage()) {
   if (!messageId) return null
