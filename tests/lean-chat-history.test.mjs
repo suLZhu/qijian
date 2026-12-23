@@ -51,3 +51,5 @@ test('explicit questions about older chats reopen search without turning ordinar
   assert.equal(normalizeChatDisplay({}).historyMode,'lean')
   assert.equal(normalizeChatDisplay({historyMode:'standard'}).historyMode,'standard')
 })
+
+// 233 CI assemble 重触发（Maven 429）
