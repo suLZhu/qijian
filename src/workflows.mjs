@@ -43,11 +43,26 @@ function changed(storage,id){
 if(typeof window!=='undefined')window.addEventListener(HEAVY_LOCAL_MERGED_EVENT,event=>{
   if(event.detail?.key===WORKFLOW_STORAGE_KEY)changed(globalThis.localStorage,undefined)
 })
+let lastWriteError=null
 function write(storage,rows,id){
   const text=JSON.stringify(rows)
-  if(storage===globalThis.localStorage)void writeHeavyLocal(WORKFLOW_STORAGE_KEY,text,storage).catch(()=>{})
-  else storage.setItem(WORKFLOW_STORAGE_KEY,text)
+  if(storage===globalThis.localStorage){
+    const pending=writeHeavyLocal(WORKFLOW_STORAGE_KEY,text,storage)
+    // 落盘失败不吞（残留 P1 假成功）：记账并广播，下一次保存/认领
+    // 先抛明示；claim 路径直接 await 本 promise 确认落盘才执行。
+    pending.then(()=>{lastWriteError=null},error=>{
+      lastWriteError=error
+      if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(WORKFLOW_EVENT,{detail:{id,error:String(error?.message||error)}}))
+    })
+    changed(storage,id)
+    return pending
+  }
+  storage.setItem(WORKFLOW_STORAGE_KEY,text)
   changed(storage,id)
+  return Promise.resolve('local')
+}
+function assertLastWriteOk(){
+  if(lastWriteError)throw Error('工作流上次落盘失败，未持久化：'+String(lastWriteError?.message||lastWriteError))
 }
 function normalizeTrigger(raw){
   if(raw?.type==='manual')return {type:'manual'}
@@ -117,6 +132,7 @@ function normalizeSteps(raw){
   })
 }
 export function saveWorkflow(draft,storage=globalThis.localStorage,now=Date.now(),createdBy){
+  assertLastWriteOk()
   const rows=readRaw(storage),id=idOf(draft?.id)||makeId()
   const previous=rows.find(row=>row?.id===id)
   const assistantId=idOf(draft?.assistantId),name=text(draft?.name,160)
@@ -222,7 +238,7 @@ async function runClaim({id,execute,finalize,manual=false,now=Date.now(),timeZon
     controller=new AbortController()
     if(!live.has(storage))live.set(storage,new Map())
     live.get(storage).set(id,controller)
-    write(storage,rows.map(item=>item?.id===id?claimed:item),id)
+    await write(storage,rows.map(item=>item?.id===id?claimed:item),id)
     const check=()=>{
       const latest=readRaw(storage).find(item=>item?.id===id)
       if(!latest||(!latest.enabled&&workflow.enabled)||latest._claim!==runId)controller.abort()

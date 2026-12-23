@@ -53,6 +53,12 @@ public class AutonomousLockPlugin extends Plugin {
         });
     }
 
+    private static java.util.List<String> sortedOwners(Context c) {
+        java.util.List<String> owners = new java.util.ArrayList<>(AutonomousAppLock.owners(c));
+        Collections.sort(owners);
+        return owners;
+    }
+
     @PluginMethod public void status(PluginCall call) {
         execute(() -> {
             if (!supported()) { call.reject("应用锁需要新版 Android System WebView"); return; }
@@ -75,7 +81,7 @@ public class AutonomousLockPlugin extends Plugin {
                     byOwner.put(owner, new JSArray(own));
                 }
                 result = new JSObject().put("enabled", AutonomousAppLock.enabled(c))
-                    .put("assistantId", AutonomousAppLock.assistant(c)).put("owners", new JSArray(new java.util.ArrayList<>(AutonomousAppLock.owners(c))))
+                    .put("assistantId", AutonomousAppLock.assistant(c)).put("owners", new JSArray(sortedOwners(c)))
                     .put("packagesByOwner", byOwner).put("packages", new JSArray(sorted))
                     .put("pkg", pkg).put("eligible", eligible).put("lockedPkg", locked)
                     .put("session", live ? AutonomousAppLock.session() : "")

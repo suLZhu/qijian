@@ -762,7 +762,14 @@ export function idbWarmupStatus() { return lastWarmup }
 // GET /api/state：返回合并后的完整快照（与旧结构同构），无快照返回 null。
 export async function readLocalState(storage = defaultStorage()) {
   const status = await warmupIdbState(storage)
-  if (storage === defaultStorage()) { stateReadDelivered = true; coldReadMirrorKeys.clear() }
+  if (storage === defaultStorage()) {
+    stateReadDelivered = true
+    // 冷读标记不立即清（残留 P1 只修一半）：界面镜像写有 800ms 防抖，
+    // GET 前空读派生的待写可能在 GET 交付后才 flush 落盘；标记保留
+    // 5 秒让这批待写仍走冷合并，之后清掉恢复权威写（删除照常生效）。
+    const timer = setTimeout(() => coldReadMirrorKeys.clear(), 5000)
+    timer?.unref?.()
+  }
   // 迁移失败时 cachedState 是 localStorage 旧完整快照（只读兜底）。
   return { state: cachedState, error: status.ok ? '' : (status.error || stateStorageError(storage)) }
 }
@@ -974,7 +981,7 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
   const snapshotMirrorKey = Object.values(HEAVY_FIELD_MIRROR_KEYS).includes(key)
   const coldProtected = isColdProtectedKey(key) && !options?.authoritativeWrite &&
     (!idbStateWarmed(storage) ||
-      (snapshotMirrorKey && coldReadMirrorKeys.has(key) && storage === defaultStorage() && !stateReadDelivered && !options?.restoreBypass))
+      (snapshotMirrorKey && coldReadMirrorKeys.has(key) && storage === defaultStorage() && !options?.restoreBypass))
   const skipCold = coldProtected && isSkipColdKey(key)
   const bypass = !!options?.restoreBypass
   const pendingCold = pendingHeavyWrites.get(key)

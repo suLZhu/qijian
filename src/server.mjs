@@ -1089,6 +1089,34 @@ const apiServer = createServer(async (req, res) => {
       if (!body.state || typeof body.state !== 'object' || Array.isArray(body.state)) return send(res, 400, { error: 'state 格式无效' })
       const payload = JSON.stringify(migrateSnapshot(body.state) || body.state)
       if (Buffer.byteLength(payload) > MAX_BODY) return send(res, 413, { error: '云端数据超过 2 MB 限制' })
+      // PUT 校验（残留 P1）：空读快照自带默认 assistants/memory 键，
+      // 以任一核心字段非空判定会被绕过。按消息实数判定：云端有消息
+      // 而入参零消息拒绝；形状坏拒绝；已有快照时无 baseUpdatedAt
+      // （旧客户端/空串）拒绝，真清空/恢复走显式 force。
+      const shapeOk = ['conversations','messages','memory','memoryEntries','characters','bindings']
+        .every(k => body.state[k] === undefined || (body.state[k] && typeof body.state[k] === 'object' && !Array.isArray(body.state[k])))
+        && (body.state.assistants === undefined || Array.isArray(body.state.assistants))
+      if (!shapeOk) return send(res, 400, { error: 'state 核心字段形状无效' })
+      const messageCount = state => {
+        let n = 0
+        for (const list of Object.values(state?.conversations || {}))
+          if (Array.isArray(list)) for (const c of list) n += Array.isArray(c?.messages) ? c.messages.length : 0
+        for (const list of Object.values(state?.messages || {}))
+          if (Array.isArray(list)) n += list.length
+        return n
+      }
+      const existing = db.prepare('SELECT payload, updated_at FROM app_state WHERE id=1').get()
+      if (existing && body.force !== true) {
+        let prev = null
+        try { prev = JSON.parse(existing.payload) } catch { /* 损坏原文不许覆盖 */ }
+        if (!prev) return send(res, 409, { error: '云端快照损坏，已拒绝覆盖原文；请修复服务器数据或显式 force 恢复' })
+        if (messageCount(prev) > 0 && messageCount(body.state) === 0)
+          return send(res, 409, { error: '云端已有聊天，零消息快照已拒绝覆盖；请刷新后重试' })
+        if (existing.updated_at && (typeof body.baseUpdatedAt !== 'string' || !body.baseUpdatedAt))
+          return send(res, 409, { error: '缺少版本戳，已拒绝覆盖云端数据；请刷新后重试', updatedAt: existing.updated_at })
+        if (existing.updated_at && body.baseUpdatedAt !== existing.updated_at)
+          return send(res, 409, { error: '云端数据已被其他设备更新，已拒绝覆盖；请刷新后重试', updatedAt: existing.updated_at })
+      }
       const updatedAt = new Date().toISOString()
       db.exec('BEGIN IMMEDIATE')
       try {

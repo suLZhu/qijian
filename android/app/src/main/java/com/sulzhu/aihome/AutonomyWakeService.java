@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import androidx.core.app.NotificationCompat;
 
 /**
@@ -23,6 +24,7 @@ public class AutonomyWakeService extends Service {
     private static final int ID = 74102;
     private final Handler main = new Handler(Looper.getMainLooper());
     private Runnable stopTask;
+    private PowerManager.WakeLock wakeLock;
 
     private static Notification buildNotification(Context context, String text, boolean ongoing) {
         NotificationManager nm = context.getSystemService(NotificationManager.class);
@@ -66,6 +68,19 @@ public class AutonomyWakeService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        // 带超时 WakeLock（残留 P1）：锁屏后决策链不被 CPU 休眠打断，
+        // 90 秒停机时释放，漏释放系统超时自动收。
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null) {
+                if (wakeLock == null) {
+                    wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aihome:autonomy-wake");
+                    wakeLock.setReferenceCounted(false);
+                }
+                if (wakeLock.isHeld()) wakeLock.release();
+                wakeLock.acquire(120_000L);
+            }
+        } catch (Exception ignored) {}
         // 只轻推 JS，不拉界面。通知点按才打开栖间。
         boolean nudged = MainActivity.nudgeAutonomyWake();
         AutonomyWakeStore.rearm(this);
@@ -74,6 +89,7 @@ public class AutonomyWakeService extends Service {
         // 通知改留驻（detach 不删），点开栖间即补跑，不再 90 秒后无声消失。
         if (stopTask != null) main.removeCallbacks(stopTask);
         stopTask = () -> {
+            try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); } catch (Exception ignored) {}
             if (nudged) {
                 stopForeground(STOP_FOREGROUND_REMOVE);
             } else {

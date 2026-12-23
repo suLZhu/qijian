@@ -1,3 +1,4 @@
+import { guardCorruptOverwrite } from './corruptBackup.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
 // 记忆专用模型：整理模型与向量（embedding）模型各占一个槽位，和聊天模型解耦。
 // 留空 = 跟随聊天模型 / 不做向量检索，保证老数据零影响。
@@ -22,7 +23,7 @@ export function readMemoryModels(person = '') {
 
 export function writeMemoryModels(next, person = '') {
   const normalized = normalizeMemoryModels(next)
-  try { localStorage.setItem(memoryModelsKey(person), JSON.stringify(normalized)) } catch { /* 私密模式忽略 */ }
+  try { if (!guardCorruptOverwrite(localStorage, memoryModelsKey(person), normalized).blocked) localStorage.setItem(memoryModelsKey(person), JSON.stringify(normalized)) } catch { /* 私密模式忽略 */ }
   return normalized
 }
 

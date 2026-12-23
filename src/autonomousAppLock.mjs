@@ -58,6 +58,14 @@ export async function releaseAutonomousAppLockWithCard(assistantId,expectedPacka
 export async function releaseAutonomousAppLock(assistantId,expectedPackage,args={}){
   return (await releaseAutonomousAppLockWithCard(assistantId,expectedPackage,args)).ok
 }
+// 晚安真解锁（残留 P1）：确认睡了后系统侧解除当前自主锁，不走
+// 言朔解锁卡、不受 unlock 权限分工限制；没锁时 no-op 成功。
+export async function unlockAutonomousAppLock(assistantId){
+  if(!autonomousAppLockAvailable())return false
+  const status=await readAutonomousAppLock(false)
+  if(!status?.lockedPkg||!(status.lockedUntil>Date.now()))return true
+  try{return (await plugin().release({assistantId,pkg:status.lockedPkg})).ok===true}catch{return false}
+}
 
 // 双人名单分开存：packagesByOwner[owner] 是各自勾选，owners 是已开启
 // 的人；旧状态没有 packagesByOwner 时 packages 视为 assistantId 的名单。
@@ -154,7 +162,7 @@ export function createAutonomousLockRuntime({
 }){
   let busy=false,closed=false,controller=null
   let lastTriedAt=-Infinity
-  let failureStreak=0,retryAfter=0,ignoreStreak=0,ignoreKey=''
+  let failureStreak=0,retryAfter=0,ignoreStreak=0,ignoreKey='',remindKey='',remindAt=0
   const decisions=new Map()
   function didDecide(id,at){
     try{return decisions.get(id)===at||JSON.parse(storage()?.getItem(attemptsKey)||'{}')?.[id]===at}catch{return decisions.get(id)===at}
@@ -234,6 +242,17 @@ export function createAutonomousLockRuntime({
           next.session!==context.session||next.lastUserAt!==context.lastUserAt)return
         const gateNow=autonomyGate?.(dutyId)
         if(gateNow&&!gateNow.allowed)return
+        // 主动开关关：提醒消息不发（锁动作与消息分开判定，残留 P1）
+        if(decision.action==='remind'&&gateNow&&gateNow.messagesAllowed===false)return
+        // remind 冷却（残留 P1）：同应用同会话 20 分钟内只提醒一次，
+        // 不再 watching 期每 45 秒打模型发提醒记账。
+        if(decision.action==='remind'){
+          const key=context.pkg+'|'+context.session
+          if(key===remindKey&&clock()-remindAt<20*60000)return
+          remindKey=key;remindAt=clock()
+          // 冷却挡打模型不只挡发布：提醒后 20 分钟内不再进决策回合
+          retryAfter=Math.max(retryAfter,clock()+20*60000)
+        }
         if(decision.action==='lock'&&!lockPermissions(dutyId).lock){
           // 言朔查岗只能提醒，不能借晏未晞的权限上锁。
           if(decision.message&&!closed)await publish?.(dutyId,{action:'remind',message:decision.message})

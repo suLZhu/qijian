@@ -299,6 +299,21 @@ export async function cheapBackupFingerprint(storage = localStorage) {
     }
   } catch { /* 聊天缓存未热时 LS/镜像键已覆盖 */ }
   try {
+    // 附件库纳入指纹（残留 P1）：只新增/替换附件字节、聊天文本不变
+    // 时旧指纹不变，每日备份误跳过、附件最长一周后才进周全量。
+    // id+mime+长度+抽样哈希，取不到附件库返回 '' 不误跳过。
+    if (storage === globalThis.localStorage) {
+      const { exportLocalAttachments } = await import('./localBackend.mjs')
+      const rows = await exportLocalAttachments()
+      let h = 5381
+      for (const row of [...rows].sort((a, b) => String(a?.id).localeCompare(String(b?.id)))) {
+        const data = typeof row?.data === 'string' ? row.data : ''
+        h = fnvInto(h, String(row?.id) + ':' + String(row?.mime || '') + ':' + data.length + ':' + fnv(sampleOf(data)) + ';')
+      }
+      parts.push('attachments:' + rows.length + ':' + h.toString(36))
+    }
+  } catch { return '' }
+  try {
     const { warmupLocalMemory } = await import('./memoryDatabase.mjs')
     const db = await warmupLocalMemory()
     parts.push('memory:' + await memoryTablesFingerprint(db))

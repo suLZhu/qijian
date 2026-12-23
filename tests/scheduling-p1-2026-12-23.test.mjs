@@ -151,8 +151,8 @@ test('整轮守卫：查岗/暂缓追问不跌落整轮，忙不消费检查点�
   assert.ok(!busyBranch.includes('failCheckpoint'), '忙/无会话是暂缓，不消费重试预算')
   assert.ok(app.includes('followupEffectiveNextAt(followCandidateFor(id,fc.messages),proactiveGate(id),now)'),
     '调度 arm 用追问有效时刻')
-  assert.ok(app.includes('earliest<=now?60000:15000'), '逾期被暂缓时 60 秒节奏，不 15 秒空转')
-  assert.ok(app.includes('earliestDue<=now?now+60000:now+1000'), '原生闹钟逾期暂缓不 1 秒循环')
+  assert.ok(app.includes('earliest<=now?300000:15000'), '逾期被暂缓退避 5 分钟，不 60 秒空转')
+  assert.ok(app.includes('earliestDue<=now?now+300000:now+1000'), '原生闹钟逾期暂缓不 60 秒循环')
 })
 
 test('原生：错过唤醒补跑、时区/升级/授权变化重排、过期条目清理', () => {

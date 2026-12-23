@@ -1,3 +1,4 @@
+import { guardCorruptOverwrite } from './corruptBackup.mjs'
 // Pure, serializable "pending send" state machine — a conversation queue, NOT a
 // timed defer. A pending item is created while the assistant is still generating:
 // the user's typed message is parked (not yet sent to the model) and auto-sent the
@@ -159,7 +160,7 @@ export function savePendingSends(storage, store) {
     if (!item || pendingScopeKey(item.assistantId, item.conversationId) !== key) continue
     sanitized[key] = item
   }
-  try { if (storage) storage.setItem(PENDING_STORAGE_KEY, JSON.stringify(sanitized)) } catch { /* keep in-memory */ }
+  try { if (storage && !guardCorruptOverwrite(storage, PENDING_STORAGE_KEY, sanitized).blocked) storage.setItem(PENDING_STORAGE_KEY, JSON.stringify(sanitized)) } catch { /* keep in-memory */ }
   return sanitized
 }
 

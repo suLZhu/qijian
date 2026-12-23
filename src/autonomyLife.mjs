@@ -86,7 +86,8 @@ function normalized(raw) {
         { count: Math.floor(clamp(v.count, 99)), lastAt: stamp(v.lastAt),
         retryAt: stamp(v.retryAt), decidedAt: stamp(v.decidedAt),
         // 连败次数必须落盘保留，否则每次读回都清零、退避永远停在第一档无限重试。
-        failures: Math.floor(clamp(v.failures, 99)) }])) : {},
+        failures: Math.floor(clamp(v.failures, 99)),
+        decisions: Math.floor(clamp(v.decisions, 99)) }])) : {},
   }
   return p
 }
@@ -208,6 +209,15 @@ export function ackCheckpoint(id, checkpoint, storage = fallbackStorage()) {
 // 不再每 5 分钟无限重试烧量；停掉时留一条可见失败执行记录，不静默丢。
 export const ALARM_MAX_FAILURES = 5
 const alarmBackoffMs = failures => Math.min(6 * HOUR, 5 * MIN * Math.pow(2, failures - 1))
+// 暂缓不计失败：无会话/忙/熔断时把检查点推后 15 分钟，调度 due
+// 随之推后，不再每 60 秒整轮空转（残留 P1）。
+export function deferCheckpoint(id, checkpoint, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  if (!life.checkpoint || life.checkpoint.pausedMs || life.checkpoint.wakeAt !== checkpoint?.wakeAt) return null
+  life.checkpoint = { ...life.checkpoint, wakeAt: now + 15 * MIN }
+  save(id, life, storage)
+  return life.checkpoint
+}
 export function failCheckpoint(id, checkpoint, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage)
   if (!life.checkpoint || life.checkpoint.pausedMs || life.checkpoint.wakeAt !== checkpoint?.wakeAt) return null
@@ -314,6 +324,12 @@ export function setAlarmPaused(id, kind, alarmId, pause, now = Date.now(), stora
       s.stoppedByUser = false; s.stoppedAt = 0
     } else return false
   } else return false
+  return save(id, life, storage)
+}
+// 无会话暂缓：推后 15 分钟不计失败，不把当天闹钟消费掉。
+export function deferRoutines(id, ids, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage), set = new Set(ids)
+  for (const r of life.routines) if (set.has(r.id)) r.retryAt = now + 15 * MIN
   return save(id, life, storage)
 }
 export function markRoutinesFired(id, ids, now = Date.now(), storage = fallbackStorage()) {
@@ -659,8 +675,14 @@ export function recoverExpiredWorkflowClaims(id, now = Date.now(), storage = fal
     // 退避从租约到期起算：刚过期恢复要等退避，隔夜重开已过退避立即 due。
     const retryAt = claimExpiresAt + Math.min(6 * HOUR, 5 * MIN * Math.pow(2, streak - 1))
     w.nextWakeAt = retryAt; w.failureStreak = streak
+    // 迁移任务上限同样适用于被杀恢复路径（残留 P1 旁路）。
+    if (w.source === 'migrated' && streak >= ALARM_MAX_FAILURES) {
+      w.paused = true; w.nextWakeAt = 0
+      appendExecution(life, { source: 'workflow', status: 'failed', id: w.id,
+        name: w.name || '定时任务', summary: '连续 ' + streak + ' 次中断/失败，已暂停重试，可在工作流页手动恢复' }, now)
+    }
     w.runs = [...w.runs, { at: now, summary: '上次运行中断（应用被杀或超时未完成），已恢复待重试',
-      toolCalls: 0, nextWakeAt: retryAt, trial: false, failed: true }].slice(-10)
+      toolCalls: 0, nextWakeAt: w.nextWakeAt, trial: false, failed: true }].slice(-10)
     appendWorkflowExecution(life,w,'failed',now,w.runs.at(-1))
     recovered.push({ id: w.id, name: w.name, retryAt, claimedWakeAt })
   }
@@ -684,6 +706,13 @@ export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0
     const retryAt = now + Math.min(6 * HOUR, 5 * MIN * Math.pow(2, streak - 1))
     w.nextWakeAt = Math.max(w.nextWakeAt || 0, retryAt)
     w.failureStreak = streak
+    // 迁移来的 routine/checkpoint 保留失败上限（残留 P1）：连败到
+    // 上限暂停并留可见记录，不再 6 小时一轮无限重试。
+    if (w.source === 'migrated' && streak >= ALARM_MAX_FAILURES) {
+      w.paused = true; w.nextWakeAt = 0
+      appendExecution(life, { source: 'workflow', status: 'failed', id: w.id,
+        name: w.name || '定时任务', summary: '连续 ' + streak + ' 次失败，已暂停重试，可在工作流页手动恢复' }, now)
+    }
   } else if (!failed) w.failureStreak = 0
   w.runs = [...w.runs, { at: now, summary: clean(summary, 400), toolCalls: Math.floor(clamp(toolCalls, 999)), nextWakeAt: w.nextWakeAt, trial, failed }].slice(-10)
   appendWorkflowExecution(life,w,failed?'failed':'delivered',now,w.runs.at(-1))
@@ -782,6 +811,7 @@ export function followupCandidate(id, messages = [], now = Date.now(), storage =
   if (!askedAt) return null
   const seen = prefs.seen[question.id] || { count: 0, lastAt: 0 }
   if (seen.count >= prefs.maxTimes) return null
+  if ((seen.decisions || 0) >= 6) return null // 判断总上限：拒绝/失败不无限重试烧量，用户回复后新问题重新计
   // 间隔逐次拉长：afterMinutes × 2^count；quiet 时段顺延到结束再追。
   const nextAt = Math.max(Math.max(askedAt, seen.lastAt) + prefs.afterMinutes * Math.pow(2, seen.count) * MIN,
     seen.retryAt || 0, Number(quietUntil) || 0)
@@ -822,7 +852,7 @@ export function recordFollowupDecision(id, messageId, kind = 'declined', now = D
   const backoff = kind === 'failed'
     ? Math.min(6 * HOUR, 15 * MIN * Math.pow(2, failures - 1))
     : life.followup.afterMinutes * MIN
-  life.followup.seen[messageId] = { count: seen.count, lastAt: seen.lastAt || 0, failures,
+  life.followup.seen[messageId] = { count: seen.count, lastAt: seen.lastAt || 0, failures, decisions: (seen.decisions || 0) + 1,
     retryAt: now + backoff, decidedAt: now }
   const keys = Object.keys(life.followup.seen)
   if (keys.length > 30) for (const k of keys.slice(0, keys.length - 30)) delete life.followup.seen[k]

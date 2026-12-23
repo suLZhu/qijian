@@ -3,6 +3,8 @@ import { createGmailMcpClient, disconnectGmail, isGmailAllowedTool, gmailLinked,
 import { createDouyinMcpClient, disconnectDouyin, isDouyinAllowedTool, douyinLinked, DOUYIN_MCP_URL } from './douyinMcp.mjs'
 import { LATENT_CONNECTION_NAME, LATENT_PEOPLE, isLatentAllowedTool, isLatentReadTool, isLatentToolAllowedInContext, latentTokenFor, latentAppendProblem, normalizeLatentUrl, publicMcpConnection, sanitizeLatentArguments } from './latentMcp.mjs'
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
+import {guardCorruptOverwrite, readStoredJsonGuarded} from './corruptBackup.mjs'
+import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {linkAbortSignals} from './requestAbort.mjs'
 import {normalizeToolArguments,repairKnownToolSchema} from './toolSchema.mjs'
 import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
@@ -81,15 +83,17 @@ function store() {
 function readJSON(key, fallback) {
   const s = store()
   if (!s) return fallback
-  try {
-    const raw = s.getItem(key)
-    return raw == null ? fallback : JSON.parse(raw)
-  } catch { return fallback }
+  // 损坏不当空（残留 P1）：原文保留到 <key>.corrupt-backup 后才回退，
+  // 首个写回不抹掉唯一原文（MCP/绑定/密钥/小组件等普通键同口径）。
+  return readStoredJsonGuarded(s, key, fallback).value
 }
 
 function writeJSON(key, value) {
   const s = store()
   if (!s) throw new Error('本地存储不可用（隐私模式？）')
+  if (leftoverRestoreJournal(s)) throw new Error('上次备份恢复未完成，已拒绝写入（' + key + '）以免拼代；请重新完成一次恢复')
+  const guard = guardCorruptOverwrite(s, key, value)
+  if (guard.blocked) throw new Error('本地数据损坏（' + key + '）且原文无法保留，已拒绝覆盖；请从备份恢复或清理存储后重试')
   s.setItem(key, JSON.stringify(value))
 }
 

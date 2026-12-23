@@ -55,12 +55,37 @@ final class AutonomyWakeStore {
                 JSONObject e = entries.optJSONObject(i);
                 long at = e == null ? 0 : e.optLong("wakeAt", 0);
                 if (at > now) kept.put(e);
-                else if (at > 0 && now - at <= CATCH_UP_WINDOW_MS) missed = true;
+                else if (at > 0 && now - at <= CATCH_UP_WINDOW_MS) {
+                    // 补跑确认前不消费（残留 P1）：条目标记 missed 保留，
+                    // FGS 被拒/通知被划掉后下次开机/Worker 还能补；JS
+                    // schedule() 同步新条目即视为已处理、整表替换清除。
+                    missed = true;
+                    e.put("missed", true);
+                    kept.put(e);
+                }
             }
-            if (kept.length() != entries.length())
-                prefs(c).edit().putString("entries", kept.toString()).apply();
+            prefs(c).edit().putString("entries", kept.toString()).apply();
         } catch (Exception ignored) {}
-        return missed;
+        if (!missed) return false;
+        // 节流：同一批 missed 一小时内只补跑尝试一次，不反复起服务。
+        long last = prefs(c).getLong("lastCatchUpAt", 0);
+        if (now - last < 60L * 60 * 1000) return false;
+        prefs(c).edit().putLong("lastCatchUpAt", now).apply();
+        return true;
+    }
+
+    /** 闹钟到点先标记 missed 再起服务：FGS 被拒后 rearm 不清，补跑不丢。 */
+    static synchronized void markDueMissed(Context c) {
+        long now = System.currentTimeMillis();
+        try {
+            JSONArray entries = new JSONArray(prefs(c).getString("entries", "[]"));
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject e = entries.optJSONObject(i);
+                if (e != null && e.optLong("wakeAt", 0) > 0 && e.optLong("wakeAt", 0) <= now)
+                    e.put("missed", true);
+            }
+            prefs(c).edit().putString("entries", entries.toString()).apply();
+        } catch (Exception ignored) {}
     }
 
     static synchronized boolean rearm(Context c) {
@@ -76,6 +101,9 @@ final class AutonomyWakeStore {
                 if (at > now) {
                     kept.put(e);
                     if (earliest == 0 || at < earliest) earliest = at;
+                } else if (e != null && e.optBoolean("missed", false)
+                        && now - at <= CATCH_UP_WINDOW_MS) {
+                    kept.put(e); // 待补跑条目 rearm 不清，等 JS schedule 确认
                 }
             }
             // 过期条目顺手清掉：已触发/已补跑的不留在存储里反复被当错过。

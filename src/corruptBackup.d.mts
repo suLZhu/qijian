@@ -1,3 +1,7 @@
 export declare function corruptBackupKey(key: string): string
 export declare function preserveCorruptRaw(storage: Storage | null | undefined, key: string, raw: unknown): string
 export declare function parseStoredJson(raw: string | null | undefined, validate?: (value: unknown) => boolean): { status: 'empty' | 'ok' | 'corrupt'; value: unknown }
+export declare function preserveCorruptRawOk(storage: Storage | null | undefined, key: string, raw: unknown): boolean
+export declare function emptyishValue(value: unknown): boolean
+export declare function guardCorruptOverwrite(storage: Storage | null | undefined, key: string, incomingValue: unknown, validate?: (value: unknown) => boolean): { blocked: boolean; corrupt: boolean; preserved?: boolean }
+export declare function readStoredJsonGuarded(storage: Storage | null | undefined, key: string, fallback: unknown, validate?: (value: unknown) => boolean): { value: unknown; corrupt: boolean }

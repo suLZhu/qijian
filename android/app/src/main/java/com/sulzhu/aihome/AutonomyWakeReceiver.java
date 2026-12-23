@@ -25,6 +25,7 @@ public class AutonomyWakeReceiver extends BroadcastReceiver {
             if (missed) startWakeService(context);
             return;
         }
+        AutonomyWakeStore.markDueMissed(context);
         startWakeService(context);
     }
 

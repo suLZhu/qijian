@@ -1,3 +1,4 @@
+import { guardCorruptOverwrite } from './corruptBackup.mjs'
 // SKILL：按助手保存技能说明，启用后拼进 system 提示。
 // 纯函数、可单测；存储键与旧版一致（ai-home.skills.<person>），向后兼容。
 export const SKILLS_KEY_PREFIX = 'ai-home.skills.'
@@ -32,7 +33,7 @@ export function loadSkills(person, storage) {
 export function saveSkills(person, list, storage) {
   const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null)
   const normalized = normalizeSkills(list)
-  try { store?.setItem(SKILLS_KEY_PREFIX + person, JSON.stringify(normalized)) } catch { /* 隐私模式 */ }
+  try { if (!guardCorruptOverwrite(store, SKILLS_KEY_PREFIX + person, normalized).blocked) store?.setItem(SKILLS_KEY_PREFIX + person, JSON.stringify(normalized)) } catch { /* 隐私模式 */ }
   return normalized
 }
 

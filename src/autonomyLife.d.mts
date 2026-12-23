@@ -59,3 +59,5 @@ export function migrateLegacyLifeToWorkflows(id:string,now?:number,storage?:any)
 export type LifeExecution = {at:number;source:'workflow'|'checkpoint'|'routine'|'sentinel'|'followup'|'pulse';status:'created'|'triggered'|'delivered'|'silent'|'failed'|'cancelled';id:string;name:string;summary:string;toolCalls:number;nextWakeAt:number;trial:boolean}
 export function recordLifeExecution(id:string,entry:Partial<LifeExecution>&Pick<LifeExecution,'source'|'status'>,now?:number,storage?:any):LifeExecution|null
 export function listLifeExecutions(id:string,storage?:any):LifeExecution[]
+export function deferCheckpoint(id:string,checkpoint:any,now?:number,storage?:any):any
+export function deferRoutines(id:string,ids:string[],now?:number,storage?:any):boolean

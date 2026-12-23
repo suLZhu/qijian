@@ -13,3 +13,4 @@ export function clearRestoreJournal(storage:any,id:string):void
 export function readRestoreJournal(storage:any):{id:string;at?:number;mode?:string;corrupt?:boolean}|null
 export function leftoverRestoreJournal(storage:any):{id:string;at?:number;mode?:string;corrupt?:boolean}|null
 export function restoreJournalError(action?:string):Error&{code:string}
+export function orphanRestoreJournal():void

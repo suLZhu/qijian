@@ -38,3 +38,4 @@ export function createAutonomousLockRuntime(options:{
   apply?:typeof applyAutonomousAppLock;publish?:(assistantId:string,decision:Exclude<AutonomousDecision,{action:'ignore'}>)=>void|Promise<void>;
   clock?:()=>number;storage?:()=>Storage|undefined;sentinelWatching?:(assistantId:string)=>boolean|string;onTickState?:(state:any)=>void;onForeground?:(assistantId:string,app:{label:string;pkg:string})=>void;autonomyGate?:(assistantId:string)=>{allowed:boolean;reason?:string;retryAt?:number;message?:string};
 }):{tick:()=>Promise<void>;stop:()=>void}
+export function unlockAutonomousAppLock(assistantId:string):Promise<boolean>

@@ -1,3 +1,4 @@
+import { guardCorruptOverwrite } from './corruptBackup.mjs'
 import { readZip, bytesToDataUrl } from './zip.mjs'
 import { setThemeIcons } from './themeIconStore.mjs'
 import { themeIconCandidate } from './themeIconAssets.mjs'
@@ -215,6 +216,7 @@ export function loadThemePacks(storage = globalThis.localStorage) {
 export function saveThemePacks(list, storage = globalThis.localStorage) {
   const clean = (Array.isArray(list) ? list : []).map((p) => normalizeThemePack(p)).slice(0, 24)
   const rawText = JSON.stringify(clean)
+  if (guardCorruptOverwrite(storage, PACKS_KEY, clean, Array.isArray).blocked) throw new Error('已导入主题包数据损坏且原文无法保留，已拒绝覆盖。')
   try { storage?.setItem(PACKS_KEY, rawText) } catch { throw new Error('主题包太大，存不下，未导入。先删几个旧包再试。') }
   // 回读校验，防假成功（写了但重启即丢）。32：只比对回读原文，
   // 不再把数 MB 的包全量 JSON.parse+normalize 一遍（导入大包时

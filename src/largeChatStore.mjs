@@ -14,14 +14,14 @@ export const CHAT_MESSAGES='ai-home.messages'
 export const CHAT_KEYS=[CHAT_CONVERSATIONS,CHAT_ACTIVE,CHAT_MESSAGES]
 const STATE='ai-home.local.state'
 const SLOT='current'
-let dbPromise, warming, cache, pending=0, saving=null, queuedSave=null
+let dbPromise, warming, cache, pending=0, saving=null, saveQueue=[]
 // 预热状态（P0）：indexed 模式下 cache 未装载 = 真历史还没读到，
 // 此时基于空读派生的保存绝不能整包覆盖 IDB 快照。预热失败记
 // lastWarmupError，保存先重试预热、仍失败明示拒绝不写。
 let lastWarmupError=null
 export function largeChatWarmupError(){return lastWarmupError}
 export function __resetLargeChatForTests(){
-  dbPromise=undefined;warming=undefined;cache=undefined;pending=0;saving=null;queuedSave=null;lastWarmupError=null
+  dbPromise=undefined;warming=undefined;cache=undefined;pending=0;saving=null;saveQueue=[];lastWarmupError=null
 }
 const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x)
 export function largeChatEnabled(storage=globalThis.localStorage) {
@@ -197,59 +197,54 @@ export function saveLargeChats(conversations,activeConversationIds,options={}) {
   return new Promise((resolve,reject)=>{
     const waiter={resolve:value=>{pending--;resolve(value)},reject:error=>{pending--;reject(error)}}
     const bypass=!!options?.restoreBypass
+    const job={row,waiters:[waiter],bypass,warmedAtCall,enabledAtCall}
     if(saving){
       // 异类（恢复 bypass 与普通保存）不合并：合并会吞掉 bypass
-      // 语义或让普通保存搭恢复的车绕过写闸。排在队尾顺序执行。
-      if(queuedSave&&queuedSave.bypass===bypass){
-        queuedSave.row=row;queuedSave.waiters.push(waiter)
-        queuedSave.warmedAtCall=queuedSave.warmedAtCall&&warmedAtCall
-        queuedSave.enabledAtCall=queuedSave.enabledAtCall||enabledAtCall
-      }else if(queuedSave){
-        const tail=queuedSave
-        queuedSave={row,waiters:[waiter],bypass,warmedAtCall,enabledAtCall,after:tail}
-      }else queuedSave={row,waiters:[waiter],bypass,warmedAtCall,enabledAtCall}
+      // 语义或让普通保存搭恢复的车绕过写闸。队列是数组：同类只与
+      // 队尾段合并（latest-wins），异类新起一段排队尾顺序执行。
+      // 旧单槽+after 链在异类交替三段以上时丢中间段、waiter 永不
+      // resolve（残留 P1）。
+      const tail=saveQueue[saveQueue.length-1]
+      if(tail&&tail.bypass===bypass){
+        tail.row=row;tail.waiters.push(waiter)
+        tail.warmedAtCall=tail.warmedAtCall&&warmedAtCall
+        tail.enabledAtCall=tail.enabledAtCall||enabledAtCall
+      }else saveQueue.push(job)
       return
     }
-    const run=async(current)=>{
-      saving=current
-      try{
-        const gatedNow=chatGateError({restoreBypass:current.bypass})
-        if(gatedNow)throw gatedNow
-        let finalRow=current.row
-        if(largeChatEnabled()&&!cache){
-          // 预热失败直接抛：本次保存不落盘，IDB 真历史原样保留。
-          await warmupLargeChats()
-        }
-        if(largeChatEnabled()&&cache&&!current.warmedAtCall&&!current.bypass){
-          finalRow={
-            conversations:mergeColdValues(cache.conversations,current.row.conversations),
-            activeConversationIds:{...cache.activeConversationIds,...Object.fromEntries(
-              Object.entries(current.row.activeConversationIds).filter(([,id])=>typeof id==='string'&&id))},
-          }
-        }
-        const saved=await writeLargeChats(finalRow)
-        // 迁移写（调用时未 indexed）是权威整包：排队后继保存基于
-        // 同一份内存真值，不再按冷读与刚写的 cache 合并复活旧会话。
-        if(!current.enabledAtCall&&queuedSave)queuedSave.warmedAtCall=true
-        for(const w of current.waiters)w.resolve(saved)
-      }catch(error){
-        for(const w of current.waiters)w.reject(error)
-      }finally{
-        saving=null
-        const next=queuedSave
-        queuedSave=null
-        if(next){
-          if(next.after&&next.after!==current){
-            // 异类队尾：等它前面的 queued 先跑完再跑它。
-            const head=next.after;delete next.after;queuedSave=next;void run(head)
-          }else void run(next)
-        }
-      }
-    }
-    void run({row,waiters:[waiter],bypass,warmedAtCall,enabledAtCall})
+    void runSaveJob(job)
   })
 }
-
+async function runSaveJob(current){
+  saving=current
+  try{
+    const gatedNow=chatGateError({restoreBypass:current.bypass})
+    if(gatedNow)throw gatedNow
+    let finalRow=current.row
+    if(largeChatEnabled()&&!cache){
+      // 预热失败直接抛：本次保存不落盘，IDB 真历史原样保留。
+      await warmupLargeChats()
+    }
+    if(largeChatEnabled()&&cache&&!current.warmedAtCall&&!current.bypass){
+      finalRow={
+        conversations:mergeColdValues(cache.conversations,current.row.conversations),
+        activeConversationIds:{...cache.activeConversationIds,...Object.fromEntries(
+          Object.entries(current.row.activeConversationIds).filter(([,id])=>typeof id==='string'&&id))},
+      }
+    }
+    const saved=await writeLargeChats(finalRow)
+    // 迁移写（调用时未 indexed）是权威整包：排队后继保存基于
+    // 同一份内存真值，不再按冷读与刚写的 cache 合并复活旧会话。
+    if(!current.enabledAtCall)for(const q of saveQueue)q.warmedAtCall=true
+    for(const w of current.waiters)w.resolve(saved)
+  }catch(error){
+    for(const w of current.waiters)w.reject(error)
+  }finally{
+    saving=null
+    const next=saveQueue.shift()
+    if(next)void runSaveJob(next)
+  }
+}
 // Restore only the provided logical keys. Callers still own the rest of the
 // backup transaction (remembered facts, attachments, preferences).
 export async function applyLargeChatRestore(storage, values, allowMigration=false, force=false) {

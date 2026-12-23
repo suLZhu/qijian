@@ -10,7 +10,7 @@ import { pulseOwnerFromStorageKey, pulseStateForRestore, notifyPulseChanged } fr
 import { PULSE_SURFACE_STORAGE_KEY, pulseSurfacesForRestore, notifyPulseSurfaceChanged } from './pulseSurfaces.mjs'
 import { WORKFLOW_STORAGE_KEY, workflowsForRestore } from './workflows.mjs'
 import { LIFE_EVENT, LIFE_STORAGE_PREFIX, lifeStateForRestore } from './autonomyLife.mjs'
-import { acquireRestoreWriteGate, beginRestoreJournal, clearRestoreJournal, markRestoreCommittedAwaitingReload } from './restoreWriteGate.mjs'
+import { acquireRestoreWriteGate, beginRestoreJournal, clearRestoreJournal, markRestoreCommittedAwaitingReload, orphanRestoreJournal } from './restoreWriteGate.mjs'
 
 const SNAPSHOT_KEY = 'ai-home.local.state'
 // 销毁拦截指纹（Latent 活副本拦截）与销毁标记同级：恢复永不删、
@@ -176,7 +176,13 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
   const journalId = beginRestoreJournal(storage, { mode })
   let rollbackIndexed
   try { rollbackIndexed = await applyIndexed() }
-  catch (error) { clearRestoreJournal(storage, journalId); throw error }
+  catch (error) {
+    // applyIndexed 可能已部分落盘（附件/素材）且其内部回滚也可能
+    // 失败：无条件清 journal 会让重启后拼代状态被当正常（残留 P1）。
+    // 保留 journal，重启禁普通写入明示，重新完成一次恢复才清。
+    orphanRestoreJournal()
+    throw new Error('恢复在附件/素材阶段失败，恢复 journal 已保留以防拼代；请重新完成一次恢复：' + String(error?.message || error), { cause: error })
+  }
   let rollbackMemory, rollbackEmotions, rollbackDream, rollbackAlbum, rollbackChats, rollbackIdb
   try {
     if (memoryBackup !== undefined || memoryTombstones !== undefined) rollbackMemory = await restoreLocalMemories(memoryBackup ?? '[]', undefined, memoryTombstones || [], { replace })
@@ -243,7 +249,7 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     try { await rollbackIndexed() } catch { failed = true }
     // 回滚完整才清 journal；回滚不完整保留 journal，重启后禁写明示。
     if (!failed) clearRestoreJournal(storage, journalId)
-    if (failed) throw new Error('恢复失败且本地回滚不完整，请保留备份并停止恢复')
+    if (failed) { orphanRestoreJournal(); throw new Error('恢复失败且本地回滚不完整，请保留备份并停止恢复') }
     throw error
   }
   // Storage events do not fire in the writing tab. Refresh only after commit.

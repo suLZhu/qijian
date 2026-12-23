@@ -1,3 +1,4 @@
+import { guardCorruptOverwrite } from './corruptBackup.mjs'
 // 221 G2：硅基流动向量预检索（BAAI/bge-m3 + 可选 bge-reranker-v2-m3）。
 //
 // 设计边界：
@@ -51,7 +52,7 @@ export function readVectorConfig(person = '', storage) {
 }
 export function writeVectorConfig(person, next, storage) {
   const normalized = normalizeVectorConfig(next)
-  try { (storage || globalThis.localStorage)?.setItem(vectorConfigKey(person), JSON.stringify(normalized)) } catch { /* 私密模式忽略 */ }
+  try { const store = storage || globalThis.localStorage; if (!guardCorruptOverwrite(store, vectorConfigKey(person), normalized).blocked) store?.setItem(vectorConfigKey(person), JSON.stringify(normalized)) } catch { /* 私密模式忽略 */ }
   return normalized
 }
 

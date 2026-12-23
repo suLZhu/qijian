@@ -103,3 +103,7 @@ export function restoreJournalError(action = '写入') {
   error.code = 'RESTORE_JOURNAL_LEFTOVER'
   return error
 }
+
+// 恢复失败保留 journal 时同进程即禁写（残留 P1）：清 active id 让
+// leftover 口径立即认它，不等重启才禁普通写入/备份导出。
+export function orphanRestoreJournal() { activeRestoreJournalId = null }

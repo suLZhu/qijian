@@ -160,6 +160,7 @@ final class AutonomousAppLock {
         if (owner == null || owner.trim().isEmpty() || owner.length() > 128 || selected == null || selected.size() > 64) return false;
         if (on && (selected.isEmpty() || !AppLockStore.hasPin(c) || !AppLockStore.accessibilityEnabled(c) || !usageAccess(c) || boot(c) < 0)) return false;
         boolean unchangedSelection = packagesFor(c, owner).equals(selected);
+        boolean ownerWasOn = owners(c).contains(owner);
         // 新勾选必须都可选；原样关开关时不因应用已卸载/变系统应用而关不掉。
         if (!unchangedSelection) for (String pkg : selected) if (!allowed(c, pkg)) return false;
         String active = lockedPackage(c);
@@ -172,10 +173,24 @@ final class AutonomousAppLock {
         if (!legacyOwner.isEmpty() && !prefs(c).contains("packages." + legacyOwner))
             edit.putStringSet("packages." + legacyOwner,
                 new HashSet<>(prefs(c).getStringSet("packages", Collections.emptySet())));
-        edit.putStringSet("packages." + owner, new HashSet<>(selected))
+        java.util.Set<String> storedSelection = new HashSet<>(selected);
+        java.util.Set<String> legacyPackages =
+            prefs(c).getStringSet("packages", Collections.emptySet());
+        // 旧共享名单无 owner 时不删（残留 P1）：并入本次保存者名下保留，
+        // 不因迁移信息缺失把名单吞掉。
+        // 空名单保存=清除意图，不并入旧名单复活；并入项也须过可选校验。
+        boolean mergedLegacy = false;
+        if (legacyOwner.isEmpty() && !legacyPackages.isEmpty() && !selected.isEmpty()) {
+            for (String pkg : legacyPackages) if (allowed(c, pkg)) storedSelection.add(pkg);
+            mergedLegacy = true;
+        }
+        edit.putStringSet("packages." + owner, storedSelection)
             .putStringSet("owners", nextOwners)
-            .putBoolean("enabled", !nextOwners.isEmpty())
-            .remove("packages");
+            .putBoolean("enabled", !nextOwners.isEmpty());
+        // 旧名单未被任何人认领（空保存/全不可选）时保留旧键不删，
+        // 等有人保存非空名单再并入；已认领或本有 owner 才删。
+        if (!legacyOwner.isEmpty() || legacyPackages.isEmpty() || mergedLegacy)
+            edit.remove("packages");
         // 本人关开关或把正锁的应用移出本人名单，才解这把锁；另一人改名单不连带。
         if (!active.isEmpty() && owner.equals(activeOwner) && (!on || !selected.contains(active))) {
             unbindLock(edit);
@@ -185,7 +200,10 @@ final class AutonomousAppLock {
         // 主执法者随开启集合变，assistant 旧键只留迁移/兜底。
         String primary = assistant(c);
         if (!primary.isEmpty()) prefs(c).edit().putString("assistant", primary).apply();
-        clearObservation();
+        // 只在本人名单/开关真变化时清观察（残留 P1）：另一人保存配置
+        // 不重置正在执法者的前台计时/session。
+        if (!unchangedSelection || on != ownerWasOn
+                || !packages(c).contains(foreground)) clearObservation();
         return true;
     }
 

@@ -128,6 +128,7 @@ public final class GenerationService extends Service {
         if (service.owners.isEmpty()) {
             boolean keepBubble = GenerationProgress.showCompletion(completed, appVisible, owner, service.bubbleOwner)
                 && service.desktopBubble != null && service.desktopBubble.complete();
+            service.main.removeCallbacks(service.wakeLockRenew);
             service.releaseWakeLock();
             service.stopForeground(true);
             if (keepBubble) {
@@ -142,6 +143,16 @@ public final class GenerationService extends Service {
             service.redrawOwner();
         }
     }
+
+    // owners 非空时周期续期（残留 P1）：同阶段长工具回合超过 30 分钟
+    // 不提前释放；owners 空了停续期并释放。
+    private final Runnable wakeLockRenew = new Runnable() {
+        @Override public void run() {
+            if (owners.isEmpty()) { releaseWakeLock(); return; }
+            acquireWakeLock();
+            main.postDelayed(this, 10L * 60 * 1000);
+        }
+    };
 
     private void acquireWakeLock() {
         try {
@@ -255,6 +266,8 @@ public final class GenerationService extends Service {
         try {
             startForeground(FOREGROUND_ID, builder.build());
             acquireWakeLock();
+            main.removeCallbacks(wakeLockRenew);
+            main.postDelayed(wakeLockRenew, 10L * 60 * 1000);
             if (desktopBubble != null) {
                 if (!appVisible && intent.getBooleanExtra("liveUpdate", false) && desktopBubble.show(intent.getStringExtra("messageId"), assistant, stage, click, assistantId, conversationId)) {
                     bubbleOwner = intent.getStringExtra("messageId");

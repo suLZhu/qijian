@@ -13,6 +13,7 @@ import { formatLoginError } from './loginError.mjs'
 import { apiFetch } from './apiBase.mjs'
 import { IconChat, QjChevron, IconPlus, IconRefresh, IconSparkles, IconStar, IconTrash, type IconComponent } from './icons'
 import { normalizeModelIds } from './subscriptionModels.mjs'
+import { guardCorruptOverwrite } from './corruptBackup.mjs'
 import { accountVendorId, applyMergedAccountCatalog, matchGrokLogin, grokMergeSource, mergeGrokAccounts, reconcileAccountCatalog, removeAccountCatalog, subscriptionToken, PENDING_SUBSCRIPTION_DEVICE_KEY as DEVICE_KEY, readPendingSubscriptionDevice as readPendingDevice, type SubscriptionDevice as Device } from './subscriptionAccountCatalog.mjs'
 
 type Props = {
@@ -102,6 +103,9 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
       // Native keeps the exchange result until both credential and owner are persisted.
       const oldVendors=localStorage.getItem('ai-home.vendors')
       try {
+        if (guardCorruptOverwrite(localStorage,'ai-home.vendors',nextVendors,Array.isArray).blocked
+          || guardCorruptOverwrite(localStorage,SUBSCRIPTION_STORAGE_KEY,nextSubs,Array.isArray).blocked)
+          throw new Error('本地供应商/订阅数据损坏且原文无法保留，已拒绝覆盖')
         localStorage.setItem('ai-home.vendors',JSON.stringify(nextVendors))
         localStorage.setItem(SUBSCRIPTION_STORAGE_KEY,JSON.stringify(nextSubs))
       }catch(e){
