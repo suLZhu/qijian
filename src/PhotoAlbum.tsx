@@ -1,6 +1,6 @@
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useRef,useState} from 'react'
-import {addAlbumPhoto,albumAsset,ALBUM_UPDATED,editAlbumPhoto,listAlbum,type AlbumPhoto} from './albumStore.mjs'
+import {addAlbumPhoto,albumAsset,ALBUM_UPDATED,editAlbumPhoto,listAlbum,purgeAlbumPhoto,type AlbumPhoto} from './albumStore.mjs'
 import {pushBackHandler} from './backStack.mjs'
 import {confirmDialog} from './uiDialog'
 import {DateField} from './ThemedFields'
@@ -26,7 +26,20 @@ export function AlbumImage({row,decorative=false}:{row:AlbumPhoto;decorative?:bo
 
 type PhotoPatch=Parameters<typeof editAlbumPhoto>[2]
 
-function PhotoDetails({row,mutate}:{row:AlbumPhoto;mutate:(row:AlbumPhoto,patch:PhotoPatch)=>Promise<boolean>}){
+// 来源一行：谁存的、从哪来。助手自己存的图与他手动导入的分开标，
+// 分享来的标明分享者。原图存入时整份复制独立保存（快照策略）。
+export function albumSourceLine(row:AlbumPhoto){
+  const kind=row.sourceKind||'import'
+  const parts:string[]=[]
+  if(kind==='shared')parts.push((row.sharedFromName||'另一位')+' 分享来的')
+  else if(row.savedBy==='assistant')parts.push(kind==='generated'?'他自己生成的图，自己存的':kind==='attachment'?'他自己存的附件':'聊天里的图，他自己存的')
+  else parts.push('你导入的')
+  if(row.sourceSenderName&&kind!=='shared')parts.push('原图来自 '+row.sourceSenderName)
+  if(row.sourceAt)parts.push(row.sourceAt.slice(0,10))
+  return parts.join(' · ')
+}
+
+function PhotoDetails({row,mutate,onPurge}:{row:AlbumPhoto;mutate:(row:AlbumPhoto,patch:PhotoPatch)=>Promise<boolean>;onPurge:(row:AlbumPhoto)=>Promise<void>}){
   const [draft,setDraft]=useState<{note?:string;date?:string}>({})
   const [busy,setBusy]=useState(false),[saved,setSaved]=useState(false)
   const note=draft.note??row.note,date=draft.date??row.date
@@ -39,10 +52,14 @@ function PhotoDetails({row,mutate}:{row:AlbumPhoto;mutate:(row:AlbumPhoto,patch:
   }
   return <article className="album-photo-details" data-photo-id={row.id}>
     <figure className="album-photo-full"><AlbumImage row={row}/></figure>
+    <small className="album-photo-source">{albumSourceLine(row)}。原图存入时整份复制独立保存，原消息删掉这张仍在。</small>
     {row.deletedAt?<div className="album-photo-trash">
       <time dateTime={row.date}>{row.date}</time>
       {row.note&&<p>{row.note}</p>}
-      <button type="button" disabled={busy} onClick={()=>void save({trash:false})}>恢复照片</button>
+      <div className="album-photo-actions">
+        <button type="button" disabled={busy} onClick={()=>void save({trash:false})}>恢复照片</button>
+        <button type="button" disabled={busy} onClick={async()=>{if(await confirmDialog({title:'彻底删除',message:'索引与原图一起清掉，不留快照，删了找不回来。'})){setBusy(true);try{await onPurge(row)}finally{setBusy(false)}}}}>彻底删除</button>
+      </div>
     </div>:
       <form className="album-photo-form" onSubmit={event=>{event.preventDefault();void save({date,note})}}>
         <div className="album-photo-date"><span>照片日期</span><DateField ariaLabel="照片日期" value={date} onChange={next=>{setDraft(value=>({...value,date:next}));setSaved(false)}}/></div>
@@ -137,6 +154,10 @@ function ScopedAlbum({person}:{person:string}){
           if(patch.trash!==undefined)closePhoto()
           return true
         }catch(cause){setError(cause instanceof Error?cause.message:'无法更新照片');return false}
+      }} onPurge={async row=>{
+        setError('')
+        try{await purgeAlbumPhoto(person,row.id);closePhoto()}
+        catch(cause){setError(cause instanceof Error?cause.message:'无法彻底删除照片')}
       }}/>
     </section>:<>
       <div className="album-toolbar">
@@ -150,14 +171,14 @@ function ScopedAlbum({person}:{person:string}){
         !visible.length?<div className="album-empty">
           <IconPhoto size={24}/>
           <b>{trash?'回收站为空':'还没有照片'}</b>
-          {!trash&&<><span>从手机选一张照片，为这本相册留一页。</span>
+          {!trash&&<><span>从手机选一张照片放进来；聊天里的图、他自己生成的图，他也可以自己存进来。</span>
             <button type="button" disabled={busy} onClick={()=>file.current?.click()}><IconPlus size={14}/>{busy?'正在导入…':'导入照片'}</button></>}
         </div>:<ul className="album-grid" aria-label={trash?'回收站照片':'照片网格'} ref={grid}>
           {visible.map(row=><li key={row.id}>
             <button className="album-grid-tile" type="button" data-photo-id={row.id}
               aria-label={'查看 '+row.date+(row.note?' · '+row.note:'')} onClick={()=>{openTile.current=row.id;browseOrder.current=visible.map(item=>item.id);setSelectedId(row.id)}}>
               <span className="album-grid-thumb"><AlbumImage row={row} decorative/></span>
-              <span className="album-grid-meta"><time dateTime={row.date}>{row.date}</time>{row.pinned&&!trash&&<small>置顶</small>}</span>
+              <span className="album-grid-meta"><time dateTime={row.date}>{row.date}</time>{row.pinned&&!trash&&<small>置顶</small>}{row.savedBy==='assistant'&&<small>{row.sourceKind==='shared'?'分享来的':'他存的'}</small>}</span>
               {row.note&&<span className="album-grid-note">{row.note}</span>}
             </button>
           </li>)}

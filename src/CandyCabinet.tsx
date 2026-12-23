@@ -151,7 +151,9 @@ export function CandyCabinet({owner,assistants,onOpenChat,messageExists}:{
   messageExists?:(target:CandyChatTarget)=>boolean
 }){
   const {state,broken,warmed}=useCandyState()
-  const [selected,setSelected]=useState(owner||assistants[0]?.id||'')
+  // 助手切换在顶栏右侧（与标题同行）：切换改 owner 并重挂载本组件，
+  // 页面内不再占一行切换。selected 只认 owner。
+  const selected=owner||assistants[0]?.id||''
   const [openJarId,setOpenJarId]=useState<string|null>(null)
   const [openCandyId,setOpenCandyId]=useState<string|null>(null)
   const [unwrapped,setUnwrapped]=useState(false)
@@ -166,10 +168,6 @@ export function CandyCabinet({owner,assistants,onOpenChat,messageExists}:{
     cabinet.candies.filter(candy=>candy.trashedAt).length
   const openJar=liveJars.find(jar=>jar.id===openJarId)
   const openCandy=liveCandies.find(candy=>candy.id===openCandyId)
-  const choose=(id:string)=>{
-    setSelected(id);setOpenJarId(null);setOpenCandyId(null)
-    setUnwrapped(false);setFlipped(false);setNotice('')
-  }
   const pickCandy=(candy:Candy)=>{
     setOpenCandyId(candy.id);setUnwrapped(false);setFlipped(false);setNotice('')
   }
@@ -193,11 +191,6 @@ export function CandyCabinet({owner,assistants,onOpenChat,messageExists}:{
         <button type="button" onClick={touchRandom}><IconSparkles size={14}/>随机摸一颗</button>
       </span>
     </div>
-    {assistants.length>1&&<div className="qj-candy-scopes" role="group" aria-label="选择助手的糖果柜">
-      {assistants.map(item=>
-        <button type="button" key={item.id} aria-pressed={item.id===scope.id}
-          onClick={()=>choose(item.id)}>{item.name}</button>)}
-    </div>}
     {broken&&<p role="alert" className="qj-candy-alert">
       糖果柜数据损坏：原文已保留在备份键，暂停改动，不会用空柜子覆盖。</p>}
     {!warmed&&<p role="status" className="qj-candy-note">糖果柜正在加载…</p>}

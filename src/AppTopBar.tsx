@@ -17,6 +17,7 @@ export type AppTopBarActions = {
   onOpenPhone: () => void
   onSwitchAssistant: () => void
   onSwitchSettingsAssistant: () => void
+  onSwitchPhoneAssistant: () => void
   onSharePhoneWidget: () => void
 }
 
@@ -40,6 +41,10 @@ export type AppTopBarProps = {
   nextSettingsAssistantName?: string
   settingsPersonName: string
   phoneShareVisible: boolean
+  // 糖果柜/私人书房：助手切换收进顶栏右侧与标题同行，页面内不再占一行。
+  phoneAssistantSwitchVisible?: boolean
+  phoneAssistantName?: string
+  nextPhoneAssistantName?: string
   vendorActionsVisible: boolean
   headerArtSlot: string
   headerAppearance?: CSSProperties
@@ -72,6 +77,9 @@ export const AppTopBar = memo(function AppTopBar(props: AppTopBarProps) {
     {props.settingsHeaderSwitch && <button type="button" className="qj-switch-assistant qj-settings-switch-assistant" aria-label="切换助手"
       disabled={!props.nextSettingsAssistant} title={props.nextSettingsAssistant ? '切换到' + props.nextSettingsAssistantName : props.settingsPersonName}
       onClick={actions.onSwitchSettingsAssistant}><IconSwitch size={14}/><span>{props.settingsPersonName}</span></button>}
+    {props.phoneAssistantSwitchVisible && <button type="button" className="qj-switch-assistant qj-settings-switch-assistant" aria-label="切换助手"
+      title={props.nextPhoneAssistantName ? '切换到' + props.nextPhoneAssistantName : props.phoneAssistantName}
+      onClick={actions.onSwitchPhoneAssistant}><IconSwitch size={14}/><span>{props.phoneAssistantName}</span></button>}
     {props.phoneShareVisible && <button type="button" className="qj-phone-top-action qj-action" onClick={actions.onSharePhoneWidget}><IconShare size={15}/>发到对话</button>}
     {props.vendorActionsVisible && <div id="vendor-detail-top-actions" className="qj-vendor-top-actions"/>}
     <PaperHeaderPrint slot={props.headerArtSlot} appearance={props.headerAppearance}/>

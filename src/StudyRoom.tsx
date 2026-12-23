@@ -74,8 +74,10 @@ type ItemDraft={id:string|null;kind:string;title:string;body:string;folderId:str
 const emptyDraft=():ItemDraft=>({id:null,kind:'diary',title:'',body:'',folderId:'',tags:''})
 
 export function StudyRoom({owner,assistants}:{owner:string;assistants:Assistant[]}){
-  const {state,broken,warmed,canWrite,mutate,notice,setNotice}=useStudyState()
-  const [selected,setSelected]=useState(owner||assistants[0]?.id||'')
+  const {state,broken,warmed,canWrite,mutate,notice}=useStudyState()
+  // 助手切换在顶栏右侧（与标题同行）：切换改 owner 并重挂载本组件，
+  // 页面内不再占一行切换。selected 只认 owner。
+  const selected=owner||assistants[0]?.id||''
   const [kindFilter,setKindFilter]=useState('')
   const [folderFilter,setFolderFilter]=useState('')
   const [query,setQuery]=useState('')
@@ -91,7 +93,6 @@ export function StudyRoom({owner,assistants}:{owner:string;assistants:Assistant[
     (!folderFilter||item.folderId===folderFilter)&&
     (!query||item.title.includes(query)||item.body.includes(query)))
   const open=study.items.find(item=>item.id===openId)
-  const choose=(id:string)=>{setSelected(id);setOpenId(null);setDraft(null);setFolderFilter('');setNotice('')}
   const saveDraft=async()=>{
     if(!draft)return
     const now=new Date().toISOString()
@@ -143,10 +144,6 @@ export function StudyRoom({owner,assistants}:{owner:string;assistants:Assistant[
       <button type="button" disabled={!canWrite} onClick={()=>{setDraft(emptyDraft());setOpenId(null)}}>
         <IconPlus size={15}/> 新单件</button>
     </div>
-    {assistants.length>1&&<div className="qj-study-scopes" role="group" aria-label="选择谁的书房（分区查看）">
-      {assistants.map(row=><button type="button" key={row.id} aria-pressed={row.id===scope.id}
-        onClick={()=>choose(row.id)}>{row.name}的书房</button>)}
-    </div>}
     <p className="qj-study-note">两人书房默认不互开，未分享的单件对方读不到；你在这里分区查看。单件可分享给顾惟或对方。</p>
     {broken&&<p role="alert" className="qj-study-alert">书房/共读数据损坏：原文已保留，暂停改动，不会用空书房覆盖。</p>}
     {!warmed&&<p role="status" className="qj-study-note">书房数据加载中…</p>}

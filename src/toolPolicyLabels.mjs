@@ -57,6 +57,7 @@ const TOOL_PURPOSES = {
   candy_collect: '糖果柜 · 把一句真话做成糖收藏',
   candy_piece: '糖果柜 · 自己的糖与背面感想',
   candy_random: '糖果柜 · 随机摸一颗糖',
+  private_album: '私人相册 · 自己存图与分享单件',
   workflow_create: '安排后台工作流',
   workflow_manage: '暂停或恢复助手工作流',
   workflow_list: '查看助手工作流',

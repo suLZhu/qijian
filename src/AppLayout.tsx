@@ -884,8 +884,16 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       archived:conversations.filter(item=>item.archived).map(item=>({...summarize({item,at:conversationActivity(item)}),excerpt:recentInteraction(item)})),
     }
   }),[view,people,data.conversations,data.activeIds,data.assistants,conversationPins,readLetters])
+  // 糖果柜/私人书房：助手切换收进顶栏右侧与标题同行（相册页已有同款
+  // 顶栏切换）。切换只改 phoneApp.owner，组件按 owner 重挂载看另一位的；
+  // 不动 person，免得触发清 phoneApp 的 effect 把页面关掉。
+  const phoneAssistantSwitchVisible=view==='phone'&&people.length>1&&
+    (phoneApp?.builtin==='candy'||phoneApp?.builtin==='study')
+  const phoneAssistantOwner=phoneApp?.owner||person
+  const nextPhoneAssistant=people.length>1
+    ?people[(people.indexOf(phoneAssistantOwner)+1)%people.length]:undefined
   const topLatest=useRef<any>(null)
-  topLatest.current={props,go,openShadeDestination,setPerson,setSettingsAssistant,setSubsection,setSharedWidget,setPhoneNotice,nextChatAssistant,nextSettingsAssistant,phoneApp,people,settingsPerson,section,currentSettingsTab}
+  topLatest.current={props,go,openShadeDestination,setPerson,setSettingsAssistant,setSubsection,setSharedWidget,setPhoneNotice,nextChatAssistant,nextSettingsAssistant,phoneApp,setPhoneApp,nextPhoneAssistant,people,settingsPerson,section,currentSettingsTab}
   const topBarActions=useMemo<AppTopBarActions>(()=>({
     onBack:()=>handleBack(),
     onProfile:()=>topLatest.current.go('profile'),
@@ -893,6 +901,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     onSwitchAssistant:()=>{const next=topLatest.current.nextChatAssistant;if(next)topLatest.current.setPerson(next)},
     onSwitchSettingsAssistant:()=>{const c=topLatest.current
       const next=c.nextSettingsAssistant;if(next)c.setSettingsAssistant(next)},
+    onSwitchPhoneAssistant:()=>{const c=topLatest.current
+      if(c.phoneApp&&c.nextPhoneAssistant)c.setPhoneApp({...c.phoneApp,owner:c.nextPhoneAssistant})},
     onSharePhoneWidget:()=>{
       const current=topLatest.current,app=current.phoneApp
       if(!app)return
@@ -916,6 +926,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         nextSettingsAssistantName={settingsSwitchNextLabel}
         settingsPersonName={settingsSwitchLabel}
         phoneShareVisible={Boolean(view==='phone'&&phoneApp&&!phoneApp.builtin&&props.onSharePhoneWidget)}
+        phoneAssistantSwitchVisible={phoneAssistantSwitchVisible}
+        phoneAssistantName={displayName(phoneAssistantOwner)}
+        nextPhoneAssistantName={nextPhoneAssistant?displayName(nextPhoneAssistant):undefined}
         vendorActionsVisible={view==='settings'&&section==='模型管理'&&currentSettingsTab==='供应商'}
         headerArtSlot={headerArtSlot}
         headerAppearance={assistantIconScope?(view==='chat'?activeChatStyle:phoneThemeStyle):undefined}

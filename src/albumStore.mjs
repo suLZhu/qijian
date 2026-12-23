@@ -7,12 +7,25 @@ const types={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif
 export async function digestAlbum(bytes){
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('')
 }
+// 来源元数据（助手自己存图时写入；旧行没有这些字段 = 他手动导入）。
+// 原图在存入时整份复制进相册独立保存：原聊天消息/附件之后删掉，
+// 相册这张仍在（快照策略）；要彻底删走回收站 purge，连原件一起清。
+export const ALBUM_SOURCE_KINDS=['import','chat','generated','attachment','shared']
+const optText=(value,max)=>value===undefined||value===null||(typeof value==='string'&&value.length<=max)
 export function validAlbumRow(row){
   return typeof row?.id==='string' && /^[a-f0-9-]{36}$/.test(row.id) && Object.hasOwn(types,row.mime) &&
     /^[a-f0-9]{64}$/.test(row.digest) && Number.isSafeInteger(row.bytes) && row.bytes>0 && row.bytes<=ALBUM_LIMIT &&
     typeof row.note==='string' && row.note.length<=500 && /^\d{4}-\d{2}-\d{2}$/.test(row.date) &&
-    typeof row.pinned==='boolean' && Number.isFinite(row.updatedAt) && Number.isFinite(row.activityAt) && (row.deletedAt===null || Number.isFinite(row.deletedAt))
+    typeof row.pinned==='boolean' && Number.isFinite(row.updatedAt) && Number.isFinite(row.activityAt) && (row.deletedAt===null || Number.isFinite(row.deletedAt)) &&
+    (row.savedBy===undefined||row.savedBy==='user'||row.savedBy==='assistant') &&
+    (row.sourceKind===undefined||ALBUM_SOURCE_KINDS.includes(row.sourceKind)) &&
+    optText(row.sourceMessageId,200)&&optText(row.sourceConversationId,300)&&optText(row.sourceSenderName,80)&&
+    optText(row.sourceName,200)&&optText(row.sharedFromAssistantId,120)&&optText(row.sharedFromName,80)&&
+    optText(row.originPhotoId,80)&&optText(row.idempotencyKey,160)&&
+    (row.sourceAt===undefined||row.sourceAt===null||(typeof row.sourceAt==='string'&&row.sourceAt.length<=40)) &&
+    (row.createdAt===undefined||Number.isFinite(row.createdAt))
 }
+const cleanOpt=(value,max)=>{const text=typeof value==='string'?value.trim().slice(0,max):'';return text||undefined}
 function verifiedType(bytes,mime){
   const matches=pattern=>pattern.every((value,index)=>bytes[index]===value)
   const ascii=(start,end)=>String.fromCharCode(...bytes.slice(start,end))
@@ -39,13 +52,26 @@ export async function albumAsset(row,db){
     tx.onabort=()=>reject(tx.error)
   })
 }
-export async function addAlbumPhoto(person,blob,{note='',date=new Date().toISOString().slice(0,10)}={},db,partition){
+export async function addAlbumPhoto(person,blob,{note='',date=new Date().toISOString().slice(0,10),pinned=false,
+  savedBy,sourceKind,sourceMessageId,sourceConversationId,sourceSenderName,sourceAt,sourceName,
+  sharedFromAssistantId,sharedFromName,originPhotoId,idempotencyKey}={},db,partition){
   if(!person || !blob || blob.size<8 || blob.size>ALBUM_LIMIT || !Object.hasOwn(types,blob.type))throw Error('请选择 12 MB 以内的 JPEG、PNG、WebP 或 GIF')
   const bytes=new Uint8Array(await blob.arrayBuffer())
   if(!verifiedType(bytes,blob.type))throw Error('照片内容与格式不符')
   const now=Date.now()
   const row={...scoped(person,partition),id:crypto.randomUUID(),mime:blob.type,bytes:blob.size,digest:await digestAlbum(bytes),
-    note:String(note).trim().slice(0,500),date,pinned:false,createdAt:now,updatedAt:now,activityAt:now,activity:'added',deletedAt:null}
+    note:String(note).trim().slice(0,500),date,pinned:pinned===true,createdAt:now,updatedAt:now,activityAt:now,activity:'added',deletedAt:null,
+    ...(savedBy==='assistant'||savedBy==='user'?{savedBy}:{}),
+    ...(ALBUM_SOURCE_KINDS.includes(sourceKind)?{sourceKind}:{}),
+    ...(cleanOpt(sourceMessageId,200)?{sourceMessageId:cleanOpt(sourceMessageId,200)}:{}),
+    ...(cleanOpt(sourceConversationId,300)?{sourceConversationId:cleanOpt(sourceConversationId,300)}:{}),
+    ...(cleanOpt(sourceSenderName,80)?{sourceSenderName:cleanOpt(sourceSenderName,80)}:{}),
+    ...(cleanOpt(sourceAt,40)?{sourceAt:cleanOpt(sourceAt,40)}:{}),
+    ...(cleanOpt(sourceName,200)?{sourceName:cleanOpt(sourceName,200)}:{}),
+    ...(cleanOpt(sharedFromAssistantId,120)?{sharedFromAssistantId:cleanOpt(sharedFromAssistantId,120)}:{}),
+    ...(cleanOpt(sharedFromName,80)?{sharedFromName:cleanOpt(sharedFromName,80)}:{}),
+    ...(cleanOpt(originPhotoId,80)?{originPhotoId:cleanOpt(originPhotoId,80)}:{}),
+    ...(cleanOpt(idempotencyKey,160)?{idempotencyKey:cleanOpt(idempotencyKey,160)}:{})}
   if(!validAlbumRow(row))throw Error('照片日期或索引无效')
   db ??= await warmupLocalMemory()
   await new Promise((resolve,reject)=>{
@@ -80,6 +106,28 @@ export async function editAlbumPhoto(person,id,patch,db,partition){
     }
     tx.oncomplete=resolve
     tx.onabort=()=>reject(failure||tx.error||Error('保存照片失败'))
+  })
+  notify(person)
+}
+// 彻底删除：只许删回收站里的（deletedAt 已标记），索引与原件同事务清掉，
+// 不留快照。没进回收站的先 editAlbumPhoto trash:true，给后悔留一步。
+export async function purgeAlbumPhoto(person,id,db,partition){
+  db ??= await warmupLocalMemory()
+  await new Promise((resolve,reject)=>{
+    const tx=db.transaction(journalStores(['albums','albumAssets']),'readwrite')
+    const store=journalStore(tx,'albums')
+    const key=[...memoryScope(person,partition),id]
+    const read=store.get(key)
+    let failure
+    read.onsuccess=()=>{
+      const row=read.result
+      if(!row){failure=Error('照片不存在');tx.abort();return}
+      if(!row.deletedAt){failure=Error('先移入回收站，才能彻底删除');tx.abort();return}
+      store.delete(key)
+      tx.objectStore('albumAssets').delete(key)
+    }
+    tx.oncomplete=resolve
+    tx.onabort=()=>reject(failure||tx.error||Error('彻底删除照片失败'))
   })
   notify(person)
 }

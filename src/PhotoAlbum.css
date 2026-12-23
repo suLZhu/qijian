@@ -57,6 +57,7 @@
   border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
   background:var(--bg-surface);color:var(--text-primary);font:inherit;resize:none;
 }
+.album-photo-source{color:var(--text-secondary);font-size:var(--type-caption);line-height:1.5}
 .album-photo-actions{display:flex;justify-content:flex-end;gap:var(--space-1);flex-wrap:wrap}
 .album-photo-trash p{margin:0;overflow-wrap:anywhere}
 .album-photo-trash button{justify-self:start}
