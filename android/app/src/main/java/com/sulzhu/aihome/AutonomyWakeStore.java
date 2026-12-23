@@ -32,7 +32,31 @@ final class AutonomyWakeStore {
 
     /** 保存全部条目（开机重排用），只排最早一个精确闹钟。返回是否排上。 */
     static synchronized boolean schedule(Context c, JSONArray entries) {
-        prefs(c).edit().putString("entries", entries == null ? "[]" : entries.toString()).apply();
+        // JS 整表同步不清未确认 missed（P2）：新表里没有同助手
+        // 未来条目（=尚未重排/未处理）的 missed 条目保留待补跑，
+        // 不因一次 schedule 就无声丢掉；同助手已有未来条目视为
+        // 已处理/已重排，missed 清除。
+        try {
+            JSONArray next = entries == null ? new JSONArray() : entries;
+            java.util.Set<String> rescheduled = new java.util.HashSet<>();
+            long now = System.currentTimeMillis();
+            for (int i = 0; i < next.length(); i++) {
+                JSONObject e = next.optJSONObject(i);
+                if (e != null && e.optLong("wakeAt", 0) > now)
+                    rescheduled.add(e.optString("assistantId", ""));
+            }
+            JSONArray old = new JSONArray(prefs(c).getString("entries", "[]"));
+            for (int i = 0; i < old.length(); i++) {
+                JSONObject e = old.optJSONObject(i);
+                if (e != null && e.optBoolean("missed", false)
+                        && now - e.optLong("wakeAt", 0) <= CATCH_UP_WINDOW_MS
+                        && !rescheduled.contains(e.optString("assistantId", "")))
+                    next.put(e);
+            }
+            prefs(c).edit().putString("entries", next.toString()).apply();
+        } catch (Exception ignored) {
+            prefs(c).edit().putString("entries", entries == null ? "[]" : entries.toString()).apply();
+        }
         return rearm(c);
     }
 
@@ -58,8 +82,10 @@ final class AutonomyWakeStore {
                 else if (at > 0 && now - at <= CATCH_UP_WINDOW_MS) {
                     // 补跑确认前不消费（残留 P1）：条目标记 missed 保留，
                     // FGS 被拒/通知被划掉后下次开机/Worker 还能补；JS
-                    // schedule() 同步新条目即视为已处理、整表替换清除。
-                    missed = true;
+                    // 尝试上限（P2）：同一 missed 最多补跑尝试 3 次，
+                    // 不再每小时重发通知到 24 小时；超限条目保留到
+                    // 窗口过期清掉，留驻通知还在不无声丢。
+                    if (e.optInt("catchUpAttempts", 0) < 3) missed = true;
                     e.put("missed", true);
                     kept.put(e);
                 }
@@ -70,7 +96,19 @@ final class AutonomyWakeStore {
         // 节流：同一批 missed 一小时内只补跑尝试一次，不反复起服务。
         long last = prefs(c).getLong("lastCatchUpAt", 0);
         if (now - last < 60L * 60 * 1000) return false;
-        prefs(c).edit().putLong("lastCatchUpAt", now).apply();
+        // 真尝试才计数：给每条 missed 记一次尝试并落盘。
+        try {
+            JSONArray entries = new JSONArray(prefs(c).getString("entries", "[]"));
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject e = entries.optJSONObject(i);
+                if (e != null && e.optBoolean("missed", false))
+                    e.put("catchUpAttempts", e.optInt("catchUpAttempts", 0) + 1);
+            }
+            prefs(c).edit().putString("entries", entries.toString())
+                .putLong("lastCatchUpAt", now).apply();
+        } catch (Exception ignored) {
+            prefs(c).edit().putLong("lastCatchUpAt", now).apply();
+        }
         return true;
     }
 

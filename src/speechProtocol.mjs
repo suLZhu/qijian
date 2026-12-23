@@ -186,6 +186,9 @@ export function readAssistantSpeechKey(assistantId,settings,storage=globalThis.l
 
 export function saveAssistantSpeechSettings(assistantId,settings,{apiKey,storage=globalThis.localStorage}={}) {
   if(!assistantId)return saveSpeechSettings(settings,{elevenLabsApiKey:apiKey,storage})
+  // journal 禁写（rescan 82c0 P1-2 同类全扫）：助手语音配置与
+  // 独立密钥写/删恢复未完成不落盘拼代（此前只有全局路有守卫）。
+  assertNoLeftoverRestoreJournal(storage,'助手语音设置保存')
   const normalized=normalizeSpeechSettings({...settings,source:settings.source || (settings.provider==='elevenlabs'?'independent':'vendor')})
   const slot=assistantKey(assistantId)
   const previous=storage.getItem(slot)

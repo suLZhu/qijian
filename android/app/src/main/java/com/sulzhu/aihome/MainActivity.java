@@ -32,11 +32,21 @@ public class MainActivity extends BridgeActivity {
     // 供后台唤醒服务轻推 JS：进程活着时静默跑到期任务，不把界面拉到前台。
     private static WeakReference<MainActivity> current = new WeakReference<>(null);
 
-    static boolean nudgeAutonomyWake() {
+    // nudge 回执（P2）：activity 在不等于 JS 收到（WebView 未加载/
+    // 监听未挂）。轻推带 token，JS 监听真收到后经 AiHomeBars
+    // ackAutonomyWake 回执；服务等不到 ack 就留驻通知点开补跑。
+    private static volatile long wakeNudgeToken = 0L;
+    private static volatile long wakeAckToken = 0L;
+    static long nudgeAutonomyWake() {
         MainActivity activity = current.get();
-        if (activity == null || activity.isDestroyed() || activity.isFinishing()) return false;
-        activity.evalJs("window.dispatchEvent(new Event('qijian-autonomy-wake'))");
-        return true;
+        if (activity == null || activity.isDestroyed() || activity.isFinishing()) return 0L;
+        long token = System.currentTimeMillis();
+        wakeNudgeToken = token;
+        activity.evalJs("window.dispatchEvent(new CustomEvent('qijian-autonomy-wake',{detail:{token:" + token + "}}))");
+        return token;
+    }
+    static boolean autonomyWakeAcked(long token) {
+        return token != 0L && wakeAckToken == token;
     }
 
     // 不再把本 Activity 的 fontScale 固定为 1（那等于全局禁止用户放大字体）。
@@ -302,6 +312,10 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void setDarkIcons(final boolean darkIcons) {
             runOnUiThread(() -> setDarkBarIcons(darkIcons));
+        }
+        @JavascriptInterface
+        public void ackAutonomyWake(long token) {
+            if (token == wakeNudgeToken) wakeAckToken = token;
         }
     }
 

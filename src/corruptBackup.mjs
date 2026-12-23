@@ -2,7 +2,8 @@
 // （二次损坏轮换 .prev），调用方据此禁止空写回、页面明示，等人工/
 // 恢复处理。守卫口径（rescan P1-3）：
 //   - 原文保留成功 → 照常落盘；
-//   - 保留失败 + incoming 是空ish（空读派生）→ 拒绝，保住唯一原文；
+//   - 保留失败 + incoming 是空ish/默认空壳（空读派生，含默认两人/
+//     补名空卡/默认主题/modelConfig 7.2）→ 拒绝，保住唯一原文；
 //   - 保留失败 + incoming 带真实非空内容（用户重新配置）→ 照常落盘
 //     不锁死，但诊断明示「原文未能保留已被新内容覆盖」，绝不谎报
 //     已保留。诊断写 qijian.errorLog.v1（应用报错同通道，best-effort：
@@ -75,9 +76,17 @@ export function preserveCorruptRawOk(storage, key, raw) {
   if (typeof raw !== 'string' || !raw) return true
   return preserveCorruptRawDetailed(storage, key, raw).preserved
 }
+// 结构空壳判定（rescan 82c0 P1-1）：空读 normalize 派生的首写不止
+// []/{}——[{}]、{"a":0}、{"a":false}、{"a":{"b":""}} 同样不带任何
+// 真实内容。守卫只在「已存原文损坏且保留失败」时才用它拦写，拦下
+// 的至多是一次空壳写回；用户真改出内容（非空字符串/非零数/true/
+// 带字段的条目）照常放行不锁死。顶层普通文本/数字串（'0'、更新
+// 地址）是真实内容不算空——只有 JSON 结构内部的 0/false 算空壳。
 export function emptyishValue(value) {
   if (value == null || value === '') return true
-  if (Array.isArray(value)) return value.length === 0
+  if (typeof value === 'number') return value === 0
+  if (typeof value === 'boolean') return value === false
+  if (Array.isArray(value)) return value.every(emptyishValue)
   if (typeof value === 'object') return Object.values(value).every(emptyishValue)
   if (typeof value === 'string') {
     // 调用方可能传 JSON 序列化后的字符串（safeLocalSet 的 value）：
@@ -90,6 +99,142 @@ export function emptyishValue(value) {
   }
   return false
 }
+
+// ── 默认空壳判定（rescan 82c0 P1-1）──────────────────────────────
+// 读坏回退的默认值不是结构空：assistants 默认两人、characters 补名
+// 空卡、themePrefs 默认主题、modelConfig 的 usdToCny '7.2'，
+// emptyishValue 全判「真实内容」，保留失败时 effect 首写就把唯一
+// 原文覆盖成默认名单/默认主题。按各键默认值逐字段比对：incoming
+// 与默认壳无差别（或只是默认壳的子集）= 空读派生，守卫拦截；任一
+// 字段被用户真改过（改名/填卡/换主题/填 endpoint…）即真实内容
+// 放行。默认值与 App/theme/characterCard/resourceBindings 同源，
+// 改默认值时同步这里（单测 residual-storage 有对照断言）。
+const parseMaybeJson = value => {
+  if (typeof value !== 'string') return value
+  const text = value.trim()
+  if (!/^[[{"]/.test(text) && text !== 'null') return value
+  try { return JSON.parse(text) } catch { return value }
+}
+const plainObject = value => !!value && typeof value === 'object' && !Array.isArray(value)
+const LEGACY_DEFAULT_ASSISTANTS = {
+  'assistant-yanweixi': ['晏未晞', 'assistant-001', '默认助手', ''],
+  'assistant-yanshuo': ['言朔', 'assistant-002', '默认助手2号', ''],
+}
+const DEFAULT_THEME_PREFS = { theme: 'lavender', font: 'sans', scale: 100, radius: 16, chatBackground: 'theme', chatBgOpacity: 100, bubble: 'soft' }
+const blankModelConfigShell = value => plainObject(value) &&
+  Object.entries(value).every(([field, fieldValue]) =>
+    field === 'usdToCny' ? fieldValue === '7.2' || fieldValue === '' || fieldValue == null
+      : emptyishValue(fieldValue))
+const blankCharacterShell = value => plainObject(value) &&
+  Object.entries(value).every(([field, fieldValue]) =>
+    // name 由 alignCardNames 从 assistants 补（可能是用户改过的名），
+    // 其余字段全空才算空卡；填过描述/头像/设定任一即真实内容。
+    field === 'name' ? typeof fieldValue === 'string' : emptyishValue(fieldValue))
+export function defaultShellValue(key, value) {
+  const parsed = parseMaybeJson(value)
+  if (emptyishValue(parsed)) return true
+  switch (key) {
+    case 'ai-home.assistants':
+      return Array.isArray(parsed) && parsed.length > 0 && parsed.every(entry =>
+        plainObject(entry) && Object.hasOwn(LEGACY_DEFAULT_ASSISTANTS, entry.id) &&
+        LEGACY_DEFAULT_ASSISTANTS[entry.id].includes(entry.name ?? '') &&
+        Object.entries(entry).every(([field, fieldValue]) =>
+          field === 'id' || field === 'name' ||
+          (field === 'createdAt' && (!fieldValue || fieldValue === '1970-01-01T00:00:00.000Z')) ||
+          emptyishValue(fieldValue)))
+    case 'ai-home.characters':
+      return plainObject(parsed) && Object.values(parsed).every(blankCharacterShell)
+    case 'ai-home.themePrefs':
+      return plainObject(parsed) &&
+        Object.entries(parsed).every(([field, fieldValue]) =>
+          Object.hasOwn(DEFAULT_THEME_PREFS, field)
+            ? fieldValue === DEFAULT_THEME_PREFS[field]
+            : emptyishValue(fieldValue))
+    case 'ai-home.modelConfig':
+      return blankModelConfigShell(parsed) ||
+        (plainObject(parsed) && Object.values(parsed).every(blankModelConfigShell))
+    case 'ai-home.timeZone':
+      // normalizeTimeZone 读坏/缺失回退 Asia/Shanghai，首写即默认壳。
+      return parsed === 'Asia/Shanghai'
+    case 'ai-home.roomName':
+      return parsed === '用户' || parsed === '我的房间'
+    default:
+      return false
+  }
+}
+
+// ── 已知键形状表 + 表外键推断（rescan 82c0 P1-1 表外键复核）──────
+// read()/safeLocalSet/localBackend 各有一份形状表，表外键旧值形状
+// 不对（存成标量/异类容器）曾被当合法、normalize 回空后首写抹掉。
+// 这里收口一份：knownStoredShapeOk 返回 undefined = 表外未知，
+// 调用方再按 incoming/fallback 类型推断（inferShapeValidator）。
+const objectOfArrays = value => plainObject(value) && Object.values(value).every(row => Array.isArray(row))
+const KNOWN_KEY_SHAPES = {
+  'ai-home.assistants': Array.isArray,
+  'ai-home.vendors': Array.isArray,
+  'ai-home.subscriptions': Array.isArray,
+  'ai-home.modelProfiles': Array.isArray,
+  'ai-home.projects': Array.isArray,
+  'ai-home.imageStickers': Array.isArray,
+  'ai-home.local.toolLogs': Array.isArray,
+  'ai-home.local.mcp': Array.isArray,
+  'ai-home.local.inbox': Array.isArray,
+  'ai-home.local.proactiveEvents': Array.isArray,
+  'ai-home.local.hearingEvents': Array.isArray,
+  'ai-home.local.widgets': Array.isArray,
+  'ai-home.local.agentRuns': Array.isArray,
+  'ai-home.local.memoryRecords': Array.isArray,
+  'ai-home.conversations': objectOfArrays,
+  'ai-home.messages': objectOfArrays,
+  'ai-home.memoryEntries': objectOfArrays,
+  'ai-home.activeConversationIds': value => plainObject(value) &&
+    Object.values(value).every(row => typeof row === 'string'),
+  'ai-home.worldEntries': value => Array.isArray(value) || objectOfArrays(value),
+  'ai-home.workflows.v1': value => Array.isArray(value) || plainObject(value),
+}
+for (const key of [
+  'ai-home.mcpConnections', 'ai-home.bindings', 'ai-home.apiKey',
+  'ai-home.userSettings', 'ai-home.routeState', 'ai-home.chatPool',
+  'ai-home.modelConfig', 'ai-home.themePrefs', 'ai-home.customAssets',
+  'ai-home.characters', 'ai-home.memory', 'ai-home.prompt',
+  'ai-home.worldbook', 'ai-home.local.proactive', 'ai-home.contextLimits',
+  'ai-home.local.state', 'ai-home.local.keys', 'ai-home.local.mcpBindings',
+  'ai-home.local.policies', 'ai-home.miniPhone.v1', 'ai-home.study.v1',
+  'ai-home.candy.v1', 'ai-home.chatDisplay', 'ai-home.chatInjectionByAssistant',
+  'qijian.notification.preferences.v1', 'ai-home.douyin.auth',
+]) KNOWN_KEY_SHAPES[key] = plainObject
+for (const key of ['ai-home.defaultModel', 'ai-home.timeZone', 'ai-home.roomName'])
+  KNOWN_KEY_SHAPES[key] = value => typeof value === 'string'
+export function knownStoredShapeOk(key, value) {
+  if (value === null) return true // null 是多键的合法空值，不算损坏
+  if (typeof key !== 'string') return undefined
+  if (KNOWN_KEY_SHAPES[key]) return KNOWN_KEY_SHAPES[key](value)
+  if (key.startsWith('ai-home.hearing.lastTrigger.')) return Number.isFinite(value)
+  if (key.startsWith('ai-home.hearing.enabled.')) return typeof value === 'boolean'
+  if (key.startsWith('ai-home.hearing.')) return plainObject(value)
+  if (key.startsWith('ai-home.skills.')) return Array.isArray(value)
+  if (key.startsWith('ai-home.phoneCalls.v1.')) return Array.isArray(value)
+  if (key.startsWith('ai-home.companionCircle.chat.v1.')) return Array.isArray(value)
+  if (key.startsWith('ai-home.phoneLayout.')) return Array.isArray(value) || plainObject(value)
+  return undefined
+}
+// 表外键按样本类型推断形状：incoming 是数组则旧值也该是数组，
+// 旧值存成对象/标量即形状损坏保留原文，不当合法覆盖。
+export function inferShapeValidator(sample) {
+  const parsed = parseMaybeJson(sample)
+  if (Array.isArray(parsed)) return Array.isArray
+  if (plainObject(parsed)) return plainObject
+  if (typeof parsed === 'number') return value => Number.isFinite(value)
+  if (typeof parsed === 'string') return value => typeof value === 'string'
+  if (typeof parsed === 'boolean') return value => typeof value === 'boolean'
+  return undefined
+}
+export function storedShapeValidator(key, sample) {
+  const isKnownKey = !!KNOWN_KEY_SHAPES[key] ||
+    (typeof key === 'string' && /^(ai-home\.hearing\.|ai-home\.skills\.|ai-home\.phoneCalls\.v1\.|ai-home\.companionCircle\.chat\.v1\.|ai-home\.phoneLayout\.)/.test(key))
+  if (isKnownKey) return value => knownStoredShapeOk(key, value) !== false
+  return inferShapeValidator(sample)
+}
 // 返回 {blocked, corrupt, preserved, unpreservedOverwrite?}：
 // blocked=true 时调用方必须拒绝本次写（且明示，不得假成功）。
 export function guardCorruptOverwrite(storage, key, incomingValue, validate) {
@@ -97,11 +242,15 @@ export function guardCorruptOverwrite(storage, key, incomingValue, validate) {
   try { raw = storage?.getItem(key) } catch { return { blocked: false, corrupt: false } }
   if (typeof raw !== 'string' || !raw || isCorruptBackupKey(key))
     return { blocked: false, corrupt: false }
-  const parsed = parseStoredJson(raw, validate)
+  // 调用方没给校验器时按已知形状表/表外推断判形状损坏，不再只认
+  // 解析失败（表外键存成异类容器曾被当合法直接覆盖）。
+  const parsed = parseStoredJson(raw, validate || storedShapeValidator(key, incomingValue))
   if (parsed.status !== 'corrupt') return { blocked: false, corrupt: false }
   const detail = preserveCorruptRawDetailed(storage, key, raw)
   if (detail.preserved) return { blocked: false, corrupt: true, preserved: true }
-  if (emptyishValue(incomingValue))
+  // 结构空壳与默认空壳（默认两人/补名空卡/默认主题/7.2）都是空读
+  // 派生，保留失败时一律拒绝覆盖唯一原文（rescan 82c0 P1-1）。
+  if (emptyishValue(incomingValue) || defaultShellValue(key, incomingValue))
     return { blocked: true, corrupt: true, preserved: false, prevPreserved: detail.prevPreserved }
   // 真实新内容不锁死：落盘放行，诊断明示原文未能保留。
   const diagnostic = '本机数据损坏（' + key + '）且原文无法保留到 ' + detail.backupKey +
@@ -113,7 +262,7 @@ export function guardCorruptOverwrite(storage, key, incomingValue, validate) {
 export function readStoredJsonGuarded(storage, key, fallback, validate) {
   let raw
   try { raw = storage?.getItem(key) } catch { return { value: fallback, corrupt: false, preserved: false } }
-  const parsed = parseStoredJson(raw, validate)
+  const parsed = parseStoredJson(raw, validate || storedShapeValidator(key, fallback))
   if (parsed.status === 'corrupt') {
     const detail = preserveCorruptRawDetailed(storage, key, raw)
     return { value: fallback, corrupt: true, preserved: detail.preserved }

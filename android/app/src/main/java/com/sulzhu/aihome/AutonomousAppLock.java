@@ -93,7 +93,7 @@ final class AutonomousAppLock {
     static synchronized void audit(Context c,String action,String owner,String pkg,boolean ok){ audit(c,action,owner,pkg,ok,""); }
     static synchronized void audit(Context c,String action,String owner,String pkg,boolean ok,String by){
         try{ org.json.JSONArray rows=new org.json.JSONArray(prefs(c).getString("audit","[]"));
-            rows.put(new org.json.JSONObject().put("at",System.currentTimeMillis()).put("action",action).put("assistantId",owner==null?"":owner).put("app",label(c,pkg)).put("ok",ok).put("by",by==null?"":by));
+            rows.put(new org.json.JSONObject().put("id","audit-"+System.currentTimeMillis()+"-"+UUID.randomUUID().toString().substring(0,8)).put("at",System.currentTimeMillis()).put("action",action).put("assistantId",owner==null?"":owner).put("app",label(c,pkg)).put("ok",ok).put("by",by==null?"":by));
             while(rows.length()>100)rows.remove(0);
             prefs(c).edit().putString("audit",rows.toString()).apply();
         }catch(Exception ignored){}
@@ -157,9 +157,12 @@ final class AutonomousAppLock {
     static synchronized boolean configure(Context c, String owner, Set<String> selected, boolean on) {
         // 语义：保存本人勾选 + 设置本人开关。关着保存勾选就是真保存
         // （不再假成功/清名单），关开关只关自己，不动另一人的名单与锁。
-        if (owner == null || owner.trim().isEmpty() || owner.length() > 128 || selected == null || selected.size() > 64) return false;
-        if (on && (selected.isEmpty() || !AppLockStore.hasPin(c) || !AppLockStore.accessibilityEnabled(c) || !usageAccess(c) || boot(c) < 0)) return false;
+        if (owner == null || owner.trim().isEmpty() || owner.length() > 128 || selected == null) return false;
         boolean unchangedSelection = packagesFor(c, owner).equals(selected);
+        // 名单超 64 上限（legacy 合并可超）：新勾选超限拒绝，但
+        // 原样关开关/保存存量不许被上限锁死关不掉。
+        if (selected.size() > 64 && !unchangedSelection && on) return false;
+        if (on && (selected.isEmpty() || !AppLockStore.hasPin(c) || !AppLockStore.accessibilityEnabled(c) || !usageAccess(c) || boot(c) < 0)) return false;
         boolean ownerWasOn = owners(c).contains(owner);
         // 新勾选必须都可选；原样关开关时不因应用已卸载/变系统应用而关不掉。
         if (!unchangedSelection) for (String pkg : selected) if (!allowed(c, pkg)) return false;
@@ -170,26 +173,38 @@ final class AutonomousAppLock {
         SharedPreferences.Editor edit = prefs(c).edit();
         // 先把旧共享名单落到旧 assistant 名下，再删旧键，另一人先保存也不吞名单。
         String legacyOwner = prefs(c).getString("assistant", "");
-        if (!legacyOwner.isEmpty() && !prefs(c).contains("packages." + legacyOwner))
-            edit.putStringSet("packages." + legacyOwner,
-                new HashSet<>(prefs(c).getStringSet("packages", Collections.emptySet())));
-        java.util.Set<String> storedSelection = new HashSet<>(selected);
         java.util.Set<String> legacyPackages =
             prefs(c).getStringSet("packages", Collections.emptySet());
+        // legacy 名单超限（P2）：迁移/合并都封顶 64，溢出部分
+        // 留在旧 "packages" 键不删，等名单腾出空位再并入，不吞。
+        java.util.Set<String> legacyOverflow = new HashSet<>();
+        if (!legacyOwner.isEmpty() && !prefs(c).contains("packages." + legacyOwner)) {
+            java.util.Set<String> migrated = new HashSet<>();
+            for (String pkg : legacyPackages) {
+                if (migrated.size() < 64) migrated.add(pkg); else legacyOverflow.add(pkg);
+            }
+            edit.putStringSet("packages." + legacyOwner, migrated);
+        }
+        java.util.Set<String> storedSelection = new HashSet<>(selected);
         // 旧共享名单无 owner 时不删（残留 P1）：并入本次保存者名下保留，
         // 不因迁移信息缺失把名单吞掉。
         // 空名单保存=清除意图，不并入旧名单复活；并入项也须过可选校验。
         boolean mergedLegacy = false;
         if (legacyOwner.isEmpty() && !legacyPackages.isEmpty() && !selected.isEmpty()) {
-            for (String pkg : legacyPackages) if (allowed(c, pkg)) storedSelection.add(pkg);
-            mergedLegacy = true;
+            for (String pkg : legacyPackages) {
+                if (!allowed(c, pkg)) continue;
+                if (storedSelection.size() < 64) storedSelection.add(pkg);
+                else legacyOverflow.add(pkg);
+            }
+            mergedLegacy = legacyOverflow.isEmpty();
         }
         edit.putStringSet("packages." + owner, storedSelection)
             .putStringSet("owners", nextOwners)
             .putBoolean("enabled", !nextOwners.isEmpty());
         // 旧名单未被任何人认领（空保存/全不可选）时保留旧键不删，
         // 等有人保存非空名单再并入；已认领或本有 owner 才删。
-        if (!legacyOwner.isEmpty() || legacyPackages.isEmpty() || mergedLegacy)
+        if (!legacyOverflow.isEmpty()) edit.putStringSet("packages", legacyOverflow);
+        else if (!legacyOwner.isEmpty() || legacyPackages.isEmpty() || mergedLegacy)
             edit.remove("packages");
         // 本人关开关或把正锁的应用移出本人名单，才解这把锁；另一人改名单不连带。
         if (!active.isEmpty() && owner.equals(activeOwner) && (!on || !selected.contains(active))) {

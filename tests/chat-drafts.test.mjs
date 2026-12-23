@@ -28,9 +28,13 @@ test('草稿按 scope 隔离，写入即持久化到旧 key', () => {
 })
 
 test('启动时恢复已存草稿，损坏数据回退为空', () => {
+  // 非字符串条目=整份形状损坏（残留 P2）：不滤掉坏条目继续用，
+  // 原文进 corrupt-backup，内存回退为空，首次写入不覆盖掉原文
   const storage = fakeStorage({ [CHAT_DRAFTS_KEY]: JSON.stringify({ k: '旧草稿', bad: 42 }) })
-  assert.equal(createChatDraftStore(storage).get('k'), '旧草稿')
-  assert.equal(createChatDraftStore(storage).get('bad'), '')
+  const store = createChatDraftStore(storage)
+  assert.equal(store.get('k'), '')
+  store.set('k', '新草稿')
+  assert.match(storage.map.get(CHAT_DRAFTS_KEY + '.corrupt-backup') || '', /旧草稿/)
   const broken = fakeStorage({ [CHAT_DRAFTS_KEY]: '{oops' })
   assert.equal(createChatDraftStore(broken).get('k'), '')
 })

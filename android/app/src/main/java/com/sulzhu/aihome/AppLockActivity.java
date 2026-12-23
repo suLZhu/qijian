@@ -399,8 +399,9 @@ public class AppLockActivity extends Activity {
     private void attempt() {
         String value = pin.getText() == null ? "" : pin.getText().toString();
         if (AppLockStore.verifyPin(this, value)) {
+            String lockOwner = AutonomousAppLock.lockOwner(this);
             AutonomousAppLock.releaseAfterPin(this, pkg);
-            AutonomousAppLock.audit(this, "unlock", "user-pin", pkg, true);
+            AutonomousAppLock.audit(this, "unlock", lockOwner, pkg, true, "user-pin");
             if (AppLockStore.isLocked(this, pkg)) AppLockStore.unlockFor(this, pkg, 5 * 60 * 1000L);
             finish();
             return;

@@ -46,7 +46,9 @@ test('普通键损坏：读保留原文回退，写覆盖前保留，保留失�
 test('App/localBackend 普通键接守卫（源码断言）', () => {
   const app = read('../src/App.tsx')
   assert.ok(app.includes('preserveCorruptRawOk(localStorage,key,raw)'), 'App read 读坏保留原文')
-  assert.ok(app.includes("arrayKeys.includes(key)"), '形状损坏同口径')
+  // 形状表 82c0 收口到 corruptBackup 一份，App/localBackend 共用
+  assert.ok(app.includes('knownStoredShapeOk(key,value)'), '形状损坏同口径')
+  assert.ok(app.includes('storedShapeValidator(key,incoming)'), '表外键推断')
   assert.ok(app.includes('safeLocalSet(VENDORS_KEY'), 'vendors 写走守卫')
   assert.ok(app.includes('safeLocalSet(SUBSCRIPTION_STORAGE_KEY'), 'subscriptions 写走守卫')
   assert.ok(app.includes('guardCorruptOverwrite(localStorage,key'), 'safeLocalSet 覆盖守卫')

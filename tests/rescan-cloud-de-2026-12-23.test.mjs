@@ -152,7 +152,7 @@ test('D 阶梯缩水：单步保留 51% 累计过半被高水位拦，确认/for
   assert.equal(r.body.shrink.prev, 100)
   assert.equal(msgCount((await get()).body.state), 51, '云端停在 51')
   // 用户确认删除：放行且峰值重置，之后 26 → 13 正常放行
-  const ladderAck = { key: r.body.shrink.key, prev: r.body.shrink.prev, next: r.body.shrink.next }
+  const ladderAck = r.body.shrink.shrinks.map(({key,prev,next})=>({key,prev,next}))
   r = await put({ state: big(26), baseUpdatedAt: base, intentionalShrink: true })
   assert.equal(r.status, 409, '无 ack 回显不放行')
   r = await put({ state: big(26), baseUpdatedAt: base, intentionalShrink: true, shrinkAck: ladderAck })
@@ -170,7 +170,7 @@ test('D 阶梯缩水：单步保留 51% 累计过半被高水位拦，确认/for
   // force 恢复小状态：重置峰值，后续普通保存不被旧峰值拦
   r = await put({ state: big(10), force: true, forceIntent: 'restore', forceAt: Date.now() })
   assert.equal(r.status, 409, 'force 大幅缩水先二次确认'); assert.equal(r.body.code, 'force-shrink')
-  r = await put({ state: big(10), force: true, forceIntent: 'restore', forceAt: Date.now(), shrinkAck: { key: r.body.shrink.key, prev: r.body.shrink.prev, next: r.body.shrink.next } })
+  r = await put({ state: big(10), force: true, forceIntent: 'restore', forceAt: Date.now(), shrinkAck: r.body.shrink.shrinks.map(({key,prev,next})=>({key,prev,next})) })
   assert.equal(r.status, 200, JSON.stringify(r.body)); base = r.body.updatedAt
   r = await put({ state: big(6), baseUpdatedAt: base })
   assert.equal(r.status, 200, 'force 后峰值重置'); base = r.body.updatedAt
@@ -289,7 +289,7 @@ test('扩大·云：大中文快照 PUT/GET 往返不打坏多字节字符', asy
   const state = { ...smallState(3), memory: { [YWX]: text } }
   let r = await put({ state, baseUpdatedAt: (await get()).body.updatedAt, intentionalShrink: true, shrinkAck: { key: 'x', prev: 0, next: 0 } })
   if (r.status === 409 && r.body.shrink) {
-    r = await put({ state, baseUpdatedAt: r.body.updatedAt, intentionalShrink: true, shrinkAck: { key: r.body.shrink.key, prev: r.body.shrink.prev, next: r.body.shrink.next } })
+    r = await put({ state, baseUpdatedAt: r.body.updatedAt, intentionalShrink: true, shrinkAck: r.body.shrink.shrinks.map(({key,prev,next})=>({key,prev,next})) })
   }
   assert.equal(r.status, 200, JSON.stringify(r.body))
   const back = (await get()).body.state.memory[YWX]
@@ -326,7 +326,7 @@ test('扩大·接线：投递闸/晚安文本/工作流落盘失败/PIN 节流�
   assert.match(app, /autonomyDeliveryGate\(target/, '投递复查接线')
   assert.match(app, /releaseLifeWorkflowClaim\(target,wf\.id/, '闸关释放认领不记失败')
   assert.match(app, /sentinelEventFromUserText\(target,text\)/, '用户晚安上屏即登记，失败回合也认')
-  assert.match(app, /detail\?\.error\)recordUserNotice\('工作流保存失败/, '工作流落盘失败明示')
+  assert.match(app, /recordUserNotice\('工作流保存失败：'/, '工作流落盘失败明示')
   const store = readFileSync(join(ROOT, 'android/app/src/main/java/com/sulzhu/aihome/AppLockStore.java'), 'utf8')
   assert.match(store, /pinFailCount/, 'PIN 试错节流落盘')
   assert.match(store, /pinRetryAfterMs/, 'PIN 冷却可查')

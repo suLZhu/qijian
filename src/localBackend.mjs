@@ -3,7 +3,7 @@ import { createGmailMcpClient, disconnectGmail, isGmailAllowedTool, gmailLinked,
 import { createDouyinMcpClient, disconnectDouyin, isDouyinAllowedTool, douyinLinked, DOUYIN_MCP_URL } from './douyinMcp.mjs'
 import { LATENT_CONNECTION_NAME, LATENT_PEOPLE, isLatentAllowedTool, isLatentReadTool, isLatentToolAllowedInContext, latentTokenFor, latentAppendProblem, normalizeLatentUrl, publicMcpConnection, sanitizeLatentArguments } from './latentMcp.mjs'
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
-import {guardCorruptOverwrite, readStoredJsonGuarded} from './corruptBackup.mjs'
+import {guardCorruptOverwrite, readStoredJsonGuarded, storedShapeValidator} from './corruptBackup.mjs'
 import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {linkAbortSignals} from './requestAbort.mjs'
 import {normalizeToolArguments,repairKnownToolSchema} from './toolSchema.mjs'
@@ -41,6 +41,7 @@ import { createMcpConnectionPool } from './server/mcpConnectionPool.mjs'
 import { mcpMigrationKey } from './mcpMigration.mjs'
 import { injectTimeContext, buildTimeContext } from './timeContext.mjs'
 import { decideProactiveWake, isQuietHour } from './proactiveRules.mjs'
+import { autonomyDeliveryGate } from './autonomyPulse.mjs'
 import { proactivePrompt, isProactiveSilence } from './proactivePrompt.mjs'
 import { readKeyCandidates, isRetryableKeyStatus } from './vendors.mjs'
 import { taskResultEnvelope } from './taskResult.mjs'
@@ -80,34 +81,12 @@ function store() {
   try { return typeof localStorage !== 'undefined' ? localStorage : null } catch { return null }
 }
 
-// 按 key 形状表（rescan P1-1）：解析成功但形状不对（keys 存数组、
-// mcp 存对象…）同样算损坏保留原文，不再 normalize/回退空后首写
-// 抹掉密钥映射/MCP 配置。表外键按 fallback/incoming 类型推断。
-const plainObject = value => !!value && typeof value === 'object' && !Array.isArray(value)
-const LOCAL_KEY_SHAPES = {
-  [K.keys]: plainObject,
-  [K.toolLogs]: Array.isArray,
-  [K.mcp]: Array.isArray,
-[K.mcpBindings]: plainObject,
-  [K.inbox]: Array.isArray,
-  [K.proactive]: plainObject,
-  [K.proactiveEvents]: Array.isArray,
-  [K.hearingEvents]: Array.isArray,
-  [K.policies]: plainObject,
-  [K.widgets]: Array.isArray,
-  'ai-home.local.agentRuns': Array.isArray,
-  'ai-home.activeConversationIds': plainObject,
-}
+// 按 key 形状表（rescan P1-1，82c0 收口到 corruptBackup 一份）：
+// 解析成功但形状不对（keys 存数组、mcp 存对象…）同样算损坏保留
+// 原文，不再 normalize/回退空后首写抹掉密钥映射/MCP 配置；表外
+// 键按 fallback/incoming 类型推断。
 export function localKeyShapeValidator(key, sample) {
-  if (LOCAL_KEY_SHAPES[key]) return LOCAL_KEY_SHAPES[key]
-  if (key.startsWith('ai-home.hearing.lastTrigger.')) return value => Number.isFinite(value)
-  if (key.startsWith('ai-home.hearing.')) return plainObject
-  if (Array.isArray(sample)) return Array.isArray
-  if (plainObject(sample)) return plainObject
-  if (typeof sample === 'number') return value => Number.isFinite(value)
-  if (typeof sample === 'string') return value => typeof value === 'string'
-  if (typeof sample === 'boolean') return value => typeof value === 'boolean'
-  return undefined
+  return storedShapeValidator(key, sample)
 }
 function readJSON(key, fallback) {
   const s = store()
@@ -204,7 +183,15 @@ export async function localAttachmentsFingerprint() {
       mix(String(row.id || '') + ':' + String(row.mime || '') + ':')
       const data = typeof row.data === 'string' ? row.data : ''
       mix(data.length + ':')
-      for (let i = 0; i < data.length; i += 65536) mix(data.slice(i, i + 65536))
+      // 指纹成本（P2）：只抽样头/中/尾各 4K，不再全量哈希每份
+      // 附件字节（大附件库每次备份检查都整库过一遍）。同长同抽样
+      // 替换的漏检由周全量兜底，与 localStorage 指纹同口径。
+      if (data.length <= 12288) mix(data)
+      else {
+        mix(data.slice(0, 4096))
+        mix(data.slice((data.length >> 1) - 2048, (data.length >> 1) + 2048))
+        mix(data.slice(-4096))
+      }
       mix(';')
       cursor.continue()
     }
@@ -634,10 +621,12 @@ function settleLocalHearing(event) {
   if (!row) return
   const config = readJSON('ai-home.hearing.' + row.person, {})
   const enabled = store()?.getItem('ai-home.hearing.enabled.' + row.person) === 'true'
-  const quiet = readJSON(K.proactive, {})[row.person] || { quiet_start:23, quiet_end:8 }
   const run = getLocalAgentRun(event.runId)
   let status = 'failed'
-  if (!enabled || !config.sentinelEnabled || isQuietHour(quiet, new Date(), readLocalStateSync(store())?.timeZone)) status = 'dismissed'
+  // 听觉哨兵跟总开关（P2）：投递复查自主生活真闸（总开关/免
+  // 打扰/上限/允许主动发消息），不再用旧 proactive 免打扰配置。
+  const gate = autonomyDeliveryGate(row.person, { storage: store(), timeZone: readLocalStateSync(store())?.timeZone })
+  if (!enabled || !config.sentinelEnabled || !gate.ok) status = 'dismissed'
   else if (run?.status === 'succeeded' && isProactiveSilence(run.answer)) status = 'silent'
   else if (run?.status === 'succeeded') {
     const inbox = readJSON(K.inbox, []), id = 'hearing-' + run.id
@@ -652,8 +641,10 @@ function startLocalHearingEvent(person, raw) {
   if (store()?.getItem('ai-home.hearing.enabled.' + person) !== 'true' || config.sentinelEnabled !== true) return {queued:false,reason:'听觉哨兵未启用'}
   const text = String(raw || '').trim().slice(0,2000), trigger = String(config.trigger || '').trim().slice(0,100)
   if (!text || !trigger || !text.toLocaleLowerCase().includes(trigger.toLocaleLowerCase())) return {queued:false,reason:'未匹配触发词'}
-  const state = readLocalStateSync(store()) || {}, quiet = readJSON(K.proactive,{})[person] || {quiet_start:23,quiet_end:8}
-  if (isQuietHour(quiet,new Date(),state.timeZone)) return {queued:false,reason:'免打扰时段'}
+  const state = readLocalStateSync(store()) || {}
+  // 生成前查真闸：总开关关/免打扰/达上限不打模型（P2 跟总开关）。
+  const gate = autonomyDeliveryGate(person, { storage: store(), timeZone: state.timeZone })
+  if (!gate.ok) return {queued:false,reason:gate.message || '自主生活闸门已关闭'}
   const seconds = Math.max(60,Math.min(3600,Number(config.triggerIntervalSeconds)||120))
   const last = Number(readJSON('ai-home.hearing.lastTrigger.' + person,0))
   if (last && Date.now() - last < seconds*1000) return {queued:false,reason:'触发间隔未到'}

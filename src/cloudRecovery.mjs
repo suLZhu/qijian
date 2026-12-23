@@ -219,6 +219,39 @@ function pick3(base, local, cloud, cloudWins, onConflict) {
 }
 const objOr = v => plainObject(v) ? v : {}
 const arrOr = v => Array.isArray(v) ? v : []
+// 子字段级三方合并（残留 P1-4）：会话 props/绑定/角色卡/条目等
+// 对象此前整包选一——本机改 title、云端改 summary 时云端整包胜、
+// 本机 title 静默丢且不记冲突。现逐子字段 pick3：各改各的都保留，
+// 同一子字段双改云端胜并记冲突。删除子字段写同型空值墓碑
+// （字符串 ''/数组 []/对象 {}），apply 的 normalize/默认值垫底
+// 不会把旧值补回来；布尔/数字无安全空值则省略键。
+function mergeObjectFields(base, local, cloud, cloudWins, onConflict, keepLocalOnlyOnCloudWins = false) {
+  if (cloudWins) {
+    // 会话 props 的 cloudWins 保留本机独有属性（既有语义）；其余
+    // 对象整包以云端为准（shrink 取消恢复云端原值）。
+    if (keepLocalOnlyOnCloudWins && plainObject(local) && plainObject(cloud)) return { ...local, ...cloud }
+    return cloud !== MISSING ? cloud : local
+  }
+  if (local === MISSING || cloud === MISSING)
+    return pick3(base, local, cloud, cloudWins, onConflict)
+  if (!plainObject(local) || !plainObject(cloud))
+    return pick3(base, local, cloud, cloudWins, onConflict)
+  const b = plainObject(base) ? base : {}
+  const out = {}
+  for (const key of new Set([...Object.keys(b), ...Object.keys(local), ...Object.keys(cloud)])) {
+    const picked = pick3(
+      Object.hasOwn(b, key) ? b[key] : MISSING,
+      Object.hasOwn(local, key) ? local[key] : MISSING,
+      Object.hasOwn(cloud, key) ? cloud[key] : MISSING,
+      cloudWins, onConflict)
+    if (picked !== MISSING) { out[key] = picked; continue }
+    const baseValue = b[key]
+    if (typeof baseValue === 'string') out[key] = ''
+    else if (Array.isArray(baseValue)) out[key] = []
+    else if (plainObject(baseValue)) out[key] = {}
+  }
+  return out
+}
 // 按 id 合并数组条目（assistants/worldEntries/projects/modelProfiles
 // 与每人 memoryEntries/mcpConnections、会话列表）。
 function mergeById(baseList, localList, cloudList, cloudWins, onConflict, mergeItem) {
@@ -240,7 +273,7 @@ function mergeById(baseList, localList, cloudList, cloudWins, onConflict, mergeI
     seen.add(id)
     const picked = mergeItem
       ? mergeItem(b.map.get(id) ?? MISSING, item, c.map.get(id) ?? MISSING)
-      : pick3(b.map.get(id) ?? MISSING, item, c.map.get(id) ?? MISSING, cloudWins, onConflict)
+      : mergeObjectFields(b.map.get(id) ?? MISSING, item, c.map.get(id) ?? MISSING, cloudWins, onConflict)
     if (picked !== MISSING) out.push(picked)
   }
   for (const item of arrOr(cloudList)) {
@@ -249,7 +282,7 @@ function mergeById(baseList, localList, cloudList, cloudWins, onConflict, mergeI
     seen.add(id)
     const picked = mergeItem
       ? mergeItem(b.map.get(id) ?? MISSING, MISSING, item)
-      : pick3(b.map.get(id) ?? MISSING, MISSING, item, cloudWins, onConflict)
+      : mergeObjectFields(b.map.get(id) ?? MISSING, MISSING, item, cloudWins, onConflict)
     if (picked !== MISSING) out.push(picked)
   }
   // 无 id 条目无法逐条对齐：整组三方选一（云端胜冲突），不静默丢。
@@ -268,7 +301,7 @@ function mergeMap(baseMap, localMap, cloudMap, cloudWins, onConflict, emptyValue
   const b = objOr(baseMap), l = objOr(localMap), c = objOr(cloudMap)
   const out = {}
   for (const key of new Set([...Object.keys(b), ...Object.keys(l), ...Object.keys(c)])) {
-    const picked = pick3(
+    const picked = mergeObjectFields(
       Object.hasOwn(b, key) ? b[key] : MISSING,
       Object.hasOwn(l, key) ? l[key] : MISSING,
       Object.hasOwn(c, key) ? c[key] : MISSING,
@@ -289,8 +322,9 @@ function mergeConversation(base, local, cloud, cloudWins, onConflict) {
     if (deepEqual(local, base)) return cloud
     if (deepEqual(cloud, base)) return local
   }
-  // 两边都动过同一会话：消息按 id 并集（同 id 三方选一），
-  // 会话属性（标题/摘要等）云端改过则云端胜，否则本机。
+  // 两边都动过同一会话：消息按 id 并集（同 id 子字段三方合并），
+  // 会话属性（标题/摘要等）逐子字段三方合并，各改各的都保留，
+  // 同一属性双改云端胜并记冲突（残留 P1-4）。
   const baseMsgs = new Map(arrOr(base?.messages).map(m => [messageKey(m), m]))
   const cloudMsgs = new Map(arrOr(cloud.messages).map(m => [messageKey(m), m]))
   const messages = []
@@ -299,21 +333,21 @@ function mergeConversation(base, local, cloud, cloudWins, onConflict) {
     const k = messageKey(m)
     if (seen.has(k)) continue
     seen.add(k)
-    const picked = pick3(baseMsgs.get(k) ?? MISSING, m, cloudMsgs.get(k) ?? MISSING, cloudWins, onConflict)
+    const picked = mergeObjectFields(baseMsgs.get(k) ?? MISSING, m, cloudMsgs.get(k) ?? MISSING, cloudWins, onConflict)
     if (picked !== MISSING) messages.push(picked)
   }
   for (const m of arrOr(cloud.messages)) {
     const k = messageKey(m)
     if (seen.has(k)) continue
     seen.add(k)
-    const picked = pick3(baseMsgs.get(k) ?? MISSING, MISSING, m, cloudWins, onConflict)
+    const picked = mergeObjectFields(baseMsgs.get(k) ?? MISSING, MISSING, m, cloudWins, onConflict)
     if (picked !== MISSING) messages.push(picked)
   }
   messages.sort((x, y) => (Date.parse(x?.at || '') || 0) - (Date.parse(y?.at || '') || 0))
   const { messages: _bm, ...baseProps } = base && typeof base === 'object' ? base : {}
   const { messages: _lm, ...localProps } = local
   const { messages: _cm, ...cloudProps } = cloud
-  const props = cloudWins || !deepEqual(cloudProps, baseProps) ? { ...localProps, ...cloudProps } : localProps
+  const props = mergeObjectFields(base === MISSING ? MISSING : baseProps, localProps, cloudProps, cloudWins, onConflict, true)
   return { ...props, messages }
 }
 const normalizeWorldEntries = v => Array.isArray(v) ? v
@@ -364,11 +398,12 @@ export function mergeCloudSnapshot({ base, local, cloud, cloudWins = false } = {
       cloudWins, mark(field))
     if (picked !== MISSING) state[field] = picked
   }
-  // 未知字段（前向兼容）：三方整值选一，不丢云端新字段。
+  // 未知字段（前向兼容）：对象值子字段三方合并、其余整值选一，
+  // 不丢云端新字段；App 侧以 extras 保留重存（残留 P1-4）。
   const known = new Set([...Object.keys(state), 'conversations', 'messages'])
   for (const field of new Set([...Object.keys(b), ...Object.keys(l), ...Object.keys(c)])) {
-    if (known.has(field)) continue
-    const picked = pick3(
+    if (known.has(field) || field === '__proto__' || field === 'constructor' || field === 'prototype') continue
+    const picked = mergeObjectFields(
       Object.hasOwn(b, field) ? b[field] : MISSING,
       Object.hasOwn(l, field) ? l[field] : MISSING,
       Object.hasOwn(c, field) ? c[field] : MISSING,

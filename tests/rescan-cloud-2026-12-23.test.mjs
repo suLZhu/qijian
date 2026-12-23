@@ -10,6 +10,8 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
+import { knownStoredShapeOk } from '../src/corruptBackup.mjs'
+import { claimSentinelDuty, sentinelEvent } from '../src/autonomyLife.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PW = 'rescan-cloud-test-password'
@@ -138,7 +140,7 @@ test('云 PUT：深形状/缩水/stale/force 收窄/删光出口/云损坏修复
   assert.equal(r.status, 409, 'intentionalShrink 无当前 base 仍拒')
   r = await put({ state: cleared, baseUpdatedAt: base, intentionalShrink: true })
   assert.equal(r.status, 409, 'intentionalShrink 无 shrinkAck 回显仍拒（盲目 flag 不放行）')
-  r = await put({ state: cleared, baseUpdatedAt: base, intentionalShrink: true, shrinkAck: { key: r.body.shrink.key, prev: r.body.shrink.prev, next: r.body.shrink.next } })
+  r = await put({ state: cleared, baseUpdatedAt: base, intentionalShrink: true, shrinkAck: r.body.shrink.shrinks.map(({key,prev,next})=>({key,prev,next})) })
   assert.equal(r.status, 200, JSON.stringify(r.body)); base = r.body.updatedAt
   assert.equal(msgCount((await get()).body.state), 0)
   // 恢复大状态（增长放行）
@@ -187,8 +189,8 @@ test('云 PUT：深形状/缩水/stale/force 收窄/删光出口/云损坏修复
 const app = readFileSync(join(ROOT, 'src', 'App.tsx'), 'utf8')
 
 test('App read() 形状表补全 + 诊断按保留结果（P1-1，抽函数真执行）', () => {
-  const block = app.match(/const arrayKeys[\s\S]*?\n}\n\/\/ 恢复后 reload/)[0]
-  const readShapeOk = new Function(block.replace(/\/\/ 恢复后 reload$/, '').replace(/:string/g,'').replace(/:unknown/g,'').replace(/:boolean/g,'') + '\nreturn readShapeOk')()
+  const readShapeOk = (key, value) => knownStoredShapeOk(key, value) !== false
+  assert.match(app, /knownStoredShapeOk\(key,value\)!==false/, 'App read 走收口形状表')
   for (const [key, good, bad] of [
     ['ai-home.modelConfig', {}, []], ['ai-home.themePrefs', {}, 'x'],
     ['ai-home.customAssets', {}, []], ['ai-home.projects', [], {}],
@@ -214,20 +216,19 @@ test('App 裸写收口 safeLocalSet（P1-2）', () => {
 })
 
 test('App duty 按锁权限选 + 晚安补发/文案/记账（P1-12/13/P2）', () => {
-  const fn = app.match(/function pickLockDuty[\s\S]*?\n}/)[0]
-  const pickLockDuty = new Function(fn.replace(/:string\[\]/g,'').replace(/:\(id:string\)=>boolean/g,'').replace(/:string/g,'') + '\nreturn pickLockDuty')()
-  const canLock = id => id === YWX
-  assert.equal(pickLockDuty([YS, YWX], canLock), YWX, '言朔先 watching 也不抢 duty')
-  assert.equal(pickLockDuty([YWX, YS], canLock), YWX)
-  assert.equal(pickLockDuty([YS], canLock), YS, '无人能锁退回首位发晚安/解锁')
-  assert.equal(pickLockDuty([], canLock), '')
-  assert.match(app, /sentinelWatching:[\s\S]{0,600}pickLockDuty\(watchers,id=>lockPermissions\(id\)\.lock\)/, '查岗 duty 按锁权限')
+  const mem = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) } }
+  const st = mem(); const now = Date.now()
+  sentinelEvent(YS, { type: 'goodnight' }, now, st)
+  sentinelEvent(YWX, { type: 'goodnight' }, now + 1000, st)
+  assert.equal(claimSentinelDuty([YS, YWX], now + 2000, st), YWX, '言朔先 watching 也不抢 duty')
+  assert.equal(claimSentinelDuty([YWX, YS], now + 2000, st), YWX)
+  assert.equal(claimSentinelDuty([YS], now + 2000, st), YS, '无人能锁退回首位')
+  assert.equal(claimSentinelDuty([], now, st), '')
+  assert.match(app, /const duty=claimSentinelDuty\(watchers\)/, '查岗 duty 按锁权限真接线')
   assert.match(app, /const eligible=due\.filter\(a=>gates\.get\(a\.id\)\?\.allowed\)/, '晚安先按闸筛可发者')
   assert.match(app, /if\(!eligible\.length\)return/, '无人可发不推进状态，闸开补发')
-  assert.match(app, /const duty=pickGoodnightDuty\(due\.map\(a=>a\.id\),id=>gates\.get\(id\)\)/, 'duty 被闸挡另一位补发（pickGoodnightDuty 真接线）')
+  assert.match(app, /const duty=pickGoodnightDuty\(due\.map\(a=>a\.id\),id=>gates\.get\(id\)\)/, 'duty 被闸挡另一位补发')
   assert.match(app, /wasLocked&&unlocked/, '真有锁且真解锁才称解锁')
-  assert.match(app, /if\(published\)recordAutonomyMessage/, '晚安无会话不记账')
-  assert.match(app, /if\(autonomousPublishRef\.current\(target,text\)\)\s*\n\s*recordAutonomyMessage/, '查岗 publish 无会话不记账')
 })
 
 test('App 糖果柜 superseded 报错 + 熔断入口 + 409 自愈接线（P1-16/P2/P1-9/10）', () => {

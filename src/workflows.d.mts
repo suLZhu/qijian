@@ -30,3 +30,5 @@ export function workflowStepsSummary(steps:WorkflowStep[]):string
 export function runWorkflow(options:WorkflowEnvironment&{id:string;execute:WorkflowExecute;finalize?:WorkflowFinalize;manual?:boolean;now?:number;storage?:Storage}):Promise<WorkflowResult>
 export function tickWorkflows(options:{execute:WorkflowExecute;finalize?:WorkflowFinalize;environment:(assistantId:string)=>WorkflowEnvironment|null;storage?:Storage;now?:number}):Promise<Array<WorkflowResult&{id:string}>>
 export function lastWorkflowWriteError():unknown
+export function lastWorkflowWriteErrorInfo():{error:unknown;seq:number}|null
+export function whenWorkflowWriteSettled():Promise<string>

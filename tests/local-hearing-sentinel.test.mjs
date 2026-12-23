@@ -8,7 +8,7 @@ const values=new Map()
 globalThis.localStorage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,String(v))}
 const req=async(path,body)=>{const r=await localHandle(path,body?{method:'POST',body:JSON.stringify(body)}:{});return {status:r.status,...await r.json()}}
 const wait=()=>new Promise(r=>setTimeout(r,0))
-function setup(){values.clear();values.set('ai-home.local.state',JSON.stringify({timeZone:'Asia/Shanghai',conversations:{a:[{id:'c',messages:[]}]}}));values.set('ai-home.activeConversationIds',JSON.stringify({a:'c'}));values.set('ai-home.local.proactive',JSON.stringify({a:{quiet_start:0,quiet_end:0}}));values.set('ai-home.hearing.enabled.a','true');values.set('ai-home.hearing.a',JSON.stringify({sentinelEnabled:true,trigger:'小晏',triggerIntervalSeconds:120}))}
+function setup(){values.clear();values.set('ai-home.local.state',JSON.stringify({timeZone:'Asia/Shanghai',conversations:{a:[{id:'c',messages:[]}]}}));values.set('ai-home.activeConversationIds',JSON.stringify({a:'c'}));values.set('ai-home.local.proactive',JSON.stringify({a:{quiet_start:0,quiet_end:0}}));values.set('qijian.autonomyPulse.v1.a',JSON.stringify({enabled:true,allowMessages:true}));values.set('ai-home.hearing.enabled.a','true');values.set('ai-home.hearing.a',JSON.stringify({sentinelEnabled:true,trigger:'小晏',triggerIntervalSeconds:120}))}
 
 test('触发词匹配后交给当前助手处理，并向原会话投递',async()=>{
   setup();let input
@@ -39,15 +39,18 @@ test('停止哨兵取消在途运行，且不会投递迟到回复',async()=>{
   }finally{unregister()}
 })
 
-test('未授权、免打扰、未绑定会话都不能触发',async()=>{
+test('未授权、总开关关、未绑定会话都不能触发',async()=>{
   setup();let calls=0
   const unregister=registerLocalAgentExecutor(async()=>{calls++;return {answer:'hello'}})
   try{
     values.set('ai-home.hearing.enabled.a','false')
     assert.equal((await req('/api/hearing/event',{person:'a',text:'小晏'})).queued,false)
-    setup();const hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Shanghai',hour:'2-digit',hourCycle:'h23'}).format(new Date()))
-    values.set('ai-home.local.proactive',JSON.stringify({a:{quiet_start:hour,quiet_end:(hour+1)%24}}))
-    assert.match((await req('/api/hearing/event',{person:'a',text:'小晏'})).reason,/免打扰/)
+    // 听觉哨兵跟自主生活总开关（残留 P2）：总开关关/消息关都不触发，
+    // 不再看旧 proactive 免打扰配置
+    setup();values.set('qijian.autonomyPulse.v1.a',JSON.stringify({enabled:false,allowMessages:true}))
+    assert.match((await req('/api/hearing/event',{person:'a',text:'小晏'})).reason,/总开关/)
+    setup();values.set('qijian.autonomyPulse.v1.a',JSON.stringify({enabled:true,allowMessages:false}))
+    assert.match((await req('/api/hearing/event',{person:'a',text:'小晏'})).reason,/允许主动发消息/)
     setup();values.set('ai-home.activeConversationIds',JSON.stringify({a:'missing'}))
     assert.match((await req('/api/hearing/event',{person:'a',text:'小晏'})).reason,/会话/)
     assert.equal(calls,0)

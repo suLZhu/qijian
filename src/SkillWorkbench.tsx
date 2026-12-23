@@ -1,7 +1,7 @@
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useRef,useState,type ChangeEvent,type FormEvent} from 'react'
 import {IconSearch,QjChevron} from './icons'
-import {parseSkillMarkdown,SKILLS_KEY_PREFIX,type SkillRecord} from './skills.mjs'
+import {loadSkills,parseSkillMarkdown,saveSkills,type SkillRecord} from './skills.mjs'
 import {confirmDialog} from './uiDialog'
 import './SkillWorkbench.css'
 
@@ -9,10 +9,9 @@ type Draft=Pick<SkillRecord,'name'|'description'|'instructions'>
 const blank:Draft={name:'',description:'',instructions:''}
 
 export function SkillWorkbench({person}:{person:string}){
-  const storageKey=SKILLS_KEY_PREFIX+person
-  const [skills,setSkills]=useState<SkillRecord[]>(()=>{
-    try{const value=JSON.parse(localStorage.getItem(storageKey)||'[]');return Array.isArray(value)?value:[]}catch{return []}
-  })
+  // 读写一律走 skills.mjs 收口（rescan 82c0 P1-2）：直写曾绕过
+  // journal 禁写与损坏守卫，读坏回退 [] 后保存即覆盖唯一原文。
+  const [skills,setSkills]=useState<SkillRecord[]>(()=>loadSkills(person))
   const [draft,setDraft]=useState<Draft|null>(null)
   const [editing,setEditing]=useState<string|null>(null)
   const [expanded,setExpanded]=useState<string|null>(null)
@@ -25,8 +24,9 @@ export function SkillWorkbench({person}:{person:string}){
   const visible=skills.filter(s=>[s.name,s.description,s.instructions].join(' ').toLowerCase().includes(needle))
 
   function update(apply:(old:SkillRecord[])=>SkillRecord[]){
-    const updated=apply(current.current)
-    try{localStorage.setItem(storageKey,JSON.stringify(updated))}catch{setNotice('无法保存技能，请检查本地存储');return false}
+    let updated:SkillRecord[]
+    try{updated=saveSkills(person,apply(current.current))}
+    catch(error){setNotice(error instanceof Error?error.message:'无法保存技能，请检查本地存储');return false}
     current.current=updated
     setSkills(updated)
     return true

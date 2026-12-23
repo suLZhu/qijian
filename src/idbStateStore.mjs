@@ -28,7 +28,7 @@
 //      模拟，语义一致。
 
 import { clearRestoreCommittedForTests, isRestoreCommittedAwaitingReload, isRestoreWriteGateActive, leftoverRestoreJournal, restoreCommittedError, restoreJournalError, restoreWriteGateError } from './restoreWriteGate.mjs'
-import { isCorruptBackupKey, preserveCorruptRaw, preserveCorruptRawDetailed } from './corruptBackup.mjs'
+import { defaultShellValue, emptyishValue, isCorruptBackupKey, knownStoredShapeOk, preserveCorruptRaw, preserveCorruptRawDetailed } from './corruptBackup.mjs'
 import { recordError } from './safeMode.mjs'
 
 export const STATE_KEY = 'ai-home.local.state'
@@ -1006,16 +1006,26 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
   // bypass 与权威删除（销毁清理）不受此拦。
   if (!options?.restoreBypass && !options?.authoritativeWrite &&
       typeof prevText === 'string' && prevText && !isCorruptBackupKey(key)) {
-    // 形状损坏同算损坏（rescan P1-1）：重键存标量/null 不是合法
-    // 镜像形状，读侧回退空后首写不得抹原文。
+    // 形状损坏同算损坏（rescan P1-1）：重键存标量/null/异类容器
+    // （characters 存数组、memoryEntries 值不是数组）不是合法镜像
+    // 形状，读侧回退空后首写不得抹原文。已知形状表判，表外重键
+    // 仍按「必须是容器」兜底。
     let prevCorrupt = false
-    try { const parsed = JSON.parse(prevText); if (!parsed || typeof parsed !== 'object') prevCorrupt = true }
-    catch { prevCorrupt = true }
+    try {
+      const parsed = JSON.parse(prevText)
+      if (!parsed || typeof parsed !== 'object') prevCorrupt = true
+      else if (knownStoredShapeOk(key, parsed) === false) prevCorrupt = true
+    } catch { prevCorrupt = true }
     if (prevCorrupt) {
       const detail = preserveCorruptRawDetailed(storage, key, prevText)
+      // 结构空壳与默认空壳（characters 补名空卡、memory {id:''}）
+      // 都是空读派生：原文保留失败时拒绝覆盖（rescan 82c0 P1-1）；
+      // 原文已保留时空写回同样拒绝——镜像读侧回退空不代表真清空，
+      // 真清空走 authoritativeWrite/恢复 bypass。
       let incomingEmpty = !text
       if (!incomingEmpty) {
-        try { incomingEmpty = emptyish(JSON.parse(text)) } catch { incomingEmpty = false }
+        try { const incoming = JSON.parse(text); incomingEmpty = emptyishValue(incoming) || defaultShellValue(key, incoming) }
+        catch { incomingEmpty = false }
       }
       if (incomingEmpty) {
         const error = new Error('大体积数据损坏（' + key + '），空写回已拒绝以免抹掉损坏原文（原文' + (detail.preserved ? '已保留到 ' + key + '.corrupt-backup' : '无法保留') + '）；请从备份恢复或写入真实内容')

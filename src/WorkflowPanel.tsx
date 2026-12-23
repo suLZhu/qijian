@@ -52,7 +52,7 @@ function WorkflowList({people,scope,defaultAssistant,onTrialRun}:{people:{id:str
     window.addEventListener(LIFE_EVENT,refresh)
     window.addEventListener(PULSE_EVENT,refresh)
     window.addEventListener('focus',refresh)
-    const timer=setInterval(refresh,30000)
+    const timer=setInterval(()=>{if(!document.hidden)refresh()},30000)
     return ()=>{window.removeEventListener(LIFE_EVENT,refresh);window.removeEventListener(PULSE_EVENT,refresh);window.removeEventListener('focus',refresh);clearInterval(timer)}
   },[])
   const refresh=()=>setTick(t=>t+1)

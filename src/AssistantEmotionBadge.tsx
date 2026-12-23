@@ -46,11 +46,14 @@ export function AssistantEmotionBadge({assistantId,fallback,variant}: {assistant
     }
     window.addEventListener(EMOTION_UPDATED,changed)
     refresh()
-    const decayTimer=setInterval(refresh,5*60*1000)
+    const decayTimer=setInterval(()=>{if(!document.hidden)refresh()},5*60*1000)
+    const onVisible=()=>{if(!document.hidden)refresh()}
+    document.addEventListener('visibilitychange',onVisible)
     return ()=>{
       active = false
       window.removeEventListener(EMOTION_UPDATED,changed)
       clearInterval(decayTimer)
+      document.removeEventListener('visibilitychange',onVisible)
     }
   },[assistantId])
   useEffect(()=>{

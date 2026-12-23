@@ -5,7 +5,7 @@ import { readLockPlay, writeLockPlay, lockPermissions } from './appLockPlay.mjs'
 import './AutonomyAppLockSettings.css'
 import { QjChevron } from './icons'
 
-type Status = NonNullable<Awaited<ReturnType<typeof readAutonomousAppLock>>> & { allowedPackages?: string[]; owners?: string[]; packagesByOwner?: Record<string,string[]>; audit?: string }
+type Status = NonNullable<Awaited<ReturnType<typeof readAutonomousAppLock>>> & { allowedPackages?: string[]; owners?: string[]; packagesByOwner?: Record<string,string[]>; audit?: string; lockOwner?: string }
 
 function time(ms: number, withSeconds = false) {
   const seconds = Math.max(0, Math.ceil(ms / 1000))
@@ -87,9 +87,13 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
   const [pending, setPending] = useState(false)
   const [play, setPlay] = useState(() => readLockPlay().enabled)
   const [now, setNow] = useState(Date.now)
-  const auditRows = (() => { try { const rows = JSON.parse(status?.audit || '[]'); return Array.isArray(rows) ? rows : [] } catch { return [] } })()
-  const remaining = enabled ? Math.max(0, (status?.lockedUntil ?? 0) - now) : 0
-  const hasCountdown = enabled && (status?.lockedUntil ?? 0) > 0
+  // 状态面板口径（P2）：原生 status 是全局的，面板只认本人的
+  // 锁与审计——对方的锁不显示成本人的倒计时，对方的记录不混进
+  // 本人面板。lockOwner 缺席的旧状态退回 assistantId 口径。
+  const ownLock = !!status && (status.lockOwner ? status.lockOwner === assistantId : status.assistantId === assistantId)
+  const auditRows = (() => { try { const rows = JSON.parse(status?.audit || '[]'); return Array.isArray(rows) ? rows.filter((row: any) => row?.assistantId === assistantId) : [] } catch { return [] } })()
+  const remaining = enabled && ownLock ? Math.max(0, (status?.lockedUntil ?? 0) - now) : 0
+  const hasCountdown = enabled && ownLock && (status?.lockedUntil ?? 0) > 0
   useEffect(() => {
     setNow(Date.now())
     if (!hasCountdown) return

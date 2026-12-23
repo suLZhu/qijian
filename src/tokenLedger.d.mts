@@ -4,7 +4,7 @@ export type TokenLedgerRow = {
   calls: number; promptTokens: number; completionTokens: number
   cachedTokens: number; reasoningTokens: number; totalTokens: number; lastAt: string
 }
-export type TokenLedger = { version: 1; migratedAt: string; rows: Record<string, TokenLedgerRow>; seen: string[]; corrupt?: boolean; corruptBackupKey?: string }
+export type TokenLedger = { version: 1; migratedAt: string; rows: Record<string, TokenLedgerRow>; seen: string[]; seenCutoffDay?: number; corrupt?: boolean; corruptBackupKey?: string }
 export type TokenLedgerEntry = {
   id: string; assistantId: string; channelKey: string; channel: string; site: string
   subscription: boolean; identified: boolean; model: string
@@ -39,3 +39,5 @@ export declare function foldTokenLedgerStockAsync(storage: Storage, sources?: {
   vendors?: VendorName[]
   notify?: boolean
 }, yieldFn?: () => Promise<void>): Promise<{ ledger: TokenLedger; added: number; corrupt?: boolean }>
+export const TOKEN_LEDGER_SEEN_MAX:number
+export function pruneTokenLedgerSeen(ledger:TokenLedger,max?:number):number

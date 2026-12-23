@@ -47,4 +47,4 @@ Windows 最后一行用 `gradlew.bat assembleDebug`。产物位于 `android/app/
 - `android/`：Capacitor Android 壳与系统能力桥接。
 - `tests/`：单元、集成与浏览器用例；`docs/`：使用与验收说明。
 
-进一步阅读：[工作流](docs/workflows.md) · [记忆隐私与恢复](docs/memory-privacy-and-recovery.md) · [主题包验收](docs/theme-pack-checklist.md) · [订阅渠道](docs/subscription-access.md)。
+进一步阅读：[可选服务器部署](docs/deployment.md) · [工作流](docs/workflows.md) · [记忆隐私与恢复](docs/memory-privacy-and-recovery.md) · [主题包验收](docs/theme-pack-checklist.md) · [订阅渠道](docs/subscription-access.md)。

@@ -109,25 +109,37 @@ export function cloudStateShapeProblem(state) {
     || objField('activeConversationIds', v => typeof v === 'string')
     || arrField('projects', isPlainObj)
     || arrField('modelProfiles', isPlainObj)
-    || (state.themePrefs === undefined || isPlainObj(state.themePrefs) ? null : 'themePrefs 不是对象')
-    || (state.chatPool === undefined || isPlainObj(state.chatPool) ? null : 'chatPool 不是对象')
-    || (state.timeZone === undefined || typeof state.timeZone === 'string' ? null : 'timeZone 不是字符串')
+    // themePrefs/chatPool/timeZone 的 null/空串是合并墓碑（删除已
+    // 生效），重存时必须放行，否则墓碑落不了云端、旧值复活。
+    || (state.themePrefs === undefined || state.themePrefs === null || isPlainObj(state.themePrefs) ? null : 'themePrefs 不是对象')
+    || (state.chatPool === undefined || state.chatPool === null || isPlainObj(state.chatPool) ? null : 'chatPool 不是对象')
+    || (state.timeZone === undefined || state.timeZone === null || typeof state.timeZone === 'string' ? null : 'timeZone 不是字符串')
 }
+// 主题默认值（与 src/theme.ts DEFAULT_THEME 对齐）：themePrefs 只数
+// 偏离默认的字段，空读快照自带的默认主题壳不算自定义内容。
+const CLOUD_DEFAULT_THEME = { theme: 'lavender', font: 'sans', scale: 100, radius: 16, chatBackground: 'theme', chatBgOpacity: 100, bubble: 'soft' }
 export function cloudStateCounts(state) {
-  const counts = { messages: 0, conversations: 0, assistants: 0, memoryEntries: 0, memoryTexts: 0, memoryChars: 0, promptTexts: 0, promptChars: 0, worldbookTexts: 0, worldbookChars: 0, worldEntries: 0, bindings: 0, characters: 0, projects: 0, modelProfiles: 0, mcpConnections: 0, modelConfigs: 0, userSettingsChars: 0 }
+  const counts = { messages: 0, messageChars: 0, conversations: 0, assistants: 0, memoryEntries: 0, memoryEntryChars: 0, memoryTexts: 0, memoryChars: 0, promptTexts: 0, promptChars: 0, worldbookTexts: 0, worldbookChars: 0, worldEntries: 0, worldEntryChars: 0, bindings: 0, characters: 0, projects: 0, modelProfiles: 0, mcpConnections: 0, modelConfigs: 0, userSettingsChars: 0, themeCustom: 0, chatPoolCustom: 0, timeZoneCustom: 0 }
   if (!isPlainObj(state)) return counts
-  let convMessages = 0
+  // 同数掏空（条目数不变、content 全清）计数看不出，另计正文字数。
+  const msgChars = list => list.reduce((n, m) => n + (typeof m?.content === 'string' ? m.content.trim().length : 0), 0)
+  let convMessages = 0, convChars = 0
   for (const list of Object.values(state.conversations || {})) if (Array.isArray(list)) {
     counts.conversations += list.length
-    for (const c of list) if (Array.isArray(c?.messages)) convMessages += c.messages.length
+    for (const c of list) if (Array.isArray(c?.messages)) { convMessages += c.messages.length; convChars += msgChars(c.messages) }
   }
-  let legacyMessages = 0
-  for (const list of Object.values(state.messages || {})) if (Array.isArray(list)) legacyMessages += list.length
+  let legacyMessages = 0, legacyChars = 0
+  for (const list of Object.values(state.messages || {})) if (Array.isArray(list)) { legacyMessages += list.length; legacyChars += msgChars(list) }
   // messages 是活跃会话镜像，与 conversations 重叠计数会稀释缩水比；
   // 有会话结构时以会话内消息为准，纯旧快照才用 messages。
   counts.messages = state.conversations !== undefined ? convMessages : legacyMessages
+  counts.messageChars = state.conversations !== undefined ? convChars : legacyChars
   counts.assistants = Array.isArray(state.assistants) ? state.assistants.length : 0
-  for (const list of Object.values(state.memoryEntries || {})) if (Array.isArray(list)) counts.memoryEntries += list.length
+  for (const list of Object.values(state.memoryEntries || {})) if (Array.isArray(list)) {
+    counts.memoryEntries += list.length
+    for (const e of list) if (isPlainObj(e)) for (const k of ['title', 'content'])
+      if (typeof e[k] === 'string') counts.memoryEntryChars += e[k].trim().length
+  }
   // 文本类（memory/prompt/worldbook）此前只数 memoryTexts 且无规则，
   // 整清不拦（残留 P1-D）；现按非空份数 + 总字数双计，字数防
   // 「留一份短文本、删光其余长文本」绕计数。
@@ -138,16 +150,28 @@ export function cloudStateCounts(state) {
   textCounts('memory', 'memoryTexts', 'memoryChars')
   textCounts('prompt', 'promptTexts', 'promptChars')
   textCounts('worldbook', 'worldbookTexts', 'worldbookChars')
-  counts.worldEntries = Array.isArray(state.worldEntries) ? state.worldEntries.length
-    : Object.values(state.worldEntries || {}).reduce((n, list) => n + (Array.isArray(list) ? list.length : 0), 0)
+  const worldLists = Array.isArray(state.worldEntries) ? [state.worldEntries]
+    : Object.values(state.worldEntries || {}).filter(Array.isArray)
+  for (const list of worldLists) {
+    counts.worldEntries += list.length
+    for (const e of list) if (isPlainObj(e)) for (const k of ['title', 'keywords', 'content'])
+      if (typeof e[k] === 'string') counts.worldEntryChars += e[k].trim().length
+  }
   // bindings/characters/modelConfig 空读快照自带默认空壳，数键数
   // 看不出自定义被清掉；只数「有实际内容」的份数，1 份被清也拦。
   if (isPlainObj(state.bindings)) for (const v of Object.values(state.bindings))
     if (isPlainObj(v) && (v.modelProfileId || v.keyId || (Array.isArray(v.mcpIds) && v.mcpIds.length))) counts.bindings += 1
-  if (isPlainObj(state.characters)) for (const v of Object.values(state.characters))
-    // name 是默认卡自带字段不算自定义内容；描述/定义/开场/备注/标签才算。
-    if (isPlainObj(v) && (['description', 'definition', 'greeting', 'notes'].some(k => typeof v[k] === 'string' && v[k].trim())
-      || (Array.isArray(v.tags) && v.tags.length))) counts.characters += 1
+  if (isPlainObj(state.characters)) {
+    // name 与助手显示名一致是默认卡自带、不算自定义；改过的名字、
+    // 头像、语言与描述/定义/开场/备注/标签任一非空都算有内容——
+    // 只填了头像/语言/自定义名的卡被清同样要拦。
+    const assistantNames = new Map((Array.isArray(state.assistants) ? state.assistants : [])
+      .filter(a => isPlainObj(a) && typeof a.id === 'string').map(a => [a.id, String(a.name || '').trim()]))
+    for (const [id, v] of Object.entries(state.characters))
+      if (isPlainObj(v) && (['description', 'definition', 'greeting', 'notes', 'avatar', 'language'].some(k => typeof v[k] === 'string' && v[k].trim())
+        || (typeof v.name === 'string' && v.name.trim() && v.name.trim() !== assistantNames.get(id))
+        || (Array.isArray(v.tags) && v.tags.length))) counts.characters += 1
+  }
   if (isPlainObj(state.modelConfig)) for (const v of Object.values(state.modelConfig))
     if (isPlainObj(v) && ((typeof v.endpoint === 'string' && v.endpoint.trim()) || (typeof v.model === 'string' && v.model.trim()))) counts.modelConfigs += 1
   if (isPlainObj(state.userSettings)) for (const v of Object.values(state.userSettings))
@@ -157,6 +181,16 @@ export function cloudStateCounts(state) {
     if (Array.isArray(list)) counts.mcpConnections += list.length
   counts.projects = Array.isArray(state.projects) ? state.projects.length : 0
   counts.modelProfiles = Array.isArray(state.modelProfiles) ? state.modelProfiles.length : 0
+  // themePrefs/chatPool/timeZone 此前无缩水规则（残留 P2）：只数
+  // 自定义部分——主题偏离默认的字段数、勾选池显式清单（null=全部
+  // 是默认、空数组=全不选是显式选择）、非默认时区。空读快照的
+  // 默认壳三项皆 0，自定义被整清即命中清零规则。
+  if (isPlainObj(state.themePrefs)) for (const [k, v] of Object.entries(state.themePrefs))
+    if (v !== undefined && v !== null && v !== '' && CLOUD_DEFAULT_THEME[k] !== v) counts.themeCustom += 1
+  if (isPlainObj(state.chatPool)) for (const v of Object.values(state.chatPool))
+    if (Array.isArray(v)) counts.chatPoolCustom += 1 + v.filter(x => typeof x === 'string').length
+  if (typeof state.timeZone === 'string' && state.timeZone.trim() && state.timeZone.trim() !== 'Asia/Shanghai')
+    counts.timeZoneCustom = 1
   return counts
 }
 // 大幅缩水判定：[键, 标签, prev 下限, 保留比例上限, 最少减少量]。
@@ -165,64 +199,107 @@ export function cloudStateCounts(state) {
 // 小量日常删除（删几条消息/一条世界书/一个预设）仍不触发。
 const CLOUD_SHRINK_RULES = [
   ['messages', '聊天消息', 4, 0.5, 3],
+  // 正文字数比例比条数宽（0.4）：删一半消息时被删的偏长不误拦，
+  // 同数掏空到四成以下/清零才拦。
+  ['messageChars', '聊天消息正文', 100, 0.4, 50],
   ['conversations', '会话', 3, 0.5, 2],
   ['assistants', '助手', 1, 1, 1],
   ['memoryEntries', '记忆条目', 4, 0.5, 3],
-  ['memoryChars', '长期记忆文本', 100, 0.5, 50],
-  ['promptChars', '提示词文本', 100, 0.5, 50],
-  ['worldbookChars', '世界书文本', 100, 0.5, 50],
+  ['memoryEntryChars', '记忆条目正文', 100, 0.4, 50],
+  // 文本下限压到小文本量级：99 字记忆缩到 1 字、49 字用户设定
+  // 缩到 1 字此前都在门槛之下整清不拦（残留 P2 小量近清）。
+  ['memoryChars', '长期记忆文本', 30, 0.5, 15],
+  ['promptChars', '提示词文本', 30, 0.5, 15],
+  ['worldbookChars', '世界书文本', 30, 0.5, 15],
   ['worldEntries', '世界书条目', 3, 0.5, 2],
+  ['worldEntryChars', '世界书条目正文', 100, 0.4, 50],
   ['bindings', '模型绑定', 1, 1, 1],
   ['characters', '角色卡', 1, 1, 1],
   ['modelConfigs', '模型配置', 1, 1, 1],
-  ['userSettingsChars', '用户设定', 50, 0.5, 25],
+  ['userSettingsChars', '用户设定', 20, 0.5, 10],
   ['projects', '项目', 3, 0.5, 2],
   ['modelProfiles', '模型预设', 2, 0.5, 2],
   ['mcpConnections', 'MCP 连接', 2, 0.5, 2],
+  // 配置类只拦整清/大半清：改一两个主题字段、取消几项勾选不触发。
+  ['themeCustom', '主题自定义', 3, 0.5, 2],
+  ['chatPoolCustom', '勾选池选择', 4, 0.5, 3],
 ]
 // 集合类清零/近清零：prev 再小，整清或只剩 1 条也要确认
-// （空读快照的典型形态就是带 0~1 条新数据整包覆盖）。
+// （空读快照的典型形态就是带 0~1 条新数据整包覆盖）。近清零
+// 减少量下限 2：3 条消息缩到 1 条（小量近清）同样拦，2→1 的
+// 日常删一份仍放行。
 const CLOUD_WIPE_KEYS = [
   ['messages', '聊天消息'], ['conversations', '会话'], ['memoryEntries', '记忆条目'],
   ['worldEntries', '世界书条目'], ['projects', '项目'], ['modelProfiles', '模型预设'],
   ['mcpConnections', 'MCP 连接'],
 ]
 const CLOUD_TEXT_WIPE_KEYS = [
+  ['messageChars', '聊天消息正文'], ['memoryEntryChars', '记忆条目正文'],
   ['memoryChars', '长期记忆文本'], ['promptChars', '提示词文本'],
-  ['worldbookChars', '世界书文本'], ['userSettingsChars', '用户设定'],
+  ['worldbookChars', '世界书文本'], ['worldEntryChars', '世界书条目正文'],
+  ['userSettingsChars', '用户设定'],
 ]
+// 配置类清零：自定义整清（主题回默认壳/勾选池回 null/时区回默认
+// 或缺席）要确认。配置日常来回改，不吃高水位累计——阶梯改配置
+// 最后一步整清仍被清零规则拦住，不靠峰值。
+const CLOUD_CONFIG_WIPE_KEYS = [
+  ['themeCustom', '主题自定义'], ['chatPoolCustom', '勾选池选择'], ['timeZoneCustom', '时区设置'],
+]
+const CLOUD_PEAK_EXEMPT = new Set(CLOUD_CONFIG_WIPE_KEYS.map(([key]) => key))
 export function cloudStateShrinkProblem(prev, next, peaks = null) {
   const before = cloudStateCounts(prev), after = cloudStateCounts(next)
   // peaks = 历史高水位计数（防阶梯缩水：每次保留 51% 分多次删光，
   // 单步不触发、累计过半触发；确认删除/force 后由调用方重置）。
   const peak = isPlainObj(peaks) ? peaks : {}
   const effective = {}
-  for (const key of Object.keys(before)) effective[key] = Math.max(before[key], Number(peak[key]) || 0)
-  const hit = (key, label) => ({
-    key, label: effective[key] > before[key] ? label + '（累计）' : label,
-    prev: effective[key], next: after[key], prevCounts: before, nextCounts: after,
-    ...(effective[key] > before[key] ? { peak: effective[key] } : {}),
-  })
+  for (const key of Object.keys(before))
+    effective[key] = CLOUD_PEAK_EXEMPT.has(key) ? before[key] : Math.max(before[key], Number(peak[key]) || 0)
+  // 全部命中字段一起返回（残留 P1-3：此前只报第一个，ack 它之后
+  // 其余整清无人验、确认框也只看到一个数字）。首命中字段平铺在
+  // 顶层兼容旧客户端，shrinks 是完整清单，ack 须逐项回显。
+  const hits = []
+  const seen = new Set()
+  const hit = (key, label) => {
+    if (seen.has(key)) return
+    seen.add(key)
+    hits.push({
+      key, label: effective[key] > before[key] ? label + '（累计）' : label,
+      prev: effective[key], next: after[key],
+      ...(effective[key] > before[key] ? { peak: effective[key] } : {}),
+    })
+  }
   for (const [key, label] of CLOUD_WIPE_KEYS) {
-    if (effective[key] >= 1 && after[key] === 0) return hit(key, label)
-    if (effective[key] >= 3 && after[key] <= 1 && effective[key] - after[key] >= 3) return hit(key, label)
+    if (effective[key] >= 1 && after[key] === 0) hit(key, label)
+    else if (effective[key] >= 3 && after[key] <= 1 && effective[key] - after[key] >= 2) hit(key, label)
   }
   for (const [key, label] of CLOUD_TEXT_WIPE_KEYS)
-    if (effective[key] >= 30 && after[key] === 0) return hit(key, label)
+    if (effective[key] >= 30 && after[key] === 0) hit(key, label)
+  for (const [key, label] of CLOUD_CONFIG_WIPE_KEYS)
+    if (before[key] >= 1 && after[key] === 0) hit(key, label)
   for (const [key, label, minPrev, ratio, minDrop] of CLOUD_SHRINK_RULES) {
     if (effective[key] >= minPrev && after[key] < effective[key] * ratio && effective[key] - after[key] >= minDrop)
-      return hit(key, label)
+      hit(key, label)
   }
-  return null
+  if (!hits.length) return null
+  return { ...hits[0], shrinks: hits, prevCounts: before, nextCounts: after }
 }
 // 高水位推进：普通保存取 max（只涨不跌），确认删除/force 恢复
 // 以当前计数重置——用户明示的删除不该被历史峰值反复拦截。
-// shrinkAck 回显校验：确认删除/force 缩水须回显服务端算出的
-// {key,prev,next}，只置 intentionalShrink/force flag 的盲目自动
-// 重试（没真给用户看过缩水数字）不放行。
+// shrinkAck 回显校验：确认删除/force 缩水须逐项回显服务端算出
+// 的全部命中字段 [{key,prev,next},...]（残留 P1-3：只 ack 首个
+// 字段整包放行，其余整清无人验）。旧客户端单对象 ack 只在命中
+// 恰好一个字段时成立；只置 flag 的盲目自动重试不放行。
 export function cloudShrinkAckMatches(ack, shrink) {
-  return !!shrink && isPlainObj(ack) && ack.key === shrink.key
-    && Number(ack.prev) === shrink.prev && Number(ack.next) === shrink.next
+  if (!shrink) return false
+  const required = Array.isArray(shrink.shrinks) && shrink.shrinks.length ? shrink.shrinks : [shrink]
+  const offered = Array.isArray(ack) ? ack : isPlainObj(ack) ? [ack] : []
+  return required.every(item => offered.some(entry => isPlainObj(entry) && entry.key === item.key
+    && Number(entry.prev) === item.prev && Number(entry.next) === item.next))
+}
+// 缩水清单人读文案：确认框/错误信息列全每一项，不只首个。
+export function cloudShrinkSummary(shrink) {
+  const items = Array.isArray(shrink?.shrinks) && shrink.shrinks.length ? shrink.shrinks : shrink ? [shrink] : []
+  return items.map(item => item.label + '从云端 ' + item.prev + ' 大幅缩水到 ' + item.next).join('；')
 }
 export function cloudShrinkPeaksNext(peaks, counts, reset) {
   if (reset || !isPlainObj(peaks)) return { ...counts }
@@ -257,6 +334,10 @@ const db = new DatabaseSync(dbPath)
 db.exec(`
   PRAGMA journal_mode=WAL;
   PRAGMA synchronous=FULL;
+  -- 多进程共用同一 DB 时写事务排队等锁而非直接 SQLITE_BUSY：
+  -- PUT 的 stale 检查在 BEGIN IMMEDIATE 内重读，后到者等先到者
+  -- 提交后看到新戳被拒，而不是报错或覆盖（云 PUT 竞态）。
+  PRAGMA busy_timeout=5000;
   CREATE TABLE IF NOT EXISTS app_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     payload TEXT NOT NULL,
@@ -324,6 +405,23 @@ const COOKIE_SAMESITE = ['Strict', 'Lax', 'None'].includes((process.env.AI_HOME_
 const MAX_BODY = 2 * 1024 * 1024
 const SESSION_TTL = 7 * 24 * 60 * 60 * 1000
 const passwordHash = createHash('sha256').update(password).digest()
+// sessions/failures 有界清理（云 P2）：此前只在登录成功且 >64 时
+// 顺手清，攻击持续（无人成功登录）时失败账只涨不缩。现在每次
+// 登录尝试都清过期项、另有定期清理；容量超上限时先清过期、仍超
+// 则淘汰最早到期的（内存有界优先，单用户正常量级远够不到）。
+const AUTH_MAP_CAPS = { sessions: 4096, failures: 2048 }
+function pruneAuthMaps(now = Date.now()) {
+  for (const [token, session] of sessions) if (session.expires <= now) sessions.delete(token)
+  for (const [key, entry] of failures) if (entry.until <= now) failures.delete(key)
+  const trim = (map, cap, expiryOf) => {
+    if (map.size <= cap) return
+    const oldestFirst = [...map.entries()].sort((a, b) => expiryOf(a[1]) - expiryOf(b[1]))
+    for (const [key] of oldestFirst.slice(0, map.size - cap)) map.delete(key)
+  }
+  trim(sessions, AUTH_MAP_CAPS.sessions, session => session.expires)
+  trim(failures, AUTH_MAP_CAPS.failures, entry => entry.until)
+}
+setInterval(() => pruneAuthMaps(), 10 * 60_000).unref()
 
 function send(res, status, body, headers = {}) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(res.corsHeaders || {}), ...headers })
@@ -350,12 +448,18 @@ function readBody(req, max = MAX_BODY) {
     let bytes = 0
     let settled = false
     req.on('data', chunk => {
-      if (settled) return
       bytes += chunk.length
+      if (settled) {
+        // 超限已拒绝：继续排空丢弃剩余正文，让处理方把 413 响应
+        // 真正发出去（此前 req.destroy() 后响应常发不出去，客户端
+        // 只看到连接断开）。远超上限仍在灌则硬断，防无限占用。
+        if (bytes > max + 32 * 1024 * 1024) req.destroy()
+        return
+      }
       if (bytes > max) {
         settled = true
+        chunks.length = 0
         reject(Object.assign(new Error('请求内容过大，单次最多 ' + Math.round(max / 1024 / 1024) + ' MB'), { status: 413 }))
-        req.destroy()
         return
       }
       chunks.push(chunk)
@@ -543,7 +647,9 @@ const apiServer = createServer(async (req, res) => {
       ? { ...res.corsHeaders, 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS', 'Access-Control-Allow-Headers': req.headers['access-control-request-headers'] || 'Content-Type, Authorization', 'Access-Control-Max-Age': '600', 'Access-Control-Allow-Private-Network': 'true' }
       : {})
   }
-  if (['POST', 'PUT', 'DELETE'].includes(req.method) && !sameOrigin(req)) return send(res, 403, { error: '跨站请求已拒绝' })
+  // 全部写方法查同源（含 PATCH 的 widget/memory record 端点，
+  // 此前漏查、只靠 SameSite 兜底，云 P2）。
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !sameOrigin(req)) return send(res, 403, { error: '跨站请求已拒绝' })
 
   if (url.pathname === '/api/session' && req.method === 'GET') {
     const token = getSession(req, url)
@@ -551,6 +657,8 @@ const apiServer = createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/login' && req.method === 'POST') {
+    // 每次尝试（成功或失败）都清过期账：攻击持续时失败账不再只涨。
+    pruneAuthMaps()
     const key = getClientKey(req)
     const entry = failures.get(key)
     if (entry && entry.until > Date.now() && entry.count >= 10) return send(res, 429, { error: '尝试次数过多，请 15 分钟后再试。' })
@@ -561,14 +669,13 @@ const apiServer = createServer(async (req, res) => {
         const next = entry && entry.until > Date.now() ? entry : { count: 0, until: Date.now() + 15 * 60 * 1000 }
         next.count++
         failures.set(key, next)
+        pruneAuthMaps()
         return send(res, 401, { error: '密码不正确。' })
       }
       failures.delete(key)
-      // 会话/失败账有界：登录时顺手清过期项，不无限膨胀。
-      if (sessions.size > 64) for (const [t, s] of sessions) if (s.expires < Date.now()) sessions.delete(t)
-      if (failures.size > 64) for (const [k, e] of failures) if (e.until <= Date.now()) failures.delete(k)
       const token = randomBytes(32).toString('hex')
       sessions.set(token, { expires: Date.now() + SESSION_TTL })
+      pruneAuthMaps()
       // token 同时写进响应体：Android WebView 跨源（http://局域网地址）收不到 Secure Cookie，
       // 客户端改用 Authorization: Bearer / ?token= 携带同一凭证；Web 端 Cookie 路径不受影响。
       return send(res, 200, { authenticated: true, token }, { 'Set-Cookie': `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=${COOKIE_SAMESITE}; Secure; Max-Age=${SESSION_TTL / 1000}` })
@@ -684,6 +791,7 @@ const apiServer = createServer(async (req, res) => {
       return send(res, 200, { models })
     } catch (error) {
       if(error?.problem)return send(res,error.status,error.problem)
+      if(error?.status===413||error?.status===400)return send(res,error.status,{error:error.message})
       const msg = error?.name === 'TimeoutError' || error?.name === 'AbortError' ? '请求上游超时' : (error?.cause?.code || error?.message || '请求失败')
       return send(res, 502, { error: '无法连接该接口：' + msg })
     }
@@ -811,6 +919,7 @@ const apiServer = createServer(async (req, res) => {
     } catch (error) {
       finished = true
       if (res.headersSent) { try { res.end() } catch { /* 连接已断开 */ } return }
+      if (error?.status === 413 || error?.status === 400) return send(res, error.status, { error: error.message })
       const msg = error?.name === 'TimeoutError' || error?.name === 'AbortError' ? '请求被中断或超时' : (error?.cause?.code || error?.message || '请求失败')
       return send(res, 502, { error: '无法连接该接口：' + msg })
     } finally { releaseChat() }
@@ -1286,11 +1395,32 @@ const apiServer = createServer(async (req, res) => {
     try { state = JSON.parse(row.payload) } catch { return send(res, 500, { error: '云端快照损坏，已停止同步以免覆盖；可用本机数据修复或修复服务器数据后重试', code: 'cloud-corrupt' }) }
     if (!state || typeof state !== 'object' || Array.isArray(state)) return send(res, 500, { error: '云端快照损坏，已停止同步以免覆盖；可用本机数据修复或修复服务器数据后重试', code: 'cloud-corrupt' })
     // v2 -> v3 (assistantId keys) is persisted once; repeat GETs are no-ops.
-    const migrated = migrateSnapshot(state)
-    if (migrated) {
-      const updatedAt = new Date(Math.max(Date.now(), (Date.parse(row.updated_at) || 0) + 1)).toISOString()
-      db.prepare('UPDATE app_state SET payload=?, updated_at=? WHERE id=1').run(JSON.stringify(migrated), updatedAt)
-      return send(res, 200, { state: migrated, updatedAt })
+    // 迁移写回在 BEGIN IMMEDIATE 内重读重判（云 P2 竞态）：两进程/
+    // 两设备同时 GET 时后到者看到已迁移的新行直接返回，不拿旧
+    // payload 覆盖期间的 PUT。
+    if (migrateSnapshot(state)) {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const fresh = db.prepare('SELECT payload, updated_at FROM app_state WHERE id=1').get()
+        let freshState = null
+        try { freshState = fresh ? JSON.parse(fresh.payload) : null } catch { /* 损坏按下方明示 */ }
+        if (!fresh || !isPlainObj(freshState)) {
+          db.exec('ROLLBACK')
+          return send(res, 500, { error: '云端快照损坏，已停止同步以免覆盖；可用本机数据修复或修复服务器数据后重试', code: 'cloud-corrupt' })
+        }
+        const migrated = migrateSnapshot(freshState)
+        if (!migrated) {
+          db.exec('COMMIT')
+          return send(res, 200, { state: freshState, updatedAt: fresh.updated_at })
+        }
+        const updatedAt = new Date(Math.max(Date.now(), (Date.parse(fresh.updated_at) || 0) + 1)).toISOString()
+        db.prepare('UPDATE app_state SET payload=?, updated_at=? WHERE id=1').run(JSON.stringify(migrated), updatedAt)
+        db.exec('COMMIT')
+        return send(res, 200, { state: migrated, updatedAt })
+      } catch (error) {
+        try { db.exec('ROLLBACK') } catch { /* 已提交 */ }
+        return send(res, error.status || 500, { error: error.message || '读取云端数据失败' })
+      }
     }
     return send(res, 200, { state, updatedAt: row.updated_at })
   }
@@ -1305,63 +1435,89 @@ const apiServer = createServer(async (req, res) => {
       const nextState = migrateSnapshot(body.state) || body.state
       const payload = JSON.stringify(nextState)
       if (Buffer.byteLength(payload) > MAX_BODY) return send(res, 413, { error: '云端数据超过 2 MB 限制' })
-      const existing = db.prepare('SELECT payload, updated_at FROM app_state WHERE id=1').get()
-      if (existing) {
-        let prev = null
-        try { prev = JSON.parse(existing.payload) } catch { /* 损坏原文不许普通覆盖 */ }
-        // prev 解析成功但非对象（"x"/[]/null）同样算损坏（P1-8）。
-        const prevCorrupt = !isPlainObj(prev)
-        if (body.force === true) {
-          // force 只绕 base 戳/缩水/云损坏，仍须意图+新鲜度+内容非空，
-          // 裸 force 或残留 flag 触发的空读覆盖一律拒绝（P1-10）。
-          const forceProblem = cloudForceProblem(body, nextState)
-          if (forceProblem) return send(res, 409, { error: forceProblem, code: 'force-invalid', updatedAt: existing.updated_at })
-          // force 内容非空仍可能只有 1 条消息整包盖掉大库（P1-10
-          // 残留）：相对云端大幅缩水时须二次确认回显 shrinkAck，
-          // 恢复小备份/修复云端都先给用户看数字再覆盖。
-          if (!prevCorrupt) {
-            const shrink = cloudStateShrinkProblem(prev, nextState, readShrinkPeaks(prev))
-            if (shrink && !cloudShrinkAckMatches(body.shrinkAck, shrink))
-              return send(res, 409, {
-                error: '本次 force 覆盖会让' + shrink.label + '从云端 ' + shrink.prev + ' 大幅缩水到 ' + shrink.next + '，请确认后再覆盖',
-                code: 'force-shrink', updatedAt: existing.updated_at, shrink,
-              })
-          }
-        } else if (prevCorrupt) {
-          return send(res, 409, { error: '云端快照损坏，已拒绝覆盖原文；可用本机数据修复（forceIntent=repair-cloud）或修复服务器数据', code: 'cloud-corrupt', updatedAt: existing.updated_at })
-        } else if (existing.updated_at && (typeof body.baseUpdatedAt !== 'string' || !body.baseUpdatedAt || body.baseUpdatedAt !== existing.updated_at)) {
-          // 409 自愈出口（P1-9）：code=stale，客户端拉取云端合并后
-          // 以新戳重存，不再砖死到手动刷新。
-          return send(res, 409, { error: (typeof body.baseUpdatedAt !== 'string' || !body.baseUpdatedAt) ? '缺少版本戳，已拒绝覆盖云端数据；请拉取合并后重试' : '云端数据已被其他设备更新，已拒绝覆盖；请拉取合并后重试', code: 'stale', updatedAt: existing.updated_at })
-        } else {
-          // 缩水校验（P1-8）：带 1 条新消息的空读快照、或关键集合
-          // 大幅缩水，base 戳正确也拒绝；真删光/真清空由客户端经
-          // 用户确认后带 intentionalShrink + 当前 base 戳重发（P1-9 出口）。
-          const shrink = cloudStateShrinkProblem(prev, nextState, readShrinkPeaks(prev))
-          if (shrink && !(body.intentionalShrink === true && cloudShrinkAckMatches(body.shrinkAck, shrink)))
-            return send(res, 409, {
-              error: (shrink.key === 'messages' && shrink.next === 0 ? '云端已有聊天，零消息快照已拒绝覆盖；' : '') + '本机快照的' + shrink.label + '从云端 ' + shrink.prev + ' 大幅缩水到 ' + shrink.next + '，已拒绝覆盖以防空读丢数据；确认是主动删除后可强制保存',
-              code: 'shrink', updatedAt: existing.updated_at, shrink,
-            })
-        }
-      } else if (body.force === true) {
-        const forceProblem = cloudForceProblem(body, nextState)
-        if (forceProblem) return send(res, 409, { error: forceProblem, code: 'force-invalid' })
-      }
-      // updatedAt 单调递增：同毫秒两次保存戳相同会让旧 base 误过
-      // stale 检查（另一设备同毫秒保存后本机旧戳仍相等）。
-      const prevStamp = Date.parse(existing?.updated_at || '') || 0
-      const updatedAt = new Date(Math.max(Date.now(), prevStamp + 1)).toISOString()
+      // 全部判定（stale/缩水/force/损坏）与写入在同一 BEGIN
+      // IMMEDIATE 事务内、基于事务内重读的行（云 P2 竞态：此前
+      // stale 检查在事务外，两台设备同 base 并发 PUT 都能过检查、
+      // 后写盖先写；多进程时 busy_timeout 让后到者等锁后看到
+      // 新戳被 stale 拒）。
       db.exec('BEGIN IMMEDIATE')
+      let outcome
       try {
-        db.prepare('INSERT INTO app_state (id,payload,updated_at) VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at').run(payload, updatedAt)
-        const resetPeaks = body.force === true || body.intentionalShrink === true || !existing
-        const peaks = cloudShrinkPeaksNext(resetPeaks ? null : readShrinkPeaks(null), cloudStateCounts(nextState), resetPeaks)
-        db.prepare('INSERT INTO cloud_shrink_peaks (id,peaks) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET peaks=excluded.peaks').run(JSON.stringify(peaks))
-        rebuildMemoryIndex(db, nextState)
-        db.exec('COMMIT')
-      } catch (error) { db.exec('ROLLBACK'); throw error }
-      return send(res, 200, { ok: true, updatedAt })
+        const existing = db.prepare('SELECT payload, updated_at FROM app_state WHERE id=1').get()
+        let confirmedShrink = false
+        let rejection = null
+        if (existing) {
+          let prev = null
+          try { prev = JSON.parse(existing.payload) } catch { /* 损坏原文不许普通覆盖 */ }
+          // prev 解析成功但非对象（"x"/[]/null）同样算损坏（P1-8）。
+          const prevCorrupt = !isPlainObj(prev)
+          if (body.force === true) {
+            // force 只绕 base 戳/缩水/云损坏，仍须意图+新鲜度+内容非空，
+            // 裸 force 或残留 flag 触发的空读覆盖一律拒绝（P1-10）。
+            const forceProblem = cloudForceProblem(body, nextState)
+            if (forceProblem) rejection = { status: 409, body: { error: forceProblem, code: 'force-invalid', updatedAt: existing.updated_at } }
+            // force 内容非空仍可能只有 1 条消息整包盖掉大库（P1-10
+            // 残留）：相对云端大幅缩水时须二次确认逐项回显全部
+            // shrinkAck，恢复小备份/修复云端都先给用户看全数字。
+            else if (!prevCorrupt) {
+              const shrink = cloudStateShrinkProblem(prev, nextState, readShrinkPeaks(prev))
+              if (shrink && !cloudShrinkAckMatches(body.shrinkAck, shrink))
+                rejection = { status: 409, body: {
+                  error: '本次 force 覆盖会让' + cloudShrinkSummary(shrink) + '，请确认后再覆盖',
+                  code: 'force-shrink', updatedAt: existing.updated_at, shrink,
+                } }
+              else if (shrink) confirmedShrink = true
+            }
+          } else if (prevCorrupt) {
+            rejection = { status: 409, body: { error: '云端快照损坏，已拒绝覆盖原文；可用本机数据修复（forceIntent=repair-cloud）或修复服务器数据', code: 'cloud-corrupt', updatedAt: existing.updated_at } }
+          } else if (existing.updated_at && (typeof body.baseUpdatedAt !== 'string' || !body.baseUpdatedAt || body.baseUpdatedAt !== existing.updated_at)) {
+            // 409 自愈出口（P1-9）：code=stale，客户端拉取云端合并后
+            // 以新戳重存，不再砖死到手动刷新。
+            rejection = { status: 409, body: { error: (typeof body.baseUpdatedAt !== 'string' || !body.baseUpdatedAt) ? '缺少版本戳，已拒绝覆盖云端数据；请拉取合并后重试' : '云端数据已被其他设备更新，已拒绝覆盖；请拉取合并后重试', code: 'stale', updatedAt: existing.updated_at } }
+          } else {
+            // 缩水校验（P1-8）：带 1 条新消息的空读快照、或关键集合
+            // 大幅缩水，base 戳正确也拒绝；真删光/真清空由客户端经
+            // 用户确认后带 intentionalShrink + 当前 base 戳 + 全部
+            // 命中字段 shrinkAck 重发（P1-9 出口 + 残留 P1-3）。
+            const shrink = cloudStateShrinkProblem(prev, nextState, readShrinkPeaks(prev))
+            if (shrink && !(body.intentionalShrink === true && cloudShrinkAckMatches(body.shrinkAck, shrink)))
+              rejection = { status: 409, body: {
+                error: (shrink.key === 'messages' && shrink.next === 0 ? '云端已有聊天，零消息快照已拒绝覆盖；' : '') + '本机快照的' + cloudShrinkSummary(shrink) + '，已拒绝覆盖以防空读丢数据；确认是主动删除后可强制保存',
+                code: 'shrink', updatedAt: existing.updated_at, shrink,
+              } }
+            else if (shrink) confirmedShrink = true
+          }
+        } else if (body.force === true) {
+          const forceProblem = cloudForceProblem(body, nextState)
+          if (forceProblem) rejection = { status: 409, body: { error: forceProblem, code: 'force-invalid' } }
+        }
+        if (rejection) {
+          db.exec('ROLLBACK')
+          outcome = rejection
+        } else {
+          // updatedAt 单调递增：同毫秒两次保存戳相同会让旧 base 误过
+          // stale 检查（另一设备同毫秒保存后本机旧戳仍相等）。
+          const prevStamp = Date.parse(existing?.updated_at || '') || 0
+          const updatedAt = new Date(Math.max(Date.now(), prevStamp + 1)).toISOString()
+          db.prepare('INSERT INTO app_state (id,payload,updated_at) VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at').run(payload, updatedAt)
+          // 高水位只在真确认缩水（命中且 ack 全对）/force 恢复/首次
+          // 写入时重置（残留 P1-3：此前 intentionalShrink=true 不要求
+          // 有 shrink/ack 就重置峰值，每步带 flag 阶梯删光全程无拦）。
+          // 普通保存以现有峰值（缺行时以 prev 计数为初始峰值）推进。
+          const resetPeaks = body.force === true || confirmedShrink || !existing
+          let prevForPeaks = null
+          if (!resetPeaks && existing) { try { prevForPeaks = JSON.parse(existing.payload) } catch { prevForPeaks = null } }
+          const peaks = cloudShrinkPeaksNext(resetPeaks ? null : readShrinkPeaks(isPlainObj(prevForPeaks) ? prevForPeaks : null), cloudStateCounts(nextState), resetPeaks)
+          db.prepare('INSERT INTO cloud_shrink_peaks (id,peaks) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET peaks=excluded.peaks').run(JSON.stringify(peaks))
+          rebuildMemoryIndex(db, nextState)
+          db.exec('COMMIT')
+          outcome = { status: 200, body: { ok: true, updatedAt } }
+        }
+      } catch (error) {
+        try { db.exec('ROLLBACK') } catch { /* 已提交/已回滚 */ }
+        throw error
+      }
+      return send(res, outcome.status, outcome.body)
     } catch (error) { return send(res, error.status || 400, { error: error.message || '保存失败' }) }
   }
   // ---- Agent Runner: start / query / cancel runs, live SSE, tool policy ----

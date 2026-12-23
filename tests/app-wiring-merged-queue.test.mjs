@@ -15,7 +15,7 @@ test('1 工作流/own-time/试运行校验前移：生成不上屏，validate �
   assert.match(app, /toolRunId:runId,toolTraceAlways:true,taskRunId:runId,taskDetails,contextNote/)
   // 失败撤回/不投递，退避走原 catch（finishLifeWorkflow failed / failRoutines）
   assert.match(app, /if\(!checked\.ok\)withdrawTaskReply/)
-  assert.match(app, /finishLifeWorkflow\(target,wf\.id,\{summary:[^}]*failed:true\}\)/)
+  assert.match(app, /finishLifeWorkflow\(target,wf\.id,\{summary:[^}]*failed:true,claimToken\}\)/)
   assert.match(app, /failRoutines\(target,routines\.map/)
 })
 

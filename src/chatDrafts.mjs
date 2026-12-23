@@ -12,7 +12,10 @@ export const CHAT_DRAFTS_KEY = 'ai-home.chatDrafts'
 // 形状校验（rescan P1-1/2）：存成数组/标量/值非字符串算损坏，
 // 原文保留到 .corrupt-backup，首个击键不再整包抹掉全部草稿。
 export const validChatDraftsShape = value =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
+  !!value && typeof value === 'object' && !Array.isArray(value) &&
+  // 非字符串条目算形状损坏（P2）：此前读侧滤掉后首写整包覆盖，
+  // 原文无保留地丢；现在整包按损坏保留原文再回退。
+  Object.values(value).every(v => typeof v === 'string')
 function readDrafts(storage) {
   const parsed = readStoredJsonGuarded(storage, CHAT_DRAFTS_KEY, {}, validChatDraftsShape).value
   return Object.fromEntries(Object.entries(parsed).filter(([, value]) => typeof value === 'string'))

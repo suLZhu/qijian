@@ -5,6 +5,7 @@ import LaunchSplash from './LaunchSplash'
 import {writeClipboardText} from './nativeSystem.mjs'
 import {bootLog} from './bootLog.mjs'
 import {recordUserNotice} from './safeMode.mjs'
+import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {useToolCalls} from './toolCalls'
 import {latestRegeneratableMessageId} from './messageOps.mjs'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
@@ -217,6 +218,11 @@ function incomingStamp(messages:MessageView[]|undefined){
 }
 
 
+// journal 禁写（rescan 82c0 P1-2）：置顶/已读/主窗口/快捷位置恢复
+// 未完成期间只在会话内生效，不落盘拼代（与配额失败同口径）。
+function persistLayoutPref(key:string,value:unknown){
+  try{if(!leftoverRestoreJournal(localStorage))localStorage.setItem(key,JSON.stringify(value))}catch{/* session-only */}
+}
 export default function AppLayout(props:AppLayoutProps = {}) {
   const [view, setView] = useState<View>(()=>{try{return sessionStorage.getItem('ai-home.afterRestoreSection')==='data'?'settings':'home'}catch{return 'home'}})
   useEffect(() => { props.onViewChange?.(view==='circle-chat'?'home':view) }, [view, props.onViewChange])
@@ -230,7 +236,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const shadeDocked=shadePosition.x<=5||shadePosition.x>=95
   function moveShade(position:ShadePosition){
     setShadePosition(position)
-    try{localStorage.setItem('qijian.quick-actions.position',JSON.stringify(position))}catch{}
+    persistLayoutPref('qijian.quick-actions.position',position)
   }
   useEffect(()=>{
     if(view!=='home'||props.openChatSignal||props.openSettingsSignal||props.openSubscriptionSignal){
@@ -253,7 +259,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [readLetters,setReadLetters]=useState(()=>stored<Record<string,string>|null>(READ_LETTERS_KEY,{})||{})
   function pinWindow(owner:string){
     setMainWindow(owner)
-    try{localStorage.setItem(MAIN_WINDOW_KEY,JSON.stringify(owner))}catch{/* current session stays pinned */}
+    persistLayoutPref(MAIN_WINDOW_KEY,owner)
   }
   const [localPerson, setLocalPerson] = useState<Person>(()=>(props.assistants||storedData.assistants)[0]?.id || LEGACY_ASSISTANTS[0].id)
   const person = props.person || localPerson
@@ -284,7 +290,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     const ids=conversationPins[assistantId]||[]
     const updated={...conversationPins,[assistantId]:ids.includes(conversationId)?ids.filter(id=>id!==conversationId):[...ids,conversationId]}
     setConversationPins(updated)
-    try{localStorage.setItem(CONVERSATION_PINS_KEY,JSON.stringify(updated))}catch{/* pin order is still available for the current session */}
+    persistLayoutPref(CONVERSATION_PINS_KEY,updated)
   }
   const [section, setSection] = useState<string | null>(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){return '备份'}}catch{}return null})
   const [subsection,setSubsection]=useState(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){sessionStorage.removeItem('ai-home.afterRestoreSection');return ''}}catch{}return ''})
@@ -528,7 +534,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(!readLetterKey||!openLetterStamp||readLetters[readLetterKey]===openLetterStamp)return
     const next={...readLetters,[readLetterKey]:openLetterStamp}
     setReadLetters(next)
-    try{localStorage.setItem(READ_LETTERS_KEY,JSON.stringify(next))}catch{/* read marker stays for this session */}
+    persistLayoutPref(READ_LETTERS_KEY,next)
   },[readLetterKey,openLetterStamp,readLetters])
   // Draft text lives in the chatDrafts store (or a controlled prop in
   // fixtures); reading it here must stay imperative so typing never

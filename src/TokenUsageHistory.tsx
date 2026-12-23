@@ -3,6 +3,9 @@ import {QjChevron} from './icons'
 import {SoftSelect} from './SoftSelect'
 import {tokenUsageParts,type TokenUsageRecord} from './tokenUsageHistory'
 import './TokenUsageHistory.css'
+import {parseStoredJson,preserveCorruptRaw} from './corruptBackup.mjs'
+import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {recordUserNotice} from './safeMode.mjs'
 
 // 模型价格按模型名存本机：同一模型设置过一次，后面默认带入。
 // 按量价为元/百万 Token，按次价为元/次。
@@ -36,10 +39,15 @@ function seedFromUsagePricingUncached(model:string):ModelPrice|undefined{
   }catch{/* storage unavailable */}
   return undefined
 }
+let modelPricingCorrupt=false
 function loadModelPricing():Record<string,ModelPrice>{
+  // 价格损坏不当空覆盖（与 TokenLedger 同口径）：保留原文、禁止改价写回。
   try{
-    const value=JSON.parse(localStorage.getItem(MODEL_PRICING_KEY)||'{}')
-    return value&&typeof value==='object'?value:{}
+    const raw=localStorage.getItem(MODEL_PRICING_KEY)
+    const parsed=parseStoredJson(raw,v=>!!v&&typeof v==='object'&&!Array.isArray(v))
+    if(parsed.status==='corrupt'){modelPricingCorrupt=true;preserveCorruptRaw(localStorage,MODEL_PRICING_KEY,raw);return{}}
+    modelPricingCorrupt=false
+    return parsed.status==='ok'?(parsed.value as Record<string,ModelPrice>):{}
   }catch{return{}}
 }
 const num=(raw:string)=>{const n=Number(raw);return Number.isFinite(n)&&n>0?n:0}
@@ -131,6 +139,9 @@ export function TokenUsageList({records,assistantName,currentModel,pricing:share
   const onPrice=sharedOnPrice||((model:string,next:ModelPrice)=>{
     const all={...pricing,[model]:next}
     setPricing(all)
+    // journal 禁写 + 损坏保留（rescan 82c0 P1-2）：定价只在会话内
+    // 生效，不落盘拼代/不覆盖损坏原文，诊断明示未保存。
+    if(modelPricingCorrupt||leftoverRestoreJournal(localStorage)){recordUserNotice(modelPricingCorrupt?'模型定价数据损坏，原文已保留，改价未保存':'上次恢复未完成，模型定价未保存（仅本次会话生效），请先完成恢复','存储落盘');return}
     try{localStorage.setItem(MODEL_PRICING_KEY,JSON.stringify(all))}catch{/* storage unavailable */}
   })
   const [limit,setLimit]=useState(30)

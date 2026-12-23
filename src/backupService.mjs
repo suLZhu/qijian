@@ -254,18 +254,36 @@ export function memoryRowFingerprintText(table, row) {
 export async function memoryTablesFingerprint(db) {
   const names = MEMORY_FINGERPRINT_TABLES.filter(n => db.objectStoreNames.contains(n))
   if (!names.length) throw new Error('记忆库表缺失')
-  const rowsByTable = await new Promise((resolve, reject) => {
-    const tx = db.transaction(names, 'readonly')
-    const reqs = names.map(n => tx.objectStore(n).getAll())
-    tx.oncomplete = () => resolve(Object.fromEntries(names.map((n, i) => [n, reqs[i].result || []])))
-    tx.onabort = () => reject(tx.error || new Error('记忆库指纹读取失败'))
-  })
-  return names.map(name => {
-    let h = 5381
-    const rows = [...rowsByTable[name]].sort((a, b) => String(a?.id || '').localeCompare(String(b?.id || '')))
-    for (const row of rows) h = fnvInto(h, memoryRowFingerprintText(name, row) + '\n')
-    return name + '=' + rows.length + ':' + h.toString(36)
-  }).join(',')
+  // 指纹成本（P2）：游标逐行哈希，不再 getAll 整表（含 embedding/
+  // blob）一次性载入内存再排序——大库备份检查的内存峰值只剩一行。
+  // 游标按主键序遍历，顺序稳定不需再 sort。
+  const parts = []
+  for (const name of names) {
+    const { count, h } = await new Promise((resolve, reject) => {
+      const tx = db.transaction(name, 'readonly')
+      const store = tx.objectStore(name)
+      if (typeof store.openCursor !== 'function') { // 旧引擎/假 IDB 无游标：退回 getAll
+        const all = store.getAll()
+        tx.oncomplete = () => { let h = 5381; for (const row of all.result || []) h = fnvInto(h, memoryRowFingerprintText(name, row) + '\n'); resolve({ count: (all.result || []).length, h }) }
+        tx.onabort = () => reject(tx.error || new Error('记忆库指纹读取失败'))
+        return
+      }
+      const req = store.openCursor()
+      let count = 0, h = 5381
+      req.onsuccess = () => {
+        const cursor = req.result
+        if (!cursor) return
+        count++
+        h = fnvInto(h, memoryRowFingerprintText(name, cursor.value) + '\n')
+        cursor.continue()
+      }
+      req.onerror = () => reject(req.error || new Error('记忆库指纹读取失败'))
+      tx.oncomplete = () => resolve({ count, h })
+      tx.onabort = () => reject(tx.error || new Error('记忆库指纹读取失败'))
+    })
+    parts.push(name + '=' + count + ':' + h.toString(36))
+  }
+  return parts.join(',')
 }
 export async function cheapBackupFingerprint(storage = localStorage) {
   const parts = []

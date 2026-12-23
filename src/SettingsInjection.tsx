@@ -29,7 +29,7 @@ export function SettingsInjection({assistantId,legacyZone,drafts,slots}:{
   const validZone=isTimeZone(form.timeZone.trim())
   const preview=buildTimeContext(now,validZone?form.timeZone.trim():saved.timeZone)
   useEffect(()=>{
-    const timer=window.setInterval(()=>setNow(Date.now()),30000)
+    const timer=window.setInterval(()=>{if(!document.hidden)setNow(Date.now())},30000)
     return ()=>window.clearInterval(timer)
   },[])
   function persist(next:ChatInjectionPrefs,point:LocationPoint|null){

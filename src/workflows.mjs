@@ -45,19 +45,33 @@ if(typeof window!=='undefined')window.addEventListener(HEAVY_LOCAL_MERGED_EVENT,
   if(event.detail?.key===WORKFLOW_STORAGE_KEY)changed(globalThis.localStorage,undefined)
 })
 let lastWriteError=null
+let writeSeq=0
+let lastWriteSettled=Promise.resolve('local')
 export function lastWorkflowWriteError(){return lastWriteError}
+// 带序号的失败账：监听晚挂时补读、按 seq 去重不重复弹。
+export function lastWorkflowWriteErrorInfo(){
+  return lastWriteError?{error:lastWriteError,seq:writeSeq}:null
+}
+// 等最近一次落盘真正 settle（替代固定 sleep 猜时序，flaky 根源）。
+export function whenWorkflowWriteSettled(){return lastWriteSettled}
 function write(storage,rows,id){
   const text=JSON.stringify(rows)
+  const seq=++writeSeq
   if(storage===globalThis.localStorage){
     const pending=writeHeavyLocal(WORKFLOW_STORAGE_KEY,text,storage)
+    lastWriteSettled=pending.then(()=> 'ok',()=> 'failed')
     // 落盘失败不吞、也不乐观假成功（P1-16）：changed 广播等落盘
     // 真完成才发（UI 不再先显示已保存、重启才丢）；失败记账 +
     // 广播错误并 changed 让 UI 重读回滚后的真值。lastWriteError
     // 只记账明示，不再全局锁死后续保存——下一次 save 照常尝试，
     // 成功即清账（此前 assert 在写之前，重试 save 自清不了）。
-    pending.then(()=>{lastWriteError=null;changed(storage,id)},error=>{
-      lastWriteError=error
-      if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(WORKFLOW_EVENT,{detail:{id,error:String(error?.message||error)}}))
+    // 写序守卫（flaky 定位）：旧写晚 settle 不许清掉/覆盖新写的
+    // 失败账，只有最新一次写的结果算数。
+    pending.then(()=>{if(seq===writeSeq)lastWriteError=null;changed(storage,id)},error=>{
+      if(seq===writeSeq){
+        lastWriteError=error
+        if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(WORKFLOW_EVENT,{detail:{id,error:String(error?.message||error),seq}}))
+      }
       changed(storage,id)
     })
     return pending
@@ -66,9 +80,10 @@ function write(storage,rows,id){
   if(isRestoreWriteGateActive()||leftoverRestoreJournal(storage))
     throw restoreJournalError('工作流写入')
   storage.setItem(WORKFLOW_STORAGE_KEY,text)
-  lastWriteError=null
+  if(seq===writeSeq)lastWriteError=null
+  lastWriteSettled=Promise.resolve('local')
   changed(storage,id)
-  return Promise.resolve('local')
+  return lastWriteSettled
 }
 function normalizeTrigger(raw){
   if(raw?.type==='manual')return {type:'manual'}

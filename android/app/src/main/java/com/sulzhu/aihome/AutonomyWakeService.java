@@ -82,15 +82,20 @@ public class AutonomyWakeService extends Service {
             }
         } catch (Exception ignored) {}
         // 只轻推 JS，不拉界面。通知点按才打开栖间。
-        boolean nudged = MainActivity.nudgeAutonomyWake();
+        long nudgeToken = MainActivity.nudgeAutonomyWake();
         AutonomyWakeStore.rearm(this);
         // 给决策链留出时间后自停，不常驻耗电；重复唤醒只顺延同一次停机，
         // 不让先排的停机砍掉后一次唤醒的窗口。进程已死轻推不到 JS 时，
         // 通知改留驻（detach 不删），点开栖间即补跑，不再 90 秒后无声消失。
         if (stopTask != null) main.removeCallbacks(stopTask);
+        // 15 秒等不到 JS ack：activity 在但 JS 没收到，提前留驻
+        // 通知，不等 90 秒停机才发现唤醒丢了。
+        main.postDelayed(() -> {
+            if (!MainActivity.autonomyWakeAcked(nudgeToken)) postFallbackNotification(this);
+        }, 15_000L);
         stopTask = () -> {
             try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); } catch (Exception ignored) {}
-            if (nudged) {
+            if (MainActivity.autonomyWakeAcked(nudgeToken)) {
                 stopForeground(STOP_FOREGROUND_REMOVE);
             } else {
                 NotificationManager nm = getSystemService(NotificationManager.class);

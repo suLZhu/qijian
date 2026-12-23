@@ -87,6 +87,7 @@ try{storage?.setItem(UNLOCK_EVENT_KEY+'.'+card.assistantId,JSON.stringify(card))
 return card
 }
 export function takeUnlockEvent(assistantId,storage=globalThis.localStorage){
+if(leftoverRestoreJournal(storage))return null // journal 期间不取走删除待注入事件拼代，恢复后仍可注入
 try{const key=UNLOCK_EVENT_KEY+'.'+assistantId
 const card=JSON.parse(storage?.getItem(key)||'null')
 if(!card||card.assistantId!==assistantId)return null

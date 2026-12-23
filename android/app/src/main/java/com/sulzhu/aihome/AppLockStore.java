@@ -82,8 +82,10 @@ final class AppLockStore {
         byte[] salt = new byte[16];
         new SecureRandom().nextBytes(salt);
         String saltHex = hex(salt);
-        prefs(c).edit().putString(KEY_SALT, saltHex).putString(KEY_PIN, hash(saltHex, p)).apply();
-        return true;
+        // setPin 清失败计数/冷却（P2）：新 PIN 不继承旧 PIN 的
+        // 试错账；commit 同步落盘，杀进程不丢（apply 异步可丢）。
+        return prefs(c).edit().putString(KEY_SALT, saltHex).putString(KEY_PIN, hash(saltHex, p))
+            .remove("pinFailCount").remove("pinLockUntil").remove("pinLastFailAt").commit();
     }
 
     // PIN 试错节流：4 位 PIN 无限次试错可被拿着手机的人爆破。
@@ -101,15 +103,22 @@ final class AppLockStore {
         if (pinRetryAfterMs(c) > 0) return false;
         boolean ok = saved.equals(hash(salt, pin.trim()));
         if (ok) {
-            prefs(c).edit().remove("pinFailCount").remove("pinLockUntil").apply();
+            prefs(c).edit().remove("pinFailCount").remove("pinLockUntil").remove("pinLastFailAt").commit();
         } else {
-            int fails = prefs(c).getInt("pinFailCount", 0) + 1;
-            SharedPreferences.Editor edit = prefs(c).edit().putInt("pinFailCount", fails);
+            long now = System.currentTimeMillis();
+            // 失败计数衰减（P2）：距上次失败超 1 小时重新计数，
+            // 不让几个月前打错几次永久垫高冷却档位。
+            int prev = prefs(c).getInt("pinFailCount", 0);
+            if (now - prefs(c).getLong("pinLastFailAt", 0L) > 60L * 60_000L) prev = 0;
+            int fails = prev + 1;
+            SharedPreferences.Editor edit = prefs(c).edit()
+                .putInt("pinFailCount", fails).putLong("pinLastFailAt", now);
             if (fails >= 5) {
                 long cooldown = Math.min(5 * 60_000L, 30_000L << Math.min(4, fails - 5));
-                edit.putLong("pinLockUntil", System.currentTimeMillis() + cooldown);
+                edit.putLong("pinLockUntil", now + cooldown);
             }
-            edit.apply();
+            // commit 同步落盘：apply 异步时杀进程可丢计数绕节流。
+            edit.commit();
         }
         return ok;
     }

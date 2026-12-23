@@ -4,6 +4,7 @@
 import { parseBackup } from './backups.mjs'
 import { verifyBackupManifest } from './backupManifest.mjs'
 import { requireBackupList } from './backupPlan.mjs'
+import { leftoverRestoreJournal } from './restoreWriteGate.mjs'
 
 export const AUTO_SNAPSHOT_STATE_KEY = 'qijian.autoSnapshot.v1'
 export const SNAPSHOT_TIERS = [
@@ -37,7 +38,10 @@ export function readAutoSnapshotState(storage) {
 }
 
 export function writeAutoSnapshotState(storage, state) {
-  try { storage?.setItem(AUTO_SNAPSHOT_STATE_KEY, JSON.stringify(state)) } catch { /* 配额满时下次启动会重试 */ }
+  // journal 禁写（rescan 82c0 P1-2 同类）：恢复未完成不更新
+  // 自动快照状态拼代，返回 false 明示未保存。
+  if (leftoverRestoreJournal(storage)) return false
+  try { storage?.setItem(AUTO_SNAPSHOT_STATE_KEY, JSON.stringify(state)); return true } catch { return false /* 配额满时下次启动会重试 */ }
 }
 
 export function snapshotTimeFromName(name) {

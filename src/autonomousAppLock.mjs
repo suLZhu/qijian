@@ -238,10 +238,10 @@ export function createAutonomousLockRuntime({
         if(clock()<retryAfter||clock()-lastTriedAt<(watching?45000:5*60000))return
         const context=autonomousLockContext(state,lastUserAt(dutyId),clock(),watching,dutyId)
         if(!context||(!watching&&didDecide(context.assistantId,context.lastUserAt)))return
-        // remind/ignore 冷却按应用|会话拆分（P1-15）：同应用同会话
-        // 冷却内不进决策回合（不打模型），换应用/换会话不受影响，
-        // 不再全局 retryAfter 挡住本该 lock 的执法。落盘，重启不清零。
-        const cooldownKey=context.pkg+'|'+context.session
+        // remind/ignore 冷却按助手|应用拆分：换 session（切走再
+        // 切回）不重置冷却，两位助手也不共享同一冷却账；换应用
+        // 不受影响，不再全局 retryAfter 挡执法。落盘，重启不清零。
+        const cooldownKey=dutyId+'|'+context.pkg
         const cooldown=readCooldowns()[cooldownKey]||{}
         if(cooldown.remindAt&&clock()-cooldown.remindAt<AUTONOMOUS_REMIND_COOLDOWN_MS)return
         if(cooldown.ignoreUntil&&clock()<cooldown.ignoreUntil)return
@@ -307,7 +307,7 @@ export function createAutonomousLockRuntime({
           const prev=readCooldowns()[cooldownKey]||{}
           if(prev.remindAt&&clock()-prev.remindAt<AUTONOMOUS_REMIND_COOLDOWN_MS)return
           writeCooldown(cooldownKey,{remindAt:clock()})
-          if(messagesAllowed&&!closed)await publish?.(dutyId,decision)
+          if(messagesAllowed&&!closed)await publish?.(dutyId,decision,{runId:'sentinel-'+dutyId+'-'+context.pkg+'-'+clock(),pkg:context.pkg,session:context.session})
           return
         }
         if(decision.action==='lock'&&!lockPermissions(dutyId).lock){
@@ -316,11 +316,11 @@ export function createAutonomousLockRuntime({
           const prev=readCooldowns()[cooldownKey]||{}
           if(prev.remindAt&&clock()-prev.remindAt<AUTONOMOUS_REMIND_COOLDOWN_MS)return
           writeCooldown(cooldownKey,{remindAt:clock()})
-          if(messagesAllowed&&decision.message&&!closed)await publish?.(dutyId,{action:'remind',message:decision.message})
+          if(messagesAllowed&&decision.message&&!closed)await publish?.(dutyId,{action:'remind',message:decision.message},{runId:'sentinel-'+dutyId+'-'+context.pkg+'-'+clock(),pkg:context.pkg,session:context.session})
           return
         }
         if(decision.action==='lock'&&!await apply({...context,assistantId:dutyId,minutes:decision.minutes,message:decision.message}))return
-        if(messagesAllowed&&!closed)await publish?.(dutyId,decision)
+        if(messagesAllowed&&!closed)await publish?.(dutyId,decision,{runId:'sentinel-'+dutyId+'-'+context.pkg+'-'+clock(),pkg:context.pkg,session:context.session})
         }finally{clearTimeout(timer)}
       }catch{ /* no response / no usable model -> no new lock */ }
       finally{busy=false;controller=null}

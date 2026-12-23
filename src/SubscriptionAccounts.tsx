@@ -65,7 +65,12 @@ function emailFromToken(token?:string) {
       .find(x=>typeof x==='string'&&x.length<=120&&/^[^@\s]+@[^@\s]+$/.test(x))||''
   }catch{return ''}
 }
-function clearDevice(){localStorage.removeItem(DEVICE_KEY)}
+function clearDevice(){
+  // journal 禁删（rescan 82c0 P1-2 removeItem 路）：登录任务
+  // 记录恢复未完成期间不删拼代，恢复后下次清理再删。
+  if(leftoverRestoreJournal(localStorage))return
+  localStorage.removeItem(DEVICE_KEY)
+}
 
 async function post(path:string,body:object,signal?:AbortSignal){
   const timeout=AbortSignal.timeout(16000)

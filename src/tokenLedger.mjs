@@ -110,8 +110,29 @@ export function ledgerEntriesFromMedia(assistantId, rows, vendors = []) {
 }
 
 export function emptyTokenLedger() {
-  return { version: 1, migratedAt: '', rows: {}, seen: [] }
+  return { version: 1, migratedAt: '', rows: {}, seen: [], seenCutoffDay: 0 }
 }
+// seen 有界（P2）：条目编码 hash@epochDay，超上限淘汰最旧日期
+// 的一批并记 seenCutoffDay；折算重扫时 cutoff 日及更早的条目
+// 视为已入账跳过，不因淘汰重扫双加。无日期条目不淘汰（无法
+// 证明已过 cutoff）。代价：cutoff 后才出现的更早日期新记录
+// （如恢复旧备份但账本没跟来）会漏计，整包备份账本同源不受影响。
+export const TOKEN_LEDGER_SEEN_MAX = 30000
+const seenHashOf = entry => String(entry).split('@')[0]
+const seenDayOf = entry => { const d = Number(String(entry).split('@')[1]); return Number.isFinite(d) && d > 0 ? d : 0 }
+const entryDayOf = entry => { const t = Date.parse(entry?.at || ''); return Number.isFinite(t) ? Math.floor(t / 86400000) : 0 }
+export function pruneTokenLedgerSeen(ledger, max = TOKEN_LEDGER_SEEN_MAX) {
+  if (!ledger || !Array.isArray(ledger.seen) || ledger.seen.length <= max) return 0
+  const dated = ledger.seen.filter(e => seenDayOf(e) > 0)
+    .sort((a, b) => seenDayOf(a) - seenDayOf(b))
+  const dropCount = Math.min(dated.length, ledger.seen.length - Math.floor(max * 0.8))
+  if (dropCount <= 0) return 0
+  const drop = new Set(dated.slice(0, dropCount))
+  ledger.seenCutoffDay = Math.max(ledger.seenCutoffDay || 0, seenDayOf(dated[dropCount - 1]))
+  ledger.seen = ledger.seen.filter(e => !drop.has(e))
+  return dropCount
+}
+const seenMapOf = ledger => new Map((ledger.seen || []).map(e => [seenHashOf(e), e]))
 
 // 31 卡顿修复：账本内存缓存 + 写合并。旧实现每条用量都全量
 // JSON.parse + stringify + localStorage 同步写盘（大库账本数百 KB），
@@ -163,6 +184,7 @@ export function loadTokenLedger(storage) {
       migratedAt: text(raw.migratedAt),
       rows: raw.rows,
       seen: raw.seen.filter(s => typeof s === 'string'),
+      seenCutoffDay: Number.isFinite(raw.seenCutoffDay) ? raw.seenCutoffDay : 0,
     }
   }
   if (cache) { cache.raw = rawText; cache.ledger = ledger; cache.dirty = false }
@@ -183,6 +205,7 @@ export function saveTokenLedger(storage, ledger) {
     preserveCorruptRaw(storage, TOKEN_LEDGER_KEY, current)
     throw Error('Token 账本数据损坏，已保留原文并暂停写入')
   }
+  pruneTokenLedgerSeen(ledger)
   const rawText = JSON.stringify(ledger)
   storage?.setItem(TOKEN_LEDGER_KEY, rawText)
   const cache = cacheFor(storage)
@@ -229,13 +252,16 @@ function scheduleLedgerFlush(storage) {
 
 // 纯函数入账：只增不减，已见 id 跳过。返回实际新增条数。
 export function ingestTokenEntries(ledger, entries, sharedSeen) {
-  const seen = sharedSeen || new Set(ledger.seen)
+  const seen = sharedSeen || seenMapOf(ledger)
   let added = 0
   for (const entry of entries || []) {
     if (!entry?.id || !entry.assistantId) continue
     const hash = ledgerRecordHash(entry.id)
     if (seen.has(hash)) continue
-    seen.add(hash)
+    const day = entryDayOf(entry)
+    // 已淘汰区间：cutoff 日及更早视为此前已入账，不重扫双加。
+    if (day && ledger.seenCutoffDay && day <= ledger.seenCutoffDay) continue
+    seen.set(hash, day ? hash + '@' + day : hash)
     added++
     const key = JSON.stringify([entry.assistantId, entry.channelKey, entry.model, entry.subscription])
     let row = ledger.rows[key]
@@ -258,7 +284,7 @@ export function ingestTokenEntries(ledger, entries, sharedSeen) {
     row.totalTokens += entry.promptTokens + entry.completionTokens
     if (entry.at > row.lastAt) row.lastAt = entry.at
   }
-  if (added && !sharedSeen) ledger.seen = [...seen]
+  if (added && !sharedSeen) { ledger.seen = [...seen.values()]; pruneTokenLedgerSeen(ledger) }
   return added
 }
 
@@ -293,7 +319,7 @@ export function recordTokenLedgerUsage(storage, assistantId, usage, fallbackId =
 export function foldTokenLedgerStock(storage, { conversationsByAssistant = {}, mediaByAssistant = {}, agentMessagesByAssistant = {}, vendors = [], notify = true } = {}) {
   const ledger = loadTokenLedger(storage)
   if (ledger.corrupt) return { ledger, added: 0, corrupt: true }
-  const seen = new Set(ledger.seen)
+  const seen = seenMapOf(ledger)
   let added = 0
   const assistants = new Set([
     ...Object.keys(conversationsByAssistant),
@@ -311,12 +337,13 @@ export function foldTokenLedgerStock(storage, { conversationsByAssistant = {}, m
         usageBaseId(message.usage, 'run:' + (message.runId || 'unknown')), vendors), seen)
     }
   }
-  if (added) ledger.seen = [...seen]
+  if (added) ledger.seen = [...seen.values()]
+  const pruned = pruneTokenLedgerSeen(ledger)
   const firstMigration = !ledger.migratedAt
   if (firstMigration) ledger.migratedAt = new Date().toISOString()
   // 31：无新增不写盘。旧实现每次打开 Token 页都全量 stringify +
   // 同步写数百 KB，哪怕一条没加。
-  if (added || firstMigration) saveTokenLedger(storage, ledger)
+  if (added || firstMigration || pruned) saveTokenLedger(storage, ledger)
   if (added && notify) dispatchLedgerChanged('')
   return { ledger, added }
 }
@@ -328,7 +355,7 @@ export async function foldTokenLedgerStockAsync(storage, sources = {}, yieldFn) 
   const give = yieldFn || (() => new Promise(resolve => setTimeout(resolve, 0)))
   const ledger = loadTokenLedger(storage)
   if (ledger.corrupt) return { ledger, added: 0, corrupt: true }
-  const seen = new Set(ledger.seen)
+  const seen = seenMapOf(ledger)
   const vendorNames = vendors instanceof Map ? vendors : new Map((vendors || []).map(v => [v.id, v.name]))
   let added = 0
   let scanned = 0
@@ -359,10 +386,11 @@ export async function foldTokenLedgerStockAsync(storage, sources = {}, yieldFn) 
     }
     await give()
   }
-  if (added) ledger.seen = [...seen]
+  if (added) ledger.seen = [...seen.values()]
+  const pruned = pruneTokenLedgerSeen(ledger)
   const firstMigration = !ledger.migratedAt
   if (firstMigration) ledger.migratedAt = new Date().toISOString()
-  if (added || firstMigration) saveTokenLedger(storage, ledger)
+  if (added || firstMigration || pruned) saveTokenLedger(storage, ledger)
   if (added && notify) dispatchLedgerChanged('')
   return { ledger, added }
 }

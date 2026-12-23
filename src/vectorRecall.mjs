@@ -583,6 +583,9 @@ export function clearRecallDebug(storage, person) {
   try {
     const store = storage || globalThis.localStorage
     if (!store || !person) return false
+    // journal 禁删（rescan 82c0 P1-2 removeItem 路）：与 append
+    // 同口径，恢复未完成期间不删调试记录拼代，返回 false 明示。
+    assertNoLeftoverRestoreJournal(store, '记忆调试记录清除')
     store.removeItem(recallDebugKey(person))
     return true
   } catch { return false }

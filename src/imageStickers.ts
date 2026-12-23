@@ -2,6 +2,7 @@ import {useEffect,useMemo,useState} from 'react'
 import {readChatImage} from './chatAttachment'
 import {chatStickerSource} from './chatStickerDisplay.mjs'
 import {parseStoredJson,preserveCorruptRaw} from './corruptBackup.mjs'
+import {assertNoLeftoverRestoreJournal} from './restoreWriteGate.mjs'
 
 export const IMAGE_STICKERS_KEY='ai-home.imageStickers'
 export const STICKER_LIMIT=50
@@ -32,6 +33,8 @@ function readStored():string[]{
   }catch{return []}
 }
 function writeStored(rows:string[]){
+  // journal 禁写（rescan 82c0 P1-2）：恢复未完成期间表情包不落盘拼代。
+  assertNoLeftoverRestoreJournal(localStorage,'表情包保存')
   if(imageStickersCorrupt())throw Error('表情包数据损坏，原文已保留，暂停写入以免覆盖')
   localStorage.setItem(IMAGE_STICKERS_KEY,JSON.stringify(rows))
   window.dispatchEvent(new Event(updated))
@@ -99,7 +102,7 @@ export async function importImageStickers(files:File[]){
       if(stored.includes(prepared)){errors.push(file.name+' 已经存在');continue}
       if(visible(stored).length>=STICKER_LIMIT){errors.push('表情包已满，请先移除不常用的图片');break}
       try{writeStored([...stored,prepared]);added++}
-      catch(error){errors.push(error instanceof Error&&/损坏/.test(error.message)?error.message:'本机存储空间不足，剩余表情未导入');break}
+      catch(error){errors.push(error instanceof Error&&/损坏|恢复未完成/.test(error.message)?error.message:'本机存储空间不足，剩余表情未导入');break}
     }catch(error){errors.push(file.name+'：'+(error instanceof Error?error.message:'导入失败'))}
   }
   return {added,errors}
