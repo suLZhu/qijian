@@ -1,7 +1,7 @@
 import {routeInfoFromError,readHttpErrorDetail} from './chatHttpError.mjs'
 // 为非流式辅助模型请求记录真实回包用量；诊断只保留角色与参数，不保存对话或记忆正文。
 import { summarizeRouteReport } from './routeFallback.mjs'
-import { recordMediaUsage } from './usageLedger.mjs'
+import { recordMediaUsage, readMediaUsage } from './usageLedger.mjs'
 import { appendDiagLog, buildDiagSnapshot, loadDiagLogs, saveDiagLogs } from './requestDiag.mjs'
 
 // 整理模型槽位失效（供应商被删/停用）回退助手自己的模型，不整轮抛错
@@ -32,7 +32,7 @@ export async function observeAuxiliaryRequest({ storage, person, trigger, body, 
     if (response.ok && actual.known !== false) {
       const data = await response.clone().json().catch(() => null)
       const usage = data?.usage || {}
-      recordMediaUsage(storage, person, { at:new Date().toISOString(), model:actual.model || '', vendorId:actual.vendorId || '', vendor:actual.vendor || '', site:actual.site || '', subscription:!!actual.subscription, promptTokens:usage.prompt_tokens ?? usage.input_tokens, completionTokens:usage.completion_tokens ?? usage.output_tokens, cachedTokens:usage.prompt_tokens_details?.cached_tokens ?? usage.cached_tokens, cacheReadTokens:usage.cache_read_input_tokens })
+      recordMediaUsage(storage, person, { at:new Date().toISOString(), model:actual.model || '', vendorId:actual.vendorId || '', vendor:actual.vendor || '', site:actual.site || '', subscription:!!actual.subscription, promptTokens:usage.prompt_tokens ?? usage.input_tokens, completionTokens:usage.completion_tokens ?? usage.output_tokens, kind:/整理|画像/.test(trigger||'')?'organize':/夜梦/.test(trigger||'')?'dream':'auxiliary', trigger:trigger||'', cachedTokens:usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens ?? usage.cached_tokens ?? usage.prompt_cache_hit_tokens ?? usage.cache_hit_tokens ?? usage.cached_input_tokens, cacheReadTokens:usage.cache_read_input_tokens })
     }
     try {
       const log = buildDiagSnapshot({assistantId:person,trigger,provider:actual.vendor,submittedToolCount:Array.isArray(body.tools)?body.tools.length:undefined,requestBody:{model:actual.model || '',stream:false,messages:body.messages.map(m=>({role:m.role}))}})
@@ -65,4 +65,36 @@ export async function observeAuxiliaryRequest({ storage, person, trigger, body, 
     } catch { /* 诊断不可用不影响请求 */ }
     throw error
   }
+}
+
+// 整理降本 · 关思考：后台整理只要 JSON，不要推理链烧量。按模型家族给
+// 已知安全的关思考参数；不认识的家族不乱塞（选错方言会 400）。
+// 调用方在 400 时应去掉这些参数重试一次（见 App 整理生成包装）。
+export function noThinkingParams(model) {
+  const id = String(model || '').toLowerCase()
+  if (/deepseek|glm|doubao|kimi|moonshot/.test(id)) return { thinking: { type: 'disabled' } }
+  if (/qwen|qwq/.test(id)) return { enable_thinking: false }
+  if (/gemini/.test(id)) return { reasoning_effort: 'none' }
+  return {}
+}
+
+// 整理降本 · 日预算提示：按账本里 kind=organize 的真实用量算今日消耗
+// （含缓存命中读数，cachedTokens 已含 cache_hit）。超预算只停自动
+// 整理，手动仍可跑；面板明示用了多少，不静默停摆。
+export const ORGANIZE_DAILY_TOKEN_BUDGET = 300000
+export function organizeBudgetState(storage, person, { now = Date.now(), budget = ORGANIZE_DAILY_TOKEN_BUDGET, timeZone } = {}) {
+  const dayKey = at => {
+    try { return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at)) }
+    catch { return new Date(at).toISOString().slice(0, 10) }
+  }
+  const today = dayKey(now)
+  let used = 0, cached = 0, calls = 0
+  for (const row of readMediaUsage(storage, person)) {
+    const usage = row?.usage || row
+    if (usage?.kind !== 'organize' || !usage.at || dayKey(usage.at) !== today) continue
+    used += (Number(usage.promptTokens) || 0) + (Number(usage.completionTokens) || 0)
+    cached += Number(usage.cachedTokens) || 0
+    calls++
+  }
+  return { used, cached, calls, budget, remaining: Math.max(0, budget - used), over: used >= budget, day: today }
 }

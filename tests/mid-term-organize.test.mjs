@@ -121,7 +121,8 @@ test('拒绝降级：中性表述重试同一段，不丢证据',async()=>{
   const result=await runOrganizeRound({person,conversations,memories:[],now:()=>T0,storage:store,timeZone:TZ,
     generate:async messages=>{seen.push(messages);return seen.length===1?'抱歉，我无法提供这方面的内容。':reply}})
   assert.equal(result.status,'success');assert.equal(result.retried,true);assert.equal(seen.length,2)
-  assert.match(seen[1][0].content,/中性整理说明/)
+  assert.equal(seen[1][0].content,seen[0][0].content,'重试不动 system 前缀，保前缀缓存')
+  assert.match(seen[1].at(-1).content,/中性整理说明/)
   assert.equal(seen[1][1].content,seen[0][1].content,'重试证据段原样不丢')
 })
 

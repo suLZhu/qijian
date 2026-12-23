@@ -139,7 +139,8 @@ test('积压分批续跑不被 3 小时挡 + 截断分批重试', async () => {
   assert.equal(result.status, 'success')
   assert.equal(result.backlog, true, '260 条一轮处理 210，剩余积压')
   assert.ok(calls >= 3, '分批多次调用，实际 ' + calls)
-  assert.equal(organizeRoundPrecheck('backlog', { now: NOW + 60000, storage: store, timeZone: TZ }), true, '积压立即续跑')
+  assert.equal(organizeRoundPrecheck('backlog', { now: NOW + 60000, storage: store, timeZone: TZ }), false, '积压限速：15 分钟内不连轴续跑')
+  assert.equal(organizeRoundPrecheck('backlog', { now: NOW + 16 * 60000, storage: store, timeZone: TZ }), true, '限速后积压续跑，不被 3 小时挡')
   assert.equal(chunkOrganizeEvidence(messages.map((m, i) => ({ ...m, content: m.content, at: Y + i, date: '2026-12-20' }))).length, 4)
   // 截断：大批先截断，压缩重试仍截断后对半分批成功
   const store2 = fakeStorage()

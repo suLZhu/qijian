@@ -6,7 +6,7 @@ import { isAvatarDataUrl, AVATAR_MAX_DATAURL_CHARS } from './avatarImage.mjs'
 export const USER_SETTINGS_KEY = 'ai-home.userSettings'
 
 export const BLANK_USER_SETTINGS = {
-  callName: '', userName: '', identity: '', relationship: '', preferences: '', notes: '', avatar: '',
+  callName: '', userName: '', pronoun: '', identity: '', relationship: '', preferences: '', notes: '', avatar: '',
 }
 
 const str = (v) => String(v ?? '').trim()
@@ -26,6 +26,8 @@ export function normalizeUserSettings(raw, people) {
     return [id, {
       callName: cut(x.callName, 40),
       userName: cut(x.userName, 40),
+      // 代词只认结构化确认资料：空 = 未确认，生成侧不默认他/她。
+      pronoun: cut(x.pronoun, 8),
       identity: cut(x.identity, 120),
       relationship: cut(x.relationship, 120),
       preferences: cut(x.preferences, 600),
@@ -44,11 +46,13 @@ export function buildUserContext(settings, extras = {}) {
   const relationship = str(s.relationship)
   const preferences = str(s.preferences)
   const notes = str(s.notes)
+  const pronoun = str(s.pronoun)
   const roomName = str(extras.roomName)
   const lines = []
   if (call) lines.push('请始终称呼用户为「' + call + '」，不要混用其他称呼。')
   if (name) lines.push('用户的名字是「' + name + '」。')
   else if (roomName && roomName !== '用户') lines.push('用户在应用里给自己起的名字是「' + roomName + '」。')
+  if (pronoun) lines.push('用户确认的代词是「' + pronoun + '」，提及用户时用这个代词或名字。')
   if (identity) lines.push('用户的身份 / 职业：' + identity + '。')
   if (relationship) lines.push('你与用户的关系：' + relationship + '。')
   if (preferences) lines.push('用户的偏好与忌讳：' + preferences + '。')
@@ -65,3 +69,7 @@ export function chooseAssistantCallName(settings, assistantId, name) {
   if (str(current.callName)) return { settings, saved: false, name: str(current.callName) }
   return { settings: { ...(settings || {}), [assistantId]: { ...current, callName: value } }, saved: true, name: value }
 }
+
+// 记忆生成身份规则（整理/画像共用）：不默认性别，摘要用人名。
+export const MEMORY_IDENTITY_RULES = '【身份与代词】不默认任何人的性别：结构化资料确认了代词才用代词，没确认就用人名或「用户」「助手」，不要用他/她猜。摘要与事实里用人名指人。分清发送者（谁说的）、执行者（谁做的）、对象（说的是谁），不要把助手说的话记成用户做的事，也不要反过来。分清原话、已确认事实、推测、计划、玩笑、虚构：推测/计划/玩笑/虚构不当已发生事实写，计划写成计划、玩笑标玩笑。证据冲突时高可信优先：用户亲口确认与手动纠正 > 新证据 > 旧摘要；已有摘要里被纠正过的内容不要被重新生成覆盖回去。代词或称呼写错只逐条核对原话改当前条，不要全局替换（引用原话、第三人称转述里的代词可能本来就对）。'
+export const confirmedPronoun = settings => str(settings?.pronoun)

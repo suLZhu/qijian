@@ -19,7 +19,8 @@ import { QjChevron } from './icons'
 import longTermMemoryGuide from './longTermMemoryGuide.md?raw'
 import { saveAutoOrganize, runAutoOrganize, useAutoOrganize, type AutoOrganizeStatus } from './memoryGovernance'
 import { LOCAL_MEMORY_RULES_CHANGED, localRuleSince, localTrigger, pendingStats, readLocalAuto, writeLocalAuto, type LocalAuto, type LocalOrganizeResult } from './memoryLocalOrganize.mjs'
-import { readMemoryModels, writeMemoryModels } from './memoryModels.mjs'
+import { readMemoryModels, writeMemoryModels, isCheapOrganizeModel } from './memoryModels.mjs'
+import { organizeBudgetState } from './auxiliaryModel.mjs'
 import { readVectorConfig, writeVectorConfig } from './vectorRecall.mjs'
 import { MaskedInput } from './MaskedInput'
 import { correctMidTermDay, listMidTermDays, readMidTermState, type MidTermDay } from './midTermMemory.mjs'
@@ -196,7 +197,7 @@ function MemoryModelCard({person, options, onIndex, vectorKeySource}:{person:str
     finally{setBusy(false)}
   }
   return <section className="memory-auto memory-models" aria-label="整理与向量模型">
-    <p className="tool-dash-note">整理模型负责中期摘要、画像与高价值事实提炼，可选便宜的模型（如 DeepSeek）；留空跟随助手自己的模型。向量是可选项，留空时在本机用关键词召回。</p>
+    <p className="tool-dash-note">整理模型负责中期摘要、画像与高价值事实提炼；留空会自动挑已勾选的便宜档（flash/DeepSeek 等），挑不到才跟随助手模型。整理请求默认关思考。向量是可选项，留空时在本机用关键词召回。</p>
     {notice&&<p className="tool-dash-note" role="status">{notice}</p>}
     {error&&<p className="tool-dash-error" role="alert">{error}</p>}
     <div className="memory-auto-fields memory-model-fields">
@@ -205,7 +206,7 @@ function MemoryModelCard({person, options, onIndex, vectorKeySource}:{person:str
           const [vendorId='',model='']=value?JSON.parse(value):[]
           setModels(old=>({...old,organize:{vendorId,model}}))
         }} disabled={busy} options={[{value:'',label:'跟随助手模型'},...picks]}/>
-        <span>整理吃缓存增量：固定指令与已有摘要在前，只追加新聊天。选 DeepSeek 等便宜模型可省助手模型的量。</span>
+        <span>整理吃缓存增量：固定指令与已有摘要在前，只追加新聊天。{models.organize.model&&!isCheapOrganizeModel(models.organize.model)?'当前选的不是便宜档，后台整理会按这个模型计费；换 flash/DeepSeek 等便宜档更省。':'留空自动挑便宜档。'}</span>
       </label>
       <label className="memory-auto-field">向量模型
         <SoftSelect ariaLabel="向量模型" placeholder={models.embed.model?models.embed.model+'（原配置）':undefined} value={valueOf(models.embed)} onChange={value=>{
@@ -279,6 +280,10 @@ function MidTermCard({person,sourceConversations,onOrganize}:{person:string;sour
     ? '上次整理没完整成功：'+(organizeState.lastError||'原因未知')+'。证据已保留，会自动重试。'+nextRetry
     : organizeState.backlog?'还有积压聊天待整理，正在分批续跑。'
     : organizeState.lastSuccessAt?'上次整理成功：'+new Date(organizeState.lastSuccessAt).toLocaleString():''
+  const budget=organizeBudgetState(localStorage,person,{timeZone})
+  const budgetNote=budget.used>0||budget.over
+    ? '今日整理用量 '+budget.used.toLocaleString()+' / '+budget.budget.toLocaleString()+' token（缓存命中 '+budget.cached.toLocaleString()+'，'+budget.calls+' 次）'+(budget.over?'，已达日预算：自动整理暂停到明天，手动仍可立即整理。':'。')
+    : ''
   const injectionNote=<p className="tool-dash-note">实际注入：今天+昨天详细、最近三天重点固定注入；4–7 天前事件只在话题命中时经七天事件索引注入。面板列全部 7 天存档，不等于整段都注入。日期按配置时区{timeZone?'（'+timeZone+'）':''}。</p>
   const corruptNote=organizeState.corrupt?<p className="tool-dash-error" role="alert">中期摘要状态损坏：原文已隔离保留（.corrupt-backup），未被空状态覆盖；新整理会重建，旧原文可人工恢复。</p>:null
   if(!days.length)return <section className="memory-auto" aria-label="中期摘要">
@@ -286,6 +291,7 @@ function MidTermCard({person,sourceConversations,onOrganize}:{person:string;sour
     <div className="memory-auto-actions"><button type="button" onClick={()=>{refresh();setTick(v=>v+1)}}>刷新</button></div>
     <p className="tool-dash-note">还没有中期摘要。整理轮跑过之后，最近几天的详细摘要与每日重点会出现在这里，并按上面范围注入聊天。</p>
     {organizeNote&&<p className="tool-dash-note" role="status">{organizeNote}</p>}
+    {budgetNote&&<p className="tool-dash-note" role="status">{budgetNote}</p>}
     {notice&&<p className="tool-dash-note" role="status">{notice}</p>}
     {organizeButton}
   </section>
@@ -293,6 +299,7 @@ function MidTermCard({person,sourceConversations,onOrganize}:{person:string;sour
     {injectionNote}{corruptNote}
     <div className="memory-auto-actions"><button type="button" onClick={()=>{refresh();setTick(v=>v+1)}}>刷新</button></div>
     {organizeNote&&<p className="tool-dash-note" role="status">{organizeNote}</p>}
+    {budgetNote&&<p className="tool-dash-note" role="status">{budgetNote}</p>}
     {notice&&<p className="tool-dash-note" role="status">{notice}</p>}
     {organizeButton}
     {[...days].reverse().map(day=><article key={day.date} className="memory-midterm-day">

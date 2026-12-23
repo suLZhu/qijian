@@ -14,3 +14,5 @@ export function embedText(target: EmbeddingTarget | null, input: string, fetchIm
 export function cosine(a: unknown, b: unknown): number
 
 export function validMemoryVector(value: unknown): value is number[]
+export function isCheapOrganizeModel(model: string): boolean
+export function pickOrganizeSlot(vendors: any[], options?: {slot?: MemoryModelSlot | null; chatVendorId?: string}): {slot: MemoryModelSlot | undefined; source: string; cheap: boolean}

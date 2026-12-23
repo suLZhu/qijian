@@ -15,7 +15,7 @@ export const CORE_TOOL_NAMES=['qijian_capabilities']
 const imageIntent=/(?:生图|出图|画图|绘图|画(?:一|几|个|幅|张|只|对|点|一下|出来)|再(?:画|来|出)(?:一|张|个)|(?:来|发|画|做|生成|给|想要|要).{0,9}(?:合照|自拍|头像|图片|一张图|一对图)|生成.{0,6}(?:图|头像))|\b(?:image|draw)\b/i
 const voiceIntent=/(?:发.{0,5}语音|用语音|语音(?:说|念|聊|回)|念给我|读给我|唱(?:一|首|几|段|个|给|歌)|唱.{0,6}(?:歌|几句|听))|\b(?:voice|tts|sing)\b/i
 const groups=[
-  ['memory',/记忆|回忆|往事|那次|记得|以前|上次|记下来|记住|长期记忆|聊天记录|前情|原话|recall|memor(?:y|ies)|latent|ombre/i],
+  ['memory',/记忆|回忆|往事|那次|记得|以前|上次|记下来|记住|长期记忆|聊天记录|前情|原话|纠正|归档|合并.{0,4}记忆|冲突扫描|召回调试|重建索引|recall|memor(?:y|ies)|latent|ombre/i],
   ['notes',/notion|笔记|知识库|文档库|我的文档|页面里写/i],
   ['douyin',/抖音|douyin|刷视频|短视频/i],
   ['mail',/gmail|邮箱|邮件|收件箱|发信|回信|草稿|search threads|get thread|get message|send message|create draft|update draft|list drafts|get draft|list labels|list filters|create filter|create label|update label|label message|label thread|unlabel|trash message|trash thread|untrash|mark message spam|mark thread spam|unmark|apply sensitive|update message labels/i],
@@ -41,7 +41,7 @@ const groups=[
 ]
 const hints=raw=>String(raw??'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').slice(0,5000)
 function builtin(name){
-  if(['conversation_search','search_history','read_context','search_by_time'].includes(name))return 'memory'
+  if(['conversation_search','search_history','read_context','search_by_time'].includes(name)||name.startsWith('memory_'))return 'memory'
   if(name==='set_alarm')return 'workflow'
   if(name==='get_weather')return 'weather'
   if(name==='web_search'||name==='web_read'||name==='open_web_page')return 'web'

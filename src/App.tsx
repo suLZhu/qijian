@@ -109,6 +109,7 @@ import { isStudyTool, runStudyTool, studyToolSchemas, STUDY_KEY, STUDY_UPDATED }
 import {sugarJarToolSchema,runSugarJarTool} from './sugarJar.mjs'
 import { isCandyTool, runCandyTool, candyToolSchemas, CANDY_KEY, CANDY_UPDATED } from './candyCabinet.mjs'
 import { isPrivateAlbumTool, runPrivateAlbumTool, privateAlbumToolSchemas } from './privateAlbum.mjs'
+import { isMemorySelfTool, runMemorySelfTool, memorySelfToolSchemas } from './memorySelfTools.mjs'
 import { buildContextDiagnose, CONTEXT_DIAGNOSE_DEF } from './contextDiagnose.mjs'
 import { normalizeToolArguments, requiredArgumentProblem, classifyToolFailure, toolFailurePolicy, toolCallSignature, TOOL_USE_GUIDANCE } from './toolSchema.mjs'
 import { appendToolDebug } from './toolDebug.mjs'
@@ -122,9 +123,9 @@ const ToolDashboard = lazy(() => import('./ToolDashboard').then(module => ({ def
 const MemorySpace = lazy(() => import('./MemorySpace').then(module => ({ default: module.MemorySpace })))
 const MemoryPanel = lazy(() => import('./MemoryPanel').then(module => ({ default: module.MemoryPanel })))
 import {vectorIndexKey,hasIndexedMemory,indexLocalMemoryVectors,canVectorizeMemoryQuery} from './localVectorIndex.mjs'
-import { readMemoryModels, memoryModelOptions, embeddingTarget, embedText, cosine, type MemoryModelSlot } from './memoryModels.mjs'
+import { readMemoryModels, memoryModelOptions, embeddingTarget, embedText, cosine, pickOrganizeSlot, type MemoryModelSlot } from './memoryModels.mjs'
 import { LOCAL_MEMORY_RULES_CHANGED, collectLocalMemoryMaterial, hasExplicitRemember, localRuleSince, localTrigger, pendingStats, runLocalMemoryMaintenance, runRuleOrganize, readLocalAuto } from './memoryLocalOrganize.mjs'
-import { observeAuxiliaryRequest, resolveAuxiliarySlot, shouldRedactOrganizeAmounts } from './auxiliaryModel.mjs'
+import { observeAuxiliaryRequest, resolveAuxiliarySlot, shouldRedactOrganizeAmounts, noThinkingParams, organizeBudgetState } from './auxiliaryModel.mjs'
 import { selectMemoryRecall } from './memoryRecall.mjs'
 import { validateBackgroundOutput, validateBackgroundText, deliverValidatedBackgroundText, withBackgroundTimeout, readStreamChunkWithIdleTimeout, BACKGROUND_STREAM_IDLE_MS, nextBackgroundFailure, backgroundRetryGate } from './backgroundOutput.mjs'
 import { readVectorConfig, resolveVectorTarget, vectorModelKey, embedQuery, rerankDocuments, vectorStore, sharedVectorIndexer, syncVectorIndex, messageVectorItems, memoryVectorItems, runHistoryPreRetrieval, buildRecallDebugRecord, appendRecallDebug, semanticHits } from './vectorRecall.mjs'
@@ -2846,7 +2847,7 @@ export default function App() {
       if(allowImageTool)openAITools.push({type:'function',function:{name:'chat_send_image',description:'生成图片直接发进当前聊天。权限全开：他想要图时画，你自己想发图（自拍、合照、画给他看）也可以自己决定，不用等他开口。不要用文字或 Markdown 假装出图。失败请如实说明，不自动重试。',parameters:{type:'object',properties:{prompt:{type:'string',maxLength:3000,description:'用户要求的最终生图描述'}},required:['prompt'],additionalProperties:false}}})
       if(!options.agent&&!userSettings[target]?.callName)openAITools.push({type:'function',function:{name:'user_choose_call_name',description:'为当前助手自己选择对用户的称呼，仅在尚未设置称呼时保存。',parameters:{type:'object',properties:{name:{type:'string',description:'自然的单行称呼，最多40字'}},required:['name'],additionalProperties:false}}})
       openAITools.push(...worldbookToolSchemas(),CONTEXT_DIAGNOSE_DEF)
-      openAITools.push(...studyToolSchemas(),...candyToolSchemas(),...privateAlbumToolSchemas(),sugarJarToolSchema())
+      openAITools.push(...studyToolSchemas(),...candyToolSchemas(),...privateAlbumToolSchemas(),sugarJarToolSchema(),...(isLocalMode()?memorySelfToolSchemas():[]))
       if(!options.agent&&!options.onAnswer){
         // 旧工作流已退役：不再挂载旧 workflow_* 工具；生活工作流走 life_workflow_*，助手自己定。
         if(canChatAppLock)openAITools.push({type:'function',function:{
@@ -2943,12 +2944,12 @@ export default function App() {
       const isOpeningComplete=(name:string)=>Boolean(latentOpening?.completed(toolRoutes.get(name)))
       const rememberedToolsKey='ai-home.toolMount.remembered.'+target
       const rememberedTools=(()=>{try{const rows=JSON.parse(localStorage.getItem(rememberedToolsKey)||'[]');return Array.isArray(rows)?rows.filter((row:any)=>typeof row==='string'||(row&&typeof row.id==='string')).slice(0,12):[]}catch{return[]}})()
-      const adaptivePlan=chatPrefs.toolMountMode==='adaptive'&&!options.agent&&!options.onAnswer&&eligibleTools.length
-        ?createChatToolMountPlan(eligibleTools,{text,routes:toolRoutes,isCompleted:isOpeningComplete,allowOpening:!!latentOpening&&latentRecallWanted(text),remembered:rememberedTools}):null
+      const adaptivePlan=chatPrefs.toolMountMode==='adaptive'&&!options.onAnswer&&eligibleTools.length
+        ?createChatToolMountPlan(eligibleTools,{text:options.agent?((options.agent.taskDetails||'')+' '+text):text,routes:toolRoutes,isCompleted:isOpeningComplete,allowOpening:!!latentOpening&&latentRecallWanted(text),remembered:options.agent?[]:rememberedTools}):null
       // 工具集粘性：只持久化本轮实际选中（意图/lookup）的工具，下一轮
       // 有任务意图时作 remembered 带回；纯闲聊轮次选中只有极简核心，
       // 粘性自然衰减，不再只增不减背着整套工具定义。
-      if(adaptivePlan){try{localStorage.setItem(rememberedToolsKey,JSON.stringify(adaptivePlan.nextRemembered()))}catch{}}
+      if(adaptivePlan&&!options.agent){try{localStorage.setItem(rememberedToolsKey,JSON.stringify(adaptivePlan.nextRemembered()))}catch{}}
       const initialMessageCount=requestMessages.length
       // 最终请求文本快照：commit 时核对各路注入真进了请求（预算截掉不记账）。
       injectionSentText=requestMessages.map((message:any)=>typeof message.content==='string'?message.content
@@ -3177,13 +3178,14 @@ export default function App() {
             const studyTool=isStudyTool(call.function.name)
             const candyTool=isCandyTool(call.function.name)
             const albumTool=isPrivateAlbumTool(call.function.name)
+            const memoryTool=isMemorySelfTool(call.function.name)
             const sugarTool=call.function.name==='sugar_jar'
             const workflowTool=isAssistantWorkflowTool(call.function.name)&&!options.agent&&!options.onAnswer
             const conversationTool=['conversation_search','search_history','read_context','search_by_time','set_alarm','life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','followup_prefs',CAPABILITIES_TOOL].includes(call.function.name)
             const workspaceTool=call.function.name.startsWith('workspace_')
             const themeTool=call.function.name==='theme_pack_list'||call.function.name==='theme_pack_apply'||call.function.name==='theme_pack_save'
             const webTool=call.function.name==='web_search'||call.function.name==='web_read'||call.function.name==='open_web_page'
-            const logSource:ToolCallSource=(phoneTool||imageTool||studyTool||candyTool||albumTool||sugarTool)?'widget':(proactivePlanTool||appUnlockTool||appLockTool)?'workflow':webTool?'web':(workspaceTool||phoneFilesTool)?'workspace':conversationTool?'memory':localWorldbookTool?'worldbook':workflowTool?'workflow':'mcp'
+            const logSource:ToolCallSource=(phoneTool||imageTool||studyTool||candyTool||albumTool||sugarTool)?'widget':(proactivePlanTool||appUnlockTool||appLockTool)?'workflow':webTool?'web':(workspaceTool||phoneFilesTool)?'workspace':(conversationTool||memoryTool)?'memory':localWorldbookTool?'worldbook':workflowTool?'workflow':'mcp'
             // 真实调用点：模型发起的每一次工具调用都先登记（含随后被拒绝的），供聊天卡片与看板共用。
             let args:any;let argsParsed=true
             try{args=JSON.parse(call.function.arguments||'{}')}catch{argsParsed=false}
@@ -3194,7 +3196,7 @@ export default function App() {
               serverName:route?route.connectionName:'',
               arguments:argsParsed?args:call.function.arguments||'{}',eventId:toolRunId+':'+call.id,round:round+1,
             })
-            if(!phoneTool&&!phoneFilesTool&&!appUnlockTool&&!appLockTool&&!voiceTool&&!imageTool&&!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!studyTool&&!candyTool&&!albumTool&&!sugarTool&&!workflowTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
+            if(!phoneTool&&!phoneFilesTool&&!appUnlockTool&&!appLockTool&&!voiceTool&&!imageTool&&!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!studyTool&&!candyTool&&!albumTool&&!sugarTool&&!memoryTool&&!workflowTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
             if(!argsParsed)throw new Error('模型生成的工具参数不是合法 JSON。')
             if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须是 JSON 对象。')
             // 参数规范化：按实际发送的 Schema 去掉可选空占位（""/[]/{}/null、
@@ -3527,6 +3529,14 @@ export default function App() {
                 resolveImage:query=>resolveAlbumImage(target,assistantsRef.current.slice(0,2),conversationsRef.current,query),
               })
               resultContent=JSON.stringify(albumResult)
+            }else if(memoryTool){
+              // 记忆自主维护：身份绑当前助手（私聊/工作流同路），
+              // 只能改自己名下的；原始聊天只读，永久删除工具不提供。
+              abortController.signal.throwIfAborted()
+              resultContent=JSON.stringify(await runMemorySelfTool(call.function.name,args,{
+                assistantId:target,context:options.agent?'workflow':'private',
+                pronounConfirmed:!!userSettings[target]?.pronoun,
+              }))
             }else if(workflowTool){
               abortController.signal.throwIfAborted()
               if(!assistantsRef.current.some(assistant=>assistant.id===target))throw Error('当前助手已不存在')
@@ -3999,8 +4009,16 @@ export default function App() {
     if(!organizeRoundPrecheck(target,{manual,enabled:autoEnabled,timeZone:loadChatInjection(target,timeZone).timeZone}))return {status:'not-due'}
     profileActive.current.add(target)
     try{
+      // 日预算提示：超预算停自动整理（手动仍可），状态进诊断与面板。
+      const budget=organizeBudgetState(localStorage,target,{timeZone:loadChatInjection(target,timeZone).timeZone})
+      if(!manual&&budget.over){genDebug('memory_organize_budget',{assistantId:target,...budget});return {status:'budget',...budget}}
       const memories=await fetchMemoryRecordsWithin(target,'active',{timeoutMs:6000}).catch(()=>[])
-      const slot=readMemoryModels(target).organize
+      const configuredSlot=readMemoryModels(target).organize
+      // 确认 flash：槽位未设自动挑便宜档，不拿助手主力模型烧后台整理。
+      const chatVendorForSlot=resolveModelConfig(bindings[target]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[target]||{endpoint:'',model:''},vendors).vendorId||''
+      const picked=pickOrganizeSlot(vendors,{slot:configuredSlot,chatVendorId:chatVendorForSlot})
+      const slot=picked.slot||configuredSlot
+      if(picked.source==='auto-flash')genDebug('memory_organize_flash',{assistantId:target,model:slot.model})
       const slotResolved=resolveAuxiliarySlot(slot.model?slot:undefined,vendors)
       if(slotResolved.fallback)genDebug('memory_organize_slot_fallback',{assistantId:target,slotModel:slot.model})
       // 金额脱敏（R3）：整理与聊天同一接收方才保留工资额（salary
@@ -4014,11 +4032,19 @@ export default function App() {
         memories,timeZone:loadChatInjection(target,timeZone).timeZone,redactAmounts,
         // 生成期间删会话/归档/关自动整理后产出不照落（P1-4）。
         stillCurrent:memoryRunGuard(target,undefined,!manual),
+        userName:userSettings[target]?.userName||userSettings[target]?.callName||'',pronoun:userSettings[target]?.pronoun||'',
         // 非流式请求带超时（P1-5）：挂起按失败退避，不堵维护 tick。
         generate:(messages)=>withBackgroundTimeout(async(signal)=>{
-          const response=await requestAuxiliaryModel(target,{stream:false,temperature:0.3,max_tokens:3600,
+          // 关思考：整理只要 JSON；家族参数不被接受（400）时去掉重试一次。
+          const organizeModel=slotResolved.slot?.model||chatModel.model||''
+          const thinkingOff=noThinkingParams(organizeModel)
+          let response=await requestAuxiliaryModel(target,{stream:false,temperature:0.3,max_tokens:3600,...thinkingOff,
             messages:messages as CircleRequestPart['messages']},slotResolved.slot,'记忆维护 · 中期与画像整理',signal,
             {timeZone:loadChatInjection(target,timeZone).timeZone,timeEnabled:false})
+          if(response.status===400&&Object.keys(thinkingOff).length)
+            response=await requestAuxiliaryModel(target,{stream:false,temperature:0.3,max_tokens:3600,
+              messages:messages as CircleRequestPart['messages']},slotResolved.slot,'记忆维护 · 中期与画像整理',signal,
+              {timeZone:loadChatInjection(target,timeZone).timeZone,timeEnabled:false})
           if(!response.ok)throw Error('整理模型请求未完成（HTTP '+response.status+'）')
           const payload=await response.json()
           // 透传 finish_reason：length=产出被截断，校验层走分批/压缩重试。
@@ -4057,7 +4083,7 @@ export default function App() {
     try{saveDiagLogs(localStorage,loadDiagLogs(localStorage).map(log=>log.id===id?{...log,routeTrace}:log))}catch{}
   }
 
-  async function requestAuxiliaryModel(target: string, body: {stream:boolean; temperature?:number; max_tokens?:number; messages:CircleRequestPart['messages'];tools?:CircleRequestPart['tools'];tool_choice?:'auto'}, preferred?: MemoryModelSlot, trigger = '辅助模型', signal?:AbortSignal,timing?:{timeZone:string;timeEnabled:boolean}): Promise<Response> {
+  async function requestAuxiliaryModel(target: string, body: {stream:boolean; temperature?:number; max_tokens?:number; messages:CircleRequestPart['messages'];tools?:CircleRequestPart['tools'];tool_choice?:'auto';thinking?:{type:string};enable_thinking?:boolean;reasoning_effort?:string}, preferred?: MemoryModelSlot, trigger = '辅助模型', signal?:AbortSignal,timing?:{timeZone:string;timeEnabled:boolean}): Promise<Response> {
     const base = resolveModelConfig(bindings[target]?.modelProfileId || defaultModelId || '', modelProfiles, modelConfig[target] || {endpoint:'',model:''}, vendors)
     const slotCheck = resolveAuxiliarySlot(preferred, vendors)
     const chosen = slotCheck.vendor
@@ -4767,7 +4793,7 @@ export default function App() {
         {type:'function',function:{name:'read_context',description:'查看 search_history 命中消息前后若干轮对话；长原文用 contentOffset 定位、nextOffset 续读，radius=0 只读该消息。',parameters:{type:'object',properties:{sessionId:{type:'string'},messageId:{type:'string'},radius:{type:'number',description:'前后轮数，默认2最多10'},offset:{type:'number',description:'原文字符偏移，使用搜索返回的 contentOffset 或 nextOffset'}},required:['sessionId','messageId'],additionalProperties:false}}},
         {type:'function',function:{name:'search_by_time',description:'按时间范围查询相通的私聊与群聊历史，可带关键词。时间可用自然表达如昨天上午、上周、七月，或 ISO 日期。',parameters:{type:'object',properties:{when:{type:'string',description:'自然时间表达或起始ISO日期'},until:{type:'string',description:'可选结束ISO日期'},query:{type:'string'},limit:{type:'number'}},required:['when'],additionalProperties:false}}},
       ]:[]
-      const studyTools=prefs.toolsEnabled&&prefs.toolRoundLimit>1?[...studyToolSchemas(),...candyToolSchemas(),...privateAlbumToolSchemas()]:[]
+      const studyTools=prefs.toolsEnabled&&prefs.toolRoundLimit>1?[...studyToolSchemas(),...candyToolSchemas(),...privateAlbumToolSchemas(),...(isLocalMode()?memorySelfToolSchemas():[])]:[]
       const tools=[...historyTools,...studyTools,{type:'function',function:{name:'web_search',
         description:'联网搜索，不限制：想查什么随时自己搜，不设次数和题材限制，不用先问用户。传入不含私人聊天或密钥的短关键词；返回标题、来源链接和摘要，引用时带来源。搜不到或失败就如实说，不要编造。',
         parameters:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false}}},{type:'function',function:{name:'web_read',
@@ -4853,6 +4879,20 @@ export default function App() {
               assistantId:target,assistants:assistantsRef.current.slice(0,2),
               resolveImage:query=>resolveAlbumImage(target,assistantsRef.current.slice(0,2),conversationsRef.current,query),
             })
+            reportToolCallEnd(callKey,{status:'succeeded',resultSummary:projectTraceResult(result)})
+            return result
+          }catch(error){
+            reportToolCallEnd(callKey,{status:signal.aborted?'cancelled':timed.aborted?'timed_out':'failed'})
+            throw error
+          }
+        }
+        if(isMemorySelfTool(name)){
+          // 群聊同样按发言者隔离记忆维护；群聊上下文不读 L3 私密记忆。
+          const callKey=reportToolCallStart({...binding,person:target,runId:binding.messageId,
+            source:'memory',toolName:name,serverName:'',arguments:null})
+          try{
+            const result=await runMemorySelfTool(name,args,{assistantId:target,context:'group',
+              pronounConfirmed:!!userSettings[target]?.pronoun})
             reportToolCallEnd(callKey,{status:'succeeded',resultSummary:projectTraceResult(result)})
             return result
           }catch(error){

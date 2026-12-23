@@ -233,6 +233,12 @@ export function applyHighValueCandidates(rows, candidates, { person, now = Date.
        (factTime(current)===validTime(occurredAt)&&current.createdBy==='user'))){
       skipped.push({candidate,reason:'older-evidence'});continue
     }
+    // 手动纠正不被重生成覆盖：纠正时刻之前的旧证据产出的同 key 候选
+    // 不得退役纠正值（整理轮重扫旧聊天时最容易把错值写回来）。
+    // 纠正之后的新证据（值又变了）照常取代。
+    if(current?.manualCorrection&&validTime(current.correctedAt)>validTime(occurredAt)){
+      skipped.push({candidate,reason:'manual-correction'});continue
+    }
     if (current && fold(current.content) === fold(content)) {
       const updated = appendEventNode(current, candidate,
         evidence.at ? new Date(evidence.at).toISOString() : stamp, stamp)

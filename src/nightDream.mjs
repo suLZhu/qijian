@@ -92,7 +92,7 @@ export function selectDreamMaterial(pool, now, random = Math.random, limit = 14)
 export function buildDreamMessages({ name, persona, userContext, material, day }) {
   const fragments = material.map(row => {
     const when = new Date(row.at).toLocaleDateString('zh-CN')
-    const who = row.kind === 'memory' ? '记忆' : row.role === 'user' ? '他说' : '我说'
+    const who = row.kind === 'memory' ? '记忆' : row.role === 'user' ? '用户说' : '我说'
     return '- [' + when + ' · ' + who + '] ' + row.text
   }).join('\n')
   return [
