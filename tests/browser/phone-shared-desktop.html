@@ -58,15 +58,17 @@ try{
  check(!q('.phone-launcher-dock')&&!q('.mini-canvas-grid'),'公共客厅不应有 Dock 或私人画布')
  check(q('.mini-public-sugar'),'糖罐应挪到公共客厅')
  check(q('.qj-topbar '+btn('切换助手')),'小手机切换应收进顶栏标题后')
- check(['聊天','通话','记忆回廊','夜梦回响','私人书房'].every(label=>q('.mini-public-apps '+btn(label))),'公共页缺搬来的五项入口')
+ check(['聊天','通话','记忆回廊','夜梦回响'].every(label=>q('.mini-public-apps '+btn(label)))&&!q('.mini-public-apps '+btn('私人书房')),'公共页入口不对(书房应回助手页)')
+ const pubLabels=[...document.querySelectorAll('.mini-public-apps button')].map(b=>b.getAttribute('aria-label'))
+ check(pubLabels.slice(4,8).map(l=>l.replace('中转站余额','中转余额')).join()==='聊天,通话,记忆回廊,中转余额','糖罐排下四项顺序不对:'+pubLabels)
  check(resolveDesktopSlot(people,'a',1)==='shared-id'&&resolveDesktopSlot(people,'b',1)==='shared-id','桌面位置没有指向主人')
  let denied=false;try{resolveDesktopSlot(people,'a',2)}catch{denied=true}
  check(denied,'槽位可误改另一个助手的应用')
  check(q('[data-space-tab="space_1"] .mini-space-dot')&&q('[data-space-tab="space_2"] .mini-space-dot'),'助手改桌面后侧签没有呼吸微光点')
- // 01 房间：他自己的应用 + 文件夹/便签 + 底栏只留相册/糖果柜；进入后微光点消除。
+ // 01 房间：他自己的应用 + 文件夹/便签 + 底栏相册/糖果柜/书房；进入后微光点消除。
  await click('[data-space-tab="space_1"]')
  const dock=await wait(()=>q('.phone-launcher-dock'),'01 房间缺底栏')
- check([...dock.children].map(b=>b.getAttribute('aria-label')).join()==='私人相册,糖果柜','助手页底栏应只留相册+糖果柜')
+ check([...dock.children].map(b=>b.getAttribute('aria-label')).join()==='私人相册,糖果柜,私人书房','助手页底栏应为相册+糖果柜+书房')
  await wait(()=>all('.mini-canvas-grid [data-mini-item]').length===3&&q(btn('小晏五子棋')),'01 房间旧桌面未迁移进 items')
  check(!q(btn('言朔五子棋')),'01 房间串了另一位的应用')
  check(q('.mini-item-folder')&&q('.mini-item-note'),'01 房间缺文件夹或便签积木')

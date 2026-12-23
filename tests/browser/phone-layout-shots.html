@@ -29,13 +29,16 @@ try{
  await wait(()=>q('button[aria-label="打开小手机"]'),'没有小手机入口');q('button[aria-label="打开小手机"]').click()
  await wait(()=>q('[data-space="public"]')&&q('.mini-public-apps'),'未默认落公共页')
  const labels=[...document.querySelectorAll('.mini-public-apps button')].map(b=>b.getAttribute('aria-label')||b.textContent.trim())
- if(!['聊天','通话','记忆回廊','夜梦回响','私人书房'].every(l=>labels.includes(l)))throw Error('公共页五项缺失:'+labels)
+ // 糖罐排:小游戏/糖罐/共读/夜梦;下一排:聊天/通话/记忆回廊/中转余额
+ const row2=labels.slice(4,8).map(l=>l.replace('中转站余额','中转余额'))
+ if(row2.join()!=='聊天,通话,记忆回廊,中转余额')throw Error('糖罐排下四项不对:'+labels)
+ if(labels.includes('私人书房'))throw Error('私人书房不应在公共页:'+labels)
  if(!q('.qj-topbar button[aria-label="切换助手"]'))throw Error('顶栏缺切换')
  window.__shot='public';q('#result').textContent='PUBLIC_READY'
  window.__toRoom=async()=>{q('[data-space-tab="space_1"]').click()
    await wait(()=>q('.phone-launcher-dock'),'房间底栏未出现')
    const dock=[...document.querySelectorAll('.phone-launcher-dock button')].map(b=>b.getAttribute('aria-label'))
-   if(dock.join()!=='私人相册,糖果柜')throw Error('底栏不对:'+dock)
+   if(dock.join()!=='私人相册,糖果柜,私人书房')throw Error('底栏不对:'+dock)
    q('#result').textContent='PASS'}
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>
