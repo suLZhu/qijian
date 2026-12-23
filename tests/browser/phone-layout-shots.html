@@ -1,0 +1,41 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body class="base-ui"><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
+import {MINI_PHONE_KEY} from '/src/miniPhone.mjs'
+import {removeHeavyLocal} from '/src/idbStateStore.mjs'
+import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
+import '/src/index.css'
+const q=s=>document.querySelector(s)
+const people=[{id:'a',name:'晏未晞'},{id:'b',name:'言朔'}]
+const wait=async(fn,msg)=>{for(let i=0;i<250;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20))}throw Error(msg)}
+try{
+ await removeHeavyLocal(MINI_PHONE_KEY)
+ // 种子：上次停在私人房间，验证进小手机默认落公共页
+ localStorage.setItem(MINI_PHONE_KEY,JSON.stringify({version:1,activeSpaceId:'space_1',spaces:{
+  public:{id:'public'},space_1:{id:'space_1',assistantId:'a',items:[
+   {id:'n1',type:'note',size:'2x2',props:{title:'小晏的工位 · 01',text:'阿懒在找 bug，哥负责踩。'}},
+   {id:'w1',type:'widget',size:'1x1',props:{variant:'app',refId:'gomoku',title:'小晏的五子棋',emoji:'⚫'}}]},
+  space_2:{id:'space_2',assistantId:'b',items:[]}}}))
+ const night=new URLSearchParams(location.search).get('theme')==='night'
+ createRoot(q('#app')).render(React.createElement(React.Fragment,null,React.createElement(AppLayout,{
+   assistants:people,appearanceStyle:themeStyle(night?{...DEFAULT_THEME,theme:'night'}:DEFAULT_THEME),
+   renderWorkflow:()=>null,renderSettings:()=>React.createElement('div',null,'设置'),
+   renderMemorySpace:(id,tab)=>React.createElement('div',{'data-memory-owner':id},tab),
+ }),React.createElement(UiDialogHost)))
+ await wait(()=>q('.qj-home-chat-entry'),'没有主页入口');q('.qj-home-chat-entry').click()
+ await wait(()=>q('button[aria-label="打开小手机"]'),'没有小手机入口');q('button[aria-label="打开小手机"]').click()
+ await wait(()=>q('[data-space="public"]')&&q('.mini-public-apps'),'未默认落公共页')
+ const labels=[...document.querySelectorAll('.mini-public-apps button')].map(b=>b.getAttribute('aria-label')||b.textContent.trim())
+ if(!['聊天','通话','记忆回廊','夜梦回响','私人书房'].every(l=>labels.includes(l)))throw Error('公共页五项缺失:'+labels)
+ if(!q('.qj-topbar button[aria-label="切换助手"]'))throw Error('顶栏缺切换')
+ window.__shot='public';q('#result').textContent='PUBLIC_READY'
+ window.__toRoom=async()=>{q('[data-space-tab="space_1"]').click()
+   await wait(()=>q('.phone-launcher-dock'),'房间底栏未出现')
+   const dock=[...document.querySelectorAll('.phone-launcher-dock button')].map(b=>b.getAttribute('aria-label'))
+   if(dock.join()!=='私人相册,糖果柜')throw Error('底栏不对:'+dock)
+   q('#result').textContent='PASS'}
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

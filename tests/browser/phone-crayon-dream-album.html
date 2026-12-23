@@ -18,12 +18,12 @@ const click=async s=>(await wait(()=>q(s),'缺少 '+s)).click()
 const clear=el=>getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)'
 function checkDesktop(){
   const tiles=all('.phone-launcher-dock .phone-app-icon')
-  check(tiles.length>=5&&tiles.every(el=>clear(el)&&el.getBoundingClientRect().height>=40&&el.querySelector('.ui-icon-image')),'桌面图标仍有实底或失去点击区域')
+  check(tiles.length===2&&tiles.every(el=>clear(el)&&el.getBoundingClientRect().height>=40&&el.querySelector('.ui-icon-image')),'桌面图标仍有实底或失去点击区域')
   const dock=q('.phone-launcher-dock')
   check(clear(dock)&&getComputedStyle(dock).borderTopWidth!=='0px','固定入口仍有色块或丢失分隔线')
   const topbar=q('[data-theme-paper=phone] > .qj-topbar')
   const switcher=topbar?.querySelector('[aria-label="切换助手"]')
-  check(topbar&&!switcher&&clear(topbar),'小手机顶栏或切换按钮仍有底色：'+JSON.stringify({paper:q('.qj-preview')?.dataset.themePaper, header:topbar&&getComputedStyle(topbar).backgroundColor, switcher:switcher&&getComputedStyle(switcher).backgroundColor, action:switcher?.getAttribute('data-icon-action')}))
+  check(topbar&&switcher&&clear(topbar)&&clear(switcher),'小手机顶栏或切换按钮仍有底色：'+JSON.stringify({paper:q('.qj-preview')?.dataset.themePaper, header:topbar&&getComputedStyle(topbar).backgroundColor, switcher:switcher&&getComputedStyle(switcher).backgroundColor, action:switcher?.getAttribute('data-icon-action')}))
 }
 function checkDrawings(count){
   const doodles=all('.dream-illustrations [data-dream-doodle]')
@@ -59,7 +59,8 @@ try {
   q('[data-space-tab="space_1"]').click()
   await wait(()=>q('.phone-launcher-dock'),'小手机桌面未打开')
   checkDesktop()
-  await click('.phone-app-icon[aria-label="夜梦回响"]')
+  q('[data-space-tab="public"]').click()
+  await click('.mini-public-apps [aria-label="夜梦回响"]')
   const open='.dream-journal-open'
   const defaultOpen=await wait(()=>q(open),'没有花笺日记入口')
   check(defaultOpen.textContent.includes('翻开日记')&&!q('.dream-illustrations'),'花笺日记被改成蜡笔画集')
@@ -84,9 +85,12 @@ try {
   tapPage('left');await wait(()=>q('.dream-journal-page-number')?.textContent==='01','左侧没有上一页');tapPage('left');await wait(()=>q('.dream-journal-open'),'左侧没有回封面')
   checkDrawings(6)
   await back()
+  await wait(()=>q('[data-space="public"]'),'画集返回应默认落公共页')
+  q('[data-space-tab="space_1"]').click()
   await wait(()=>q('.phone-launcher-dock'),'画集无法回到小手机')
   checkDesktop()
-  await click('.phone-app-icon[aria-label="夜梦回响"]')
+  q('[data-space-tab="public"]').click()
+  await click('.mini-public-apps [aria-label="夜梦回响"]')
   await click('.qj-topbar [aria-label="切换助手"]')
   const empty=await wait(()=>q('.dream-illustrated-empty'),'空助手仍读取上一位助手的梦境')
   check(empty.textContent.includes('还空着')&&!q(open),'空画集生成了虚构梦境分页')

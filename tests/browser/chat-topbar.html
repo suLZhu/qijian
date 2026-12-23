@@ -131,8 +131,9 @@ try{
  phone.click()
  await until(()=>q('[data-space="public"]')&&!header(),'未打开小手机公共客厅')
  q('[data-space-tab="space_1"]').click()
- await until(()=>q('.phone-launcher-dock'),'01 房间缺底部五入口')
- if(q('.qj-topbar button[aria-label="切换助手"]'))throw Error('小手机不需要单独切换助手')
+ await until(()=>q('.phone-launcher-dock'),'01 房间缺底部入口')
+ if(q('.phone-launcher-dock').querySelectorAll('button').length!==2)throw Error('助手页底栏应只留相册+糖果柜')
+ if(!q('.qj-topbar button[aria-label="切换助手"]'))throw Error('小手机切换应收进顶栏')
  }
  q('#result').textContent='PASS'
  if(!statusOnly)root.unmount()

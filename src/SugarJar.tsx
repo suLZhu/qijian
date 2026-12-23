@@ -10,7 +10,7 @@ import './SugarJar.css'
 type Assistant={id:string;name:string}
 const newCard=():SugarCardInput=>({title:'',source:'',kind:'code'})
 export function SugarJar({owner,assistants}:{owner:string;assistants:Assistant[]}){
-  const [selected,setSelected]=useState(owner)
+  const selected=owner
   const [open,setOpen]=useState<string|null>(null)
   const [draft,setDraft]=useState<SugarCardInput|null>(null)
   const [notice,setNotice]=useState('')
@@ -25,7 +25,6 @@ export function SugarJar({owner,assistants}:{owner:string;assistants:Assistant[]
   try{cards=scope?readSugarJar(localStorage,scope.id):[]}catch(error){readError=error instanceof Error?error.message:'糖罐读取失败，原数据已保留'}
   const card=cards.find(row=>row.id===open)
   if(!scope)return <p role="status">找不到这只糖罐。</p>
-  const choose=(id:string)=>{setSelected(id);setOpen(null);setDraft(null);setNotice('')}
   function save(event:FormEvent){
     event.preventDefault()
     if(!draft||!scope)return
@@ -43,9 +42,6 @@ export function SugarJar({owner,assistants}:{owner:string;assistants:Assistant[]
       <span>{scope.name}的糖罐</span>
       <button type="button" disabled={!!readError} onClick={()=>{setDraft(newCard());setOpen(null);setNotice('')}}>新卡片</button>
     </div>
-    {assistants.length>1&&<div className="qj-sugar-scopes" role="group" aria-label="选择助手的糖罐">{assistants.map(item=>
-      <button type="button" key={item.id} aria-pressed={item.id===scope.id} onClick={()=>choose(item.id)}>{item.name}</button>
-    )}</div>}
     {readError?<p role="alert">{readError}</p>:draft?<form className="qj-sugar-form" onSubmit={save}>
       <label>卡片名称<input maxLength={64} value={draft.title} onChange={e=>setDraft({...draft,title:e.currentTarget.value})}/></label>
       <label>类型<SelectField ariaLabel="类型" value={draft.kind} options={[{value:'code',label:'代码片段'},{value:'html',label:'HTML 动画'}]} onChange={next=>setDraft({...draft,kind:next==='html'?'html':'code'})}/></label>

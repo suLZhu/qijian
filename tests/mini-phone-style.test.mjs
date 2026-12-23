@@ -61,10 +61,35 @@ test('mini phone page has no bottom pagination dots',()=>{
 test('224 tabs are narrower rounded-left, active only longer, dock splits evenly',()=>{
   const phone=css('PhoneSpace.css')
   assert.match(phone,/button\.mini-space-tab\{width:13px;height:60px;[^}]*border-radius:14px 0 0 14px/)
-  // 底栏左右对称出血+对称内边距，六等分（聊天/通话/记忆/夜梦/相册/私人书房）不再被右侧签区留白挤偏
+  // 底栏左右对称出血+对称内边距；2026-12-23 助手页底栏只留私人相册+
+  // 糖果柜两项二等分（原七图标挤六列换行），其余五项搬公共页
   assert.match(phone,/\.mini-phone \.phone-launcher-dock\{margin-inline:-12px -28px;padding:8px 12px /)
-  assert.match(phone,/\.phone-launcher-dock\{[^}]*grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/)
+  assert.match(phone,/\.phone-launcher-dock\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/)
   const base=css('base-layout.css')
   assert.match(base,/\.mini-space-tabs button\.mini-space-tab\{inline-size:13px!important;block-size:60px!important;[^}]*border:none!important;border-radius:14px 0 0 14px!important\}/)
   assert.match(base,/\.mini-space-tabs button\.mini-space-tab\.is-active\{inline-size:18px!important/)
+})
+
+test('2026-12-23 小手机布局：默认公共页、五项搬公共页、切换全在顶栏',()=>{
+  const desktop=src('PhoneDesktop.tsx')
+  // 默认进公共页（挂载校正，手动切过不抢）
+  assert.match(desktop,/resetToPublic/)
+  assert.match(desktop,/manualSpaceRef/)
+  // 公共页五项：聊天/通话/记忆/夜梦 + 私人书房，按顶栏当前助手打开
+  assert.match(desktop,/publicAppsList/)
+  assert.match(desktop,/onClick=\{\(\)=>open\(id,sugarOwner\)\}/)
+  assert.match(desktop,/id:'study',title:'私人书房',builtin:'study'/)
+  // 助手底栏只剩相册+糖果柜
+  assert.match(desktop,/const dockApps=\[\['album','私人相册',IconPhoto\]\]/)
+  assert.doesNotMatch(desktop,/aria-label="私人书房" title="私人书房"/)
+  // 页内不双名：共享组件玩家选择、糖罐范围选择都撤掉，切换走顶栏事件
+  assert.doesNotMatch(desktop,/选择一起玩的助手/)
+  assert.match(desktop,/qijian:phone-switch-space/)
+  assert.match(desktop,/qijian:phone-switch-actor/)
+  const sugar=src('SugarJar.tsx')
+  assert.doesNotMatch(sugar,/qj-sugar-scopes/)
+  const layout=src('AppLayout.tsx')
+  assert.match(layout,/phoneBuiltinSwitch/)
+  assert.match(layout,/sugar-jar/)
+  assert.match(layout,/onSwitchInfo=\{setPhoneSwitchInfo\}/)
 })

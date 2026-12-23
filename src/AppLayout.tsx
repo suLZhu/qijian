@@ -49,7 +49,7 @@ import { settingsGridItems, aggregateSettingTabs, assistantSettingTabs, type Set
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
 import { pushBackHandler, handleBack } from './backStack.mjs'
-import { PhoneDesktop, usePhoneWidgetTitle, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
+import { PhoneDesktop, usePhoneWidgetTitle, type OpenPhoneApp, type PhoneBuiltin, type PhoneSwitchInfo } from './PhoneDesktop'
 import { IconPalette, IconDatabase,  IconMemory, type IconProps } from './icons'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import type {MemorySpaceTab} from './MemorySpace'
@@ -272,6 +272,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [phoneApp,setPhoneApp]=useState<OpenPhoneApp|null>(null)
   const livePhoneTitle=usePhoneWidgetTitle(phoneApp?.owner??person,phoneApp?.id)
   const [phoneNotice,setPhoneNotice]=useState('')
+  const [phoneSwitchInfo,setPhoneSwitchInfo]=useState<PhoneSwitchInfo|null>(null)
   const [sharedWidget,setSharedWidget]=useState<{person:string;id:string}|null>(null)
   useEffect(()=>{if(view==='chat'&&sharedWidget)setSharedWidget(null)},[view,sharedWidget])
   useEffect(()=>{setPhoneApp(null);setPhoneNotice('');setSharedWidget(null)},[person])
@@ -884,16 +885,19 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       archived:conversations.filter(item=>item.archived).map(item=>({...summarize({item,at:conversationActivity(item)}),excerpt:recentInteraction(item)})),
     }
   }),[view,people,data.conversations,data.activeIds,data.assistants,conversationPins,readLetters])
-  // 糖果柜/私人书房：助手切换收进顶栏右侧与标题同行（相册页已有同款
-  // 顶栏切换）。切换只改 phoneApp.owner，组件按 owner 重挂载看另一位的；
-  // 不动 person，免得触发清 phoneApp 的 effect 把页面关掉。
+  // 小手机所有助手切换收进顶栏右侧与标题同行，页内不摆两个名字：
+  // 内置应用（糖果柜/书房/糖罐）只改 phoneApp.owner 重挂载，不动
+  // person 免得清 phoneApp 的 effect 关页面；主页公共页切换 person
+  // （公共页五项按当前助手打开），私人房间切换房间并同步 person；
+  // 共享组件切换当前玩家。相册/记忆/通话页已有同款顶栏切换。
+  const phoneBuiltinSwitch=phoneApp?.builtin==='candy'||phoneApp?.builtin==='study'||phoneApp?.builtin==='sugar-jar'
   const phoneAssistantSwitchVisible=view==='phone'&&people.length>1&&
-    (phoneApp?.builtin==='candy'||phoneApp?.builtin==='study')
-  const phoneAssistantOwner=phoneApp?.owner||person
+    (phoneBuiltinSwitch||!phoneApp||phoneSwitchInfo?.mode==='actor')
+  const phoneAssistantOwner=phoneBuiltinSwitch?(phoneApp?.owner||person):(phoneSwitchInfo?.owner||person)
   const nextPhoneAssistant=people.length>1
     ?people[(people.indexOf(phoneAssistantOwner)+1)%people.length]:undefined
   const topLatest=useRef<any>(null)
-  topLatest.current={props,go,openShadeDestination,setPerson,setSettingsAssistant,setSubsection,setSharedWidget,setPhoneNotice,nextChatAssistant,nextSettingsAssistant,phoneApp,setPhoneApp,nextPhoneAssistant,people,settingsPerson,section,currentSettingsTab}
+  topLatest.current={props,go,openShadeDestination,setPerson,setSettingsAssistant,setSubsection,setSharedWidget,setPhoneNotice,nextChatAssistant,nextSettingsAssistant,phoneApp,setPhoneApp,nextPhoneAssistant,phoneSwitchInfo,phoneBuiltinSwitch,people,settingsPerson,section,currentSettingsTab}
   const topBarActions=useMemo<AppTopBarActions>(()=>({
     onBack:()=>handleBack(),
     onProfile:()=>topLatest.current.go('profile'),
@@ -901,8 +905,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     onSwitchAssistant:()=>{const next=topLatest.current.nextChatAssistant;if(next)topLatest.current.setPerson(next)},
     onSwitchSettingsAssistant:()=>{const c=topLatest.current
       const next=c.nextSettingsAssistant;if(next)c.setSettingsAssistant(next)},
-    onSwitchPhoneAssistant:()=>{const c=topLatest.current
-      if(c.phoneApp&&c.nextPhoneAssistant)c.setPhoneApp({...c.phoneApp,owner:c.nextPhoneAssistant})},
+    onSwitchPhoneAssistant:()=>{const c=topLatest.current,next=c.nextPhoneAssistant
+      if(!next)return
+      if(c.phoneBuiltinSwitch&&c.phoneApp){c.setPhoneApp({...c.phoneApp,owner:next});return}
+      if(c.phoneSwitchInfo?.mode==='actor'){window.dispatchEvent(new CustomEvent('qijian:phone-switch-actor',{detail:next}));return}
+      if(c.phoneSwitchInfo?.inRoom)window.dispatchEvent(new CustomEvent('qijian:phone-switch-space',{detail:next}))
+      c.setPerson(next)},
     onSharePhoneWidget:()=>{
       const current=topLatest.current,app=current.phoneApp
       if(!app)return
@@ -985,7 +993,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}
         <PaperFooterPrint slot={paperSlot}/>
-        <PhoneDesktop sugarOwner={person} detailIcons={Boolean(sceneTheme)} desktopTop={<PhoneCalendar assistants={data.assistants}/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}
+        <PhoneDesktop sugarOwner={person} onSwitchInfo={setPhoneSwitchInfo} detailIcons={Boolean(sceneTheme)} desktopTop={<PhoneCalendar assistants={data.assistants}/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}
           candyMessageExists={target=>{
             // 删会话/删消息不清糖：快照保留，这里只判定原消息还在不在，
             // 不在了糖果柜界面明示已删，不假装能跳回。

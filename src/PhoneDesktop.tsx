@@ -68,11 +68,16 @@ export function ChatWidget({person,id,expanded=false,onEvent}:{person:string;id:
   useEffect(()=>{if(expanded&&details.current){details.current.open=true;setOpen(true);details.current.scrollIntoView({block:'nearest'})}},[expanded])
   return item?<details ref={details} className="chat-widget" open={open} onToggle={event=>setOpen(event.currentTarget.open)}><summary><span className="qj-disclosure-label">{titleOf(item)}</span><QjChevron/></summary>{open&&<div className="chat-widget-body">{widget(person,item,onEvent)}</div>}</details>:<span>互动组件不可用</span>
 }
-const dockApps=[
+// 2026-12-23 顾惟定版：进小手机默认公共页；聊天/通话/记忆/夜梦/私人
+// 书房入口放公共页下方，助手页底栏只留私人相册+糖果柜两项（原七图标
+// 挤六列换行的问题一并收掉）。
+const publicAppsList=[
   ['messages','聊天',IconChat],['phone-call','通话',IconPhone],
-  ['memory','记忆回廊',IconBook],['dream','夜梦回响',IconMoon],['album','私人相册',IconPhoto],
+  ['memory','记忆回廊',IconBook],['dream','夜梦回响',IconMoon],
 ] as const
-export type PhoneBuiltin=(typeof dockApps)[number][0]
+const dockApps=[['album','私人相册',IconPhoto]] as const
+export type PhoneBuiltin=(typeof publicAppsList)[number][0]|(typeof dockApps)[number][0]
+export type PhoneSwitchInfo={owner:string;mode:'space'|'actor';inRoom:boolean}
 export type OpenPhoneApp={owner:string;id:string;title:string;builtin?:'sugar-jar'|'study'|'coread'|'candy'}
 type DesktopAssistant={id:string;name:string}
 type DesktopApp=OpenPhoneApp&{key:string;ownerName:string;item:WidgetItem}
@@ -213,13 +218,28 @@ function themedWidgetIcon(title:string){
   if(/文件|清单/.test(title))return IconFolder
   return IconGamepad
 }
-export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopTop,detailIcons=false,sugarOwner,onOpenCandyChat,candyMessageExists}:{
-  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin,owner?:string)=>void;onSelect:(app:OpenPhoneApp|null)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode;detailIcons?:boolean;sugarOwner?:string;onOpenCandyChat?:(target:CandyChatTarget)=>void;candyMessageExists?:(target:CandyChatTarget)=>boolean
+export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopTop,detailIcons=false,sugarOwner,onSwitchInfo,onOpenCandyChat,candyMessageExists}:{
+  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin,owner?:string)=>void;onSelect:(app:OpenPhoneApp|null)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode;detailIcons?:boolean;sugarOwner?:string;onSwitchInfo?:(info:PhoneSwitchInfo|null)=>void;onOpenCandyChat?:(target:CandyChatTarget)=>void;candyMessageExists?:(target:CandyChatTarget)=>boolean
 }){
   const [,refresh]=useState(0)
   const [error,setError]=useState('')
   const [choice,setChoice]=useState<{key:string;actor:string}|null>(null)
   const [mini,setMini]=useState<MiniPhoneState>(()=>readMiniPhoneState(assistants))
+  // 默认进公共页：每次挂载（进小手机）落公共页，不停在上次的私人房间；
+  // 预热完成前读到的可能是空状态，等预热成功再校正；用户已手动切过
+  // 空间则不抢。打开着应用（selected）时不打断。
+  const manualSpaceRef=useRef(false)
+  const defaultResetRef=useRef(false)
+  const selectedRef=useRef(selected);selectedRef.current=selected
+  function resetToPublic(){
+    if(defaultResetRef.current||manualSpaceRef.current||selectedRef.current)return
+    if(!idbStateWarmed())return
+    defaultResetRef.current=true
+    const state=readMiniPhoneState(assistants)
+    // 只改本次显示不写盘：持久化的上次空间保留，下次进仍默认公共页，
+    // 也避免与预热/迁移写竞态覆盖房间。
+    if(state.activeSpaceId!=='public'&&!state.broken)setMini(enterSpace(state,'public'))
+  }
   const assistantsKey=assistants.map(row=>row.id).join('|')
   useEffect(()=>{
     const update=()=>{refresh(n=>n+1);setMini(readMiniPhoneState(assistants))}
@@ -237,12 +257,12 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
       void warmupIdbState().then(status=>{
         if(disposed)return
         update()
-        if(status.ok){setError(prev=>prev.startsWith('小手机数据加载失败')?'':prev);return}
+        if(status.ok){resetToPublic();setError(prev=>prev.startsWith('小手机数据加载失败')?'':prev);return}
         setError('小手机数据加载失败，房间暂时只读以免覆盖已有内容，正在自动重试：'+(status.error||'原因不明'))
         retryTimer=setTimeout(attemptWarmup,5000)
       }).catch(()=>{if(!disposed)retryTimer=setTimeout(attemptWarmup,5000)})
     }
-    attemptWarmup()
+    attemptWarmup();resetToPublic()
     return()=>{disposed=true;if(retryTimer)clearTimeout(retryTimer)
       window.removeEventListener(PHONE_LAYOUT_UPDATED,update)
       window.removeEventListener(MINI_PHONE_UPDATED,update);window.removeEventListener('storage',update);window.removeEventListener('qijian:mini-phone-error',writeError)}
@@ -255,6 +275,30 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
   const players=active?desktopPlayers(localStorage,active.owner,active.id,available):[]
   const actor=active&&(choice?.key===active.key&&players.includes(choice.actor)?choice.actor:active.owner)
   const space=mini.spaces[mini.activeSpaceId]
+  // 顶栏切换信息上报：主页（公共/房间）报当前助手，共享组件报当前
+  // 玩家；内置应用由 AppLayout 按 phoneApp.owner 处理，这里报 null。
+  const switchInfo:PhoneSwitchInfo|null=selected
+    ?(!selected.builtin&&active&&players.length>1&&actor?{owner:actor,mode:'actor',inRoom:true}:null)
+    :{owner:space.id==='public'?(sugarOwner||assistants[0]?.id||''):space.assistantId,mode:'space',inRoom:space.id!=='public'}
+  const switchInfoKey=switchInfo?switchInfo.mode+':'+switchInfo.owner+':'+switchInfo.inRoom:''
+  useEffect(()=>{onSwitchInfo?.(switchInfoKey?switchInfo:null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[switchInfoKey])
+  useEffect(()=>{
+    const onSpace=(event:Event)=>{
+      const target=(event as CustomEvent).detail as string
+      const row=Object.values(readMiniPhoneState(assistants).spaces).find(item=>item.assistantId===target)
+      if(row)switchSpace(row.id as SpaceId)
+    }
+    const onActor=(event:Event)=>{
+      const target=(event as CustomEvent).detail as string
+      if(active&&players.includes(target))setChoice({key:active.key,actor:target})
+    }
+    window.addEventListener('qijian:phone-switch-space',onSpace)
+    window.addEventListener('qijian:phone-switch-actor',onActor)
+    return()=>{window.removeEventListener('qijian:phone-switch-space',onSpace);window.removeEventListener('qijian:phone-switch-actor',onActor)}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[active?.key,players.join('|'),assistantsKey])
   const owner=space.id==='public'?'':space.assistantId
   const ownApps=owner?ordered.filter(app=>app.owner===owner):[]
   const findItem=(list:MiniPhoneItem[],id:string):MiniPhoneItem|undefined=>{
@@ -288,6 +332,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     setMini(next);void saveMiniPhoneState(next).catch(error=>{setError(String(error?.message||error));setMini(readMiniPhoneState(assistants))})
   }
   function switchSpace(spaceId:SpaceId){
+    manualSpaceRef.current=true
     if(launcherScroll.current)scrollTops.current[mini.activeSpaceId]=launcherScroll.current.scrollTop
     onSelect(null);setChoice(null)
     const next=enterSpace(readMiniPhoneState(assistants),spaceId)
@@ -465,7 +510,21 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     <span className="mini-public-app-icon" aria-hidden="true">{detailIcons?<span className="phone-enamel-icon"><IconBook size={22}/></span>:<IconBook size={22}/>}</span>
     <span className="mini-public-app-name">共读小屋</span>
   </button>
-  const publicApps=<>{publicSugar}{publicCoread}<RelayBalanceWidget/></>
+  // 搬到公共页的五项按顶栏当前助手（sugarOwner=person）打开，切换在
+  // 标题后顶栏，页内不摆两个名字。
+  const publicMoved=<>
+    {publicAppsList.map(([id,label,Icon])=><button type="button" key={id} className="mini-public-app" aria-label={label}
+      onClick={()=>open(id,sugarOwner)}>
+      <span className="mini-public-app-icon" aria-hidden="true">{detailIcons?<span className="phone-enamel-icon"><Icon size={22}/></span>:<Icon size={22}/>}</span>
+      <span className="mini-public-app-name">{label}</span>
+    </button>)}
+    <button type="button" className="mini-public-app" aria-label="私人书房"
+      onClick={()=>onSelect({owner:sugarOwner||assistants[0]?.id||'',id:'study',title:'私人书房',builtin:'study'})}>
+      <span className="mini-public-app-icon" aria-hidden="true">{detailIcons?<span className="phone-enamel-icon"><IconBook size={22}/></span>:<IconBook size={22}/>}</span>
+      <span className="mini-public-app-name">私人书房</span>
+    </button>
+  </>
+  const publicApps=<>{publicSugar}{publicCoread}<RelayBalanceWidget/>{publicMoved}</>
   const spaceTabs=<nav className="mini-space-tabs" aria-label="小手机空间"
     data-folder-open={openFolder&&!selected||undefined} style={tabHost?.vars}>
     {SPACE_IDS.map(id=>{
@@ -494,10 +553,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
         : selected?.builtin==='candy'?<CandyCabinet key={selected.owner} owner={selected.owner} assistants={assistants} onOpenChat={onOpenCandyChat} messageExists={candyMessageExists}/>
         : selected ? active?<div className="phone-open-widget" key={active.key}>
           <div className="phone-widget-audience">
-            {players.length>1?<div role="group" aria-label="选择一起玩的助手">
-              {players.map(id=><button type="button" className="qj-action" key={id} aria-pressed={actor===id}
-                onClick={()=>setChoice({key:active.key,actor:id})}>{names.get(id)}</button>)}
-            </div>:<small>{active.ownerName}的应用</small>}
+            <small>{players.length>1?names.get(actor||'')+'在玩（顶栏切换）':active.ownerName+'的应用'}</small>
             {(players.length>1||available.length===2)&&<button type="button" className="qj-action" onClick={()=>void toggleAudience(active,players.length===1)}>
               {players.length>1?'取消共享':'允许一起玩'}
             </button>}
@@ -522,11 +578,9 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
             {!space.items.length&&<p className="mini-space-empty">这间房还空着，等他自己布置。</p>}
           </div>
           <nav className="phone-launcher-dock" aria-label="小手机固定应用">
-            {dockApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id,owner)}><Icon size={24}/></button>)}
-            <button type="button" className="phone-app-icon" data-icon-action aria-label="私人书房" title="私人书房"
-              onClick={()=>onSelect({owner,id:'study',title:'私人书房',builtin:'study'})}><IconBook size={24}/></button>
+            {dockApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id,owner)}><Icon size={24}/><small>{label}</small></button>)}
             <button type="button" className="phone-app-icon" data-icon-action aria-label="糖果柜" title="糖果柜"
-              onClick={()=>onSelect({owner,id:'candy',title:'糖果柜',builtin:'candy'})}><IconHeart size={24}/></button>
+              onClick={()=>onSelect({owner,id:'candy',title:'糖果柜',builtin:'candy'})}><IconHeart size={24}/><small>糖果柜</small></button>
           </nav>
         </>}
         {openFolder&&!selected&&<div className="mini-folder-overlay" role="dialog" aria-label={'文件夹 '+openFolder.props.label}

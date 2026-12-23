@@ -82,9 +82,8 @@ try{
  await until(()=>!q('.qj-select-bar')&&q('.qj-composer'),'不能结束多选')
  phone.click()
  await until(()=>!q('.qj-chat-topbar')&&q('.phone-space'),'聊天顶栏小手机不能直达')
- if(safeTop(nav())!==32||q('button[aria-label="切换助手"]',nav()))throw Error('共用桌面未保留安全区，或仍出现桌面助手切换')
- await click(()=>q('[data-space-tab="space_1"]'),'进 01 房间')
- await click(()=>q('.phone-launcher-dock button[aria-label="记忆回廊"]'),'小手机无法打开记忆回廊')
+ if(safeTop(nav())!==32||!q('button[aria-label="切换助手"]',nav()))throw Error('共用桌面未保留安全区，或顶栏缺助手切换')
+ await click(()=>q('.mini-public-apps button[aria-label="记忆回廊"]'),'公共页无法打开记忆回廊')
  // 220 条目18：回廊顶栏对齐新骨架，切换钮走 qj-settings-switch-assistant 样式。
  await until(()=>q('button[aria-label="切换助手"]',nav())?.classList.contains('qj-settings-switch-assistant'),'功能页内不能切换助手')
  q('#result').textContent='PASS'
