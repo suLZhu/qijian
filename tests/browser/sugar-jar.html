@@ -4,11 +4,12 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {ChatHtmlPreview} from '/src/ChatHtmlPreview.tsx'
-import {PhoneDesktop} from '/src/PhoneDesktop.tsx'
+import AppLayout from '/src/AppLayout.tsx'
+import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
 import {SugarJarScopeContext} from '/src/sugarJarContext.ts'
 const el=React.createElement, root=createRoot(document.querySelector('#app'))
 const byLabel=label=>[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')===label||b.textContent.trim()===label)
-const until=async(fn)=>{for(let i=0;i<100;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20))}throw Error('界面未出现')}
+const until=async(fn,label='界面')=>{for(let i=0;i<400;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,30))}throw Error(label+'未出现')}
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const source='<style>@keyframes drift{to{opacity:0.5}} main{animation:drift 2s}</style><main onclick="bad()">糖纸动画</main><script>throw Error(1)</scr'+'ipt><img src="https://example.invalid/tracker">'
 try{
@@ -19,16 +20,17 @@ try{
  ;(await until(()=>byLabel('存进糖罐'))).click()
  await until(()=>document.querySelector('[role=status]')?.textContent==='已存进糖罐')
  const assistants=[{id:'sugar-test-a',name:'小晏'},{id:'sugar-test-b',name:'言朔'}]
- const Desktop=()=>{const [selected,setSelected]=React.useState(null);return el(PhoneDesktop,{assistants,selected,onSelect:setSelected,open:()=>{},sugarOwner:assistants[0].id})}
- root.render(el(Desktop))
- ;(await until(()=>byLabel('糖罐'))).click()
+ root.render(el(AppLayout,{assistants,appearanceStyle:themeStyle(DEFAULT_THEME),renderWorkflow:()=>null,renderSettings:()=>el('div',null,'设置')}))
+ ;(await until(()=>document.querySelector('.qj-home-chat-entry'),'主页入口')).click()
+ ;(await until(()=>byLabel('打开小手机'),'小手机入口')).click()
+ ;(await until(()=>byLabel('糖罐'),'糖罐入口')).click()
  ;(await until(()=>[...document.querySelectorAll('button')].find(b=>b.querySelector('b')?.textContent==='HTML 动画'))).click()
  const frame=await until(()=>document.querySelector('iframe'))
  const html=frame.getAttribute('srcdoc')
  check(frame.getAttribute('sandbox')===''&&html.includes("script-src 'none'")&&html.includes("connect-src 'none'"),'沙盒不安全')
  check(html.includes('@keyframes drift')&&html.includes('糖纸动画')&&!/<script|<img|onclick=/.test(html),'安全动画被删或危险内容没清理')
  check(!byLabel('存进糖罐'),'罐内预览不应重复出现保存')
- ;(await until(()=>byLabel('言朔'))).click()
+ ;(await until(()=>document.querySelector('button[aria-label=切换助手][title=切换到言朔]'),'另一位助手顶栏切换')).click()
  check(await until(()=>document.querySelector('.qj-sugar-empty')?.textContent),'另一位助手看到了不属于自己的卡')
  document.querySelector('#result').textContent='PASS'
 }catch(error){document.querySelector('#result').textContent='FAIL: '+error.message;throw error}

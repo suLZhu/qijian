@@ -1,3 +1,6 @@
+import { afterEach as afterTestPage } from 'node:test'
+import { clearRestoreCommittedForTests as simulatePageReload } from '../src/restoreWriteGate.mjs'
+afterTestPage(simulatePageReload)
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {HOME_PHRASE_FAILURE_RETRY_MS,HOME_PHRASE_ROTATION_MS,currentHomePhrase,nextHomePhraseRefresh,parseHomePhrases} from '../src/homePhrases.mjs'

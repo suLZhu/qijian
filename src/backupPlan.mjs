@@ -256,8 +256,10 @@ export function isBundleText(text) { return parseBundle(text) !== null }
 export async function decodeBundleCategory(bundle, categoryId) {
   const entry = bundle?.categories?.[categoryId]
   if (!entry?.data) throw new Error('这份备份里没有「' + (BACKUP_CATEGORIES.find(c => c.id === categoryId)?.label || categoryId) + '」')
-  const payload = JSON.parse(await gunzipText(base64ToBytes(entry.data)))
+  const payload = parseBackup(await gunzipText(base64ToBytes(entry.data)))
+  if (payload.kind !== 'full' || Object.hasOwn(payload, 'assistant')) throw new Error('备份分类类型无效，未恢复')
   if (entry.hash && await categoryHash(payload) !== entry.hash) throw new Error('备份分类校验失败，文件可能已损坏，未恢复')
+  await verifyBackupManifest(payload)
   return payload
 }
 export async function decodeBundle(bundle, categoryIds) {
@@ -398,7 +400,7 @@ export function dueBackupMode(state, now = Date.now(), files = []) {
   if (!state?.enabled) return ''
   const weeklyFiles = (files || []).filter(f => bundleModeFromName(f.name) === 'weekly')
   const lastWeekly = Math.max(state.lastWeeklyAt || 0, ...weeklyFiles.map(f => Number(f.modifiedAt) || 0), 0)
-  if (!lastWeekly || now - lastWeekly >= 7 * 864e5) return 'weekly'
+  if (!weeklyFiles.length || !lastWeekly || now - lastWeekly >= 7 * 864e5) return 'weekly'
   if (state.lastDailyDate !== backupDateKey(new Date(now))) return 'daily'
   return ''
 }
@@ -437,6 +439,7 @@ export function requireBackupList(list) {
 // 提醒只认下面回读验证过的。
 export function isCompleteBackupName(name) {
   const text = String(name || '')
+  if (text.includes('-恢复未完成保险-')) return false
   return isCompleteAutoBackupName(text) || /^栖间-手动备份-手动-/.test(text) || /^栖间-整体-/.test(text)
 }
 
@@ -446,6 +449,7 @@ export function isCompleteBackupName(name) {
 // 但没校验过，不算确认能恢复）/ corrupt（读到了但坏）/ unknown
 // （读不到，无法确认）。
 export async function verifyCompleteBackupFile(name, read) {
+  if (String(name || '').includes('-恢复未完成保险-')) return 'unconfirmed'
   let back
   try { back = read(name) } catch { return 'unknown' }
   if (!back?.ok || typeof back.content !== 'string') return 'unknown'
@@ -454,6 +458,7 @@ export async function verifyCompleteBackupFile(name, read) {
     if (bundle) {
       if (!isCompleteBundleCategories(bundle.categories)) return 'corrupt'
       for (const id of Object.keys(bundle.categories)) await decodeBundleCategory(bundle, id)
+      if(BACKUP_CATEGORIES.some(c=>typeof bundle.categories[c.id]?.hash!=='string'||!bundle.categories[c.id].hash.trim()))return 'unconfirmed'
       return 'verified'
     }
     const payload = parseBackup(back.content)
@@ -467,7 +472,8 @@ export async function verifyCompleteBackupFile(name, read) {
 // 束文件逐类哈希、带清单的 payload 都不算；解析不了的不标，恢复时
 // 本就会被拒绝。
 export function backupTextUnconfirmed(text) {
-  if (parseBundle(text)) return false
+  const bundle=parseBundle(text)
+  if(bundle)return Object.values(bundle.categories).some(entry=>typeof entry?.hash!=='string'||!entry.hash.trim())
   try { return !parseBackup(text)?.manifest } catch { return false }
 }
 
@@ -497,14 +503,14 @@ export async function saveVerifiedBackupFile({ name, content, list, save, read, 
   let attempted = target
   try {
     const result = save(target, content)
-    if (!result?.ok) throw new Error(result?.error || '备份写入失败')
+    if (!result?.ok) {if(result?.collision||result?.cleanupHandled)attempted='';throw new Error(result?.error || '备份写入失败')}
     attempted = result.name || target
     const back = read(attempted)
     if (!back?.ok || back.content !== content) throw new Error('备份读回校验失败' + (back?.error ? '：' + back.error : ''))
     if (validate) await validate(back.content)
     return attempted
   } catch (error) {
-    if (!existingNames.has(attempted)) { try { remove(attempted) } catch { /* 残文件清理失败不掩盖原错误 */ } }
+    if (attempted&&!existingNames.has(attempted)) { try { remove(attempted) } catch { /* 残文件清理失败不掩盖原错误 */ } }
     const reason = error instanceof Error ? error.message : String(error)
     throw new Error(reason + '；旧备份未动', { cause: error })
   }
@@ -528,8 +534,22 @@ export function backupFailureNotice(files, verifiedNames) {
 // 写失败前把恢复点删光）。写入/回读/空间失败：清掉本次残文件、旧恢复
 // 点原样保留、原因记进状态供备份中心明示并向上抛。deps 与
 // autoSnapshot 同形状。
-export async function runBackupPlan({ people, storage, now = Date.now(), available, list, save, read, remove, build, forceMode = '', onProgress, lightVerify = false, validate, fingerprint }) {
+// Automatic and manual bundle runs share one in-process lock.
+const activeBackupPlans = new WeakSet()
+export async function runBackupPlan(options) {
+  const storage = options.storage
+  if (activeBackupPlans.has(storage)) return { skipped: 'busy', saved: [], pruned: [] }
+  activeBackupPlans.add(storage)
+  try { return await runBackupPlanOnce(options) }
+  finally { activeBackupPlans.delete(storage) }
+}
+async function runBackupPlanOnce({ people, storage, now = Date.now(), available, list, save, read, remove, build, forceMode = '', onProgress, lightVerify = false, validate, fingerprint }) {
   const state = readBackupPlanState(storage)
+  const saveRunState = () => {
+    const latest = readBackupPlanState(storage)
+    if (latest.corrupt) return false
+    return writeBackupPlanState(storage, { ...state, enabled: latest.enabled })
+  }
   if (!state.enabled && !forceMode) return { skipped: 'disabled', saved: [], pruned: [] }
   if (!available()) return { skipped: 'unavailable', saved: [], pruned: [] }
   const date = new Date(now)
@@ -548,16 +568,22 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
         state.failureNotifiedDate = today
         notice = backupFailureNotice([], [])
       }
-      writeBackupPlanState(storage, state)
+      saveRunState()
       if (notice) error.notice = notice
     }
     throw error
   }
-  const mode = forceMode || dueBackupMode(state, now, existing)
+  let mode = forceMode || dueBackupMode(state, now, existing)
   if (!mode) return { skipped: 'not-due', saved: [], pruned: [] }
   const existingNames = new Set(existing.map(file => file.name))
-  let attemptedName = ''
+  let attemptedName = '', verifiedNew = null, freedBeforeVerification=0
   try {
+    // Incremental backup must have a real, verified complete recovery point.
+    // File names/timestamps and old state alone do not establish recoverability.
+    if(mode==='daily'){
+      const base=await verifiedCompleteBackups(existing,read)
+      if(!base.verified.length)mode='weekly'
+    }
     // 225：每日增量先用便宜指纹（计数/长度/抽样哈希/已有 manifest 状态）
     // 判无变化，指纹与上次成功备份一致就跳过全量收集+哈希——旧实现每天
     // 首次打开先把全库收集哈希一遍才知道没变化，正撞用户操作。指纹在
@@ -570,7 +596,8 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
       if (mode === 'daily' && currentFingerprint && state.fingerprint && currentFingerprint === state.fingerprint
         && Object.keys(state.hashes || {}).length) {
         state.lastDailyDate = backupDateKey(date)
-        writeBackupPlanState(storage, state)
+        state.lastError=null
+        saveRunState()
         return { skipped: 'unchanged-fingerprint', mode, saved: [], pruned: [] }
       }
     }
@@ -590,8 +617,9 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
       if (!changed.length) {
         // 无变化不存新份，也不动旧份清理：现有恢复点仍代表当前数据。
         state.lastDailyDate = backupDateKey(date)
-        if (currentFingerprint) state.fingerprint = currentFingerprint
-        writeBackupPlanState(storage, state)
+        state.lastError=null
+        state.fingerprint = currentFingerprint
+        saveRunState()
         return { skipped: 'unchanged', mode, saved: [], pruned: [] }
       }
       selected = Object.fromEntries(changed.map(id => [id, split[id]]))
@@ -603,16 +631,20 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
     onProgress?.({ stage: 'save', percent: 85, label: '正在写入备份文件…' })
     let result = save(name, content)
     if (!result?.ok) {
+      if(result?.cleanupHandled)attemptedName=''
+      if(result?.collision){attemptedName='';throw new Error(result.error||'备份文件同名冲突，未覆盖旧文件')}
       // 34：总量贴近 500MB 上限时轮换原本只在写成功后跑，写不进去就
       // 永远轮换不了。失败后只腾已超 7 天保留期的每日增量（不是完整
       // 恢复点，完整/手动/保险一份不动）再重试一次；仍失败把新份大小、
       // 现有总量与原生原因一并报明，不再只剩一句「写入失败」。
-      const expiredDaily = existing.filter(file => /^栖间-自动备份-每日-/.test(file.name)
+      const capacityFailure=/空间不足|配额|quota|ENOSPC|no space|容量|超过.*上限/i.test(String(result?.error||''))
+      const expiredDaily = existing.filter(file => capacityFailure&&/^栖间-自动备份-每日-/.test(file.name)
         && now - (Number(file.modifiedAt) || 0) > RETENTION.dailyKeepDays * 864e5)
       let freed = 0
-      for (const file of expiredDaily) if (remove(file.name)) freed += Number(file.size) || 0
-      if (freed > 0) result = save(name, content)
+      for (const file of expiredDaily) if (remove(file.name)) {freed += Number(file.size) || 0;freedBeforeVerification++}
+      if (freed > 0) { attemptedName=name; result = save(name, content) }
       if (!result?.ok) {
+        if(result?.collision||result?.cleanupHandled)attemptedName=''
         const total = existing.reduce((s, f) => s + (Number(f.size) || 0), 0)
         throw new Error('备份写入失败（新份约 ' + formatBytes(content.length)
           + '，本机备份共 ' + formatBytes(total) + ' / 上限 ' + formatBytes(RETENTION.maxTotalBytes)
@@ -633,6 +665,7 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
     } else {
       for (const id of Object.keys(bundle.categories)) { await yieldToMain(); await decodeBundleCategory(bundle, id) }
     }
+    verifiedNew={mode,saved:[actualName],pruned:[],categories:Object.keys(bundle.categories)}
     // —— 到这里新份已验证可恢复，才允许记状态与轮换旧份 ——
     // 手动备份不更新增量基线/到期记录：手动文件被删后每日增量不能缺底。
     if (mode === 'weekly') state.lastWeeklyAt = now
@@ -640,18 +673,17 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
       state.lastDailyDate = backupDateKey(date)
       state.hashes = hashes
       state.lastError = null
-      if (!currentFingerprint && typeof fingerprint === 'function') {
-        try { currentFingerprint = String(await fingerprint() || '') } catch { /* 指纹取不到下次走全量判 */ }
-      }
-      if (currentFingerprint) state.fingerprint = currentFingerprint
-      writeBackupPlanState(storage, state)
+      // Never substitute a post-collection fingerprint for the actual collected data.
+      state.fingerprint = currentFingerprint
+      if(!saveRunState())return {...verifiedNew,warning:"新备份已校验，备份状态未能保存，本次不轮换旧份"}
     } else if (state.lastError) {
       state.lastError = null
-      writeBackupPlanState(storage, state)
+      if(!saveRunState())return {...verifiedNew,warning:"新备份已校验，备份状态未能保存，本次不轮换旧份"}
     }
     let index = readBundleIndex(storage).filter(entry => entry.name !== actualName)
     index.push(bundleIndexEntry(actualName, bundle))
-    const pruned = []
+    if(!writeBundleIndex(storage,index))return {...verifiedNew,warning:"新备份已校验，索引未能保存，本次不轮换旧份"}
+    const pruned = verifiedNew.pruned
     // 轮换只认回读验证过的完整恢复点：保护刚验证的新份；新份不是
     // 完整恢复点（每日增量）时，保护最新一份验证过的旧全量，无法
     // 确认（读不到）的全量也不删；一份验证过的都没有时所有全量都
@@ -673,10 +705,12 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
       for (const pruneName of retentionPrunePlan(after, { now, protect })) if (remove(pruneName)) pruned.push(pruneName)
     }
     if (pruned.length) index = index.filter(entry => !pruned.includes(entry.name))
-    writeBundleIndex(storage, index)
+    if(!writeBundleIndex(storage,index))return {...verifiedNew,warning:'备份已校验，索引更新未成功，可从文件重新索引'}
     onProgress?.({ stage: 'done', percent: 100, label: '备份完成' })
     return { mode, saved: [actualName], pruned, categories: Object.keys(bundle.categories) }
   } catch (error) {
+    // Once fully verified, housekeeping must never delete the new recovery point.
+    if(verifiedNew)return {...verifiedNew,warning:'备份已写入并校验，后续索引或轮换未完整结束：'+String(error?.message||error)}
     // 失败收尾：本次残文件清掉（不能冒充恢复点、也不能让到期判断
     // 误以为已存），旧备份一份不动，原因明示。
     let cleanupNote = ''
@@ -685,7 +719,7 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
       catch { cleanupNote = '；本次未校验通过的文件未能删除：' + attemptedName }
     }
     const reason = error instanceof Error ? error.message : String(error)
-    const message = reason + '；旧恢复点已保留，未清理任何旧备份' + cleanupNote
+    const message = reason + (freedBeforeVerification?'；旧完整恢复点未清理，但已腾出 '+freedBeforeVerification+' 份过期每日增量':'；旧恢复点已保留，未清理任何旧备份') + cleanupNote
     let notice = ''
     if (mode === 'daily' || mode === 'weekly') {
       state.lastError = { at: now, mode, message }
@@ -700,7 +734,7 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
           notice = backupFailureNotice(files, verified)
         } catch { notice = backupFailureNotice([], []) }
       }
-      writeBackupPlanState(storage, state)
+      saveRunState()
     }
     const failure = new Error(message, { cause: error })
     if (notice) failure.notice = notice

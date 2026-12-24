@@ -8,7 +8,7 @@
 // 本地模式后端垫片：未配置服务器地址时，/api/* 全部由浏览器内 LocalBackend 应答。
 // 只依赖 timeContext.mjs，不会与本模块形成循环引用。
 import { localHandle, localAttachmentUrl } from './localBackend.mjs'
-import { leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 import { recordUserNotice } from './safeMode.mjs'
 
 export const API_BASE_STORAGE_KEY = 'ai-home.apiBaseOverride'
@@ -30,7 +30,7 @@ export function setSessionToken(token) {
   // journal 禁写（rescan 82c0 P1-2 removeItem/凭证路）：恢复未
   // 完成期间会话 token 不落盘拼代，退回仅 Cookie 模式并明示。
   try {
-    if (typeof localStorage !== 'undefined' && leftoverRestoreJournal(localStorage)) {
+    if (typeof localStorage !== 'undefined' && ordinaryRestoreWriteError(localStorage)) {
       recordUserNotice('上次恢复未完成，登录凭证未保存（仅 Cookie 会话），请先完成恢复', '存储落盘')
       return false
     }
@@ -40,7 +40,7 @@ export function setSessionToken(token) {
 }
 export function clearSessionToken() {
   try {
-    if (typeof localStorage !== 'undefined' && leftoverRestoreJournal(localStorage)) {
+    if (typeof localStorage !== 'undefined' && ordinaryRestoreWriteError(localStorage)) {
       recordUserNotice('上次恢复未完成，登录凭证未清除，请先完成恢复后重新退出登录', '存储落盘')
       return false
     }

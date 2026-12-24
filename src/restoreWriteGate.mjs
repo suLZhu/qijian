@@ -163,8 +163,18 @@ export function restoreJournalError(action = '写入') {
 // 存储层统一禁写检查（rescan P1-4）：各写路径入口调用，残留
 // journal 期间明示抛错；恢复自身写入传 restoreBypass:true。
 export function assertNoLeftoverRestoreJournal(storage, action = '写入', options = {}) {
-  if (options?.restoreBypass || !storage) return
-  if (leftoverRestoreJournal(storage)) throw restoreJournalError(action)
+  if (options?.restoreBypass) return
+  const error = ordinaryRestoreWriteError(storage, action)
+  if (error) throw error
+}
+// 普通写入三个窗口必须同一口径：当前恢复、提交待刷新、重启残留。
+// 保留 leftoverRestoreJournal 专用于检查是否需要重做恢复，不能拿它
+// 当普通写闸（它刻意排除本进程自己的 journal）。
+export function ordinaryRestoreWriteError(storage, action = '写入') {
+  if (isRestoreWriteGateActive()) return restoreWriteGateError(action)
+  if (isRestoreCommittedAwaitingReload()) return restoreCommittedError(action)
+  if (storage && leftoverRestoreJournal(storage)) return restoreJournalError(action)
+  return null
 }
 // 人工出口（rescan P1-5）：确认放弃重做恢复、接受当前可能拼代的
 // 状态时清 journal 解禁。必须显式 acknowledged，避免误触/程序

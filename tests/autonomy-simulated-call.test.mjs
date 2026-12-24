@@ -1,3 +1,6 @@
+import { afterEach as afterTestPage } from 'node:test'
+import { clearRestoreCommittedForTests as simulatePageReload } from '../src/restoreWriteGate.mjs'
+afterTestPage(simulatePageReload)
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
@@ -85,6 +88,7 @@ test('cooldown is backed up, restored lease is inert, and rescheduling does not 
   assert.equal(restoredState.allowCalls,true);assert.equal(restoredState.callCooldownUntil,now+PULSE_CALL_COOLDOWN_MS)
   assert.equal(restoredState.runId,'');assert.equal(restoredState.nextAt,0)
   assert.equal(pulseStateForRestore(JSON.stringify({...restoredState,allowCalls:undefined})).allowCalls,false)
+  simulatePageReload()
   let decisions=0
   const runtime=createPulseRuntime({storage:restored,now:()=>now,decide:ctx=>{
     decisions++;assert(!ctx.eligible.includes('call'));return choice

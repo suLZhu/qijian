@@ -1,3 +1,7 @@
+import {TRAVEL_KEY,validTravelState} from './travelGame.mjs'
+import {QUESTIONS_KEY,validQuestionsState} from './questionsGame.mjs'
+import {SNACKS_KEY,validSnacksState} from './snacksGame.mjs'
+import {FISH_KEY,validFishState} from './fishpond.mjs'
 // 分类备份：模型 / 记忆 / 聊天 / 整体。纯逻辑放这里，文件落盘由原生桥或浏览器下载完成。
 import { pulseOwnerFromStorageKey } from './autonomyPulse.mjs'
 import { PULSE_SURFACE_STORAGE_KEY } from './pulseSurfaces.mjs'
@@ -119,6 +123,10 @@ const CORE_RESTORE_KEYS = {
   'ai-home.miniPhone.v1': isPlainObject,
   'ai-home.study.v1': isPlainObject,
   'ai-home.candy.v1': isPlainObject,
+  [FISH_KEY]: validFishState,
+  [TRAVEL_KEY]: validTravelState,
+  [QUESTIONS_KEY]: validQuestionsState,
+  [SNACKS_KEY]: validSnacksState,
   'ai-home.local.memoryRecords': Array.isArray,
 }
 export const RESTORE_CORE_KEYS = Object.keys(CORE_RESTORE_KEYS)

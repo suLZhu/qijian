@@ -15,6 +15,7 @@ import {PaperPanel} from './WindowHome'
 import {SoftSelect} from './SoftSelect'
 import {MaskedInput} from './MaskedInput'
 import './RelayBalanceWidget.css'
+import {PhoneObjectIcon} from './PhoneObjectIcon'
 
 // 中转账本（公共小手机底栏末位，两位助手共用）：
 // - 自动关联已配置供应商按站点分组，余额按需查；本地调用记录复用
@@ -363,7 +364,7 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
     ?<button type="button" className="phone-app-icon relay-balance-entry"
         aria-label={'中转账本'+(hasLow?'（有低余额）':'')} title="中转账本"
         onClick={()=>{setVendors(readVendors());setOpen(true)}}>
-        <IconLedger size={24}/>{hasLow&&<i className="relay-balance-dot" aria-hidden="true"/>}
+        <PhoneObjectIcon kind="ledger"><IconLedger size={24}/></PhoneObjectIcon>{hasLow&&<i className="relay-balance-dot" aria-hidden="true"/>}
       </button>
     :<button type="button" className="mini-public-app relay-balance-entry"
         aria-label={'中转账本'+(hasLow?'（有低余额）':'')}

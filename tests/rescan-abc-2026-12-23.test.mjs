@@ -1,3 +1,6 @@
+import { afterEach as afterTestPage } from 'node:test'
+import { clearRestoreCommittedForTests as simulatePageReload } from '../src/restoreWriteGate.mjs'
+afterTestPage(simulatePageReload)
 // rescan 9c0d 残留 P1 A/B/C 故障注入行为测：
 // A safeLocalSet 字符串空写绕守卫；B journal 禁写数据类旁路；
 // C journal 出口与 scope 洗白。全部真实行为断言（注入损坏原文、

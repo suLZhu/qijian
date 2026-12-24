@@ -1,6 +1,6 @@
 import { validateBackgroundOutput, validateBackgroundText } from './backgroundOutput.mjs'
 import { parseStoredJson, preserveCorruptRaw, preserveCorruptRawOk } from './corruptBackup.mjs'
-import { isRestoreWriteGateActive, leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 import { wakeDeferredAlarms } from './autonomyLife.mjs'
 // Local affect and scheduling state. No network and no memory writes in this module.
 // A persisted claim gates a model decision; only the host can perform a whitelisted action.
@@ -92,7 +92,7 @@ function save(assistantId,state,storage){
   if(!key||!storage)return false
   // journal 禁写（P1-4）：恢复进行中/上次恢复未完成
   // 时不落盘，不把恢复前状态写回拼代。
-  if(isRestoreWriteGateActive()||leftoverRestoreJournal(storage))return false
+  if(ordinaryRestoreWriteError(storage))return false
   try{
     const raw=storage.getItem(key)
     // 裸写守卫（P1-2）：原文损坏且保留失败时拒绝覆盖，不抹原文。

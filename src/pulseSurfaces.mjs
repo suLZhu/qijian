@@ -1,5 +1,5 @@
 import {hasUnresolvedMemoryWork} from './memoryWorkState.mjs'
-import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
 import {HOME_PHRASE_FAILURE_RETRY_MS,HOME_PHRASE_RETRY_MS,nextHomePhraseRefresh,normalizeHomePhrases,parseHomePhrases} from './homePhrases.mjs'
 
 // The assistant's authored life stays separate from companionship memory.
@@ -57,7 +57,7 @@ export function readPulseThreads(assistantId,storage=globalThis.localStorage,tag
 }
 function write(storage,key,value,assistantId){
   if(!storage)return false
-  if(leftoverRestoreJournal(storage))return false // 残留 journal 期间生活面状态不落盘拼代
+  if(ordinaryRestoreWriteError(storage))return false // 残留 journal 期间生活面状态不落盘拼代
   try{storage.setItem(key,JSON.stringify(value))}catch{return false}
   notifyPulseSurfaceChanged(assistantId)
   return true

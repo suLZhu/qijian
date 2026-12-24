@@ -8,7 +8,7 @@ import { appVersion } from './nativeSystem.mjs'
 import { MEMORY_DATABASE, MEMORY_DB_VERSION, memoryTombstoneOf, warmupLocalMemory } from './memoryDatabase.mjs'
 import { DIRECTORY_STATE_KEY, JOURNALED_TABLES, OUTBOX, JOURNAL_META, directoryState, enqueueJournalEvent } from './memoryJournal.mjs'
 import { createFixedSnapshot, parseFixedSnapshot, createLogSegment, parseLogSegment, replayFixedLogs, sha256, textEncoder, validateFixedPayload, fixedPayloadScopes, chatJournalRows } from './fixedMemoryFormat.mjs'
-import { assertNoLeftoverRestoreJournal, leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { assertNoLeftoverRestoreJournal, ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 
 const CHAT_KEYS={assistants:'ai-home.assistants',conversations:'ai-home.conversations',activeConversationIds:'ai-home.activeConversationIds'}
 const STATUS_KEY='ai-home.fixedMemoryStatus'
@@ -262,7 +262,7 @@ export async function bindFixedDirectory({bridge=memoryDirectoryBridge()}={}) {
 let lastFlushedChatRef=null,lastFlushedAssistantsRaw=null,lastFlushedActiveRaw=null,lastFlushedEpoch=''
 export function flushFixedDirectory({bridge=memoryDirectoryBridge(),storage=globalThis.localStorage,db}={}) {
   return serialized(async()=>{
-    if (leftoverRestoreJournal(storage)) return 0 // 混合状态不导出增量日志拼代
+    if (ordinaryRestoreWriteError(storage)) return 0 // 混合状态不导出增量日志拼代
     const state=directoryState(storage)
     if (!bridge || !state || state.needsBaseline) return 0
     const status=await bridge.status()

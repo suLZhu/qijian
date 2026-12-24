@@ -4,7 +4,7 @@
 import { parseStoredJson, preserveCorruptRaw, preserveCorruptRawOk } from './corruptBackup.mjs'
 import { lockPermissions } from './appLockPlay.mjs'
 import { backgroundRetryGate } from './backgroundOutput.mjs'
-import { isRestoreWriteGateActive, leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 export const LIFE_STORAGE_PREFIX = 'qijian.autonomyLife.v1.'
 export const LIFE_EVENT = 'qijian:autonomy-life-changed'
 const MIN = 60_000, HOUR = 60 * MIN
@@ -188,9 +188,8 @@ function save(id, state, storage) {
   const k = keyOf(id); if (!k || !storage) return false
   // journal 禁写（P1-4）：恢复进行中/上次恢复未完成时
   // 本模块一律不落盘，不把恢复前状态写回拼代；调用方拿 false 明示。
-  // 已提交等刷新窗口不拦：本模块每次都读落盘真值再改写，派生自
-  // 恢复后数据，不像排队 flush 那样携带恢复前快照。
-  if (isRestoreWriteGateActive() || leftoverRestoreJournal(storage)) return false
+  // 提交到刷新之间也拒绝：旧页面的异步回合可能携带恢复前状态。
+  if (ordinaryRestoreWriteError(storage)) return false
   try {
     const raw = storage.getItem(k)
     // 裸写守卫（P1-2）：已存原文损坏时先确认保留成功，保留失败

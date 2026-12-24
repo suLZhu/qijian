@@ -29,7 +29,7 @@ try{
  await wait(()=>q('button[aria-label="打开小手机"]'),'没有小手机入口');q('button[aria-label="打开小手机"]').click()
  await wait(()=>q('[data-space="public"]')&&q('.mini-public-apps'),'未默认落公共页')
  const labels=[...document.querySelectorAll('.mini-public-apps button')].map(b=>b.getAttribute('aria-label')||b.textContent.trim())
- if(labels.join()!=='糖罐,共读小屋,夜梦回响')throw Error('公共网格不对:'+labels)
+ if(labels.join()!=='糖罐,共读小屋,夜梦回响,游戏屋')throw Error('公共网格不对:'+labels)
  const dockLabels=[...document.querySelectorAll('.phone-launcher-dock button')].map(b=>b.getAttribute('aria-label'))
  if(dockLabels.join()!=='聊天,通话,记忆回廊,中转账本')throw Error('公共底栏不对:'+dockLabels)
  if(document.body.textContent.includes('小游戏与自主足迹'))throw Error('小游戏占位应去掉')

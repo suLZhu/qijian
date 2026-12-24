@@ -71,6 +71,15 @@ function useStudyState(){
   return {state:loaded.state,broken:loaded.broken,warmed,canWrite,mutate,notice,setNotice}
 }
 
+// CSS-drawn books and lamp: decorative only, no image payload or hit area.
+function StudyShelfIllustration(){
+  return <div className="qj-study-art" aria-hidden="true">
+    <i className="qj-study-lamp"/>
+    <span className="qj-study-art-books"><i/><i/><i/><i/></span>
+    <span className="qj-study-art-shelf"/>
+  </div>
+}
+
 type ItemDraft={id:string|null;kind:string;title:string;body:string;folderId:string;tags:string}
 const emptyDraft=():ItemDraft=>({id:null,kind:'diary',title:'',body:'',folderId:'',tags:''})
 
@@ -141,9 +150,14 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
     ?'已分享给'+item.sharedTo.map(id=>readerName(assistants,id,userName)).join('、'):'未分享'
   return <section className="qj-study" aria-label="书房">
     <div className="qj-study-head">
-      <span><IconBook size={18}/> {scope.name}的书房</span>
-      <button type="button" disabled={!canWrite} onClick={()=>{setDraft(emptyDraft());setOpenId(null)}}>
-        <IconPlus size={15}/> 新单件</button>
+      <div className="qj-study-head-copy">
+        <small className="qj-study-kicker"><IconLock size={12}/> 私人藏书室</small>
+        <span className="qj-study-title">{scope.name}的书房</span>
+        <span className="qj-study-tally">{study.items.length} 件收藏 · {study.folders.length} 个文件夹</span>
+        <button className="qj-study-new" type="button" disabled={!canWrite} onClick={()=>{setDraft(emptyDraft());setOpenId(null)}}>
+          <IconPlus size={15}/> 新单件</button>
+      </div>
+      <StudyShelfIllustration/>
     </div>
     <p className="qj-study-note">两人书房默认不互开，未分享的单件对方读不到；你在这里分区查看。单件可分享给你或对方。</p>
     {broken&&<p role="alert" className="qj-study-alert">书房/共读数据损坏：原文已保留，暂停改动，不会用空书房覆盖。</p>}
@@ -222,8 +236,9 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
       </div>
       <input className="qj-study-search" aria-label="搜索书房" placeholder="搜标题或正文"
         value={query} onChange={e=>setQuery(e.currentTarget.value)}/>
-      {items.length?<ul className="qj-study-list">{items.map(item=><li key={item.id}>
+      {items.length?<ul className="qj-study-list qj-study-private-list">{items.map(item=><li key={item.id} data-study-kind={item.kind}>
         <button type="button" onClick={()=>setOpenId(item.id)}>
+          <span className="qj-study-cover" aria-hidden="true"><IconBook size={16}/></span>
           <span className="qj-study-item-main"><b>{item.title}</b>
             <small>{item.body.replace(/\s+/g,' ').trim().slice(0,80)||'（无正文）'}</small></span>
           <span className="qj-study-item-side">
@@ -393,9 +408,14 @@ export function CoreadRoom({assistants,userName='我'}:{assistants:Assistant[];u
   }
   return <section className="qj-study qj-coread" aria-label="共读小屋">
     <div className="qj-study-head">
-      <span><IconBook size={18}/> 共读小屋</span>
-      {!book&&<button type="button" disabled={!canWrite}
-        onClick={()=>setAdding(value=>!value)}><IconPlus size={15}/> 上架一本书</button>}
+      <div className="qj-study-head-copy">
+        <small className="qj-study-kicker"><IconBook size={13}/> 共同书架</small>
+        <span className="qj-study-title">共读小屋</span>
+        <span className="qj-study-tally">{state.shelf.books.length} 本书 · 各自慢慢读</span>
+        {!book&&<button className="qj-study-new" type="button" disabled={!canWrite}
+          onClick={()=>setAdding(value=>!value)}><IconPlus size={15}/> 上架一本书</button>}
+      </div>
+      <StudyShelfIllustration/>
     </div>
     <p className="qj-study-note">三人共同书架，各自独立进度与批注；未读到位置的公开批注默认遮蔽防剧透。</p>
     {broken&&<p role="alert" className="qj-study-alert">书房/共读数据损坏：原文已保留，暂停改动，不会用空书架覆盖。</p>}
@@ -530,8 +550,9 @@ export function CoreadRoom({assistants,userName='我'}:{assistants:Assistant[];u
           <button type="submit" disabled={!canWrite||!draft.text.trim()}>粘贴上架</button>
         </div>
       </form>}
-      {state.shelf.books.length?<ul className="qj-study-list">{state.shelf.books.map(row=><li key={row.id}>
+      {state.shelf.books.length?<ul className="qj-study-list qj-coread-shelf">{state.shelf.books.map(row=><li key={row.id}>
         <button type="button" onClick={()=>openBook(row)}>
+          <span className="qj-study-cover" aria-hidden="true"><IconBook size={16}/></span>
           <span className="qj-study-item-main"><b>《{row.title}》{row.author?' · '+row.author:''}</b>
             <small>{row.note||('共 '+row.chapters.length+' 章 · '+row.totalChars+' 字')}</small>
             <small>{[USER_READER_ID,...assistants.map(a=>a.id)]

@@ -1,3 +1,6 @@
+import { afterEach as afterTestPage } from 'node:test'
+import { clearRestoreCommittedForTests as simulatePageReload } from '../src/restoreWriteGate.mjs'
+afterTestPage(simulatePageReload)
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {collectBackupLocal,localKeysForRestore,makeBackupEnvelope,parseBackup} from '../src/backups.mjs'
@@ -54,6 +57,8 @@ test('full JSON backup restores both assistant switches, exact pulse values and 
   assert.deepEqual(readPulseSurface(A,original),before.aSurface)
   assert.deepEqual(readPulseSurface(B,original),before.bSurface)
 
+  // A new page/runtime starts only after the restored page has reloaded.
+  simulatePageReload()
   let calls=0
   const now=at+48*60*60*1000
   const runtime=createPulseRuntime({storage:original,now:()=>now,random:()=>0,decide:()=>{calls++},apply:()=>{throw Error('must not replay')}})

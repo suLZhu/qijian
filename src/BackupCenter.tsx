@@ -602,7 +602,8 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         save: saveBackupFile, read: readBackupFile, remove: deleteBackupFile,
         build: buildBackupPayload, forceMode: 'manual',
       })
-      setMessage('手动备份已存（全部分类，压缩）' + (result.pruned.length ? '，清理过期自动备份 ' + result.pruned.length + ' 份' : ''))
+      if(!result.saved.length)throw new Error('没有生成已校验的备份：'+(result.skipped==='unavailable'?'本机备份服务不可用':result.skipped==='busy'?'已有备份正在运行，请稍后重试':'备份未完成'))
+      setMessage(result.warning||('手动备份已存（全部分类，压缩）' + (result.pruned.length ? '，清理过期自动备份 ' + result.pruned.length + ' 份' : '')))
       await refreshFiles()
     } catch (err) {
       setError(err instanceof Error ? err.message : '备份失败')

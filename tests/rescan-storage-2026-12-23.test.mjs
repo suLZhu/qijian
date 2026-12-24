@@ -1,3 +1,6 @@
+import { afterEach as afterTestPage } from 'node:test'
+import { clearRestoreCommittedForTests as simulatePageReload } from '../src/restoreWriteGate.mjs'
+afterTestPage(simulatePageReload)
 // rescan e652 存储组故障注入行为测：形状损坏/守卫过严/journal
 // 禁写与小恢复不洗白/冷启动 GET 未交付/指纹 customAssets。
 // 全部真实行为断言（注入损坏原文、配额满、残留 journal），

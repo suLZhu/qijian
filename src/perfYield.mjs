@@ -17,18 +17,21 @@ export const yieldToMain = () => new Promise(resolve => {
 })
 // 等到真 idle 且距上次交互至少 quietMs；无 requestIdleCallback 时退化为定时检查。
 // 不设强制超时：用户一直在操作就一直等（下次启动/下个周期还会再试）。
-export async function waitForQuietIdle({ quietMs = 4000, pollMs = 1500, signal } = {}) {
+export async function waitForQuietIdle({ quietMs = 4000, pollMs = 1500, signal, foregroundOnly = false } = {}) {
   watchInteractions()
   for (;;) {
     if (signal?.aborted) return false
-    if (typeof document !== 'undefined' && document.hidden) return true
+    if (typeof document !== 'undefined' && document.hidden) return !foregroundOnly
     const quietFor = msSinceInteraction()
     if (quietFor >= quietMs) {
       if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
         const idle = await new Promise(resolve => {
-          const id = window.requestIdleCallback(() => resolve(true), { timeout: 2000 })
-          setTimeout(() => { window.cancelIdleCallback?.(id); resolve(false) }, 2100)
+          const win = window
+          let timer
+          const id = win.requestIdleCallback(() => { clearTimeout(timer); resolve(true) }, { timeout: 2000 })
+          timer = setTimeout(() => { win.cancelIdleCallback?.(id); resolve(false) }, 2100)
         })
+        if (signal?.aborted || (foregroundOnly && typeof document !== 'undefined' && document.hidden)) return false
         if (idle && msSinceInteraction() >= quietMs) return true
       } else return true
     }

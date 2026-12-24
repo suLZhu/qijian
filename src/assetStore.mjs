@@ -9,7 +9,7 @@
 //   - 成功读过之后保存才是权威（用户真清空照常生效）；
 //   - 保存前严格重读已存值，读失败明示抛错不覆盖未知状态。
 import { preserveCorruptRaw } from './corruptBackup.mjs'
-import { assertNoLeftoverRestoreJournal, leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { assertNoLeftoverRestoreJournal, ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 
 const DB_NAME = 'ai-home-assets'
 const STORE = 'kv'
@@ -37,7 +37,7 @@ export function customAssetsFingerprint(assets) {
 }
 function stampCustomAssetsFingerprint(assets) {
   try {
-    if (typeof localStorage !== 'undefined' && !leftoverRestoreJournal(localStorage))
+    if (typeof localStorage !== 'undefined' && !ordinaryRestoreWriteError(localStorage))
       localStorage.setItem(CUSTOM_ASSETS_FINGERPRINT_KEY, customAssetsFingerprint(assets))
   } catch { /* 戳写不进时指纹可能误判不变，下次保存/读取再补 */ }
 }
@@ -100,6 +100,7 @@ export async function saveCustomAssets(assets) {
       if (typeof value === 'string' ? value.length > 0 : value != null && value !== '') next[key] = value
   }
   const db = await openDb()
+  assertNoLeftoverRestoreJournal(typeof localStorage !== 'undefined' ? localStorage : null, '主题素材写入')
   await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite')
     tx.objectStore(STORE).put(next, ASSETS_KEY)
@@ -143,6 +144,7 @@ export async function writeStoredCustomAssets(value, { restoreBypass = false } =
     assertNoLeftoverRestoreJournal(typeof localStorage !== 'undefined' ? localStorage : null, '主题素材写入')
   if (value !== null && (typeof value !== 'object' || Array.isArray(value))) throw new Error('主题素材备份无效')
   const db = await openDb()
+  if (!restoreBypass) assertNoLeftoverRestoreJournal(typeof localStorage !== 'undefined' ? localStorage : null, '主题素材写入')
   await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
     if (value === null) store.delete(ASSETS_KEY); else store.put(value, ASSETS_KEY)

@@ -7,6 +7,10 @@ import android.content.res.Resources;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import androidx.appcompat.app.AlertDialog;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
@@ -39,7 +43,7 @@ public class MainActivity extends BridgeActivity {
     private static volatile long wakeAckToken = 0L;
     static long nudgeAutonomyWake() {
         MainActivity activity = current.get();
-        if (activity == null || activity.isDestroyed() || activity.isFinishing()) return 0L;
+        if (activity == null || activity.isDestroyed() || activity.isFinishing() || activity.rendererGone) return 0L;
         long token = System.currentTimeMillis();
         wakeNudgeToken = token;
         activity.evalJs("window.dispatchEvent(new CustomEvent('qijian-autonomy-wake',{detail:{token:" + token + "}}))");
@@ -58,9 +62,39 @@ public class MainActivity extends BridgeActivity {
     //   - Web 层用 min-height、允许换行、百分比气泡宽度承接放大，不靠禁止缩放换稳定。
     private static final String FONT_PREFS = "aihome.font";
     private Float appFontFactor = null;
-    // 渲染进程崩溃兜底的节流标记：5 秒内二次触发说明新 WebView 的渲染内容本身会崩，
-    // 此时不再自动重建（否则死循环刷屏），页面停留白屏，用户重开 App 即可恢复。
-    private long lastRenderGoneAt = 0L;
+    // Renderer death is terminal for that WebView. Never post recovery to the
+    // dead view, and keep the crash-loop throttle across Activity recreation.
+    private static long lastAutoRendererRecoveryAt = 0L;
+    private final Handler rendererRecoveryHandler = new Handler(Looper.getMainLooper());
+    private volatile boolean rendererGone = false;
+    private boolean rendererRecoveryScheduled = false;
+    private AlertDialog rendererRecoveryDialog;
+    private void scheduleRendererRecovery() {
+        if (!rendererGone || rendererRecoveryScheduled || isFinishing() || isDestroyed()) return;
+        rendererRecoveryScheduled = true;
+        rendererRecoveryHandler.post(() -> {
+            rendererRecoveryScheduled = false;
+            if (!rendererGone || isFinishing() || isDestroyed()
+                || !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return;
+            if (rendererRecoveryDialog != null && rendererRecoveryDialog.isShowing()) return;
+            long now = SystemClock.elapsedRealtime();
+            if (lastAutoRendererRecoveryAt == 0L || now - lastAutoRendererRecoveryAt >= 5000L) {
+                lastAutoRendererRecoveryAt = now;
+                recreate();
+                return;
+            }
+            // Repeated failures must give a native, actionable recovery screen
+            // rather than leave the user on an irrecoverably blank WebView.
+            rendererRecoveryDialog = new AlertDialog.Builder(this)
+                .setTitle("栖间页面需要重开")
+                .setMessage("页面渲染进程连续停止。可以重新打开界面，不会清除聊天记录、记忆或配置。")
+                .setCancelable(false)
+                .setPositiveButton("重新打开", (d,w) -> { lastAutoRendererRecoveryAt = SystemClock.elapsedRealtime(); recreate(); })
+                .setNegativeButton("退出栖间", (d,w) -> finish())
+                .create();
+            rendererRecoveryDialog.show();
+        });
+    }
 
     private float appFontFactor() {
         if (appFontFactor == null) {
@@ -82,13 +116,13 @@ public class MainActivity extends BridgeActivity {
 
     private void applyFontScaleToWebView() {
         WebView webView = (getBridge() != null) ? getBridge().getWebView() : null;
-        if (webView == null) return;
+        if (webView == null || rendererGone) return;
         float scale = Resources.getSystem().getConfiguration().fontScale;
         scale = scale * appFontFactor();
         if (scale < 0.70f) scale = 0.70f;
         if (scale > 1.90f) scale = 1.90f;
         final int zoom = Math.round(100 * scale);
-        webView.post(() -> webView.getSettings().setTextZoom(zoom));
+        webView.post(() -> { if (!rendererGone) webView.getSettings().setTextZoom(zoom); });
     }
 
     @Override
@@ -139,7 +173,7 @@ public class MainActivity extends BridgeActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (systemBridge != null) {
+        if (systemBridge != null && !rendererGone) {
             systemBridge.handleOpenIntent(intent);
             // singleTask can receive a fresh target without another visibility event.
             if (getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) systemBridge.onResume();
@@ -150,9 +184,13 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
-        if (webStartupRecovery != null) webStartupRecovery.start();
         PhoneCallService.setAppVisible(true);
         GenerationService.setAppVisible(true);
+        if (rendererGone) {
+            scheduleRendererRecovery();
+            return;
+        }
+        if (webStartupRecovery != null) webStartupRecovery.start();
         // 从后台回来 / 切主题后重新灌一次，防止页面重建丢失内联变量。
         injectSafeArea();
         applyFontScaleToWebView();
@@ -168,14 +206,23 @@ public class MainActivity extends BridgeActivity {
         super.onStop();
     }
 
+    @Override
+    public void onDestroy() {
+        rendererRecoveryHandler.removeCallbacksAndMessages(null);
+        if (rendererRecoveryDialog != null) rendererRecoveryDialog.dismiss();
+        if (webStartupRecovery != null) webStartupRecovery.stop();
+        super.onDestroy();
+    }
+
     /** 供 SystemBridge 复用：主 WebView 存在时同步执行一小段 JS。 */
     void evalJs(String js) {
         WebView webView = (getBridge() != null) ? getBridge().getWebView() : null;
-        if (webView == null) return;
-        webView.post(() -> webView.evaluateJavascript(js, null));
+        if (webView == null || rendererGone) return;
+        webView.post(() -> { if (!rendererGone) webView.evaluateJavascript(js, null); });
     }
 
     void desktopMiniChat(String mode, String owner, String conversation, String input, android.webkit.ValueCallback<String> callback) {
+        if (rendererGone) { callback.onReceiveValue(null); return; }
         WebView web = getBridge() == null ? null : getBridge().getWebView();
         android.net.Uri page = web == null || web.getUrl() == null ? null : android.net.Uri.parse(web.getUrl());
         if (isDestroyed() || isFinishing() || page == null || !"https".equals(page.getScheme()) || !"localhost".equals(page.getHost())) {
@@ -261,10 +308,11 @@ public class MainActivity extends BridgeActivity {
             // 用户视角只是页面刷新一次，聊天与本地存储不受影响。
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                long now = android.os.SystemClock.elapsedRealtime();
-                boolean recent = now - lastRenderGoneAt < 5000;
-                lastRenderGoneAt = now;
-                view.post(() -> { if (!recent) recreate(); });
+                rendererGone = true;
+                if (webStartupRecovery != null) webStartupRecovery.stop();
+                // The renderer can be killed while the user briefly switches
+                // apps. Defer recovery until resumed; do not wake the screen.
+                scheduleRendererRecovery();
                 return true;
             }
         });
@@ -272,7 +320,7 @@ public class MainActivity extends BridgeActivity {
 
     private void injectSafeArea() {
         WebView webView = (getBridge() != null) ? getBridge().getWebView() : null;
-        if (webView == null) return;
+        if (webView == null || rendererGone) return;
         String js = "(function(){var r=document.documentElement;if(!r)return;"
             + "r.style.setProperty('--native-safe-top','" + safeTopDp + "px');"
             + "r.style.setProperty('--native-safe-bottom','" + safeBottomDp + "px');"
@@ -281,7 +329,7 @@ public class MainActivity extends BridgeActivity {
             // 前端监听此事件重新应用安全区与键盘高度，不依赖某一帧的 visualViewport。
             + "try{window.dispatchEvent(new Event('aihome:insets'));}catch(e){}"
             + "})();";
-        webView.post(() -> webView.evaluateJavascript(js, null));
+        webView.post(() -> { if (!rendererGone) webView.evaluateJavascript(js, null); });
     }
 
     private void setDarkBarIcons(boolean darkIcons) {

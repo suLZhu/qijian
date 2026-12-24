@@ -1,7 +1,7 @@
 import {Capacitor,registerPlugin} from '@capacitor/core'
 import {lockPermissions,unlockCard,stashUnlockEvent} from './appLockPlay.mjs'
 import {validateBackgroundOutput,validateBackgroundText} from './backgroundOutput.mjs'
-import {isRestoreWriteGateActive,leftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
 
 const name='QijianAutonomousLock'
 let native
@@ -172,7 +172,7 @@ export function createAutonomousLockRuntime({
   // 拆分落盘，不再串账全局挡执法（P1-15）。
   let failureStreak=0,retryAfter=0
   const decisions=new Map()
-  const journalBlocked=store=>isRestoreWriteGateActive()||leftoverRestoreJournal(store)
+  const journalBlocked=store=>ordinaryRestoreWriteError(store)
   function didDecide(id,at){
     try{return decisions.get(id)===at||JSON.parse(storage()?.getItem(attemptsKey)||'{}')?.[id]===at}catch{return decisions.get(id)===at}
   }

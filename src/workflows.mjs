@@ -1,7 +1,7 @@
 // Workflow definitions and occurrence claims are one local record per workflow.
 // A claim is saved before executing anything; a crash never replays that slot.
 import {HEAVY_LOCAL_MERGED_EVENT,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
-import {isRestoreWriteGateActive,leftoverRestoreJournal,restoreJournalError} from './restoreWriteGate.mjs'
+import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
 export const WORKFLOW_EVENT='qijian:workflows-updated'
 export const WORKFLOW_STORAGE_KEY='ai-home.workflows.v1'
 const live=new Map()
@@ -77,8 +77,8 @@ function write(storage,rows,id){
     return pending
   }
   // journal 禁写（P1-4）：非重键路径（自定义 storage）同样不拼代。
-  if(isRestoreWriteGateActive()||leftoverRestoreJournal(storage))
-    throw restoreJournalError('工作流写入')
+  const blocked=ordinaryRestoreWriteError(storage,'工作流写入')
+  if(blocked)throw blocked
   storage.setItem(WORKFLOW_STORAGE_KEY,text)
   if(seq===writeSeq)lastWriteError=null
   lastWriteSettled=Promise.resolve('local')

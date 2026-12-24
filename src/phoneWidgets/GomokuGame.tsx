@@ -209,6 +209,7 @@ export function GomokuGame({person,id,onEvent}:{person:string;id:string;onEvent?
       {game.cells.map((stone,cell)=>{
         const row=Math.floor(cell/GOMOKU_SIZE)+1,column=cell%GOMOKU_SIZE+1
         return <button type="button" className="qj-gomoku-cell" key={cell} data-stone={stone||undefined}
+          data-last={saved.moves.at(-1)===cell?'true':undefined}
           data-star={(row===8&&column===8)||([4,12].includes(row)&&[4,12].includes(column))?'true':undefined}
           aria-label={`第${row}行第${column}列${stone?'，'+colorName[stone]:''}`}
           disabled={!!stone||!!game.winner||game.draw||waiting||whiteFailed} onClick={()=>play(cell)}>

@@ -4,7 +4,7 @@
 import { parseBackup } from './backups.mjs'
 import { verifyBackupManifest } from './backupManifest.mjs'
 import { requireBackupList } from './backupPlan.mjs'
-import { leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 
 export const AUTO_SNAPSHOT_STATE_KEY = 'qijian.autoSnapshot.v1'
 export const SNAPSHOT_TIERS = [
@@ -40,7 +40,7 @@ export function readAutoSnapshotState(storage) {
 export function writeAutoSnapshotState(storage, state) {
   // journal 禁写（rescan 82c0 P1-2 同类）：恢复未完成不更新
   // 自动快照状态拼代，返回 false 明示未保存。
-  if (leftoverRestoreJournal(storage)) return false
+  if (ordinaryRestoreWriteError(storage)) return false
   try { storage?.setItem(AUTO_SNAPSHOT_STATE_KEY, JSON.stringify(state)); return true } catch { return false /* 配额满时下次启动会重试 */ }
 }
 
@@ -135,7 +135,7 @@ export async function runAutoSnapshot({ people, storage, now = Date.now(), avail
     let attemptedName = name
     try {
       const result = save(name, content)
-      if (!result?.ok) throw new Error(result?.error || '快照写入失败')
+      if (!result?.ok) {if(result?.collision||result?.cleanupHandled)attemptedName='';throw new Error(result?.error || '快照写入失败')}
       const actualName = result.name || name
       attemptedName = actualName
       const back = read(actualName)

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {scopeAssistantBackup, mergeAssistantChatRestore} from '../src/backupAssistant.mjs'
 import {buildBackupPayload} from '../src/backupService.mjs'
 import {executeBackupRestore} from '../src/backupRestore.mjs'
+import {clearRestoreCommittedForTests} from '../src/restoreWriteGate.mjs'
+test.afterEach(() => clearRestoreCommittedForTests())
 import {makeBackupEnvelope} from '../src/backups.mjs'
 import {LEGACY_MEMORY_KEY as MEMORY} from '../src/memoryDatabase.mjs'
 

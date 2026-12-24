@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import App from '/src/App.tsx'
+import {createRoot} from 'react-dom/client'
+import {readFishState,startFishRound} from '/src/fishpond.mjs'
+const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
+const wait=(ms=45)=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,msg)=>{for(let i=0;i<200;i++){const val=await fn();if(val)return val;await wait()}throw Error(msg)}
+const click=async s=>(await until(()=>q(s),'missing '+s)).click()
+const clickText=async text=>(await until(()=>all('button').find(b=>b.textContent.trim()===text),'missing '+text)).click()
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const value=(input,text)=>{Object.getOwnPropertyDescriptor(input instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(input,text);input.dispatchEvent(new Event('input',{bubbles:true}))}
+const original=window.fetch,root=createRoot(q('#app')),calls=[]
+const a='assistant-yanweixi',b='assistant-yanshuo',chat='fish-chat',endpoint='https://fish.fixture.invalid/v1'
+const secret='夹具蓝玉风筝',groupSecret='夹具银色水滴',escapeSecret='夹具桃花扇'
+let replyText='今晚见到'+secret,forbidden=secret
+try{
+ const at=new Date(Date.now()-86400000).toISOString()
+ const state={assistants:[{id:a,name:'甲助手',createdAt:at},{id:b,name:'乙助手',createdAt:at}],conversations:{[a]:[{id:chat,title:'鱼塘聊天',updatedAt:at,messages:[]}],[b]:[{id:'other-chat',title:'另一窗',updatedAt:at,messages:[]}]},activeConversationIds:{[a]:chat,[b]:'other-chat'},modelConfig:{[a]:{endpoint,model:'mock'},[b]:{endpoint,model:'mock'}},apiKey:{[a]:'fixture-a',[b]:'fixture-b'},chatDisplay:{toolsEnabled:false,historyMode:'lean',timeEnabled:false}}
+ for(const [k,v] of Object.entries(state))localStorage.setItem('ai-home.'+k,JSON.stringify(v))
+ window.fetch=async(url,init)=>{
+   if(new URL(String(url),location.href).origin===location.origin)return original(url,init)
+   check(String(url)===endpoint+'/chat/completions','unexpected provider '+url)
+   const request=JSON.parse(init.body);calls.push(request)
+   if(forbidden)check(!JSON.stringify(request).includes(forbidden),'secret leaked in REAL outgoing request')
+   if(request.stream)return new Response('data: '+JSON.stringify({choices:[{delta:{content:replyText}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+   return Response.json({choices:[{message:{content:replyText}}]})
+ }
+ root.render(React.createElement(App))
+ await click('.qj-home-chat-entry[aria-label="打开甲助手的会话"]')
+ await click('button[aria-label="打开小手机"]');await click('.mini-public-apps [aria-label="游戏屋"]')
+ await click('.fish-game-card')
+ value(await until(()=>q('.fish-label input'),'secret field missing'),secret)
+ await clickText('藏好秘密，去钓鱼')
+ await until(()=>q('.qj-chat')?.dataset.conversationId===chat&&q('.fish-chat-notice')?.textContent.includes('垂钓中'),'wrong game chat route')
+ check(!q('.qj-chat').textContent.includes(secret),'secret displayed in chat')
+ value(await until(()=>q('.qj-compose-input'),'composer missing'),'晚上看见什么？')
+ await click('[aria-label="发送"]:not(:disabled)')
+ await until(()=>readFishState().records[0]?.result==='caught','ordinary completed answer did not win')
+ check(readFishState().records[0].winner===a,'wrong winner');check(calls.length>=1,'provider never called')
+ forbidden=null;replyText='你好。'
+ startFishRound({pond:'浪漫',target:escapeSecret,conversationId:chat,players:[a]})
+ value(await until(()=>q('.qj-compose-input'),'composer missing'),escapeSecret)
+ await click('[aria-label="发送"]:not(:disabled)')
+ await until(()=>readFishState().records[0]?.result==='escaped','user first did not lose')
+ await until(()=>!q('[aria-label="停止生成"]'),'assistant not done')
+ // Real group entry and reply path, no model-visible target.
+ const scope='circle:'+JSON.stringify([a,b].sort());startFishRound({pond:'未来',target:groupSecret,conversationId:scope,players:[a,b]})
+ forbidden=groupSecret;replyText='今天我看到'+groupSecret
+ window.dispatchEvent(new CustomEvent('qijian:open-circle'))
+ value(await until(()=>q('.qj-circle-chat .qj-compose-input'),'group composer missing'),'你们今天看到什么？')
+ await click('[aria-label="发送群聊消息"]:not(:disabled)')
+ await until(()=>readFishState().records[0]?.conversationId===scope&&readFishState().records[0]?.result==='caught','group did not settle')
+ check([a,b].includes(readFishState().records[0].winner),'group winner invalid');check(readFishState().records.filter(r=>r.conversationId===scope).length===1,'duplicate group wins')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}finally{window.fetch=original;root.unmount()}
+</script></body></html>

@@ -3,8 +3,8 @@ import { createGmailMcpClient, disconnectGmail, isGmailAllowedTool, gmailLinked,
 import { createDouyinMcpClient, disconnectDouyin, isDouyinAllowedTool, douyinLinked, DOUYIN_MCP_URL } from './douyinMcp.mjs'
 import { LATENT_CONNECTION_NAME, LATENT_PEOPLE, isLatentAllowedTool, isLatentReadTool, isLatentToolAllowedInContext, latentTokenFor, latentAppendProblem, normalizeLatentUrl, publicMcpConnection, sanitizeLatentArguments } from './latentMcp.mjs'
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
-import {guardCorruptOverwrite, readStoredJsonGuarded, storedShapeValidator} from './corruptBackup.mjs'
-import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {guardCorruptOverwrite, readStoredJsonGuarded, storedShapeValidator, preserveCorruptRawDetailed} from './corruptBackup.mjs'
+import {assertNoLeftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {linkAbortSignals} from './requestAbort.mjs'
 import {normalizeToolArguments,repairKnownToolSchema} from './toolSchema.mjs'
 import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
@@ -96,10 +96,23 @@ function readJSON(key, fallback) {
   return readStoredJsonGuarded(s, key, fallback, localKeyShapeValidator(key, fallback)).value
 }
 
+// Tool permissions are a security boundary: a corrupt/unreadable policy list
+// is not the same as no policy. Never silently switch to the default auto mode.
+function readToolPoliciesStrict() {
+  const s=store()
+  if (!s) throw new Error('本地工具权限无法读取')
+  const rowShape = rows => Array.isArray(rows) && rows.every(row => row && typeof row.person==='string' && !!row.person && typeof row.tool==='string' && !!row.tool && ['auto','ask','deny'].includes(row.mode))
+  const raw=s.getItem(K.policies)
+  if(raw===null)return []
+  let rows
+  try{rows=JSON.parse(raw)}catch{/* invalid JSON is not empty permission state */}
+  if(!rowShape(rows)){preserveCorruptRawDetailed(s,K.policies,raw);throw new Error('本地工具权限损坏，已停止工具调用，请先恢复权限配置')}
+  return rows
+}
 function writeJSON(key, value) {
   const s = store()
   if (!s) throw new Error('本地存储不可用（隐私模式？）')
-  if (leftoverRestoreJournal(s)) throw new Error('上次备份恢复未完成，已拒绝写入（' + key + '）以免拼代；请重新完成一次恢复')
+  assertNoLeftoverRestoreJournal(s, '本地写入（' + key + '）')
   const guard = guardCorruptOverwrite(s, key, value, localKeyShapeValidator(key, value))
   if (guard.blocked) throw new Error('本地数据损坏（' + key + '）且原文无法保留，空写回已拒绝覆盖；请从备份恢复或清理存储后重试')
   s.setItem(key, JSON.stringify(value))
@@ -183,15 +196,8 @@ export async function localAttachmentsFingerprint() {
       mix(String(row.id || '') + ':' + String(row.mime || '') + ':')
       const data = typeof row.data === 'string' ? row.data : ''
       mix(data.length + ':')
-      // 指纹成本（P2）：只抽样头/中/尾各 4K，不再全量哈希每份
-      // 附件字节（大附件库每次备份检查都整库过一遍）。同长同抽样
-      // 替换的漏检由周全量兜底，与 localStorage 指纹同口径。
-      if (data.length <= 12288) mix(data)
-      else {
-        mix(data.slice(0, 4096))
-        mix(data.slice((data.length >> 1) - 2048, (data.length >> 1) + 2048))
-        mix(data.slice(-4096))
-      }
+      // 逐行完整哈希，避免同长附件在抽样区外修改却被跳过。
+      mix(data)
       mix(';')
       cursor.continue()
     }
@@ -204,11 +210,11 @@ export async function localAttachmentsFingerprint() {
 // 原子合并：只改备份提供的 id，返回这些 id 的旧值供后续操作失败时回滚。
 export async function applyLocalAttachments(records, {preserveExisting = false, replace = false, restoreBypass = false} = {}) {
   // journal 禁写（rescan P1-4）：恢复自身传 restoreBypass。
-  if (!restoreBypass && store() && leftoverRestoreJournal(store()))
-    throw new Error('上次备份恢复未完成，已拒绝附件写入以免拼代；请重新完成一次恢复')
+  assertNoLeftoverRestoreJournal(store(), '附件写入', {restoreBypass})
   if (!Array.isArray(records) || records.some(r => !r || !/^[0-9a-f-]{36}$/i.test(r.id) || typeof r.data !== 'string' || r.data.length > 32 * 1024 * 1024 || typeof r.mime !== 'string')) throw new Error('附件备份数据无效')
   if (new Set(records.map(r => r.id)).size !== records.length) throw new Error('附件备份包含重复编号')
   const db = await openAttDb()
+  assertNoLeftoverRestoreJournal(store(), '附件写入', {restoreBypass})
   return new Promise((resolve, reject) => {
     const tx = db.transaction(ATT_STORE, 'readwrite'), store = tx.objectStore(ATT_STORE), previous = []
     let failure
@@ -243,9 +249,9 @@ export async function applyLocalAttachments(records, {preserveExisting = false, 
 }
 
 export async function rollbackLocalAttachments(previous, { restoreBypass = false } = {}) {
-  if (!restoreBypass && store() && leftoverRestoreJournal(store()))
-    throw new Error('上次备份恢复未完成，已拒绝附件回滚写入以免拼代；请重新完成一次恢复')
+  assertNoLeftoverRestoreJournal(store(), '附件回滚', {restoreBypass})
   const db = await openAttDb()
+  assertNoLeftoverRestoreJournal(store(), '附件回滚', {restoreBypass})
   return new Promise((resolve, reject) => {
     const tx = db.transaction(ATT_STORE, 'readwrite'), store = tx.objectStore(ATT_STORE)
     for (const item of previous) {
@@ -1567,7 +1573,7 @@ export async function localHandle(path, init) {
     if (p === '/api/agent/policies' && method === 'GET') {
       const person = q.get('person') || ''
       if (!person) return json(400, { error: '人物身份无效' })
-      const policies = readJSON(K.policies, []).filter(x => x && x.person === person).map(({ tool, mode }) => ({ tool, mode }))
+      const policies = readToolPoliciesStrict().filter(x => x && x.person === person).map(({ tool, mode }) => ({ tool, mode }))
       return json(200, { policies })
     }
     if (p === '/api/agent/policies' && method === 'PUT') {
@@ -1577,7 +1583,7 @@ export async function localHandle(path, init) {
       if (!person) return json(400, { error: '人物身份无效' })
       if (!tool || tool.length > 200) return json(400, { error: '工具名无效' })
       if (!['auto', 'ask', 'deny'].includes(String(b.mode || ''))) return json(400, { error: '策略模式无效' })
-      const all = readJSON(K.policies, [])
+      const all = readToolPoliciesStrict()
       const existing = all.find(x => x && x.person === person && x.tool === tool)
       if (existing) existing.mode = String(b.mode)
       else all.push({ person, tool, mode: String(b.mode) })

@@ -1,3 +1,6 @@
+import { afterEach as afterTestPage } from 'node:test'
+import { clearRestoreCommittedForTests as simulatePageReload } from '../src/restoreWriteGate.mjs'
+afterTestPage(simulatePageReload)
 // 备份安全回归：新份写入→回读校验通过前不删旧恢复点；失败留旧份并
 // 报明原因；成功后才轮换；每日增量不冒充完整恢复；诊断数据不进备份。
 // 用临时目录真文件 + 假数据，恢复走 decode→merge→executeBackupRestore
@@ -15,7 +18,9 @@ import {
 import { runAutoSnapshot } from '../src/autoSnapshot.mjs'
 import { collectBackupLocal, localKeysForRestore, makeBackupEnvelope, parseBackup } from '../src/backups.mjs'
 import { attachBackupManifest } from '../src/backupManifest.mjs'
-import { executeBackupRestore } from '../src/backupRestore.mjs'
+import { executeBackupRestore as restoreInPage } from '../src/backupRestore.mjs'
+// Each fake restore here models a separate device/page; successful restore reloads it.
+async function executeBackupRestore(options){const result=await restoreInPage(options);simulatePageReload();return result}
 import { listBackupFiles, listBackupFilesStrict } from '../src/nativeSystem.mjs'
 
 

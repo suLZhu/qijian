@@ -1,3 +1,6 @@
+import type {GameReply} from './gameModuleTypes'
+import {buildGameReplyMessages,extractGameReply} from './gameReply.mjs'
+import {fishRoundToken,recordFishMessage} from './fishpond.mjs'
 import {avatarFrameThemeForPack} from './ThemeAvatarFrames'
 import {MaskedInput} from './MaskedInput'
 import {checkpointTaskDetails,routineTaskDetails,trialTaskDetails} from './taskChatLine.mjs'
@@ -834,36 +837,43 @@ export default function App() {
     // 长任务，固定 10s 触发正撞上用户刚进 App 操作的时刻。
     // 225：不再 idle 超时 30s 强制正点跑——等真正空闲且 8s 没交互才跑，
     // 用户一直在点就一直让行（下次打开再试）；打包/校验已分片 yield。
-    let cancelled=false,running=false,lastCheckAt=0
+    let cancelled=false,running=false,lastCheckAt=0,recheckOnVisible=false
+    const idleController=new AbortController()
     const check=()=>{ void (async()=>{
       // 挂载外检查（P2）：常开跨天/回前台也查到期，不只启动查
       // 一次；1 小时节流 + 在飞守卫，runBackupPlan 自己判到期。
-      if(running||Date.now()-lastCheckAt<3600000)return
-      running=true;lastCheckAt=Date.now()
+      if(cancelled||document.hidden||Date.now()-lastCheckAt<3600000)return
+      if(running){recheckOnVisible=true;return}
+      running=true
       try{
       const {waitForQuietIdle}=await import('./perfYield.mjs')
-      if(!await waitForQuietIdle({quietMs:8000})||cancelled)return
+      if(!await waitForQuietIdle({quietMs:8000,foregroundOnly:true,signal:idleController.signal})||cancelled||document.hidden)return
         const [{runBackupPlan},{buildBackupPayload,cheapBackupFingerprint},native]=await Promise.all([
           import('./backupPlan.mjs'),import('./backupService.mjs'),import('./nativeSystem.mjs'),
         ])
+        // Switching to the background during module loading must not start a
+        // large backup. Do not advance the throttle until a real check starts.
+        if(cancelled||document.hidden)return
+        lastCheckAt=Date.now()
         const result=await runBackupPlan({
           people:assistantsRef.current.map(a=>a.id),storage:localStorage,
           available:native.backupFilesAvailable,list:native.listBackupFilesStrict,
           save:native.saveBackupFile,read:native.readBackupFile,remove:native.deleteBackupFile,
-          build:buildBackupPayload,fingerprint:()=>cheapBackupFingerprint(localStorage),
+          build:buildBackupPayload,fingerprint:isLocalMode()?()=>cheapBackupFingerprint(localStorage):undefined,
         })
         if(result.saved.length||result.pruned?.length)bootLog('auto-backup',JSON.stringify(result))
+        if(result.warning)recordUserNotice(result.warning,'备份')
       }catch(error){
         bootLog('auto-backup-failed',String((error as Error)?.message||error))
         const notice=(error as any)?.notice
-        if(notice)void alertDialog(String(notice),'备份提醒')
-      }finally{running=false}
+        if(notice)void alertDialog(String(notice)+'\n\n原因：'+String((error as Error)?.message||'未知').slice(0,600),'备份提醒')
+      }finally{running=false;if(recheckOnVisible){recheckOnVisible=false;if(!cancelled&&!document.hidden)check()}}
     })() }
     const timer=setTimeout(check,10000)
     const interval=window.setInterval(()=>{if(!document.hidden)check()},6*3600000)
     const onVisible=()=>{if(!document.hidden)check()}
     document.addEventListener('visibilitychange',onVisible)
-    return ()=>{cancelled=true;clearTimeout(timer);window.clearInterval(interval);document.removeEventListener('visibilitychange',onVisible)}
+    return ()=>{cancelled=true;idleController.abort();clearTimeout(timer);window.clearInterval(interval);document.removeEventListener('visibilitychange',onVisible)}
   },[])
   const charactersRef = useRef(characters)
   useEffect(()=>{ charactersRef.current = characters },[characters])
@@ -2418,6 +2428,10 @@ export default function App() {
         : options.insertUser===false
           ? [...prev,assistantDraft]
           : [...(pendingUserId ? prev.filter(m => m.id !== pendingUserId && m.id !== pendingReplyId) : prev),userMessage,{...assistantDraft,nonFactual:asksForDream||undefined}],sendConversationId)
+    // Fishpond reads completed human/assistant posts only, never alters requests or history.
+    const fishOrdinaryTurn=!options.agent&&!options.onAnswer&&!options.regenerate&&!options.existingUserMessageId&&!options.desktopMiniChat&&options.insertUser!==false&&!asksForDream&&(currentMemoryScope()||!!options.pendingId)
+    const fishRoundId=fishOrdinaryTurn?fishRoundToken(sendConversationId,target,localStorage,options.pendingId?(pendingSendsRef.current[sendScope]?.createdAt??0):Date.now()):null
+    if(fishRoundId&&userMessage.id)recordFishMessage({roundId:fishRoundId,conversationId:sendConversationId,assistantId:target,messageId:userMessage.id,role:'user',text:userMessage.content})
     if(options.insertUser!==false)options.onUserAccepted?.()
     // 晚安/别查在用户消息上屏时就登记（失败回合也认晚安）：此前挂在
     // 模型成功回复后，空回复/接口失败时他说了晚安哨兵却不知道，
@@ -3960,6 +3974,8 @@ export default function App() {
       commitInjectionAccounting()
       replyDelivered=Boolean(answer.trim()||voiceSent||widgetSent||imageSent)
       genOutcome='ok'
+      if(fishRoundId&&!abortController.signal.aborted&&agentFinalText&&agentFinalText.trim()&&!voiceSent&&!widgetSent&&!imageSent&&!widgetReceipt&&!voiceTextFallback&&!imageAttempted)
+        recordFishMessage({roundId:fishRoundId,conversationId:sendConversationId,assistantId:target,messageId:assistantMessageId,role:'assistant',text:agentFinalText})
       return 'ok'
     } catch(err) {
       if (!options.agent && usageRounds.length) recordMediaUsage(localStorage,target,{
@@ -4409,6 +4425,37 @@ export default function App() {
         }),routeTrace}
       }})
     return observed
+  }
+
+  // User-initiated games call the already configured assistant route without the
+  // everyday chat pipeline: no tools, memory writes, synthetic chat bubbles or autonomous jobs.
+  const replyInGame:GameReply=async(target,request,signal)=>{
+    const member=assistantsRef.current.find(a=>a.id===target)
+    if(!member)throw Error('这位助手已不在栖间')
+    if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(localStorage))throw Error('恢复尚未结束，请稍后再玩')
+    const deadline=requestDeadline(signal,60_000)
+    try{
+      deadline.signal.throwIfAborted()
+      const card=charactersRef.current[target]
+      const style=[card?.description,card?.language,card?.definition].filter(Boolean).join('；')
+      let recent:{role:'user'|'assistant';content:string}[]=[]
+      if(request.kind==='questions'&&request.useRecent){
+        // Only currently accessible text from this chosen assistant, not another assistant,
+        // not the live game store, hidden memory recalls, uploaded files or withdrawn evidence.
+        const activeId=activeConversationIdsRef.current[target]
+        const ledger=isLocalMode()?await settleWithin(memoryContinuityLedger(target).catch(()=>null),1200,null):[]
+        const conv=(conversationsRef.current[target]||[]).find(c=>c.id===activeId&&!c.archived)
+        if(ledger&&conv&&!isPrivateMemory(conv))recent=conv.messages.slice(-24).filter(m=>!m.nonFactual&&!m.taskRunId&&!m.contextNote&&!isPrivateMemory(m)&&!m.attachments?.length&&memoryHistoryAllowed(m,conv.id,ledger)).slice(-12).map(m=>({role:m.role,content:m.content}))
+      }
+      deadline.signal.throwIfAborted()
+      const messages=buildGameReplyMessages({assistantName:member.name,persona:style,request,recent})
+      const response=await requestAuxiliaryModel(target,{stream:false,temperature:0.75,max_tokens:1200,messages},undefined,'游戏屋 · '+({travel:'童话旅行',questions:'默契五十问',snacks:'零食铺'}[request.kind]),deadline.signal,{timeZone,timeEnabled:false})
+      if(!response.ok)throw Error('游戏回复失败（HTTP '+response.status+'），可以重试')
+      const payload=await response.json();deadline.signal.throwIfAborted()
+      if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(localStorage))throw Error('恢复中，游戏回复未记录')
+      if(!assistantsRef.current.some(a=>a.id===target))throw Error('助手已移除，游戏回复未记录')
+      return extractGameReply(payload)
+    }finally{deadline.dispose()}
   }
 
   const autonomousModelRef=useRef(requestAuxiliaryModel)
@@ -5958,7 +6005,7 @@ export default function App() {
     onTagletChoose={chooseTagletCard}
     onSharePhoneWidget={sharePhoneWidget}
     onPhoneWidgetEvent={respondToPhoneWidget}
-    onCircleReply={replyInCircle}
+    onCircleReply={replyInCircle} onGameReply={replyInGame}
     worldbookStickerSources={worldbookStickerSources}
     onResolveCallConversation={(owner,preferred)=>resolveConversation(owner,preferred)?.id??null}
     renderSystem={target=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''} assistantId={target}/>}

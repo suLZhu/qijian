@@ -9,7 +9,7 @@
 // 完整 URL 或查询参数；余额配置本身不含凭证（复用供应商已有的 Key）。
 // 同一窗口多笔尝试只在第一条记录上记一次 balanceChange，不重复分摊。
 
-import { leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 
 const str = (v) => String(v ?? '').trim()
 const num = (v, fallback = 0) => {
@@ -462,7 +462,7 @@ export function readRelayCalls(storage) {
 export function recordRelayCalls(storage, records) {
   const clean = (Array.isArray(records) ? records : []).map(normalizeRelayRecord).filter(Boolean)
   if (!clean.length || !storage) return []
-  if (leftoverRestoreJournal(storage)) return [] // 残留 journal 期间调用记录不落盘拼代
+  if (ordinaryRestoreWriteError(storage)) return [] // 残留 journal 期间调用记录不落盘拼代
   try {
     const next = [...readRelayCalls(storage), ...clean].slice(-MAX_RELAY_RECORDS)
     storage.setItem(RELAY_MONITOR_KEY, JSON.stringify(next))

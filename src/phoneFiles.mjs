@@ -1,6 +1,6 @@
 import {Capacitor,registerPlugin} from '@capacitor/core'
 import {readSystemCapabilities} from './nativeSystem.mjs'
-import {assertNoLeftoverRestoreJournal,leftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {assertNoLeftoverRestoreJournal,ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
 
 const plugin=registerPlugin('QijianPhoneFiles')
 const STORAGE_KEY='ai-home.phoneFiles.enabled'
@@ -34,7 +34,7 @@ export function setPhoneFilesEnabled(enabled,storage=undefined){
   try{
     const store=storage??globalThis.localStorage
     // 残留 journal 期间不落盘拼代：返回现值，界面据此明示保存失败。
-    if(leftoverRestoreJournal(store))return readPhoneFilesEnabled(store)
+    if(ordinaryRestoreWriteError(store))return readPhoneFilesEnabled(store)
     store.setItem(STORAGE_KEY,enabled?'1':'0')
     return readPhoneFilesEnabled(store)
   }catch{return false}

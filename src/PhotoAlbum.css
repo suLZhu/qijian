@@ -63,3 +63,12 @@
 .album-photo-trash button{justify-self:start}
 
 .album-empty button,.album-photo-actions button,.album-photo-trash button{min-block-size:var(--ui-control-height,32px);padding:0 10px;border:none!important;border-radius:2px;background-color:transparent;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+
+/* 花笺的私人相册像收进纸袋的拍立得；保持原来的网格、分页和点击区域。 */
+.qj-preview[data-default-flower] .private-album .album-grid{gap:12px 10px}
+.qj-preview[data-default-flower] .private-album .album-grid-tile{position:relative;isolation:isolate;padding:6px 6px 10px;border:1px solid color-mix(in srgb,var(--text-primary) 16%,transparent);border-radius:2px 6px 4px 3px;background:color-mix(in srgb,var(--bg-surface) 96%,#d9ba8c);box-shadow:1px 3px 5px #7e69551c}
+.qj-preview[data-default-flower] .private-album .album-grid-tile::after{content:"";position:absolute;top:-3px;left:36%;width:28%;height:9px;transform:rotate(-5deg);background:#debd8650;pointer-events:none}
+.qj-preview[data-default-flower] .private-album .album-grid>li:nth-child(even) .album-grid-tile::after{transform:rotate(5deg);background:#cba4a953}
+.qj-preview[data-default-flower] .private-album .album-grid-thumb{border:none;border-radius:1px}
+.qj-preview[data-default-flower] .private-album .album-grid-meta{margin-block-start:2px}
+.qj-preview[data-default-flower] .private-album .album-photo-full{padding:7px 7px 16px;border:1px solid color-mix(in srgb,var(--text-primary) 18%,transparent);background:color-mix(in srgb,var(--bg-surface) 96%,#d9ba8c);border-radius:4px 8px 5px 8px}

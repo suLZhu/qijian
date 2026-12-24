@@ -3,7 +3,7 @@
 import { addRoutine, setCheckpoint } from './autonomyLife.mjs'
 import { WORKFLOW_STORAGE_KEY, WORKFLOW_EVENT } from './workflows.mjs'
 import { readHeavyLocal, writeHeavyLocal } from './idbStateStore.mjs'
-import { leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 
 export const WORKFLOW_RETIRED_NOTE = '旧版工作流数据保留，可一键转成现在的工作流卡。'
 
@@ -57,7 +57,7 @@ export function migrateWorkflowsToAlarms(workflows, { now = Date.now(), storage 
       if (cp) done.push({ ...item, wakeAt: cp.wakeAt })
     }
   }
-  if (done.length && storage && !leftoverRestoreJournal(storage)) {
+  if (done.length && storage && !ordinaryRestoreWriteError(storage)) {
     try {
       // 工作流键是重键：冷写合并/spill 后真值只在 IDB+缓存，localStorage
       // 副本已被清掉。直读 localStorage 会拿到空数组、停用标记写不回去，

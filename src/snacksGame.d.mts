@@ -1,0 +1,24 @@
+export const SNACKS_KEY:string
+export const SNACKS_EVENT:string
+export const SNACK_SESSION_MS:number
+export type SnackFlavor='mint'|'wine'|'spring'|'lemon'|'soda'|'honey'
+export const SNACKS:ReadonlyArray<Readonly<{id:SnackFlavor;name:string;hint:string;style:string}>>
+export type SnackAnswer={assistantId:string;text:string;at:number}
+export type SnackTurn={id:string;text:string;at:number;answers:SnackAnswer[];skipped:string[]}
+export type SnackSession={id:string;flavor:SnackFlavor;label:string;players:string[];startedAt:number;expiresAt:number;turns:SnackTurn[]}
+export type SnackArchive=SnackSession & {endedAt:number;endReason:'ended'|'expired'}
+export type SnacksState={version:1;labels:Partial<Record<SnackFlavor,string>>;session:SnackSession|null;archives:SnackArchive[]}
+export type SnackRequest={kind:'snacks';prompt:string;history:{role:'assistant'|'user';content:string}[];useRecent:false}
+export function validSnacksState(s:unknown):boolean
+export function readSnacksState(storage?:Storage):SnacksState
+export function importSnackLabels(raw:unknown,storage?:Storage):SnacksState
+export function resetSnackLabels(storage?:Storage):SnacksState
+export function startSnackSession(config:{flavor:SnackFlavor;players:string[]},storage?:Storage,now?:number):SnacksState
+export function finishSnackSession(sessionId:string,storage?:Storage,now?:number):SnacksState
+export function expireSnackSession(storage?:Storage,now?:number):SnacksState
+export function clearSnackArchive(storage?:Storage):SnacksState
+export function snackPending(session:SnackSession,turn:SnackTurn):string[]
+export function appendSnackTurn(sessionId:string,text:string,storage?:Storage,now?:number):SnacksState
+export function skipSnackReply(sessionId:string,turnId:string,assistantId:string,storage?:Storage,now?:number):SnacksState
+export function createSnackRequest(session:SnackSession,turn:SnackTurn,assistantId:string):SnackRequest
+export function requestSnackReply(args:{sessionId:string;turnId:string;assistantId:string;onReply:(assistantId:string,request:SnackRequest,signal:AbortSignal)=>Promise<string>;signal:AbortSignal;storage?:Storage;clock?:()=>number}):Promise<SnacksState>

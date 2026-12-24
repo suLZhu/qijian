@@ -73,3 +73,129 @@
   color:var(--text-secondary);overflow-wrap:anywhere}
 .phone-space .qj-coread-masked{display:inline-flex;align-items:center;gap:var(--space-1);
   color:var(--text-secondary);text-align:start}
+
+/* 藏书室 / 共读：纸制图书、木质层架与小台灯。颜色由当前主题派生，
+   装饰不接收触控，阅读与编辑依旧使用原有按钮、动态高度与数据。 */
+.qj-study{
+  --study-paper:var(--bg-surface,var(--surface,#f6f2ea));
+  --study-ink:var(--text-primary,var(--ink,#554a42));
+  --study-muted:var(--text-secondary,var(--muted,#817267));
+  --study-accent:var(--accent-color,#ad817b);
+  --study-line:color-mix(in srgb,var(--study-ink) 16%,var(--study-paper));
+  --study-wash:color-mix(in srgb,var(--study-accent) 9%,var(--study-paper));
+  --study-cover:color-mix(in srgb,var(--study-accent) 40%,var(--study-paper));
+  --study-shadow:color-mix(in srgb,var(--study-ink) 12%,transparent);
+  gap:14px;
+  overflow-wrap:anywhere;
+}
+.qj-study-head{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(80px,34%);align-items:center;
+  position:relative;isolation:isolate;padding:14px 12px;gap:8px;min-height:120px;
+  background:radial-gradient(ellipse at 80% 28%,color-mix(in srgb,var(--study-accent) 16%,transparent),transparent 66%),var(--study-paper);
+  border:1px solid var(--study-line);border-radius:5px 24px 5px 7px;
+  box-shadow:0 4px 12px var(--study-shadow);
+}
+.qj-study-head::before{content:"";position:absolute;inset:3px 4px 5px 4px;z-index:-1;
+  border:1px dashed var(--study-line);border-radius:2px 21px 2px 4px;pointer-events:none}
+.qj-study-head-copy{display:grid;align-content:center;justify-items:start;gap:6px;min-width:0;z-index:1}
+.qj-study .qj-study-kicker{display:inline-flex;align-items:center;gap:4px;letter-spacing:.13em;
+  color:var(--study-muted);font-size:10px;font-weight:500}
+.qj-study-title{font-size:clamp(17px,4.9vw,23px);line-height:1.35;font-weight:650;overflow-wrap:anywhere}
+.qj-study-tally{font-size:11px;font-weight:400;color:var(--study-muted);line-height:1.5}
+.phone-space .qj-study button.qj-study-new{
+  display:inline-flex;align-items:center;gap:4px;margin-top:2px;padding:4px 10px;min-height:32px;
+  border:1px solid var(--study-line);background:var(--study-wash);border-radius:4px 12px 4px 4px;
+  color:var(--study-ink);font-size:12px;
+}
+.qj-study-art{height:96px;isolation:isolate;position:relative;pointer-events:none;align-self:end;min-width:0}
+.qj-study-lamp{position:absolute;right:12%;top:5px;height:31px;width:44px;
+  background:linear-gradient(98deg,var(--study-cover),var(--study-wash) 55%,var(--study-cover));
+  clip-path:polygon(31% 0,70% 0,100% 100%,0 100%);border-radius:3px;
+  box-shadow:0 1px 2px var(--study-shadow)}
+.qj-study-art::before{content:"";position:absolute;top:30px;bottom:11px;right:6%;width:60px;
+  background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--study-accent) 16%,transparent),transparent);
+  clip-path:polygon(40% 0,67% 0,100% 100%,0 100%)}
+.qj-study-art::after{content:"";position:absolute;top:2px;right:31%;width:1px;height:79px;background:var(--study-line);z-index:-1}
+.qj-study-art-books{position:absolute;bottom:14px;left:2px;right:4px;display:flex;align-items:flex-end;gap:3px;height:59px}
+.qj-study-art-books i{display:block;position:relative;flex:0 1 18%;height:43px;border:1px solid var(--study-line);border-radius:2px 4px 2px 2px;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--study-ink) 11%,transparent),transparent 26%),var(--study-cover);box-shadow:1px 2px 2px var(--study-shadow)}
+.qj-study-art-books i::before{content:"";position:absolute;left:2px;right:2px;top:9px;height:12px;border-block:1px solid color-mix(in srgb,var(--study-ink) 24%,transparent)}
+.qj-study-art-books i:nth-child(2){height:56px;background:color-mix(in srgb,var(--study-accent) 22%,var(--study-paper))}
+.qj-study-art-books i:nth-child(3){height:48px;background:color-mix(in srgb,#a5b49b 40%,var(--study-paper));transform:rotate(8deg);transform-origin:bottom left}
+.qj-study-art-books i:nth-child(4){height:36px;background:color-mix(in srgb,#d3bb8d 42%,var(--study-paper));transform:rotate(-7deg);transform-origin:bottom right;margin-left:2px}
+.qj-study-art-shelf{position:absolute;bottom:9px;left:0;right:0;height:5px;border-radius:2px 4px 3px 1px;
+  background:linear-gradient(var(--study-line),color-mix(in srgb,var(--study-ink) 32%,var(--study-paper)));
+  box-shadow:0 3px 4px var(--study-shadow)}
+.qj-study-note{padding:0 3px;line-height:1.65;font-size:11px}
+.qj-study-filters{gap:5px}
+.phone-space .qj-study .qj-study-filters button{
+  border:0;border-radius:4px 10px 4px 4px;background:transparent;box-shadow:none;
+  padding:5px 9px;min-height:31px;font-size:12px;
+}
+.phone-space .qj-study .qj-study-filters button[aria-pressed=true]{background:var(--study-wash);color:var(--study-ink);box-shadow:inset 0 -2px var(--study-accent)}
+.qj-study-folder-add{padding-block:6px 8px;border-bottom:1px dashed var(--study-line)}
+.phone-space .qj-study .qj-study-folder-add input{flex:1 1 90px;width:auto;min-width:0}
+.phone-space .qj-study :is(input:not([type=file]),textarea){
+  background-color:var(--study-wash);border-radius:4px 8px 4px 4px;min-width:0;
+}
+.phone-space .qj-study input[hidden]{display:none}
+.qj-study-list{gap:10px}
+.qj-study-list>li{--study-book:var(--study-cover);position:relative;min-width:0}
+.qj-study-private-list>li[data-study-kind=inspiration],.qj-coread-shelf>li:nth-child(3n+2){--study-book:color-mix(in srgb,#a5b49b 43%,var(--study-paper))}
+.qj-study-private-list>li[data-study-kind=collection],.qj-study-private-list>li[data-study-kind=work],.qj-coread-shelf>li:nth-child(3n+3){--study-book:color-mix(in srgb,#d3bb8d 45%,var(--study-paper))}
+.qj-study-private-list>li[data-study-kind=wish]{--study-book:color-mix(in srgb,#adabc4 42%,var(--study-paper))}
+.phone-space .qj-study .qj-study-list button{
+  display:grid;grid-template-columns:40px minmax(0,1fr);align-items:center;gap:5px 12px;
+  min-height:82px;padding:10px;background:var(--study-paper);border:1px solid var(--study-line);
+  border-radius:4px 14px 5px 4px;box-shadow:0 2px 6px var(--study-shadow);
+}
+.qj-study-list>li:nth-child(even) button{border-radius:4px 5px 14px 4px}
+.qj-study-cover{grid-row:1/span 2;display:flex;align-items:center;justify-content:center;position:relative;
+  width:36px;min-height:56px;padding-left:3px;border:1px solid var(--study-line);border-radius:2px 5px 5px 2px;
+  color:var(--study-ink);background:linear-gradient(90deg,color-mix(in srgb,var(--study-ink) 15%,transparent) 0 4px,transparent 5px),var(--study-book);
+  box-shadow:2px 2px 0 color-mix(in srgb,var(--study-ink) 10%,var(--study-paper)),4px 3px 0 var(--study-paper),4px 4px 1px var(--study-shadow);
+}
+.qj-study-cover::after{content:"";position:absolute;top:0;right:4px;width:6px;height:15px;
+  background:color-mix(in srgb,var(--study-accent) 68%,var(--study-paper));clip-path:polygon(0 0,100% 0,100% 100%,50% 75%,0 100%)}
+.qj-study-item-main{grid-column:2;line-height:1.4;gap:4px}
+.qj-study-item-main b{font-size:14px;font-weight:650}
+.qj-study-item-main small{line-height:1.5;color:var(--study-muted)}
+.qj-study-item-side{grid-column:2;display:flex;flex-wrap:wrap;gap:4px 10px;justify-content:flex-start;text-align:start;min-width:0}
+.qj-study-item-side small{font-size:10px;min-width:0;overflow-wrap:anywhere;white-space:normal}
+.qj-study-item-side small:first-child{border-bottom:1px dotted var(--study-line)}
+.qj-study-empty{position:relative;text-align:center;padding:36px 19px 24px;line-height:1.7;
+  border:1px dashed var(--study-line);border-radius:9px 18px 9px 9px;background:var(--study-wash);}
+.qj-study-empty::before{content:"";position:absolute;left:calc(50% - 11px);top:9px;width:22px;height:17px;
+  border:1px solid var(--study-line);border-radius:2px 5px 4px 1px;
+  background:linear-gradient(90deg,var(--study-cover) 48%,var(--study-line) 49% 51%,var(--study-wash) 52%);transform:rotate(-5deg)}
+.qj-study-form,.qj-study-detail,.qj-coread-reader{
+  background:var(--study-paper);border:1px solid var(--study-line);border-radius:6px 14px 6px 6px;
+  padding:12px;box-shadow:0 3px 8px var(--study-shadow);min-width:0
+}
+.qj-study-detail,.qj-coread-reader{position:relative}
+.qj-study-detail::after,.qj-coread-reader::after{content:"";position:absolute;inset:2px 4px;pointer-events:none;
+  border-inline:1px solid var(--study-line);border-radius:2px;opacity:.55}
+.qj-study-detail h2,.qj-coread-reader h2{font-size:18px;line-height:1.5;color:var(--study-ink)}
+.qj-study-meta{padding:4px 0 8px;border-bottom:1px dashed var(--study-line);line-height:1.6}
+.qj-study-title,.qj-study-meta,.qj-coread-reader h3,.qj-coread-reader h4{overflow-wrap:anywhere}
+.qj-study-form-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+.qj-study-body,.qj-coread-text{padding:14px 4px;line-height:1.95}
+.qj-coread-reader h3{position:relative;text-align:center;letter-spacing:.08em;font-size:17px;padding:10px 4px}
+.qj-coread-reader h3::after{content:"";display:block;margin:6px auto 0;width:32px;border-bottom:2px solid var(--study-line)}
+.qj-coread-chapterbar{margin-block:8px}
+.qj-coread-chapterbar .qj-themed-field{flex:1 1 96px;min-width:0}
+.qj-coread-text{background:linear-gradient(90deg,color-mix(in srgb,var(--study-ink) 3%,transparent),transparent 10%),var(--study-paper)}
+.qj-coread-notes{gap:8px}
+.qj-coread-notes>li{padding:10px 9px 8px 12px;border:1px solid var(--study-line);border-inline-start:3px solid var(--study-cover);border-radius:3px 9px 5px 5px;background:var(--study-wash)}
+.qj-coread-notes .qj-coread-reply{margin-inline-start:10px}
+.qj-study-notice,.qj-study-alert{padding:8px 10px;border-inline-start:2px solid var(--study-accent);background:var(--study-wash);border-radius:0 5px 5px 0}
+.phone-space .qj-study button:active:not(:disabled){transform:translateY(1px)}
+.phone-space .qj-study button:focus-visible{outline:2px solid var(--study-accent);outline-offset:2px}
+.phone-space .qj-study button:disabled{opacity:.55;cursor:default}
+@media(max-width:350px){
+  .qj-study-head{grid-template-columns:minmax(0,1fr) 74px;padding:11px 9px}
+  .qj-study-art{height:86px}
+  .qj-study-form-row{grid-template-columns:1fr}
+  .qj-coread-reader,.qj-study-detail,.qj-study-form{padding:10px 8px}
+}
+@media(prefers-reduced-motion:reduce){.phone-space .qj-study button:active:not(:disabled){transform:none}}

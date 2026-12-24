@@ -1,0 +1,24 @@
+.phone-object-icon,.phone-object-fallback{display:inline-grid;place-items:center;flex:none}
+.qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .phone-object-icon{
+  inline-size:35px;block-size:35px;background:var(--phone-object-art) center/contain no-repeat;
+  pointer-events:none
+}
+.qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .phone-object-icon .phone-object-fallback{display:none}
+.qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .mini-public-app-icon:has(.phone-object-icon){
+  background:none;inline-size:54px;block-size:54px
+}
+.qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .mini-public-app-icon .phone-object-icon{
+  inline-size:51px;block-size:51px
+}
+.phone-object-icon[data-object="sugar"]{--phone-object-art:url('./assets/phone-objects/sugar.svg')}
+.phone-object-icon[data-object="coread"]{--phone-object-art:url('./assets/phone-objects/coread.svg')}
+.phone-object-icon[data-object="dream"]{--phone-object-art:url('./assets/phone-objects/dream.svg')}
+.phone-object-icon[data-object="messages"]{--phone-object-art:url('./assets/phone-objects/messages.svg')}
+.phone-object-icon[data-object="phone-call"]{--phone-object-art:url('./assets/phone-objects/phone-call.svg')}
+.phone-object-icon[data-object="memory"]{--phone-object-art:url('./assets/phone-objects/memory.svg')}
+.phone-object-icon[data-object="ledger"]{--phone-object-art:url('./assets/phone-objects/ledger.svg')}
+.phone-object-icon[data-object="album"]{--phone-object-art:url('./assets/phone-objects/album.svg')}
+.phone-object-icon[data-object="candy"]{--phone-object-art:url('./assets/phone-objects/candy.svg')}
+.phone-object-icon[data-object="study"]{--phone-object-art:url('./assets/phone-objects/study.svg')}
+
+.phone-object-icon[data-object="game-house"]{--phone-object-art:url('./assets/phone-objects/game-house.svg')}

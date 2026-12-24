@@ -1,0 +1,170 @@
+/* 原生聊天互动卡：外壳统一，沙盒内部的 HTML/CSS 完全由创建者控制。
+   仅适用于聊天和棋盘本身，不改变数据、回调或助手主题的背景。 */
+.qj-preview :is(.chat-widget,.qj-taglet-card,.qj-taglet-pills,.fish-chat-notice,.qj-gomoku){
+  --play-ink:var(--text-primary);
+  --play-soft:var(--text-secondary);
+  --play-paper:color-mix(in srgb,var(--bg-surface) 95%,var(--accent-color));
+  --play-note:color-mix(in srgb,var(--bg-surface) 89%,var(--accent-color));
+  --play-line:color-mix(in srgb,var(--skin-line-color,var(--border-color)) 80%,var(--text-primary));
+  --play-accent:color-mix(in srgb,var(--accent-color) 72%,var(--text-primary));
+  --play-shadow:0 3px 9px color-mix(in srgb,var(--text-primary) 9%,transparent);
+  --play-grid:color-mix(in srgb,var(--text-primary) 63%,var(--play-paper));
+}
+.qj-preview[data-default-flower] :is(.chat-widget,.qj-taglet-card,.qj-taglet-pills,.fish-chat-notice,.qj-gomoku){
+  --play-paper:#fffaf0;--play-note:#f0e7d4;--play-ink:#52463d;--play-soft:#776657;
+  --play-accent:#986d65;--play-line:#c6b29c;--play-grid:#8c7459;
+  --play-shadow:0 3px 8px #68503b16;
+}
+.qj-preview[data-home-scene-theme=night-white] :is(.chat-widget,.qj-taglet-card,.qj-taglet-pills,.fish-chat-notice,.qj-gomoku){
+  --play-paper:#111316;--play-note:#202328;--play-ink:#f4f3ee;--play-soft:#c3c6ca;
+  --play-line:#6e737c;--play-accent:#f4f3ee;--play-grid:#91949a;--play-shadow:none;
+}
+/* The collapsed ticket remains compact; expanded board gets the whole thread
+   width after portrait and selection rail, never a screen-wide fixed width. */
+.qj-preview .qj-message:has(.chat-widget[open]){inline-size:100%;min-inline-size:0}
+.qj-preview .qj-message-content:has(.chat-widget){min-inline-size:0}
+.qj-preview .qj-message-attachment:has(.chat-widget){max-inline-size:100%;min-inline-size:0;margin-block:4px}
+.qj-preview .chat-widget{
+  position:relative;box-sizing:border-box;inline-size:min(100%,19rem);min-inline-size:0;max-inline-size:100%;
+  color:var(--play-ink);background:var(--play-paper);border:1px solid var(--play-line);
+  border-radius:12px 4px 11px 5px;box-shadow:var(--play-shadow);
+  overflow:hidden;
+}
+.qj-preview .chat-widget[open]{inline-size:min(100%,25rem)}
+.qj-preview .qj-message.mine .chat-widget{margin-inline-start:auto}
+body.qj-base .qj-preview .chat-widget>summary,.qj-preview .chat-widget>summary{
+  display:flex;align-items:center;gap:8px;min-block-size:48px;box-sizing:border-box;cursor:pointer;
+  padding:8px 12px;list-style:none;color:var(--play-ink);
+  background:linear-gradient(117deg,var(--play-note),var(--play-paper) 75%);
+  font-size:var(--type-item);font-weight:650;line-height:1.4;text-align:start;
+}
+.qj-preview .chat-widget>summary::-webkit-details-marker{display:none}
+.qj-preview .chat-widget summary>.qj-disclosure-label{flex:1 1 auto;min-inline-size:0;overflow-wrap:anywhere;color:inherit}
+.qj-preview .chat-widget summary>.qj-disclosure-label::before{
+  content:"";display:inline-block;inline-size:16px;block-size:16px;margin-inline-end:7px;vertical-align:-3px;
+  color:var(--play-accent);background:currentColor;pointer-events:none;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 4.5 Q10 1.5 19.5 4.5 L20 19.5 Q14 21 4 19.5Z M4 9l16 .4 M4 15l16 .4 M10 4l-.4 16 M15 4l-.4 16'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 4.5 Q10 1.5 19.5 4.5 L20 19.5 Q14 21 4 19.5Z M4 9l16 .4 M4 15l16 .4 M10 4l-.4 16 M15 4l-.4 16'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+.qj-preview .chat-widget>summary:focus-visible{outline:2px solid var(--play-accent);outline-offset:-3px}
+.qj-preview .chat-widget[open]>summary{border-bottom:1px dashed var(--play-line)}
+/* Generic custom widget iframe gets its original dimensions/format. Only
+   native boards and the recovery card receive an inset paper margin. */
+.qj-preview .chat-widget>.chat-widget-body:has(.qj-gomoku,.qj-widget-broken){box-sizing:border-box;min-inline-size:0;padding:8px}
+.qj-preview .chat-widget>.chat-widget-body .phone-custom-widget{min-inline-size:0;max-inline-size:100%}
+
+/* Native board shared by the small phone and chat: realistic dark/light stones
+   on every skin, an indicated last move, and no extra layer over hit targets. */
+.qj-preview .qj-gomoku{
+  box-sizing:border-box;inline-size:100%;max-inline-size:390px;color:var(--play-ink);
+}
+.qj-preview .qj-gomoku-bar{align-items:center;flex-wrap:wrap;gap:5px;margin-block-end:8px;color:var(--play-ink)}
+.qj-preview .qj-gomoku-bar>span[role=status]{
+  flex:1 1 100px;min-inline-size:0;overflow-wrap:anywhere;font-size:var(--type-caption);font-weight:600;line-height:1.4;
+}
+body.qj-base .qj-preview .qj-gomoku-bar>button,.qj-preview .qj-gomoku-bar>button{
+  min-block-size:38px;padding:4px 9px;box-sizing:border-box;border:1px solid var(--play-line)!important;
+  border-radius:7px 3px 7px 4px!important;background:var(--play-note);background-image:none;color:var(--play-ink);
+  font-size:var(--type-caption);line-height:1.35;max-inline-size:100%;white-space:normal;
+}
+.qj-preview .qj-gomoku-board{
+  inline-size:100%;box-sizing:border-box;aspect-ratio:1;border:1px solid var(--play-line);
+  border-radius:4px 8px 5px 6px;background:
+    repeating-linear-gradient(8deg,transparent 0 9px,color-mix(in srgb,var(--play-grid) 6%,transparent) 9px 10px),
+    linear-gradient(130deg,var(--play-note),var(--play-paper) 78%);
+  box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--play-grid) 16%,transparent);
+}
+.qj-preview .qj-gomoku-board .qj-gomoku-cell{
+  inline-size:100%;min-inline-size:0;min-block-size:0;box-sizing:border-box;padding:0;margin:0;
+  border:0;border-radius:0!important;background-color:transparent;box-shadow:none;
+}
+.qj-preview .qj-gomoku-cell::before,.qj-preview .qj-gomoku-cell::after{background:var(--play-grid)}
+.qj-preview .qj-gomoku-cell[data-star=true]:not([data-stone]){background:radial-gradient(circle,var(--play-grid) 13%,transparent 14%)}
+.qj-preview .qj-gomoku-cell[data-stone]>.qj-gomoku-stone{
+  inline-size:82%;aspect-ratio:1;border-radius:50%;box-shadow:0 1px 2px #0004;border:1px solid #272521;
+}
+.qj-preview .qj-gomoku-cell[data-stone=black]>.qj-gomoku-stone{
+  background:radial-gradient(circle at 32% 24%,#666967 0,#242827 55%,#111413 100%);border-color:#171a19;
+}
+.qj-preview .qj-gomoku-cell[data-stone=white]>.qj-gomoku-stone{
+  background:radial-gradient(circle at 30% 23%,#fffdfa 0,#f4f2ed 52%,#bcbab4 100%);border-color:#827f78;
+}
+.qj-preview[data-home-scene-theme=night-white] .qj-gomoku-cell[data-stone=black]>.qj-gomoku-stone{border-color:#a8aeb9}
+.qj-preview .qj-gomoku-cell[data-last=true]>.qj-gomoku-stone::after{
+  content:"";position:absolute;inset:31%;border:1px solid #cb9365;border-radius:50%;pointer-events:none;
+}
+.qj-preview .qj-gomoku-comment{
+  position:relative;margin:0 0 8px;padding:7px 9px;border-inline-start:2px solid var(--play-accent);
+  background:var(--play-note);color:var(--play-ink);border-radius:0 7px 3px 0;line-height:1.55;
+}
+.qj-preview .qj-gomoku>[role=alert]{font-size:var(--type-caption);overflow-wrap:anywhere;margin:6px 0}
+.qj-preview .qj-gomoku-board .qj-gomoku-cell:focus-visible{outline:2px solid var(--focus-ring,var(--play-accent));outline-offset:-2px;z-index:2}
+
+/* Taglet option / confirm card: folded notebook note and roomy selectable
+   paper slips, preserve exactly the original disabled/pressed semantics. */
+.qj-preview .qj-taglet-card{
+  position:relative;min-inline-size:0;max-inline-size:100%;
+  padding:15px 11px 12px;border:1px solid var(--play-line);
+  border-radius:4px 14px 6px 11px;background:
+    linear-gradient(135deg,var(--play-note),var(--play-paper) 48%);
+  color:var(--play-ink);box-shadow:var(--play-shadow);
+}
+.qj-preview .qj-taglet-card::before{
+  content:"";position:absolute;inline-size:28px;block-size:7px;inset-block-start:-3px;inset-inline-start:16px;
+  transform:rotate(-3deg);border-radius:1px;background:color-mix(in srgb,var(--play-accent) 47%,var(--play-paper));
+  opacity:.85;pointer-events:none;
+}
+.qj-preview .qj-taglet-card:is(.qj-taglet-confirm)::before{inset-inline-start:auto;inset-inline-end:20px;transform:rotate(4deg)}
+.qj-preview :is(.qj-taglet-question,.qj-taglet-confirm-title){color:var(--play-ink);margin-block-end:9px}
+.qj-preview .qj-taglet-card :is(.qj-taglet-confirm-note,.qj-taglet-confirm-meta,.qj-taglet-resolved-note){color:var(--play-soft)}
+.qj-preview .qj-taglet-choices{gap:7px;counter-reset:play-choices}
+body.qj-base .qj-preview .qj-taglet-choice,.qj-preview .qj-taglet-choice{
+  counter-increment:play-choices;justify-content:flex-start;gap:8px;box-sizing:border-box;min-block-size:44px;min-inline-size:0;
+  border:1px solid var(--play-line);border-radius:7px 4px 8px 4px!important;
+  background:var(--play-paper);color:var(--play-ink);padding:7px 8px;
+}
+.qj-preview .qj-taglet-choice::before{
+  content:counter(play-choices,decimal-leading-zero);flex:none;font-size:10px;font-variant-numeric:tabular-nums;
+  color:var(--play-accent);border-inline-end:1px dashed var(--play-line);padding-inline-end:7px;pointer-events:none;
+}
+.qj-preview .qj-taglet-choice-text{flex:1 1 auto;min-inline-size:0;overflow-wrap:anywhere;color:inherit}
+.qj-preview .qj-taglet-choice.is-picked,.qj-preview .qj-taglet-pill.is-picked{
+  background:var(--play-note);border-color:var(--play-accent);color:var(--play-ink);box-shadow:inset 2px 0 var(--play-accent)
+}
+.qj-preview .qj-taglet-card.is-resolved .qj-taglet-choice:not(.is-picked){opacity:.72}
+body.qj-base .qj-preview .qj-taglet-pill,.qj-preview .qj-taglet-pill{
+  min-block-size:40px;min-inline-size:0;border:1px solid var(--play-line);
+  border-radius:2px 10px 5px 10px!important;
+  color:var(--play-ink);background:var(--play-paper);box-shadow:none;padding:7px 11px;
+}
+.qj-preview .qj-taglet-pill:not(:disabled)::after{
+  content:"";display:inline-block;inline-size:6px;block-size:6px;flex:none;
+  border-inline-end:1px solid var(--play-accent);border-block-start:1px solid var(--play-accent);
+  transform:rotate(45deg);pointer-events:none
+}
+.qj-preview .qj-taglet-confirm-actions{gap:7px}
+body.qj-base .qj-preview .qj-taglet-confirm-actions>button,.qj-preview .qj-taglet-confirm-actions>button{
+  min-inline-size:min(96px,100%);min-block-size:44px;max-inline-size:100%;padding:7px 8px;
+  border:1px solid var(--play-line);background:var(--play-paper);color:var(--play-ink);
+  border-radius:8px 4px 8px 4px!important;
+}
+body.qj-base .qj-preview .qj-taglet-confirm-actions>.qj-taglet-confirm-yes,.qj-preview .qj-taglet-confirm-actions>.qj-taglet-confirm-yes{
+  background:var(--play-note);border-color:var(--play-accent);font-weight:650;
+}
+.qj-preview .qj-taglet-confirm-actions>button.is-picked{box-shadow:inset 2px 0 var(--play-accent)}
+.qj-preview :is(.qj-taglet-choice,.qj-taglet-pill,.qj-taglet-confirm-actions>button,.qj-gomoku-bar>button):focus-visible{outline:2px solid var(--focus-ring,var(--play-accent));outline-offset:-2px}
+.qj-preview :is(.qj-taglet-choice,.qj-taglet-pill,.qj-taglet-confirm-actions>button,.qj-gomoku-bar>button):not(:disabled):active{box-shadow:inset 0 0 0 1px var(--play-accent)}
+/* Fishpond is an unobtrusive status ribbon in ordinary chat, no target word
+   or game result is duplicated into model-visible text. */
+.qj-preview .fish-chat-notice{
+  color:var(--play-ink);opacity:1;background:var(--play-paper);
+  border:1px dashed var(--play-line);border-radius:12px 4px 12px 6px;
+  padding:5px 13px;line-height:1.5;max-inline-size:calc(100% - 16px);
+  overflow-wrap:anywhere;font-size:var(--type-meta);letter-spacing:.2px;box-shadow:var(--play-shadow);
+}
+.qj-preview .fish-chat-notice.is-result{background:var(--play-note);border-color:var(--play-accent)}
+/* Plain-base is the deliberate layout diagnostic skin, not a fifth art skin. */
+body.plain-base .qj-preview :is(.chat-widget,.qj-taglet-card,.qj-taglet-pill,.fish-chat-notice,.qj-gomoku-board){
+  border-radius:2px!important;background:var(--bg-surface)!important;box-shadow:none;
+}
+body.plain-base .qj-preview .qj-taglet-card::before,body.plain-base .qj-preview .chat-widget .qj-disclosure-label::before{display:none}

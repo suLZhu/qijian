@@ -181,11 +181,12 @@ test('自动整理开关管住模型轮 + 跨天到期 + 槽位失效回退', as
 
 test('请记住及时：显式标记绕过阈值', () => {
   const cfg = { enabled: true, minMessages: 12, minChars: 1200, minDays: 3 }
-  const stats = pendingStats([msg('u1', 'user', '请记住：我不吃香菜', NOW - 60000)], null)
+  const recent = Date.now()
+  const stats = pendingStats([msg('u1', 'user', '请记住：我不吃香菜', recent - 60000)], null)
   assert.equal(stats.explicitRemember, 1)
   assert.equal(localTrigger(cfg, stats), 'explicit')
   assert.equal(localTrigger({ ...cfg, enabled: false }, stats), 'disabled')
-  assert.equal(localTrigger(cfg, pendingStats([msg('u1', 'user', '随便聊聊', NOW)], null)), 'below_threshold')
+  assert.equal(localTrigger(cfg, pendingStats([msg('u1', 'user', '随便聊聊', recent)], null)), 'below_threshold')
 })
 
 test('错误摘要可更正：模型显式空值清空旧错，整天重写覆盖', async () => {

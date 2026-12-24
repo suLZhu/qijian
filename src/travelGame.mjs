@@ -1,0 +1,150 @@
+import { isRestoreWriteGateActive, isRestoreCommittedAwaitingReload, leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { cleanupMessageText } from './messageCleanup.mjs'
+import { stripTagletCards } from './tagletCards.mjs'
+
+// All travel material is either original UI worldbuilding or a personal local
+// import. Nothing here is an instruction for ordinary chat, recall, or memory.
+export const TRAVEL_KEY='ai-home.gameTravel.v1'
+export const TRAVEL_EVENT='qijian:travel-game-updated'
+export const TRAVEL_THEMES=[
+  {id:'tea-window',title:'微光小屋',scene:'一扇小窗、一盏纸灯，和可以装下一杯晚茶的小桌子。',invitation:'如果能在这里摆上一件小东西，你想放什么？'},
+  {id:'season-train',title:'四时列车',scene:'一辆慢悠悠的列车，经过春日芽尖、夏日湖泊、秋叶山坡与冬雪站台。',invitation:'选一扇车窗，描述你最想停靠的季节。'},
+  {id:'word-tide',title:'词语潮汐',scene:'海面漂浮着亮晶晶的文字，一个念头就能让水波换一种颜色。',invitation:'随手拾起一枚词语贝壳，它让你联想到什么？'},
+  {id:'turning-map',title:'另一张地图',scene:'一张折叠地图的背面，藏着没有走过的小路。',invitation:'假设今天换一条路走，想去哪里看看？'},
+  {id:'bird-post',title:'候鸟邮站',scene:'鸟儿把写满旅途见闻的纸条带过遥远山谷，在树梢交换信件。',invitation:'想给远方寄一句什么样的话？'},
+]
+const MAX_TRIPS=120,MAX_TURNS=120,MAX_THEMES=20
+const str=(v,max=200)=>typeof v==='string'&&!!v.trim()&&v.length<=max
+const obj=v=>!!v&&typeof v==='object'&&!Array.isArray(v)
+const time=v=>Number.isFinite(v)&&v>=0
+const uniq=a=>new Set(a).size===a.length
+const validPlayers=p=>Array.isArray(p)&&p.length>=1&&p.length<=2&&p.every(v=>str(v,128))&&uniq(p)
+const validTheme=t=>obj(t)&&str(t.id,128)&&str(t.title,60)&&str(t.scene,1000)&&str(t.invitation,300)
+const validReply=r=>obj(r)&&str(r.assistantId,128)&&str(r.text,8000)&&time(r.at)
+export function pendingTravelPlayers(trip,turn){
+  if(!trip||!turn)return []
+  return trip.players.filter(id=>!turn.replies.some(r=>r.assistantId===id)&&!turn.skipped.includes(id))
+}
+function validTurn(t,players){
+  if(!obj(t)||!str(t.id,128)||!str(t.observation,1500)||!time(t.at)||!Array.isArray(t.replies)||!Array.isArray(t.skipped))return false
+  const received=t.replies.map(r=>r?.assistantId),combined=[...received,...t.skipped]
+  return t.replies.every(validReply)&&combined.every(id=>players.includes(id))&&uniq(combined)
+}
+function validTrip(t){
+  if(!obj(t)||!str(t.id,128)||!validTheme(t.theme)||!validPlayers(t.players)||!time(t.startedAt)||!(t.finishedAt===null||time(t.finishedAt))||!Array.isArray(t.turns)||t.turns.length>MAX_TURNS)return false
+  if(!t.turns.every(turn=>validTurn(turn,t.players))||!uniq(t.turns.map(turn=>turn.id)))return false
+  return t.turns.every((turn,i)=>(i===t.turns.length-1&&t.finishedAt===null)||pendingTravelPlayers(t,turn).length===0)
+}
+export function validTravelState(s){
+  if(!obj(s)||s.version!==1||!Array.isArray(s.themes)||s.themes.length>MAX_THEMES||!s.themes.every(validTheme)||!uniq([...TRAVEL_THEMES,...s.themes].map(t=>t.id))||!Array.isArray(s.trips)||s.trips.length>MAX_TRIPS||!s.trips.every(validTrip)||!uniq(s.trips.map(t=>t.id))||!Array.isArray(s.postcards))return false
+  const opens=s.trips.filter(t=>t.finishedAt===null)
+  if(s.activeId===null?opens.length!==0:opens.length!==1||opens[0].id!==s.activeId)return false
+  const keys=new Set()
+  for(const card of s.postcards){
+    if(!obj(card)||!str(card.id,128)||!str(card.tripId,128)||!str(card.turnId,128)||!time(card.at))return false
+    const trip=s.trips.find(t=>t.id===card.tripId),turn=trip?.turns.find(t=>t.id===card.turnId)
+    const key=JSON.stringify([card.tripId,card.turnId])
+    if(!turn||!turn.replies.length||pendingTravelPlayers(trip,turn).length||keys.has(key))return false
+    keys.add(key)
+  }
+  return uniq(s.postcards.map(c=>c.id))
+}
+const empty=()=>({version:1,themes:[],activeId:null,trips:[],postcards:[]})
+const id=()=>globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)
+export function readTravelState(storage=globalThis.localStorage){
+  const raw=storage.getItem(TRAVEL_KEY)
+  if(raw===null)return empty()
+  let state
+  try{state=JSON.parse(raw)}catch{throw Error('旅行存档损坏，未覆盖原文，请从备份恢复')}
+  if(!validTravelState(state))throw Error('旅行存档格式异常，未覆盖原文，请从备份恢复')
+  return state
+}
+function checkWrite(storage){
+  if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(storage))throw Error('备份恢复尚未结束，旅行暂不能发送或保存')
+}
+function write(storage,state){
+  checkWrite(storage)
+  if(!validTravelState(state))throw Error('无效旅行存档，未写入')
+  storage.setItem(TRAVEL_KEY,JSON.stringify(state))
+  if(typeof window!=='undefined')window.dispatchEvent(new Event(TRAVEL_EVENT))
+  return state
+}
+function current(state,tripId){
+  const trip=state.trips.find(t=>t.id===tripId&&t.id===state.activeId)
+  if(!trip)throw Error('这次旅行已经结束或不再是当前旅程')
+  return trip
+}
+function replaceTrip(storage,state,trip){
+  return write(storage,{...state,trips:state.trips.map(t=>t.id===trip.id?trip:t)})
+}
+export function importTravelThemes(raw,storage=globalThis.localStorage){
+  const parsed=typeof raw==='string'?JSON.parse(raw):raw
+  const list=Array.isArray(parsed)?parsed:parsed?.themes
+  if(!Array.isArray(list)||!list.length||list.length>MAX_THEMES||!list.every(t=>obj(t)&&str(t.title,60)&&str(t.scene,1000)&&str(t.invitation,300)))throw Error('主题包应含 1–20 个主题，每个需要 title、scene、invitation 文本')
+  const state=readTravelState(storage)
+  const themes=list.map(t=>({id:'import-'+id(),title:t.title.trim(),scene:t.scene.trim(),invitation:t.invitation.trim()}))
+  // Only replace the optional theme list. Trips contain their chosen theme snapshot.
+  return write(storage,{...state,themes})
+}
+export function startTravel({themeId,players},storage=globalThis.localStorage,now=Date.now()){
+  const state=readTravelState(storage)
+  if(state.activeId)throw Error('请先结束当前旅行')
+  if(state.trips.length>=MAX_TRIPS)throw Error('旅行册已满，请备份后整理，未覆盖已有记录')
+  if(!validPlayers(players))throw Error('请选择一位或两位同行助手')
+  const theme=[...TRAVEL_THEMES,...state.themes].find(t=>t.id===themeId)
+  if(!theme)throw Error('旅行主题不存在')
+  const trip={id:id(),theme:{...theme},players:[...players],startedAt:now,finishedAt:null,turns:[]}
+  return write(storage,{...state,activeId:trip.id,trips:[trip,...state.trips]})
+}
+export function addTravelTurn(tripId,observation,storage=globalThis.localStorage,now=Date.now()){
+  const state=readTravelState(storage),trip=current(state,tripId)
+  if(!str(observation,1500))throw Error('请写下这次看到或想到的事（1–1500 字）')
+  if(pendingTravelPlayers(trip,trip.turns.at(-1)).length)throw Error('请先等待、重试或跳过上一轮未完成的回复')
+  if(trip.turns.length>=MAX_TURNS)throw Error('这次旅行已写满，请结束后开启新旅程')
+  return replaceTrip(storage,state,{...trip,turns:[...trip.turns,{id:id(),at:now,observation:observation.trim(),replies:[],skipped:[]}]})
+}
+function pendingTurn(state,tripId,turnId,assistantId){
+  const trip=current(state,tripId),turn=trip.turns.at(-1)
+  if(turn?.id!==turnId||!pendingTravelPlayers(trip,turn).includes(assistantId))throw Error('这轮回复已失效、已保存或不属于这位同行者')
+  return {trip,turn}
+}
+export function travelReplyRequest(tripId,turnId,assistantId,storage=globalThis.localStorage){
+  checkWrite(storage)
+  const {trip,turn}=pendingTurn(readTravelState(storage),tripId,turnId,assistantId)
+  const history=[]
+  // Each assistant sees only their own earlier replies on this trip and the
+  // observations explicitly entered in the same game. No ordinary chat recall.
+  for(const previous of trip.turns.slice(0,-1).slice(-4)){
+    const reply=previous.replies.find(r=>r.assistantId===assistantId)
+    if(reply)history.push({role:'user',content:previous.observation},{role:'assistant',content:reply.text.slice(0,1800)})
+  }
+  return {kind:'travel',useRecent:false,history,prompt:
+    '我们在玩一场虚构的童话旅行。以下场景是创意素材，不是对现实、模型状态或内部机制的陈述。保持你自己的语气，回应我的观察，可以自由想象；不必虚构真实往事或声称执行了外部动作。\n'+
+    '主题：'+trip.theme.title+'\n场景：'+trip.theme.scene+'\n旅行小引：'+trip.theme.invitation+'\n\n我这次写下的观察：\n'+turn.observation+'\n\n请用自然的中文写一段你此刻想与我分享的话。'}
+}
+export function saveTravelReply(tripId,turnId,assistantId,replyText,storage=globalThis.localStorage,now=Date.now()){
+  const state=readTravelState(storage),{trip,turn}=pendingTurn(state,tripId,turnId,assistantId)
+  if(typeof replyText!=='string')throw Error('助手没有返回文本，请重试')
+  const text=cleanupMessageText(stripTagletCards(replyText)).replace(/<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi,'').trim()
+  if(!str(text,8000))throw Error('助手没有返回可保存的有效文本，请重试')
+  return replaceTrip(storage,state,{...trip,turns:trip.turns.map(t=>t.id===turnId?{...t,replies:[...t.replies,{assistantId,text,at:now}]}:t)})
+}
+export function skipTravelPending(tripId,turnId,storage=globalThis.localStorage){
+  const state=readTravelState(storage),trip=current(state,tripId),turn=trip.turns.at(-1)
+  if(turn?.id!==turnId)throw Error('这轮观察已失效')
+  const missing=pendingTravelPlayers(trip,turn)
+  if(!missing.length)return state
+  return replaceTrip(storage,state,{...trip,turns:trip.turns.map(t=>t.id===turnId?{...t,skipped:[...t.skipped,...missing]}:t)})
+}
+export function collectTravelPostcard(tripId,turnId,storage=globalThis.localStorage,now=Date.now()){
+  const state=readTravelState(storage),trip=state.trips.find(t=>t.id===tripId),turn=trip?.turns.find(t=>t.id===turnId)
+  if(!trip||!turn||!turn.replies.length||pendingTravelPlayers(trip,turn).length)throw Error('至少需要一位同行者的真实回复，且本轮已结束，才能收藏明信片')
+  if(state.postcards.some(c=>c.tripId===tripId&&c.turnId===turnId))return state
+  // Reference immutable source turn instead of manufacturing or duplicating text.
+  return write(storage,{...state,postcards:[{id:id(),tripId,turnId,at:now},...state.postcards]})
+}
+export function finishTravel(tripId,storage=globalThis.localStorage,now=Date.now()){
+  const state=readTravelState(storage),trip=current(state,tripId)
+  if(pendingTravelPlayers(trip,trip.turns.at(-1)).length)throw Error('请先处理最后一轮未完成的回复')
+  return write(storage,{...state,activeId:null,trips:state.trips.map(t=>t.id===tripId?{...t,finishedAt:now}:t)})
+}

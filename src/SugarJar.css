@@ -21,3 +21,22 @@
 .phone-space .qj-sugar-cards button{background-color:transparent;padding:10px 12px}
 .phone-space .qj-sugar-form :is(input,select,textarea){background-color:transparent;border:none;border-radius:2px}
 .qj-sugar-card pre{background-color:transparent;border:none;border-radius:2px;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+
+/* 收藏代码的小小糖罐，不与私人糖果柜混用。 */
+.qj-sugar-jar{--jar-paper:color-mix(in srgb,var(--bg-surface) 95%,#d4ab7f);--jar-edge:color-mix(in srgb,var(--text-primary) 23%,transparent);padding:4px 2px 16px}
+.qj-sugar-head{padding:12px 10px 14px;background:radial-gradient(ellipse at 5% 12%,color-mix(in srgb,#d8b5a4 16%,transparent),transparent 60%),var(--jar-paper);border:1px solid var(--jar-edge);border-radius:14px 5px 14px 8px}
+.qj-sugar-title{display:flex;align-items:center;gap:9px;min-inline-size:0;flex:1 1 180px}
+.qj-sugar-title img{width:66px;height:66px;object-fit:contain;flex:none;pointer-events:none}
+.qj-sugar-title>span{display:grid;gap:3px;min-inline-size:0;overflow-wrap:anywhere}
+.qj-sugar-title b{font-size:17px;font-weight:600;line-height:1.4}
+.qj-sugar-title small{font-size:10px;letter-spacing:.06em;color:var(--text-secondary)}
+.phone-space .qj-sugar-head>button{min-height:36px;flex:none}
+.qj-sugar-cards{gap:9px}
+.phone-space .qj-sugar-cards button{min-height:57px;border:1px solid var(--jar-edge)!important;border-radius:3px 13px 8px 11px;background:var(--jar-paper);padding:12px 10px;box-shadow:0 2px 0 color-mix(in srgb,var(--text-primary) 5%,transparent);background-image:none;text-wrap:wrap}
+.qj-sugar-card-label{display:flex;align-items:center;gap:9px;min-width:0}
+.qj-sugar-card-label i{font-style:normal;display:grid;place-items:center;flex:none;width:29px;height:30px;border:1px dashed var(--jar-edge);border-radius:5px 10px 4px 8px;background:color-mix(in srgb,var(--accent-color) 10%,transparent);font-size:16px}
+.qj-sugar-card-label b{overflow-wrap:anywhere;font-weight:550}
+.qj-sugar-cards button small{flex:none}
+.qj-sugar-empty{padding:22px 15px;background:var(--jar-paper);border:1px dashed var(--jar-edge);border-radius:11px;text-align:center;line-height:1.7}
+.qj-sugar-form,.qj-sugar-card{background:var(--jar-paper);padding:12px;border:1px solid var(--jar-edge);border-radius:5px 15px 8px 12px}
+.phone-space .qj-sugar-form :is(input,select,textarea){border:1px solid var(--jar-edge);background:var(--bg-surface);border-radius:7px}

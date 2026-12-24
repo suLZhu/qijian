@@ -1,3 +1,5 @@
+import type {GameReply} from './gameModuleTypes'
+import {GameHouse,type FishChat,type FishConversation} from './GameHouse'
 import {QjChevron,IconArchive,IconBook,IconCalendar,IconChat,IconClock,IconFolder,IconGamepad,IconHeart,IconMoon,IconMusic,IconPhone,IconPhoto,IconSun} from './icons'
 import {cloneElement,isValidElement,useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactElement,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
@@ -15,6 +17,7 @@ import {SugarJar} from './SugarJar'
 import {CoreadRoom,StudyRoom} from './StudyRoom'
 import {CandyCabinet,CandyCabinetWidget,type CandyChatTarget} from './CandyCabinet'
 import {RelayBalanceWidget} from './RelayBalanceWidget'
+import {PhoneObjectIcon} from './PhoneObjectIcon'
 
 export const PHONE_LAYOUT_UPDATED='qijian:phone-layout-updated'
 export function readPhoneLayout(person:string){
@@ -80,7 +83,7 @@ const publicDreamApp=publicAppsList[3]
 const dockApps=[['album','相册',IconPhoto]] as const
 export type PhoneBuiltin=(typeof publicAppsList)[number][0]|(typeof dockApps)[number][0]
 export type PhoneSwitchInfo={owner:string;mode:'space'|'actor';inRoom:boolean}
-export type OpenPhoneApp={owner:string;id:string;title:string;builtin?:'sugar-jar'|'study'|'coread'|'candy'}
+export type OpenPhoneApp={owner:string;id:string;title:string;builtin?:'sugar-jar'|'study'|'coread'|'candy'|'game-house'}
 type DesktopAssistant={id:string;name:string}
 type DesktopApp=OpenPhoneApp&{key:string;ownerName:string;item:WidgetItem}
 const orderKey=(person:string)=>phoneLayoutKey(person)+'.launcherOrder'
@@ -220,8 +223,8 @@ function themedWidgetIcon(title:string){
   if(/文件|清单/.test(title))return IconFolder
   return IconGamepad
 }
-export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopTop,detailIcons=false,sugarOwner,onSwitchInfo,onOpenCandyChat,candyMessageExists,userName}:{
-  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin,owner?:string)=>void;onSelect:(app:OpenPhoneApp|null)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode;detailIcons?:boolean;sugarOwner?:string;onSwitchInfo?:(info:PhoneSwitchInfo|null)=>void;onOpenCandyChat?:(target:CandyChatTarget)=>void;candyMessageExists?:(target:CandyChatTarget)=>boolean;userName?:string
+export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopTop,detailIcons=false,sugarOwner,onSwitchInfo,onOpenCandyChat,candyMessageExists,userName,fishConversations={},fishActiveIds={},onOpenFishChat,fishMessageExists,onGameReply}:{
+  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin,owner?:string)=>void;onSelect:(app:OpenPhoneApp|null)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode;detailIcons?:boolean;sugarOwner?:string;onSwitchInfo?:(info:PhoneSwitchInfo|null)=>void;onOpenCandyChat?:(target:CandyChatTarget)=>void;candyMessageExists?:(target:CandyChatTarget)=>boolean;userName?:string;fishConversations?:Record<string,FishConversation[]>;fishActiveIds?:Record<string,string>;onOpenFishChat?:(chat:FishChat)=>void;fishMessageExists?:(chat:FishChat)=>boolean;onGameReply?:GameReply
 }){
   const [,refresh]=useState(0)
   const [error,setError]=useState('')
@@ -504,27 +507,29 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
   // 公共页糖罐入口：注入 PhoneCalendar 的 .mini-public-apps 网格，与小游戏同排 1x1。
   const publicSugar=sugarOwner?<button type="button" className="mini-public-sugar mini-public-app" aria-label="糖罐"
     onClick={()=>onSelect({owner:sugarOwner,id:'sugar-jar',title:'糖罐',builtin:'sugar-jar'})}>
-    <span className="mini-public-app-icon" aria-hidden="true">{detailIcons?<span className="phone-enamel-icon"><IconArchive size={22}/></span>:<IconArchive size={22}/>}</span>
+    <span className="mini-public-app-icon" aria-hidden="true"><PhoneObjectIcon kind="sugar">{detailIcons?<span className="phone-enamel-icon"><IconArchive size={22}/></span>:<IconArchive size={22}/>}</PhoneObjectIcon></span>
     <span className="mini-public-app-name">糖罐</span>
   </button>:undefined
   // 中转账本在公共页底栏末位，点开才查，两位助手共用。
   // 共读小屋是三人共同空间，入口放公共客厅与糖罐/余额同排 1×1。
   const publicCoread=<button type="button" className="mini-public-coread mini-public-app" aria-label="共读小屋"
     onClick={()=>onSelect({owner:'',id:'coread',title:'共读小屋',builtin:'coread'})}>
-    <span className="mini-public-app-icon" aria-hidden="true">{detailIcons?<span className="phone-enamel-icon"><IconBook size={22}/></span>:<IconBook size={22}/>}</span>
+    <span className="mini-public-app-icon" aria-hidden="true"><PhoneObjectIcon kind="coread">{detailIcons?<span className="phone-enamel-icon"><IconBook size={22}/></span>:<IconBook size={22}/>}</PhoneObjectIcon></span>
     <span className="mini-public-app-name">共读小屋</span>
   </button>
   // 公共页入口按顶栏当前助手（sugarOwner=person）打开，切换在标题后
   // 顶栏，页内不摆两个名字。网格：糖罐/共读/夜梦；底栏四项见 publicDock。
   const publicAppButton=([id,label,Icon]:typeof publicAppsList[number])=><button type="button" key={id} className="mini-public-app" aria-label={label}
     onClick={()=>open(id,sugarOwner)}>
-    <span className="mini-public-app-icon" aria-hidden="true">{detailIcons?<span className="phone-enamel-icon"><Icon size={22}/></span>:<Icon size={22}/>}</span>
+    <span className="mini-public-app-icon" aria-hidden="true"><PhoneObjectIcon kind="dream">{detailIcons?<span className="phone-enamel-icon"><Icon size={22}/></span>:<Icon size={22}/>}</PhoneObjectIcon></span>
     <span className="mini-public-app-name">{label}</span>
   </button>
-  const publicApps=<>{publicSugar}{publicCoread}{publicAppButton(publicDreamApp)}</>
+  const publicGames=<button type="button" className="mini-public-app" aria-label="游戏屋" onClick={()=>onSelect({owner:'',id:'game-house',title:'游戏屋',builtin:'game-house'})}>
+    <span className="mini-public-app-icon" aria-hidden="true"><PhoneObjectIcon kind="game-house"><IconGamepad size={22}/></PhoneObjectIcon></span><span className="mini-public-app-name">游戏屋</span></button>
+  const publicApps=<>{publicSugar}{publicCoread}{publicAppButton(publicDreamApp)}{publicGames}</>
   // 公共页最下面纯图标底栏（同助手页底栏样式）：聊天/电话/记忆回廊/中转账本。
   const publicDock=<nav className="phone-launcher-dock" aria-label="公共页固定应用" style={{gridTemplateColumns:'repeat(4,minmax(0,1fr))'} }>
-    {publicRowApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id,sugarOwner)}><Icon size={24}/></button>)}
+    {publicRowApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id,sugarOwner)}><PhoneObjectIcon kind={id}><Icon size={24}/></PhoneObjectIcon></button>)}
     <RelayBalanceWidget dock assistants={assistants}/>
   </nav>
   const spaceTabs=<nav className="mini-space-tabs" aria-label="小手机空间"
@@ -552,6 +557,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
         {selected?.builtin==='sugar-jar'?<SugarJar key={selected.owner} owner={selected.owner} assistants={assistants}/>
         : selected?.builtin==='study'?<StudyRoom key={selected.owner} owner={selected.owner} assistants={assistants} userName={userName}/>
         : selected?.builtin==='coread'?<CoreadRoom assistants={assistants} userName={userName}/>
+        : selected?.builtin==='game-house'?<GameHouse assistants={assistants} conversations={fishConversations} activeIds={fishActiveIds} onOpenChat={onOpenFishChat||(()=>{})} messageExists={fishMessageExists} onReply={onGameReply}/>
         : selected?.builtin==='candy'?<CandyCabinet key={selected.owner} owner={selected.owner} assistants={assistants} onOpenChat={onOpenCandyChat} messageExists={candyMessageExists} userName={userName}/>
         : selected ? active?<div className="phone-open-widget" key={active.key}>
           <div className="phone-widget-audience">
@@ -581,11 +587,11 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
             {!space.items.length&&<p className="mini-space-empty">这间房还空着，等他自己布置。</p>}
           </div>
           <nav className="phone-launcher-dock" aria-label="小手机固定应用">
-            {dockApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id,owner)}><Icon size={24}/></button>)}
+            {dockApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id,owner)}><PhoneObjectIcon kind={id}><Icon size={24}/></PhoneObjectIcon></button>)}
             <button type="button" className="phone-app-icon" data-icon-action aria-label="糖果柜" title="糖果柜"
-              onClick={()=>onSelect({owner,id:'candy',title:'糖果柜',builtin:'candy'})}><IconHeart size={24}/></button>
+              onClick={()=>onSelect({owner,id:'candy',title:'糖果柜',builtin:'candy'})}><PhoneObjectIcon kind="candy"><IconHeart size={24}/></PhoneObjectIcon></button>
             <button type="button" className="phone-app-icon" data-icon-action aria-label="书房" title="书房"
-              onClick={()=>onSelect({owner,id:'study',title:'书房',builtin:'study'})}><IconBook size={24}/></button>
+              onClick={()=>onSelect({owner,id:'study',title:'书房',builtin:'study'})}><PhoneObjectIcon kind="study"><IconBook size={24}/></PhoneObjectIcon></button>
           </nav>
         </>}
         {openFolder&&!selected&&<div className="mini-folder-overlay" role="dialog" aria-label={'文件夹 '+openFolder.props.label}

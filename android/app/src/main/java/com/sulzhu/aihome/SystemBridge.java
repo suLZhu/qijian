@@ -738,29 +738,26 @@ final class SystemBridge {
     // ── 备份文件：固定写到手机「下载/栖间/」，Android 10+ 走 MediaStore，免存储权限 ──
     private static final String BACKUP_DIR_NAME = "栖间";
 
-    private void deleteBackupUriByName(String name) {
-        try {
-            Uri uri = findBackup(name);
-            if (uri != null) ctx().getContentResolver().delete(uri, null, null);
-        } catch (Exception ignored) { }
+    private Uri findBackup(String name) throws Exception {
+        if (Build.VERSION.SDK_INT < 29) return null;
+        ContentResolver resolver = ctx().getContentResolver();
+        String[] projection = { MediaStore.MediaColumns._ID };
+        String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
+            + MediaStore.MediaColumns.RELATIVE_PATH + "=?";
+        String[] args = { name, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME + "/" };
+        try (Cursor cursor = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args, null)) {
+            if (cursor == null) throw new Exception("无法确认备份目录");
+            if (cursor.moveToFirst()) {
+                long id = cursor.getLong(0);
+                return ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id);
+            }
+        }
+        return null;
     }
 
-    private Uri findBackup(String name) {
-        if (Build.VERSION.SDK_INT < 29) return null;
-        try {
-            ContentResolver resolver = ctx().getContentResolver();
-            String[] projection = { MediaStore.MediaColumns._ID };
-            String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
-                + MediaStore.MediaColumns.RELATIVE_PATH + "=?";
-            String[] args = { name, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME + "/" };
-            try (Cursor cursor = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args, null)) {
-                if (cursor != null && cursor.moveToFirst()) {
-                    long id = cursor.getLong(0);
-                    return ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id);
-                }
-            }
-        } catch (Exception ignored) { }
-        return null;
+    private String backupCollision(String name) throws Exception {
+        return new JSONObject().put("ok", false).put("collision", true)
+            .put("error", "备份文件已存在，未覆盖：" + name).toString();
     }
 
     private File backupDir() {
@@ -772,6 +769,7 @@ final class SystemBridge {
     private static String safeBackupName(String filename) {
         String name = filename == null ? "" : filename.trim();
         name = name.replaceAll("[\\\\/:*?\"<>|]", "_");
+        if (name.isEmpty()) return "";
         if (!name.endsWith(".json")) name += ".json";
         if (name.length() > 120) name = name.substring(0, 116) + ".json";
         return name;
@@ -780,6 +778,7 @@ final class SystemBridge {
     @JavascriptInterface
     public String saveBackup(String filename, String content) {
         Uri pendingUri = null;
+        File pendingFile = null;
         try {
             String name = safeBackupName(filename);
             if (name.isEmpty()) throw new Exception("文件名无效");
@@ -796,7 +795,8 @@ final class SystemBridge {
             }
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentResolver resolver = ctx().getContentResolver();
-                deleteBackupUriByName(name);
+                // Never delete an existing recovery point to make room for a new file.
+                if (findBackup(name) != null) return backupCollision(name);
                 ContentValues values = new ContentValues();
                 values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
                 values.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
@@ -811,12 +811,21 @@ final class SystemBridge {
                 }
                 ContentValues done = new ContentValues();
                 done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                resolver.update(uri, done, null, null);
+                if (resolver.update(uri, done, null, null) <= 0) throw new Exception("备份文件未能提交");
+                // MediaStore may allocate a suffix in a race. Return the actual
+                // name for JS read-back, not an assumed requested name.
+                try (Cursor cursor = resolver.query(uri, new String[]{MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
+                    if (cursor == null || !cursor.moveToFirst() || cursor.getString(0) == null) throw new Exception("无法确认新备份文件名");
+                    name = cursor.getString(0);
+                }
                 pendingUri = null;
             } else {
                 File dir = backupDir();
                 File file = new File(dir, name);
+                if (!file.createNewFile()) return backupCollision(name);
+                pendingFile = file;
                 try (FileOutputStream out = new FileOutputStream(file)) { out.write(bytes); }
+                pendingFile = null;
             }
             Log.i("AiHome:gen", "backup_saved name=" + name + " bytes=" + bytes.length);
             return new JSONObject().put("ok", true).put("name", name)
@@ -826,9 +835,10 @@ final class SystemBridge {
             if (pendingUri != null) {
                 try { ctx().getContentResolver().delete(pendingUri, null, null); } catch (Exception ignored) { }
             }
-            try { return new JSONObject().put("ok", false).put("error",
+            if (pendingFile != null) { try { pendingFile.delete(); } catch (Exception ignored) { } }
+            try { return new JSONObject().put("ok", false).put("cleanupHandled", true).put("error",
                 e.getClass().getSimpleName() + (e.getMessage() == null ? "" : "：" + e.getMessage())).toString(); }
-            catch (Exception ignored) { return "{\"ok\":false,\"error\":\"保存失败\"}"; }
+            catch (Exception ignored) { return "{\"ok\":false,\"cleanupHandled\":true,\"error\":\"保存失败\"}"; }
         }
     }
 
@@ -843,7 +853,8 @@ final class SystemBridge {
                 String[] args = { Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME + "/" };
                 try (Cursor cursor = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args,
                     MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
-                    while (cursor != null && cursor.moveToNext()) {
+                    if (cursor == null) throw new Exception("备份目录查询无结果，无法确认现有文件");
+                    while (cursor.moveToNext()) {
                         String name = cursor.getString(0);
                         if (name == null || !name.toLowerCase().endsWith(".json")) continue;
                         files.put(new JSONObject().put("name", name)
@@ -853,7 +864,8 @@ final class SystemBridge {
                 }
             } else {
                 File[] list = backupDir().listFiles();
-                if (list != null) {
+                if (list == null) throw new Exception("无法读取备份目录");
+                {
                     java.util.Arrays.sort(list, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
                     for (File file : list) {
                         if (!file.isFile() || !file.getName().toLowerCase().endsWith(".json")) continue;

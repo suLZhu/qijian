@@ -17,3 +17,5 @@ export function orphanRestoreJournal():void
 export function assertNoLeftoverRestoreJournal(storage:any,action?:string,options?:{restoreBypass?:boolean}):void
 export function abandonRestoreJournal(storage:any,opts?:{acknowledged?:boolean}):{id:string;[key:string]:unknown}|null
 export function restoreJournalStatus(storage:any):{present:boolean;leftover:boolean;active:boolean;entry:any}
+
+export function ordinaryRestoreWriteError(storage:any,action?:string): (Error&{code:string})|null

@@ -1,5 +1,5 @@
 import { guardCorruptOverwrite } from './corruptBackup.mjs'
-import { leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 import { recordUserNotice } from './safeMode.mjs'
 // 聊天展示偏好：勾选哪些内容出现在对话气泡周围（头像 / 名称 / 时间 / Token）。
 // 只存本机，不进云端快照；保存后广播事件，聊天窗口即时生效。
@@ -70,7 +70,7 @@ export function saveChatDisplay(next) {
   // journal 禁写 + 损坏守卫（rescan 82c0 P1-2）：恢复未完成/原文
   // 无法保留时只在会话内生效，不落盘拼代，诊断明示未保存。
   const store = globalThis.localStorage
-  if (leftoverRestoreJournal(store) ||
+  if (ordinaryRestoreWriteError(store) ||
       guardCorruptOverwrite(store, CHAT_DISPLAY_KEY, value, v => !!v && typeof v === 'object' && !Array.isArray(v)).blocked) {
     recordUserNotice('上次恢复未完成或展示偏好原文无法保留，聊天展示设置未保存（仅本次会话生效）', '存储落盘')
   } else {

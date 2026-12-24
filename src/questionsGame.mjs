@@ -1,0 +1,181 @@
+import {isRestoreWriteGateActive,isRestoreCommittedAwaitingReload,leftoverRestoreJournal} from './restoreWriteGate.mjs'
+
+// This game owns a local-only ledger. The request bridge sees exactly one
+// question, not the ledger, the human's answer or another assistant's answer.
+export const QUESTIONS_KEY='ai-home.gameQuestions.v1'
+export const QUESTIONS_EVENT='qijian:game-questions-updated'
+export const PRACTICE_QUESTIONS=Object.freeze([
+  '如果要把此刻画成一张地图，你会标记什么地方？',
+  '用一种声音比喻我们聊天的节奏。',
+  '有什么不起眼的小事，会让你觉得一天很好？',
+  '设计一件我们可以一起完成的小作品，描述你负责的部分。',
+  '给今天的对话留一张便签，你会写下什么？',
+])
+const MAX_QUESTION=500, MAX_ANSWER=12000, MAX_ITEMS=100, MAX_SESSIONS=100
+const str=(v,max)=>typeof v==='string'&&!!v.trim()&&v.length<=max
+const validQuestion=q=>str(q,MAX_QUESTION)
+const validDeck=deck=>Array.isArray(deck)&&deck.length>0&&deck.length<=MAX_ITEMS&&deck.every(validQuestion)
+const record=v=>!!v&&typeof v==='object'&&!Array.isArray(v)
+const validHuman=a=>record(a)&&typeof a.skipped==='boolean'&&(a.skipped?a.text==='':str(a.text,MAX_ANSWER))&&Number.isFinite(a.at)
+const validAssistant=a=>record(a)&&str(a.assistantId,200)&&typeof a.skipped==='boolean'&&str(a.text,MAX_ANSWER)&&a.skipped===isSkip(a.text)&&Number.isFinite(a.at)
+const validPlayers=p=>Array.isArray(p)&&p.length>=1&&p.length<=2&&p.every(v=>str(v,200))&&new Set(p).size===p.length
+const isSkip=text=>/^\s*【跳过】/u.test(text)
+const completed=(r,players)=>!!r.human&&players.every(p=>r.assistants.some(a=>a.assistantId===p))
+function validRound(r,players){return record(r)&&(r.human===null||validHuman(r.human))&&Array.isArray(r.assistants)&&r.assistants.every(validAssistant)&&r.assistants.every(a=>players.includes(a.assistantId))&&new Set(r.assistants.map(a=>a.assistantId)).size===r.assistants.length&&(r.human!==null||r.assistants.length===0)&&typeof r.revealed==='boolean'&&(!r.revealed||completed(r,players))}
+function validSession(s){
+  if(!record(s)||!str(s.id,200)||!validPlayers(s.players)||!['practice','personal','custom','assistant'].includes(s.source)||!validDeck(s.questions)||!Number.isFinite(s.startedAt)||!Number.isInteger(s.index)||s.index<0||s.index>s.questions.length||!Array.isArray(s.rounds)||s.rounds.length!==s.questions.length)return false
+  if(s.source==='assistant'&&(!s.players.includes(s.questionAuthor)||s.questions.length>50))return false
+  return s.rounds.every((r,i)=>validRound(r,s.players)&&(i<s.index?r.revealed:i===s.index||(!r.human&&r.assistants.length===0&&!r.revealed)))
+}
+export function validQuestionsState(s){return record(s)&&s.version===1&&(s.pack===null||validDeck(s.pack))&&Array.isArray(s.sessions)&&s.sessions.length<=MAX_SESSIONS&&s.sessions.every(validSession)&&new Set(s.sessions.map(s=>s.id)).size===s.sessions.length}
+const empty=()=>({version:1,pack:null,sessions:[]})
+export function readQuestionsState(storage=globalThis.localStorage){
+  const raw=storage.getItem(QUESTIONS_KEY)
+  if(raw===null)return empty()
+  let state;try{state=JSON.parse(raw)}catch{throw new Error('五十问存档损坏，已保留原文，请从备份恢复')}
+  if(!validQuestionsState(state))throw new Error('五十问存档格式异常，已保留原文，请从备份恢复')
+  return state
+}
+function checkWrite(storage){if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(storage))throw new Error('备份恢复尚未结束，五十问暂不能保存')}
+function write(storage,state){
+  checkWrite(storage)
+  if(!validQuestionsState(state))throw Error('五十问数据异常，未写入')
+  storage.setItem(QUESTIONS_KEY,JSON.stringify(state))
+  if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(QUESTIONS_EVENT))
+  return state
+}
+export function importQuestionsPack(raw,storage=globalThis.localStorage){
+  const input=typeof raw==='string'?JSON.parse(raw):raw
+  const pack=Array.isArray(input)?input:input?.questions
+  if(!validDeck(pack))throw Error('题包须为 JSON 题目数组（1–100 题，每题最多 500 字），或含 questions 数组的对象')
+  const state=readQuestionsState(storage)
+  // Existing sessions keep their frozen deck; importing never changes an ongoing question.
+  return write(storage,{...state,pack:pack.map(q=>q.trim())})
+}
+function newId(){return globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`}
+function same(a,b){return a.length===b.length&&a.every((v,i)=>v===b[i])}
+export function startQuestionsSession({players,source,question,questionAuthor},storage=globalThis.localStorage,now=Date.now()){
+  const state=readQuestionsState(storage)
+  if(!validPlayers(players)||!['practice','personal','custom','assistant'].includes(source))throw Error('请选择一位或两位不同的助手与题目类型')
+  if(source==='assistant'&&!players.includes(questionAuthor))throw Error('出题助手必须是本局参与者')
+  const deck=source==='practice'?PRACTICE_QUESTIONS:source==='personal'?state.pack:[question]
+  if(!validDeck(deck))throw Error(source==='personal'?'请先导入个人题包':'请填写题目（最多 500 字）')
+  const normalized=deck.map(q=>q.trim())
+  const existing=state.sessions.find(s=>s.index<s.questions.length&&s.source===source&&(source!=='assistant'||s.questionAuthor===questionAuthor)&&same([...s.players].sort(),[...players].sort())&&same(s.questions,normalized))
+  if(existing)return {state,sessionId:existing.id}
+  if(state.sessions.length>=MAX_SESSIONS)throw Error('本机已保存 100 组游戏，请先备份并删除一组已结束的游戏')
+  const session={id:newId(),players:[...players],source,...(source==='assistant'?{questionAuthor}:{}),questions:normalized,rounds:normalized.map(()=>({human:null,assistants:[],revealed:false})),index:0,startedAt:now}
+  return {state:write(storage,{...state,sessions:[session,...state.sessions]}),sessionId:session.id}
+}
+// Assistant questions are generated only on an explicit user action. Pass previous
+// question texts, never anyone's answer or the ordinary chat transcript.
+export function questionGenerationRequest(previous=[]){
+  const shown=previous.slice(-12).map(q=>String(q).slice(0,MAX_QUESTION))
+  return {kind:'questions',purpose:'question',useRecent:false,prompt:'请你自己创作一道适合两人或三人同时独立回答的默契问题，可以关于彼此、日常、爱好或有趣的想象。不要代替参与者作答，不要包含答案或透露别人的隐私，不假设未提供的真实经历。只输出一道自然中文问题，以问号结束，最多 500 字，不要编号或说明。'+(shown.length?'\n已经问过这些题（不要重复）：'+JSON.stringify(shown):'')}
+}
+function generatedQuestion(raw,previous){
+  const q=typeof raw==='string'?raw.trim():''
+  if(!validQuestion(q)||/[\r\n]/.test(q)||!/[？?]$/.test(q)||/(?:答案[:：]|^【跳过】)/u.test(q))throw Error('助手未返回一道有效问题，请重新出题')
+  if(previous.includes(q))throw Error('这道题已经问过，请重新出题')
+  return q
+}
+export async function generateQuestionsSession({players,assistantId,onReply,signal},storage=globalThis.localStorage){
+  checkWrite(storage)
+  if(!validPlayers(players)||!players.includes(assistantId)||typeof onReply!=='function'||signal?.aborted)throw Error('请选择本局出题助手')
+  const existing=readQuestionsState(storage).sessions.find(s=>s.source==='assistant'&&s.questionAuthor===assistantId&&s.index<s.questions.length&&same([...s.players].sort(),[...players].sort()))
+  if(existing)return {state:readQuestionsState(storage),sessionId:existing.id}
+  const key=JSON.stringify(['generate',assistantId,...[...players].sort()])
+  if(pending.has(key))throw Error('正在出题，请稍等')
+  pending.add(key)
+  try{
+    const response=await onReply(assistantId,questionGenerationRequest(),signal)
+    if(signal?.aborted)throw Error('已取消出题')
+    const question=generatedQuestion(response,[])
+    return startQuestionsSession({players,source:'assistant',question,questionAuthor:assistantId},storage)
+  }finally{pending.delete(key)}
+}
+export async function nextGeneratedQuestion({sessionId,index,onReply,signal},storage=globalThis.localStorage){
+  checkWrite(storage)
+  const [s,r]=active(readQuestionsState(storage),sessionId,index)
+  if(s.source!=='assistant'||!r.revealed||index!==s.questions.length-1||s.questions.length>=50||typeof onReply!=='function'||signal?.aborted)throw Error('请先交换本题答案，或收好这组信笺')
+  const key=JSON.stringify(['next-question',sessionId,index])
+  if(pending.has(key))throw Error('正在出题，请稍等')
+  pending.add(key)
+  try{
+    const response=await onReply(s.questionAuthor,questionGenerationRequest(s.questions),signal)
+    if(signal?.aborted)throw Error('已取消出题')
+    const q=generatedQuestion(response,s.questions)
+    const state=readQuestionsState(storage),[current,round]=active(state,sessionId,index)
+    if(current.source!=='assistant'||!round.revealed||current.questionAuthor!==s.questionAuthor||!same(current.questions,s.questions))throw Error('问答册已变化，新题未保存')
+    return write(storage,{...state,sessions:state.sessions.map(v=>v.id===sessionId?{...v,questions:[...v.questions,q],rounds:[...v.rounds,{human:null,assistants:[],revealed:false}],index:index+1}:v)})
+  }finally{pending.delete(key)}
+}
+function active(state,id,index){
+  const s=state.sessions.find(s=>s.id===id)
+  if(!s||!Number.isInteger(index)||s.index!==index||index>=s.questions.length||index<0)throw Error('题目已切换或本轮已结束，请回到当前游戏')
+  return [s,s.rounds[index]]
+}
+function updateRound(storage,id,index,fn){
+  const state=readQuestionsState(storage),[s,round]=active(state,id,index)
+  const next=fn(round,s)
+  if(next===round)return state
+  return write(storage,{...state,sessions:state.sessions.map(v=>v.id===id?{...v,rounds:v.rounds.map((r,i)=>i===index?next:r)}:v)})
+}
+export function submitQuestionsHuman(id,index,{text='',skipped=false},storage=globalThis.localStorage,now=Date.now()){
+  const answer={text:skipped?'':text.trim(),skipped:!!skipped,at:now}
+  if(!validHuman(answer))throw Error('请填写自己的答案（最多 12000 字），或者选择跳过')
+  return updateRound(storage,id,index,r=>{
+    if(r.human)throw Error('你的答案已封存，本题不能修改')
+    return {...r,human:answer}
+  })
+}
+// Request builder deliberately takes a question string, nothing else. The bridge's
+// recent context is read per assistant; the game ledger is not normal chat data.
+export function questionsRequest(question){
+  if(!validQuestion(question))throw Error('题目无效')
+  return {kind:'questions',useRecent:true,prompt:'这是用户主动开启的默契游戏，请只回答所选题目，独立作答。涉及往事的内容仅以本次可见的真实聊天上下文为依据，不确定或没有依据时请用【跳过】开头，不虚构经历。你可以按自己的想法回答，不必猜测、索取或模仿别人的答案，也不需要调用工具。回答为自然中文，直接给出答案。\n\n所选题目：\n'+question}
+}
+// Only the real response returned by onReply can become an assistant's answer.
+// Lock concurrent calls by the exact session/round/assistant, permit retry for a
+// failed assistant, and re-read the ledger after awaiting the network.
+const pending=new Set()
+export async function askQuestionsAssistant({sessionId,index,assistantId,onReply,signal},storage=globalThis.localStorage){
+  checkWrite(storage)
+  let [s,r]=active(readQuestionsState(storage),sessionId,index)
+  if(!r.human||r.revealed||!s.players.includes(assistantId))throw Error('请先封存自己的答案，并选择本局参与者')
+  if(r.assistants.some(a=>a.assistantId===assistantId))return readQuestionsState(storage)
+  if(typeof onReply!=='function')throw Error('助手回合入口尚未连接，未生成答案')
+  const key=JSON.stringify([sessionId,index,assistantId])
+  if(pending.has(key))throw Error('这位助手正在独立作答，请稍等')
+  if(signal?.aborted)throw Error('已取消作答')
+  pending.add(key)
+  const question=s.questions[index]
+  try{
+    const response=await onReply(assistantId,questionsRequest(question),signal)
+    if(signal?.aborted)throw Error('已取消作答，未保存迟到答案')
+    if(!str(response,MAX_ANSWER))throw Error('助手未返回有效答案（或答案过长），请重试')
+    return updateRound(storage,sessionId,index,(round,current)=>{
+      if(!round.human||round.revealed||!current.players.includes(assistantId)||current.questions[index]!==question)throw Error('题目已变化，本次答案未保存')
+      if(round.assistants.some(a=>a.assistantId===assistantId))return round
+      return {...round,assistants:[...round.assistants,{assistantId,text:response,skipped:isSkip(response),at:Date.now()}]}
+    })
+  }finally{pending.delete(key)}
+}
+export function revealQuestions(id,index,storage=globalThis.localStorage){return updateRound(storage,id,index,(r,s)=>{if(!completed(r,s.players))throw Error('所有参与者都提交或跳过后才能交换答案');return r.revealed?r:{...r,revealed:true}})}
+export function advanceQuestions(id,index,storage=globalThis.localStorage){
+  const state=readQuestionsState(storage),[s,r]=active(state,id,index)
+  if(!r.revealed)throw Error('请先交换本题的答案')
+  return write(storage,{...state,sessions:state.sessions.map(v=>v.id===s.id?{...v,index:v.index+1}:v)})
+}
+export function deleteQuestionsSession(id,storage=globalThis.localStorage){
+  const state=readQuestionsState(storage)
+  if(!state.sessions.some(s=>s.id===id))return state
+  return write(storage,{...state,sessions:state.sessions.filter(s=>s.id!==id)})
+}
+// UI uses this when rendering the public reveal area. Pending answers are not
+// even returned to the caller; only their status is available before reveal.
+export function visibleQuestionAnswers(session,index){
+  const round=session?.rounds?.[index]
+  if(!round?.revealed||!completed(round,session.players))return null
+  return {human:round.human,assistants:session.players.map(id=>round.assistants.find(a=>a.assistantId===id))}
+}

@@ -262,19 +262,20 @@ test('P1-16 claim skipped-unwarmed（冷启动合并失败）不执行', async (
 })
 
 test('P1-16 saveWorkflow 写失败不全局锁死：journal 解除后重试成功清账', async () => {
+  const {whenWorkflowWriteSettled}=await import('../src/workflows.mjs')
   __resetIdbStateForTests()
   await idbDelete('local:' + WORKFLOW_STORAGE_KEY)
   __resetIdbStateForTests()
   globalThis.localStorage = mem({ [RESTORE_JOURNAL_KEY]: JSON.stringify({ id: 'leftover', at: T0 }) })
   saveWorkflow({ id: 'w-journal', assistantId: 'a', name: '恢复期保存', enabled: true,
     trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'hi' }] })
-  await new Promise(r => setTimeout(r, 20))
+  await whenWorkflowWriteSettled()
   assert.ok(lastWorkflowWriteError(), '落盘失败记账明示')
   globalThis.localStorage.removeItem(RESTORE_JOURNAL_KEY)
   // 此前 assert 在写之前：重试 save 自清不了、永久锁死。现在照常尝试。
   saveWorkflow({ id: 'w-after', assistantId: 'a', name: '恢复后保存', enabled: true,
     trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'yo' }] })
-  await new Promise(r => setTimeout(r, 20))
+  await whenWorkflowWriteSettled()
   assert.equal(lastWorkflowWriteError(), null, '重试成功清账')
   assert.ok(readWorkflows().some(r => r.id === 'w-after'))
   __resetIdbStateForTests()

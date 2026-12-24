@@ -1,0 +1,71 @@
+import type {GameReply} from './gameModuleTypes'
+import {ExpandableTextarea} from './ExpandableTextarea'
+import {lazy,Suspense,useEffect,useRef,useState} from 'react'
+import {FISH_EVENT,PONDS,cancelFishRound,fishSaveError,importFishPack,readFishState,startFishRound,type FishState,type FishRecord} from './fishpond.mjs'
+import './GameHouse.css'
+
+// Keep the three minigame surfaces out of the ordinary chat startup path.
+const TravelGame=lazy(()=>import('./TravelGame').then(m=>({default:m.TravelGame})))
+const QuestionsGame=lazy(()=>import('./QuestionsGame').then(m=>({default:m.QuestionsGame})))
+const SnacksGame=lazy(()=>import('./SnacksGame').then(m=>({default:m.SnacksGame})))
+
+type Assistant={id:string;name:string}
+export type FishChat={owner:string;conversationId:string;messageId?:string}
+export type FishConversation={id:string;title:string;archived?:boolean}
+const pondArt=['✿','☾','✦','◇']
+const getState=()=>{try{return {state:readFishState(),error:fishSaveError()}}catch(e){return {state:null,error:String((e as Error).message)}}}
+function useFishState(){
+  const [data,setData]=useState(getState)
+  useEffect(()=>{const update=(e:Event)=>{const result=getState();const detail=(e as CustomEvent).detail;setData({...result,error:detail?.type==='error'?detail.error:result.error})};window.addEventListener(FISH_EVENT,update);window.addEventListener('storage',update);return()=>{window.removeEventListener(FISH_EVENT,update);window.removeEventListener('storage',update)}},[])
+  return data
+}
+function FishArt(){return <svg viewBox="0 0 260 92" className="fish-house-art" aria-hidden="true"><defs><linearGradient id="fishwater" x2="0" y2="1"><stop stopColor="#beddda"/><stop offset="1" stopColor="#83b6bf"/></linearGradient></defs><path d="M7 47Q35 12 93 22Q143 0 192 20Q254 28 250 58Q239 87 174 82Q125 96 61 77Q12 75 7 47" fill="url(#fishwater)" stroke="#608b91" strokeWidth="1.5"/><path d="M28 48q29-6 48 0m90 15q20 6 44-2M100 73q20 3 35-3" fill="none" stroke="#f6ffff" strokeWidth="2" strokeLinecap="round"/><g transform="translate(113 48) rotate(-13)"><path d="M-28 0L-46-13v26z" fill="#e8a6a5" stroke="#9c6765"/><ellipse rx="28" ry="12" fill="#edb9a5" stroke="#9c6765"/><path d="M-2-11q-7 11 0 21" fill="none" stroke="#a87570"/><circle cx="16" cy="-3" r="2.4" fill="#564445"/></g><g transform="translate(194 40) rotate(20)"><path d="M-15 0l-10-9v18z" fill="#f2d6a0"/><ellipse rx="15" ry="8" fill="#f2d6a0" stroke="#a88a59"/><circle cx="8" cy="-2" r="1.7" fill="#564445"/></g><path d="M19 31q8-16 18-21M26 24q-6-9-15-6m24-4q7-7 15-4M230 73q-1-14 9-23m-7 13q-9-6-14-4" fill="none" stroke="#658b69" strokeWidth="2.2" strokeLinecap="round"/><circle cx="145" cy="29" r="3" fill="none" stroke="#fcffff"/><circle cx="153" cy="21" r="2" fill="none" stroke="#fcffff"/></svg>}
+export function FishRoundStatus({conversationId}:{conversationId:string}){
+  const {state,error}=useFishState()
+  const [notice,setNotice]=useState<{scope:string;text:string}|null>(null),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined)
+  useEffect(()=>{const onEvent=(e:Event)=>{const d=(e as CustomEvent).detail;if(d?.conversationId!==conversationId)return;if(d.type==='caught'||d.type==='escaped'){setNotice({scope:conversationId,text:d.type==='caught'?'🐟 钓到啦！去游戏屋看鱼册':'鱼溜走了，下次再钓～'});clearTimeout(timer.current);timer.current=setTimeout(()=>setNotice(null),6000)}};window.addEventListener(FISH_EVENT,onEvent);return()=>{window.removeEventListener(FISH_EVENT,onEvent);clearTimeout(timer.current)}},[conversationId])
+  if(error&&state?.round?.conversationId===conversationId)return <div className="fish-chat-notice" role="status">鱼塘保存失败，请到游戏屋检查</div>
+  if(notice?.scope===conversationId)return <div className="fish-chat-notice is-result" role="status">{notice.text}</div>
+  return state?.round?.conversationId===conversationId?<div className="fish-chat-notice" role="status">🐟 电子鱼塘 · 垂钓中</div>:null
+}
+export function GameHouse({assistants,conversations,activeIds,onOpenChat,messageExists,onReply}:{assistants:Assistant[];conversations:Record<string,FishConversation[]>;activeIds:Record<string,string>;onOpenChat:(chat:FishChat)=>void;messageExists?:(chat:FishChat)=>boolean;onReply?:GameReply}){
+  const {state,error:readError}=useFishState()
+  const [page,setPage]=useState<'house'|'pond'|'book'|'travel'|'questions'|'snacks'>('house')
+  const [owner,setOwner]=useState(assistants[0]?.id||'')
+  const [group,setGroup]=useState(false)
+  const [pond,setPond]=useState(PONDS[0])
+  const [word,setWord]=useState('')
+  const [selectedConv,setSelectedConv]=useState('')
+  const [error,setError]=useState('')
+  const [importing,setImporting]=useState(false)
+  const [packText,setPackText]=useState('')
+  const live=(conversations[owner]||[]).filter(c=>!c.archived)
+  const conv=live.find(c=>c.id===selectedConv)||live.find(c=>c.id===activeIds[owner])||live[0]
+  const members=assistants.slice(0,2)
+  const groupId='circle:'+JSON.stringify(members.map(a=>a.id).sort())
+  const names=(ids:string[])=>ids.map(id=>assistants.find(a=>a.id===id)?.name||'已移除的助手').join('、')
+  const go=(r:FishRecord|NonNullable<FishState['round']>)=>onOpenChat({owner:r.players[0],conversationId:r.conversationId,...('messageId'in r&&r.messageId?{messageId:r.messageId}:{})})
+  const available=(r:NonNullable<FishState['round']>)=>r.conversationId===groupId?members.length===2:r.players.length===1&&(conversations[r.players[0]]||[]).some(c=>!c.archived&&c.id===r.conversationId)
+  function start(){try{const scope=group?groupId:conv?.id||'';const players=group?members.map(a=>a.id):[owner];if(group&&players.length!==2)throw Error('三人模式需要两位助手');if(!scope)throw Error('请先为这位助手打开或建立一个聊天窗口');startFishRound({pond,target:word,conversationId:scope,players});setWord('');setError('');onOpenChat({owner:players[0],conversationId:scope})}catch(e){setError((e as Error).message)}}
+  function savePack(raw:string){try{importFishPack(raw);setImporting(false);setPackText('');setWord('');setError('')}catch(e){setError((e as Error).message)}}
+  const catches=state?.records.filter(r=>r.result==='caught')||[]
+  const moduleProps={assistants:members,onReply,onBack:()=>setPage('house' as const)}
+  const Module=page==='travel'?TravelGame:page==='questions'?QuestionsGame:page==='snacks'?SnacksGame:null
+  if(Module)return <div className="game-house-module"><Suspense fallback={<p className="game-house-loading" role="status">正在打开小游戏…</p>}><Module {...moduleProps}/></Suspense></div>
+  return <section className="fish-house" aria-label="游戏屋">
+    <header className="fish-house-head"><FishArt/><div><span>小手机 · 三人游乐角</span><h2>{page==='house'?'游戏屋':page==='pond'?'电子鱼塘':'我的鱼册'}</h2><p>{page==='house'?'一起散步、猜默契、吃糖、钓鱼。':'藏好秘密，等一条鱼自己游过来。'}</p></div></header>
+    {(error||readError)&&<p role="alert" className="fish-error">{error||readError}</p>}
+    {page==='house'?<><button className="fish-game-card" onClick={()=>setPage('pond')}><span className="fish-game-symbol">🐟</span><span><strong>电子鱼塘</strong><small>藏词钓鱼 · 双人 / 三人 · {state?.round?'进行中':catches.length+' 条鱼'}</small></span><span>›</span></button><button className="fish-game-card game-house-travel" onClick={()=>setPage('travel')}><span className="fish-game-symbol" aria-hidden="true">✉</span><span><strong>童话旅行</strong><small>挑一张车票，留一张共同明信片</small></span><span>›</span></button><button className="fish-game-card game-house-questions" onClick={()=>setPage('questions')}><span className="fish-game-symbol" aria-hidden="true">✎</span><span><strong>默契五十问</strong><small>各自作答，等大家写完再揭晓</small></span><span>›</span></button><button className="fish-game-card game-house-snacks" onClick={()=>setPage('snacks')}><span className="fish-game-symbol" aria-hidden="true">🍬</span><span><strong>零食铺</strong><small>选一种创意口味，轻松玩一局</small></span><span>›</span></button></>:<>
+    <nav className="fish-nav"><button onClick={()=>setPage('house')}>‹ 游戏屋</button><button aria-pressed={page==='pond'} onClick={()=>setPage('pond')}>鱼塘</button><button aria-pressed={page==='book'} onClick={()=>setPage('book')}>鱼册 {catches.length}</button></nav>
+    {page==='book'?<section className="fish-book"><p>仅记录真实钓到的词、时间和获胜助手；不复制私人聊天原文。</p>{!catches.length&&<p className="fish-empty">还没有鱼，去聊天里钓一条吧。</p>}{catches.map(r=><article key={r.id}><span className="fish-book-icon">🐠</span><div><strong>{r.target}</strong><small>{r.pond} · {names([r.winner||''])} · {new Date(r.finishedAt).toLocaleString('zh-CN')}</small></div>{available(r)&&(!messageExists||messageExists({owner:r.winner||r.players[0],conversationId:r.conversationId,messageId:r.messageId}))?<button onClick={()=>go(r)}>原话 ›</button>:<small>原话不在当前记录</small>}</article>)}{state?.records[0]?.result==='escaped'&&<p className="fish-empty">上一轮：鱼溜走了（你先说出了秘密词）。</p>}</section>:state?.round?<section className="fish-panel"><h3>正在垂钓</h3><p>{state.round.pond} · {names(state.round.players)}{state.round.players.length===2?' · 三人':' · 双人'}</p><div className="fish-secret"><small>只有你看得见的秘密词</small><strong>{state.round.target}</strong></div><p>回到指定聊天，自然引导助手说出秘密词。记得自己不要说出来。</p><button className="fish-primary" disabled={!available(state.round)} onClick={()=>go(state.round!)}>回到聊天</button><button className="fish-secondary" onClick={()=>{try{cancelFishRound();setError('')}catch(e){setError((e as Error).message)}}}>结束本轮</button></section>:<section className="fish-panel"><h3>1 · 选一起玩的朋友</h3><div className="fish-choices">{members.map(a=><button key={a.id} aria-pressed={!group&&owner===a.id} onClick={()=>{setOwner(a.id);setGroup(false);setSelectedConv('')}}>{a.name}</button>)}<button disabled={members.length!==2} aria-pressed={group} onClick={()=>setGroup(true)}>三人一起</button></div>
+    {!group&&<label className="fish-label">聊天窗口<select value={conv?.id||''} onChange={e=>setSelectedConv(e.target.value)}><option value="" disabled>请先建立聊天窗口</option>{live.map(c=><option key={c.id} value={c.id}>{c.title||'聊天'}</option>)}</select></label>}
+    <h3>2 · 记下助手选的鱼塘</h3><p>先让助手从下面四个鱼塘里选一个，再回来记下它的选择。无需向助手透露你的秘密词。</p><div className="fish-ponds">{PONDS.map((p,i)=><button data-pond={i} key={p} aria-pressed={pond===p} onClick={()=>{setPond(p);setWord('')}}><span>{pondArt[i]}</span>{p}</button>)}</div>
+    <button className="fish-secondary" disabled={!group&&!conv} onClick={()=>onOpenChat({owner:group?members[0]?.id||'':owner,conversationId:group?groupId:conv?.id||''})}>去聊天请助手选鱼塘 ›</button>
+    <h3>3 · 悄悄选一条鱼</h3><p>你先说出秘密词就失败；助手在这轮自然聊天中先说出，就钓到。工具、旧消息和未完成回复不算。</p>
+    {!!state?.pack?.[pond]?.length&&<div className="fish-word-grid">{state.pack[pond].map(token=><button key={token} aria-pressed={word===token} onClick={()=>setWord(token)}>{token}</button>)}</div>}
+    <label className="fish-label">秘密词<input type="text" autoComplete="off" maxLength={80} value={word} onChange={e=>setWord(e.target.value)} placeholder="比如：月光"/></label>
+    <button className="fish-primary" disabled={!state||!word.trim()||(!group&&!conv)} onClick={start}>藏好秘密，去钓鱼</button><button className="fish-secondary" onClick={()=>setImporting(v=>!v)}>导入私人鱼词包</button>
+    {importing&&<div className="fish-import"><p>从本机选择 JSON 词包，或粘贴内容。格式：{"{\"浪漫\":[\"月光\"]}"}。只在本地存储，绝不放进聊天提示词。</p><input type="file" accept="application/json,.json" onChange={async e=>{const f=e.target.files?.[0];if(f){if(f.size>100000){setError('词包太大');return}try{savePack(await f.text())}catch(err){setError(String(err))}}}}/><ExpandableTextarea aria-label="词包 JSON" maxLength={100000} value={packText} onChange={e=>setPackText(e.target.value)}/><button className="fish-secondary" onClick={()=>savePack(packText)}>保存词包</button></div>}
+    </section>}</>}
+  </section>
+}

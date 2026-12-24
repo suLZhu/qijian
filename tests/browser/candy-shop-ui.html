@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><body class="qj-base"><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
+import {CANDY_KEY,runCandyTool} from '/src/candyCabinet.mjs'
+import {MINI_PHONE_KEY} from '/src/miniPhone.mjs'
+import {warmupIdbState,readHeavyLocal,writeHeavyLocal,removeHeavyLocal} from '/src/idbStateStore.mjs'
+import '/src/index.css'
+import sugarArt from '/src/assets/phone-objects/sugar.svg?url'
+const root=createRoot(document.querySelector('#app')),q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
+const check=(v,m)=>{if(!v)throw Error(m)}
+const wait=async(fn,msg)=>{for(let i=0;i<180;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20))}throw Error(msg)}
+const click=async s=>(await wait(()=>q(s),'missing '+s)).click()
+const textBtn=txt=>wait(()=>all('button').find(x=>x.textContent.trim()===txt),'missing '+txt)
+const people=[{id:'candy-shop-a',name:'甲'},{id:'candy-shop-b',name:'乙'}]
+const run=(owner,name,args)=>runCandyTool(name,args,{assistantId:owner,load:()=>readHeavyLocal(CANDY_KEY),save:raw=>writeHeavyLocal(CANDY_KEY,raw),resolveMessage:async({messageId})=>({messageId,conversationId:'fixture',senderId:'user',senderName:'用户',role:'user',text:'原话 '+messageId,at:'2026-12-22T08:00:00Z',source:'private'})})
+try{
+ await warmupIdbState();await removeHeavyLocal(CANDY_KEY);await removeHeavyLocal(MINI_PHONE_KEY)
+ const a=people[0].id,b=people[1].id
+ await run(a,'candy_cabinet',{operation:'decorate',material:'胡桃木',lighting:'暖光灯带'})
+ const empty=(await run(a,'candy_jar',{operation:'create',name:'空罐'})).jar.id
+ const filled=(await run(a,'candy_jar',{operation:'create',name:'糖果小罐',appearance:{label:'果味',shape:'oval'}})).jar.id
+ for(let i=0;i<6;i++)await run(a,'candy_collect',{messageId:'a-'+i,jarId:filled,note:'甲的手写感想 '+i,wrapper:{color:['#d89da0','#b4c4a8','#dcb975'][i%3],pattern:'stripe'},idempotencyKey:'a-'+i})
+ await run(b,'candy_collect',{messageId:'b-1',newJar:{name:'乙独有'},note:'乙的秘密'})
+ const stored=readHeavyLocal(CANDY_KEY)
+ root.render(React.createElement(AppLayout,{assistants:people,appearanceStyle:themeStyle(DEFAULT_THEME)}))
+ await click('.qj-home-chat-entry');await click('button[aria-label="打开小手机"]')
+ await wait(()=>all('.phone-object-icon').length===8,'missing public icon artwork')
+ check(all('.mini-public-apps button').map(x=>x.getAttribute('aria-label')).join()==='糖罐,共读小屋,夜梦回响,游戏屋','public grid routes changed')
+ check(all('.phone-launcher-dock button').map(x=>x.getAttribute('aria-label')).join()==='聊天,通话,记忆回廊,中转账本','dock routes changed')
+ const icon=q('.phone-object-icon[data-object="sugar"]')
+ check(getComputedStyle(icon).backgroundImage.includes(sugarArt)||getComputedStyle(icon).backgroundImage.includes('sugar.svg'),'flower art not active')
+ check(getComputedStyle(icon.firstElementChild).display==='none','fallback visible over art')
+ const preview=q('.qj-preview');preview.dataset.homeSceneTheme='night-white'
+ check(getComputedStyle(icon).backgroundImage==='none'&&getComputedStyle(icon.firstElementChild).display!=='none','night-white artwork leaked')
+ delete preview.dataset.homeSceneTheme
+ await click('[data-space-tab="space_1"]');await click('button[aria-label="糖果柜"]')
+ await wait(()=>all('.qj-candy-jar-button').length===2,'wrong cabinet jars')
+ check(all('.qj-candy-jar-fill')[0].style.blockSize===''&&q('.qj-candy-jar-button .qj-candy-jar-fill').children.length===0,'empty jar has synthetic candies')
+ check(all('.qj-candy-jar-fill')[1].children.length===6,'filled jar not reflecting count')
+ check(!q('.qj-candy').textContent.includes('乙独有'),'other assistant jar leaked')
+ await click('.qj-candy-jar-button:nth-child(2)')
+ await wait(()=>q('.qj-candy-jar-stage'),'jar view not opened')
+ ;(await textBtn('从这个罐里摸一颗')).click()
+ if(!matchMedia('(prefers-reduced-motion: reduce)').matches) await wait(()=>q('.qj-candy-roll'),'no draw animation')
+ await wait(()=>q('.qj-candy-wrapped-view'),'draw did not complete')
+ ;(await textBtn('拆开糖纸')).click()
+ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)await wait(()=>q('.is-unwrapping'),'no unwrap animation')
+ await wait(()=>q('.qj-candy-paper-face.is-front'),'paper not revealed')
+ check(q('.qj-candy-paper-face.is-front').textContent.includes('原话 a-'),'incorrect draw')
+ ;(await textBtn('翻到背面看感想')).click()
+ await wait(()=>q('.qj-candy-paper.is-flipped'),'cannot flip')
+ check(q('.qj-candy-paper-face.is-back').textContent.includes('甲的手写感想'),'note missing')
+ check(!q('.qj-candy').textContent.includes('乙的秘密'),'other assistant note leaked')
+ check(readHeavyLocal(CANDY_KEY)===stored,'browsing altered candy data')
+ check(document.documentElement.scrollWidth<=innerWidth+1,'horizontal overflow')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+e.stack;throw e}
+</script></body></html>

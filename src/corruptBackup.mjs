@@ -183,6 +183,7 @@ const KNOWN_KEY_SHAPES = {
   'ai-home.local.hearingEvents': Array.isArray,
   'ai-home.local.widgets': Array.isArray,
   'ai-home.local.agentRuns': Array.isArray,
+  'ai-home.local.policies': Array.isArray,
   'ai-home.local.memoryRecords': Array.isArray,
   'ai-home.conversations': objectOfArrays,
   'ai-home.messages': objectOfArrays,
@@ -199,7 +200,7 @@ for (const key of [
   'ai-home.characters', 'ai-home.memory', 'ai-home.prompt',
   'ai-home.worldbook', 'ai-home.local.proactive', 'ai-home.contextLimits',
   'ai-home.local.state', 'ai-home.local.keys', 'ai-home.local.mcpBindings',
-  'ai-home.local.policies', 'ai-home.miniPhone.v1', 'ai-home.study.v1',
+  'ai-home.miniPhone.v1', 'ai-home.study.v1',
   'ai-home.candy.v1', 'ai-home.chatDisplay', 'ai-home.chatInjectionByAssistant',
   'qijian.notification.preferences.v1', 'ai-home.douyin.auth',
 ]) KNOWN_KEY_SHAPES[key] = plainObject

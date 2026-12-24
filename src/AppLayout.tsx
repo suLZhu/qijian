@@ -1,3 +1,5 @@
+import type {GameReply} from './gameModuleTypes'
+import {FishRoundStatus} from './GameHouse'
 import type {AvatarFrameTheme} from './ThemeAvatarFrames'
 import {localDayKey} from './timeContext.mjs'
 import './ThemeAvatarFrames.css'
@@ -117,6 +119,7 @@ type AppLayoutProps = {
   onSharePhoneWidget?:(person:string,widgetId:string)=>boolean
   onPhoneWidgetEvent?:WidgetBridge
   onCircleReply?:CircleReply
+  onGameReply?:GameReply
   onSpeak?: (person:string,text:string,signal:AbortSignal)=>Promise<Blob>
   onVoiceTurn?: (person:string,conversationId:string,file:File,signal:AbortSignal,hooks?:any)=>Promise<Blob|null>
   voiceRealtimeAsr?: (person:string)=>any
@@ -603,7 +606,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     // 群聊来源跳回：记忆记录来源是群聊时打开群聊并定位那句原话。
     const onOpenCircle=(event:Event)=>{
       const detail=(event as CustomEvent).detail||{}
-      socialReturn.current='settings'
+      socialReturn.current=detail.returnView==='phone'?'phone':'settings'
       goRef.current('circle-chat')
       if(!detail.messageId)return
       let tries=0
@@ -996,11 +999,23 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           hasDelete={Boolean(props.onDeleteMessages)} hasSpeak={Boolean(props.onSpeak)}
           hasRegenerate={Boolean(props.onRegenerateMessage)} hasTranslate={Boolean(props.onTranslateReasoning)}
           hasPhoneWidgetEvent={Boolean(props.onPhoneWidgetEvent)} hasTagletChoose={Boolean(props.onTagletChoose)} attachmentTick={attachmentTick} actions={messageActions}/>
+        <FishRoundStatus conversationId={activeConversation?.id||''}/>
       </div>}
       {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}
         <PaperFooterPrint slot={paperSlot}/>
         <PhoneDesktop userName={props.userName} sugarOwner={person} onSwitchInfo={setPhoneSwitchInfo} detailIcons={Boolean(sceneTheme)} desktopTop={<PhoneCalendar assistants={data.assistants}/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}
+          onGameReply={props.onGameReply} fishConversations={data.conversations} fishActiveIds={data.activeIds}
+          fishMessageExists={target=>target.conversationId.startsWith('circle:')?!!readCircleConversation(data.assistants)?.messages.some((m:any)=>m.id===target.messageId):!!(data.conversations[target.owner]||[]).find(c=>c.id===target.conversationId)?.messages.some(m=>m.id===target.messageId)}
+          onOpenFishChat={target=>{
+            if(target.conversationId.startsWith('circle:')){
+              socialReturn.current='phone';go('circle-chat')
+              if(target.messageId)window.dispatchEvent(new CustomEvent('qijian:open-circle',{detail:{messageId:target.messageId,returnView:'phone'}}))
+              return
+            }
+            openAssistantChat(target.owner,target.conversationId)
+            if(target.messageId)window.setTimeout(()=>window.dispatchEvent(new CustomEvent('qijian:jump-message',{detail:{person:target.owner,conversationId:target.conversationId,messageId:target.messageId}})),350)
+          }}
           candyMessageExists={target=>{
             // 删会话/删消息不清糖：快照保留，这里只判定原消息还在不在，
             // 不在了糖果柜界面明示已删，不假装能跳回。

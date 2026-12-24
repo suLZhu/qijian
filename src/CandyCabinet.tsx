@@ -1,4 +1,4 @@
-import {useEffect,useState,type CSSProperties} from 'react'
+import {useEffect,useRef,useState,type CSSProperties} from 'react'
 import {IconHeart,IconSparkles} from './icons'
 import {idbStateWarmed,readHeavyLocal,warmupIdbState,writeHeavyLocal} from './idbStateStore.mjs'
 import {
@@ -59,6 +59,8 @@ export function WrappedCandy({candy,small=false}:{candy:Pick<Candy,'shape'|'wrap
 // 玻璃罐：盖子/丝带/标签/罐形按配置，透明见糖，糖随颗数渐满。
 export function JarVisual({jar,candies,big=false}:{jar:CandyJar;candies:Candy[];big?:boolean}){
   const shown=candies.slice(0,big?36:18)
+  const columns=big?4:3
+  const rows=Math.max(1,Math.ceil(shown.length/columns))
   const style={
     '--jar-tint':jar.appearance.glassTint||'transparent',
     '--jar-accent':jar.appearance.accentColor||'var(--accent-color)',
@@ -69,7 +71,18 @@ export function JarVisual({jar,candies,big=false}:{jar:CandyJar;candies:Candy[];
     {jar.appearance.ribbon&&<i className="qj-candy-jar-ribbon" aria-hidden="true"/>}
     <span className="qj-candy-jar-glass">
       <span className="qj-candy-jar-fill" aria-hidden="true">
-        {shown.map(candy=><WrappedCandy key={candy.id} candy={candy} small={!big}/>)}
+        {shown.map((candy,index)=>{
+          const row=Math.floor(index/columns),col=index%columns
+          const rowSize=Math.min(columns,shown.length-row*columns)
+          const style={
+            '--pile-x':(50+(col-(rowSize-1)/2)*(big?22:27))+'%',
+            '--pile-y':(rows===1?0:row/(rows-1)*78)+'%',
+            '--pile-angle':([-16,12,-7,22,-25,5,15][index%7])+'deg',
+          } as CSSProperties
+          return <span className="qj-candy-piled-piece" key={candy.id} style={style}>
+            <WrappedCandy candy={candy} small={!big}/>
+          </span>
+        })}
       </span>
       <i className="qj-candy-jar-shine" aria-hidden="true"/>
       {(jar.appearance.label||jar.name)&&
@@ -95,7 +108,9 @@ function CabinetScene({cabinet,onOpenJar,mini=false}:{
     data-material={cabinet.decor.material} data-wallpaper={cabinet.decor.wallpaper}
     data-lighting={cabinet.decor.lighting}
     style={cabinet.decor.frameColor?{'--cab-frame':cabinet.decor.frameColor} as CSSProperties:undefined}>
-    <div className="qj-candy-cabinet-top" aria-hidden="true"/>
+    <div className="qj-candy-cabinet-top" aria-hidden="true">
+      <i/><i/><i/>
+    </div>
     <div className="qj-candy-cabinet-inner">
       {shownShelves.map(shelf=>{
         const jars=cabinet.jars.filter(jar=>!jar.trashedAt&&jar.shelfId===shelf.id)
@@ -159,6 +174,19 @@ export function CandyCabinet({owner,assistants,onOpenChat,messageExists,userName
   const [unwrapped,setUnwrapped]=useState(false)
   const [flipped,setFlipped]=useState(false)
   const [notice,setNotice]=useState('')
+  const [phase,setPhase]=useState<'idle'|'drawing'|'unwrapping'>('idle')
+  const [drawingCandy,setDrawingCandy]=useState<Candy|null>(null)
+  const animationTimer=useRef<ReturnType<typeof setTimeout>|null>(null)
+  const cancelMotion=()=>{
+    if(animationTimer.current!==null)clearTimeout(animationTimer.current)
+    animationTimer.current=null
+  }
+  useEffect(()=>()=>{if(animationTimer.current!==null)clearTimeout(animationTimer.current)},[])
+  const animateThen=(duration:number,done:()=>void)=>{
+    cancelMotion()
+    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){done();return}
+    animationTimer.current=setTimeout(()=>{animationTimer.current=null;done()},duration)
+  }
   const scope=assistants.find(row=>row.id===selected)||assistants[0]
   if(!scope)return <p role="status">找不到这位助手的糖果柜。</p>
   const cabinet=state.cabinets[scope.id]||emptyCabinet()
@@ -169,26 +197,35 @@ export function CandyCabinet({owner,assistants,onOpenChat,messageExists,userName
   const openJar=liveJars.find(jar=>jar.id===openJarId)
   const openCandy=liveCandies.find(candy=>candy.id===openCandyId)
   const pickCandy=(candy:Candy)=>{
-    setOpenCandyId(candy.id);setUnwrapped(false);setFlipped(false);setNotice('')
+    cancelMotion();setPhase('idle');setDrawingCandy(null);setOpenCandyId(candy.id);setUnwrapped(false);setFlipped(false);setNotice('')
   }
   const touchRandom=()=>{
+    if(phase!=='idle')return
     const candy=randomCandy(cabinet,{jarId:openJar?.id||null})
     if(!candy){setNotice(openJar?'这个罐子还空着，摸了个空。':'柜子里还没有糖，摸了个空。');return}
-    if(candy.jarId)setOpenJarId(candy.jarId)
-    pickCandy(candy)
+    if(!candy.jarId){pickCandy(candy);return}
+    setOpenJarId(candy.jarId)
+    setOpenCandyId(null);setUnwrapped(false);setFlipped(false);setNotice('')
+    setDrawingCandy(candy);setPhase('drawing')
+    animateThen(680,()=>pickCandy(candy))
   }
   const targetOf=(candy:Candy):CandyChatTarget=>({
     owner:scope.id,conversationId:candy.snapshot.conversationId,
     messageId:candy.snapshot.messageId,source:candy.snapshot.source,
   })
-  const backToCabinet=()=>{setOpenJarId(null);setOpenCandyId(null);setUnwrapped(false);setFlipped(false)}
+  const backToCabinet=()=>{cancelMotion();setPhase('idle');setDrawingCandy(null);setOpenJarId(null);setOpenCandyId(null);setUnwrapped(false);setFlipped(false)}
+  const unwrapCandy=()=>{
+    if(phase!=='idle')return
+    setPhase('unwrapping')
+    animateThen(540,()=>{setUnwrapped(true);setPhase('idle')})
+  }
 
   return <section className="qj-candy" aria-label={scope.name+'的糖果柜'}>
     <div className="qj-candy-head">
       <span><IconHeart size={17}/>{scope.name}的糖果柜</span>
       <span className="qj-candy-head-actions">
         <small>{liveJars.length} 罐 · {liveCandies.length} 颗糖</small>
-        <button type="button" onClick={touchRandom}><IconSparkles size={14}/>随机摸一颗</button>
+        <button type="button" disabled={phase!=='idle'} onClick={touchRandom}><IconSparkles size={14}/>随机摸一颗</button>
       </span>
     </div>
     {broken&&<p role="alert" className="qj-candy-alert">
@@ -202,15 +239,15 @@ export function CandyCabinet({owner,assistants,onOpenChat,messageExists,userName
       const exists=messageExists?messageExists(target):true
       return <div className="qj-candy-unwrap">
         <div className="qj-candy-actions">
-          <button type="button" onClick={()=>{setOpenCandyId(null);setUnwrapped(false);setFlipped(false)}}>
+          <button type="button" onClick={()=>{cancelMotion();setPhase('idle');setOpenCandyId(null);setUnwrapped(false);setFlipped(false)}}>
             {jar?'回「'+jar.name+'」':'回柜子'}</button>
-          <button type="button" onClick={touchRandom}>再摸一颗</button>
+          <button type="button" disabled={phase!=='idle'} onClick={touchRandom}>再摸一颗</button>
         </div>
-        {!unwrapped?<div className="qj-candy-wrapped-view">
+        {!unwrapped?<div className={'qj-candy-wrapped-view'+(phase==='unwrapping'?' is-unwrapping':'')}>
           <WrappedCandy candy={openCandy}/>
           <p>{openCandy.flavor||CANDY_SHAPE_LABELS[openCandy.shape]||'一颗糖'}
             {jar?' · 在「'+jar.name+'」里':''}</p>
-          <button type="button" className="qj-candy-primary" onClick={()=>setUnwrapped(true)}>拆开糖纸</button>
+          <button type="button" className="qj-candy-primary" disabled={phase!=='idle'} onClick={unwrapCandy}>拆开糖纸</button>
           <small>拆开看看，糖不会被吃掉，也不会通知他。</small>
         </div>:<div className={'qj-candy-paper'+(flipped?' is-flipped':'')}>
           <div className="qj-candy-paper-inner">
@@ -248,10 +285,13 @@ export function CandyCabinet({owner,assistants,onOpenChat,messageExists,userName
     })():openJar?<div className="qj-candy-jar-view">
       <div className="qj-candy-actions">
         <button type="button" onClick={backToCabinet}>回柜子</button>
-        <button type="button" onClick={touchRandom}>从这个罐里摸一颗</button>
+        <button type="button" disabled={phase!=='idle'} onClick={touchRandom}>从这个罐里摸一颗</button>
       </div>
-      <div className="qj-candy-jar-stage">
-        <JarVisual jar={openJar} candies={jarCandies(cabinet,openJar.id)} big/>
+      <div className={'qj-candy-jar-stage'+(phase==='drawing'?' is-drawing':'')}>
+        <div className="qj-candy-jar-display">
+          <JarVisual jar={openJar} candies={jarCandies(cabinet,openJar.id)} big/>
+          {phase==='drawing'&&drawingCandy&&<span className="qj-candy-roll" aria-hidden="true"><WrappedCandy candy={drawingCandy}/></span>}
+        </div>
         <div className="qj-candy-jar-meta">
           <h2>{openJar.name}</h2>
           {openJar.theme&&<p>{openJar.theme}</p>}
@@ -267,7 +307,7 @@ export function CandyCabinet({owner,assistants,onOpenChat,messageExists,userName
             {jarCandies(cabinet,openJar.id).map(candy=>
               <button type="button" key={candy.id} className="qj-candy-piece-button"
                 aria-label={'一颗'+(candy.flavor||CANDY_SHAPE_LABELS[candy.shape]||'糖')}
-                onClick={()=>pickCandy(candy)}>
+                disabled={phase!=='idle'} onClick={()=>pickCandy(candy)}>
                 <WrappedCandy candy={candy}/>
                 <small>{candy.flavor||CANDY_SHAPE_LABELS[candy.shape]}</small>
               </button>)}

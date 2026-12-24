@@ -4,13 +4,13 @@ import {exportAlbumSnapshot} from './albumStore.mjs'
 import { exportEmotionMemorySnapshot } from './emotionStore.mjs'
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
 import {apiFetch, isLocalMode} from './apiBase.mjs'
-import {backupKind, collectBackupLocal, cropBackupLocalToKind, makeBackupEnvelope, backupFileName} from './backups.mjs'
+import {backupKind, collectBackupLocal, cropBackupLocalToKind, makeBackupEnvelope, backupFileName, isWholeBackupKey} from './backups.mjs'
 import {isAssistantBackupKind, scopeAssistantBackup, scopedChatAssetIds} from './backupAssistant.mjs'
 import {collectBackupIndexed} from './backupIndexed.mjs'
 import {backupFilesAvailable, saveBackupFile, readBackupFile, listBackupFiles, deleteBackupFile} from './nativeSystem.mjs'
 import {attachBackupManifest, verifyBackupManifest} from './backupManifest.mjs'
 import {parseBackup} from './backups.mjs'
-import {isRestoreWriteGateActive, leftoverRestoreJournal, restoreJournalError, restoreWriteGateError} from './restoreWriteGate.mjs'
+import {isRestoreWriteGateActive, isRestoreCommittedAwaitingReload, restoreCommittedError, leftoverRestoreJournal, restoreJournalError, restoreWriteGateError} from './restoreWriteGate.mjs'
 
 const MAX_SERVER_ATTACHMENT_BYTES = 36 * 1024 * 1024
 async function collectServerAttachments(fetchApi, ids) {
@@ -152,15 +152,18 @@ function localCollectStamp(storage) {
     for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k) keys.push(k) }
     keys.sort()
     for (const key of keys) {
-      if (key.startsWith('qijian.backupPlan') || key === 'ai-home.requestDiag.v1') continue
+      if (!isWholeBackupKey(key)) continue
       const value = storage.getItem(key) || ''
-      parts.push(key + ':' + value.length + ':' + fnv(sampleOf(value)))
+      parts.push(key + ':' + value.length + ':' + fnv(value))
     }
     for (const [key, value] of heavyLocalEntries().sort((a, b) => a[0].localeCompare(b[0])))
-      parts.push('heavy:' + key + ':' + value.length + ':' + fnv(sampleOf(value)))
+      parts.push('heavy:' + key + ':' + value.length + ':' + fnv(value))
     const chats = currentLargeChats()?.conversations
-    if (chats) parts.push('chat:' + fnv(JSON.stringify(Object.entries(chats).map(([person, list]) =>
-      [person, (list || []).map(c => [c?.id, c?.messages?.length || 0, c?.updatedAt || ''])]))))
+    if (chats) for(const [person,list] of Object.entries(chats)){
+      let h=5381
+      for(const c of list||[]){const {messages,...meta}=c;h=fnvInto(h,JSON.stringify(meta)+';');for(const row of messages||[])h=fnvInto(h,JSON.stringify(row)+';')}
+      parts.push('chat:'+person+':'+h.toString(36))
+    }
     return fnv(parts.join('\n')) + ':' + parts.length
   } catch { return '' }
 }
@@ -171,12 +174,20 @@ async function collectStamp(storage) {
 export async function buildBackupPayload(kindId, people, options = {}) {
   const storage = options.storage || localStorage
   const localMode = options.localMode ?? isLocalMode()
-  if (!localMode) return collectBackupPayloadOnce(kindId, people, options)
-  if (isRestoreWriteGateActive()) throw restoreWriteGateError('备份收集')
+  function assertReadableGeneration() {
+    if (isRestoreWriteGateActive()) throw restoreWriteGateError('备份收集')
+    if (isRestoreCommittedAwaitingReload()) throw restoreCommittedError('备份收集')
+    if (!options.allowLeftoverJournal && leftoverRestoreJournal(storage)) throw restoreJournalError('备份收集')
+  }
+  assertReadableGeneration()
+  if (!localMode) {
+    const result = await collectBackupPayloadOnce(kindId, people, options)
+    assertReadableGeneration()
+    return result
+  }
   // allowLeftoverJournal 只给恢复前保险备份：存当前混合状态原样，
   // 文件名另标「恢复未完成保险」，不冒充干净恢复点。普通备份/
   // 自动备份仍拒绝，不把拼代状态当正常备份轮换掉好恢复点。
-  if (!options.allowLeftoverJournal && leftoverRestoreJournal(storage)) throw restoreJournalError('备份收集')
   // 先预热完成迁移/装载，迁移写不算收集期间的变化。
   if (storage === globalThis.localStorage) {
     await warmupIdbState(storage).catch(() => {})
@@ -185,9 +196,9 @@ export async function buildBackupPayload(kindId, people, options = {}) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const before = await collectStamp(storage)
     const payload = await collectBackupPayloadOnce(kindId, people, options)
-    if (isRestoreWriteGateActive()) throw restoreWriteGateError('备份收集')
-    if (!options.allowLeftoverJournal && leftoverRestoreJournal(storage)) throw restoreJournalError('备份收集')
+    assertReadableGeneration()
     const after = await collectStamp(storage)
+    assertReadableGeneration()
     if (!before || !after || before === after) return payload
     if (attempt === 1) throw new Error('备份收集期间本机数据持续变化，已拒绝生成可能拼代的备份；请稍后重试，旧备份未动')
   }
@@ -207,7 +218,7 @@ async function saveVerifiedFullBackup(people, label, action, options = {}) {
   const removePartial = target => { try { (options.remove || deleteBackupFile)(target) } catch { /* 残文件清理失败不掩盖原错误 */ } }
   const saved = (options.save || saveBackupFile)(name, content)
   if (!saved?.ok) {
-    removePartial(name)
+    if (!saved?.collision&&!saved?.cleanupHandled) removePartial(name)
     throw new Error((saved?.error ? saved.error + '，' : label + '备份写入失败，') + '已取消' + action + '，已有备份未动')
   }
   const actualName = saved.name || name
@@ -234,56 +245,60 @@ export async function savePreRestoreBackup(people, options = {}) {
     { ...options, buildOptions: { ...options.buildOptions, storage, allowLeftoverJournal: true } })
 }
 
-// 每日指纹：localStorage 各键长度+抽样、spill 镜像键、聊天消息指纹、
+// 每日指纹：实际备份键完整内容哈希、spill 镜像键、聊天消息指纹、
 // 记忆库各表内容哈希。旧版只看记忆 4 表条数：改记忆正文/确认画像/
 // 梦记/相册这类纯记忆库编辑条数不变，指纹盲区最长约 7 天（到周全量）。
-// 现在各表逐行哈希关键字段（正文/状态/时间，不含 embedding/blob 本体，
+// 现在各表逐行哈希备份字段（正文/状态/时间/向量，不含 blob 本体，
 // 相册原件由行 digest 代表），任一内容变化指纹就变。取不到完整指纹
 // 返回 ''，调用方走全量判变化，绝不误跳过。
 const fnv = text => { let h = 5381; for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) >>> 0; return h.toString(36) }
 const fnvInto = (h, text) => { for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) >>> 0; return h }
-const sampleOf = value => value.length <= 12288 ? value
-  : value.slice(0, 4096) + value.slice((value.length >> 1) - 2048, (value.length >> 1) + 2048) + value.slice(-4096)
 export const MEMORY_FINGERPRINT_TABLES = ['items', 'memoryControls', 'dreamNotes', 'emotionStates',
   'userProfiles', 'assistantProfiles', 'procedures', 'dreamJobs', 'memoryRelations', 'albums']
 export function memoryRowFingerprintText(table, row) {
   if (!row || typeof row !== 'object') return ''
-  const { embedding, history, blob, ...rest } = row
-  return table + ':' + JSON.stringify(rest) + (Array.isArray(embedding) ? ':emb' + embedding.length : '')
+  const { blob, ...rest } = row
+  return table + ':' + JSON.stringify(rest)
 }
 export async function memoryTablesFingerprint(db) {
   const names = MEMORY_FINGERPRINT_TABLES.filter(n => db.objectStoreNames.contains(n))
   if (!names.length) throw new Error('记忆库表缺失')
-  // 指纹成本（P2）：游标逐行哈希，不再 getAll 整表（含 embedding/
-  // blob）一次性载入内存再排序——大库备份检查的内存峰值只剩一行。
-  // 游标按主键序遍历，顺序稳定不需再 sort。
-  const parts = []
-  for (const name of names) {
-    const { count, h } = await new Promise((resolve, reject) => {
-      const tx = db.transaction(name, 'readonly')
+  // 各表共用同一个 readonly 事务，避免两表之间插入一次写入而
+  // 得到从未真实存在过的混合代指纹；逐行游标仍不 getAll 整表。
+  return await new Promise((resolve, reject) => {
+    const tx = db.transaction(names, 'readonly')
+    const parts = new Map()
+    for (const name of names) {
       const store = tx.objectStore(name)
-      if (typeof store.openCursor !== 'function') { // 旧引擎/假 IDB 无游标：退回 getAll
+      const part = { count: 0, h: 5381 }
+      parts.set(name, part)
+      const hash = row => {
+        part.count++
+        part.h = fnvInto(part.h, memoryRowFingerprintText(name, row) + '\n')
+      }
+      if (typeof store.openCursor !== 'function') {
         const all = store.getAll()
-        tx.oncomplete = () => { let h = 5381; for (const row of all.result || []) h = fnvInto(h, memoryRowFingerprintText(name, row) + '\n'); resolve({ count: (all.result || []).length, h }) }
-        tx.onabort = () => reject(tx.error || new Error('记忆库指纹读取失败'))
-        return
+        part.readAll = all
+        all.onerror = () => reject(all.error || new Error('记忆库指纹读取失败'))
+      } else {
+        const req = store.openCursor()
+        req.onsuccess = () => {
+          const cursor = req.result
+          if (!cursor) return
+          hash(cursor.value)
+          cursor.continue()
+        }
+        req.onerror = () => reject(req.error || new Error('记忆库指纹读取失败'))
       }
-      const req = store.openCursor()
-      let count = 0, h = 5381
-      req.onsuccess = () => {
-        const cursor = req.result
-        if (!cursor) return
-        count++
-        h = fnvInto(h, memoryRowFingerprintText(name, cursor.value) + '\n')
-        cursor.continue()
-      }
-      req.onerror = () => reject(req.error || new Error('记忆库指纹读取失败'))
-      tx.oncomplete = () => resolve({ count, h })
-      tx.onabort = () => reject(tx.error || new Error('记忆库指纹读取失败'))
-    })
-    parts.push(name + '=' + count + ':' + h.toString(36))
-  }
-  return parts.join(',')
+    }
+    tx.oncomplete = () => resolve(names.map(name => {
+      const part = parts.get(name)
+      if (part.readAll) for (const row of part.readAll.result || []) { part.count++; part.h = fnvInto(part.h, memoryRowFingerprintText(name, row) + '\n') }
+      const {count,h}=part
+      return name + '=' + count + ':' + h.toString(36)
+    }).join(','))
+    tx.onabort = () => reject(tx.error || new Error('记忆库指纹读取失败'))
+  })
 }
 export async function cheapBackupFingerprint(storage = localStorage) {
   const parts = []
@@ -292,9 +307,9 @@ export async function cheapBackupFingerprint(storage = localStorage) {
     for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k) keys.push(k) }
     keys.sort()
     for (const key of keys) {
-      if (key.startsWith('qijian.backupPlan') || key === 'ai-home.requestDiag.v1') continue
+      if (!isWholeBackupKey(key)) continue
       const value = storage.getItem(key) || ''
-      parts.push(key + ':' + value.length + ':' + fnv(sampleOf(value)))
+      parts.push(key + ':' + value.length + ':' + fnv(value))
     }
   } catch { return '' }
   try {
@@ -304,7 +319,7 @@ export async function cheapBackupFingerprint(storage = localStorage) {
       const status = await warmupIdbState(storage)
       if (status && status.backupSafe === false) return ''
       for (const [key, value] of heavyLocalEntries().sort((a, b) => a[0].localeCompare(b[0])))
-        parts.push('heavy:' + key + ':' + value.length + ':' + fnv(sampleOf(value)))
+        parts.push('heavy:' + key + ':' + value.length + ':' + fnv(value))
     }
   } catch { return '' }
   try {
@@ -312,11 +327,11 @@ export async function cheapBackupFingerprint(storage = localStorage) {
     if (chats) for (const [person, list] of Object.entries(chats)) {
       let messages = 0, h = 5381
       for (const c of list || []) {
-        h = fnvInto(h, String(c.id) + '/' + (c.messages?.length || 0) + ';')
-        for (const m of c.messages || []) {
+        const {messages:rows,...meta}=c
+        h=fnvInto(h,JSON.stringify(meta)+';')
+        for (const m of rows || []) {
           messages++
-          const content = typeof m?.content === 'string' ? m.content : ''
-          h = fnvInto(h, String(m?.id || '') + ':' + content.length + ':' + content.slice(0, 24) + content.slice(-24) + ';')
+          h=fnvInto(h,JSON.stringify(m)+';')
         }
       }
       parts.push('chat:' + person + ':' + messages + ':' + h.toString(36))

@@ -1,0 +1,57 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import App from '/src/App.tsx'
+import {createRoot} from 'react-dom/client'
+import {readTravelState} from '/src/travelGame.mjs'
+import {readQuestionsState} from '/src/questionsGame.mjs'
+import {readSnacksState} from '/src/snacksGame.mjs'
+const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
+const wait=(ms=45)=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,msg)=>{for(let i=0;i<240;i++){const val=await fn();if(val)return val;await wait()}throw Error(msg)}
+const click=async s=>(await until(()=>q(s),'missing '+s)).click()
+const clickText=async text=>(await until(()=>all('button').find(b=>!b.disabled&&b.textContent.trim()===text),'missing '+text)).click()
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const fill=(input,text)=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,text);input.dispatchEvent(new Event('input',{bubbles:true}))}
+const original=window.fetch,root=createRoot(q('#app')),calls=[]
+const a='assistant-yanweixi',b='assistant-yanshuo',endpoint='https://games.fixture.invalid/v1',secret='用户密封答卷_绝不外发',qa='甲的真实测试答卷',qb='乙的真实测试答卷'
+try{
+ const at=new Date(Date.now()-86400000).toISOString()
+ const seed={assistants:[{id:a,name:'甲助手',createdAt:at},{id:b,name:'乙助手',createdAt:at}],conversations:{[a]:[{id:'a-chat',title:'甲窗',updatedAt:at,messages:[{id:'a-real-user',role:'user',at,content:'甲的旧聊天依据'}]}],[b]:[{id:'b-chat',title:'乙窗',updatedAt:at,messages:[{id:'b-real-user',role:'user',at,content:'乙的旧聊天依据'}]}]},activeConversationIds:{[a]:'a-chat',[b]:'b-chat'},modelConfig:{[a]:{endpoint,model:'mock'},[b]:{endpoint,model:'mock'}},apiKey:{[a]:'fixture-a',[b]:'fixture-b'},chatDisplay:{toolsEnabled:false,historyMode:'lean',timeEnabled:false}}
+ for(const [k,v] of Object.entries(seed))localStorage.setItem('ai-home.'+k,JSON.stringify(v))
+ window.fetch=async(url,init)=>{
+  if(new URL(String(url),location.href).origin===location.origin)return original(url,init)
+  check(String(url)===endpoint+'/chat/completions','unexpected provider '+url)
+  const body=JSON.parse(init.body),raw=JSON.stringify(body),sys=body.messages?.[0]?.content||''
+  const kind=sys.includes('小游戏「默契问答」')?'questions':sys.includes('小游戏「童话旅行」')?'travel':sys.includes('小游戏「零食铺」')?'snacks':''
+  if(!kind)return Response.json({choices:[{message:{content:'{}'}}]})
+  check(!body.tools?.length,'game unexpectedly mounted tools');check(!body.stream,'game should use explicit nonstream response')
+  const actor=sys.includes('你是甲助手')?'a':sys.includes('你是乙助手')?'b':'';check(actor,'missing correct assistant identity')
+  if(kind==='questions'){
+   check(!raw.includes(secret)&&!raw.includes(qa)&&!raw.includes(qb),'sealed answer escaped into model request')
+   check(!raw.includes(actor==='a'?'乙的旧聊天依据':'甲的旧聊天依据'),'other assistant recent context leaked')
+  }else check(!raw.includes('甲的旧聊天依据')&&!raw.includes('乙的旧聊天依据'),'non-question game injected ordinary recent history')
+  const generating=kind==='questions'&&sys.includes('负责创作一道默契题')
+  if(generating)check(!raw.includes('甲的旧聊天依据')&&!raw.includes('乙的旧聊天依据'),'generation leaked chat history')
+  calls.push({kind,actor,generating})
+  const result=generating?(calls.filter(c=>c.generating).length===1?'你想把一段记忆画成什么？':'如果画在明信片里，你会选什么颜色？'):kind==='questions'?actor==='a'?qa:qb:kind==='travel'?'真实旅途回信 '+actor:'真实零食回应 '+actor
+  return Response.json({choices:[{finish_reason:'stop',message:{content:result}}]})
+ }
+ root.render(React.createElement(App));await click('.qj-home-chat-entry[aria-label="打开甲助手的会话"]');await click('button[aria-label="打开小手机"]');await click('.mini-public-apps [aria-label="游戏屋"]')
+ check(all('.fish-game-card').length===4,'game house lacks four connected cards')
+ await click('.game-house-questions');await clickText('三人一起');await clickText('自拟一题');fill(await until(()=>q('textarea[aria-label="自拟题目"]'),'missing question field'),'你最喜欢哪种天气？');await clickText('开启问答 / 继续同一组')
+ fill(await until(()=>q('textarea[aria-label="我的独立答案"]'),'missing answer field'),secret);await clickText('封存我的答案');await clickText('请独立作答');await until(()=>readQuestionsState().sessions[0]?.rounds[0]?.assistants.length===1,'first blind answer not saved');check(!q('.q50-game').textContent.includes(qa),'first answer shown before reveal');await clickText('请独立作答');await until(()=>readQuestionsState().sessions[0]?.rounds[0]?.assistants.length===2,'second blind answer not saved');check(!q('.q50-game').textContent.includes(qa)&&!q('.q50-game').textContent.includes(qb),'answer shown before reveal');await clickText('交换答案 · 揭晓');await until(()=>q('.q50-exchange')?.textContent.includes(secret)&&q('.q50-exchange').textContent.includes(qa)&&q('.q50-exchange').textContent.includes(qb),'reveal not connected');await clickText('‹ 我的问答册');await clickText('‹ 游戏屋')
+ await click('.game-house-questions');await clickText('三人一起');await clickText('助手出题');await clickText('乙助手 出题');await clickText('请助手出题 / 继续同一组')
+ await until(()=>q('.q50-question')?.textContent.includes('画成什么'),'generation not shown');check(readQuestionsState().sessions[0].questionAuthor===b,'wrong setter')
+ fill(await until(()=>q('textarea[aria-label="我的独立答案"]'),'missing generated answer field'),secret);await clickText('封存我的答案')
+ await clickText('请独立作答');await until(()=>readQuestionsState().sessions[0]?.rounds[0]?.assistants.length===1,'generated answer one missing')
+ await clickText('请独立作答');await until(()=>readQuestionsState().sessions[0]?.rounds[0]?.assistants.length===2,'generated answer two missing')
+ await clickText('交换答案 · 揭晓');await clickText('请助手出下一题 ›');await until(()=>q('.q50-question')?.textContent.includes('明信片'),'second generated question not shown')
+ check(readQuestionsState().sessions[0].rounds[0].revealed&&readQuestionsState().sessions[0].index===1,'continuation not persisted')
+ check(calls.filter(c=>c.generating).every(c=>c.actor==='b'),'wrong generation identity');await clickText('‹ 我的问答册');await clickText('‹ 游戏屋')
+ await click('.game-house-travel');await clickText('三人一起');await clickText('领取车票，出发');fill(await until(()=>q('.travel-game textarea'),'missing travel input'),'溪水从月光下经过');await clickText('发送见闻，请同行者回信');await until(()=>readTravelState().trips[0]?.turns[0]?.replies.length===2,'two travel replies not saved');await clickText('✉ 收藏这一站');await until(()=>readTravelState().postcards.length===1,'postcard not saved');await clickText('结束旅程');await clickText('‹ 游戏屋')
+ await click('.game-house-snacks');await clickText('三人一起');await click('button[data-flavor="soda"]');await clickText('开启零食时光');fill(await until(()=>q('textarea[aria-label="零食铺里想说的话"]'),'missing snack input'),'想听一个轻松的小故事');await clickText('邀请回应');await until(()=>readSnacksState().session?.turns[0]?.answers.length===2,'two snack replies not saved');await clickText('结束并收好本次小铺');await until(()=>!readSnacksState().session&&readSnacksState().archives.length===1,'snack session not archived');await clickText('‹ 游戏屋')
+ check(calls.length===10,'expected 10 deliberate game model calls '+JSON.stringify(calls));check(!document.querySelector('.qj-chat'),'game unexpectedly opened regular chat');check(!q('.fish-house').textContent.includes(secret),'secret visible outside own game')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}finally{window.fetch=original;root.unmount()}
+</script></body></html>

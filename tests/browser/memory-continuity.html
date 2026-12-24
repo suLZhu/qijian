@@ -45,7 +45,7 @@ try{
  window.fetch=async(url,init)=>{
    if(new URL(String(url),location.href).origin===location.origin)return original(url,init)
    check(String(url)===origin+'/chat/completions','unexpected provider request')
-   const request=JSON.parse(init.body);calls.push(request)
+   const request=JSON.parse(init.body);if(request.stream!==true)return Response.json({choices:[{message:{content:'{}'}}]});calls.push(request)
    return new Response('data: '+JSON.stringify({choices:[{delta:{content:'夹具回执'}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
  }
  root.render(React.createElement(App))
@@ -68,6 +68,6 @@ try{
  check(!second.messages.some(row=>typeof row.content==='string'&&row.content.includes('换窗接力')),'同一个窗口每轮重复接力')
  check((await memoryTransaction(a)).find(row=>row.id==='bad-memory')?.factState==='retracted','纠错没有持久化')
  q('#result').textContent='PASS'
-}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)+' calls='+calls.length+' body='+document.body.textContent.slice(-500)}
 finally{window.fetch=original;root.unmount()}
 </script></body></html>

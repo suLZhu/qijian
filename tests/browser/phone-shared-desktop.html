@@ -61,7 +61,7 @@ try{
  check(q('.qj-topbar '+btn('切换助手')),'小手机切换应收进顶栏标题后')
  check(q('.mini-public-apps '+btn('夜梦回响'))&&!q('.mini-public-apps '+btn('书房')),'公共页入口不对(书房应回助手页)')
  const pubLabels=[...document.querySelectorAll('.mini-public-apps button')].map(b=>b.getAttribute('aria-label'))
- check(pubLabels.join()==='糖罐,共读小屋,夜梦回响','公共网格不对:'+pubLabels)
+ check(pubLabels.join()==='糖罐,共读小屋,夜梦回响,游戏屋','公共网格不对:'+pubLabels)
  const pubDock=[...document.querySelectorAll('.phone-launcher-dock button')].map(b=>b.getAttribute('aria-label'))
  check(pubDock.join()==='聊天,通话,记忆回廊,中转账本','公共底栏不对:'+pubDock)
  check(resolveDesktopSlot(people,'a',1)==='shared-id'&&resolveDesktopSlot(people,'b',1)==='shared-id','桌面位置没有指向主人')

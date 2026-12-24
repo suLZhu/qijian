@@ -75,7 +75,7 @@ try{
   root.render(React.createElement(App))
   const settings=async()=>{
     await openSettings()
-    ;(await until(()=>button('.qj-settings-cell span','模型渠道'),'没有供应商入口')).click()
+    ;(await until(()=>q('[data-settings-entry="模型管理"]'),'没有供应商入口')).click()
   }
   const openVendor=async name=>{
     ;(await until(()=>button('.vendor-kelivo-provider-row b',name),'没有供应商 '+name)).click()
@@ -93,7 +93,10 @@ try{
   check(controls.children.length===1&&controls.firstElementChild.textContent==='保存配置','配置页应只保留保存')
   check(q(field('API Key')).value==='fixture-old'&&q('input[aria-label="备用 API Key 1"]').value==='fixture-backup'&&!q('input[aria-label="备用 API Key 2"]'),'备用区重复显示了主号')
   const style=getComputedStyle(q(field('API Base URL')))
-  check(style.backgroundColor==='rgb(250, 247, 241)'&&style.borderTopWidth==='1px','Base URL 未沿用暖纸细线')
+  const probe=document.createElement('span');probe.style.backgroundColor='var(--qj-form-field-fill)';q(field('API Base URL')).parentElement.append(probe)
+  const expectedFill=getComputedStyle(probe).backgroundColor;probe.style.backgroundColor='var(--ui-control-bg)';const controlFill=getComputedStyle(probe).backgroundColor;probe.remove()
+  // Current themes use either a 1px line or four open-corner gradient strokes.
+  check([expectedFill,controlFill].includes(style.backgroundColor)&&(style.borderTopWidth==='1px'||style.backgroundImage.includes('linear-gradient')),'Base URL 未沿用主题输入线：'+style.backgroundColor+' / '+expectedFill+' / '+style.borderTopWidth+' / '+style.backgroundImage)
   q('.vendor-config-fields [aria-label="显示 Key"]').click()
   await until(()=>q('.vendor-config-fields [aria-label="隐藏 Key"]'),'Key 显隐失效')
   fill(field('供应商名称'),'  ');await wait();save()
@@ -105,7 +108,7 @@ try{
   save()
   await until(()=>vendor('fixture-a')?.endpoint===a1&&profile(pa)?.endpoint===a1,'内存或持久化未同步')
   check(vendor('fixture-a').keys[0].id==='ka'&&vendor('fixture-a').keys[0].value==='fixture-new','Key 没有原位更新')
-  check(JSON.stringify(vendor('fixture-a').models)===models&&profile(pa).inputPrice==='3','覆盖本供应商模型或价格')
+  check(JSON.stringify(vendor('fixture-a').models)===models&&profile(pa).inputPrice==='3','覆盖本供应商模型或价格：之前 '+models+' 之后 '+JSON.stringify(vendor('fixture-a').models)+' 价格 '+profile(pa).inputPrice)
   check(JSON.stringify(vendor('fixture-b'))===other&&snapshot('bindings','usagePricing')===stable&&profile(pb).inputPrice==='5','保存串到另一供应商或账本')
   await modelsTab()
   await until(()=>q('[aria-label="unselected-remote"]'),'拉取的新模型未出现')

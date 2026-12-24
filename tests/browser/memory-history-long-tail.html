@@ -15,7 +15,7 @@ try{
  const stamp=new Date().toISOString(),date=new Date(Date.now()-86400000).toISOString()
  const vendor={id:'long-fixture',name:'模拟',endpoint,apiProtocol:'openai',keys:[{id:'key',value:'fake-key'}],models:[{id:'mock',selected:true}]}
  for(const [key,value] of Object.entries({assistants:[{id:owner,name:'甲'}],vendors:[vendor],modelProfiles:[{id:'profile',name:'模拟',vendorId:vendor.id,endpoint,model:'mock'}],defaultModel:'profile',bindings:{[owner]:{modelProfileId:'profile'}},
-  activeConversationIds:{[owner]:active},conversations:{[owner]:[{id:active,title:'当前',updatedAt:stamp,messages:[]},{id:'old-fixture',title:'旧窗',updatedAt:date,archived:true,messages:[{id:'long-message',role:'user',content:'前面的闲聊背景材料。'.repeat(1400)+marker+'是'+code+'。',at:date}]}]},chatDisplay:{toolsEnabled:true,timeEnabled:false,historyMode:'lean',toolMountMode:'all',toolRoundLimit:6}}))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+  activeConversationIds:{[owner]:active},conversations:{[owner]:[{id:active,title:'当前',updatedAt:stamp,messages:[]},{id:'old-fixture',title:'旧窗',updatedAt:date,archived:true,messages:[{id:'long-message',role:'user',content:'前面的闲聊背景材料。'.repeat(1400)+marker+'是'+code+'。',at:date}]}]},chatDisplay:{toolsEnabled:true,timeEnabled:false,historyMode:'lean',toolMountMode:'full',toolRoundLimit:10}}))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
  window.fetch=async(url,init)=>{
   fetches.push(String(url).slice(0,150));if(String(url)!==endpoint+'/chat/completions')return network(url,init)
   try{const body=JSON.parse(init.body)

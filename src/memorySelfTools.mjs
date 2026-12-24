@@ -16,7 +16,7 @@
 // 到任一旧版本；批量先预览 diff 拿 token，状态变了 token 失效整批
 // 拒绝，不半落盘。
 import { memoryTransaction } from './memoryDatabase.mjs'
-import { leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 import { normalizeMemory, reviseMemory } from './memorySchema.mjs'
 import { eligibleForRecall, tierForMemory } from './memoryActivity.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
@@ -201,7 +201,7 @@ function readReindexJob(person, storage) {
 function writeReindexJob(person, job, storage) {
   // journal 禁写（rescan 82c0 P1-2 同类）：重索引任务状态恢复
   // 未完成不落盘拼代，状态查不到时如实报无任务。
-  if (leftoverRestoreJournal(storage)) return job
+  if (ordinaryRestoreWriteError(storage)) return job
   try { storage?.setItem(REINDEX_KEY(person), JSON.stringify(job)) } catch { /* 状态查不到时如实报无任务 */ }
   return job
 }

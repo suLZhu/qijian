@@ -75,9 +75,9 @@ test('2026-12-23 小手机布局：默认公共页、四项公共底栏、书房
   // 默认进公共页（挂载校正，手动切过不抢）
   assert.match(desktop,/resetToPublic/)
   assert.match(desktop,/manualSpaceRef/)
-  // 公共页：网格糖罐/共读/夜梦，最下面纯图标底栏聊天/通话/记忆/中转账本
+  // 公共页：网格糖罐/共读/夜梦/游戏屋，最下面纯图标底栏聊天/通话/记忆/中转账本
   assert.match(desktop,/publicAppsList/)
-  assert.match(desktop,/publicApps=<>\{publicSugar\}\{publicCoread\}\{publicAppButton\(publicDreamApp\)\}<\/>/)
+  assert.match(desktop,/publicApps=<>\{publicSugar\}\{publicCoread\}\{publicAppButton\(publicDreamApp\)\}\{publicGames\}<\/>/)
   assert.match(desktop,/publicDock=<nav className="phone-launcher-dock" aria-label="公共页固定应用"/)
   assert.match(desktop,/<RelayBalanceWidget dock assistants=\{assistants\}\/>/)
   assert.doesNotMatch(src('CompanionCircle.tsx'),/小游戏与自主足迹/)

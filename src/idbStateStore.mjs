@@ -421,7 +421,15 @@ function overlayNewerMirrors(state, storage, generation) {
     if (typeof text !== 'string') continue
     const version = knownHeavyVersion(key, storage)
     if (!(version >= generation || !Object.hasOwn(out, field))) continue // 同毫秒镜像即时写不旧于快照
-    try { out[field] = JSON.parse(text) } catch { /* 镜像损坏不盖快照，原文保留在镜像键 */ }
+    try {
+      const mirror=JSON.parse(text)
+      // Legacy rows have no ordering metadata. Preserve different assistants'
+      // keys on both sides; for a shared key the immediate mirror still wins.
+      // Versioned writes and explicit empty mirrors remain authoritative.
+      const perAssistant=['memory','memoryEntries','prompt','characters','worldbook'].includes(field)
+      out[field]=generation===0&&version===0&&perAssistant&&object(out[field])&&object(mirror)&&Object.keys(mirror).length
+        ? {...out[field],...mirror}:mirror
+    } catch { /* 镜像损坏不盖快照，原文保留在镜像键 */ }
   }
   return out
 }
@@ -1251,9 +1259,13 @@ export function stripMirroredHeavyFields(state, storage = defaultStorage()) {
   const out = { ...state }
   for (const [field, key] of Object.entries(HEAVY_FIELD_MIRROR_KEYS)) {
     if (!Object.hasOwn(out, field)) continue
-    let mirrored = heavyLocalCache.has(key)
-    if (!mirrored) { try { mirrored = storage?.getItem(key) != null } catch { mirrored = false } }
-    if (mirrored) delete out[field]
+    const text = heavyLocalCache.has(key) ? heavyLocalCache.get(key)
+      : (()=>{try{return storage?.getItem(key)??null}catch{return null}})()
+    // A legacy merged snapshot may contain an assistant not present in the
+    // mirror. Settings-only hydration must deliver that difference, not omit it.
+    if(typeof text==='string'){
+      try{if(text===JSON.stringify(out[field]))delete out[field]}catch{/* keep the field when equality cannot be established */}
+    }
   }
   return out
 }

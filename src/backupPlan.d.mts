@@ -42,7 +42,7 @@ export function backupTextUnconfirmed(text: string): boolean
 export function backupFailureNotice(files: any[], verifiedNames?: string[]): string
 export function writeBackupPlanState(storage: any, state: any): boolean
 export function dueBackupMode(state: any, now?: number, files?: any[]): string
-export function runBackupPlan(deps: any): Promise<{ skipped?: string; mode?: string; saved: string[]; pruned: string[]; categories?: string[] }>
+export function runBackupPlan(deps: any): Promise<{ skipped?: string; mode?: string; saved: string[]; pruned: string[]; categories?: string[]; warning?: string }>
 export function isCompleteBundleCategories(categories: any): boolean
 export function bundleRestoreLabel(categories: any): string
 export function isCompleteAutoBackupName(name: string): boolean

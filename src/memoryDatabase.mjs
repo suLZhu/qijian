@@ -235,6 +235,7 @@ export async function memoryTransaction(person, mutate, db, partition, controlId
   if (mutate) assertNoLeftoverRestoreJournal(
     typeof localStorage !== 'undefined' ? localStorage : null, '记忆库写入')
   db ??= await warmupLocalMemory()
+  if (mutate) assertNoLeftoverRestoreJournal(typeof localStorage !== 'undefined' ? localStorage : null, '记忆库写入')
   return new Promise((resolve, reject) => {
     const names = ['items']
     if (mutate && person !== undefined) names.push('memoryControls')

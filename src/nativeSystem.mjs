@@ -234,14 +234,14 @@ export function backupFilesAvailable() {
 
 export function saveBackupFile(name, content) {
   const b = bridge()
-  if (!b || typeof b.saveBackup !== 'function') return { ok: false, error: '本机备份服务不可用' }
+  if (!b || typeof b.saveBackup !== 'function') return { ok: false, cleanupHandled: true, error: '本机备份服务不可用' }
   // 34：失败原因必须透传。旧实现吞异常返回 null，上层只剩一句
   // 「备份写入失败」，468MB/500MB 时根本看不出是空间、配额还是桥断了。
   try {
     const result = parse(b.saveBackup(String(name || ''), String(content || '')))
-    return result && typeof result === 'object' ? result : { ok: false, error: '原生备份桥无响应（文件约 ' + Math.round(String(content || '').length / 1048576 * 10) / 10 + 'MB）' }
+    return result && typeof result === 'object' ? result : { ok: false, cleanupHandled: true, error: '原生备份桥无响应（文件约 ' + Math.round(String(content || '').length / 1048576 * 10) / 10 + 'MB）' }
   } catch (error) {
-    return { ok: false, error: '原生备份桥异常：' + (error instanceof Error ? error.message : String(error)) }
+    return { ok: false, cleanupHandled: true, error: '原生备份桥异常：' + (error instanceof Error ? error.message : String(error)) }
   }
 }
 

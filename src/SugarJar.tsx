@@ -6,6 +6,7 @@ import {readSugarJar,removeSugarCard,saveSugarCard,SUGAR_JAR_UPDATED,type SugarC
 import {confirmDialog} from './uiDialog'
 import {SelectField} from './ThemedFields'
 import './SugarJar.css'
+import jarArt from './assets/phone-objects/sugar.svg'
 
 type Assistant={id:string;name:string}
 const newCard=():SugarCardInput=>({title:'',source:'',kind:'code'})
@@ -39,7 +40,7 @@ export function SugarJar({owner,assistants}:{owner:string;assistants:Assistant[]
   }
   return <section className="qj-sugar-jar" aria-label="糖罐">
     <div className="qj-sugar-head">
-      <span>{scope.name}的糖罐</span>
+      <span className="qj-sugar-title"><img src={jarArt} alt="" aria-hidden="true"/><span><small>灵感收藏 · CODE JAR</small><b>{scope.name}的糖罐</b><small>{cards.length} 张收藏卡片</small></span></span>
       <button type="button" disabled={!!readError} onClick={()=>{setDraft(newCard());setOpen(null);setNotice('')}}>新卡片</button>
     </div>
     {readError?<p role="alert">{readError}</p>:draft?<form className="qj-sugar-form" onSubmit={save}>
@@ -57,7 +58,7 @@ export function SugarJar({owner,assistants}:{owner:string;assistants:Assistant[]
       <h2>{card.title}</h2>
       {card.kind==='html'?<ChatHtmlPreview source={card.source}/>:<pre><code>{card.source}</code></pre>}
     </article>:cards.length?<ul className="qj-sugar-cards">{cards.map(row=><li key={row.id}>
-      <button type="button" onClick={()=>{setOpen(row.id);setNotice('')}}><b>{row.title}</b><small>{row.kind==='html'?'HTML 动画':'代码片段'}</small></button>
+      <button type="button" onClick={()=>{setOpen(row.id);setNotice('')}}><span className="qj-sugar-card-label"><i aria-hidden="true">{row.kind==='html'?'✧':'⌘'}</i><b>{row.title}</b></span><small>{row.kind==='html'?'HTML 动画':'代码片段'}</small></button>
     </li>)}</ul>:<p className="qj-sugar-empty">糖罐还是空的。看到喜欢的网页预览，可以在聊天里存进来。</p>}
     {notice&&<p role="status" className="qj-sugar-notice">{notice}</p>}
   </section>

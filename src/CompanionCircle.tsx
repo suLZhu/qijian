@@ -1,3 +1,5 @@
+import {FishRoundStatus} from './GameHouse'
+import {fishRoundToken,recordFishMessage} from './fishpond.mjs'
 import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
 import {CIRCLE_CHAT_KEY} from './circleMemory.mjs'
 import {HEAVY_LOCAL_MERGED_EVENT,isHeavyLocalKey,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
@@ -307,7 +309,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   const messagesRef=useRef<CircleMessage[]>([])
   messagesRef.current=messages
   // 群聊发送串行队列：回复进行中点选卡片/再发消息排队依次跑，不丢、不并发。
-  const groupQueue=useRef<Array<{userMessage:CircleMessage;delivery:ReturnType<typeof circleReplyTargets>}>>([])
+  const groupQueue=useRef<Array<{userMessage:CircleMessage;delivery:ReturnType<typeof circleReplyTargets>;fishRoundId:string|null}>>([])
   const groupRunning=useRef(false)
   const tagletFlight=useRef(new Set<string>())
   // 225 窗口化：只渲染近 40 条，点「加载更早」扩窗；草稿每键重渲染
@@ -492,9 +494,11 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     setGroupMedia(current=>current===selected?null:current)
     setTray(null);setMentionCaret(null);scrolling.jump()
     if(lastSpeaker)savePrefs({...prefs,lastSpeaker})
-    enqueueGroupTurn(userMessage,delivery)
+    const fishRoundId=fishRoundToken(toolConversationId)
+    if(fishRoundId)recordFishMessage({roundId:fishRoundId,conversationId:toolConversationId,assistantId:members[0].id,messageId:userMessage.id,role:'user',text:userMessage.text})
+    enqueueGroupTurn(userMessage,delivery,fishRoundId)
   }
-  async function runGroupTurn(userMessage:CircleMessage,delivery:ReturnType<typeof circleReplyTargets>){
+  async function runGroupTurn(userMessage:CircleMessage,delivery:ReturnType<typeof circleReplyTargets>,fishRoundId:string|null){
     const {targets}=delivery
     if(!targets.length||!reply)return
     // 排队轮次的上下文以最新历史为准（上一轮回复已落盘），不吃旧快照。
@@ -515,6 +519,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
           if(!result.trim()){failed.push(target.name+'：模型没有返回可显示的文字');continue}
           const row={id:messageId,at:iso(),authorId:target.id,authorName:target.name,text:result}
           if(!saveHistory(old=>[...old,row]))break
+          if(fishRoundId)recordFishMessage({roundId:fishRoundId,conversationId:toolConversationId,assistantId:target.id,messageId:row.id,role:'assistant',text:row.text})
           recent.push(row)
           // 助手回复里 @对方 → 对方接话一次，防循环。
           for(const next of circleMentionFollowUps(members,target.id,result,replied))queue.push(next)
@@ -525,8 +530,8 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       if(!controller.signal.aborted&&failed.length)setGroupError(failed.join('；'))
     }
   }
-  function enqueueGroupTurn(userMessage:CircleMessage,delivery:ReturnType<typeof circleReplyTargets>){
-    groupQueue.current.push({userMessage,delivery})
+  function enqueueGroupTurn(userMessage:CircleMessage,delivery:ReturnType<typeof circleReplyTargets>,fishRoundId:string|null=null){
+    groupQueue.current.push({userMessage,delivery,fishRoundId})
     if(groupRunning.current)return
     groupRunning.current=true
     void (async()=>{
@@ -534,7 +539,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
         while(groupQueue.current.length){
           if(!activeChat.current){groupQueue.current.length=0;break}
           const job=groupQueue.current.shift()!
-          await runGroupTurn(job.userMessage,job.delivery)
+          await runGroupTurn(job.userMessage,job.delivery,job.fishRoundId)
         }
       }finally{groupRunning.current=false;setBusy(false)}
     })()
@@ -596,6 +601,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       </section>}
       <PaperHeaderPrint slot="circle-chat"/>
     </header>
+    <FishRoundStatus conversationId={toolConversationId}/>
     <div className="qj-circle-messages" ref={log} role="log" aria-label="群聊消息" {...scrolling.events}>
       <div className="qj-circle-entries" ref={entries}>
         {!messages.length&&<p className="qj-circle-chat-empty">打个招呼吧。</p>}

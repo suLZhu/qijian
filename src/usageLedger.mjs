@@ -1,6 +1,6 @@
 import { recordTokenLedgerUsage } from './tokenLedger.mjs'
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
-import { leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 
 // Keep only a site name, never the URL path, query, auth info or keys.
 export function usageSite(endpoint) {
@@ -162,7 +162,7 @@ export function readMediaUsage(storage,person){
 export function recordMediaUsage(storage,person,usage){
   // 残留 journal 期间用量表与 Token 账本都不落盘拼代（聊天本体
   // 同样被 safeLocalSet 拒绝，界面已有 journal 明示）。
-  if(leftoverRestoreJournal(storage))return
+  if(ordinaryRestoreWriteError(storage))return
   try{
     // 226 累计账：每条 media 用量落盘前先盖稳定 ledgerId 并实时入账；
     // 重新生成挪过来的原用量自带 id（或调用方按原消息键补），seen 挡双加。

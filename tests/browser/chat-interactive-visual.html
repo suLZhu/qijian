@@ -1,0 +1,67 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import App from '/src/App.tsx'
+import {createRoot} from 'react-dom/client'
+import {phoneLayoutKey} from '/src/phoneGrid.mjs'
+import {widgetStorageKey} from '/src/widgetContext.mjs'
+import {startFishRound} from '/src/fishpond.mjs'
+const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
+const until=async(fn,msg)=>{for(let i=0;i<260;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,40))}throw Error(msg)}
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const text='这是互动便签。<option>'+JSON.stringify({question:'周末你想做什么？',choices:['坐在花窗旁看一会儿书','一起沿江散步','长选项用于确认文字换行不会把整个聊天撑出屏幕边界']})+'</option><action>'+JSON.stringify({type:'prompt',title:'换个话题'})+'</action><action>'+JSON.stringify({type:'confirm',title:'要不要把今天的故事记下来？',note:'保留我们共同的经历。',confirm:'好呀',cancel:'先不用'})+'</action>'
+const at=new Date(Date.now()-86400000).toISOString(),a='assistant-yanweixi',b='assistant-yanshuo',cid='card-preview'
+const widget={name:'五子棋',type:'application/x-qijian-widget',size:0,widgetId:'card-board'}
+const message=(id,content,attachments)=>({id,content,role:'assistant',at,attachments})
+const endpoint='https://visual.fixture.invalid/v1'
+const original=window.fetch
+try{
+ const params=new URL(location.href).searchParams,mode=params.get('theme')||'flower'
+ const seed={
+ 'ai-home.assistants':[{id:a,name:'甲助手'},{id:b,name:'乙助手'}],
+ 'ai-home.conversations':{[a]:[{id:cid,title:'聊天互动卡验收',updatedAt:at,messages:[message('card',text),message('board','和我下一局吧。',[widget])]}],[b]:[{id:'other',title:'另一个会话',messages:[]}]},
+ 'ai-home.activeConversationIds':{[a]:cid,[b]:'other'},
+ 'ai-home.modelConfig':{[a]:{endpoint,model:'mock'}},'ai-home.apiKey':{[a]:'fixture'},
+ [phoneLayoutKey(a)]:{schemaVersion:1,kind:'desktop',items:[{id:'card-board',type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{title:'五子棋',game:'gomoku'}}]},
+ [widgetStorageKey(a,'card-board')]:{gomokuV1:{sessionId:'fixture-card',moves:[112,113],comment:'这步走得真漂亮。'}},
+ }
+ for(const [key,value] of Object.entries(seed))localStorage.setItem(key,JSON.stringify(value))
+ if(mode==='night')localStorage.setItem('ai-home.themePackActive','qijian-night-white')
+ if(mode==='plain')localStorage.setItem('ai-home.themePrefs',JSON.stringify({theme:'night',scale:115}))
+ window.fetch=async(url,init)=>{
+   if(new URL(String(url),location.href).origin===location.origin)return original(url,init)
+   if(!String(url).startsWith(endpoint))throw Error('fixture blocks external fetch')
+   const body=JSON.parse(init.body)
+   const content=JSON.stringify({type:'gomoku_comment',comment:'这步走得真漂亮。'})
+   if(body.stream)return new Response('data: '+JSON.stringify({choices:[{delta:{content:'好呀'}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+   return Response.json({choices:[{message:{content}}]})
+ }
+ startFishRound({pond:'浪漫',target:'隐藏测试词',conversationId:cid,players:[a]})
+ const root=createRoot(q('#app'));root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'no chat entry')).click()
+ const widgetEl=await until(()=>q('.qj-chat .chat-widget'),'no chat widget')
+ await until(()=>all('.qj-taglet-choice').length===3&&q('.qj-taglet-confirm-actions')&&q('.fish-chat-notice'),'missing real interaction cards')
+ check(!q('.fish-chat-notice').textContent.includes('隐藏测试词'),'leaked secret')
+ check(widgetEl.getBoundingClientRect().width<=innerWidth,'collapsed widget overflow')
+ widgetEl.querySelector('summary').click()
+ const board=await until(()=>q('.qj-chat .qj-gomoku-board'),'board did not expand')
+ await until(()=>all('.qj-gomoku-cell[data-stone]').length===2,'loaded board not synced')
+ check(all('.qj-gomoku-cell').length===225,'not a full native board')
+ check(q('.qj-gomoku-cell[data-last=true]')===all('.qj-gomoku-cell')[113],'last move not indicated')
+ check(Math.abs(board.clientWidth-board.clientHeight)<3,'board not square')
+ for(const e of all('.chat-widget,.qj-taglet-card,.qj-taglet-pills,.qj-gomoku-board,.fish-chat-notice')){
+   const r=e.getBoundingClientRect();check(r.left>=-1&&r.right<=innerWidth+1,'overflow '+e.className+' '+r.left+' '+r.right)
+ }
+ for(const e of all('.qj-taglet-choice,.qj-taglet-confirm-actions>button'))check(e.getBoundingClientRect().height>=44,'tap target too short')
+ const black=getComputedStyle(q('[data-stone=black] .qj-gomoku-stone')).backgroundImage
+ const white=getComputedStyle(q('[data-stone=white] .qj-gomoku-stone')).backgroundImage
+ check(black!==white&&black.includes('gradient')&&white.includes('gradient'),'stones visually indistinguishable')
+ const css=getComputedStyle(q('.qj-taglet-card'))
+ check(css.getPropertyValue('--play-paper').trim()&&css.borderTopWidth==='1px','card skin did not apply')
+ if(mode==='night')check(q('.qj-preview').dataset.homeSceneTheme==='night-white','night pack not active')
+ // Exercise native fold toggle; the persisted board stays visible after reopening.
+ widgetEl.querySelector('summary').click();await until(()=>!q('.qj-gomoku-board'),'fold failed')
+ widgetEl.querySelector('summary').click();await until(()=>all('.qj-gomoku-cell[data-stone]').length===2,'reopen lost game')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

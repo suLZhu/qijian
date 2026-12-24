@@ -6,7 +6,7 @@
 // every change, empty strings kept after a send clears the draft.
 
 import { guardCorruptOverwrite, readStoredJsonGuarded } from './corruptBackup.mjs'
-import { leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 
 export const CHAT_DRAFTS_KEY = 'ai-home.chatDrafts'
 // 形状校验（rescan P1-1/2）：存成数组/标量/值非字符串算损坏，
@@ -28,8 +28,9 @@ export function createChatDraftStore(storage) {
   const persist = () => {
     // journal 禁写（rescan P1-4）+ 损坏守卫：打字不抛错打断输入，
     // 草稿留内存，persistError 明示未落盘（界面/诊断可读）。
-    if (storage && leftoverRestoreJournal(storage)) {
-      persistError = '上次备份恢复未完成，草稿暂未落盘（仍保留在本页内存）'
+    const blocked = ordinaryRestoreWriteError(storage, '草稿保存')
+    if (blocked) {
+      persistError = blocked.message + '（草稿未落盘，仍保留在本页内存）'
       return false
     }
     const guard = guardCorruptOverwrite(storage, CHAT_DRAFTS_KEY, drafts, validChatDraftsShape)
