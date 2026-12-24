@@ -174,7 +174,10 @@ export function takeDreamTrace(notes, { now = Date.now(), assistantId, storage, 
   if (!note) return null
   const text = dreamTraceText(note)
   if (!text) return null
-  markDreamTraceConsumed(storage, assistantId, note.id)
+  // 消耗标记写不进（写闸/配额）就不注入（scan77 P2 重复注入）：
+  // 旧实现照常注入、标记没落盘，下一轮同一梦痕反复注入。跳过
+  // 本轮，标记能写时再展示一次（梦痕两天内有效）。
+  if (!markDreamTraceConsumed(storage, assistantId, note.id)) return null
   return { note, text, summary: clip(note.summary || note.monologue, 160) }
 }
 // 兼容旧调用：只拼文案、不消耗（新路径用 takeDreamTrace）。

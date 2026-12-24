@@ -9,7 +9,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import androidx.appcompat.app.AlertDialog;
 import android.view.View;
 import android.view.Window;
@@ -63,12 +62,31 @@ public class MainActivity extends BridgeActivity {
     private static final String FONT_PREFS = "aihome.font";
     private Float appFontFactor = null;
     // Renderer death is terminal for that WebView. Never post recovery to the
-    // dead view, and keep the crash-loop throttle across Activity recreation.
-    private static long lastAutoRendererRecoveryAt = 0L;
+    // dead view. Auto-recreate is bounded by a persisted death-count window
+    // (RendererRecoveryPolicy): deaths spaced >5s apart used to recreate
+    // forever without ever reaching the recovery dialog. The history lives
+    // in SharedPreferences so neither recreate nor process death resets it.
+    private static final String RENDERER_PREFS = "aihome.renderer";
+    private static final String RENDERER_DEATHS_KEY = "deaths";
     private final Handler rendererRecoveryHandler = new Handler(Looper.getMainLooper());
     private volatile boolean rendererGone = false;
     private boolean rendererRecoveryScheduled = false;
     private AlertDialog rendererRecoveryDialog;
+    private long[] rendererDeaths() {
+        return RendererRecoveryPolicy.decode(
+            getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).getString(RENDERER_DEATHS_KEY, ""));
+    }
+    private void recordRendererDeath() {
+        long now = System.currentTimeMillis();
+        long[] deaths = RendererRecoveryPolicy.record(rendererDeaths(), now);
+        // commit（非 apply）：进程随即被杀也不能丢这次计数，否则循环洗白。
+        getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).edit()
+            .putString(RENDERER_DEATHS_KEY, RendererRecoveryPolicy.encode(deaths)).commit();
+    }
+    private void clearRendererDeaths() {
+        getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).edit()
+            .remove(RENDERER_DEATHS_KEY).commit();
+    }
     private void scheduleRendererRecovery() {
         if (!rendererGone || rendererRecoveryScheduled || isFinishing() || isDestroyed()) return;
         rendererRecoveryScheduled = true;
@@ -77,19 +95,18 @@ public class MainActivity extends BridgeActivity {
             if (!rendererGone || isFinishing() || isDestroyed()
                 || !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return;
             if (rendererRecoveryDialog != null && rendererRecoveryDialog.isShowing()) return;
-            long now = SystemClock.elapsedRealtime();
-            if (lastAutoRendererRecoveryAt == 0L || now - lastAutoRendererRecoveryAt >= 5000L) {
-                lastAutoRendererRecoveryAt = now;
+            if (RendererRecoveryPolicy.shouldAutoRecreate(rendererDeaths(), System.currentTimeMillis())) {
                 recreate();
                 return;
             }
             // Repeated failures must give a native, actionable recovery screen
             // rather than leave the user on an irrecoverably blank WebView.
+            // 手动重开清计数：之后再连崩仍会重新有界进对话框，不无限循环。
             rendererRecoveryDialog = new AlertDialog.Builder(this)
                 .setTitle("栖间页面需要重开")
                 .setMessage("页面渲染进程连续停止。可以重新打开界面，不会清除聊天记录、记忆或配置。")
                 .setCancelable(false)
-                .setPositiveButton("重新打开", (d,w) -> { lastAutoRendererRecoveryAt = SystemClock.elapsedRealtime(); recreate(); })
+                .setPositiveButton("重新打开", (d,w) -> { clearRendererDeaths(); recreate(); })
                 .setNegativeButton("退出栖间", (d,w) -> finish())
                 .create();
             rendererRecoveryDialog.show();
@@ -173,7 +190,11 @@ public class MainActivity extends BridgeActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (systemBridge != null && !rendererGone) {
+        if (systemBridge != null) {
+            // 渲染恢复期也不能丢通知目标：handleOpenIntent 只落原生
+            // pendingOpen 偏好、不碰 WebView，重建后 JS 照常消费。
+            // onResume 的安装续装同理是原生动作（evalJs 自带死页守卫），
+            // 跳过会把待装 APK/待下载更新随 recreate 一起丢掉。
             systemBridge.handleOpenIntent(intent);
             // singleTask can receive a fresh target without another visibility event.
             if (getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) systemBridge.onResume();
@@ -187,6 +208,13 @@ public class MainActivity extends BridgeActivity {
         PhoneCallService.setAppVisible(true);
         GenerationService.setAppVisible(true);
         if (rendererGone) {
+            // 恢复期回前台先把原生续装/授权恢复跑掉再重建：安装权限
+            // 续装（pendingInstallApkPath 在旧 SystemBridge 实例里，
+            // recreate 后即丢）与 OAuth receiver/exchange 恢复都不依赖
+            // WebView，evalJs 自带死页守卫。若续装拉起安装器，恢复
+            // runnable 会因非 RESUMED 顺延到下次 onResume，不丢也不抢。
+            if (systemBridge != null) systemBridge.onResume();
+            if (oauthBridge != null) oauthBridge.restore();
             scheduleRendererRecovery();
             return;
         }
@@ -309,6 +337,7 @@ public class MainActivity extends BridgeActivity {
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 rendererGone = true;
+                recordRendererDeath();
                 if (webStartupRecovery != null) webStartupRecovery.stop();
                 // The renderer can be killed while the user briefly switches
                 // apps. Defer recovery until resumed; do not wake the screen.

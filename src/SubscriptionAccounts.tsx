@@ -14,7 +14,7 @@ import { apiFetch } from './apiBase.mjs'
 import { IconChat, QjChevron, IconPlus, IconRefresh, IconSparkles, IconStar, IconTrash, type IconComponent } from './icons'
 import { normalizeModelIds } from './subscriptionModels.mjs'
 import { guardCorruptOverwrite } from './corruptBackup.mjs'
-import { assertNoLeftoverRestoreJournal, leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { assertNoLeftoverRestoreJournal, ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 import { accountVendorId, applyMergedAccountCatalog, matchGrokLogin, grokMergeSource, mergeGrokAccounts, reconcileAccountCatalog, removeAccountCatalog, subscriptionToken, PENDING_SUBSCRIPTION_DEVICE_KEY as DEVICE_KEY, readPendingSubscriptionDevice as readPendingDevice, type SubscriptionDevice as Device } from './subscriptionAccountCatalog.mjs'
 
 type Props = {
@@ -68,7 +68,7 @@ function emailFromToken(token?:string) {
 function clearDevice(){
   // journal 禁删（rescan 82c0 P1-2 removeItem 路）：登录任务
   // 记录恢复未完成期间不删拼代，恢复后下次清理再删。
-  if(leftoverRestoreJournal(localStorage))return
+  if(ordinaryRestoreWriteError(localStorage))return
   localStorage.removeItem(DEVICE_KEY)
 }
 
@@ -107,8 +107,8 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
   function commit(nextVendors:Vendor[],nextSubs:SubscriptionAccount[],durable=false){
     // 残留 journal 期间凭证类数据绝不落盘拼代；非 durable 只改
     // 界面状态同样拒绝，免得显示已保存、刷新后消失的假成功。
-    if(leftoverRestoreJournal(localStorage)){
-      setNotice('上次备份恢复未完成，供应商/订阅修改已被拒绝以免拼代；请先在备份中心重新完成恢复或确认放弃。')
+    if(ordinaryRestoreWriteError(localStorage)){
+      setNotice('备份恢复未结束，供应商/订阅修改已被拒绝以免拼代；请先在备份中心重新完成恢复或确认放弃。')
       assertNoLeftoverRestoreJournal(localStorage,'供应商/订阅写入')
     }
     if(durable){
@@ -202,7 +202,7 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
       if(gotWindows?.length){
         // 额度小字缓存：供应商列表栏直接显示剩多少，不必点开才知道。
         try{
-          if(leftoverRestoreJournal(localStorage))throw Error('journal')
+          if(ordinaryRestoreWriteError(localStorage))throw Error('journal')
           const key='ai-home.subscriptionQuota.v1'
           const cache=JSON.parse(localStorage.getItem(key)||'{}')
           cache[id]={windows:gotWindows,at:Date.now()}

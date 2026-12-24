@@ -1,4 +1,8 @@
 import {isRestoreWriteGateActive,isRestoreCommittedAwaitingReload,leftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {cleanupMessageText} from './messageCleanup.mjs'
+import {stripTagletCards} from './tagletCards.mjs'
+// 答案落盘前与其它游戏同一清洗口径：去隐藏标签/思考段/互动卡片，只留可见文字。
+const cleanAnswer=v=>cleanupMessageText(stripTagletCards(String(v??''))).replace(/<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi,'').replace(/<(option|action)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi,'').trim()
 
 // This game owns a local-only ledger. The request bridge sees exactly one
 // question, not the ledger, the human's answer or another assistant's answer.
@@ -40,17 +44,30 @@ function checkWrite(storage){if(isRestoreWriteGateActive()||isRestoreCommittedAw
 function write(storage,state){
   checkWrite(storage)
   if(!validQuestionsState(state))throw Error('五十问数据异常，未写入')
-  storage.setItem(QUESTIONS_KEY,JSON.stringify(state))
+  const raw=JSON.stringify(state)
+  if(raw.length>2*1024*1024)throw Error('问答册存档已达上限，请先删除一组已结束的游戏整理，未覆盖已有记录')
+  storage.setItem(QUESTIONS_KEY,raw)
   if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(QUESTIONS_EVENT))
   return state
 }
-export function importQuestionsPack(raw,storage=globalThis.localStorage){
-  const input=typeof raw==='string'?JSON.parse(raw):raw
+export function importQuestionsPack(raw,storage=globalThis.localStorage,mode='replace'){
+  let input=raw
+  if(typeof raw==='string'){try{input=JSON.parse(raw)}catch{throw Error('题包不是有效的 JSON，请检查括号和引号后再导入')}}
   const pack=Array.isArray(input)?input:input?.questions
   if(!validDeck(pack))throw Error('题包须为 JSON 题目数组（1–100 题，每题最多 500 字），或含 questions 数组的对象')
   const state=readQuestionsState(storage)
+  const incoming=pack.map(q=>q.trim())
   // Existing sessions keep their frozen deck; importing never changes an ongoing question.
-  return write(storage,{...state,pack:pack.map(q=>q.trim())})
+  if(mode==='merge'){
+    const merged=[...new Set([...(state.pack||[]),...incoming])]
+    if(merged.length>MAX_ITEMS)throw Error('合并后题包超过 100 题，请先清空题包或改用替换导入')
+    return write(storage,{...state,pack:merged})
+  }
+  return write(storage,{...state,pack:incoming})
+}
+export function clearQuestionsPack(storage=globalThis.localStorage){
+  const state=readQuestionsState(storage)
+  return write(storage,{...state,pack:null})
 }
 function newId(){return globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`}
 function same(a,b){return a.length===b.length&&a.every((v,i)=>v===b[i])}
@@ -74,7 +91,7 @@ export function questionGenerationRequest(previous=[]){
   return {kind:'questions',purpose:'question',useRecent:false,prompt:'请你自己创作一道适合两人或三人同时独立回答的默契问题，可以关于彼此、日常、爱好或有趣的想象。不要代替参与者作答，不要包含答案或透露别人的隐私，不假设未提供的真实经历。只输出一道自然中文问题，以问号结束，最多 500 字，不要编号或说明。'+(shown.length?'\n已经问过这些题（不要重复）：'+JSON.stringify(shown):'')}
 }
 function generatedQuestion(raw,previous){
-  const q=typeof raw==='string'?raw.trim():''
+  const q=typeof raw==='string'?cleanAnswer(raw):''
   if(!validQuestion(q)||/[\r\n]/.test(q)||!/[？?]$/.test(q)||/(?:答案[:：]|^【跳过】)/u.test(q))throw Error('助手未返回一道有效问题，请重新出题')
   if(previous.includes(q))throw Error('这道题已经问过，请重新出题')
   return q
@@ -153,13 +170,24 @@ export async function askQuestionsAssistant({sessionId,index,assistantId,onReply
   try{
     const response=await onReply(assistantId,questionsRequest(question),signal)
     if(signal?.aborted)throw Error('已取消作答，未保存迟到答案')
-    if(!str(response,MAX_ANSWER))throw Error('助手未返回有效答案（或答案过长），请重试')
+    const text=typeof response==='string'?cleanAnswer(response):''
+    if(!str(text,MAX_ANSWER))throw Error('助手未返回有效答案（或答案过长），请重试')
     return updateRound(storage,sessionId,index,(round,current)=>{
       if(!round.human||round.revealed||!current.players.includes(assistantId)||current.questions[index]!==question)throw Error('题目已变化，本次答案未保存')
       if(round.assistants.some(a=>a.assistantId===assistantId))return round
-      return {...round,assistants:[...round.assistants,{assistantId,text:response,skipped:isSkip(response),at:Date.now()}]}
+      return {...round,assistants:[...round.assistants,{assistantId,text,skipped:isSkip(text),at:Date.now()}]}
     })
   }finally{pending.delete(key)}
+}
+// 参与者已被移除时替他跳过本题，整组不必删掉才能揭晓。
+export function skipQuestionsAssistant(id,index,assistantId,storage=globalThis.localStorage,now=Date.now()){
+  return updateRound(storage,id,index,(r,s)=>{
+    if(!r.human)throw Error('请先封存自己的答案')
+    if(r.revealed)throw Error('本题已经揭晓')
+    if(!s.players.includes(assistantId))throw Error('这位助手不是本局参与者')
+    if(r.assistants.some(a=>a.assistantId===assistantId))return r
+    return {...r,assistants:[...r.assistants,{assistantId,text:'【跳过】这位伙伴已不在栖间，由你替他跳过本题',skipped:true,at:now}]}
+  })
 }
 export function revealQuestions(id,index,storage=globalThis.localStorage){return updateRound(storage,id,index,(r,s)=>{if(!completed(r,s.players))throw Error('所有参与者都提交或跳过后才能交换答案');return r.revealed?r:{...r,revealed:true}})}
 export function advanceQuestions(id,index,storage=globalThis.localStorage){

@@ -3,7 +3,7 @@ import {fishRoundToken,recordFishMessage} from './fishpond.mjs'
 import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
 import {CIRCLE_CHAT_KEY} from './circleMemory.mjs'
 import {HEAVY_LOCAL_MERGED_EVENT,isHeavyLocalKey,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
-import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
 import {MessageActionBar} from './MessageActionBar'
 import {MessageEditDialog} from './MessageEditDialog'
 import {ChatPoster} from './ChatPoster'
@@ -89,8 +89,8 @@ function useRows<T extends {id:string}>(key:string,validate:(row:T)=>boolean,onE
     // 残留 journal 期间群聊记录不落盘：明示拒绝，不显示假成功
     // （旧实现 writeHeavyLocal 拒绝被 catch 吞、界面照常上屏，
     // 刷新后无声消失）。
-    if(leftoverRestoreJournal(localStorage)){
-      onError('上次备份恢复未完成，群聊记录暂不能保存以免拼代；请先在备份中心重新完成恢复或确认放弃。')
+    if(ordinaryRestoreWriteError(localStorage)){
+      onError('备份恢复未结束，群聊记录暂不能保存以免拼代；请先在备份中心重新完成恢复或确认放弃。')
       return false
     }
     try{
@@ -243,8 +243,8 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   })
   function savePrefs(next:typeof prefs){
     setPrefs(next)
-    if(leftoverRestoreJournal(localStorage)){
-      setGroupError('上次备份恢复未完成，回复设置只在本次使用中生效，未落盘。')
+    if(ordinaryRestoreWriteError(localStorage)){
+      setGroupError('备份恢复未结束，回复设置只在本次使用中生效，未落盘。')
       return
     }
     try{localStorage.setItem(prefsKey,JSON.stringify(next))}
@@ -407,12 +407,14 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     const recent=messages.slice(0,-1).slice(-18)
     if(!member||!recent.some(entry=>entry.authorId===null))return
     const messageId=id(),controller=new AbortController()
+    const fishRoundId=fishRoundToken(toolConversationId,member.id)
     request.current=controller;setBusy(true);setGroupError('');setTyping({member,messageId})
     try{
       const updated=await reply(member.id,recent,controller.signal,{conversationId:toolConversationId,messageId})
       if(controller.signal.aborted||!activeChat.current)return
       if(!updated.trim())throw Error('模型没有返回可显示的文字')
-      saveHistory(old=>old.map(item=>item.id===row.id?{...item,id:messageId,text:updated,at:iso()}:item))
+      if(saveHistory(old=>old.map(item=>item.id===row.id?{...item,id:messageId,text:updated,at:iso()}:item))&&fishRoundId)
+        recordFishMessage({roundId:fishRoundId,conversationId:toolConversationId,assistantId:member.id,messageId,role:'assistant',text:updated})
     }catch(error){if(!controller.signal.aborted)setGroupError(member.name+'：'+circleReplyHint(error))}
     finally{if(request.current===controller){request.current=null;setBusy(false);setTyping(null)}}
   }
@@ -495,7 +497,9 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     setTray(null);setMentionCaret(null);scrolling.jump()
     if(lastSpeaker)savePrefs({...prefs,lastSpeaker})
     const fishRoundId=fishRoundToken(toolConversationId)
-    if(fishRoundId)recordFishMessage({roundId:fishRoundId,conversationId:toolConversationId,assistantId:members[0].id,messageId:userMessage.id,role:'user',text:userMessage.text})
+    // 与私聊同一口径：有回复目标时等首个成功回复再结算（先用户后助手）；
+    // 无人回复的发言本身已成立，当场结算。
+    if(fishRoundId&&!delivery.targets.length)recordFishMessage({roundId:fishRoundId,conversationId:toolConversationId,assistantId:members[0].id,messageId:userMessage.id,role:'user',text:userMessage.text})
     enqueueGroupTurn(userMessage,delivery,fishRoundId)
   }
   async function runGroupTurn(userMessage:CircleMessage,delivery:ReturnType<typeof circleReplyTargets>,fishRoundId:string|null){
@@ -519,6 +523,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
           if(!result.trim()){failed.push(target.name+'：模型没有返回可显示的文字');continue}
           const row={id:messageId,at:iso(),authorId:target.id,authorName:target.name,text:result}
           if(!saveHistory(old=>[...old,row]))break
+          if(fishRoundId)recordFishMessage({roundId:fishRoundId,conversationId:toolConversationId,assistantId:target.id,messageId:userMessage.id,role:'user',text:userMessage.text})
           if(fishRoundId)recordFishMessage({roundId:fishRoundId,conversationId:toolConversationId,assistantId:target.id,messageId:row.id,role:'assistant',text:row.text})
           recent.push(row)
           // 助手回复里 @对方 → 对方接话一次，防循环。
@@ -566,7 +571,10 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     if(!saved||!applied){tagletFlight.current.delete(flightKey);return}
     scrolling.jump()
     if(delivery.lastSpeaker)savePrefs({...prefs,lastSpeaker:delivery.lastSpeaker})
-    enqueueGroupTurn(userMessage,delivery)
+    // 点选发言与手打发言同一鱼塘判定，不绕过。
+    const fishRoundId=fishRoundToken(toolConversationId)
+    if(fishRoundId&&!delivery.targets.length)recordFishMessage({roundId:fishRoundId,conversationId:toolConversationId,assistantId:members[0].id,messageId:userMessage.id,role:'user',text:userMessage.text})
+    enqueueGroupTurn(userMessage,delivery,fishRoundId)
   }
   return <section className="qj-circle-chat" aria-label="聊天室">
     {messageEdit&&<MessageEditDialog key={messageEdit.id} initialText={messageEdit.text} onCancel={()=>setMessageEdit(null)}

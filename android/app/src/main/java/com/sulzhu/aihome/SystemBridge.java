@@ -832,13 +832,19 @@ final class SystemBridge {
                 .put("path", "下载/" + BACKUP_DIR_NAME + "/" + name).toString();
         } catch (Exception e) {
             // 34：写失败清掉 IS_PENDING 残文件，不占空间也不冒充备份。
+            // 清理结果必须核实（scan77 P2 假账）：删不掉就如实报
+            // cleanupHandled=false，上层按文件名再尝试删除，不留孤儿
+            // 还假装已清理。
+            boolean cleanupHandled = true;
             if (pendingUri != null) {
-                try { ctx().getContentResolver().delete(pendingUri, null, null); } catch (Exception ignored) { }
+                try {
+                    if (ctx().getContentResolver().delete(pendingUri, null, null) <= 0) cleanupHandled = false;
+                } catch (Exception ignored) { cleanupHandled = false; }
             }
-            if (pendingFile != null) { try { pendingFile.delete(); } catch (Exception ignored) { } }
-            try { return new JSONObject().put("ok", false).put("cleanupHandled", true).put("error",
+            if (pendingFile != null && pendingFile.exists() && !pendingFile.delete()) cleanupHandled = false;
+            try { return new JSONObject().put("ok", false).put("cleanupHandled", cleanupHandled).put("error",
                 e.getClass().getSimpleName() + (e.getMessage() == null ? "" : "：" + e.getMessage())).toString(); }
-            catch (Exception ignored) { return "{\"ok\":false,\"cleanupHandled\":true,\"error\":\"保存失败\"}"; }
+            catch (Exception ignored) { return "{\"ok\":false,\"cleanupHandled\":false,\"error\":\"保存失败\"}"; }
         }
     }
 
@@ -911,10 +917,15 @@ final class SystemBridge {
             if (Build.VERSION.SDK_INT >= 29) {
                 Uri uri = findBackup(name);
                 if (uri == null) throw new Exception("找不到备份文件");
-                ctx().getContentResolver().delete(uri, null, null);
+                // 删除行数必须核（scan77 P2）：delete 返回 0 是没删掉，
+                // 不能假报成功让轮换以为旧份已清。
+                if (ctx().getContentResolver().delete(uri, null, null) <= 0)
+                    throw new Exception("删除失败（未删除任何文件）");
+                if (findBackup(name) != null) throw new Exception("删除后文件仍在");
             } else {
                 File file = new File(backupDir(), name);
-                if (file.exists() && !file.delete()) throw new Exception("删除失败");
+                if (!file.exists()) throw new Exception("找不到备份文件");
+                if (!file.delete() || file.exists()) throw new Exception("删除失败");
             }
             return new JSONObject().put("ok", true).toString();
         } catch (Exception e) {

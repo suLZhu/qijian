@@ -224,10 +224,14 @@ export async function readStreamChunkWithIdleTimeout(reader, idleMs = 90000) {
       reader.read(),
       new Promise((_, reject) => {
         timer = setTimeout(() => {
-          try { reader.cancel?.(new Error(REASONS['stream-idle-timeout']))?.catch?.(() => {}) } catch { /* 已断 */ }
           const error = new Error(REASONS['stream-idle-timeout'])
           error.code = 'stream-idle-timeout'
+          // 必须先 reject 再 cancel：真实 ReadableStream 的 cancel 会把
+          // pending read 以 {done:true} resolve，先 cancel 会让它赢下
+          // race，idle 超时冒充正常 EOF——半截回复被当完整成功、
+          // 调用方的超时失败路径永远走不到（假 reader 测不出来）。
           reject(error)
+          try { reader.cancel?.(error)?.catch?.(() => {}) } catch { /* 已断 */ }
         }, Math.max(1, idleMs))
       }),
     ])

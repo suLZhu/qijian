@@ -11,6 +11,19 @@ import {backupFilesAvailable, saveBackupFile, readBackupFile, listBackupFiles, d
 import {attachBackupManifest, verifyBackupManifest} from './backupManifest.mjs'
 import {parseBackup} from './backups.mjs'
 import {isRestoreWriteGateActive, isRestoreCommittedAwaitingReload, restoreCommittedError, leftoverRestoreJournal, restoreJournalError, restoreWriteGateError} from './restoreWriteGate.mjs'
+import {createChunkedHasher, createValueHashCache, hashTextSync, noteFingerprintScan} from './fingerprintHash.mjs'
+
+// 指纹成本（scan77 P1-12）：全量哈希口径不变，重复扫描靠精确值
+// 缓存（逐字相等才复用）+ 分片 yield + 在飞去重控成本。缓存按
+// storage 分桶，假 storage 与真 localStorage 不串。
+const fingerprintCaches = new WeakMap()
+function fingerprintCacheFor(storage) {
+  if (!storage || (typeof storage !== 'object' && typeof storage !== 'function'))
+    return createValueHashCache()
+  let cache = fingerprintCaches.get(storage)
+  if (!cache) { cache = createValueHashCache(); fingerprintCaches.set(storage, cache) }
+  return cache
+}
 
 const MAX_SERVER_ATTACHMENT_BYTES = 36 * 1024 * 1024
 async function collectServerAttachments(fetchApi, ids) {
@@ -146,7 +159,10 @@ async function collectBackupPayloadOnce(kindId, people, options = {}) {
 // 整份重收集一次，仍在变明示拒绝出包，旧备份不动。恢复进行中/
 // 上次恢复未完成时直接拒绝收集。
 function localCollectStamp(storage) {
+  // 同步回退戳（完整指纹取不到时）：大值优先吃精确值缓存，未缓存
+  // 的冷值仍同步全量哈希——回退路径罕见且正确性优先，不抽样。
   try {
+    const cache = fingerprintCacheFor(storage)
     const parts = []
     const keys = []
     for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k) keys.push(k) }
@@ -154,15 +170,15 @@ function localCollectStamp(storage) {
     for (const key of keys) {
       if (!isWholeBackupKey(key)) continue
       const value = storage.getItem(key) || ''
-      parts.push(key + ':' + value.length + ':' + fnv(value))
+      parts.push(key + ':' + value.length + ':' + cache.hashSync('local:' + key, value).toString(36))
     }
     for (const [key, value] of heavyLocalEntries().sort((a, b) => a[0].localeCompare(b[0])))
-      parts.push('heavy:' + key + ':' + value.length + ':' + fnv(value))
+      parts.push('heavy:' + key + ':' + value.length + ':' + cache.hashSync('heavy:' + key, value).toString(36))
     const chats = currentLargeChats()?.conversations
     if (chats) for(const [person,list] of Object.entries(chats)){
-      let h=5381
-      for(const c of list||[]){const {messages,...meta}=c;h=fnvInto(h,JSON.stringify(meta)+';');for(const row of messages||[])h=fnvInto(h,JSON.stringify(row)+';')}
-      parts.push('chat:'+person+':'+h.toString(36))
+      const hasher = createChunkedHasher()
+      for(const c of list||[]){const {messages,...meta}=c;hasher.addSync(JSON.stringify(meta)+';');for(const row of messages||[])hasher.addSync(JSON.stringify(row)+';')}
+      parts.push('chat:'+person+':'+hasher.value().toString(36))
     }
     return fnv(parts.join('\n')) + ':' + parts.length
   } catch { return '' }
@@ -251,8 +267,7 @@ export async function savePreRestoreBackup(people, options = {}) {
 // 现在各表逐行哈希备份字段（正文/状态/时间/向量，不含 blob 本体，
 // 相册原件由行 digest 代表），任一内容变化指纹就变。取不到完整指纹
 // 返回 ''，调用方走全量判变化，绝不误跳过。
-const fnv = text => { let h = 5381; for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) >>> 0; return h.toString(36) }
-const fnvInto = (h, text) => { for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) >>> 0; return h }
+const fnv = text => hashTextSync(text).toString(36)
 export const MEMORY_FINGERPRINT_TABLES = ['items', 'memoryControls', 'dreamNotes', 'emotionStates',
   'userProfiles', 'assistantProfiles', 'procedures', 'dreamJobs', 'memoryRelations', 'albums']
 export function memoryRowFingerprintText(table, row) {
@@ -265,16 +280,18 @@ export async function memoryTablesFingerprint(db) {
   if (!names.length) throw new Error('记忆库表缺失')
   // 各表共用同一个 readonly 事务，避免两表之间插入一次写入而
   // 得到从未真实存在过的混合代指纹；逐行游标仍不 getAll 整表。
-  return await new Promise((resolve, reject) => {
+  // 游标每行一个 IDB 任务、天然分片；getAll 回退路径整表到手后
+  // 改分片 yield 哈希，不在事务完成回调里同步扫完整表。
+  const parts = await new Promise((resolve, reject) => {
     const tx = db.transaction(names, 'readonly')
-    const parts = new Map()
+    const collected = new Map()
     for (const name of names) {
       const store = tx.objectStore(name)
       const part = { count: 0, h: 5381 }
-      parts.set(name, part)
+      collected.set(name, part)
       const hash = row => {
         part.count++
-        part.h = fnvInto(part.h, memoryRowFingerprintText(name, row) + '\n')
+        part.h = hashTextSync(memoryRowFingerprintText(name, row) + '\n', part.h)
       }
       if (typeof store.openCursor !== 'function') {
         const all = store.getAll()
@@ -291,16 +308,41 @@ export async function memoryTablesFingerprint(db) {
         req.onerror = () => reject(req.error || new Error('记忆库指纹读取失败'))
       }
     }
-    tx.oncomplete = () => resolve(names.map(name => {
-      const part = parts.get(name)
-      if (part.readAll) for (const row of part.readAll.result || []) { part.count++; part.h = fnvInto(part.h, memoryRowFingerprintText(name, row) + '\n') }
-      const {count,h}=part
-      return name + '=' + count + ':' + h.toString(36)
-    }).join(','))
+    tx.oncomplete = () => resolve(collected)
     tx.onabort = () => reject(tx.error || new Error('记忆库指纹读取失败'))
   })
+  const out = []
+  for (const name of names) {
+    const part = parts.get(name)
+    if (part.readAll) {
+      const hasher = createChunkedHasher(part.h)
+      for (const row of part.readAll.result || []) {
+        part.count++
+        await hasher.add(memoryRowFingerprintText(name, row) + '\n')
+      }
+      part.h = hasher.value()
+    }
+    out.push(name + '=' + part.count + ':' + part.h.toString(36))
+  }
+  return out.join(',')
 }
-export async function cheapBackupFingerprint(storage = localStorage) {
+// 在飞去重：计划指纹与收集前戳若重叠，只扫一遍。收集前后戳是
+// 先后 await 的，不会共用同一次扫描把收集期间的变化吞掉。
+const fingerprintInflight = new WeakMap()
+export function cheapBackupFingerprint(storage = localStorage) {
+  if (storage && (typeof storage === 'object' || typeof storage === 'function')) {
+    const inflight = fingerprintInflight.get(storage)
+    if (inflight) return inflight
+    const run = cheapBackupFingerprintOnce(storage)
+      .finally(() => { if (fingerprintInflight.get(storage) === run) fingerprintInflight.delete(storage) })
+    fingerprintInflight.set(storage, run)
+    return run
+  }
+  return cheapBackupFingerprintOnce(storage)
+}
+async function cheapBackupFingerprintOnce(storage) {
+  noteFingerprintScan()
+  const cache = fingerprintCacheFor(storage)
   const parts = []
   try {
     const keys = []
@@ -309,7 +351,7 @@ export async function cheapBackupFingerprint(storage = localStorage) {
     for (const key of keys) {
       if (!isWholeBackupKey(key)) continue
       const value = storage.getItem(key) || ''
-      parts.push(key + ':' + value.length + ':' + fnv(value))
+      parts.push(key + ':' + value.length + ':' + (await cache.hash('local:' + key, value)).toString(36))
     }
   } catch { return '' }
   try {
@@ -319,28 +361,29 @@ export async function cheapBackupFingerprint(storage = localStorage) {
       const status = await warmupIdbState(storage)
       if (status && status.backupSafe === false) return ''
       for (const [key, value] of heavyLocalEntries().sort((a, b) => a[0].localeCompare(b[0])))
-        parts.push('heavy:' + key + ':' + value.length + ':' + fnv(value))
+        parts.push('heavy:' + key + ':' + value.length + ':' + (await cache.hash('heavy:' + key, value)).toString(36))
     }
   } catch { return '' }
   try {
     const chats = currentLargeChats()?.conversations
     if (chats) for (const [person, list] of Object.entries(chats)) {
-      let messages = 0, h = 5381
+      let messages = 0
+      const hasher = createChunkedHasher()
       for (const c of list || []) {
         const {messages:rows,...meta}=c
-        h=fnvInto(h,JSON.stringify(meta)+';')
+        await hasher.add(JSON.stringify(meta)+';')
         for (const m of rows || []) {
           messages++
-          h=fnvInto(h,JSON.stringify(m)+';')
+          await hasher.add(JSON.stringify(m)+';')
         }
       }
-      parts.push('chat:' + person + ':' + messages + ':' + h.toString(36))
+      parts.push('chat:' + person + ':' + messages + ':' + hasher.value().toString(36))
     }
   } catch { /* 聊天缓存未热时 LS/镜像键已覆盖 */ }
   try {
     // 附件库纳入指纹（残留 P1）：只新增/替换附件字节、聊天文本不变
     // 时旧指纹不变，每日备份误跳过、附件最长一周后才进周全量。
-    // id+mime+长度+抽样哈希，取不到附件库返回 '' 不误跳过。
+    // 全量哈希（分片+精确值缓存控成本），取不到附件库返回 '' 不误跳过。
     if (storage === globalThis.localStorage) {
       const { localAttachmentsFingerprint } = await import('./localBackend.mjs')
       parts.push('attachments:' + await localAttachmentsFingerprint())

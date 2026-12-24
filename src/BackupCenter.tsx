@@ -15,7 +15,7 @@ import {
   readBackupPlanState, readBundleIndex, runBackupPlan, saveVerifiedBackupFile, writeBackupPlanState, writeBundleIndex,
 } from './backupPlan.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from './backupRestore.mjs'
-import { abandonRestoreJournal, leftoverRestoreJournal, restoreJournalStatus } from './restoreWriteGate.mjs'
+import { abandonRestoreJournal, ordinaryRestoreWriteError, restoreJournalStatus } from './restoreWriteGate.mjs'
 import { prepareBackupAttachments } from './backupAttachments.mjs'
 import { prepareBackupStorage } from './backupStorage.mjs'
 import { prepareBackupMcp } from './backupMcp.mjs'
@@ -83,6 +83,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   const native = backupFilesAvailable()
 
   async function refreshFiles() {
+    refreshJournal()
     if (!native) return
     const list = listBackupFiles() as BackupFile[]
     if (!mounted.current) return
@@ -144,8 +145,19 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
 
   useEffect(() => {
     mounted.current = true
+    // journal 横幅开页刷新（scan77 P2）：页面常驻挂载时恢复失败/
+    // 残留 journal 可能在别处出现，只靠初始 state 横幅不出现、
+    // abandon 出口找不到。挂载与回到前台都重读 journal 状态。
+    refreshJournal()
     void refreshFiles()
-    return () => { mounted.current = false }
+    const onVisible = () => { if (!document.hidden) refreshJournal() }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    return () => {
+      mounted.current = false
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -271,6 +283,9 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
           ? '\n上次恢复未完成留下的禁写标记，会在这次完整恢复成功后解除。'
           : '\n注意：上次恢复未完成、普通写入正被禁写防拼代。这次不是段落齐全的完整恢复，成功后禁写标记仍保留；要解除请完成一次完整恢复，或在本页上方确认放弃。')
         : '')
+      + (['ai-home.fishpond.v1','ai-home.gameTravel.v1','ai-home.gameQuestions.v1','ai-home.gameSnacks.v1'].some(key=>typeof local[key]==='string')
+        ? '\n注意：这份备份包含游戏存档（鱼塘/旅行/五十问/零食铺），恢复会把游戏进度回到备份时的样子，备份之后玩的进度会被覆盖。'
+        : replaceable ? '\n注意：这份备份里没有游戏存档；若选「回到那一天」，当前游戏进度（鱼塘/旅行/五十问/零食铺）会被清掉，并集恢复则保留。' : '')
       + (converted.crossMode ? '\n跨模式恢复会保留当前连接模式，并迁移记忆、图片和 MCP 配置。' : '')
       + (native ? '\n恢复前会先自动存一份当前数据的保险备份。' : '\n当前环境无法存恢复前保险备份，请确认已有手动备份。')
     let restoreMode: 'merge' | 'replace' = 'merge'
@@ -366,9 +381,10 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   }
 
   async function importKelivoConfigs(configs: any[], sourceName: string) {
-    // journal 期间供应商写不进盘，只改界面状态是假成功，拒绝明示。
-    if (leftoverRestoreJournal(localStorage))
-      throw new Error('上次备份恢复未完成，模型配置导入已被拒绝以免拼代；请先重新完成完整恢复或确认放弃。')
+    // 三窗口写闸（scan77 P1-3）：恢复进行中/待刷新/残留 journal
+    // 期间供应商写不进盘，只改界面状态是假成功，拒绝明示。
+    if (ordinaryRestoreWriteError(localStorage))
+      throw new Error('备份恢复未结束，模型配置导入已被拒绝以免拼代；请先重新完成完整恢复或确认放弃。')
     const converted = kelivoConfigsToVendors(configs, vendors)
     if (!converted.length) throw new Error('这个文件里没有可导入的供应商（需要接口地址、Key 或模型名）')
     const summary = kelivoImportSummary(converted)
@@ -380,6 +396,9 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       confirmLabel: '导入',
     })
     if (!ok) return
+    // 确认框等待期间恢复可能开始：落状态前复查写闸。
+    if (ordinaryRestoreWriteError(localStorage))
+      throw new Error('备份恢复未结束，模型配置导入已被拒绝以免拼代；请先重新完成完整恢复或确认放弃。')
     const next = [...vendors, ...converted]
     setVendors(next)
     setModelProfiles(old => syncVendorProfiles(next, old))

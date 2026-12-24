@@ -112,8 +112,11 @@ export async function saveCustomAssets(assets) {
   // 或已存本就为空时，本次保存后才算权威基线。
   if (!hasAssetValue(stored)) loadSucceeded = true
   stampCustomAssetsFingerprint(next)
+  // 尾写复查闸（scan77 P2）：IDB 写入期间恢复可能开始，尾部删
+  // legacy 键会删掉恢复刚落的旧副本/拼代；闸内跳过清理，下次
+  // 保存再清（legacy 副本留着无害，读取以 IDB 为准）。
   try {
-    if (typeof localStorage !== 'undefined') {
+    if (typeof localStorage !== 'undefined' && !ordinaryRestoreWriteError(localStorage)) {
       const raw = localStorage.getItem(LEGACY_KEY)
       if (raw) {
         try { const parsed = JSON.parse(raw); if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) preserveCorruptRaw(localStorage, LEGACY_KEY, raw) }

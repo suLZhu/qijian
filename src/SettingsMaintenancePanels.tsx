@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { confirmDialog } from './uiDialog'
 import { requestWebCacheClear } from './nativeSystem.mjs'
 import { API_BASE_STORAGE_KEY, LOCAL_CHOICE, resolveApiBase, normalizeApiBase, setApiBase, isLocalMode } from './apiBase.mjs'
+import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 
 export function WebCacheSettings() {
   const [notice,setNotice]=useState('')
@@ -26,6 +27,12 @@ export function ApiBaseSettings({ onApplied }: { onApplied?: () => void } = {}) 
   const apply = () => {
     try {
       const normalized = normalizeApiBase(draft)
+      // 保存云地址是普通配置写，三窗口写闸内拒绝（scan77 P1-3）；
+      // 切回本地（空地址/reset）是模式逃生口，不拦，免得困在失效云端。
+      if (normalized && ordinaryRestoreWriteError(localStorage)) {
+        setNote('备份恢复未结束，服务器地址未保存；请先完成恢复再切换。')
+        return
+      }
       // 空地址 = 显式切回本机：写 LOCAL_CHOICE 哨兵，让本机选择跨重启保留并压过 buildBase。
       if (!normalized) localStorage.setItem(API_BASE_STORAGE_KEY, LOCAL_CHOICE)
       else localStorage.setItem(API_BASE_STORAGE_KEY, normalized)

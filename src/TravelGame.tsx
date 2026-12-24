@@ -3,17 +3,20 @@ import {ExpandableTextarea} from './ExpandableTextarea'
 import {
   TRAVEL_EVENT,TRAVEL_THEMES,readTravelState,startTravel,addTravelTurn,
   travelReplyRequest,pendingTravelPlayers,saveTravelReply,skipTravelPending,
-  collectTravelPostcard,finishTravel,importTravelThemes,
+  collectTravelPostcard,finishTravel,importTravelThemes,clearTravelThemes,
+  deleteTravelTrip,deleteTravelPostcard,clearFinishedTravelTrips,
   type TravelState,type TravelTrip,type TravelTurn,
 } from './travelGame.mjs'
 import type {GameModuleProps} from './gameModuleTypes'
+import {confirmDialog} from './uiDialog'
+import {IconFlower,IconMail,IconSun} from './icons'
 import './TravelGame.css'
 
 const snapshot=()=>{try{return {value:readTravelState(),error:''}}catch(error){return {value:null,error:error instanceof Error?error.message:String(error)}}}
 const errorText=(error:unknown)=>error instanceof Error?error.message:String(error)
 const art=['⌂','❀','≈','◇','✉']
 const stamp=(at:number)=>new Date(at).toLocaleDateString('zh-CN')
-function TravelArt(){return <svg className="travel-art" viewBox="0 0 260 82" aria-hidden="true"><path d="M0 72Q25 44 66 55Q103 22 139 53Q176 29 211 47Q236 36 260 51V82H0Z" fill="#9cb5a544"/><path d="M9 75Q93 50 157 67Q204 81 254 55" fill="none" stroke="#94ab9c" strokeDasharray="2.6 5" strokeLinecap="round" strokeWidth="1.8"/><path d="M62 49l17-14 17 14v21H62z" fill="#e4b7a4" stroke="#a98679"/><path d="M58 50L79 31l21 19" fill="none" stroke="#a98679" strokeWidth="2.2" strokeLinejoin="round"/><path d="M74 70V55h10v15M89 44V33" fill="#f7e8c9" stroke="#a98679"/><path d="M168 28q6-9 14 0 8-8 14 0M204 17q4-6 9 0 5-6 10 0" stroke="#829d9d" strokeWidth="1.5" fill="none" strokeLinecap="round"/><path d="M219 61h22v14h-22z" fill="#f1d89f" stroke="#a99d77" transform="rotate(-11 230 68)"/><path d="m219 61 11 8 11-8" fill="none" stroke="#a99d77" transform="rotate(-11 230 68)"/><circle cx="124" cy="16" r="13" fill="#e7c68077"/><path d="M16 29v11m-5-5h10M148 18v8m-4-4h8" stroke="#c4a66e" strokeWidth="1.4" strokeLinecap="round"/></svg>}
+function TravelArt(){return <div className="travel-art" aria-hidden="true"><IconSun size={30}/><IconFlower size={24}/><IconMail size={30}/></div>}
 export function TravelGame({assistants,onReply,onBack}:GameModuleProps){
   const [data,setData]=useState(snapshot)
   const [owner,setOwner]=useState(assistants[0]?.id||'')
@@ -27,6 +30,9 @@ export function TravelGame({assistants,onReply,onBack}:GameModuleProps){
   const [busy,setBusy]=useState(false)
   const [importing,setImporting]=useState(false)
   const [packText,setPackText]=useState('')
+  const [packMode,setPackMode]=useState<'replace'|'merge'>('merge')
+  const [archiveShown,setArchiveShown]=useState(20)
+  const [cardsShown,setCardsShown]=useState(10)
   const running=useRef<AbortController|null>(null)
   const alive=useRef(true)
   const state=data.value
@@ -36,6 +42,7 @@ export function TravelGame({assistants,onReply,onBack}:GameModuleProps){
   const allThemes=[...TRAVEL_THEMES,...(state?.themes||[])]
   const chosenTheme=allThemes.find(t=>t.id===themeId)||allThemes[0]
   const members=assistants.slice(0,2)
+  const selectedOwner=members.some(a=>a.id===owner)?owner:members[0]?.id||''
   const assistantName=(id:string)=>assistants.find(a=>a.id===id)?.name||'已移除的助手'
   const nameList=(ids:string[])=>ids.map(assistantName).join('、')
   useEffect(()=>{
@@ -91,7 +98,7 @@ export function TravelGame({assistants,onReply,onBack}:GameModuleProps){
     finally{if(current()){running.current=null;setBusy(false)}}
   }
   function depart(){
-    const players=group?members.map(a=>a.id):[owner]
+    const players=group?members.map(a=>a.id):[selectedOwner]
     if(players.some(id=>!members.some(m=>m.id===id))||(group&&players.length!==2)){setError('请选择可用的同行助手');return}
     const value=commit(()=>startTravel({themeId:chosenTheme.id,players}),'旅程已出发，写下第一段见闻吧。')
     if(value)setDraft('')
@@ -104,8 +111,20 @@ export function TravelGame({assistants,onReply,onBack}:GameModuleProps){
   }
   function importThemes(raw:string){
     if(raw.length>100000){setError('主题包太大');return}
-    const next=commit(()=>importTravelThemes(raw),'私人旅行主题已导入，仅保存在本机。')
+    const next=commit(()=>importTravelThemes(raw,undefined,packMode),'私人旅行主题已导入，仅保存在本机。')
     if(next){setImporting(false);setPackText('');setThemeId(next.themes[0]?.id||TRAVEL_THEMES[0].id)}
+  }
+  async function removeTrip(tripId:string,title:string){
+    if(!await confirmDialog({title:'删除这趟旅行？',message:'「'+title+'」的见闻和它的明信片会一起删掉，不能恢复。',confirmLabel:'删除',danger:true}))return
+    if(commit(()=>deleteTravelTrip(tripId),'已删除这趟旅行。'))setArchiveId('')
+  }
+  async function removeCard(cardId:string){
+    if(!await confirmDialog({title:'删除这张明信片？',message:'只删明信片，旅途见闻还在旅行册里。',confirmLabel:'删除',danger:true}))return
+    commit(()=>deleteTravelPostcard(cardId),'已删除明信片。')
+  }
+  async function clearArchive(){
+    if(!await confirmDialog({title:'清空旅行册？',message:'删掉全部已结束的旅程和它们的明信片，不能恢复。正在进行的旅程不受影响。',confirmLabel:'清空',danger:true}))return
+    if(commit(()=>clearFinishedTravelTrips(),'旅行册已清空。'))setArchiveId('')
   }
   function turnView(t:TravelTrip,turn:TravelTurn,index:number){
     const missing=pendingTravelPlayers(t,turn)
@@ -130,18 +149,20 @@ export function TravelGame({assistants,onReply,onBack}:GameModuleProps){
       <button type="button" aria-pressed={page==='archive'} onClick={()=>{setArchiveId('');selectPage('archive')}}>旅行册 {archived.length}</button>
       <button type="button" aria-pressed={page==='postcards'} onClick={()=>selectPage('postcards')}>明信片 {state?.postcards.length||0}</button>
     </nav>
+    {assistants.length>2&&<p className="travel-privacy">童话旅行一次带两位同行者：{members.map(a=>a.name).join('、')}。{assistants.slice(2).map(a=>a.name).join('、')}暂未加入。</p>}
     {(error||data.error)&&<p role="alert" className="travel-error">{error||data.error}</p>}
     {notice&&<p role="status" className="travel-notice">{notice}</p>}
     {!state?null:page==='postcards'?<div className="travel-list">
       {!state.postcards.length&&<p className="travel-empty">还没有明信片。聊完一站后，点一下收藏。</p>}
-      {state.postcards.map(card=>{
+      {state.postcards.slice(0,cardsShown).map(card=>{
         const t=state.trips.find(trip=>trip.id===card.tripId)
         const turn=t?.turns.find(turn=>turn.id===card.turnId)
         if(!t||!turn)return null
-        return <article key={card.id} className="travel-postcard"><header><div><small>{stamp(card.at)} · {nameList(t.players)}</small><h3>{t.theme.title}</h3></div><span aria-hidden="true">✉</span></header><p className="travel-card-observation"><small>我的见闻</small>{turn.observation}</p>{turn.replies.map(reply=><div key={reply.assistantId} className="travel-card-reply"><strong>{assistantName(reply.assistantId)}</strong><p>{reply.text}</p></div>)}{!!turn.skipped.length&&<small>未回复：{nameList(turn.skipped)}</small>}<footer>来自你们真实的旅途对话</footer></article>
+        return <article key={card.id} className="travel-postcard"><header><div><small>{stamp(card.at)} · {nameList(t.players)}</small><h3>{t.theme.title}</h3></div><span aria-hidden="true">✉</span></header><p className="travel-card-observation"><small>我的见闻</small>{turn.observation}</p>{turn.replies.map(reply=><div key={reply.assistantId} className="travel-card-reply"><strong>{assistantName(reply.assistantId)}</strong><p>{reply.text}</p></div>)}{!!turn.skipped.length&&<small>未回复：{nameList(turn.skipped)}</small>}<footer>来自你们真实的旅途对话</footer><button type="button" className="travel-collect" onClick={()=>void removeCard(card.id)}>删除这张明信片</button></article>
       })}
+      {state.postcards.length>cardsShown&&<button type="button" onClick={()=>setCardsShown(n=>n+10)}>加载更多明信片（还有 {state.postcards.length-cardsShown} 张）</button>}
     </div>:page==='archive'?<div className="travel-list">
-      {openedArchive?<><button type="button" onClick={()=>setArchiveId('')}>‹ 返回旅行册</button><h3>{openedArchive.theme.title}</h3><p>{nameList(openedArchive.players)} · {stamp(openedArchive.startedAt)}</p>{!openedArchive.turns.length&&<p className="travel-empty">这趟旅程还没有对话。</p>}{openedArchive.turns.map((turn,index)=>turnView(openedArchive,turn,index))}</>:<>{!archived.length&&<p className="travel-empty">结束的旅程会在这里保存。</p>}{archived.map(t=><button type="button" key={t.id} className="travel-archive-item" onClick={()=>setArchiveId(t.id)}><strong>{t.theme.title}</strong><small>{stamp(t.startedAt)} · {nameList(t.players)} · {t.turns.length} 站</small><span aria-hidden="true">›</span></button>)}</>}
+      {openedArchive?<><button type="button" onClick={()=>setArchiveId('')}>‹ 返回旅行册</button><h3>{openedArchive.theme.title}</h3><p>{nameList(openedArchive.players)} · {stamp(openedArchive.startedAt)}</p><button type="button" onClick={()=>void removeTrip(openedArchive.id,openedArchive.theme.title)}>删除这趟旅行</button>{!openedArchive.turns.length&&<p className="travel-empty">这趟旅程还没有对话。</p>}{openedArchive.turns.map((turn,index)=>turnView(openedArchive,turn,index))}</>:<><p className="travel-privacy">旅行册 {state.trips.length} / 120 趟。满了可以删除旧旅程整理，再开启新旅程。</p>{!archived.length&&<p className="travel-empty">结束的旅程会在这里保存。</p>}{archived.slice(0,archiveShown).map(t=><div key={t.id} className="travel-archive-row"><button type="button" className="travel-archive-item" onClick={()=>setArchiveId(t.id)}><strong>{t.theme.title}</strong><small>{stamp(t.startedAt)} · {nameList(t.players)} · {t.turns.length} 站</small><span aria-hidden="true">›</span></button><button type="button" aria-label={'删除旅行 '+t.theme.title} onClick={()=>void removeTrip(t.id,t.theme.title)}>删除</button></div>)}{archived.length>archiveShown&&<button type="button" onClick={()=>setArchiveShown(n=>n+20)}>加载更多（还有 {archived.length-archiveShown} 趟）</button>}{!!archived.length&&<button type="button" onClick={()=>void clearArchive()}>清空已结束的旅程</button>}</>}
     </div>:trip?<div className="travel-list">
       <div className="travel-ticket"><small>正在旅行 · {trip.players.length===2?'三人同行':'双人同行'}</small><h3>{trip.theme.title}</h3><p>{nameList(trip.players)}</p><p>{trip.theme.scene}</p></div>
       {!trip.turns.length&&<p className="travel-invitation">{trip.theme.invitation}</p>}
@@ -155,13 +176,13 @@ export function TravelGame({assistants,onReply,onBack}:GameModuleProps){
       <p className="travel-privacy">只有此处主动发送才会请求所选助手；旅途对话单独保存在本机，不会自动写入日常聊天或记忆。</p>
     </div>:<div className="travel-list">
       <h3>1 · 选择同行者</h3>
-      <div className="travel-select">{members.map(a=><button type="button" key={a.id} aria-pressed={!group&&owner===a.id} onClick={()=>{setOwner(a.id);setGroup(false)}}>{a.name}</button>)}<button type="button" aria-pressed={group} disabled={members.length!==2} onClick={()=>setGroup(true)}>三人一起</button></div>
+      <div className="travel-select">{members.map(a=><button type="button" key={a.id} aria-pressed={!group&&selectedOwner===a.id} onClick={()=>{setOwner(a.id);setGroup(false)}}>{a.name}</button>)}<button type="button" aria-pressed={group} disabled={members.length!==2} onClick={()=>setGroup(true)}>三人一起</button></div>
       <h3>2 · 挑选一个世界</h3>
       <div className="travel-theme-grid">{allThemes.map((t,index)=><button type="button" data-world={index%5} key={t.id} aria-pressed={chosenTheme.id===t.id} className="travel-world" onClick={()=>setThemeId(t.id)}><span aria-hidden="true">{art[index%art.length]}</span><strong>{t.title}</strong><small>{t.scene}</small></button>)}</div>
       <div className="travel-invitation"><strong>小引</strong><p>{chosenTheme.invitation}</p></div>
-      <button type="button" className="travel-primary" disabled={!members.length||(!group&&!owner)} onClick={depart}>领取车票，出发</button>
+      <button type="button" className="travel-primary" disabled={!members.length||(!group&&!selectedOwner)} onClick={depart}>领取车票，出发</button>
       <button type="button" onClick={()=>setImporting(v=>!v)}>导入私人主题</button>
-      {importing&&<div className="travel-actions"><p>支持 JSON 数组，每项包含 title（名称）、scene（描述）、invitation（邀请）。导入只替换私人主题列表，不影响既有旅程。</p><input type="file" accept=".json,application/json" aria-label="选择私人旅行主题包" onChange={async event=>{const file=event.target.files?.[0];if(!file)return;if(file.size>100000){setError('主题包太大');return}try{const text=await file.text();if(alive.current)importThemes(text)}catch(e){if(alive.current)setError(errorText(e))}}}/><ExpandableTextarea aria-label="私人旅行主题 JSON" value={packText} maxLength={100000} onChange={e=>setPackText(e.target.value)} rows={4} placeholder='[{"title":"小岛","scene":"月下的沙滩","invitation":"想去哪里？"}]'/><button type="button" onClick={()=>importThemes(packText)}>保存主题</button></div>}
+      {importing&&<div className="travel-actions"><p>支持 JSON 数组，每项包含 title（名称）、scene（描述）、invitation（邀请）。导入只动私人主题列表，不影响既有旅程。</p><div className="travel-select"><button type="button" aria-pressed={packMode==='merge'} onClick={()=>setPackMode('merge')}>合并导入</button><button type="button" aria-pressed={packMode==='replace'} onClick={()=>setPackMode('replace')}>替换导入</button></div><input type="file" accept=".json,application/json" aria-label="选择私人旅行主题包" onChange={async event=>{const file=event.target.files?.[0];if(!file)return;if(file.size>100000){setError('主题包太大');return}try{const text=await file.text();if(alive.current)importThemes(text)}catch{if(alive.current)setError('主题包文件读取失败，请重新选择')}}}/><ExpandableTextarea aria-label="私人旅行主题 JSON" value={packText} maxLength={100000} onChange={e=>setPackText(e.target.value)} rows={4} placeholder='[{"title":"小岛","scene":"月下的沙滩","invitation":"想去哪里？"}]'/><button type="button" onClick={()=>importThemes(packText)}>保存主题</button>{!!state.themes.length&&<button type="button" onClick={()=>{if(commit(()=>clearTravelThemes(),'私人主题已清空。'))setThemeId(TRAVEL_THEMES[0].id)}}>清空私人主题</button>}</div>}
     </div>}
   </section>
 }

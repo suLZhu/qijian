@@ -141,3 +141,16 @@ test('restoring during an actual in-flight pulse cannot apply a stale model resu
     assert.equal(readPulseSurface(A,current).status.label,'靠窗听雨')
   }finally{runtime.stop()}
 })
+
+test('恢复提交待刷新窗口：脉冲/生活面写入被拒，刷新后恢复', async () => {
+  const { markRestoreCommittedAwaitingReload } = await import('../src/restoreWriteGate.mjs')
+  const storage = memoryStorage(); seedKeys(storage)
+  markRestoreCommittedAwaitingReload()
+  try {
+    assert.equal(publishPulseSurface(A, { type: 'status', label: '旧页状态', thought: '不应落盘。' }, 'committed-window', at, storage), false)
+    assert.notEqual(readPulseSurface(A, storage).status?.label, '旧页状态')
+    configurePulse(A, { enabled: false }, storage)
+    assert.equal(readPulse(A, storage).enabled, true, '待刷新窗口不得把恢复前开关写回')
+  } finally { simulatePageReload() }
+  assert.equal(publishPulseSurface(A, { type: 'status', label: '新页状态', thought: '刷新后可写。' }, 'after-reload', at, storage), true)
+})

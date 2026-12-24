@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   backupFailureNotice, backupTextUnconfirmed, bundleFileName, bundleRestoreLabel, decodeBundle, mergeCategoryPayloads,
-  parseBundle, readBackupPlanState, retentionPrunePlan, runBackupPlan, saveVerifiedBackupFile, splitFullPayload,
+  buildBundle, parseBundle, readBackupPlanState, retentionPrunePlan, runBackupPlan, saveVerifiedBackupFile, splitFullPayload,
   verifiedCompleteBackups,
 } from '../src/backupPlan.mjs'
 import { runAutoSnapshot } from '../src/autoSnapshot.mjs'
@@ -587,7 +587,9 @@ test('34 写入失败只腾过期每日增量重试，完整恢复点不动，�
   const weeklyName = '栖间-自动备份-每周-2026-12-12-090000.json'
   const expiredDaily = '栖间-自动备份-每日-2026-12-01-090000.json'
   const freshDaily = '栖间-自动备份-每日-2026-12-18-090000.json'
-  await bridge.seed(weeklyName, 'weekly-old', t0 - 7 * DAY)
+  // 已验证完整点必须是真束（scan77 P2 容量腾挪只认它取代的增量）：
+  // 假内容 weekly 不算完整点，腾挪不会据此删增量。
+  await bridge.seed(weeklyName, await buildBundle({ mode: 'weekly', categories: splitFullPayload(payloadFixture('old')) }), t0 - 7 * DAY)
   await bridge.seed(expiredDaily, 'daily-expired', t0 - 18 * DAY)
   await bridge.seed(freshDaily, 'daily-fresh', t0 - DAY)
   let attempts = 0
@@ -608,4 +610,22 @@ test('34 写入失败只腾过期每日增量重试，完整恢复点不动，�
   }).catch(e => e)
   assert.match(failed.message, /备份写入失败（新份约 .+，本机备份共 .+ \/ 上限 500\.0MB.*）：空间不足/)
   assert.ok(bridge.names().includes(weeklyName), '失败也不删完整恢复点')
+})
+
+test('恢复提交待刷新窗口：备份收集被拒，刷新后恢复', async () => {
+  const { markRestoreCommittedAwaitingReload } = await import('../src/restoreWriteGate.mjs')
+  const { buildBackupPayload } = await import('../src/backupService.mjs')
+  const rows = new Map()
+  const storage = { get length() { return rows.size }, key: i => [...rows.keys()][i] ?? null,
+    getItem: k => rows.get(k) ?? null, setItem: (k, v) => rows.set(k, String(v)), removeItem: k => rows.delete(k) }
+  markRestoreCommittedAwaitingReload()
+  try {
+    await assert.rejects(buildBackupPayload('full', ['a'], { storage, localMode: true,
+      collectMemorySnapshot: async () => ({ memories: [], emotions: [], dreams: [] }),
+      collectIndexed: async () => ({}), collectAlbum: async () => ({ rows: [], assets: [] }) }), /恢复已完成/)
+  } finally { simulatePageReload() }
+  const payload = await buildBackupPayload('full', ['a'], { storage, localMode: true,
+    collectMemorySnapshot: async () => ({ memories: [], emotions: [], dreams: [] }),
+    collectIndexed: async () => ({}), collectAlbum: async () => ({ rows: [], assets: [] }) })
+  assert.equal(payload.kind, 'full')
 })

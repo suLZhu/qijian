@@ -130,6 +130,68 @@ const blankCharacterShell = value => plainObject(value) &&
     // name 由 alignCardNames 从 assistants 补（可能是用户改过的名），
     // 其余字段全空才算空卡；填过描述/头像/设定任一即真实内容。
     field === 'name' ? typeof fieldValue === 'string' : emptyishValue(fieldValue))
+// vendors 默认派生壳（scan77 P1-2）：vendors 读坏回退 null →
+// normalizeVendors 给出 7 家预置空壳（名称/地址/头像非空，
+// emptyish 判真实），订阅同步再往上叠订阅派生行（带令牌 Key 与
+// 勾选模型，全从 subscriptions 派生）。保留失败时 effect 首写就
+// 把含供应商 Key 的唯一原文覆盖成预置+订阅行。判定：每行要么是
+// 未改过的预置行（无 Key 值/无勾选模型/无自定义字段），要么是
+// 订阅派生行（subscription 标记）；任一自定义供应商、预置行填了
+// Key/勾了模型/改了名或地址 = 真实新配置放行不锁死。默认值与
+// vendors.mjs BUILTIN_VENDORS/normalizeVendors 同源，改时同步。
+const BUILTIN_VENDOR_SHELLS = {
+  deepseek: ['DeepSeek', 'https://api.deepseek.com/v1', '🐳'],
+  siliconflow: ['硅基流动', 'https://api.siliconflow.cn/v1', '◇'],
+  zhipu: ['智谱 GLM', 'https://open.bigmodel.cn/api/paas/v4', '◈'],
+  moonshot: ['月之暗面', 'https://api.moonshot.cn/v1', '☾'],
+  dashscope: ['通义千问', 'https://dashscope.aliyuncs.com/compatible-mode/v1', '❖'],
+  openai: ['OpenAI', 'https://api.openai.com/v1', '✳'],
+  ollama: ['Ollama 本地', 'http://127.0.0.1:11434/v1', '🦙'],
+}
+const blankBalanceShell = value => value == null || (plainObject(value) &&
+  value.enabled !== true && !value.estimatePerCall && !value.usedField &&
+  (!value.preset || value.preset === 'newapi-token') &&
+  (!value.path || value.path === '/api/usage/token/') &&
+  (!value.field || value.field === 'data.total_available') &&
+  (!value.divisor || value.divisor === 500000) &&
+  (!value.currency || value.currency === '$'))
+const vendorShellRow = row => {
+  if (!plainObject(row) || typeof row.id !== 'string') return false
+  // 订阅派生行：令牌/模型都从 subscriptions 同步过来，不是用户在
+  // vendors 里新配的内容；它单独出现不能证明 vendors 原文可弃。
+  if (row.subscription || row.subscriptionChannel || row.subscriptionAccountId) return true
+  const preset = BUILTIN_VENDOR_SHELLS[row.id]
+  if (!preset) return false
+  const [name, endpoint, avatar] = preset
+  return (!row.name || row.name === name) &&
+    (!row.endpoint || row.endpoint === endpoint) &&
+    (!row.avatar || row.avatar === avatar) &&
+    row.enabled !== false && row.hidden !== true &&
+    (!row.usage || row.usage === 'chat') && !row.group &&
+    (!row.providerType || row.providerType === 'openai') &&
+    (!row.apiProtocol || row.apiProtocol === 'openai') &&
+    row.responseApi !== true && row.promptCacheKey !== true &&
+    !row.apiPath && !row.modelsPath &&
+    (Array.isArray(row.keys) ? row.keys.every(k => !k?.value) : !row.keys) &&
+    (Array.isArray(row.models)
+      ? row.models.every(m => !m?.selected && m?.pausedSelection !== true) : !row.models) &&
+    emptyishValue(row.modelOverrides ?? {}) && blankBalanceShell(row.balance)
+}
+// chatDisplay 默认派生壳（scan77 P1-2）：读坏回退 DEFAULT_CHAT_DISPLAY
+// 整包（fontSize 12/avatarSize 32/一串 true…），saveChatDisplay
+// partial 保存把默认整包写回。逐字段比对默认值（与
+// chatDisplayPrefs.mjs DEFAULT_CHAT_DISPLAY 同源）；改过任一字段
+// （字号/城市/开关…）即真实内容放行。
+const DEFAULT_CHAT_DISPLAY_SHELL = {
+  fontSize: 12, avatarSize: 32, avatarShape: 'circle', toolsEnabled: true,
+  toolMountMode: 'adaptive', historyMode: 'lean', streamOutput: true,
+  timeEnabled: true, weatherCity: '', lastChatEnabled: false,
+  locationEnabled: false, locationLabel: '', assistantAvatar: true,
+  userAvatar: true, assistantName: true, userName: true, time: true,
+  timePos: 'above', token: true, showReasoning: true,
+  autoTranslateReasoning: false, showReasoningDuration: true,
+  showToolCalls: true, toolRoundLimit: 10,
+}
 export function defaultShellValue(key, value) {
   const parsed = parseMaybeJson(value)
   if (emptyishValue(parsed)) return true
@@ -158,6 +220,14 @@ export function defaultShellValue(key, value) {
       return parsed === 'Asia/Shanghai'
     case 'ai-home.roomName':
       return parsed === '用户' || parsed === '我的房间'
+    case 'ai-home.vendors':
+      return Array.isArray(parsed) && parsed.length > 0 && parsed.every(vendorShellRow)
+    case 'ai-home.chatDisplay':
+      return plainObject(parsed) &&
+        Object.entries(parsed).every(([field, fieldValue]) =>
+          Object.hasOwn(DEFAULT_CHAT_DISPLAY_SHELL, field)
+            ? fieldValue === DEFAULT_CHAT_DISPLAY_SHELL[field]
+            : emptyishValue(fieldValue))
     default:
       return false
   }

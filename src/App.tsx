@@ -133,6 +133,7 @@ import { LOCAL_MEMORY_RULES_CHANGED, collectLocalMemoryMaterial, hasExplicitReme
 import { observeAuxiliaryRequest, resolveAuxiliarySlot, shouldRedactOrganizeAmounts, noThinkingParams, organizeBudgetState } from './auxiliaryModel.mjs'
 import { selectMemoryRecall } from './memoryRecall.mjs'
 import { validateBackgroundOutput, validateBackgroundText, deliverValidatedBackgroundText, withBackgroundTimeout, readStreamChunkWithIdleTimeout, BACKGROUND_STREAM_IDLE_MS, nextBackgroundFailure, backgroundRetryGate } from './backgroundOutput.mjs'
+import { createChatStreamEndTracker, shouldResetStuckSend } from './chatSendState.mjs'
 import { readVectorConfig, resolveVectorTarget, vectorModelKey, embedQuery, rerankDocuments, vectorStore, sharedVectorIndexer, syncVectorIndex, messageVectorItems, memoryVectorItems, runHistoryPreRetrieval, buildRecallDebugRecord, appendRecallDebug, semanticHits } from './vectorRecall.mjs'
 import {chooseChatLookupQuery,findOldChatHook} from './oldChatHooks.mjs'
 import {lifeMemorySelection,updateLifeMemory} from './lifeMemory.mjs'
@@ -2256,7 +2257,37 @@ export default function App() {
     return result.text.trim().slice(0,2000)
   }
 
-  async function send(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[] }; pendingId?: string; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string } } = {}): Promise<'ok'|'fail'|'noop'> {
+  // send() 兜底包装：sendTurn 在 try 之前就置 busy（气泡上屏、记忆
+  // 召回等前置阶段在 try 外），try 前任何抛错都会让 busy 永不复位——
+  // 回复已发完/未发完都停在停止方块、发不了下一条。包装层只在本回合
+  // 确实置过 busy 且 finally 没跑（abort 条目还在）时兜底复位；
+  // 入口时别人在跑（后台自主回合占用）绝不清别人的 busy，finally 已
+  // 复位时也不碰紧接着开始的下一回合。其余抛错原样上抛，语义不变。
+  async function send(...args: Parameters<typeof sendTurn>): Promise<'ok'|'fail'|'noop'> {
+    const options = args[2] ?? {}
+    const target = options.assistantId ?? person
+    const conversationId = options.conversationId ?? activeConversationIdsRef.current[target] ?? ''
+    const scope = pendingScopeKey(target, conversationId)
+    const wasBusyAtEntry = !!sendingRef.current[scope]
+    try {
+      return await sendTurn(...args)
+    } catch (error) {
+      const stuck = sendAbortRef.current[scope]
+      if (!shouldResetStuckSend({ wasBusyAtEntry, hasAbortEntry: !!stuck })) throw error
+      delete sendAbortRef.current[scope]
+      delete sendingRef.current[scope]
+      setSendingScopes(prev => ({ ...prev, [scope]: false }))
+      setGenerationStages(prev => ({ ...prev, [scope]: '' }))
+      if (!options.agent) finishGeneration(localStorage, stuck.id)
+      setGenerationForeground({ action: 'stop', messageId: stuck.id, completed: false })
+      genDebug('send_preflight_failed_busy_reset', { person: target, conversationId, messageId: stuck.id, error: error instanceof Error ? error.message : String(error) })
+      if (!options.agent) setChatError('发送准备失败：' + (error instanceof Error ? error.message : '请重试'), scope)
+      if (pendingSendsRef.current[scope]) commitPending(markNeedsReview(pendingSendsRef.current, target, conversationId))
+      return 'fail'
+    }
+  }
+
+  async function sendTurn(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[] }; pendingId?: string; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string } } = {}): Promise<'ok'|'fail'|'noop'> {
     const text = textInput.trim()
     const target = options.assistantId ?? person
     // agent 回合默认不写对话（结果由调用方另行投递）；定时任务/试运行显式
@@ -2431,7 +2462,8 @@ export default function App() {
     // Fishpond reads completed human/assistant posts only, never alters requests or history.
     const fishOrdinaryTurn=!options.agent&&!options.onAnswer&&!options.regenerate&&!options.existingUserMessageId&&!options.desktopMiniChat&&options.insertUser!==false&&!asksForDream&&(currentMemoryScope()||!!options.pendingId)
     const fishRoundId=fishOrdinaryTurn?fishRoundToken(sendConversationId,target,localStorage,options.pendingId?(pendingSendsRef.current[sendScope]?.createdAt??0):Date.now()):null
-    if(fishRoundId&&userMessage.id)recordFishMessage({roundId:fishRoundId,conversationId:sendConversationId,assistantId:target,messageId:userMessage.id,role:'user',text:userMessage.content})
+    // 重新生成的新回复同样过鱼塘判定（只判助手新文，不重判回合开始前的用户原文）。
+    const fishRegenRoundId=!fishRoundId&&options.regenerate&&!options.agent&&!options.onAnswer?fishRoundToken(sendConversationId,target):null
     if(options.insertUser!==false)options.onUserAccepted?.()
     // 晚安/别查在用户消息上屏时就登记（失败回合也认晚安）：此前挂在
     // 模型成功回复后，空回复/接口失败时他说了晚安哨兵却不知道，
@@ -3342,9 +3374,13 @@ export default function App() {
         agentFinishReason=undefined
         const reader=response.body.getReader();const decoder=new TextDecoder();let buffer='';let roundText='';let thinking='';const calls:Record<number,{id:string;type:string;function:{name:string;arguments:string}}>={}
         let toolPayloadChars=0
+        // finish_reason 是终止信号：[DONE] 丢失/socket 被保活 ping 吊住时
+        // 靠宽限收尾，不让已完整发完的回复把 busy 无限吊住（见 chatSendState）。
+        const streamEnd=createChatStreamEndTracker()
         try {
           streamLines: while(true){
-            const {value,done}=await readStreamChunkWithIdleTimeout(reader,BACKGROUND_STREAM_IDLE_MS)
+            if(streamEnd.expired()){void reader.cancel().catch(()=>{});break}
+            const {value,done}=await readStreamChunkWithIdleTimeout(reader,Math.max(1,streamEnd.idleBudgetMs(BACKGROUND_STREAM_IDLE_MS)))
             buffer+=done?decoder.decode()+'\n':decoder.decode(value,{stream:true})
             const lines=buffer.split(/\r?\n/)
             buffer=lines.pop()||''
@@ -3360,10 +3396,17 @@ export default function App() {
           usageTotals=summarizeUsageRounds(usageRounds)
           if(options.agent)reportLocalAgentUsage(options.agent.id,{...usageTotals,rounds:usageRounds.map(item=>({...item})),ledgerRunId:options.agent.id,model:roundUsage.model,at:new Date().toISOString()})
         }const finish=chunk.choices?.[0]?.finish_reason??chunk.choices?.[0]?.finishReason;if(typeof finish==='string'&&finish)agentFinishReason=finish;const delta=chunk.choices?.[0]?.delta;const thinkPiece=(delta as any)?.reasoning_content ?? (delta as any)?.reasoning;if(typeof thinkPiece==='string'&&thinkPiece){if(!delta?.content)reportNativeGeneration('thinking');if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:showLiveReply?'streaming':'buffering'}))}thinking+=reasoningCleanup.push(thinkPiece);queueStreamPaint(answer,thinking)}const piece=delta?.content;if(typeof piece==='string'&&piece){reportNativeGeneration('output');if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:showLiveReply?'streaming':'buffering'}))}const cleanPiece=contentCleanup.push(piece);roundText+=cleanPiece;answer+=cleanPiece;options.onAnswerDelta?.(answer);{const _now=Date.now();if(_now-lastStreamLog>2000){lastStreamLog=_now;genDebug('stream_receiving',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,len:answer.length})}queueStreamPaint(answer,thinking)}}for(const call of (delta?.tool_calls||[])){const idx=call.index??0;calls[idx]??={id:'',type:'function',function:{name:'',arguments:''}};if(call.id)calls[idx].id+=call.id;if(call.type)calls[idx].type=call.type;if(call.function?.name)calls[idx].function.name+=call.function.name;if(call.function?.arguments)calls[idx].function.arguments+=call.function.arguments}}catch{}
+              // finish 后 usage 已到 = 本轮完整结束，不再等可能永不到的 [DONE]。
+              if(streamEnd.noteChunk(chunk)){if(!done)void reader.cancel().catch(()=>{});break streamLines}
             }
             if(done)break
           }
-        }catch(error){void reader.cancel().catch(()=>{});throw error}
+        }catch(error){
+          void reader.cancel().catch(()=>{})
+          // finish 已到、只是 [DONE]/关流没来：宽限到期按正常结束收尾，
+          // 不把完整回复报成「回复未完成」。未 finish 的中断照常抛。
+          if(!(streamEnd.finished&&(error as any)?.code==='stream-idle-timeout'))throw error
+        }
         // 本轮流结束：冲刷清洗器缓冲，把暂缓的尾部补回；未闭合的抑制块由 flush 丢弃，
         // 绝不把半截系统注入写进聊天记录或下一轮工具请求。
         const contentTail=contentCleanup.flush()
@@ -3974,8 +4017,12 @@ export default function App() {
       commitInjectionAccounting()
       replyDelivered=Boolean(answer.trim()||voiceSent||widgetSent||imageSent)
       genOutcome='ok'
-      if(fishRoundId&&!abortController.signal.aborted&&agentFinalText&&agentFinalText.trim()&&!voiceSent&&!widgetSent&&!imageSent&&!widgetReceipt&&!voiceTextFallback&&!imageAttempted)
-        recordFishMessage({roundId:fishRoundId,conversationId:sendConversationId,assistantId:target,messageId:assistantMessageId,role:'assistant',text:agentFinalText})
+      // 结算口径一致：用户说词与助手说词都在本轮成功提交后才结算，
+      // 先判用户（他先说）再判助手；回复失败/取消时本轮继续，不先判逃走。
+      if(fishRoundId&&!abortController.signal.aborted&&userMessage.id)
+        recordFishMessage({roundId:fishRoundId,conversationId:sendConversationId,assistantId:target,messageId:userMessage.id,role:'user',text:userMessage.content})
+      if((fishRoundId||fishRegenRoundId)&&!abortController.signal.aborted&&agentFinalText&&agentFinalText.trim()&&!voiceSent&&!widgetSent&&!imageSent&&!widgetReceipt&&!voiceTextFallback&&!imageAttempted)
+        recordFishMessage({roundId:(fishRoundId||fishRegenRoundId)!,conversationId:sendConversationId,assistantId:target,messageId:assistantMessageId,role:'assistant',text:agentFinalText})
       return 'ok'
     } catch(err) {
       if (!options.agent && usageRounds.length) recordMediaUsage(localStorage,target,{
@@ -4449,7 +4496,14 @@ export default function App() {
       }
       deadline.signal.throwIfAborted()
       const messages=buildGameReplyMessages({assistantName:member.name,persona:style,request,recent})
-      const response=await requestAuxiliaryModel(target,{stream:false,temperature:0.75,max_tokens:1200,messages},undefined,'游戏屋 · '+({travel:'童话旅行',questions:'默契五十问',snacks:'零食铺'}[request.kind]),deadline.signal,{timeZone,timeEnabled:false})
+      // 游戏回复关思考（DeepSeek/MiMo 等）：不让推理链烧满 max_tokens 截断后重试再烧；
+      // 家族参数不被接受（400）时去掉重试一次，与整理生成同一口径。
+      const gameModel=resolveModelConfig(bindings[target]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[target]||{endpoint:'',model:''},vendors)
+      const thinkingOff=noThinkingParams(gameModel.model||'')
+      const gameTrigger='游戏屋 · '+({travel:'童话旅行',questions:'默契五十问',snacks:'零食铺'}[request.kind])
+      let response=await requestAuxiliaryModel(target,{stream:false,temperature:0.75,max_tokens:1200,...thinkingOff,messages},undefined,gameTrigger,deadline.signal,{timeZone,timeEnabled:false})
+      if(response.status===400&&Object.keys(thinkingOff).length)
+        response=await requestAuxiliaryModel(target,{stream:false,temperature:0.75,max_tokens:1200,messages},undefined,gameTrigger,deadline.signal,{timeZone,timeEnabled:false})
       if(!response.ok)throw Error('游戏回复失败（HTTP '+response.status+'），可以重试')
       const payload=await response.json();deadline.signal.throwIfAborted()
       if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(localStorage))throw Error('恢复中，游戏回复未记录')

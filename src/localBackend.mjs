@@ -21,6 +21,7 @@ import { memoryDataVersion, memoryMigrationAudit, memoryTransaction, scanMemoryC
 import { normalizeMcpHeaders } from './mcpCredentials.mjs'
 import { startLocalAgentRun, listLocalAgentRuns, getLocalAgentRun, cancelLocalAgentRun, subscribeLocalAgentEvents, isLocalAgentBusy } from './localAgentRuns.mjs'
 import { createMcpConnectionPool } from './server/mcpConnectionPool.mjs'
+import { hashTextChunked } from './fingerprintHash.mjs'
 // 本地模式后端垫片（LocalBackend）：未配置服务器地址时，浏览器/WebView 内
 // 直接应答全部 /api/* 请求，让 App 开箱即用——不依赖任何云端或本机后端进程。
 //
@@ -106,8 +107,37 @@ function readToolPoliciesStrict() {
   if(raw===null)return []
   let rows
   try{rows=JSON.parse(raw)}catch{/* invalid JSON is not empty permission state */}
-  if(!rowShape(rows)){preserveCorruptRawDetailed(s,K.policies,raw);throw new Error('本地工具权限损坏，已停止工具调用，请先恢复权限配置')}
+  if(!rowShape(rows)){
+    const detail=preserveCorruptRawDetailed(s,K.policies,raw)
+    const error=new Error('本地工具权限损坏，已停止工具调用；原文'+(detail.preserved?'已保留到 '+detail.backupKey:'保留失败（空间不足？）')+'，可在工具权限里确认修复重置，或从备份恢复')
+    error.code='policy-corrupt';error.status=409;error.preserved=detail.preserved
+    throw error
+  }
   return rows
+}
+// 工具策略损坏修复入口（scan77 P2）：此前 GET/PUT 都被损坏堵死，
+// 只能恢复备份/清存储。显式确认后：原文先保留到 .corrupt-backup
+// （保留失败拒绝重置，不毁唯一原文），策略重置为空（回到默认
+// 自动执行，确认文案明示），之后逐项改回询问/禁止。普通 PUT
+// 仍 fail-closed，不因修复入口放宽。
+function repairToolPolicies() {
+  const s=store()
+  if (!s) throw new Error('本地工具权限无法读取')
+  const raw=s.getItem(K.policies)
+  if (raw===null) return { repaired:false, note:'工具权限为空，未损坏' }
+  let rows
+  try{rows=JSON.parse(raw)}catch{rows=undefined}
+  const rowShape = value => Array.isArray(value) && value.every(row => row && typeof row.person==='string' && !!row.person && typeof row.tool==='string' && !!row.tool && ['auto','ask','deny'].includes(row.mode))
+  if (rowShape(rows)) return { repaired:false, note:'工具权限未损坏，无需修复' }
+  const detail=preserveCorruptRawDetailed(s,K.policies,raw)
+  if (!detail.preserved) {
+    const error=new Error('工具权限原文无法保留（存储空间不足？），已拒绝重置以免毁掉唯一原文；请清理空间或从备份恢复')
+    error.code='policy-corrupt-unpreserved';error.status=409
+    throw error
+  }
+  writeJSON(K.policies, [])
+  if (s.getItem(K.policies)!=='[]') throw new Error('工具权限重置后回读不一致，未修复')
+  return { repaired:true, backupKey:detail.backupKey }
 }
 function writeJSON(key, value) {
   const s = store()
@@ -178,33 +208,78 @@ function attTx(mode, run) {
 export async function exportLocalAttachments() {
   return await attTx('readonly', store => store.getAll())
 }
-// 附件指纹流式版（rescan P2）：cursor 逐条哈希，不 getAll 把全部
-// base64 常驻内存（2.6GB OOM 前科）；全量哈希每条 data，不抽样
-// （同长同样本替换也检出）。cheapBackupFingerprint 应改调此函数。
-export async function localAttachmentsFingerprint() {
-  const db = await openAttDb()
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(ATT_STORE, 'readonly')
-    const req = tx.objectStore(ATT_STORE).openCursor()
-    let h = 5381, count = 0
-    const mix = text => { for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0 }
-    req.onsuccess = () => {
-      const cursor = req.result
-      if (!cursor) return
-      const row = cursor.value || {}
-      count++
-      mix(String(row.id || '') + ':' + String(row.mime || '') + ':')
-      const data = typeof row.data === 'string' ? row.data : ''
-      mix(data.length + ':')
-      // 逐行完整哈希，避免同长附件在抽样区外修改却被跳过。
-      mix(data)
-      mix(';')
-      cursor.continue()
+// 附件指纹（scan77 P1-12 成本版）：仍逐条全量哈希 data，不抽样
+// （同长同样本替换也检出），但控成本：逐键读（键间可让行）、大
+// data 分片 yield 哈希、未变化附件吃精确值缓存（data 逐字相等才
+// 复用段哈希，缓存总量封顶）。段哈希与旧顺序 mix 数学等价
+// （h=33h+c 的线性展开），指纹值与旧版逐字一致，不误触发全量。
+// 扫描期间键集变化（并发增删附件）重试一次，仍在变明示抛错，
+// 调用方据此不误跳过备份。
+const ATT_FP_CACHE_MAX_CHARS = 16 * 1024 * 1024
+const attFpCache = new Map() // id -> {data, mime, poly, multiplier}
+let attFpCacheChars = 0
+const attFpStats = { cacheHits: 0, rowsHashed: 0, scans: 0 }
+export function __attachmentFingerprintStatsForTests() { return { ...attFpStats } }
+function pow33(n) {
+  let result = 1, base = 33
+  while (n > 0) {
+    if (n & 1) result = Math.imul(result, base)
+    base = Math.imul(base, base)
+    n >>>= 1
+  }
+  return result
+}
+async function attachmentSegmentHash(row) {
+  const id = String(row.id || ''), mime = String(row.mime || '')
+  const data = typeof row.data === 'string' ? row.data : ''
+  const cached = attFpCache.get(id)
+  if (cached && cached.data === data && cached.mime === mime) {
+    attFpStats.cacheHits++
+    attFpCache.delete(id); attFpCache.set(id, cached)
+    return cached
+  }
+  const segment = id + ':' + mime + ':' + data.length + ':' + data + ';'
+  const entry = { data, mime, poly: await hashTextChunked(segment, 0), multiplier: pow33(segment.length) }
+  attFpStats.rowsHashed++
+  if (data.length >= 65536 && data.length <= ATT_FP_CACHE_MAX_CHARS) {
+    const old = attFpCache.get(id)
+    if (old) { attFpCacheChars -= old.data.length; attFpCache.delete(id) }
+    attFpCache.set(id, entry)
+    attFpCacheChars += data.length
+    while (attFpCacheChars > ATT_FP_CACHE_MAX_CHARS && attFpCache.size) {
+      const [oldId, oldEntry] = attFpCache.entries().next().value
+      attFpCache.delete(oldId)
+      attFpCacheChars -= oldEntry.data.length
     }
-    req.onerror = () => reject(req.error || new Error('附件指纹读取失败'))
-    tx.oncomplete = () => resolve('attachments:' + count + ':' + (h >>> 0).toString(36))
-    tx.onabort = () => reject(tx.error || new Error('附件指纹读取失败'))
-  })
+  }
+  return entry
+}
+let attFpInflight = null
+export function localAttachmentsFingerprint() {
+  if (attFpInflight) return attFpInflight
+  attFpInflight = localAttachmentsFingerprintOnce()
+    .finally(() => { attFpInflight = null })
+  return attFpInflight
+}
+async function localAttachmentsFingerprintOnce() {
+  attFpStats.scans++
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const keys = await attTx('readonly', store => store.getAllKeys())
+    let h = 5381, count = 0
+    for (const key of keys || []) {
+      const row = await attTx('readonly', store => store.get(key))
+      if (!row) continue // 并发删除：键集复查会触发重试/抛错
+      count++
+      const entry = await attachmentSegmentHash(row)
+      h = (Math.imul(h, entry.multiplier) + entry.poly) >>> 0
+    }
+    const after = await attTx('readonly', store => store.getAllKeys())
+    const sameKeys = (keys || []).length === (after || []).length &&
+      (keys || []).every((key, i) => key === after[i])
+    if (sameKeys && count === (keys || []).length)
+      return 'attachments:' + count + ':' + (h >>> 0).toString(36)
+    if (attempt === 1) throw new Error('附件库在指纹扫描期间持续变化')
+  }
 }
 
 // 原子合并：只改备份提供的 id，返回这些 id 的旧值供后续操作失败时回滚。
@@ -1570,10 +1645,19 @@ export async function localHandle(path, init) {
       return result ? json(200, result) : json(404, { error: '运行记录不存在' })
     }
     if (p === '/api/agent/events' && method === 'GET') return localAgentEventStream()
+    if (p === '/api/agent/policies/repair' && method === 'POST') {
+      const b = await readBody(init)
+      if (b.acknowledged !== true) return json(400, { error: '修复工具权限需要确认重置（acknowledged），未修改' })
+      try { return json(200, { ok: true, ...repairToolPolicies() }) }
+      catch (error) { return json(error.status || 500, { error: error.message || '修复工具权限失败', code: error.code || '' }) }
+    }
     if (p === '/api/agent/policies' && method === 'GET') {
       const person = q.get('person') || ''
       if (!person) return json(400, { error: '人物身份无效' })
-      const policies = readToolPoliciesStrict().filter(x => x && x.person === person).map(({ tool, mode }) => ({ tool, mode }))
+      let rows
+      try { rows = readToolPoliciesStrict() }
+      catch (error) { return json(error.status || 500, { error: error.message, code: error.code || '', repairAvailable: error.code === 'policy-corrupt' }) }
+      const policies = rows.filter(x => x && x.person === person).map(({ tool, mode }) => ({ tool, mode }))
       return json(200, { policies })
     }
     if (p === '/api/agent/policies' && method === 'PUT') {
@@ -1583,7 +1667,9 @@ export async function localHandle(path, init) {
       if (!person) return json(400, { error: '人物身份无效' })
       if (!tool || tool.length > 200) return json(400, { error: '工具名无效' })
       if (!['auto', 'ask', 'deny'].includes(String(b.mode || ''))) return json(400, { error: '策略模式无效' })
-      const all = readToolPoliciesStrict()
+      let all
+      try { all = readToolPoliciesStrict() }
+      catch (error) { return json(error.status || 500, { error: error.message, code: error.code || '', repairAvailable: error.code === 'policy-corrupt' }) }
       const existing = all.find(x => x && x.person === person && x.tool === tool)
       if (existing) existing.mode = String(b.mode)
       else all.push({ person, tool, mode: String(b.mode) })

@@ -10,7 +10,11 @@ export const TRAVEL_THEMES:TravelTheme[]
 export function validTravelState(s:unknown):boolean
 export function readTravelState(storage?:Storage):TravelState
 export function pendingTravelPlayers(trip:TravelTrip|null|undefined,turn:TravelTurn|null|undefined):string[]
-export function importTravelThemes(raw:unknown,storage?:Storage):TravelState
+export function importTravelThemes(raw:unknown,storage?:Storage,mode?:'replace'|'merge'):TravelState
+export function clearTravelThemes(storage?:Storage):TravelState
+export function deleteTravelTrip(tripId:string,storage?:Storage):TravelState
+export function deleteTravelPostcard(cardId:string,storage?:Storage):TravelState
+export function clearFinishedTravelTrips(storage?:Storage):TravelState
 export function startTravel(config:{themeId:string;players:string[]},storage?:Storage,now?:number):TravelState
 export function addTravelTurn(tripId:string,observation:string,storage?:Storage,now?:number):TravelState
 export function travelReplyRequest(tripId:string,turnId:string,assistantId:string,storage?:Storage):{kind:'travel';useRecent:false;prompt:string;history:{role:'user'|'assistant';content:string}[]}

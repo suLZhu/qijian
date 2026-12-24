@@ -99,3 +99,13 @@ test('scoped storage failure rolls back selected assistant, sync mark, and attac
   assert.equal(temp.getItem('ai-home.restorePending'),null)
   assert.ok(rollback)
 })
+
+test('恢复提交待刷新窗口：备份收集被拒，刷新后恢复', async () => {
+  const { markRestoreCommittedAwaitingReload } = await import('../src/restoreWriteGate.mjs')
+  markRestoreCommittedAwaitingReload()
+  try {
+    await assert.rejects(buildBackupPayload('full', [A], { storage: storage({}), localMode: true,
+      collectMemorySnapshot: async () => ({ memories: [], emotions: [], dreams: [] }),
+      collectIndexed: async () => ({}), collectAlbum: async () => ({ rows: [], assets: [] }) }), /恢复已完成/)
+  } finally { clearRestoreCommittedForTests() }
+})

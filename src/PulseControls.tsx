@@ -9,7 +9,7 @@ import {HOME_PHRASE_REFRESH_DAYS,normalizeHomePhrases,type HomePhraseDeck} from 
 import {SoftSelect} from './SoftSelect'
 import {TimeSelect} from './TimeSelect'
 import './PulseControls.css'
-import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
 
 function usePulse(person:string){
   const [snapshot,setSnapshot]=useState(()=>({person,state:readPulse(person)}))
@@ -41,7 +41,7 @@ export function MoodPulseControls({person}:{person:string}){
       const saved=setFollowupPrefs(person,{maxTimes:restore})
       if(saved)setFollowupMax(saved.maxTimes);else setError('未能保存追问设置，请重试。')
     }else{
-      try{if(followupMax>0&&!leftoverRestoreJournal(localStorage))localStorage.setItem(key,String(followupMax))}catch{}
+      try{if(followupMax>0&&!ordinaryRestoreWriteError(localStorage))localStorage.setItem(key,String(followupMax))}catch{}
       const saved=setFollowupPrefs(person,{maxTimes:0})
       if(saved)setFollowupMax(saved.maxTimes);else setError('未能保存追问设置，请重试。')
     }

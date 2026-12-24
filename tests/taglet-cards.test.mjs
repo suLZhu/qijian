@@ -150,7 +150,7 @@ test('点选发送路径接线：私聊/群聊/工作流共用现有通道，已
   const circle=read('src/CompanionCircle.tsx')
   assert.match(circle,/function chooseGroupTaglet/)
   assert.match(circle,/authorId:null,authorName:'用户',text:sendText/,'群聊点选归属用户')
-  assert.match(circle,/enqueueGroupTurn\(userMessage,delivery\)/,'群聊点选走发送队列')
+  assert.match(circle,/enqueueGroupTurn\(userMessage,delivery,fishRoundId\)/,'群聊点选走发送队列')
   assert.match(circle,/tagletChoices\?:TagletResolutions/,'已选状态记在群聊消息上')
   // 备份归类：群聊记录键归聊天类；私聊消息在会话快照里同走聊天类。
   assert.equal(categoryOfLocalKey('ai-home.companionCircle.chat.v1.[]'),'chat')

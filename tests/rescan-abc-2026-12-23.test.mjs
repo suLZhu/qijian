@@ -284,3 +284,14 @@ test('深探 replace+partial/未声明 scope 底层拒绝，数据未动不误�
     assert.equal(s.getItem(RESTORE_JOURNAL_KEY), null)
   }
 })
+
+test('恢复提交待刷新窗口：记事本写入被拒，刷新后恢复', async () => {
+  const { markRestoreCommittedAwaitingReload, clearRestoreCommittedForTests } = await import('../src/restoreWriteGate.mjs')
+  const s = memStorage()
+  markRestoreCommittedAwaitingReload()
+  try {
+    assert.throws(() => writeChatNote(s, { text: '旧页便签' }), /恢复已完成/)
+    assert.equal(s.getItem(CHAT_NOTEBOOK_KEY), null)
+  } finally { clearRestoreCommittedForTests() }
+  assert.equal(writeChatNote(s, { text: '新页便签' }).length, 1)
+})

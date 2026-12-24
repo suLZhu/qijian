@@ -15,6 +15,7 @@ import { prepareBackupStorage } from './backupStorage.mjs'
 import { prepareBackupMcp } from './backupMcp.mjs'
 import { snapshotTierFromName, SNAPSHOT_TIERS } from './autoSnapshot.mjs'
 import { exitSafeMode, lastCrash, safeModeState } from './safeMode.mjs'
+import { abandonRestoreJournal, restoreJournalStatus } from './restoreWriteGate.mjs'
 import { backupFilesAvailable, deleteBackupFile, listBackupFiles, listBackupFilesStrict, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
 import { chooseDialog, confirmDialog } from './uiDialog'
@@ -45,6 +46,10 @@ export default function SafeModePage() {
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  // 残留恢复 journal 在安全模式也要有 abandon 出口（scan77 P2）：
+  // 主界面连崩进安全模式时普通写入被 journal 禁着，完整恢复又
+  // 可能缺段洗不白 journal，不给出口就只能清存储。
+  const [journal, setJournal] = useState(() => restoreJournalStatus(localStorage))
   const crash = lastCrash(localStorage)
   const reason = safeModeState(localStorage).reason
   const native = backupFilesAvailable()
@@ -52,6 +57,27 @@ export default function SafeModePage() {
   useEffect(() => {
     if (native) setFiles(completeFiles())
   }, [native])
+
+  async function abandonJournal() {
+    if (busy || journal.active) return
+    const ok = await confirmDialog({
+      title: '确认放弃未完成的恢复？',
+      message: '上次备份恢复在中途被结束，本机数据可能处于新旧混合状态，普通写入正被拒绝以免继续拼代。\n'
+        + '· 推荐：先用下方完整恢复点重新完成一次恢复，成功后禁写自动解除。\n'
+        + '· 确认放弃：清除禁写标记，接受当前可能混合的状态继续使用。放弃不会删除任何数据，只解除禁写。',
+      confirmLabel: '确认放弃，解除禁写', danger: true,
+    })
+    if (!ok) return
+    try {
+      abandonRestoreJournal(localStorage, { acknowledged: true })
+      setError('')
+      setMessage('已确认放弃未完成的恢复，禁写解除，接受当前数据状态。建议尽快导出一份备份。')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '清除恢复标记失败')
+    } finally {
+      setJournal(restoreJournalStatus(localStorage))
+    }
+  }
 
   async function exportBackup() {
     if (busy) return
@@ -141,13 +167,21 @@ export default function SafeModePage() {
       window.setTimeout(() => window.location.reload(), 800)
     } catch (err) {
       setError(err instanceof Error ? err.message : '恢复失败')
-    } finally { setBusy('') }
+    } finally { setBusy(''); setJournal(restoreJournalStatus(localStorage)) }
   }
 
   return <><UiDialogHost/><main role="alert" className="startup-error">
     <h1>栖间安全模式</h1>
     <p>{reason || '主界面反复打开失败，先在这里把数据护住。'}不要卸载应用或清除数据，聊天和记忆都还在本机。</p>
     {crash && <pre>{new Date(crash.at).toLocaleString('zh-CN', { hour12: false })}{'\n'}{crash.message}</pre>}
+    {journal.leftover && <>
+      <p role="alert">上次备份恢复未完成，本机数据可能处于新旧混合状态，普通写入正被拒绝。重新完成一次完整恢复可自动解除；也可以确认放弃、接受当前状态解除禁写。</p>
+      <div className="startup-error-actions">
+        <button type="button" disabled={!!busy || journal.active} onClick={() => void abandonJournal()}>
+          {journal.active ? '恢复进行中…' : '确认放弃恢复，解除禁写'}
+        </button>
+      </div>
+    </>}
     <div className="startup-error-actions">
       <button type="button" onClick={() => { exitSafeMode(localStorage); window.location.reload() }}>正常打开</button>
       <button type="button" disabled={!!busy} onClick={() => void exportBackup()}>{busy === 'export' ? '导出中…' : '导出整体备份'}</button>

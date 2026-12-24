@@ -72,7 +72,7 @@ export async function observeAuxiliaryRequest({ storage, person, trigger, body, 
 // 调用方在 400 时应去掉这些参数重试一次（见 App 整理生成包装）。
 export function noThinkingParams(model) {
   const id = String(model || '').toLowerCase()
-  if (/deepseek|glm|doubao|kimi|moonshot/.test(id)) return { thinking: { type: 'disabled' } }
+  if (/deepseek|glm|doubao|kimi|moonshot|mimo/.test(id)) return { thinking: { type: 'disabled' } }
   if (/qwen|qwq/.test(id)) return { enable_thinking: false }
   if (/gemini/.test(id)) return { reasoning_effort: 'none' }
   return {}

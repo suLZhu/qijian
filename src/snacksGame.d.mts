@@ -1,17 +1,22 @@
 export const SNACKS_KEY:string
 export const SNACKS_EVENT:string
 export const SNACK_SESSION_MS:number
+export const MAX_SNACK_ARCHIVES:number
+export const MAX_SNACK_TURNS:number
+export const MAX_SNACK_ANSWER:number
 export type SnackFlavor='mint'|'wine'|'spring'|'lemon'|'soda'|'honey'
 export const SNACKS:ReadonlyArray<Readonly<{id:SnackFlavor;name:string;hint:string;style:string}>>
 export type SnackAnswer={assistantId:string;text:string;at:number}
 export type SnackTurn={id:string;text:string;at:number;answers:SnackAnswer[];skipped:string[]}
 export type SnackSession={id:string;flavor:SnackFlavor;label:string;players:string[];startedAt:number;expiresAt:number;turns:SnackTurn[]}
 export type SnackArchive=SnackSession & {endedAt:number;endReason:'ended'|'expired'}
-export type SnacksState={version:1;labels:Partial<Record<SnackFlavor,string>>;session:SnackSession|null;archives:SnackArchive[]}
+export type SnackLateNotice={assistantId:string;at:number;reason:'expired'|'closed'}
+export type SnacksState={version:1;labels:Partial<Record<SnackFlavor,string>>;session:SnackSession|null;archives:SnackArchive[];lateNotices?:SnackLateNotice[]}
 export type SnackRequest={kind:'snacks';prompt:string;history:{role:'assistant'|'user';content:string}[];useRecent:false}
 export function validSnacksState(s:unknown):boolean
 export function readSnacksState(storage?:Storage):SnacksState
-export function importSnackLabels(raw:unknown,storage?:Storage):SnacksState
+export function importSnackLabels(raw:unknown,storage?:Storage,mode?:'replace'|'merge'):SnacksState
+export function deleteSnackArchive(archiveId:string,storage?:Storage):SnacksState
 export function resetSnackLabels(storage?:Storage):SnacksState
 export function startSnackSession(config:{flavor:SnackFlavor;players:string[]},storage?:Storage,now?:number):SnacksState
 export function finishSnackSession(sessionId:string,storage?:Storage,now?:number):SnacksState

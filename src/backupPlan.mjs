@@ -8,7 +8,7 @@
 // 落盘仍是下载/栖间/ 下的 .json（原生桥只认 .json 文本）：束文件
 // {format:'qijian-backup-bundle', categories:{chat:{hash,rawBytes,gzBytes,
 // data:base64(gzip(JSON))}}}。旧三档快照 .json 不动，照常兼容恢复。
-import { BACKUP_KINDS, isDiagnosticLocalKey, parseBackup } from './backups.mjs'
+import { BACKUP_KINDS, isDiagnosticLocalKey, parseBackup, validateRestoreCoreKeys } from './backups.mjs'
 import { attachBackupManifest, canonicalJson, verifyBackupManifest } from './backupManifest.mjs'
 import { yieldToMain } from './perfYield.mjs'
 import { guardCorruptOverwrite, isCorruptBackupKey, parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
@@ -42,7 +42,8 @@ export function categoryOfLocalKey(key) {
   const text = String(key || '')
   if (inKind(text, CHAT) || text.startsWith('ai-home.companionCircle.') || text === 'ai-home.chatNotebook.v1'
     || text === 'ai-home.drawer.conversationPins' || text === 'ai-home.chatDrafts'
-    || text === 'ai-home.candy.v1') return 'chat'
+    || text === 'ai-home.candy.v1'
+    || ['ai-home.fishpond.v1','ai-home.gameTravel.v1','ai-home.gameQuestions.v1','ai-home.gameSnacks.v1'].includes(text)) return 'chat'
   if (inKind(text, MEMORY) || text.startsWith('ai-home.memory')
     || text.startsWith('ai-home.profileTraits.')
     || text.startsWith('ai-home.destroyedIntercept.')
@@ -260,6 +261,9 @@ export async function decodeBundleCategory(bundle, categoryId) {
   if (payload.kind !== 'full' || Object.hasOwn(payload, 'assistant')) throw new Error('备份分类类型无效，未恢复')
   if (entry.hash && await categoryHash(payload) !== entry.hash) throw new Error('备份分类校验失败，文件可能已损坏，未恢复')
   await verifyBackupManifest(payload)
+  // 核心键形状与恢复同口径（scan77 P1-4）：束内游戏/聊天等核心键
+  // 损坏时恢复整份被拒，解束阶段就明示，不等恢复确认后才发现。
+  validateRestoreCoreKeys(payload.data?.local && typeof payload.data.local === 'object' ? payload.data.local : {})
   return payload
 }
 export async function decodeBundle(bundle, categoryIds) {
@@ -457,12 +461,18 @@ export async function verifyCompleteBackupFile(name, read) {
     const bundle = parseBundle(back.content)
     if (bundle) {
       if (!isCompleteBundleCategories(bundle.categories)) return 'corrupt'
-      for (const id of Object.keys(bundle.categories)) await decodeBundleCategory(bundle, id)
+      const payloads = []
+      for (const id of Object.keys(bundle.categories)) payloads.push(await decodeBundleCategory(bundle, id))
+      // 「已验证完整恢复点」必须真能恢复（scan77 P1-4）：四类拼回
+      // 后按恢复同口径验核心键，游戏存档/聊天形状损坏的束不再
+      // verified，轮换不能据此删更旧的好份。
+      validateRestoreCoreKeys(mergeCategoryPayloads(payloads).data.local)
       if(BACKUP_CATEGORIES.some(c=>typeof bundle.categories[c.id]?.hash!=='string'||!bundle.categories[c.id].hash.trim()))return 'unconfirmed'
       return 'verified'
     }
     const payload = parseBackup(back.content)
     if (payload.kind !== 'full') return 'corrupt'
+    validateRestoreCoreKeys(payload.data?.local && typeof payload.data.local === 'object' ? payload.data.local : {})
     const integrity = await verifyBackupManifest(payload)
     return integrity.verified ? 'verified' : 'unconfirmed'
   } catch { return 'corrupt' }
@@ -507,6 +517,10 @@ export async function saveVerifiedBackupFile({ name, content, list, save, read, 
     attempted = result.name || target
     const back = read(attempted)
     if (!back?.ok || back.content !== content) throw new Error('备份读回校验失败' + (back?.error ? '：' + back.error : ''))
+    // 读回一致不等于能恢复：核心键形状按恢复口径验（scan77 P1-4），
+    // 坏核心键的新份清掉、不冒充恢复点，旧份不动。
+    const parsedBack = parseBackup(back.content)
+    validateRestoreCoreKeys(parsedBack.data?.local && typeof parsedBack.data.local === 'object' ? parsedBack.data.local : {})
     if (validate) await validate(back.content)
     return attempted
   } catch (error) {
@@ -543,12 +557,29 @@ export async function runBackupPlan(options) {
   try { return await runBackupPlanOnce(options) }
   finally { activeBackupPlans.delete(storage) }
 }
+// 状态落盘失败的会话内备忘（scan77 P2）：配额满时 lastDailyDate/
+// hashes/fingerprint 写不进，旧实现每次检查都重跑全量收集+哈希、
+// 失败提醒也重复发。备忘只在本进程内叠加到期判断（enabled 仍认
+// 落盘值，用户关开关立即生效），落盘成功即清；重启后靠周全量
+// 文件时间兜底到期，不重复跑周全量。
+const pendingRunStates = new WeakMap()
 async function runBackupPlanOnce({ people, storage, now = Date.now(), available, list, save, read, remove, build, forceMode = '', onProgress, lightVerify = false, validate, fingerprint }) {
-  const state = readBackupPlanState(storage)
+  const persistedState = readBackupPlanState(storage)
+  const pendingState = storage && typeof storage === 'object' ? pendingRunStates.get(storage) : null
+  const state = pendingState && !persistedState.corrupt
+    ? { ...persistedState, lastDailyDate: pendingState.lastDailyDate, lastWeeklyAt: pendingState.lastWeeklyAt,
+        hashes: pendingState.hashes, fingerprint: pendingState.fingerprint,
+        lastError: pendingState.lastError, failureNotifiedDate: pendingState.failureNotifiedDate }
+    : persistedState
   const saveRunState = () => {
     const latest = readBackupPlanState(storage)
     if (latest.corrupt) return false
-    return writeBackupPlanState(storage, { ...state, enabled: latest.enabled })
+    const saved = writeBackupPlanState(storage, { ...state, enabled: latest.enabled })
+    if (storage && typeof storage === 'object') {
+      if (saved) pendingRunStates.delete(storage)
+      else pendingRunStates.set(storage, { ...state })
+    }
+    return saved
   }
   if (!state.enabled && !forceMode) return { skipped: 'disabled', saved: [], pruned: [] }
   if (!available()) return { skipped: 'unavailable', saved: [], pruned: [] }
@@ -597,13 +628,18 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
         && Object.keys(state.hashes || {}).length) {
         state.lastDailyDate = backupDateKey(date)
         state.lastError=null
-        saveRunState()
-        return { skipped: 'unchanged-fingerprint', mode, saved: [], pruned: [] }
+        const stateSaved = saveRunState()
+        return { skipped: 'unchanged-fingerprint', mode, saved: [], pruned: [],
+          ...(stateSaved ? {} : { warning: '数据无变化，但备份状态未能保存（本会话内已备忘，不会重复全量检查）' }) }
       }
     }
     onProgress?.({ stage: 'collect', percent: 10, label: '正在整理数据…' })
     const full = await build('full', people)
     if (validate) validate(full)
+    // 当前数据核心键已损坏时新备份恢复必被拒（scan77 P1-4）：写
+    // 文件前就明示失败，旧恢复点一份不动，不产出假 verified 新份
+    // 再靠轮换删旧份。lightVerify 同样过此闸。
+    validateRestoreCoreKeys(full?.data?.local && typeof full.data.local === 'object' ? full.data.local : {})
     const split = splitFullPayload(full)
     const hashes = {}
     for (const [i, c] of BACKUP_CATEGORIES.entries()) {
@@ -619,8 +655,9 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
         state.lastDailyDate = backupDateKey(date)
         state.lastError=null
         state.fingerprint = currentFingerprint
-        saveRunState()
-        return { skipped: 'unchanged', mode, saved: [], pruned: [] }
+        const stateSaved = saveRunState()
+        return { skipped: 'unchanged', mode, saved: [], pruned: [],
+          ...(stateSaved ? {} : { warning: '数据无变化，但备份状态未能保存（本会话内已备忘，不会重复全量检查）' }) }
       }
       selected = Object.fromEntries(changed.map(id => [id, split[id]]))
     }
@@ -638,8 +675,22 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
       // 恢复点，完整/手动/保险一份不动）再重试一次；仍失败把新份大小、
       // 现有总量与原生原因一并报明，不再只剩一句「写入失败」。
       const capacityFailure=/空间不足|配额|quota|ENOSPC|no space|容量|超过.*上限/i.test(String(result?.error||''))
-      const expiredDaily = existing.filter(file => capacityFailure&&/^栖间-自动备份-每日-/.test(file.name)
-        && now - (Number(file.modifiedAt) || 0) > RETENTION.dailyKeepDays * 864e5)
+      // 验证前腾挪收窄（scan77 P2）：只删已被更新的已验证完整恢复
+      // 点取代的过期增量——完整点之后的变化不在被删增量里，删了
+      // 不丢恢复能力。没有已验证完整点、或增量比完整点新，一律
+      // 不删，宁可本次备份失败明示，也不拿未验证的新份换旧数据。
+      let verifiedCompleteAt = 0
+      if (capacityFailure) {
+        try {
+          const base = await verifiedCompleteBackups(existing, read)
+          if (base.verified.length)
+            verifiedCompleteAt = Number(existing.find(file => file.name === base.verified[0])?.modifiedAt) || 0
+        } catch { verifiedCompleteAt = 0 }
+      }
+      const expiredDaily = existing.filter(file => capacityFailure&&verifiedCompleteAt>0
+        &&/^栖间-自动备份-每日-/.test(file.name)
+        && now - (Number(file.modifiedAt) || 0) > RETENTION.dailyKeepDays * 864e5
+        && (Number(file.modifiedAt) || 0) < verifiedCompleteAt)
       let freed = 0
       for (const file of expiredDaily) if (remove(file.name)) {freed += Number(file.size) || 0;freedBeforeVerification++}
       if (freed > 0) { attemptedName=name; result = save(name, content) }
@@ -719,7 +770,7 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
       catch { cleanupNote = '；本次未校验通过的文件未能删除：' + attemptedName }
     }
     const reason = error instanceof Error ? error.message : String(error)
-    const message = reason + (freedBeforeVerification?'；旧完整恢复点未清理，但已腾出 '+freedBeforeVerification+' 份过期每日增量':'；旧恢复点已保留，未清理任何旧备份') + cleanupNote
+    const message = reason + (freedBeforeVerification?'；旧完整恢复点未清理，但已腾出 '+freedBeforeVerification+' 份已被完整恢复点取代的过期每日增量':'；旧恢复点已保留，未清理任何旧备份') + cleanupNote
     let notice = ''
     if (mode === 'daily' || mode === 'weekly') {
       state.lastError = { at: now, mode, message }

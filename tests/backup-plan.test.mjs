@@ -33,7 +33,7 @@ import { verifyBackupManifest } from '../src/backupManifest.mjs'
 
 function fullFixture() {
   const payload = makeBackupEnvelope('full', {
-    'ai-home.conversations': '[{"id":"c1"}]',
+    'ai-home.conversations': '{"assistant-a":[{"id":"c1"}]}',
     'ai-home.messages': '{"c1":[{"role":"user","content":"你好"}]}',
     'ai-home.local.memoryRecords': '[{"id":"m1"}]',
     'ai-home.vendors': '[{"id":"v1"}]',
@@ -84,7 +84,7 @@ test('束文件往返：gzip 分类、哈希校验、清单可验', async () => 
   assert.equal(bundle.mode, 'weekly')
   assert.equal(bundle.date, '2026-12-16')
   const chat = await decodeBundleCategory(bundle, 'chat')
-  assert.equal(chat.data.local['ai-home.conversations'], '[{"id":"c1"}]')
+  assert.equal(chat.data.local['ai-home.conversations'], '{"assistant-a":[{"id":"c1"}]}')
   assert.equal((await verifyBackupManifest(chat)).verified, true)
   const merged = mergeCategoryPayloads(await decodeBundle(bundle))
   assert.deepEqual(merged.data, fullFixture().data)
@@ -138,7 +138,7 @@ test('自动备份运行：每周全量、每日无变化跳过、变化只存�
   assert.deepEqual(daily.categories, ['memory'])
   const hashesBefore = readBackupPlanState(storage).hashes
   payload = fullFixture()
-  payload.data.local['ai-home.conversations'] = '[{"id":"c9"}]'
+  payload.data.local['ai-home.conversations'] = '{"assistant-a":[{"id":"c9"}]}'
   const manual = await runBackupPlan({ ...deps, now: day3 + 3600e3, forceMode: 'manual' })
   assert.equal(manual.mode, 'manual')
   assert.deepEqual(readBackupPlanState(storage).hashes, hashesBefore)

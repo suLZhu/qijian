@@ -6,6 +6,12 @@ import {cleanupMessageText} from './messageCleanup.mjs'
 export const SNACKS_KEY='ai-home.gameSnacks.v1'
 export const SNACKS_EVENT='qijian:snacks-game-updated'
 export const SNACK_SESSION_MS=30*60*1000
+// 存档上限：回忆只保留最近的、单局轮次与单条回复有界，不与聊天抢配额。
+export const MAX_SNACK_ARCHIVES=60
+export const MAX_SNACK_TURNS=200
+export const MAX_SNACK_ANSWER=12000
+const MAX_SNACK_BYTES=2*1024*1024
+const MAX_LATE_NOTICES=20
 export const SNACKS=Object.freeze([
   {id:'mint',name:'薄荷脆糖',hint:'清爽一点',style:'试试清透、轻巧、简洁的表达，像微凉的夏日空气。'},
   {id:'wine',name:'葡萄小杯',hint:'自在一点',style:'试试自在、俏皮的想象和轻松节奏；这只是一杯虚构葡萄饮品，不模拟真实醉酒或判断力降低。'},
@@ -17,16 +23,17 @@ export const SNACKS=Object.freeze([
 const byId=id=>SNACKS.find(s=>s.id===id)
 const record=v=>!!v&&typeof v==='object'&&!Array.isArray(v)
 const exact=(v,keys)=>record(v)&&Object.keys(v).every(k=>keys.includes(k))
-const nonempty=(v,max=120000)=>typeof v==='string'&&!!v.trim()&&v.length<=max
+const nonempty=(v,max=MAX_SNACK_ANSWER)=>typeof v==='string'&&!!v.trim()&&v.length<=max
 const time=v=>Number.isFinite(v)&&v>=0
 const unique=a=>Array.isArray(a)&&new Set(a).size===a.length
 const validPlayers=p=>unique(p)&&p.length>=1&&p.length<=2&&p.every(x=>nonempty(x,200))
 const validLabel=v=>nonempty(v,28)&&!/[\u0000-\u001f\u007f]/.test(v)
 const validLabels=v=>record(v)&&Object.keys(v).length<=6&&Object.entries(v).every(([k,n])=>!!byId(k)&&validLabel(n))
 const validTurn=(t,players,session)=>exact(t,['id','text','at','answers','skipped'])&&nonempty(t.id,200)&&nonempty(t.text,12000)&&time(t.at)&&t.at>=session.startedAt&&t.at<session.expiresAt&&Array.isArray(t.answers)&&unique(t.skipped)&&t.skipped.every(x=>players.includes(x))&&t.answers.every(a=>exact(a,['assistantId','text','at'])&&players.includes(a.assistantId)&&nonempty(a.text)&&time(a.at)&&a.at>=t.at&&a.at<session.expiresAt&&!t.skipped.includes(a.assistantId))&&unique(t.answers.map(a=>a.assistantId))
-const validSession=(s,ended)=>exact(s,['id','flavor','label','players','startedAt','expiresAt','turns','endedAt','endReason'])&&nonempty(s.id,200)&&!!byId(s.flavor)&&validLabel(s.label)&&validPlayers(s.players)&&time(s.startedAt)&&s.expiresAt===s.startedAt+SNACK_SESSION_MS&&Array.isArray(s.turns)&&s.turns.every(t=>validTurn(t,s.players,s))&&unique(s.turns.map(t=>t.id))&&s.turns.every((t,i)=>i===0||s.turns[i-1].at<=t.at)&&(!ended?(s.endedAt===undefined&&s.endReason===undefined):(time(s.endedAt)&&s.endedAt>=s.startedAt&&['ended','expired'].includes(s.endReason)))
+const validSession=(s,ended)=>exact(s,['id','flavor','label','players','startedAt','expiresAt','turns','endedAt','endReason'])&&nonempty(s.id,200)&&!!byId(s.flavor)&&validLabel(s.label)&&validPlayers(s.players)&&time(s.startedAt)&&s.expiresAt===s.startedAt+SNACK_SESSION_MS&&Array.isArray(s.turns)&&s.turns.length<=MAX_SNACK_TURNS&&s.turns.every(t=>validTurn(t,s.players,s))&&unique(s.turns.map(t=>t.id))&&s.turns.every((t,i)=>i===0||s.turns[i-1].at<=t.at)&&(!ended?(s.endedAt===undefined&&s.endReason===undefined):(time(s.endedAt)&&s.endedAt>=s.startedAt&&['ended','expired'].includes(s.endReason)))
 const empty=()=>({version:1,labels:{},session:null,archives:[]})
-export function validSnacksState(s){return exact(s,['version','labels','session','archives'])&&s.version===1&&validLabels(s.labels)&&(s.session===null||validSession(s.session,false))&&Array.isArray(s.archives)&&s.archives.every(v=>validSession(v,true))&&unique([...(s.session?[s.session.id]:[]),...s.archives.map(v=>v.id)])}
+const validLateNotice=v=>exact(v,['assistantId','at','reason'])&&nonempty(v.assistantId,200)&&time(v.at)&&['expired','closed'].includes(v.reason)
+export function validSnacksState(s){return exact(s,['version','labels','session','archives','lateNotices'])&&s.version===1&&validLabels(s.labels)&&(s.session===null||validSession(s.session,false))&&Array.isArray(s.archives)&&s.archives.length<=MAX_SNACK_ARCHIVES&&s.archives.every(v=>validSession(v,true))&&unique([...(s.session?[s.session.id]:[]),...s.archives.map(v=>v.id)])&&(s.lateNotices===undefined||(Array.isArray(s.lateNotices)&&s.lateNotices.length<=MAX_LATE_NOTICES&&s.lateNotices.every(validLateNotice)))}
 export function readSnacksState(storage=globalThis.localStorage){
   const raw=storage.getItem(SNACKS_KEY)
   if(raw===null)return empty()
@@ -37,18 +44,25 @@ export function readSnacksState(storage=globalThis.localStorage){
 function checkWrite(storage){if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(storage))throw Error('恢复尚未结束，零食铺暂不能保存')}
 function write(storage,s){
   checkWrite(storage)
-  if(!validSnacksState(s))throw Error('零食铺数据校验失败，原存档保留')
-  storage.setItem(SNACKS_KEY,JSON.stringify(s))
+  // 字节超限先淘汰最旧回忆（当前局永不淘汰），仍超限才报错，不顶爆配额。
+  let next=s,raw=JSON.stringify(next)
+  while(raw.length>MAX_SNACK_BYTES&&next.archives.length){next={...next,archives:next.archives.slice(0,-1)};raw=JSON.stringify(next)}
+  if(raw.length>MAX_SNACK_BYTES)throw Error('零食铺存档已达上限，请先清空旧回忆再继续，原存档保留')
+  if(!validSnacksState(next))throw Error('零食铺数据校验失败，原存档保留')
+  storage.setItem(SNACKS_KEY,raw)
+  s=next
   if(typeof window!=='undefined'&&typeof CustomEvent!=='undefined')window.dispatchEvent(new CustomEvent(SNACKS_EVENT))
   return s
 }
 const id=()=>globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`
-const archive=(s,now,reason)=>({...s,session:null,archives:[{...s.session,endedAt:Math.max(s.session.startedAt,now),endReason:reason},...s.archives]})
-export function importSnackLabels(raw,storage=globalThis.localStorage){
-  const labels=typeof raw==='string'?JSON.parse(raw):raw
+const archive=(s,now,reason)=>({...s,session:null,archives:[{...s.session,endedAt:Math.max(s.session.startedAt,now),endReason:reason},...s.archives].slice(0,MAX_SNACK_ARCHIVES)})
+export function importSnackLabels(raw,storage=globalThis.localStorage,mode='replace'){
+  let labels=raw
+  if(typeof raw==='string'){try{labels=JSON.parse(raw)}catch{throw Error('名称包不是有效的 JSON，请检查括号和引号后再导入')}}
   if(!validLabels(labels)||Object.keys(labels).length===0)throw Error('标签包应是六种口味 ID 对应的名称，仅允许最多 28 字的名称，不执行任何代码或提示词')
   const s=readSnacksState(storage)
-  return write(storage,{...s,labels:Object.fromEntries(Object.entries(labels).map(([k,v])=>[k,v.trim()]))})
+  const incoming=Object.fromEntries(Object.entries(labels).map(([k,v])=>[k,v.trim()]))
+  return write(storage,{...s,labels:mode==='merge'?{...s.labels,...incoming}:incoming})
 }
 export function resetSnackLabels(storage=globalThis.localStorage){return write(storage,{...readSnacksState(storage),labels:{}})}
 export function startSnackSession({flavor,players},storage=globalThis.localStorage,now=Date.now()){
@@ -67,12 +81,14 @@ export function expireSnackSession(storage=globalThis.localStorage,now=Date.now(
   return s.session&&now>=s.session.expiresAt?write(storage,archive(s,now,'expired')):s
 }
 export function clearSnackArchive(storage=globalThis.localStorage){const s=readSnacksState(storage);return write(storage,{...s,archives:[]})}
+export function deleteSnackArchive(archiveId,storage=globalThis.localStorage){const s=readSnacksState(storage);if(!s.archives.some(a=>a.id===archiveId))return s;return write(storage,{...s,archives:s.archives.filter(a=>a.id!==archiveId)})}
 export const snackPending=(session,turn)=>session.players.filter(p=>!turn.answers.some(a=>a.assistantId===p)&&!turn.skipped.includes(p))
 function live(s,sessionId,now){if(!s.session||s.session.id!==sessionId||now<s.session.startedAt||now>=s.session.expiresAt)throw Error('本次零食时光已结束，未发出新的请求');return s.session}
 export function appendSnackTurn(sessionId,text,storage=globalThis.localStorage,now=Date.now()){
   text=String(text??'').trim()
   if(!nonempty(text,12000))throw Error('请写下想聊的话')
   const s=readSnacksState(storage),r=live(s,sessionId,now),last=r.turns.at(-1)
+  if(r.turns.length>=MAX_SNACK_TURNS)throw Error('本次零食时光已经聊了很多轮，请结束并收好，再开新的一局')
   if(last&&snackPending(r,last).length)throw Error('上轮还有未回应的伙伴，请重试或暂时跳过')
   return write(storage,{...s,session:{...r,turns:[...r.turns,{id:id(),text,at:now,answers:[],skipped:[]}]}})
 }
@@ -107,8 +123,18 @@ export async function requestSnackReply({sessionId,turnId,assistantId,onReply,si
     abort();checkWrite(storage)
     const text=cleanupMessageText(typeof result==='string'?result:'').replace(/<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi,'').trim()
     if(!nonempty(text))throw Error('助手没有返回可显示的回复，可以重试')
-    const at=clock(),next=readSnacksState(storage),session=live(next,sessionId,at),turn=session.turns.at(-1)
-    if(!turn||turn.id!==turnId||!snackPending(session,turn).includes(assistantId))throw Error('该邀请已关闭或变更，迟到的回复没有写入')
+    const at=clock(),next=readSnacksState(storage)
+    let session
+    try{session=live(next,sessionId,at)}catch{
+      // 迟到回复不写入正文，但留一条可见记录，不让这次请求白烧得无声无息。
+      try{write(storage,{...next,lateNotices:[{assistantId,at,reason:'expired'},...(next.lateNotices||[])].slice(0,MAX_LATE_NOTICES)})}catch{}
+      throw Error('零食时光已结束，迟到的回复没有写入（已在小铺回忆里留了记录）')
+    }
+    const turn=session.turns.at(-1)
+    if(!turn||turn.id!==turnId||!snackPending(session,turn).includes(assistantId)){
+      try{write(storage,{...next,lateNotices:[{assistantId,at,reason:'closed'},...(next.lateNotices||[])].slice(0,MAX_LATE_NOTICES)})}catch{}
+      throw Error('该邀请已关闭或变更，迟到的回复没有写入（已在小铺回忆里留了记录）')
+    }
     return write(storage,replaceTurn(next,session,{...turn,answers:[...turn.answers,{assistantId,text,at}]}))
   }finally{flights.delete(flight)}
 }

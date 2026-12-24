@@ -210,6 +210,13 @@ export const HEAVY_FIELD_MIRROR_KEYS = {
   worldEntries: 'ai-home.worldEntries', worldbook: 'ai-home.worldbook',
   projects: 'ai-home.projects',
 }
+// 镜像字段来源标记（scan77 P2 strip jank）：overlayNewerMirrors 把
+// 镜像原文 parse 成字段对象时记下「此对象即该镜像文本」，启动
+// strip 时 O(1) 判定可省略，不再对每个大字段整包 JSON.stringify
+// 与镜像比对。合并/裁剪过的新对象不在表里，走流式等值判定。
+// 前提：缓存快照字段不原地 mutate（写入路径一律换新对象），
+// 标记只活在本次进程的启动窗口内。
+const mirroredFieldText = new WeakMap()
 
 // ── 内存缓存：预热后同步可读（镜像键 + 合并快照） ────────────────────────
 const heavyLocalCache = new Map() // key -> string（与 localStorage 同形）
@@ -412,9 +419,31 @@ function selectHeavyRecord(records, generation) {
 }
 // 镜像比快照新时以镜像为准（P1-16）：镜像即时写、快照防抖，
 // 非大聊天模式旧快照不得盖回更新的镜像字段。legacy 双 0 时镜像胜。
+const PER_ASSISTANT_HEAVY_FIELDS = ['memory', 'memoryEntries', 'prompt', 'characters', 'worldbook']
+const LEGACY_ASSISTANT_NAME_TO_ID = { '晏未晞': 'assistant-yanweixi', '言朔': 'assistant-yanshuo' }
 function overlayNewerMirrors(state, storage, generation) {
   if (!object(state)) return state
   const out = { ...state }
+  // 已删助手不复活（scan77 P2）：legacy 双 0 合并把快照与镜像的
+  // 按助手键并集，助手已从名单删除、任一侧还留着其 memory/
+  // characters 等键时，合并就把已删数据带回 GET/备份。名单非空
+  // 时按助手字段只保留名单内 id（旧中文名键先映射到 id）；
+  // 名单缺失/为空不猜、不删（损坏快照只读查看路径）。
+  const knownAssistantIds = Array.isArray(out.assistants)
+    ? new Set(out.assistants.map(a => a?.id).filter(id => typeof id === 'string' && id)) : new Set()
+  const pruneDeletedAssistants = field => {
+    if (!knownAssistantIds.size || !object(out[field])) return
+    const next = {}
+    let changed = false
+    for (const [key, value] of Object.entries(out[field])) {
+      const id = LEGACY_ASSISTANT_NAME_TO_ID[key] || key
+      if (!knownAssistantIds.has(id)) { changed = true; continue }
+      if (id !== key) changed = true
+      // 同一助手 id 键与旧名键并存时 id 键为准，不被旧名盖回。
+      if (!(id in next) || key === id) next[id] = value
+    }
+    if (changed) out[field] = next
+  }
   for (const [field, key] of Object.entries(HEAVY_FIELD_MIRROR_KEYS)) {
     const text = heavyLocalCache.has(key) ? heavyLocalCache.get(key)
       : (() => { try { return storage?.getItem(key) ?? null } catch { return null } })()
@@ -426,11 +455,18 @@ function overlayNewerMirrors(state, storage, generation) {
       // Legacy rows have no ordering metadata. Preserve different assistants'
       // keys on both sides; for a shared key the immediate mirror still wins.
       // Versioned writes and explicit empty mirrors remain authoritative.
-      const perAssistant=['memory','memoryEntries','prompt','characters','worldbook'].includes(field)
+      const perAssistant=PER_ASSISTANT_HEAVY_FIELDS.includes(field)
+      // 旧中文名键先映射到 assistantId 再合并，同一助手的即时
+      // 镜像值盖快照值，不留双键让已删/旧名数据复活。
+      const canon=value=>perAssistant&&object(value)
+        ? Object.fromEntries(Object.entries(value).map(([k,v])=>[LEGACY_ASSISTANT_NAME_TO_ID[k]||k,v])):value
+      const mirrorCanon=canon(mirror)
       out[field]=generation===0&&version===0&&perAssistant&&object(out[field])&&object(mirror)&&Object.keys(mirror).length
-        ? {...out[field],...mirror}:mirror
+        ? {...canon(out[field]),...mirrorCanon}:mirrorCanon
+      if(out[field]===mirrorCanon&&mirrorCanon&&typeof mirrorCanon==='object')mirroredFieldText.set(mirrorCanon,text)
     } catch { /* 镜像损坏不盖快照，原文保留在镜像键 */ }
   }
+  for (const field of PER_ASSISTANT_HEAVY_FIELDS) pruneDeletedAssistants(field)
   return out
 }
 
@@ -1253,6 +1289,77 @@ export async function removeHeavyLocal(key, storage = defaultStorage(), options 
   }
   heavyWriteErrors.delete(key)
 }
+// 流式 JSON 等值判定（scan77 P2）：判断 JSON.stringify(value) 是否
+// 与 text 逐字相等，但不构造整包字符串、首个差异即早退。旧实现
+// 对每个大字段全量 stringify 再比对，启动 settingsOnly 在大库上
+// 是整段主线程 jank。语义与 stringify 对齐：toJSON、undefined/
+// 函数/Symbol 在对象里省略在数组里变 null、NaN/Infinity 变 null、
+// 键序同 Object.keys；BigInt/循环引用抛错（调用方保留字段）。
+const JSON_OMIT = Symbol('json-omit')
+const JSON_MISMATCH = Symbol('json-mismatch')
+export function jsonValueEqualsText(value, text) {
+  if (typeof text !== 'string') return false
+  let pos = 0
+  const expect = token => {
+    if (!text.startsWith(token, pos)) throw JSON_MISMATCH
+    pos += token.length
+  }
+  const prepare = (raw, key) => {
+    let v = raw
+    if (v !== null && (typeof v === 'object' || typeof v === 'function') &&
+        typeof v.toJSON === 'function') v = v.toJSON(key)
+    if (v instanceof Number || v instanceof String || v instanceof Boolean) v = v.valueOf()
+    if (v === undefined || typeof v === 'function' || typeof v === 'symbol') return JSON_OMIT
+    return v
+  }
+  const write = (v, depth, ancestors) => {
+    if (depth > 512) throw new Error('JSON 嵌套过深')
+    if (v === null) { expect('null'); return }
+    switch (typeof v) {
+      case 'string': expect(JSON.stringify(v)); return
+      case 'number': expect(Number.isFinite(v) ? String(v) : 'null'); return
+      case 'boolean': expect(v ? 'true' : 'false'); return
+      case 'bigint': throw new TypeError('BigInt 不可 JSON 序列化')
+      case 'object': break
+      default: throw JSON_MISMATCH
+    }
+    if (ancestors.has(v)) throw new TypeError('循环引用不可 JSON 序列化')
+    ancestors.add(v)
+    try {
+      if (Array.isArray(v)) {
+        expect('[')
+        for (let i = 0; i < v.length; i++) {
+          if (i) expect(',')
+          const item = prepare(v[i], String(i))
+          if (item === JSON_OMIT) expect('null')
+          else write(item, depth + 1, ancestors)
+        }
+        expect(']')
+      } else {
+        expect('{')
+        let first = true
+        for (const key of Object.keys(v)) {
+          const item = prepare(v[key], key)
+          if (item === JSON_OMIT) continue
+          if (!first) expect(',')
+          first = false
+          expect(JSON.stringify(key) + ':')
+          write(item, depth + 1, ancestors)
+        }
+        expect('}')
+      }
+    } finally { ancestors.delete(v) }
+  }
+  try {
+    const prepared = prepare(value, '')
+    if (prepared === JSON_OMIT) return false
+    write(prepared, 0, new Set())
+    return pos === text.length
+  } catch (error) {
+    if (error === JSON_MISMATCH) return false
+    throw error
+  }
+}
 // 启动 settingsOnly 用：省略已有镜像键的大字段（见 HEAVY_FIELD_MIRROR_KEYS）。
 export function stripMirroredHeavyFields(state, storage = defaultStorage()) {
   if (!object(state)) return state
@@ -1264,7 +1371,11 @@ export function stripMirroredHeavyFields(state, storage = defaultStorage()) {
     // A legacy merged snapshot may contain an assistant not present in the
     // mirror. Settings-only hydration must deliver that difference, not omit it.
     if(typeof text==='string'){
-      try{if(text===JSON.stringify(out[field]))delete out[field]}catch{/* keep the field when equality cannot be established */}
+      // 来源标记命中（字段对象就是这份镜像 parse 出来的）直接省略；
+      // 否则流式等值判定，早退且不造大字符串。
+      const fromMirror = out[field] && typeof out[field] === 'object' &&
+        mirroredFieldText.get(out[field]) === text
+      try{if(fromMirror||jsonValueEqualsText(out[field],text))delete out[field]}catch{/* keep the field when equality cannot be established */}
     }
   }
   return out

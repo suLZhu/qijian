@@ -380,13 +380,20 @@ export async function convertResponsesStream(stream, sink) {
         name: payload.item.name || existing.name,
         args: payload.item.arguments != null ? payload.item.arguments : (existing.args || ''),
       })
-    } else if (type === 'response.completed' && payload.response?.usage) {
-      sink.setUsage({
-        prompt_tokens: payload.response.usage.input_tokens,
-        completion_tokens: payload.response.usage.output_tokens,
-        total_tokens: payload.response.usage.total_tokens,
-        cached_tokens: payload.response.usage.input_tokens_details?.cached_tokens,
+    } else if (type === 'response.completed' || type === 'response.incomplete') {
+      // response.completed / incomplete 是 Responses 的终止事件，必须
+      // 在此收尾，不能等上游 EOF：上游保活 ping 或不关 socket 时，
+      // 等 EOF 会让正文已完整发完的回复永远停在「输出中」（busy 不复位、
+      // [DONE] 永不发出）。incomplete 是截断，标 length 不冒充 stop。
+      const usage = payload.response?.usage
+      if (usage) sink.setUsage({
+        prompt_tokens: usage.input_tokens,
+        completion_tokens: usage.output_tokens,
+        total_tokens: usage.total_tokens,
+        cached_tokens: usage.input_tokens_details?.cached_tokens,
       })
+      if (type === 'response.incomplete' && !calls.size) finish = 'length'
+      break
     } else if (type === 'response.failed' || type === 'error') {
       throw new Error(payload.response?.error?.message || payload.error?.message || payload.message || '订阅接口返回错误')
     }

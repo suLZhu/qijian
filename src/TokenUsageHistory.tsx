@@ -4,7 +4,7 @@ import {SoftSelect} from './SoftSelect'
 import {tokenUsageParts,type TokenUsageRecord} from './tokenUsageHistory'
 import './TokenUsageHistory.css'
 import {parseStoredJson,preserveCorruptRaw} from './corruptBackup.mjs'
-import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
 import {recordUserNotice} from './safeMode.mjs'
 
 // 模型价格按模型名存本机：同一模型设置过一次，后面默认带入。
@@ -141,7 +141,7 @@ export function TokenUsageList({records,assistantName,currentModel,pricing:share
     setPricing(all)
     // journal 禁写 + 损坏保留（rescan 82c0 P1-2）：定价只在会话内
     // 生效，不落盘拼代/不覆盖损坏原文，诊断明示未保存。
-    if(modelPricingCorrupt||leftoverRestoreJournal(localStorage)){recordUserNotice(modelPricingCorrupt?'模型定价数据损坏，原文已保留，改价未保存':'上次恢复未完成，模型定价未保存（仅本次会话生效），请先完成恢复','存储落盘');return}
+    if(modelPricingCorrupt||ordinaryRestoreWriteError(localStorage)){recordUserNotice(modelPricingCorrupt?'模型定价数据损坏，原文已保留，改价未保存':'备份恢复未结束，模型定价未保存（仅本次会话生效），请先完成恢复','存储落盘');return}
     try{localStorage.setItem(MODEL_PRICING_KEY,JSON.stringify(all))}catch{/* storage unavailable */}
   })
   const [limit,setLimit]=useState(30)

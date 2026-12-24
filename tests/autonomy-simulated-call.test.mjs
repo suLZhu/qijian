@@ -101,3 +101,14 @@ test('cooldown is backed up, restored lease is inert, and rescheduling does not 
   }finally{runtime.stop()}
   assert.equal(configurePulse(id,{allowCalls:false},restored).allowCalls,false)
 })
+
+test('恢复提交待刷新窗口：脉冲配置写入被拒，刷新后恢复', async () => {
+  const { markRestoreCommittedAwaitingReload } = await import('../src/restoreWriteGate.mjs')
+  const storage = memory(); seed(storage)
+  markRestoreCommittedAwaitingReload()
+  try {
+    configurePulse(id, { allowCalls: false }, storage)
+    assert.equal(readPulse(id, storage).allowCalls, true)
+  } finally { simulatePageReload() }
+  assert.equal(configurePulse(id, { allowCalls: false }, storage).allowCalls, false)
+})

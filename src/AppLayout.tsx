@@ -7,7 +7,7 @@ import LaunchSplash from './LaunchSplash'
 import {writeClipboardText} from './nativeSystem.mjs'
 import {bootLog} from './bootLog.mjs'
 import {recordUserNotice} from './safeMode.mjs'
-import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
 import {useToolCalls} from './toolCalls'
 import {latestRegeneratableMessageId} from './messageOps.mjs'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
@@ -224,7 +224,7 @@ function incomingStamp(messages:MessageView[]|undefined){
 // journal 禁写（rescan 82c0 P1-2）：置顶/已读/主窗口/快捷位置恢复
 // 未完成期间只在会话内生效，不落盘拼代（与配额失败同口径）。
 function persistLayoutPref(key:string,value:unknown){
-  try{if(!leftoverRestoreJournal(localStorage))localStorage.setItem(key,JSON.stringify(value))}catch{/* session-only */}
+  try{if(!ordinaryRestoreWriteError(localStorage))localStorage.setItem(key,JSON.stringify(value))}catch{/* session-only */}
 }
 export default function AppLayout(props:AppLayoutProps = {}) {
   const [view, setView] = useState<View>(()=>{try{return sessionStorage.getItem('ai-home.afterRestoreSection')==='data'?'settings':'home'}catch{return 'home'}})

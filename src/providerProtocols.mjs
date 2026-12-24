@@ -92,6 +92,12 @@ export async function convertGeminiStream(stream,sink){
       if(part.text){if(part.thought)sink.reasoning?.(part.text);else sink.text(part.text)}
       if(part.functionCall?.name){const sig=typeof part.thoughtSignature==='string'?part.thoughtSignature:'';calls.push({id:'gemini-'+calls.length+'~'+sig,name:part.functionCall.name,args:JSON.stringify(part.functionCall.args||{})})}
     }
+    // finishReason 是终止事件：先吃完本帧尾部文字/工具，再收尾，
+    // 不能等上游 EOF——保活不关流时正文已完整却永远「输出中」。
+    if(candidate?.finishReason){
+      if(candidate.finishReason==='MAX_TOKENS'&&!calls.length)finish='length'
+      break
+    }
   }
   if(calls.length)finish='tool_calls';sink.setTools(calls,finish)
 }

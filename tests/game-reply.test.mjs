@@ -14,7 +14,10 @@ test('production app wiring uses configured auxiliary model and no ordinary chat
 test('public game states are captured by whole backups, with invalid state shapes rejected and no private assistant chat export spill',async()=>{
  const {collectBackupLocal,validateRestoreCoreKeys}=await import('../src/backups.mjs');const {TRAVEL_KEY,readTravelState}=await import('../src/travelGame.mjs');const {QUESTIONS_KEY,readQuestionsState}=await import('../src/questionsGame.mjs');const {SNACKS_KEY,readSnacksState}=await import('../src/snacksGame.mjs');const m=new Map(),storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),key:i=>[...m.keys()][i],get length(){return m.size}}
  for(const [key,read] of [[TRAVEL_KEY,readTravelState],[QUESTIONS_KEY,readQuestionsState],[SNACKS_KEY,readSnacksState]]){storage.setItem(key,JSON.stringify(read(storage)));assert.throws(()=>validateRestoreCoreKeys({[key]:'{}'}))}
- const full=collectBackupLocal(storage,'full');assert.deepEqual(Object.keys(full).sort(),[TRAVEL_KEY,QUESTIONS_KEY,SNACKS_KEY].sort());assert.doesNotThrow(()=>validateRestoreCoreKeys(full));assert.deepEqual(collectBackupLocal(storage,'chat'),{})
+ const full=collectBackupLocal(storage,'full');assert.deepEqual(Object.keys(full).sort(),[TRAVEL_KEY,QUESTIONS_KEY,SNACKS_KEY].sort());assert.doesNotThrow(()=>validateRestoreCoreKeys(full));assert.deepEqual(Object.keys(collectBackupLocal(storage,'chat')).sort(),[TRAVEL_KEY,QUESTIONS_KEY,SNACKS_KEY].sort())
+ const {scopeAssistantBackup}=await import('../src/backupAssistant.mjs')
+ const scoped=scopeAssistantBackup({kind:'chat',exportedAt:new Date().toISOString(),data:{local:{'ai-home.conversations':JSON.stringify({'assistant-yanweixi':[]}),'ai-home.messages':JSON.stringify({'assistant-yanweixi':[]}),'ai-home.activeConversationIds':JSON.stringify({'assistant-yanweixi':''}),...full},server:{}}},'chat','assistant-yanweixi',{exporting:true,name:'甲'})
+ for(const key of [TRAVEL_KEY,QUESTIONS_KEY,SNACKS_KEY])assert.equal(scoped.data.local[key],undefined)
 })
 
 test('出题模式与盲答区分，防止误传的近期聊天和答卷进入出题请求',()=>{

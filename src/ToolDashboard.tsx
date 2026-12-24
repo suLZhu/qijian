@@ -11,6 +11,7 @@ import {
 import { IconActivity, QjChevron } from './icons'
 // P1-8：权限页面显示中文化；内部 mode / 工具 ID 不变。
 import { POLICY_MODES, policyLabel, toolPurpose } from './toolPolicyLabels.mjs'
+import { confirmDialog } from './uiDialog'
 
 type ToolLogStatus = 'queued' | 'awaiting_confirmation' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'timed_out'
 type ToolLog = {
@@ -79,6 +80,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
   // 工具权限策略：auto 立即执行 / ask 每次审批 / deny 永久拒绝。
   const [policies, setPolicies] = useState<Record<string, string>>({})
   const [policyError, setPolicyError] = useState('')
+  const [policyCorrupt, setPolicyCorrupt] = useState(false)
 
   const refresh = useCallback(async (isAlive: () => boolean = () => true) => {
     // 仅首屏显示骨架（loading 初值 true）；筛选与自动刷新时保留旧列表，
@@ -162,9 +164,13 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
     queueMicrotask(() => {
       if (!alive) return
       apiFetch('/api/agent/policies?person=' + encodeURIComponent(person), { credentials: 'include' })
-        .then(r => r.json())
-        .then((d: { policies?: { tool: string; mode: string }[] }) => {
-          if (alive && Array.isArray(d.policies)) setPolicies(Object.fromEntries(d.policies.map(p => [p.tool, p.mode])))
+        .then(async r => ({ ok: r.ok, data: await r.json().catch(() => ({})) }))
+        .then(({ ok, data }) => {
+          if (!alive) return
+          if (ok && Array.isArray(data.policies)) { setPolicies(Object.fromEntries(data.policies.map((p: { tool: string; mode: string }) => [p.tool, p.mode]))); setPolicyCorrupt(false) }
+          // 策略损坏明示 + 给修复入口（scan77 P2），不再静默装没事、
+          // 也不把损坏当默认自动授权展示。
+          else if (data.code === 'policy-corrupt') { setPolicyCorrupt(true); setPolicyError(data.error || '工具权限损坏') }
         })
         .catch(() => { /* 策略加载失败不打断看板 */ })
     })
@@ -189,9 +195,33 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
         body: JSON.stringify({ person, tool, mode }),
       })
       const data = await response.json()
-      if (!response.ok) throw new Error(data.error || '保存策略失败')
+      if (!response.ok) {
+        if (data.code === 'policy-corrupt') setPolicyCorrupt(true)
+        throw new Error(data.error || '保存策略失败')
+      }
       setPolicies(old => ({ ...old, [tool]: mode }))
     } catch (e) { setPolicyError(e instanceof Error ? e.message : '保存策略失败') }
+  }
+
+  async function handlePolicyRepair() {
+    const ok = await confirmDialog({
+      title: '修复工具权限？',
+      message: '工具权限数据已损坏，工具调用正被停止。修复会把损坏原文保留到本机备份键，再把全部工具权限重置为默认（自动执行）；之后可在这里逐项改回询问或禁止。也可以取消，改从备份恢复。',
+      confirmLabel: '确认修复重置', danger: true,
+    })
+    if (!ok) return
+    setPolicyError('')
+    try {
+      const response = await apiFetch('/api/agent/policies/repair', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acknowledged: true }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || '修复失败')
+      setPolicies({}); setPolicyCorrupt(false)
+      setPolicyError(data.repaired ? '工具权限已修复重置为默认，损坏原文已保留。' : (data.note || ''))
+    } catch (e) { setPolicyError(e instanceof Error ? e.message : '修复失败') }
   }
 
   // 已知工具的策略编辑器（MCP 工具名按运行记录动态补充）。
@@ -253,6 +283,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
     {/* ── 工具权限策略 ── */}
     <details className="tool-dash-policies" aria-label="工具权限策略"><summary><span className="qj-disclosure-label">工具权限</span><QjChevron/></summary>
       {policyError && <p className="tool-dash-error" role="alert">{policyError}</p>}
+      {policyCorrupt && <button type="button" className="tool-dash-chip" onClick={() => void handlePolicyRepair()}>修复工具权限（保留原文后重置）</button>}
       <ul className="tool-dash-policy-list">{policyTools.map(tool => {
         const mode = policies[tool] || 'auto'
         return <li className="tool-dash-policy" key={tool}>

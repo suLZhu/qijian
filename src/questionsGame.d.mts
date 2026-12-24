@@ -9,7 +9,9 @@ export type QuestionsSession={id:string;players:string[];source:QuestionsSource;
 export type QuestionsState={version:1;pack:string[]|null;sessions:QuestionsSession[]}
 export function validQuestionsState(state:unknown):state is QuestionsState
 export function readQuestionsState(storage?:Storage):QuestionsState
-export function importQuestionsPack(raw:unknown,storage?:Storage):QuestionsState
+export function importQuestionsPack(raw:unknown,storage?:Storage,mode?:'replace'|'merge'):QuestionsState
+export function clearQuestionsPack(storage?:Storage):QuestionsState
+export function skipQuestionsAssistant(id:string,index:number,assistantId:string,storage?:Storage,now?:number):QuestionsState
 export function startQuestionsSession(input:{players:string[];source:QuestionsSource;question?:string;questionAuthor?:string},storage?:Storage,now?:number):{state:QuestionsState;sessionId:string}
 export function submitQuestionsHuman(id:string,index:number,answer:{text?:string;skipped?:boolean},storage?:Storage,now?:number):QuestionsState
 export function questionsRequest(question:string):{kind:'questions';useRecent:true;prompt:string}

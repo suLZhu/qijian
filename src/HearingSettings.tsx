@@ -5,7 +5,7 @@ import {SoftSelect} from './SoftSelect'
 import {DEFAULT_HEARING_PATH,HEARING_PROMPT_MAX,hearingModelPresets,hearingProviderDefaults,hearingUrl,recognizeAudio,validateHearingConfig} from './hearingProtocol.mjs'
 import {type Vendor} from './vendors.mjs'
 import {guardCorruptOverwrite} from './corruptBackup.mjs'
-import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
 
 const hearingKey=(person:string)=>'ai-home.hearing.'+person
 const LANGUAGES=[
@@ -64,7 +64,7 @@ function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
     }
     // journal 禁写 + 损坏守卫（rescan 82c0 P1-2）：恢复未完成不
     // 落盘拼代；已存配置形状损坏且原文无法保留时不拿新配置覆盖。
-    if(leftoverRestoreJournal(localStorage)){setNotice('上次恢复未完成，听觉配置未保存，请先完成恢复');return}
+    if(ordinaryRestoreWriteError(localStorage)){setNotice('备份恢复未结束，听觉配置未保存，请先完成恢复');return}
     const merged={...savedConfig(person),...value}
     if(guardCorruptOverwrite(localStorage,hearingKey(person),merged,v=>!!v&&typeof v==='object'&&!Array.isArray(v)).blocked){
       setNotice('已存听觉配置损坏且原文无法保留，未保存以免覆盖；请清理存储空间或从备份恢复');return

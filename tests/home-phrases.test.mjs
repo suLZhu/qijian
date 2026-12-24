@@ -104,3 +104,14 @@ test('failed refresh retries after short backoff, not hours-long claim lockout',
  const third=claimHomePhraseRefresh('a',start+2000+2*HOME_PHRASE_FAILURE_RETRY_MS,local)
  assert(finishHomePhraseRefresh('a',third,examples,start+3000+2*HOME_PHRASE_FAILURE_RETRY_MS,local))
 })
+
+test('恢复提交待刷新窗口：生活面写入被拒，刷新后恢复', async () => {
+  const { markRestoreCommittedAwaitingReload } = await import('../src/restoreWriteGate.mjs')
+  const local = storage()
+  markRestoreCommittedAwaitingReload()
+  try {
+    assert.equal(publishPulseSurface('a', { type: 'status', label: '旧页', thought: '不应落盘。' }, 'committed-window', start, local), false)
+    assert.equal(readPulseSurface('a', local).status, null)
+  } finally { simulatePageReload() }
+  assert.equal(publishPulseSurface('a', { type: 'status', label: '新页', thought: '刷新后可写。' }, 'after-reload', start, local), true)
+})

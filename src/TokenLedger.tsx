@@ -1,6 +1,6 @@
 import { readMediaUsage, readMediaUsageState, MEDIA_USAGE_CHANGED } from './usageLedger.mjs'
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
-import { leftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 import { recordUserNotice } from './safeMode.mjs'
 import {
   foldTokenLedgerStockAsync, loadTokenLedger, tokenLedgerRows,
@@ -151,7 +151,7 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
     setPricing(all)
     // journal 禁写（rescan 82c0 P1-2）：定价只在会话内生效，
     // 不落盘拼代，诊断明示未保存。
-    if (leftoverRestoreJournal(localStorage)) { recordUserNotice('上次恢复未完成，Token 定价未保存（仅本次会话生效），请先完成恢复', '存储落盘'); return }
+    if (ordinaryRestoreWriteError(localStorage)) { recordUserNotice('备份恢复未结束，Token 定价未保存（仅本次会话生效），请先完成恢复', '存储落盘'); return }
     try { localStorage.setItem(PRICING_KEY, JSON.stringify(all)) } catch { /* 隐私模式 */ }
   }
 

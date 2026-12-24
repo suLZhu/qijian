@@ -151,7 +151,7 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
   return <section className="qj-study" aria-label="书房">
     <div className="qj-study-head">
       <div className="qj-study-head-copy">
-        <small className="qj-study-kicker"><IconLock size={12}/> 私人藏书室</small>
+        <small className="qj-study-kicker"><IconLock size={12}/> 藏书室</small>
         <span className="qj-study-title">{scope.name}的书房</span>
         <span className="qj-study-tally">{study.items.length} 件收藏 · {study.folders.length} 个文件夹</span>
         <button className="qj-study-new" type="button" disabled={!canWrite} onClick={()=>{setDraft(emptyDraft());setOpenId(null)}}>

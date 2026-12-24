@@ -1,15 +1,12 @@
 .phone-object-icon,.phone-object-fallback{display:inline-grid;place-items:center;flex:none}
+/* 花笺物件图只在原图标格内装饰，不改底栏/网格几何；
+   自定义/主题图标（bitmap/text）在场时让位，不盖掉用户图标。 */
 .qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .phone-object-icon{
-  inline-size:35px;block-size:35px;background:var(--phone-object-art) center/contain no-repeat;
+  background:var(--phone-object-art) center/contain no-repeat;
   pointer-events:none
 }
-.qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .phone-object-icon .phone-object-fallback{display:none}
-.qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .mini-public-app-icon:has(.phone-object-icon){
-  background:none;inline-size:54px;block-size:54px
-}
-.qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .mini-public-app-icon .phone-object-icon{
-  inline-size:51px;block-size:51px
-}
+.qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .phone-object-icon:not(:has(.ui-icon-bitmap,.ui-icon-text)) .phone-object-fallback{visibility:hidden}
+.qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .phone-object-icon:has(.ui-icon-bitmap,.ui-icon-text){background:none}
 .phone-object-icon[data-object="sugar"]{--phone-object-art:url('./assets/phone-objects/sugar.svg')}
 .phone-object-icon[data-object="coread"]{--phone-object-art:url('./assets/phone-objects/coread.svg')}
 .phone-object-icon[data-object="dream"]{--phone-object-art:url('./assets/phone-objects/dream.svg')}

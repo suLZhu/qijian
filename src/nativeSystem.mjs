@@ -239,9 +239,11 @@ export function saveBackupFile(name, content) {
   // 「备份写入失败」，468MB/500MB 时根本看不出是空间、配额还是桥断了。
   try {
     const result = parse(b.saveBackup(String(name || ''), String(content || '')))
-    return result && typeof result === 'object' ? result : { ok: false, cleanupHandled: true, error: '原生备份桥无响应（文件约 ' + Math.round(String(content || '').length / 1048576 * 10) / 10 + 'MB）' }
+    // 无响应/桥异常时文件是否已落盘未知，不能假报 cleanupHandled
+    // （scan77 P2 假账留孤儿）：报 false，上层按异名尝试删除残文件。
+    return result && typeof result === 'object' ? result : { ok: false, cleanupHandled: false, error: '原生备份桥无响应（文件约 ' + Math.round(String(content || '').length / 1048576 * 10) / 10 + 'MB）' }
   } catch (error) {
-    return { ok: false, cleanupHandled: true, error: '原生备份桥异常：' + (error instanceof Error ? error.message : String(error)) }
+    return { ok: false, cleanupHandled: false, error: '原生备份桥异常：' + (error instanceof Error ? error.message : String(error)) }
   }
 }
 

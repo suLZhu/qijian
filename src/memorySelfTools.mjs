@@ -195,15 +195,30 @@ export function defaultMemorySelfStore(assistantId, db) {
 }
 
 const REINDEX_KEY = person => 'ai-home.memoryReindex.' + encodeURIComponent(person)
+// 状态落盘失败（写闸/配额）时的会话内备忘：status 如实报本会话
+// 任务与 persisted:false，不假装已落盘、也不报无任务（scan77 P2
+// 假成功：旧实现 start 返回 ok、job 从未落盘，status 查无此任务）。
+const reindexJobMemo = new Map()
 function readReindexJob(person, storage) {
-  try { return JSON.parse(storage?.getItem(REINDEX_KEY(person)) || 'null') } catch { return null }
+  try {
+    const stored = JSON.parse(storage?.getItem(REINDEX_KEY(person)) || 'null')
+    if (stored) return stored
+  } catch { /* 落盘状态读坏走备忘 */ }
+  return reindexJobMemo.get(String(person)) || null
 }
 function writeReindexJob(person, job, storage) {
-  // journal 禁写（rescan 82c0 P1-2 同类）：重索引任务状态恢复
-  // 未完成不落盘拼代，状态查不到时如实报无任务。
-  if (ordinaryRestoreWriteError(storage)) return job
-  try { storage?.setItem(REINDEX_KEY(person), JSON.stringify(job)) } catch { /* 状态查不到时如实报无任务 */ }
-  return job
+  // 三窗口写闸：重索引任务状态恢复未结束不落盘拼代。
+  if (!ordinaryRestoreWriteError(storage)) {
+    try {
+      storage?.setItem(REINDEX_KEY(person), JSON.stringify(job))
+      if (storage?.getItem(REINDEX_KEY(person)) === JSON.stringify(job)) {
+        reindexJobMemo.delete(String(person))
+        return true
+      }
+    } catch { /* 落盘失败走备忘并如实报 persisted:false */ }
+  }
+  reindexJobMemo.set(String(person), { ...job, persisted: false })
+  return false
 }
 
 // assistantId 只认调用方绑定；context: private|group|workflow。
@@ -282,8 +297,13 @@ export async function runMemorySelfTool(name, args = {}, options = {}) {
     const existing = readReindexJob(assistantId, jobStorage)
     if (existing?.status === 'running' && now() - (existing.startedAt || 0) < 10 * 60000)
       return { ok: true, job: existing, note: '已有 reindex 在跑，operation=status 查进度' }
+    // 写闸期间不启动：任务状态落不了盘、校验修复写也会被记忆库
+    // 写闸拒，启动只会假成功。明示未启动，恢复结束后再跑。
+    const gateError = ordinaryRestoreWriteError(jobStorage)
+    if (gateError) return { ok: false, job: { status: 'not-started', persisted: false },
+      note: '备份恢复未结束，reindex 未启动（未假装已启动）；恢复完成后再启动' }
     const job = { id: 'reindex-' + now().toString(36), status: 'running', startedAt: now(), scanned: 0 }
-    writeReindexJob(assistantId, job, jobStorage)
+    const jobPersisted = writeReindexJob(assistantId, job, jobStorage)
     // 异步跑：分片校验，状态落 localStorage 可查；失败如实标 failed。
     const run = (async () => {
       try {
@@ -315,7 +335,11 @@ export async function runMemorySelfTool(name, args = {}, options = {}) {
       }
     })()
     if (options.awaitReindex) await run
-    return { ok: true, job: readReindexJob(assistantId, jobStorage) || job, note: '已启动，operation=status 查进度' }
+    const currentJob = readReindexJob(assistantId, jobStorage) || job
+    return { ok: true, job: currentJob,
+      note: jobPersisted || currentJob.persisted !== false
+        ? '已启动，operation=status 查进度'
+        : '已启动，但任务状态未能落盘（存储空间不足？）；本会话内 operation=status 可查，重启后查不到' }
   }
   if (name === 'memory_summary_edit' && input.date && !input.id) {
     const reason = requireReason(input)

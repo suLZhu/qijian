@@ -283,8 +283,9 @@ export function cloudStateShrinkProblem(prev, next, peaks = null) {
   if (!hits.length) return null
   return { ...hits[0], shrinks: hits, prevCounts: before, nextCounts: after }
 }
-// 高水位推进：普通保存取 max（只涨不跌），确认删除/force 恢复
-// 以当前计数重置——用户明示的删除不该被历史峰值反复拦截。
+// 高水位推进：普通保存取 max（只涨不跌），确认删除的字段以当前
+// 计数重置——用户明示删的那项不该被历史峰值反复拦截，未确认的
+// 字段峰值不动（献祭字段不能洗掉其他字段的累计缩水账）。
 // shrinkAck 回显校验：确认删除/force 缩水须逐项回显服务端算出
 // 的全部命中字段 [{key,prev,next},...]（残留 P1-3：只 ack 首个
 // 字段整包放行，其余整清无人验）。旧客户端单对象 ack 只在命中
@@ -301,10 +302,16 @@ export function cloudShrinkSummary(shrink) {
   const items = Array.isArray(shrink?.shrinks) && shrink.shrinks.length ? shrink.shrinks : shrink ? [shrink] : []
   return items.map(item => item.label + '从云端 ' + item.prev + ' 大幅缩水到 ' + item.next).join('；')
 }
-export function cloudShrinkPeaksNext(peaks, counts, reset) {
-  if (reset || !isPlainObj(peaks)) return { ...counts }
+// resetKeys 只认已确认缩水的字段（scan77 P1-1 献祭字段）：确认任一
+// 字段只重置该字段峰值，其余字段高水位原样保留——此前确认 bindings
+// 就把 messages 峰值一并清零，累计删 74% 从未进确认框。true=首次
+// 写入全重置；force/确认删除都只传命中且 ack 全对的字段清单。
+export function cloudShrinkPeaksNext(peaks, counts, resetKeys) {
+  if (resetKeys === true || !isPlainObj(peaks)) return { ...counts }
+  const reset = new Set(Array.isArray(resetKeys) ? resetKeys : [])
   const out = {}
-  for (const key of Object.keys(counts)) out[key] = Math.max(Number(peaks[key]) || 0, counts[key] || 0)
+  for (const key of Object.keys(counts))
+    out[key] = reset.has(key) ? (counts[key] || 0) : Math.max(Number(peaks[key]) || 0, counts[key] || 0)
   return out
 }
 // force 收窄：裸 force:true 不再绕过全部校验。须声明意图
@@ -1444,7 +1451,7 @@ const apiServer = createServer(async (req, res) => {
       let outcome
       try {
         const existing = db.prepare('SELECT payload, updated_at FROM app_state WHERE id=1').get()
-        let confirmedShrink = false
+        let confirmedShrinkKeys = []
         let rejection = null
         if (existing) {
           let prev = null
@@ -1466,7 +1473,7 @@ const apiServer = createServer(async (req, res) => {
                   error: '本次 force 覆盖会让' + cloudShrinkSummary(shrink) + '，请确认后再覆盖',
                   code: 'force-shrink', updatedAt: existing.updated_at, shrink,
                 } }
-              else if (shrink) confirmedShrink = true
+              else if (shrink) confirmedShrinkKeys = shrink.shrinks.map(item => item.key)
             }
           } else if (prevCorrupt) {
             rejection = { status: 409, body: { error: '云端快照损坏，已拒绝覆盖原文；可用本机数据修复（forceIntent=repair-cloud）或修复服务器数据', code: 'cloud-corrupt', updatedAt: existing.updated_at } }
@@ -1485,7 +1492,7 @@ const apiServer = createServer(async (req, res) => {
                 error: (shrink.key === 'messages' && shrink.next === 0 ? '云端已有聊天，零消息快照已拒绝覆盖；' : '') + '本机快照的' + cloudShrinkSummary(shrink) + '，已拒绝覆盖以防空读丢数据；确认是主动删除后可强制保存',
                 code: 'shrink', updatedAt: existing.updated_at, shrink,
               } }
-            else if (shrink) confirmedShrink = true
+            else if (shrink) confirmedShrinkKeys = shrink.shrinks.map(item => item.key)
           }
         } else if (body.force === true) {
           const forceProblem = cloudForceProblem(body, nextState)
@@ -1500,14 +1507,16 @@ const apiServer = createServer(async (req, res) => {
           const prevStamp = Date.parse(existing?.updated_at || '') || 0
           const updatedAt = new Date(Math.max(Date.now(), prevStamp + 1)).toISOString()
           db.prepare('INSERT INTO app_state (id,payload,updated_at) VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at').run(payload, updatedAt)
-          // 高水位只在真确认缩水（命中且 ack 全对）/force 恢复/首次
-          // 写入时重置（残留 P1-3：此前 intentionalShrink=true 不要求
-          // 有 shrink/ack 就重置峰值，每步带 flag 阶梯删光全程无拦）。
-          // 普通保存以现有峰值（缺行时以 prev 计数为初始峰值）推进。
-          const resetPeaks = body.force === true || confirmedShrink || !existing
+          // 高水位只重置已确认缩水的字段（scan77 P1-1）：force/
+          // intentionalShrink 确认了哪几项就只重置哪几项峰值，未确认
+          // 字段（哪怕本次也降了但没到命中线）峰值保留，累计缩水
+          // 仍会被拦。首次写入以当前计数立峰值；普通保存以现有峰值
+          // （缺行时以 prev 计数为初始峰值）推进。
           let prevForPeaks = null
-          if (!resetPeaks && existing) { try { prevForPeaks = JSON.parse(existing.payload) } catch { prevForPeaks = null } }
-          const peaks = cloudShrinkPeaksNext(resetPeaks ? null : readShrinkPeaks(isPlainObj(prevForPeaks) ? prevForPeaks : null), cloudStateCounts(nextState), resetPeaks)
+          if (existing) { try { prevForPeaks = JSON.parse(existing.payload) } catch { prevForPeaks = null } }
+          const peaks = cloudShrinkPeaksNext(
+            existing ? readShrinkPeaks(isPlainObj(prevForPeaks) ? prevForPeaks : null) : null,
+            cloudStateCounts(nextState), existing ? confirmedShrinkKeys : true)
           db.prepare('INSERT INTO cloud_shrink_peaks (id,peaks) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET peaks=excluded.peaks').run(JSON.stringify(peaks))
           rebuildMemoryIndex(db, nextState)
           db.exec('COMMIT')

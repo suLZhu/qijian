@@ -3,7 +3,7 @@ import { useState, type ChangeEvent } from 'react'
 import { AssistantVoiceSettings } from './AssistantVoiceSettings'
 import {assistantVoiceReplyKey,assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
 import {blankCard,type CharacterCard} from './characterCard'
-import {leftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
 export {blankCard,type CharacterCard}
 type CharacterSettingsProps = {value:CharacterCard;onSave:(v:CharacterCard)=>void;hideAvatar?:boolean;voiceAssistantId?:string}
 export function CharacterSettings(props:CharacterSettingsProps){
@@ -29,7 +29,7 @@ function CharacterEditor({value,onSave,hideAvatar,voiceAssistantId}:CharacterSet
   const name = (value.name || draft.name || '助手').trim()
   // journal 禁写（rescan 82c0 P1-2）：语音开关与角色卡都不落盘
   // 拼代，明示未保存不假装已保存。
-  if(leftoverRestoreJournal(localStorage)){setStatus('上次恢复未完成，未保存，请先完成恢复');return}
+  if(ordinaryRestoreWriteError(localStorage)){setStatus('备份恢复未结束，未保存，请先完成恢复');return}
   try{
    if(voiceAssistantId){
     localStorage.setItem(assistantVoiceReplyKey(voiceAssistantId),String(voiceReplies))

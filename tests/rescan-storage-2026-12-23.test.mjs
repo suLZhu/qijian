@@ -299,3 +299,14 @@ test('saveCustomAssets 写指纹戳进 localStorage（备份指纹扫描可见�
   await saveCustomAssets({ bg: 'data:image/png;base64,BBBB' })
   assert.notEqual(s.getItem(CUSTOM_ASSETS_FINGERPRINT_KEY), stamp1)
 })
+
+test('恢复提交待刷新窗口：技能保存被拒，刷新后恢复', async () => {
+  const { markRestoreCommittedAwaitingReload, clearRestoreCommittedForTests } = await import('../src/restoreWriteGate.mjs')
+  const s = memStorage()
+  markRestoreCommittedAwaitingReload()
+  try {
+    assert.throws(() => saveSkills('yan', [{ id: '1', name: '旧页技能', instructions: 'x' }], s), /恢复已完成/)
+    assert.equal(s.getItem(SKILLS_KEY_PREFIX + 'yan'), null)
+  } finally { clearRestoreCommittedForTests() }
+  assert.equal(saveSkills('yan', [{ id: '1', name: '新页技能', instructions: 'x' }], s).length, 1)
+})

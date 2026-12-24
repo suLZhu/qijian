@@ -40,3 +40,5 @@ export function __resetIdbStateForTests(): void
 export function markStateReadDelivered(): void
 export function clearColdReadMarkers(): void
 export function coldReadMarkerKeys(): string[]
+export function stripMirroredHeavyFields(state: any, storage?: Storage): any
+export function jsonValueEqualsText(value: unknown, text: string): boolean

@@ -12,7 +12,7 @@ const wait=(ms=45)=>new Promise(r=>setTimeout(r,ms))
 const until=async(fn,msg)=>{for(let i=0;i<140;i++){const val=await fn();if(val)return val;await wait()}throw Error(msg)}
 const check=(v,msg)=>{if(!v)throw Error(msg)}
 const original=window.fetch
-const calls=[]
+const calls=[],backgroundCalls=[]
 const root=createRoot(q('#app'))
 const a='assistant-yanweixi',b='assistant-yanshuo',origin='https://continuity.fixture.invalid/v1'
 const old=new Date(Date.now()-86400000).toISOString()
@@ -45,7 +45,11 @@ try{
  window.fetch=async(url,init)=>{
    if(new URL(String(url),location.href).origin===location.origin)return original(url,init)
    check(String(url)===origin+'/chat/completions','unexpected provider request')
-   const request=JSON.parse(init.body);if(request.stream!==true)return Response.json({choices:[{message:{content:'{}'}}]});calls.push(request)
+   const request=JSON.parse(init.body)
+   // 非流式=后台整理/画像等调用：单独计数不断言为零，但同体重复
+   // 请求（整理重试多烧）与总量失控必须让场景失败，不能再静默吞。
+   if(request.stream!==true){backgroundCalls.push(JSON.stringify(request));return Response.json({choices:[{message:{content:'{}'}}]})}
+   calls.push(request)
    return new Response('data: '+JSON.stringify({choices:[{delta:{content:'夹具回执'}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
  }
  root.render(React.createElement(App))
@@ -67,7 +71,11 @@ try{
  check(!JSON.stringify(second.messages).includes(bad),'明确回看时错误内容仍出现')
  check(!second.messages.some(row=>typeof row.content==='string'&&row.content.includes('换窗接力')),'同一个窗口每轮重复接力')
  check((await memoryTransaction(a)).find(row=>row.id==='bad-memory')?.factState==='retracted','纠错没有持久化')
- q('#result').textContent='PASS'
-}catch(error){q('#result').textContent='FAIL '+(error.stack||error)+' calls='+calls.length+' body='+document.body.textContent.slice(-500)}
+ const backgroundCounts=new Map()
+ for(const body of backgroundCalls)backgroundCounts.set(body,(backgroundCounts.get(body)||0)+1)
+ check(backgroundCalls.length<=12,'后台非流式调用总量失控：'+backgroundCalls.length)
+ check([...backgroundCounts.values()].every(n=>n<=2),'后台同体请求重复多烧：'+[...backgroundCounts.values()].join(','))
+ q('#result').textContent='PASS background='+backgroundCalls.length
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)+' calls='+calls.length+' background='+backgroundCalls.length+' body='+document.body.textContent.slice(-500)}
 finally{window.fetch=original;root.unmount()}
 </script></body></html>
