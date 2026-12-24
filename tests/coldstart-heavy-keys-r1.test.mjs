@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import 'fake-indexeddb/auto'
 import { indexedDB as fakeIndexedDB } from 'fake-indexeddb'
 import {
-  STATE_NEWER_KEY, idbDelete, idbGet, idbSet, idbStateWarmed, mergeColdHeavyText,
+  STATE_NEWER_KEY, idbDelete, idbGet, idbSet, idbStateWarmed, markStateReadDelivered, mergeColdHeavyText,
   readHeavyLocal, readLocalState, stateStorageError, warmupIdbState,
   writeHeavyLocal, writeLocalState, __resetIdbStateForTests,
 } from '../src/idbStateStore.mjs'
@@ -210,4 +210,25 @@ test('R1 接线：合并广播重读、恢复先等预热、小手机失败提�
   const desktop = readFileSync(new URL('../src/PhoneDesktop.tsx', import.meta.url), 'utf8')
   assert.match(desktop, /小手机数据加载失败，房间暂时只读/)
   assert.match(desktop, /attemptWarmup/)
+})
+
+test('冷读窗内编辑世界书：id 全覆盖权威落盘不拼接旧正文，后续删除不复活', async () => {
+  const key = 'ai-home.worldEntries'
+  const before = [{ id: 'wb-a', title: '甲', content: '旧正文' }, { id: 'wb-b', title: '乙', content: '乙正文' }]
+  __resetIdbStateForTests()
+  globalThis.localStorage = memStorage({ [key]: JSON.stringify(before) })
+  readHeavyLocal(key) // 冷读登记
+  await warmupIdbState()
+  markStateReadDelivered() // 进入 5 秒冷读收尾窗
+  const edited = [{ ...before[0], content: '新正文' }, before[1]]
+  assert.equal(await writeHeavyLocal(key, JSON.stringify(edited)), 'local')
+  assert.deepEqual(JSON.parse(globalThis.localStorage.getItem(key)), edited)
+  assert.deepEqual(JSON.parse(readHeavyLocal(key)), edited)
+  // 全覆盖写已证明持有全量值：随后删除 wb-b 是真删除，不并集复活。
+  assert.equal(await writeHeavyLocal(key, JSON.stringify([edited[0]])), 'local')
+  assert.deepEqual(JSON.parse(readHeavyLocal(key)).map(r => r.id), ['wb-a'])
+  // 合并原语：全覆盖返回 incoming 原文；缺 id 仍并集保真条目。
+  assert.equal(mergeColdHeavyText(JSON.stringify(before), JSON.stringify(edited)), JSON.stringify(edited))
+  const partial = JSON.parse(mergeColdHeavyText(JSON.stringify(before), JSON.stringify([{ ...before[0], content: '又改' }])))
+  assert.deepEqual(partial.map(r => r.id), ['wb-a', 'wb-b'])
 })

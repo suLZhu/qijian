@@ -150,3 +150,22 @@ test('自然生图、语音请求首轮挂载；明确拒绝时连粘性和 look
  assert(!names(refused.schemas()).includes('chat_send_image'))
  assert(!refused.lookup('chat_send_image').loaded.some(row=>row.name==='chat_send_image'))
 })
+
+test('记忆维护工具不占召回意图位：Latent 检索与历史搜索照常挂载，维护意图才挂维护工具',()=>{
+ // 注册顺序复刻 App：记忆自维护工具在前、内置历史读工具居中、MCP 最后。
+ const maintain=['memory_list','memory_search','memory_read','memory_correct','memory_supersede','memory_merge','memory_archive','memory_restore','memory_summary_edit','memory_conflict_scan','memory_reindex','memory_batch_edit','memory_recall_debug'].map(name=>def(name,400))
+ const history=['conversation_search','search_history','read_context','search_by_time'].map(name=>def(name,300))
+ const tools=[def('qijian_capabilities'),...maintain,...history,def('mcp_a_latent_search',300),def('mcp_a_latent_append',300)]
+ const recall=names(createChatToolMountPlan(tools,{text:'我刚进来，还记得上次说的灯塔吗？',routes}).schemas())
+ assert(recall.includes('mcp_a_latent_search'),recall.join(','))
+ assert(recall.includes('search_history'),recall.join(','))
+ assert(recall.includes('memory_search'),recall.join(','))
+ for(const name of ['memory_list','memory_recall_debug','memory_correct','memory_batch_edit'])
+   assert(!recall.includes(name),name+' 不应占召回意图位')
+ const upkeep=names(createChatToolMountPlan(tools,{text:'这条记忆记错了，帮我纠正，重复的合并掉，旧的归档',routes}).schemas())
+ for(const name of ['memory_correct','memory_merge','memory_archive'])
+   assert(upkeep.includes(name),name+' 应在维护意图挂载：'+upkeep.join(','))
+ // lookup 主动查维护工具不受召回排除影响。
+ const plan=createChatToolMountPlan(tools,{text:'还记得上次吗',routes})
+ assert(plan.lookup('memory_batch_edit 批量整理记忆').loaded.some(row=>row.name==='memory_batch_edit'))
+})

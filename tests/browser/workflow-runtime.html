@@ -106,7 +106,9 @@ try{
  await until(()=>q('.workflow-panel [role=status]')?.textContent.includes('已转 3 个为工作流'),'迁移结果没有汇报：'+(q('.workflow-panel [role=status]')?.textContent||''))
  const rawAfter=JSON.parse(readHeavyLocal(WORKFLOW_STORAGE_KEY))
  const byId=id=>rawAfter.find(r=>r.id===id)
- check(!byId('daily-c').enabled&&!byId('run-b').enabled&&!byId('idle-check').enabled&&byId('daily-c').migratedTo==='autonomy-alarm','迁移后旧工作流未停用打标记')
+ // ②直迁：逐条落盘 life.workflows 后才停用，标记 migratedTo=life-workflow，不经 routine/checkpoint 中转（不双轨）。
+ check(!byId('daily-c').enabled&&!byId('run-b').enabled&&!byId('idle-check').enabled&&byId('daily-c').migratedTo==='life-workflow'&&byId('daily-c').migratedAt,'迁移后旧工作流未停用打标记')
+ check(!readLife(a).routines.length&&!readLife(b).routines.length&&!readLife(a).checkpoint&&!readLife(b).checkpoint,'直迁仍写了 routine/checkpoint 中转')
  check(byId('run-a').enabled&&!byId('history-run').enabled&&rawAfter.length===5,'手动/已停用被误迁移或旧数据被删')
  const daily=readLife(a).workflows.find(w=>w.trigger?.type==='daily')
  check(daily&&daily.trigger.time===dailyTime&&daily.steps.some(st=>st.text.includes('去花园论坛逛逛')),'每日旧任务没有迁成工作流卡')

@@ -6314,9 +6314,12 @@ export default function App() {
         const legacyUnmigrated=assistantsRef.current.flatMap(a=>migrateLegacyLifeToWorkflows(a.id).unmigrated)
         setWorkflows(readWorkflows())
         const done=[...migrated,...already]
+        const pending=[...unmigrated,...legacyUnmigrated]
+        // 什么都没迁、也没未迁待办时如实说没有可转的：skipped 里含
+        // 已迁完停用的旧条目，只报「另有 N 个未转」会把已迁的算成未转。
+        if(!done.length&&!pending.length)return '没有可转的启用中旧工作流。'+WORKFLOW_RETIRED_NOTE
         const parts=[]
         if(done.length)parts.push('已转 '+done.length+' 个为工作流（'+done.map(m=>m.trigger?.type==='daily'?m.name+' 每天 '+m.time:m.name).join('、')+'），旧数据保留。')
-        const pending=[...unmigrated,...legacyUnmigrated]
         if(pending.length)parts.push('未迁 '+pending.length+' 个：'+pending.map(m=>'「'+m.name+'」'+(m.message||(m.reason==='capacity'?'工作流已满20条，未迁，旧条目保持启用':'未迁，旧条目保持启用'))).join('；')+'。删掉一条工作流后再点转换即可。')
         if(skipped.length)parts.push('另有 '+skipped.length+' 个手动/已停用的未转。')
         return parts.length?parts.join(''):'没有可转的启用中旧工作流。'+WORKFLOW_RETIRED_NOTE

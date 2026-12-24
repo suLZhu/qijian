@@ -608,6 +608,19 @@ export function mergeColdHeavyText(existingText, incomingText) {
     if (!existingText || existingText === '[]' || existingText === '{}' || existingText === 'null') return incomingText
     return null
   }
+  // 顶层 id 数组全覆盖（worldEntries/projects/群聊记录）：incoming 含
+  // existing 全部 id，说明它派生自全量读（用户在冷读窗内编辑已加载
+  // 条目），不是空读/部分读派生——权威采用 incoming。否则同 id 条目
+  // 深合并会把旧正文与新正文拼接复活（worldbook-search-flow 实测：
+  // 冷窗内改世界书正文落盘成「旧\n新」且 local 副本被删）。incoming
+  // 缺 id（空读派生/冷窗删除）仍走并集，不丢真条目、删除可重做。
+  if (Array.isArray(existing) && Array.isArray(incoming) && existing.length) {
+    const identity = item => object(item) && (typeof item.id === 'string' || typeof item.id === 'number')
+      ? 'id:' + item.id : null
+    const incomingIds = new Set(incoming.map(identity))
+    if (existing.every(item => identity(item) && incomingIds.has(identity(item))))
+      return incomingText
+  }
   return JSON.stringify(mergeColdValues(existing, incoming))
 }
 function isSkipColdKey(key) {
@@ -1294,6 +1307,30 @@ export function writeHeavyLocal(key, value, storage = defaultStorage(), options 
             return 'skipped-unwarmed'
           }
           finalText = merged
+          // 全覆盖写证明本会话持有该键全量值：清冷读标记，后续子集
+          // 写是真删除而非部分读派生，不再并集复活已删条目。
+          if (merged === job.text) coldReadMirrorKeys.delete(key)
+          // 合并结果即 incoming 本身（全覆盖权威写）：小值照常落
+          // localStorage，不必 spill 到 IDB 并删 local 副本——冷窗
+          // 保护不该改变小镜像键的常态落盘位置。
+          if (merged === job.text && !forceIndexed && !job.skipCold &&
+              job.text.length <= HEAVY_LOCAL_SPILL_CHARS && job.storage) {
+            if (superseded()) return 'superseded'
+            try {
+              writeVersionStamp(job.storage, key, job.version)
+              job.storage.setItem(key, job.text)
+              // 同步读缓存保留刚落盘值：显式 storage 的调用方随后
+              // readHeavyLocal 不必等预热也读得到（非冷小写删缓存靠
+              // localStorage 回退，自定义 storage 无此回退）。
+              heavyLocalCache.set(key, job.text); heavyLocalVersions.set(key, job.version)
+              heavyWriteErrors.delete(key)
+              // 队列内直接删 IDB 旧副本：排队删除可能排到后续大写
+              // 之后、把新记录误删；删失败靠版本戳仲裁 local 胜。
+              try { await idbDelete(localRecord(key)) } catch { /* 戳仲裁兜底 */ }
+              clearLocalNewer(job.storage, key)
+              return 'local'
+            } catch { /* 配额不足 → IDB */ }
+          }
         } else if (typeof existing !== 'string' && !forceIndexed && !job.skipCold &&
             job.text.length <= HEAVY_LOCAL_SPILL_CHARS && job.storage) {
           if (superseded()) return 'superseded'

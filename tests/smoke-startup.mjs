@@ -297,7 +297,7 @@ try {
   await page.waitForSelector(gameIcon)
   assert.equal(await page.$('.mini-canvas-grid [aria-label="情绪看板"]'),null)
   await assertGlyphPaint(gameIcon+' .ui-icon-default',{whole:true})
-  for(const icon of ['相册','糖果柜','书房'])await assertGlyphPaint('.phone-launcher-dock [aria-label="'+icon+'"] .ui-icon-default')
+  for(const icon of ['相册','糖果柜','书房'])await assertGlyphPaint('.phone-launcher-dock [aria-label="'+icon+'"] .phone-object-icon')
   assert.equal(await page.$('.mini-canvas-grid [aria-label="糖罐"]'),null,'sugar jar should live in public, not private room')
   assert.deepEqual(await page.$$eval('.phone-launcher-dock button',rows=>rows.map(row=>row.getAttribute('aria-label'))),['相册','糖果柜','书房'])
   const inPhone='.phone-open-widget'

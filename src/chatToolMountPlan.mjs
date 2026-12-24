@@ -60,6 +60,20 @@ function builtin(name){
   if(name==='user_choose_call_name')return 'profile'
   return ''
 }
+// 记忆自主维护工具（dbeadd7）是维护面、不是召回面：普通「记得/上次」
+// 召回轮次若把 list/recall_debug/correct 等一并挂上，6~8 个意图位会被
+// 它们占满，用户绑定的 Latent 检索与 search_history 反而挤不进来
+// （latent-window-recall 夹具实测）。维护工具只在维护意图或 lookup 时
+// 挂载；memory_search/read 是召回读工具，照常按记忆意图挂。
+const MEMORY_MAINTAIN_TOOLS=new Set(['memory_list','memory_correct','memory_supersede','memory_merge','memory_archive','memory_restore','memory_summary_edit','memory_conflict_scan','memory_reindex','memory_batch_edit','memory_recall_debug'])
+const memoryMaintainIntent=/纠正|记错|归档|合并|冲突|召回调试|重建索引|批量|回滚|取代|整理.{0,4}记忆|维护.{0,4}记忆|改.{0,4}记忆|记忆.{0,4}(列表|清单|维护|整理|摘要)|列.{0,4}记忆|记得什么|memory (list|correct|supersede|merge|archive|restore|summary|conflict|reindex|batch|recall)/
+const MEMORY_MAINTAIN_KEYWORDS={
+  memory_list:/列表|清单|列出|记得什么/,memory_correct:/纠正|记错|改错/,
+  memory_supersede:/取代|更新|新值/,memory_merge:/合并|重复/,
+  memory_archive:/归档|收起/,memory_restore:/恢复|回滚|还原/,
+  memory_summary_edit:/摘要/,memory_conflict_scan:/冲突/,
+  memory_reindex:/索引/,memory_batch_edit:/批量/,memory_recall_debug:/召回调试|为什么没召回|没想起来/,
+}
 const readName=/\b(list|search|read|get|find|fetch|query|recall|status|view|preview)\b|查|读|列表/
 const writeName=/\b(create|send|write|add|delete|update|remove|move|save|publish|apply|start|exec|reply|post)\b|写|删|发帖|回帖/
 const taskIntent=/糖果柜|糖罐|代码收藏|GitHub|Git\s*仓库|书房|共读|闹钟|每天|新闻|最新消息|天气怎么样|联网|上网|网上|记得|以前|上次|长期记忆|记下来|查|搜|找|列出|读取|查看|看一下|看一看|打开|回忆|记得|上次.{0,12}说|记不记得|核对|提醒|定时|换|玩|开一局|发帖|回帖|发.{0,5}语音|读给我|创建|新增|新建|挂载|放进|放到|添加到|装到|改|删除|保存|发布|写入|解锁|锁.{0,5}应用|少刷|先别刷|帮我|能不能|给我.{0,6}(?:发|画|做)|\b(?:search|open|create|fetch|read|write|find|list|start|play|set|show)\b/i
@@ -96,8 +110,14 @@ function rank(query,entry,fromIndex){
   if(!fromIndex&&category==='candy'&&codeJar&&!/糖果柜|糖纸/.test(query))return 0
   const relevant=intent&&groups.some(([key,re])=>category===key&&re.test(query))
   if(!exact&&!serviceHit&&!relevant&&descHits<2)return 0
+  // 维护工具不占召回轮次的意图位（lookup 主动查时不受限）。
+  if(!fromIndex&&MEMORY_MAINTAIN_TOOLS.has(name)&&!memoryMaintainIntent.test(query))return 0
   let score=exact?100:serviceHit?35:12
   if(relevant)score+=10
+  // 用户绑定的外部记忆服务（Latent/Ombre 等 MCP）是他自己的记忆池，
+  // 召回意图下优先于内置同类读工具，不被内置工具按注册顺序挤掉。
+  if(relevant&&isMcp&&category==='memory')score+=8
+  if(MEMORY_MAINTAIN_KEYWORDS[name]?.test(query))score+=8
   if(descHits>=2)score+=Math.min(30,descHits*6)
   // Within a matching forum service, bring specific requested tools forward.
   if(category==='forum'&&/漂流瓶|捞瓶|拾瓶|drift bottles?/.test(query)&&/drift bottles?/.test(tokens))score+=37
@@ -175,7 +195,9 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
     const row=entries.find(e=>e.id===id)
     if(row&&!isCompleted(row.id)&&!row.name.startsWith('latent_')&&add(row,18_000))rememberedCount++
   }
-  select(text,6)
+  // 意图位 8 个（字节预算仍封顶）：记忆召回面已有内置四读工具+
+  // memory_search/read+外部记忆 MCP，6 位会把后注册的挤掉。
+  select(text,8)
   if(/看得到|看不到|有哪些工具|什么工具|工具还在|mcp\s*还在/i.test(text)){
     let added=0
     for(const row of entries){if(added>=6)break;if(row.isMcp&&add(row,18_000))added++}

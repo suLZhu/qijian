@@ -29,10 +29,15 @@ function Fixture(){
   onRun:async()=>{throw Error('退役后不应运行旧工作流')},
   onDelete:async id=>{deleteWorkflow(id);setRows(readWorkflows())},
   onMigrate:async()=>{
-   const {migrated,skipped}=migrateWorkflowsToAlarms(readWorkflows())
-   migrateLegacyLifeToWorkflows('a');migrateLegacyLifeToWorkflows('b')
+   // ②直迁是 async：逐条落盘确认后才停用旧条目；容量满进 unmigrated 明示。
+   const {migrated,already,unmigrated,skipped}=await migrateWorkflowsToAlarms(readWorkflows())
+   const legacyUnmigrated=[...migrateLegacyLifeToWorkflows('a').unmigrated,...migrateLegacyLifeToWorkflows('b').unmigrated]
    setRows(readWorkflows())
-   return migrated.length?'已转 '+migrated.length+' 个为工作流，旧工作流已停用、数据保留。'+(skipped.length?'另有 '+skipped.length+' 个手动/已停用的未转。':''):'没有可转的启用中工作流。'
+   const done=[...migrated,...already],pending=[...unmigrated,...legacyUnmigrated]
+   if(!done.length&&!pending.length)return '没有可转的启用中工作流。'
+   return (done.length?'已转 '+done.length+' 个为工作流，旧工作流已停用、数据保留。':'')
+    +(pending.length?'未迁 '+pending.length+' 个：'+pending.map(m=>'「'+m.name+'」'+(m.message||'未迁，旧条目保持启用')).join('；')+'。':'')
+    +(skipped.length?'另有 '+skipped.length+' 个手动/已停用的未转。':'')
   }}),
  React.createElement(UiDialogHost))
 }
@@ -66,14 +71,16 @@ try{
  await until(()=>q('[role=status]')?.textContent.includes('已转 2 个为工作流'),'迁移结果没有汇报')
  const raw=JSON.parse(readHeavyLocal(WORKFLOW_STORAGE_KEY))
  const byId=id=>raw.find(r=>r.id===id)
- if(byId('daily-a').enabled||byId('interval-b').enabled||!byId('daily-a').migratedAt||byId('daily-a').migratedTo!=='autonomy-alarm')throw Error('迁移后旧工作流未停用打标记')
+ if(byId('daily-a').enabled||byId('interval-b').enabled||!byId('daily-a').migratedAt||byId('daily-a').migratedTo!=='life-workflow')throw Error('迁移后旧工作流未停用打标记')
  if(!byId('manual-a').enabled||byId('off-b').enabled)throw Error('手动/已停用工作流被误迁移')
  if(raw.length!==4)throw Error('迁移删除了旧数据')
  const daily=listLifeWorkflows('a').find(w=>w.name==='每日问候')
  if(!daily||daily.trigger.type!=='daily'||daily.trigger.time!==dailyTime||!daily.steps.some(st=>st.text.includes('自然地问候')))throw Error('每日旧任务没有迁成工作流卡')
  if(readLife('a').routines.length)throw Error('迁移后旧 routine 还在')
  const once=listLifeWorkflows('b').find(w=>w.trigger.type==='once')
- if(!once||once.nextWakeAt<=Date.now()||!once.steps.some(st=>st.text.includes('生成日程摘要'))||once.deleteAfterRun!==true)throw Error('间隔旧任务没有迁成一次性工作流')
+ // 直迁 once 不自删（deleteAfterRun=false）：跑完由助手给这条工作流定下一次，间隔语义不断。
+ if(!once||once.nextWakeAt<=Date.now()||!once.steps.some(st=>st.text.includes('生成日程摘要'))||once.deleteAfterRun!==false)throw Error('间隔旧任务没有迁成一次性工作流')
+ if(readLife('b').checkpoint)throw Error('直迁仍写了 checkpoint 中转')
   // Second migration is a no-op for convertible rows (manual remains, no duplicate routine).
  await until(()=>q('[aria-label="工作流"]')?.textContent.includes('每日问候')&&q('.life-workflow-card'),'迁移后工作流卡没显示')
  // 分人隔离：切到乙只看乙的卡（间隔迁成的一次性），切回甲恢复每日问候。
