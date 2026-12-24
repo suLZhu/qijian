@@ -71,7 +71,7 @@ jobs:
           set -o pipefail
           for attempt in 1 2 3; do
             ./gradlew --no-daemon assembleDebug 2>&1 | tee /tmp/gradle.log && break
-            if [ "$attempt" = 3 ]; then tail -c 3500 /tmp/gradle.log | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
+            if [ "$attempt" = 3 ]; then grep -E "FAILURE|What went wrong|Could not|429|error:|Exception" -A4 /tmp/gradle.log | tail -c 6000 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
             echo "assemble attempt $attempt failed, retrying after backoff"
             sleep $((attempt * 45))
           done
