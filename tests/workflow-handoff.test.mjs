@@ -1,8 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {webcrypto} from 'node:crypto'
-import {acceptsWorkflowReply,groupWorkflowTraces,workflowToolEvidence} from '../src/workflowHandoff.mjs'
-import {readWorkflows,runWorkflow,saveWorkflow} from '../src/workflows.mjs'
+import {acceptsWorkflowReply,groupWorkflowTraces} from '../src/workflowHandoff.mjs'
+import {saveWorkflow} from '../src/workflows.mjs'
 globalThis.crypto??=webcrypto
 const row=(run,n,more={})=>({id:'workflow-output:'+run+':'+n,taskRunId:run+':'+n,role:'assistant',taskDetails:'instruction',...more})
 test('same run groups steps and acknowledgement, but not another occurrence',()=>{
@@ -20,26 +20,6 @@ test('same run groups steps and acknowledgement, but not another occurrence',()=
  assert.equal(acceptsWorkflowReply('我读到正文啦。','帖子正文'),true)
  assert.equal(acceptsWorkflowReply('[]','帖子正文'),false)
 })
-test('same-run receipts reach next step; failed assistant handoff does not retry tools',async()=>{
- const persist=new Map(),storage={getItem:k=>persist.get(k)||null,setItem:(k,v)=>persist.set(k,v)}
- saveWorkflow({id:'f',assistantId:'assistant-test',name:'同一次',enabled:true,createdAt:0,
-  trigger:{type:'interval',amount:1,unit:'minutes'},
-  steps:[{id:'read',type:'mcp',prompt:'去花园',tools:[]},{id:'note',type:'prompt',prompt:'记下来',output:'folded'}]},storage,0)
- let toolCalls=0,finalized=0
- const opts={id:'f',storage,now:61000,execute(_flow,_step,_run,index,_signal,previous){
-  if(!index){toolCalls++;return {kind:'chat',toolEvidence:true,output:'找到了一篇新帖'}}
-  assert.equal(workflowToolEvidence(previous),'找到了一篇新帖')
-  return {kind:'chat',output:'记录完成'}
- },finalize(_flow,_run,steps){
-  finalized++;assert.equal(workflowToolEvidence(steps),'找到了一篇新帖');throw Error('连接失败')
- }}
- assert.equal((await runWorkflow(opts)).status,'success')
- assert.match(readWorkflows(storage)[0].lastRun.detail,/助手没有回话，未重跑工具/)
- assert.equal((await runWorkflow(opts)).status,'skipped')
- assert.equal(toolCalls,1)
- assert.equal(finalized,1)
-})
-
 test('the three-stage task stores only one prompt and cannot self-authorize tools',()=>{
  const persist=new Map(),storage={getItem:k=>persist.get(k)||null,setItem:(k,v)=>persist.set(k,v)}
  const base={id:'staged',assistantId:'assistant-test',name:'只写一次',enabled:true,trigger:{type:'manual'}}

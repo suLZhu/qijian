@@ -73,6 +73,9 @@ function normalized(raw) {
     nextWakeAt: stamp(w.nextWakeAt), nextWakeReason: clean(w.nextWakeReason, 300),
     paused: w.paused === true, lastRunAt: stamp(w.lastRunAt), createdAt: stamp(w.createdAt), updatedAt: stamp(w.updatedAt),
     description: clean(w.description, 600), source: ['assistant','user','migrated'].includes(w.source) ? w.source : 'assistant',
+    // 唯一源 ID（收敛②）：旧工作流/routine/checkpoint 直迁时写入，
+    // 重复迁移与双轨抑制都按它认人，不靠名字/时间猜。
+    sourceId: clean(w.sourceId, 180),
     deleteAfterRun: w.deleteAfterRun === true,
     // 认领租约（P1-6）：claim 时落盘，运行中被杀靠租约过期恢复，
     // 一次性/daily 不再静默丢失。failureStreak 同步持久化。
@@ -131,6 +134,37 @@ export function listLifeExecutions(id, storage = fallbackStorage()) {
 function appendWorkflowExecution(life,w,status,now,run={}) {
   appendExecution(life,{source:'workflow',status,id:w.id,name:w.name,nextWakeAt:w.nextWakeAt,...run},now)
 }
+// ── 收敛②：唯一源 ID ─────────────────────────────────────────────
+// 同一旧条目无论从旧工作流、routine 还是 checkpoint 进来，源 ID
+// 必须一致：带 sourceWorkflowId 的 routine 与旧工作流同源。
+export const LIFE_WORKFLOW_CAPACITY = 20
+export function legacyWorkflowSourceId(workflowId) { return 'workflow:' + clean(workflowId, 160) }
+export function legacyRoutineSourceId(r) {
+  return r?.sourceWorkflowId ? legacyWorkflowSourceId(r.sourceWorkflowId)
+    : 'routine:' + clean(r?.id || r?.time, 160)
+}
+export function legacyCheckpointSourceId(c) { return 'checkpoint:' + stamp(c?.wakeAt) + ':' + stamp(c?.setAt) }
+// 已迁工作流的旧 id 形态（sourceId 字段上线前迁的）：一并认，
+// 否则存量已迁条目会被当未迁重复建、旧轨还会再跑一遍。
+function workflowMatchesLegacySource(w, sourceId, legacyIds = []) {
+  if (!w) return false
+  if (sourceId && w.sourceId === sourceId) return true
+  if (legacyIds.includes(w.id)) return true
+  // 旧 routine 迁出的 id 是 legacy-routine-<routineId>，routineId
+  // 本身又是 routine-<sourceWorkflowId>；旧工作流直迁 id 是
+  // legacy-workflow-<id>。两种旧形态都映射回 workflow: 源。
+  if (sourceId?.startsWith('workflow:')) {
+    const raw = sourceId.slice('workflow:'.length)
+    if (w.id === 'legacy-workflow-' + raw) return true
+    if (w.id === 'legacy-routine-routine-' + raw) return true
+  }
+  return false
+}
+function migratedWorkflowFor(life, sourceId, legacyIds = []) {
+  return life.workflows.find(w => workflowMatchesLegacySource(w, sourceId, legacyIds)) || null
+}
+function routineLegacyIds(r) { return ['legacy-routine-' + (r?.id || r?.time)] }
+function checkpointLegacyIds(c) { return ['legacy-checkpoint-' + stamp(c?.wakeAt)] }
 function normalizeWorkflowTrigger(t) {
   const type = ['once', 'daily', 'self', 'sentinel'].includes(t?.type) ? t.type : 'self'
   return { type, time: /^([01]\d|2[0-3]):[0-5]\d$/.test(t?.time || '') ? t.time : '',
@@ -209,18 +243,23 @@ export function setCheckpoint(id, { goal, state, stopCondition, wakeAt, wakeInMi
   return save(id, life, storage) ? life.checkpoint : null
 }
 export function dueCheckpoint(id, now = Date.now(), storage = fallbackStorage()) {
-  const c = readLife(id, storage).checkpoint
+  const life = readLife(id, storage), c = life.checkpoint
+  // 已迁成工作流的 checkpoint 不再走旧轨（同源双轨禁止）；容量满
+  // 未迁的才保留旧轨执行，不静默丢任务。
+  if (c && migratedWorkflowFor(life, legacyCheckpointSourceId(c), checkpointLegacyIds(c))) return null
   return c && !c.pausedMs && c.wakeAt <= now ? c : null
 }
 export function consumeCheckpoint(id, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage), c = life.checkpoint
   if (!c || c.pausedMs || c.wakeAt > now) return null
+  if (migratedWorkflowFor(life, legacyCheckpointSourceId(c), checkpointLegacyIds(c))) return null
   life.checkpoint = null
   save(id, life, storage)
   return c
 }
 export function peekCheckpoint(id, now = Date.now(), storage = fallbackStorage()) {
-  const c = readLife(id, storage).checkpoint
+  const life = readLife(id, storage), c = life.checkpoint
+  if (c && migratedWorkflowFor(life, legacyCheckpointSourceId(c), checkpointLegacyIds(c))) return null
   return c && !c.pausedMs && c.wakeAt <= now ? c : null
 }
 // 决策成功才确认消费；失败保留检查点并短退避，闹钟不丢失。
@@ -267,8 +306,11 @@ export function nextWakeAt(id, now = Date.now(), storage = fallbackStorage(), ti
   // 兼容旧调用 nextWakeAt(id, storage)：第二参是 storage 对象时当 storage 用。
   if (now && typeof now === 'object') { storage = now; now = Date.now() }
   const life = readLife(id, storage)
-  const times = [life.checkpoint?.pausedMs ? 0 : life.checkpoint?.wakeAt, life.sentinel.nextCheckAt,
-    ...life.routines.map(r => routineNextAt(r, now, timeZone)),
+  const cpMigrated = life.checkpoint && migratedWorkflowFor(life, legacyCheckpointSourceId(life.checkpoint), checkpointLegacyIds(life.checkpoint))
+  const times = [life.checkpoint?.pausedMs || cpMigrated ? 0 : life.checkpoint?.wakeAt, life.sentinel.nextCheckAt,
+    // 已迁 routine 的旧轨时刻不再唤醒（工作流自己的 nextWakeAt 在下面计）。
+    ...life.routines.filter(r => !migratedWorkflowFor(life, legacyRoutineSourceId(r), routineLegacyIds(r)))
+      .map(r => routineNextAt(r, now, timeZone)),
     // 认领租约到期也要唤醒来恢复被杀的回合（P1-6）。
     ...life.workflows.filter(w => !w.paused).flatMap(w => [w.nextWakeAt, w.claimExpiresAt])].filter(t => t > 0)
   return times.length ? Math.min(...times) : 0
@@ -335,7 +377,11 @@ export function routineNextAt(routine, now = Date.now(), timeZone) {
   return 0
 }
 export function dueRoutines(id, now = Date.now(), storage = fallbackStorage(), timeZone) {
-  return readLife(id, storage).routines.filter(r => {
+  const life = readLife(id, storage)
+  return life.routines.filter(r => {
+    // 同源已迁工作流：旧轨永不再执行（双轨禁止）。容量满未迁的
+    // 没有对应工作流，照常走旧轨，不丢任务。
+    if (migratedWorkflowFor(life, legacyRoutineSourceId(r), routineLegacyIds(r))) return false
     const at = routineNextAt(r, now, timeZone)
     return at > 0 && at <= now && !(r.retryAt > now)
   })
@@ -355,12 +401,12 @@ export function addRoutine(id, routine = {}, storage = fallbackStorage()) {
 // ── 闹钟可见可查可取消（工作流模块列表的数据源）──────────────────────
 export function listAlarms(id, now = Date.now(), storage = fallbackStorage(), timeZone) {
   const life = readLife(id, storage), rows = []
-  if (life.checkpoint) rows.push({ kind: 'checkpoint', id: 'checkpoint', wakeAt: life.checkpoint.wakeAt,
+  if (life.checkpoint && !migratedWorkflowFor(life, legacyCheckpointSourceId(life.checkpoint), checkpointLegacyIds(life.checkpoint))) rows.push({ kind: 'checkpoint', id: 'checkpoint', wakeAt: life.checkpoint.wakeAt,
     reason: life.checkpoint.reason || life.checkpoint.goal || '', goal: life.checkpoint.goal, state: life.checkpoint.state,
     stopCondition: life.checkpoint.stopCondition, setAt: life.checkpoint.setAt,
     paused: !!life.checkpoint.pausedMs, remainingMs: life.checkpoint.pausedMs,
     status: life.checkpoint.pausedMs ? '已取消' : life.checkpoint.wakeAt <= now ? '已到期，等待唤醒' : '等待中' })
-  for (const r of life.routines) { const at = routineNextAt(r, now, timeZone)
+  for (const r of life.routines) { if (migratedWorkflowFor(life, legacyRoutineSourceId(r), routineLegacyIds(r))) continue; const at = routineNextAt(r, now, timeZone)
     rows.push({ kind: 'routine', id: r.id, wakeAt: at, time: r.time, days: r.days, name: r.name,
       reason: r.instruction, lastFiredDay: r.lastFiredDay, paused: r.paused,
       status: r.paused ? '已取消' : r.retryAt > now ? '失败退避，稍后重试（已连败 ' + (r.failures || 0) + ' 次）' : at && at <= now ? '已到期，等待唤醒' : '等待中' }) }
@@ -457,12 +503,13 @@ export function failRoutines(id, ids, now = Date.now(), storage = fallbackStorag
 export function wakeDeferredAlarms(id, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage)
   const woken = { checkpoint: false, routines: [], workflows: [] }
-  if (life.checkpoint?.deferred && !life.checkpoint.pausedMs) {
+  if (life.checkpoint?.deferred && !life.checkpoint.pausedMs &&
+      !migratedWorkflowFor(life, legacyCheckpointSourceId(life.checkpoint), checkpointLegacyIds(life.checkpoint))) {
     life.checkpoint = { ...life.checkpoint, wakeAt: Math.min(life.checkpoint.wakeAt, now), deferred: false }
     woken.checkpoint = true
   }
   for (const r of life.routines) {
-    if (r.deferred && !r.paused) { r.retryAt = 0; r.deferred = false; woken.routines.push(r.id) }
+    if (r.deferred && !r.paused && !migratedWorkflowFor(life, legacyRoutineSourceId(r), routineLegacyIds(r))) { r.retryAt = 0; r.deferred = false; woken.routines.push(r.id) }
   }
   for (const w of life.workflows) {
     if (w.deferred && !w.paused && w.nextWakeAt > now) {
@@ -764,6 +811,7 @@ function workflowFromInput(input = {}, now = Date.now(), existing = null) {
     paused: input.paused !== undefined ? input.paused === true : existing?.paused === true,
     description: clean(input.description ?? existing?.description, 600),
     source: ['assistant','user','migrated'].includes(input.source) ? input.source : existing?.source || 'assistant',
+    sourceId: clean(input.sourceId ?? existing?.sourceId, 180),
     deleteAfterRun: input.deleteAfterRun !== undefined ? input.deleteAfterRun === true : existing?.deleteAfterRun === true,
     lastRunAt: existing?.lastRunAt || 0, createdAt: existing?.createdAt || now, updatedAt: now,
     // 运行中助手 update 定下一次唤醒不许清掉认领租约（被杀仍可恢复）。
@@ -779,12 +827,45 @@ export function listLifeWorkflows(id, storage = fallbackStorage()) {
 }
 export function createLifeWorkflow(id, input = {}, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage)
-  if (life.workflows.length >= 20) return null
+  // 显式 id / 唯一源 ID 幂等：重复创建（如晨间任务同日重入）返回
+  // 已有条目，不建同 ID 双条、不占新容量。
+  const wantedId = clean(input.id, 120), wantedSource = clean(input.sourceId, 180)
+  const existing = life.workflows.find(w => (wantedId && w.id === wantedId) ||
+    (wantedSource && workflowMatchesLegacySource(w, wantedSource)))
+  if (existing) return existing
+  if (life.workflows.length >= LIFE_WORKFLOW_CAPACITY) return null
   const entry = workflowFromInput(input, now)
   if (!entry.name || !entry.steps.length) return null
   life.workflows.push(entry)
   appendWorkflowExecution(life,entry,'created',now)
   return save(id, life, storage) ? entry : null
+}
+// 直迁单条（收敛②）：按唯一源 ID 写入 life.workflows，落盘后回读
+// 确认在盘才报 migrated/already；容量满明确报 capacity（调用方
+// 不许停用旧条目）；落盘/回读失败报 save-failed。绝不先转
+// routine/checkpoint 中转（单槽 checkpoint 会让两条间隔任务互覆）。
+export function insertMigratedWorkflow(id, input = {}, now = Date.now(), storage = fallbackStorage()) {
+  const sourceId = clean(input.sourceId, 180)
+  const life = readLife(id, storage)
+  const already = migratedWorkflowFor(life, sourceId, input.legacyIds || [])
+  if (already) {
+    // 存量旧形态条目补写 sourceId，后续按源认人；补写失败不挡
+    // 已迁事实（旧 id 形态仍可认），但不冒充本次新迁。
+    if (sourceId && already.sourceId !== sourceId) { already.sourceId = sourceId; save(id, life, storage) }
+    return { status: 'already', workflow: already, sourceId }
+  }
+  if (life.workflows.length >= LIFE_WORKFLOW_CAPACITY)
+    return { status: 'capacity', workflow: null, sourceId, capacity: LIFE_WORKFLOW_CAPACITY }
+  const entry = workflowFromInput({ ...input, source: 'migrated' }, now)
+  if (!entry.name || !entry.steps.length) return { status: 'invalid', workflow: null, sourceId }
+  // id 撞上异源条目不冒充已迁（调用方会据此停用旧条目）：报失败明示。
+  if (life.workflows.some(w => w.id === entry.id)) return { status: 'save-failed', workflow: null, sourceId }
+  life.workflows.push(entry)
+  appendWorkflowExecution(life, entry, 'created', now)
+  if (!save(id, life, storage)) return { status: 'save-failed', workflow: null, sourceId }
+  const persisted = migratedWorkflowFor(readLife(id, storage), sourceId, [entry.id])
+  if (!persisted) return { status: 'save-failed', workflow: null, sourceId }
+  return { status: 'migrated', workflow: persisted, sourceId }
 }
 export function updateLifeWorkflow(id, workflowId, patch = {}, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage)
@@ -1031,58 +1112,91 @@ export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0
 }
 
 
-// ── 旧定时/闹钟迁成工作流卡片（196：页面只剩工作流，内核不变）──────────
-// 每日 routine → daily 工作流；一次性 checkpoint → once 工作流（跑完自删）。
-// 幂等：确定性 id，已迁过的不重复建；原数据迁完即清，不丢。晚安查岗是
-// 状态机内核，只在页面以工作流卡呈现，不在这里搬数据。
+// ── 旧定时/闹钟直迁工作流（收敛②）──────────────────────────────
+// 每日 routine → daily 工作流；一次性 checkpoint → once 工作流。
+// 逐条：按唯一源 ID 直迁 life.workflows，落盘回读确认后才移除
+// 该旧条目（不再整批清：19+2 容量场景下先迁成一条、另一条明确
+// 未迁，旧条目保留且不与已迁条目双轨）。容量满/落盘失败进
+// unmigrated 明示，并留一条执行账（同源只记一次，不每 tick 刷）。
 export function migrateLegacyLifeToWorkflows(id, now = Date.now(), storage = fallbackStorage()) {
-  const life = readLife(id, storage), migrated = []
-  const has = wid => life.workflows.some(w => w.id === wid)
-  for (const r of life.routines) {
-    const wid = 'legacy-routine-' + (r.id || r.time)
-    if (!has(wid) && life.workflows.length < 20) {
-      const nextWakeAt = r.paused ? 0 : (routineNextAt(r, now) || workflowDailyNextAt({ trigger: { type: 'daily', time: r.time, days: r.days } }, now))
-      const lastAt = r.lastFiredDay ? Date.parse(r.lastFiredDay + 'T' + r.time + ':00') : 0
-      life.workflows.push({
-        id: wid, name: r.name || '自由活动', source: 'migrated', deleteAfterRun: false,
-        description: '每天 ' + r.time + ' 唤起：' + r.instruction,
-        steps: [
-          { kind: 'wake', text: '每天 ' + r.time + ' 唤醒' },
-          { kind: 'free', text: r.instruction },
-          { kind: 'report', text: '回来汇报，并决定需不需要下一次主动唤醒' },
-        ],
-        trigger: { type: 'daily', time: r.time, days: r.days || [] },
-        nextWakeAt, nextWakeReason: '', paused: r.paused === true,
-        lastRunAt: lastAt || 0, createdAt: now, updatedAt: now,
-        runs: lastAt ? [{ at: lastAt, summary: '已执行', toolCalls: 0, nextWakeAt, trial: false, failed: false }] : [],
-      })
-      migrated.push(wid)
+  const migrated = [], already = [], unmigrated = []
+  const noteUnmigrated = (item) => {
+    unmigrated.push(item)
+    const life = readLife(id, storage)
+    const noted = life.executions.some(e => e.id === item.sourceId && e.status === 'failed' &&
+      e.summary.includes('未迁'))
+    if (!noted) {
+      appendExecution(life, { source: 'workflow', status: 'failed', id: item.sourceId,
+        name: item.name || '旧定时任务',
+        summary: item.reason === 'capacity'
+          ? '工作流已满 ' + LIFE_WORKFLOW_CAPACITY + ' 条，这条旧任务未迁，旧条目保留未停用；删掉一条工作流后会自动再迁'
+          : '旧任务直迁落盘失败，未迁，旧条目保留未停用' }, now)
+      save(id, life, storage)
     }
   }
-  let cleared = false
-  if (life.routines.length && life.routines.every(r => has('legacy-routine-' + (r.id || r.time)))) { life.routines = []; cleared = true }
-  const c = life.checkpoint
+  // routine 逐条迁：每条独立落盘确认、独立移除，互不牵连。
+  for (const r of [...readLife(id, storage).routines]) {
+    const sourceId = legacyRoutineSourceId(r)
+    const nextWakeAt = r.paused ? 0 : (routineNextAt(r, now) || workflowDailyNextAt({ trigger: { type: 'daily', time: r.time, days: r.days } }, now))
+    const lastAt = r.lastFiredDay ? Date.parse(r.lastFiredDay + 'T' + r.time + ':00') : 0
+    const res = insertMigratedWorkflow(id, {
+      id: 'legacy-routine-' + (r.id || r.time), sourceId, legacyIds: routineLegacyIds(r),
+      name: r.name || '自由活动', deleteAfterRun: false,
+      description: '每天 ' + r.time + ' 唤起：' + r.instruction,
+      steps: [
+        { kind: 'wake', text: '每天 ' + r.time + ' 唤醒' },
+        { kind: 'free', text: r.instruction },
+        { kind: 'report', text: '回来汇报，并决定需不需要下一次主动唤醒' },
+      ],
+      trigger: { type: 'daily', time: r.time, days: r.days || [] },
+      nextWakeAt, nextWakeReason: '', paused: r.paused === true,
+    }, now, storage)
+    if (res.status === 'migrated' || res.status === 'already') {
+      // 确认在盘后才停用/移除这一条旧 routine；移除落盘失败时
+      // 旧条目留着，下轮按 already 重试移除，期间 dueRoutines
+      // 已按同源抑制旧轨，不会双跑。lastRun/runs 补记同批写入。
+      const life = readLife(id, storage)
+      const w = life.workflows.find(x => x.id === res.workflow.id)
+      if (w && lastAt && !w.lastRunAt) {
+        w.lastRunAt = lastAt
+        if (!w.runs.length) w.runs = [{ at: lastAt, summary: '已执行', toolCalls: 0, nextWakeAt, trial: false, failed: false }]
+      }
+      if (w && r.failures) w.failureStreak = Math.max(w.failureStreak || 0, r.failures)
+      life.routines = life.routines.filter(x => legacyRoutineSourceId(x) !== sourceId)
+      save(id, life, storage)
+      ;(res.status === 'migrated' ? migrated : already).push(res.workflow.id)
+    } else {
+      noteUnmigrated({ sourceId, kind: 'routine', name: r.name || '自由活动', reason: res.status })
+    }
+  }
+  const c = readLife(id, storage).checkpoint
   if (c) {
-    const wid = 'legacy-checkpoint-' + c.wakeAt
-    if (!has(wid) && life.workflows.length < 20) {
-      life.workflows.push({
-        id: wid, name: c.goal || c.reason || '一次性任务', source: 'migrated', deleteAfterRun: true,
-        description: c.reason || c.goal || '',
-        steps: [
-          { kind: 'wake', text: c.reason ? '到点唤醒：' + c.reason : '到点唤醒' },
-          { kind: 'free', text: [c.goal, c.state, c.stopCondition].filter(Boolean).join('；') || c.reason || '自由活动，自己决定做什么，记得调用工具' },
-          { kind: 'report', text: '回来汇报，并决定需不需要下一次主动唤醒' },
-        ],
-        trigger: { type: 'once', time: '', days: [] },
-        nextWakeAt: c.pausedMs ? now + c.pausedMs : c.wakeAt, nextWakeReason: c.reason || '',
-        paused: !!c.pausedMs, lastRunAt: 0, createdAt: c.setAt || now, updatedAt: now, runs: [],
-      })
-      migrated.push(wid)
+    const sourceId = legacyCheckpointSourceId(c)
+    const res = insertMigratedWorkflow(id, {
+      id: 'legacy-checkpoint-' + c.wakeAt, sourceId, legacyIds: checkpointLegacyIds(c),
+      name: c.goal || c.reason || '一次性任务', deleteAfterRun: true,
+      description: c.reason || c.goal || '',
+      steps: [
+        { kind: 'wake', text: c.reason ? '到点唤醒：' + c.reason : '到点唤醒' },
+        { kind: 'free', text: [c.goal, c.state, c.stopCondition].filter(Boolean).join('；') || c.reason || '自由活动，自己决定做什么，记得调用工具' },
+        { kind: 'report', text: '回来汇报，并决定需不需要下一次主动唤醒' },
+      ],
+      trigger: { type: 'once', time: '', days: [] },
+      nextWakeAt: c.pausedMs ? now + c.pausedMs : c.wakeAt, nextWakeReason: c.reason || '',
+      paused: !!c.pausedMs,
+    }, now, storage)
+    if (res.status === 'migrated' || res.status === 'already') {
+      const life = readLife(id, storage)
+      if (life.checkpoint && legacyCheckpointSourceId(life.checkpoint) === sourceId) {
+        life.checkpoint = null
+        save(id, life, storage)
+      }
+      ;(res.status === 'migrated' ? migrated : already).push(res.workflow.id)
+    } else {
+      noteUnmigrated({ sourceId, kind: 'checkpoint', name: c.goal || c.reason || '一次性任务', reason: res.status })
     }
-    if (has(wid)) { life.checkpoint = null; cleared = true }
   }
-  if (migrated.length || cleared) save(id, life, storage)
-  return { migrated, workflows: life.workflows }
+  return { migrated, already, unmigrated, workflows: readLife(id, storage).workflows }
 }
 
 // ── 追问（独立机制，不进工作流）────────────────────────────────────────

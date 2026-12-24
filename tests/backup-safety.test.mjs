@@ -15,7 +15,6 @@ import {
   buildBundle, parseBundle, readBackupPlanState, retentionPrunePlan, runBackupPlan, saveVerifiedBackupFile, splitFullPayload,
   verifiedCompleteBackups,
 } from '../src/backupPlan.mjs'
-import { runAutoSnapshot } from '../src/autoSnapshot.mjs'
 import { collectBackupLocal, localKeysForRestore, makeBackupEnvelope, parseBackup } from '../src/backups.mjs'
 import { attachBackupManifest } from '../src/backupManifest.mjs'
 import { executeBackupRestore as restoreInPage } from '../src/backupRestore.mjs'
@@ -263,47 +262,20 @@ test('保留清理 protect：超龄+超上限也不删受保护的恢复点', ()
   assert.deepEqual(plan, [files[1].name])
 })
 
-test('自动快照失败不清理超额旧份，成功后才轮换到保留份数', async t => {
+test('存量旧自动快照仍能真恢复（调度器退役不丢历史文件）', async t => {
   const bridge = await tempBridge(t)
   const now = Date.parse('2026-12-16T09:00:00')
   bridge._now = now
   const oldPayload = await attachBackupManifest(payloadFixture('old'))
-  const oldNames = []
-  for (let i = 0; i < 5; i++) {
-    const name = '栖间-自动快照-recent-2026-12-1' + i + '-090000.json'
-    oldNames.push(name)
-    await bridge.seed(name, JSON.stringify(oldPayload), now - (5 - i) * DAY)
-  }
-  const storage = memoryStorage({
-    'qijian.autoSnapshot.v1': JSON.stringify({ enabled: true, last: { recent: now - 2 * DAY, weekly: now, monthly: now } }),
-  })
-  const deps = { people: ['a'], storage, now, ...bridge, build: async () => payloadFixture('new') }
-  const failed = await runAutoSnapshot({ ...deps, save: () => ({ ok: false, error: '空间不足' }) })
-  assert.equal(failed.saved.length, 0)
-  assert.equal(failed.pruned.length, 0)
-  assert.match(failed.errors[0].error, /空间不足.*旧快照已保留/)
-  assert.deepEqual(await bridge.diskNames(), oldNames.slice().sort())
-  // 旧份仍能真恢复出内容。
+  const name = '栖间-自动快照-recent-2026-12-14-090000.json'
+  await bridge.seed(name, JSON.stringify(oldPayload), now - 2 * DAY)
   const restoredOld = memoryStorage()
   await executeBackupRestore({
     storage: restoredOld,
-    local: localKeysForRestore(parseBackup(await bridge.diskContent(oldNames[4])), 'full'),
+    local: localKeysForRestore(parseBackup(await bridge.diskContent(name)), 'full'),
     applyIndexed: async () => async () => {}, syncServer: async () => {},
   })
   assertRestoredMarker(restoredOld, 'old')
-  // 成功并回读校验后才轮换：recent 只留 3 份且含新份。
-  const ok = await runAutoSnapshot(deps)
-  assert.equal(ok.saved.length, 1)
-  const names = await bridge.diskNames()
-  assert.equal(names.length, 3)
-  assert.ok(names.includes(ok.saved[0]))
-  const restoredNew = memoryStorage()
-  await executeBackupRestore({
-    storage: restoredNew,
-    local: localKeysForRestore(parseBackup(await bridge.diskContent(ok.saved[0])), 'full'),
-    applyIndexed: async () => async () => {}, syncServer: async () => {},
-  })
-  assertRestoredMarker(restoredNew, 'new')
 })
 
 test('诊断原始查询与片段不进常规备份，正常聊天记忆不受影响', () => {

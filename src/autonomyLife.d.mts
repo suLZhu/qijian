@@ -60,7 +60,12 @@ export function followupEffectiveNextAt(candidate:any,proactive:any,now?:number)
 export const ALARM_MAX_FAILURES:number
 export function recordFollowup(id:string,messageId:string,now?:number,storage?:any):any
 export function recordFollowupDecision(id:string,messageId:string,kind?:string,now?:number,storage?:any):any
-export function migrateLegacyLifeToWorkflows(id:string,now?:number,storage?:any):any
+export const LIFE_WORKFLOW_CAPACITY:number
+export function legacyWorkflowSourceId(workflowId:string):string
+export function legacyRoutineSourceId(r:any):string
+export function legacyCheckpointSourceId(c:any):string
+export function insertMigratedWorkflow(id:string,input?:any,now?:number,storage?:any):{status:string;workflow:any;sourceId:string;capacity?:number}
+export function migrateLegacyLifeToWorkflows(id:string,now?:number,storage?:any):{migrated:string[];already:string[];unmigrated:any[];workflows:any[]}
 
 export type LifeExecution = {at:number;source:'workflow'|'checkpoint'|'routine'|'sentinel'|'followup'|'pulse';status:'created'|'triggered'|'delivered'|'silent'|'failed'|'cancelled';id:string;name:string;summary:string;toolCalls:number;nextWakeAt:number;trial:boolean}
 export function recordLifeExecution(id:string,entry:Partial<LifeExecution>&Pick<LifeExecution,'source'|'status'>,now?:number,storage?:any):LifeExecution|null

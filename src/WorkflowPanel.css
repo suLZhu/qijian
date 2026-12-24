@@ -20,7 +20,6 @@
 .workflow-record header span,.workflow-state,.workflow-note{color:var(--text-secondary)}
 .workflow-panel .workflow-record p,.workflow-panel .workflow-note{margin-block:var(--space-1);font-size:var(--type-caption);overflow-wrap:anywhere}
 .workflow-state time{font-variant-numeric:tabular-nums}
-.workflow-list:has(.legacy-workflow-card)>.workflow-empty{display:none}
 .workflow-editor>header{padding-block:var(--space-1);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
 .workflow-editor fieldset{border:0;padding:0;margin:0;min-inline-size:0}
 .workflow-field,.workflow-check{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-block-size:var(--ui-control-height,34px);font-size:var(--type-caption)}

@@ -225,9 +225,11 @@ const parseMap = raw => {
 if (typeof raw!== 'string') return null
 try { const v = JSON.parse(raw); return v && typeof v === 'object' &&!Array.isArray(v)? v: null} catch { return null}
 }
-// 旧 memory/memoryEntries 死状态（镜像键 + 快照字段）：删该 id 条目、
-// 含特征短语的文本行。快照只改内存缓存对应字段并经镜像写回由调用方
-// 下一次保存落盘——这里直接改镜像键，启动水合以镜像为准。
+// 旧 memory/memoryEntries 死状态兼容清理（镜像键 + 旧快照字段）：删该
+// id 条目、含特征短语的文本行。App 已不再把这两字段放进 React 状态/
+// 普通快照/镜像写回，清理后普通聊天保存不会再把旧条目写回复活；这里
+// 只清存量镜像与快照缓存，旧备份恢复带回的旧字段同样靠它销毁。镜像
+// 写失败不静默吞：抛给 propagateDestroy 进 failures 明示。
 export async function scrubDeadMemoryState(person, record, storage = defaultStorage()) {
 // R1：销毁是权威删除，先等重键预热再读镜像——冷读空值派生的清理
 // 写回会经冷写合并把已销毁条目并集复活。预热失败明示失败（调用方
@@ -252,17 +254,17 @@ const beforeChanged = changed
 entriesMap[person] = scrubEntries(entriesMap[person])
 mirrorEntriesChanged = changed - beforeChanged
 if (entriesMap[person].length!== before)
-await writeHeavyLocal('ai-home.memoryEntries', JSON.stringify(entriesMap), storage, { authoritativeWrite: true }).catch(() => {})
+await writeHeavyLocal('ai-home.memoryEntries', JSON.stringify(entriesMap), storage, { authoritativeWrite: true })
 }
 const memoryMap = parseMap(readHeavyLocal('ai-home.memory', storage))
 let mirrorMemoryChanged = false
 if (memoryMap && typeof memoryMap[person] === 'string' && textMatchesDestroyed(memoryMap[person], phrases)) {
 memoryMap[person] = scrubDestroyedSentences(memoryMap[person], phrases)
 changed++; mirrorMemoryChanged = true
-await writeHeavyLocal('ai-home.memory', JSON.stringify(memoryMap), storage, { authoritativeWrite: true }).catch(() => {})
+await writeHeavyLocal('ai-home.memory', JSON.stringify(memoryMap), storage, { authoritativeWrite: true })
 }
-// 快照字段同改：直接改缓存对象，下一次快照保存落盘；镜像已改，
-// 启动 stripMirroredHeavyFields 也不会拿旧快照盖回。快照字段可能
+// 旧快照字段同改：直接改缓存对象，导出叠回与下一次保存都以清理后
+// 为准（新快照不再带这两字段）；镜像已改，读侧叠回也不会复活。快照字段可能
 // 正是镜像叠回的同一份（P1-16 仲裁），计数不双记：只加镜像没
 // 数到的超出部分。
 const snapshot = storage === globalThis.localStorage? readLocalStateSync(storage): null

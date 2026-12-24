@@ -1,21 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {runAssistantWorkflowTool as call} from '../src/workflowAssistantTools.mjs'
-import {readWorkflows,saveWorkflow,tickWorkflows} from '../src/workflows.mjs'
+import {readWorkflows,saveWorkflow} from '../src/workflows.mjs'
 
 const storage=()=>{const data=new Map();return {getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)}}
 const build=(extra={})=>({name:'喝水',trigger:'interval',hours:2,steps:[{type:'fixed',text:'记得喝水'}],...extra})
-test('助手创建真实新版工作流并按已有调度引擎触发，不跨助手',async()=>{
+test('助手创建真实新版工作流，不跨助手',()=>{
   const s=storage()
   const {workflow}=call('workflow_create',build({assistantId:'b'}),'a',s)
   assert.equal(readWorkflows(s)[0].assistantId,'a')
   assert.equal(readWorkflows(s)[0].createdBy,'assistant')
   assert.equal(call('workflow_list',{},'b',s).workflows.length,0)
-  const seen=[]
-  const due=readWorkflows(s)[0].createdAt+2*3600000+1
-  const go=()=>tickWorkflows({storage:s,now:due,environment:()=>({timeZone:'Asia/Shanghai'}),execute:(row,step)=>seen.push([row.assistantId,step.type,step.text])})
-  await go();await go()
-  assert.deepEqual(seen,[['a','fixed','记得喝水']])
   assert.throws(()=>call('workflow_manage',{id:workflow.id,action:'pause'},'b',s),/自己创建/)
   call('workflow_manage',{id:workflow.id,action:'pause'},'a',s)
   assert.equal(readWorkflows(s)[0].enabled,false)

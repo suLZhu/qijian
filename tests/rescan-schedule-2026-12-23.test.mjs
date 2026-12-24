@@ -1,6 +1,6 @@
 // e652 再扫调度/查岗/工作流组（C）故障注入：once 手动恢复、defer
 // 上限、duty 锁权限/晚安补发、messagesAllowed 旁路、remind 冷却
-// 落盘拆分、claim/save 落盘确认、裸写守卫、journal 禁写、P2 接口。
+// 落盘拆分、save 落盘确认、裸写守卫、journal 禁写、P2 接口。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
@@ -14,10 +14,10 @@ import {
 } from '../src/autonomyLife.mjs'
 import { configurePulse, readPulse, relievePulse, autonomyDeliveryGate, PULSE_STORAGE_PREFIX } from '../src/autonomyPulse.mjs'
 import { createAutonomousLockRuntime, AUTONOMOUS_LOCK_COOLDOWN_KEY } from '../src/autonomousAppLock.mjs'
-import { saveWorkflow, runWorkflow, readWorkflows, lastWorkflowWriteError, WORKFLOW_STORAGE_KEY } from '../src/workflows.mjs'
+import { saveWorkflow, readWorkflows, lastWorkflowWriteError, WORKFLOW_STORAGE_KEY } from '../src/workflows.mjs'
 import { runCandyTool } from '../src/candyCabinet.mjs'
 import { RESTORE_JOURNAL_KEY } from '../src/restoreWriteGate.mjs'
-import { idbSet, idbDelete, __resetIdbStateForTests } from '../src/idbStateStore.mjs'
+import { idbDelete, __resetIdbStateForTests } from '../src/idbStateStore.mjs'
 
 const MIN = 60000, HOUR = 3600000
 const T0 = new Date('2026-12-23T22:00:00').getTime()
@@ -230,37 +230,7 @@ test('P1-15 remind 冷却落盘：重启不清零、换应用不全局挡', asyn
   assert.equal(counters.published.length, 3)
 })
 
-// ── P1-16 claim / save / candy 落盘确认 ────────────────────────────
-test('P1-16 claim 写失败不执行（自定义 storage 故障注入）', async () => {
-  const s = mem()
-  saveWorkflow({ id: 'w1', assistantId: 'a', name: '示例', enabled: true,
-    trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'hi' }] }, s, T0)
-  const realSet = s.setItem
-  s.setItem = () => { throw Error('quota') }
-  let executed = 0
-  const result = await runWorkflow({ id: 'w1', manual: true, storage: s, now: T0 + MIN,
-    execute: async () => { executed++ } })
-  s.setItem = realSet
-  assert.equal(executed, 0, '认领未落盘不执行，崩溃不重放')
-  assert.equal(result.status, 'failed')
-})
-
-test('P1-16 claim skipped-unwarmed（冷启动合并失败）不执行', async () => {
-  __resetIdbStateForTests()
-  globalThis.localStorage = mem()
-  await idbSet('local:' + WORKFLOW_STORAGE_KEY, 'not-json{损坏原文')
-  __resetIdbStateForTests() // 冷启动未预热，真值只在 IDB 且损坏
-  const rows = [{ id: 'w1', assistantId: 'a', name: '示例', enabled: true,
-    trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'hi' }], createdAt: T0, updatedAt: T0 }]
-  globalThis.localStorage = mem({ [WORKFLOW_STORAGE_KEY]: JSON.stringify(rows) })
-  let executed = 0
-  const result = await runWorkflow({ id: 'w1', manual: true, now: T0 + MIN,
-    execute: async () => { executed++ } })
-  assert.equal(executed, 0)
-  assert.deepEqual(result, { status: 'skipped', reason: 'claim-not-persisted' })
-  __resetIdbStateForTests()
-})
-
+// ── P1-16 save / candy 落盘确认 ───────────────────────────────────
 test('P1-16 saveWorkflow 写失败不全局锁死：journal 解除后重试成功清账', async () => {
   const {whenWorkflowWriteSettled}=await import('../src/workflows.mjs')
   __resetIdbStateForTests()

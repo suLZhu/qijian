@@ -16,8 +16,8 @@ import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive,leftoverRestor
 import {fitWebReadPayloadText} from './webRead.mjs'
 import {bootLog} from './bootLog.mjs'
 import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,classifyPulseDecision,pulseQuietUntil,pulseMessageTooSoon,autonomyGate,autonomyDeliveryGate,pulseNextWakeAt,recordAutonomyMessage,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
-import {readLife,setCheckpoint,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,sentinelEvent,sentinelEventFromUserText,pickGoodnightDuty,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,deferRoutines,deferCheckpoint,wakeReason,ideaDue,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,deferLifeWorkflow,deferLifeWorkflowForGate,releaseLifeWorkflowClaim,claimSentinelDuty,migrateLegacyLifeToWorkflows,followupCandidate,followupEffectiveNextAt,recordFollowup,recordFollowupDecision,setFollowupPrefs,recordLifeExecution} from './autonomyLife.mjs'
-import {migrateWorkflowsToAlarms,WORKFLOW_RETIRED_NOTE} from './workflowRetirement.mjs'
+import {readLife,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,sentinelEvent,sentinelEventFromUserText,pickGoodnightDuty,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,deferRoutines,deferCheckpoint,wakeReason,ideaDue,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,deferLifeWorkflow,deferLifeWorkflowForGate,releaseLifeWorkflowClaim,claimSentinelDuty,migrateLegacyLifeToWorkflows,followupCandidate,followupEffectiveNextAt,recordFollowup,recordFollowupDecision,setFollowupPrefs,recordLifeExecution} from './autonomyLife.mjs'
+import {migrateWorkflowsToLifeWorkflows,WORKFLOW_RETIRED_NOTE} from './workflowRetirement.mjs'
 import {scheduleAutonomyWake} from './autonomyWake.mjs'
 import {subscriptionNeedsRefresh,refreshSubscriptionToken} from './subscriptionRefresh.mjs'
 import {applyMergedAccountCatalog, reconcileSubscriptionVendors} from './subscriptionAccountCatalog.mjs'
@@ -411,7 +411,6 @@ const DEFAULT_MODEL_KEY = 'ai-home.defaultModel'
 const CHAT_POOL_KEY = 'ai-home.chatPool'
 type ProjectTask={id:string;text:string;done:boolean}
 type ProjectRecord={id:string;title:string;description:string;status:'进行中'|'已归档';category:string;updatedAt:string;nextStep?:string;tasks?:ProjectTask[]}
-type MemoryEntry = { id:string; title:string; content:string; keywords:string; category:'人物关系'|'经历事件'|'偏好习惯'|'项目进度'|'其他'; pinned:boolean; updatedAt:string }
 function readMessages(): Record<Person,ChatMessage[]> {
   const old = read<any>('ai-home.messages', {})
   const migrate = (xs:any[]):ChatMessage[] => xs.map(x => typeof x === 'string' ? {role:'user',content:x} : x).filter(x => x && (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string').map(x=>({...x,attachments:(x.attachments||[]).map((a:any)=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,sticker:typeof a.sticker==='boolean'?a.sticker:undefined,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a),voiceRecognitionFailure:readVoiceRecognitionFailure(a)}))}))
@@ -764,8 +763,10 @@ export default function App() {
     return ()=>window.removeEventListener(OPEN_WEB_PAGE_EVENT,onOpen)
   },[])
   const [chatError, setChatErrorState] = useState<{scope:string;message:string}|null>(null)
-  const [memory, setMemory] = useState<Record<Person, string>>(() => { const saved=read<Record<string,string>>('ai-home.memory',{}); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
-  const [memoryEntries, setMemoryEntries] = useState<Record<Person,MemoryEntry[]>>(() => { const saved=read<Record<string,MemoryEntry[]>>('ai-home.memoryEntries',{}); return assistantStateMap<MemoryEntry[]>(assistants,saved,()=>[],Array.isArray) })
+  // 旧 memory/memoryEntries 是死状态（无 UI/聊天消费，活记忆在记忆库）：
+  // 不进日常 React 状态、不进普通快照写回、不写镜像——否则销毁清理改了
+  // 镜像/快照缓存，下一次普通保存又把 state 里的旧条目写回复活。旧镜像键
+  // 与旧快照字段只留给旧备份恢复/迁移与销毁传播兼容（destroyPropagation）。
   const [prompt, setPrompt] = useState<Record<Person, string>>(() => { const saved=read<Record<string,string>>('ai-home.prompt',{}); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
   const [characters, setCharacters] = useState<Record<Person,CharacterCard>>(() => alignCardNames(read<Record<string,CharacterCard>>('ai-home.characters',{}), assistants))
   const layoutAssistants=useMemo(()=>assistants.map(a=>({id:a.id,name:a.name,avatar:characters[a.id]?.avatar||''})),[assistants,characters])
@@ -1061,9 +1062,6 @@ export default function App() {
   const toolReturnRef = useRef(false)
   useEffect(() => { activeToolRef.current = activeTool }, [activeTool])
   useEffect(() => { toolReturnRef.current = toolReturnToSettings }, [toolReturnToSettings])
-  // 左侧抽屉默认完全收起：屏幕边缘只留一条细把手，点一下才滑出，再点遮罩 / × / 系统返回手势收起。
-  // 不再定时自动收回——用户要在里面翻历史会话、重命名，自动收回会打断操作。
-  const [sidebarOpen,setSidebarOpen]=useState(false)
   useEffect(()=>{ (window as any).AiHomeGuide=GUIDE_MARKDOWN; return ()=>{ delete (window as any).AiHomeGuide } },[])
   // 199：备份按时间计划跑，安装/更新不自动备份，更新不再被备份卡住。
   useEffect(()=>{ void notifyAppReady() },[])
@@ -1164,14 +1162,6 @@ export default function App() {
     window.addEventListener('aihome:theme-pack',on)
     return ()=>{disposed=true;window.removeEventListener('aihome:theme-pack',on)}
   },[])
-  useEffect(()=>{
-    if(!sidebarOpen)return
-    const inside=(target:EventTarget|null)=>target instanceof Element&&!!target.closest('.app-sidebar,.sidebar-edge-handle')
-    const onDown=(e:PointerEvent)=>{if(!inside(e.target))setSidebarOpen(false)}
-    document.addEventListener('pointerdown',onDown)
-  const unregister=pushBackHandler(()=>{setSidebarOpen(false);return true})
-    return ()=>{document.removeEventListener('pointerdown',onDown);unregister()}
-  },[sidebarOpen])
   // 工具/设置之间的返回：从设置页打开的工具，关闭后回到设置；其余回到房间。
   // 注意：这两个 effect 必须留在 App 顶层，不能写进上面的抽屉 effect 里（会触发 Invalid hook call）。
   useEffect(() => { if (!activeTool && toolReturnToSettings) { setPage('settings'); setToolReturnToSettings(false) } }, [activeTool, toolReturnToSettings])
@@ -1287,7 +1277,7 @@ export default function App() {
   // 不会被服务端 v2->v3 迁移填回默认助手。
   // 不再合并保留了却在重存时丢掉。已知字段永远以本机 state 为准。
   const cloudExtrasRef = useRef<Record<string,any>>({})
-  const getSnapshot = useCallback(() => ({ ...cloudExtrasRef.current, version: 3, themePrefs, assistants, messages, conversations, activeConversationIds, modelConfig, memory, memoryEntries, prompt, characters, userSettings, worldEntries, worldbook, mcpConnections, projects, timeZone, modelProfiles, bindings, chatPool }), [themePrefs, assistants, messages, conversations, activeConversationIds, modelConfig, memory, memoryEntries, prompt, characters, userSettings, worldEntries, worldbook, mcpConnections, projects, timeZone, modelProfiles, bindings, chatPool])
+  const getSnapshot = useCallback(() => ({ ...cloudExtrasRef.current, version: 3, themePrefs, assistants, messages, conversations, activeConversationIds, modelConfig, prompt, characters, userSettings, worldEntries, worldbook, mcpConnections, projects, timeZone, modelProfiles, bindings, chatPool }), [themePrefs, assistants, messages, conversations, activeConversationIds, modelConfig, prompt, characters, userSettings, worldEntries, worldbook, mcpConnections, projects, timeZone, modelProfiles, bindings, chatPool])
   // Keep the latest snapshot available without making the one-time cloud-load callback
   // change identity on every edit. Otherwise the session-check effect reloads stale cloud
   // state after every local change and can resurrect deleted conversations.
@@ -1314,6 +1304,8 @@ export default function App() {
     const exact = !!options?.exact
     bootLog('apply-snapshot',`conversations=${data?.conversations?'yes':'no'}`)
     if (data && typeof data === 'object' && !Array.isArray(data)) {
+      // memory/memoryEntries 仍算已知字段：旧快照带着时在此丢弃，绝不进
+      // extras 被 getSnapshot 原样带回重存（死状态复活的另一条路）。
       const knownFields = new Set(['version','themePrefs','assistants','messages','conversations','activeConversationIds','modelConfig','memory','memoryEntries','prompt','characters','userSettings','worldEntries','worldbook','mcpConnections','projects','timeZone','modelProfiles','bindings','chatPool'])
       cloudExtrasRef.current = Object.fromEntries(Object.entries(data).filter(([key]) => !knownFields.has(key) && key !== '__proto__' && key !== 'constructor' && key !== 'prototype'))
     }
@@ -1339,8 +1331,6 @@ export default function App() {
       if (value && typeof value === 'object') setter(exact ? mapped : (previous:any)=>({...previous,...mapped}))
       else if (exact) setter({})
     }
-    applyMap(data.memory, setMemory, assistantStateMap<string>([],data.memory,()=>'',v=>typeof v==='string'))
-    applyMap(data.memoryEntries, setMemoryEntries, assistantStateMap<MemoryEntry[]>([],data.memoryEntries,()=>[],Array.isArray))
     applyMap(data.prompt, setPrompt, assistantStateMap<string>([],data.prompt,()=>'',v=>typeof v==='string'))
     if (exact) {
       // 精确落卡：不 alignCardNames 补名，墓碑卡的空名保持空。
@@ -1533,8 +1523,6 @@ export default function App() {
           if (!hadPending) mirrorSkipNextRef.current.add(key)
           apply()
         }
-        if (!st.memory) { const v = read<Record<string,string>>('ai-home.memory',{}); if (Object.keys(v).length) hydrate('ai-home.memory',()=>setMemory(previous=>({...previous,...assistantStateMap<string>([],v,()=>'',x=>typeof x==='string')}))) }
-        if (!st.memoryEntries) { const v = read<Record<string,MemoryEntry[]>>('ai-home.memoryEntries',{}); if (Object.keys(v).length) hydrate('ai-home.memoryEntries',()=>setMemoryEntries(previous=>({...previous,...assistantStateMap<MemoryEntry[]>([],v,()=>[],Array.isArray)}))) }
         if (!st.prompt) { const v = read<Record<string,string>>('ai-home.prompt',{}); if (Object.keys(v).length) hydrate('ai-home.prompt',()=>setPrompt(previous=>({...previous,...assistantStateMap<string>([],v,()=>'',x=>typeof x==='string')}))) }
         if (!st.worldbook) { const v = read<Record<string,string>>('ai-home.worldbook',{}); if (Object.keys(v).length) hydrate('ai-home.worldbook',()=>setWorldbook(previous=>({...previous,...assistantStateMap<string>([],v,()=>'',x=>typeof x==='string')}))) }
         if (!st.characters) { const v = read<Record<string,CharacterCard>>('ai-home.characters',{}); if (Object.keys(v).length) hydrate('ai-home.characters',()=>setCharacters(previous=>alignCardNames({...previous,...v},assistantsRef.current))) }
@@ -1722,7 +1710,7 @@ export default function App() {
           queuedCloudSnapshot.current = null
           // 本地大聊天模式且大字段引用未变：只发轻字段，LocalBackend
           // 跳过大字段整包 IDB 重写。引用变了就发完整（去聊天）快照。
-          const HEAVY_SNAPSHOT_FIELDS = ['memory','memoryEntries','prompt','characters','worldEntries','worldbook','projects']
+          const HEAVY_SNAPSHOT_FIELDS = ['prompt','characters','worldEntries','worldbook','projects']
           const heavyUnchanged = isLocalMode() && largeChatEnabled() && savedHeavyRef.current
             && HEAVY_SNAPSHOT_FIELDS.every(f => nextSnapshot[f] === savedHeavyRef.current[f])
           const payloadState = heavyUnchanged
@@ -1802,7 +1790,7 @@ export default function App() {
     if(delay===0){void save();return}
     const timer=window.setTimeout(save,delay)
     return ()=>window.clearTimeout(timer)
-  }, [cloudReady, authStatus, getSnapshot, messages, conversations, activeConversationIds, modelConfig, memory, memoryEntries, prompt, characters, userSettings, worldEntries, worldbook, mcpConnections, assistants, ackTick, timeZone, fallBackToLocal, modelProfiles, bindings, chatPool, cloudRetryTick, mergeCloudIntoLocal, applySnapshot])
+  }, [cloudReady, authStatus, getSnapshot, messages, conversations, activeConversationIds, modelConfig, prompt, characters, userSettings, worldEntries, worldbook, mcpConnections, assistants, ackTick, timeZone, fallBackToLocal, modelProfiles, bindings, chatPool, cloudRetryTick, mergeCloudIntoLocal, applySnapshot])
 
   useEffect(() => {
     if (authStatus !== 'signedIn' || isLocalMode()) return
@@ -2016,8 +2004,6 @@ export default function App() {
     if(mirrorTimerRef.current!==undefined)window.clearTimeout(mirrorTimerRef.current)
     mirrorTimerRef.current=window.setTimeout(()=>flushMirrorsRef.current(),800)
   }
-  useEffect(() => { writeMirror('ai-home.memory', memory) }, [memory])
-  useEffect(() => { writeMirror('ai-home.memoryEntries', memoryEntries) }, [memoryEntries])
   useEffect(() => { writeMirror('ai-home.prompt', prompt) }, [prompt])
   useEffect(() => { writeMirror('ai-home.characters', characters) }, [characters])
   useEffect(() => { safeLocalSet(USER_SETTINGS_KEY, JSON.stringify(userSettings)) }, [userSettings])
@@ -4715,7 +4701,8 @@ export default function App() {
       // 停在过去，每 15 秒 force tick 反复打模型（checkpoint/routine 已有退避）。
       if(readLife(target).sentinel.nextCheckAt&&readLife(target).sentinel.nextCheckAt<=Date.now()){sentinelEvent(target,{type:'check-due'});recordLifeExecution(target,{source:'sentinel',status:'triggered',name:'哨兵检查',summary:'检查时钟到期，已推进下一次检查',nextWakeAt:readLife(target).sentinel.nextCheckAt})}
       // 工作流到点：调度内核唤醒，自由活动带工具回合，结束助手自己定下一次唤醒。
-      // 旧定时/闹钟先迁成工作流，触发统一在聊天窗口留细线条，他看得见。
+      // 旧定时/闹钟按唯一源 ID 逐条直迁工作流（容量满明确未迁、旧条目保留），
+      // 触发统一在聊天窗口留细线条，他看得见。
       migrateLegacyLifeToWorkflows(target)
       const dueWorkflows=dueLifeWorkflows(target)
       // 熔断账入口查（P2）：连败熔断期内不进回合烧量，到重试时刻自动放行。
@@ -4818,8 +4805,8 @@ export default function App() {
           return {actions:[]}
         }
       }
-      // 每日自定闹钟（旧10点论坛工作流迁移而来）到点：own-time 带工具回合，
-      // 助手自己去论坛/小游戏探索，回来在对话框生活化分享；不再走工作流三步。
+      // 每日 routine 只剩容量满/落盘失败的未迁条目走旧轨（dueRoutines
+      // 已按唯一源 ID 抑制已迁条目，同源不双跑）；迁成工作流的在上方跑。
       const routines=dueRoutines(target,Date.now(),localStorage,loadChatInjection(target,timeZone).timeZone)
       if(routines.length&&!pulseBusy(target)&&messagesAllowed&&backgroundGateOpen('own-time',target)){
         const conversation=workflowConversation(conversationsRef.current[target]||[],activeConversationIdsRef.current[target])
@@ -5071,8 +5058,13 @@ export default function App() {
           // sleeping 状态不被 new-day 提前翻掉。
           const today=new Date().toDateString()
           if(today!==lastForegroundDay){lastForegroundDay=today;sentinelEvent(a.id,{type:'new-day'})}
-          if(readLife(a.id).sentinel.state==='sleeping'&&sentinelEvent(a.id,{type:'morning'}).action==='morning')
-            setCheckpoint(a.id,{goal:'早上查天气提醒穿衣',reason:'他醒了，查今天天气，天气不好提醒多穿',wakeInMinutes:1})
+          if(readLife(a.id).sentinel.state==='sleeping'&&sentinelEvent(a.id,{type:'morning'}).action==='morning'){
+            // 新晨间任务走现行工作流创建路径（同 set_alarm），不再写
+            // 单槽 checkpoint 覆盖已有闹钟；同日确定性 id 幂等，容量满
+            // 明示进执行账，不静默丢、也不退回旧轨。
+            const morning=createLifeWorkflow(a.id,{id:'morning-weather-'+new Date().toDateString(),name:'早上查天气提醒穿衣',source:'assistant',description:'他醒了，查今天天气，天气不好提醒多穿',trigger:{type:'once',time:'',days:[]},nextWakeInMinutes:1,nextWakeReason:'他醒了，查今天天气，天气不好提醒多穿',deleteAfterRun:true,steps:[{kind:'wake',text:'到点唤醒：他醒了，查今天天气'},{kind:'free',text:'早上查天气提醒穿衣；天气不好提醒多穿'},{kind:'report',text:'回来汇报，并决定需不需要下一次主动唤醒'}]})
+            if(!morning)recordLifeExecution(a.id,{source:'workflow',status:'failed',name:'早上查天气提醒穿衣',summary:'工作流已满20条，晨间任务未创建（未退回旧闹钟轨）'})
+          }
         }
       }
       sync()
@@ -5894,7 +5886,7 @@ export default function App() {
     }
     setPerson(owner)
     setChatError('')
-    if(openChat){setPage('phone');setActiveTool('');setChatOpen(true);setSidebarOpen(false)}
+    if(openChat){setPage('phone');setActiveTool('');setChatOpen(true)}
   }
   function drawerSwitch(id:string,owner=person){
     const target=conversationsRef.current[owner]?.find(c=>c.id===id&&!c.archived)
@@ -6316,12 +6308,18 @@ export default function App() {
       workflows={workflows}
       onTrialRun={trialRunAlarm}
       onMigrate={async()=>{
-        const {migrated,skipped}=migrateWorkflowsToAlarms(readWorkflows())
-        for(const a of assistantsRef.current)migrateLegacyLifeToWorkflows(a.id)
+        // 直迁 life.workflows（不经 routine/checkpoint 中转）；逐条落盘
+        // 确认后才停用旧条目，容量满的明确报未迁且旧条目保持启用。
+        const {migrated,already,unmigrated,skipped}=await migrateWorkflowsToLifeWorkflows(readWorkflows())
+        const legacyUnmigrated=assistantsRef.current.flatMap(a=>migrateLegacyLifeToWorkflows(a.id).unmigrated)
         setWorkflows(readWorkflows())
-        return migrated.length
-          ? '已转 '+migrated.length+' 个为工作流（'+migrated.map(m=>m.kind==='routine'?m.name+' 每天 '+m.time:m.name).join('、')+'），旧数据保留。'+(skipped.length?'另有 '+skipped.length+' 个手动/已停用的未转。':'')
-          : '没有可转的启用中旧工作流。'+WORKFLOW_RETIRED_NOTE
+        const done=[...migrated,...already]
+        const parts=[]
+        if(done.length)parts.push('已转 '+done.length+' 个为工作流（'+done.map(m=>m.trigger?.type==='daily'?m.name+' 每天 '+m.time:m.name).join('、')+'），旧数据保留。')
+        const pending=[...unmigrated,...legacyUnmigrated]
+        if(pending.length)parts.push('未迁 '+pending.length+' 个：'+pending.map(m=>'「'+m.name+'」'+(m.message||(m.reason==='capacity'?'工作流已满20条，未迁，旧条目保持启用':'未迁，旧条目保持启用'))).join('；')+'。删掉一条工作流后再点转换即可。')
+        if(skipped.length)parts.push('另有 '+skipped.length+' 个手动/已停用的未转。')
+        return parts.length?parts.join(''):'没有可转的启用中旧工作流。'+WORKFLOW_RETIRED_NOTE
       }}
     />}
     pending={pendingSends[pendingScopeKey(person,activeConversationIds[person]||'')]}

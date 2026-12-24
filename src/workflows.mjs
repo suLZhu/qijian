@@ -1,12 +1,10 @@
-// Workflow definitions and occurrence claims are one local record per workflow.
-// A claim is saved before executing anything; a crash never replays that slot.
+// 旧工作流定义的老格式解析与历史展示：执行器已退役（调度走 autonomyLife
+// 自定闹钟/哨兵），这里只保留读写、校验、摘要与恢复清洗。
 import {HEAVY_LOCAL_MERGED_EVENT,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
 import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
 export const WORKFLOW_EVENT='qijian:workflows-updated'
 export const WORKFLOW_STORAGE_KEY='ai-home.workflows.v1'
-const live=new Map()
 const DAY=86_400_000
-const STALE=20*60_000
 const MAX_WORKFLOWS=120
 const minuteUnits={minutes:60_000,hours:3_600_000,days:DAY}
 const text=(value,max)=>typeof value==='string'?value.trim().slice(0,max):''
@@ -31,10 +29,6 @@ function show(row){
 }
 export function readWorkflows(storage=globalThis.localStorage){
   try{return readRaw(storage).map(show).filter(Boolean)}catch{return []}
-}
-function activeFor(storage,id){
-  const set=live.get(storage)
-  return set?.get(id)
 }
 function changed(storage,id){
   if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(WORKFLOW_EVENT,{detail:{id}}))
@@ -169,52 +163,13 @@ export function saveWorkflow(draft,storage=globalThis.localStorage,now=Date.now(
   // interval cadence; it does not reopen a slot already consumed that day.
   if(previous&&(JSON.stringify(previous.trigger)!==JSON.stringify(trigger)||!previous.enabled&&row.enabled))row._triggerSince=now
   write(storage,previous?rows.map(old=>old?.id===id?row:old):[...rows,row],id)
-  if(!row.enabled)activeFor(storage,id)?.abort()
   return show(row)
 }
 export function deleteWorkflow(id,storage=globalThis.localStorage){
   const rows=readRaw(storage),next=rows.filter(row=>row?.id!==id)
   if(next.length===rows.length)return false
   write(storage,next,id)
-  activeFor(storage,id)?.abort()
   return true
-}
-const wallFormatters=new Map()
-function wallParts(at,timeZone){
-  let f=wallFormatters.get(timeZone||'')
-  if(!f){f=new Intl.DateTimeFormat('en-CA',{...(timeZone?{timeZone}:{}),year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});wallFormatters.set(timeZone||'',f)}
-  return Object.fromEntries(f.formatToParts(at).map(part=>[part.type,part.value]))
-}
-function slotOf(row,now,timeZone,lastUserAt){
-  const {trigger}=row
-  if(trigger.type==='manual')return ''
-  const since=millis(row._triggerSince,millis(row.createdAt,now))
-  if(now<since)return ''
-  if(trigger.type==='interval'){
-    const period=trigger.amount*minuteUnits[trigger.unit]
-    const n=Math.floor((now-since)/period)
-    return n>=1?'interval:'+since+':'+(since+n*period):''
-  }
-  const {year,month,day,hour,minute}=wallParts(now,timeZone)
-  const hhmm=hour+':'+minute
-  if(trigger.type==='daily'){
-    if(hhmm<trigger.time)return ''
-    const date=year+'-'+month+'-'+day
-    const dayOfWeek=new Date(date+'T00:00:00Z').getUTCDay()
-    if(trigger.days.length&&!trigger.days.includes(dayOfWeek))return ''
-    // No replay of missed prior days; on a DST fold the same date is one slot.
-    const oldest=wallParts(since,timeZone)
-    if(date===oldest.year+'-'+oldest.month+'-'+oldest.day&&trigger.time<oldest.hour+':'+oldest.minute)return ''
-    return 'daily:'+date
-  }
-  if(trigger.type==='silence'){
-    const last=millis(lastUserAt,0)
-    if(!last||last>now||now-Math.max(last,since)<trigger.hours*minuteUnits.hours)return ''
-    const a=trigger.quietStart,b=trigger.quietEnd
-    if(a&&b&&a!==b&&(a<b?(hhmm>=a&&hhmm<b):(hhmm>=a||hhmm<b)))return ''
-    return 'silence:'+last
-  }
-  return ''
 }
 function alreadyClaimed(previous,slot){
   if(typeof previous!=='string')return false
@@ -228,164 +183,6 @@ function alreadyClaimed(previous,slot){
     return oldSince===since&&Number(oldAt)>=Number(at)
   }
   return false
-}
-const skip=reason=>({status:'skipped',reason})
-function detailOf(error){return text(error instanceof Error?error.message:String(error||'运行失败'),500)||'运行失败'}
-
-async function runClaim({id,execute,finalize,manual=false,now=Date.now(),timeZone,lastUserAt,storage}){
-  let controller,runId
-  const listeners=[]
-  try{
-    let rows=readRaw(storage),row=rows.find(item=>item?.id===id)
-    const workflow=show(row)
-    if(!workflow)return skip('not-found')
-    if(!workflow.enabled&&!manual)return skip('disabled')
-    if(activeFor(storage,id))return skip('running')
-    if(row.lastRun?.status==='running'){
-      if(now-row.lastRun.at<STALE)return skip('running')
-      row={...row,_claim:undefined,lastRun:{at:row.lastRun.at,status:'failed',detail:'上次运行中断，未自动重试'}}
-      rows=rows.map(item=>item?.id===id?row:item)
-      write(storage,rows,id)
-    }
-    // Fail closed on malformed stored metadata, without deleting it.
-    workflow.steps=normalizeSteps(workflow.steps)
-    if(workflow.createdBy==='assistant'&&workflow.steps.some(step=>step.type==='tools'))invalid('助手不能为自己授予定时工具权限')
-    workflow.trigger=normalizeTrigger(workflow.trigger)
-    const slot=manual?'manual:'+makeId():slotOf({...row,trigger:workflow.trigger},now,timeZone,lastUserAt)
-    if(!slot)return skip('not-due')
-    if(!manual&&alreadyClaimed(row._automaticSlots?.[row.trigger.type],slot))return skip('already-claimed')
-    runId='workflow:'+row.id+':'+slot
-    const claimed={...row,lastRun:{at:now,status:'running'},_claim:runId,
-      ...(!manual?{_automaticSlots:{...row._automaticSlots,[row.trigger.type]:slot}}:{})}
-    controller=new AbortController()
-    if(!live.has(storage))live.set(storage,new Map())
-    live.get(storage).set(id,controller)
-    // claim 查落盘返回值（P1-16）：skipped-unwarmed/superseded =
-    // 认领没真落盘，崩溃后时隙会重放——不执行，明示跳过。
-    const claimStatus=await write(storage,rows.map(item=>item?.id===id?claimed:item),id)
-    if(claimStatus==='skipped-unwarmed'||claimStatus==='superseded')
-      return skip('claim-not-persisted')
-    if(readRaw(storage).find(item=>item?.id===id)?._claim!==runId)
-      return skip('claim-not-persisted')
-    const check=()=>{
-      const latest=readRaw(storage).find(item=>item?.id===id)
-      if(!latest||(!latest.enabled&&workflow.enabled)||latest._claim!==runId)controller.abort()
-      controller.signal.throwIfAborted()
-    }
-    if(typeof window!=='undefined'){
-      const observe=event=>{
-        if(event.type==='storage'&&event.key!==null&&event.key!==WORKFLOW_STORAGE_KEY)return
-        try{check()}catch{controller.abort()}
-      }
-      for(const event of ['storage',WORKFLOW_EVENT]){
-        window.addEventListener(event,observe)
-        listeners.push(()=>window.removeEventListener(event,observe))
-      }
-    }
-    let status='success',detail,index=0
-    const stepResults=[]
-    try{
-      for(;index<workflow.steps.length;index++){
-        check()
-        const step=workflow.steps[index]
-        const result=await execute(workflow,step,runId,index,controller.signal,[...stepResults])
-        const receipt=stepReceipt(step,index,'success',result)
-        stepResults.push(receipt)
-        if(receipt.detail)detail=receipt.detail
-      }
-      check()
-    }catch(error){
-      status='failed';detail=controller.signal.aborted?'工作流已停用或删除':detailOf(error)
-      if(workflow.steps[index])stepResults.push(stepReceipt(workflow.steps[index],index,'failed',detail))
-      for(let i=index+1;i<workflow.steps.length;i++)stepResults.push(stepReceipt(workflow.steps[i],i,'skipped'))
-    }
-    // The response handoff is not a tool step. A failed reply must never reopen
-    // the occurrence or retry something that may already have been published.
-    if(status==='success'&&finalize&&!controller.signal.aborted){
-      try{
-        const note=await finalize(workflow,runId,stepResults,controller.signal)
-        if(typeof note==='string'&&note)detail=text(note,500)
-      }catch{
-        if(!controller.signal.aborted)detail='工具步骤已记录；助手没有回话，未重跑工具。'
-      }
-    }
-    const latest=readRaw(storage)
-    if(latest.some(item=>item?.id===id&&item._claim===runId)){
-      const finish=(rows,logs)=>rows.map(item=>item?.id===id&&item._claim===runId?{
-        ...item,lastRun:{at:now,status,...(detail?{detail}:{}),...(logs&&stepResults.length?{stepResults}:{})},
-      }:item)
-      try{
-        const finishStatus=await write(storage,boundedRunDetails(finish(latest,true),id),id)
-        if(finishStatus==='skipped-unwarmed'||finishStatus==='superseded')
-          detail=(detail?detail+'；':'')+'运行记录未落盘（'+finishStatus+'），时隙认领仍在不重放'
-      }catch{try{await write(storage,finish(latest,false),id)}catch{}}
-    }
-    return {status,runId,...(detail?{detail}:{})}
-  }catch(error){return {status:'failed',...(runId?{runId}:{}),detail:detailOf(error)}}
-  finally{
-    listeners.forEach(remove=>remove())
-    if(controller&&activeFor(storage,id)===controller){
-      const set=live.get(storage)
-      set.delete(id)
-      if(!set.size)live.delete(storage)
-    }
-  }
-}
-// Keep only the latest detailed receipt per workflow and bound aggregate
-// log bytes. The chat outbox and successful occurrence claim stay separate.
-function boundedRunDetails(rows, newestId) {
-  let remaining=350_000
-  const sorted=[...rows].sort((a,b)=>Number(b?.id===newestId)-Number(a?.id===newestId)||(b?.lastRun?.at||0)-(a?.lastRun?.at||0))
-  const keep=new Set()
-  for(const row of sorted){
-    if(!Array.isArray(row?.lastRun?.stepResults))continue
-    const size=JSON.stringify(row.lastRun.stepResults).length
-    if(size<=remaining){keep.add(row.id);remaining-=size}
-  }
-  return rows.map(row=>{
-    if(!row?.lastRun?.stepResults||keep.has(row.id))return row
-    const {stepResults,...lastRun}=row.lastRun
-    return {...row,lastRun}
-  })
-}
-function stepReceipt(step,index,state,result){
-  const raw=step.type==='fixed'?step.text:'prompt' in step?step.prompt:''
-  const instruction=text(raw,12_000)
-  const kind=['chat','background','memory'].includes(result?.kind)?result.kind:'none'
-  const detail=text(typeof result==='string'?result:result?.detail,500)
-  const output=text(result?.output,3600)
-  const conversationId=text(result?.conversationId,300),deliveryId=text(result?.deliveryId,400)
-  const conversationTitle=text(result?.conversationTitle,160)
-  return {index,id:step.id,type:step.type,status:state,kind,
-    ...(result?.toolEvidence===true?{toolEvidence:true}:{}),...(result?.assistantAcknowledged===true?{assistantAcknowledged:true}:{}),
-    ...(instruction?{instruction,instructionClipped:raw.trim().length>instruction.length}:{}),
-    ...(detail?{detail}:{}),...(output?{output,outputClipped:result.output.trim().length>output.length}:{}),
-    ...(kind==='chat'&&conversationId&&deliveryId?{conversationId,deliveryId,conversationTitle}:{}),
-  }
-}
-
-export async function runWorkflow(options){
-  const storage=options.storage??globalThis.localStorage
-  const run=()=>runClaim({...options,storage})
-  const locks=globalThis.navigator?.locks
-  if(locks?.request){
-    try{return await locks.request('qijian-workflow:'+options.id,{ifAvailable:true},lock=>lock?run():skip('running'))}
-    catch(error){return {status:'failed',detail:detailOf(error)}}
-  }
-  return run()
-}
-export async function tickWorkflows({execute,finalize,environment,storage=globalThis.localStorage,now=Date.now()}){
-  const results=[]
-  // Serial execution avoids starting another workflow against the same chat
-  // while the previous workflow is still writing. All due checks share now.
-  for(const row of readWorkflows(storage).filter(row=>row.enabled&&row.trigger.type!=='manual')){
-    try{
-      const env=environment(row.assistantId)
-      if(!env)continue
-      results.push({id:row.id,...await runWorkflow({id:row.id,execute,finalize,storage,now,timeZone:env.timeZone,lastUserAt:env.lastUserAt})})
-    }catch(error){results.push({id:row.id,status:'failed',detail:detailOf(error)})}
-  }
-  return results
 }
 export function workflowTriggerSummary(trigger){
   if(trigger.type==='daily')return (trigger.days.length?'周'+trigger.days.map(d=>'日一二三四五六'[d]).join('、'):'每天')+' '+trigger.time
