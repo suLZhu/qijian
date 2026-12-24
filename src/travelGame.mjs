@@ -1,6 +1,7 @@
 import { isRestoreWriteGateActive, isRestoreCommittedAwaitingReload, leftoverRestoreJournal } from './restoreWriteGate.mjs'
 import { cleanupMessageText } from './messageCleanup.mjs'
 import { stripTagletCards } from './tagletCards.mjs'
+import { OVER_LIMIT_ACCEPT_FACTOR, gameWriteBudget, jsonSize, dropCountToFit, trimNotice, evictNotice } from './gameQuota.mjs'
 
 // All travel material is either original UI worldbuilding or a personal local
 // import. Nothing here is an instruction for ordinary chat, recall, or memory.
@@ -15,7 +16,7 @@ export const TRAVEL_THEMES=[
 ]
 const MAX_TRIPS=120,MAX_TURNS=120,MAX_THEMES=20,MAX_POSTCARDS=3000
 // 存档字节上限：旅行册不与聊天抢 localStorage 配额，超了明示整理而不是顶爆配额。
-const MAX_TRAVEL_BYTES=2*1024*1024
+const MAX_TRAVEL_BYTES=1536*1024
 const str=(v,max=200)=>typeof v==='string'&&!!v.trim()&&v.length<=max
 const obj=v=>!!v&&typeof v==='object'&&!Array.isArray(v)
 const time=v=>Number.isFinite(v)&&v>=0
@@ -37,20 +38,51 @@ function validTrip(t){
   if(!t.turns.every(turn=>validTurn(turn,t.players))||!uniq(t.turns.map(turn=>turn.id)))return false
   return t.turns.every((turn,i)=>(i===t.turns.length-1&&t.finishedAt===null)||pendingTravelPlayers(t,turn).length===0)
 }
-export function validTravelState(s){
-  if(!obj(s)||s.version!==1||!Array.isArray(s.themes)||s.themes.length>MAX_THEMES||!s.themes.every(validTheme)||!uniq([...TRAVEL_THEMES,...s.themes].map(t=>t.id))||!Array.isArray(s.trips)||s.trips.length>MAX_TRIPS||!s.trips.every(validTrip)||!uniq(s.trips.map(t=>t.id))||!Array.isArray(s.postcards)||s.postcards.length>MAX_POSTCARDS)return false
+// 存量超上限不判损坏（P2-1）：形状成立但条数超限时读侧裁剪保留最近
+// （进行中旅程必留、孤儿/重复明信片一并整理），备份校验/恢复/自动
+// 备份同一 valid 口径；超过 10 倍仍判损坏。
+function normalizeTravelState(s){
+  if(!obj(s)||s.version!==1||!Array.isArray(s.themes)||s.themes.length>MAX_THEMES*OVER_LIMIT_ACCEPT_FACTOR
+    ||!s.themes.every(validTheme)||!uniq([...TRAVEL_THEMES,...s.themes].map(t=>t.id))
+    ||!Array.isArray(s.trips)||s.trips.length>MAX_TRIPS*OVER_LIMIT_ACCEPT_FACTOR||!s.trips.every(validTrip)
+    ||!uniq(s.trips.map(t=>t.id))||!Array.isArray(s.postcards)
+    ||s.postcards.length>MAX_POSTCARDS*OVER_LIMIT_ACCEPT_FACTOR)return null
   const opens=s.trips.filter(t=>t.finishedAt===null)
-  if(s.activeId===null?opens.length!==0:opens.length!==1||opens[0].id!==s.activeId)return false
-  const keys=new Set()
-  for(const card of s.postcards){
-    if(!obj(card)||!str(card.id,128)||!str(card.tripId,128)||!str(card.turnId,128)||!time(card.at))return false
-    const trip=s.trips.find(t=>t.id===card.tripId),turn=trip?.turns.find(t=>t.id===card.turnId)
-    const key=JSON.stringify([card.tripId,card.turnId])
-    if(!turn||!turn.replies.length||pendingTravelPlayers(trip,turn).length||keys.has(key))return false
-    keys.add(key)
+  if(s.activeId===null?opens.length!==0:opens.length!==1||opens[0].id!==s.activeId)return null
+  if(!s.postcards.every(card=>obj(card)&&str(card.id,128)&&str(card.tripId,128)&&str(card.turnId,128)&&time(card.at)))return null
+  const parts=[]
+  let themes=s.themes,trips=s.trips,postcards=s.postcards
+  if(themes.length>MAX_THEMES){parts.push('私人主题 '+themes.length+'→'+MAX_THEMES+' 个');themes=themes.slice(0,MAX_THEMES)}
+  if(trips.length>MAX_TRIPS){
+    const finished=[...trips].filter(t=>t.finishedAt!==null).sort((a,b)=>b.startedAt-a.startedAt)
+    const keep=new Set([...opens,...finished.slice(0,MAX_TRIPS-opens.length)].map(t=>t.id))
+    parts.push('旅行册 '+trips.length+'→'+MAX_TRIPS+' 趟')
+    trips=trips.filter(t=>keep.has(t.id))
   }
-  return uniq(s.postcards.map(c=>c.id))
+  // 明信片指向未完成轮次/重复仍是伪造判损坏；只有旅程裁剪造成的
+  // 孤儿卡才整理掉，无裁剪的孤儿同样判损坏（备份形状检查不放松）。
+  const tripsTrimmed=trips.length!==s.trips.length
+  const tripById=new Map(trips.map(t=>[t.id,t]))
+  const seenCards=new Set(),seenIds=new Set(),usable=[]
+  for(const card of postcards){
+    const key=JSON.stringify([card.tripId,card.turnId])
+    if(seenCards.has(key)||seenIds.has(card.id))return null
+    const trip=tripById.get(card.tripId),turn=trip?.turns.find(v=>v.id===card.turnId)
+    if(!turn){if(!tripsTrimmed)return null;continue}
+    if(!turn.replies.length||pendingTravelPlayers(trip,turn).length)return null
+    seenCards.add(key);seenIds.add(card.id);usable.push(card)
+  }
+  if(usable.length!==postcards.length)parts.push('无效明信片整理掉 '+(postcards.length-usable.length)+' 张')
+  postcards=usable
+  if(postcards.length>MAX_POSTCARDS){
+    parts.push('明信片 '+postcards.length+'→'+MAX_POSTCARDS+' 张')
+    postcards=[...postcards].sort((a,b)=>b.at-a.at).slice(0,MAX_POSTCARDS)
+  }
+  return {state:parts.length?{...s,themes,trips,postcards}:s,parts}
 }
+export function validTravelState(s){return normalizeTravelState(s)!==null}
+let storageNotice=''
+export const travelStorageNotice=()=>storageNotice
 const empty=()=>({version:1,themes:[],activeId:null,trips:[],postcards:[]})
 const id=()=>globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)
 export function readTravelState(storage=globalThis.localStorage){
@@ -58,20 +90,45 @@ export function readTravelState(storage=globalThis.localStorage){
   if(raw===null)return empty()
   let state
   try{state=JSON.parse(raw)}catch{throw Error('旅行存档损坏，未覆盖原文，请从备份恢复')}
-  if(!validTravelState(state))throw Error('旅行存档格式异常，未覆盖原文，请从备份恢复')
-  return state
+  const normalized=normalizeTravelState(state)
+  if(!normalized)throw Error('旅行存档格式异常，未覆盖原文，请从备份恢复')
+  if(normalized.parts.length)storageNotice=trimNotice('旅行',normalized.parts)
+  return normalized.state
 }
 function checkWrite(storage){
   if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(storage))throw Error('备份恢复尚未结束，旅行暂不能发送或保存')
 }
 function write(storage,state){
   checkWrite(storage)
-  if(!validTravelState(state))throw Error('无效旅行存档，未写入')
-  const raw=JSON.stringify(state)
-  if(raw.length>MAX_TRAVEL_BYTES)throw Error('旅行册存档已达上限，请在旅行册删除旧旅程整理后再继续，未覆盖已有记录')
+  const normalized=normalizeTravelState(state)
+  if(!normalized)throw Error('无效旅行存档，未写入')
+  // 字节超限先淘汰最旧的已结束旅程（连带明信片，进行中永不淘汰，
+  // 保留最近），再淘汰最旧明信片；预算含四游戏总和（P2-2）。
+  let next=normalized.state,raw=JSON.stringify(next)
+  const budget=gameWriteBudget(storage,TRAVEL_KEY,MAX_TRAVEL_BYTES)
+  const evicted=[]
+  while(raw.length>budget){
+    const finished=next.trips.filter(t=>t.finishedAt!==null).sort((a,b)=>a.startedAt-b.startedAt)
+    if(finished.length){
+      const cardSize=new Map()
+      for(const card of next.postcards)cardSize.set(card.tripId,(cardSize.get(card.tripId)||0)+jsonSize(card)+1)
+      const drop=Math.max(1,dropCountToFit(raw.length,budget,finished.map(t=>jsonSize(t)+(cardSize.get(t.id)||0))))
+      const dropIds=new Set(finished.slice(0,drop).map(t=>t.id))
+      evicted.push('已结束旅程最旧 '+drop+' 趟')
+      next={...next,trips:next.trips.filter(t=>!dropIds.has(t.id)),postcards:next.postcards.filter(c=>!dropIds.has(c.tripId))}
+    }else if(next.postcards.length){
+      const sorted=[...next.postcards].sort((a,b)=>b.at-a.at)
+      const drop=Math.max(1,dropCountToFit(raw.length,budget,sorted.slice().reverse().map(jsonSize)))
+      evicted.push('明信片最旧 '+drop+' 张')
+      next={...next,postcards:sorted.slice(0,sorted.length-drop)}
+    }else break
+    raw=JSON.stringify(next)
+  }
+  if(raw.length>budget)throw Error('旅行册存档已达上限（四游戏总预算已满），请在旅行册删除旧旅程或整理其他游戏后再继续，未覆盖已有记录')
   storage.setItem(TRAVEL_KEY,raw)
+  storageNotice=evicted.length?evictNotice('旅行',evicted):''
   if(typeof window!=='undefined')window.dispatchEvent(new Event(TRAVEL_EVENT))
-  return state
+  return next
 }
 function current(state,tripId){
   const trip=state.trips.find(t=>t.id===tripId&&t.id===state.activeId)

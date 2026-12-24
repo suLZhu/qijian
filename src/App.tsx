@@ -133,7 +133,7 @@ import { LOCAL_MEMORY_RULES_CHANGED, collectLocalMemoryMaterial, hasExplicitReme
 import { observeAuxiliaryRequest, resolveAuxiliarySlot, shouldRedactOrganizeAmounts, noThinkingParams, organizeBudgetState } from './auxiliaryModel.mjs'
 import { selectMemoryRecall } from './memoryRecall.mjs'
 import { validateBackgroundOutput, validateBackgroundText, deliverValidatedBackgroundText, withBackgroundTimeout, readStreamChunkWithIdleTimeout, BACKGROUND_STREAM_IDLE_MS, nextBackgroundFailure, backgroundRetryGate } from './backgroundOutput.mjs'
-import { createChatStreamEndTracker, shouldResetStuckSend } from './chatSendState.mjs'
+import { createChatStreamEndTracker, shouldResetStuckSend, runWithPipelineTimeout, STREAM_MAX_DELTA_CHARS } from './chatSendState.mjs'
 import { readVectorConfig, resolveVectorTarget, vectorModelKey, embedQuery, rerankDocuments, vectorStore, sharedVectorIndexer, syncVectorIndex, messageVectorItems, memoryVectorItems, runHistoryPreRetrieval, buildRecallDebugRecord, appendRecallDebug, semanticHits } from './vectorRecall.mjs'
 import {chooseChatLookupQuery,findOldChatHook} from './oldChatHooks.mjs'
 import {lifeMemorySelection,updateLifeMemory} from './lifeMemory.mjs'
@@ -1394,16 +1394,28 @@ export default function App() {
   // 用户看数字二次确认，再带 shrinkAck 回显重发；取消返回原 409，
   // 调用方按失败处理、云端原文不动。
   const forcePutCloudState=useCallback(async(state:any,forceIntent:string)=>{
-    const put=(shrinkAck?:any)=>apiFetch('/api/state',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({state,force:true,forceIntent,forceAt:Date.now(),...(shrinkAck?{shrinkAck}:{})})})
+    const extra:any={}
+    const put=()=>apiFetch('/api/state',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({state,force:true,forceIntent,forceAt:Date.now(),...extra})})
     let response=await put()
-    if(response.status===409){
+    // 409 二次确认可链式出现（缩水清单 / 双损坏重立峰值），逐个
+    // 给用户看明示文案，确认才带回显重发；取消返回原 409。
+    for(let round=0;round<3&&response.status===409;round++){
       let body:any=null
       try{body=await response.clone().json()}catch{/* 非 JSON */}
       if(body?.code==='force-shrink'&&body.shrink){
         const shrink=body.shrink
         const confirmed=await confirmDialog({title:'确认覆盖云端？',message:'这次覆盖会让'+shrinkSummary(shrink)+'。确认以本机数据覆盖云端吗？取消则保留云端原文。',confirmLabel:'确认覆盖',cancelLabel:'取消，保留云端'})
-        if(confirmed)response=await put(shrinkAckList(shrink))
-      }
+        if(!confirmed)break
+        extra.shrinkAck=shrinkAckList(shrink)
+        response=await put()
+      }else if(body?.code==='force-peaks-reset'){
+        // 快照与高水位双损坏且备份恢复不到峰值（P2-9）：重立峰值
+        // 清零累计缩水历史，必须明示确认，不静默清。
+        const confirmed=await confirmDialog({title:'云端历史记录也损坏',message:(body.error||'云端快照与缩水高水位记录都已损坏，历史峰值无法恢复。')+'确认以本机数据修复云端并重立高水位吗？取消则保留云端原文。',confirmLabel:'确认修复并重立',cancelLabel:'取消，保留云端'})
+        if(!confirmed)break
+        extra.confirmPeaksReset=true
+        response=await put()
+      }else break
     }
     return response
   },[])
@@ -2262,7 +2274,11 @@ export default function App() {
   // 回复已发完/未发完都停在停止方块、发不了下一条。包装层只在本回合
   // 确实置过 busy 且 finally 没跑（abort 条目还在）时兜底复位；
   // 入口时别人在跑（后台自主回合占用）绝不清别人的 busy，finally 已
-  // 复位时也不碰紧接着开始的下一回合。其余抛错原样上抛，语义不变。
+  // 复位时也不碰紧接着开始的下一回合。
+  // P2-6d：send 永不抛错。try 前、abort 条目建立前抛错此前原样
+  // 上抛，个别调用方未 catch 成 unhandled rejection（组件修复
+  // void 调用、提交入口等）；现在统一收成 'fail' 并明示错误，
+  // 调用方按状态码走既有失败路径（agent 调用方自会抛自己的错）。
   async function send(...args: Parameters<typeof sendTurn>): Promise<'ok'|'fail'|'noop'> {
     const options = args[2] ?? {}
     const target = options.assistantId ?? person
@@ -2273,7 +2289,11 @@ export default function App() {
       return await sendTurn(...args)
     } catch (error) {
       const stuck = sendAbortRef.current[scope]
-      if (!shouldResetStuckSend({ wasBusyAtEntry, hasAbortEntry: !!stuck })) throw error
+      if (!shouldResetStuckSend({ wasBusyAtEntry, hasAbortEntry: !!stuck })) {
+        genDebug('send_preflight_failed', { person: target, conversationId, wasBusyAtEntry, error: error instanceof Error ? error.message : String(error) })
+        if (!options.agent) setChatError('发送准备失败：' + (error instanceof Error ? error.message : '请重试'), scope)
+        return 'fail'
+      }
       delete sendAbortRef.current[scope]
       delete sendingRef.current[scope]
       setSendingScopes(prev => ({ ...prev, [scope]: false }))
@@ -3382,6 +3402,8 @@ export default function App() {
             if(streamEnd.expired()){void reader.cancel().catch(()=>{});break}
             const {value,done}=await readStreamChunkWithIdleTimeout(reader,Math.max(1,streamEnd.idleBudgetMs(BACKGROUND_STREAM_IDLE_MS)))
             buffer+=done?decoder.decode()+'\n':decoder.decode(value,{stream:true})
+            // P2-6a：单行无换行无限涨同样封顶，不等解析出 chunk。
+            if(buffer.length>STREAM_MAX_DELTA_CHARS+65536){void reader.cancel().catch(()=>{});throw new Error('模型输出超过单轮上限（'+STREAM_MAX_DELTA_CHARS+' 字），已停止接收；已收到的部分保留，可重新生成。')}
             const lines=buffer.split(/\r?\n/)
             buffer=lines.pop()||''
             for(const line of lines){
@@ -3396,17 +3418,22 @@ export default function App() {
           usageTotals=summarizeUsageRounds(usageRounds)
           if(options.agent)reportLocalAgentUsage(options.agent.id,{...usageTotals,rounds:usageRounds.map(item=>({...item})),ledgerRunId:options.agent.id,model:roundUsage.model,at:new Date().toISOString()})
         }const finish=chunk.choices?.[0]?.finish_reason??chunk.choices?.[0]?.finishReason;if(typeof finish==='string'&&finish)agentFinishReason=finish;const delta=chunk.choices?.[0]?.delta;const thinkPiece=(delta as any)?.reasoning_content ?? (delta as any)?.reasoning;if(typeof thinkPiece==='string'&&thinkPiece){if(!delta?.content)reportNativeGeneration('thinking');if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:showLiveReply?'streaming':'buffering'}))}thinking+=reasoningCleanup.push(thinkPiece);queueStreamPaint(answer,thinking)}const piece=delta?.content;if(typeof piece==='string'&&piece){reportNativeGeneration('output');if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:showLiveReply?'streaming':'buffering'}))}const cleanPiece=contentCleanup.push(piece);roundText+=cleanPiece;answer+=cleanPiece;options.onAnswerDelta?.(answer);{const _now=Date.now();if(_now-lastStreamLog>2000){lastStreamLog=_now;genDebug('stream_receiving',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,len:answer.length})}queueStreamPaint(answer,thinking)}}for(const call of (delta?.tool_calls||[])){const idx=call.index??0;calls[idx]??={id:'',type:'function',function:{name:'',arguments:''}};if(call.id)calls[idx].id+=call.id;if(call.type)calls[idx].type=call.type;if(call.function?.name)calls[idx].function.name+=call.function.name;if(call.function?.arguments)calls[idx].function.arguments+=call.function.arguments}}catch{}
-              // finish 后 usage 已到 = 本轮完整结束，不再等可能永不到的 [DONE]。
+              // finish 后 usage 已到（无工具尾巴待等）= 本轮完整
+              // 结束，不再等可能永不到的 [DONE]；超字符上限也停。
               if(streamEnd.noteChunk(chunk)){if(!done)void reader.cancel().catch(()=>{});break streamLines}
             }
             if(done)break
           }
         }catch(error){
           void reader.cancel().catch(()=>{})
-          // finish 已到、只是 [DONE]/关流没来：宽限到期按正常结束收尾，
-          // 不把完整回复报成「回复未完成」。未 finish 的中断照常抛。
+          // finish 已到、只是 [DONE]/关流没来：宽限/总截止到期按
+          // 正常结束收尾，不把完整回复报成「回复未完成」。未
+          // finish 的中断照常抛。
           if(!(streamEnd.finished&&(error as any)?.code==='stream-idle-timeout'))throw error
         }
+        // P2-6a：增量超上限被截——明示未完成（已收到部分由外层
+        // 失败收尾保留并追加说明），不冒充完整回复。
+        if(streamEnd.capped)throw new Error('模型输出超过单轮上限（'+STREAM_MAX_DELTA_CHARS+' 字），已停止接收；已收到的部分保留，可重新生成。')
         // 本轮流结束：冲刷清洗器缓冲，把暂缓的尾部补回；未闭合的抑制块由 flush 丢弃，
         // 绝不把半截系统注入写进聊天记录或下一轮工具请求。
         const contentTail=contentCleanup.flush()
@@ -3652,18 +3679,24 @@ export default function App() {
               if(name==='web_search'){
                 const searchQuery=String(args.query||'').trim().slice(0,180)
                 if(!searchQuery)throw new Error('搜索词不能为空。')
-                const response=await apiFetch('/api/web/search?q='+encodeURIComponent(searchQuery),{credentials:'include'})
-                const data=await response.json()
-                if(!response.ok)throw new Error(data.error||'搜索失败')
+                const data=await runWithPipelineTimeout(async pipelineSignal=>{
+                  const response=await apiFetch('/api/web/search?q='+encodeURIComponent(searchQuery),{credentials:'include',signal:pipelineSignal})
+                  const parsed=await response.json()
+                  if(!response.ok)throw new Error(parsed.error||'搜索失败')
+                  return parsed
+                },{timeoutMs:60000,signal:abortController.signal,label:'联网搜索'})
                 if(!Array.isArray(data.results)||!data.results.length)throw new Error('搜索没有返回可用来源')
                 resultContent=JSON.stringify(data)
               }else if(name==='web_read'){
                 const url=String(args.url||'').trim()
                 if(!url)throw new Error('读网页需要 URL。')
-                const response=await apiFetch('/api/web/read',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:abortController.signal,
-                  body:JSON.stringify({url,offset:Number(args.offset)||0,limit:Number(args.limit)||6000,path:String(args.path||''),ref:String(args.ref||'')})})
-                const data=await response.json()
-                if(!response.ok)throw new Error(data.error||'网页读取失败')
+                const data=await runWithPipelineTimeout(async pipelineSignal=>{
+                  const response=await apiFetch('/api/web/read',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:pipelineSignal,
+                    body:JSON.stringify({url,offset:Number(args.offset)||0,limit:Number(args.limit)||6000,path:String(args.path||''),ref:String(args.ref||'')})})
+                  const parsed=await response.json()
+                  if(!response.ok)throw new Error(parsed.error||'网页读取失败')
+                  return parsed
+                },{timeoutMs:90000,signal:abortController.signal,label:'网页读取'})
                 resultContent=JSON.stringify(data)
               }else{
                 const url=String(args.url||'').trim()
@@ -3731,9 +3764,12 @@ export default function App() {
               void confirmMap // 权限全开：工作区操作不再逐次弹窗（主开关 allowWrite/allowCommand 仍由他控制）
               const wsAction=name==='workspace_list'?'list':name==='workspace_read'?'read':name==='workspace_search'?'search':name==='workspace_write'?'write':name==='workspace_replace'?'replace':name==='workspace_delete'?'delete':name==='workspace_git'?'git':name==='workspace_git_commit'?'git_commit':'exec'
               const wsArgs=name==='workspace_list'?{path:args.path}:name==='workspace_read'?{path:args.path}:name==='workspace_search'?{query:args.query,path:args.path}:name==='workspace_write'?{path:args.path,content:args.content}:name==='workspace_replace'?{path:args.path,oldText:args.oldText,newText:args.newText}:name==='workspace_delete'?{path:args.path,recursive:args.recursive}:name==='workspace_git'?{sub:args.sub,path:args.path}:name==='workspace_git_commit'?{message:args.message}:{command:args.command,timeoutMs:args.timeoutMs}
-              const response=await apiFetch('/api/workspace/run',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:abortController.signal,body:JSON.stringify({person:target,action:wsAction,args:wsArgs})})
-              const data=await response.json()
-              if(!response.ok)throw new Error(data.error||'工作区操作失败')
+              const data=await runWithPipelineTimeout(async pipelineSignal=>{
+                const response=await apiFetch('/api/workspace/run',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:pipelineSignal,body:JSON.stringify({person:target,action:wsAction,args:wsArgs})})
+                const parsed=await response.json()
+                if(!response.ok)throw new Error(parsed.error||'工作区操作失败')
+                return parsed
+              },{timeoutMs:150000,signal:abortController.signal,label:'工作区操作'})
               resultContent=JSON.stringify(data.result)
             }else if(call.function.name===CAPABILITIES_TOOL){
               resultContent=JSON.stringify(buildCapabilities({toolNames:eligibleTools.map(tool=>tool.function.name),mcpServices:[...toolRoutes.values()].map(route=>route.connectionName),category:typeof args.category==='string'?args.category:''}))
@@ -3872,8 +3908,14 @@ export default function App() {
               resultContent=JSON.stringify(runAssistantWorkflowTool(call.function.name,args,target))
             }else{
             abortController.signal.throwIfAborted()
-            const toolResponse=await apiFetch('/api/mcp/'+route!.id+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:abortController.signal,body:JSON.stringify({person:target,name:route!.name,arguments:args,context:'private'})})
-            const toolData=await toolResponse.json();if(!toolResponse.ok)throw new Error(toolData.error||'MCP 工具调用失败')
+            // P2-6c：MCP 工具总超时。论坛/记忆等外部工具挂死时
+            // busy 不再无限停在输出中；超时走工具失败收尾，模型
+            // 拿到明确错误可继续回复，迟到结果丢弃不写回。
+            const toolData=await runWithPipelineTimeout(async pipelineSignal=>{
+              const toolResponse=await apiFetch('/api/mcp/'+route!.id+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:pipelineSignal,body:JSON.stringify({person:target,name:route!.name,arguments:args,context:'private'})})
+              const data=await toolResponse.json();if(!toolResponse.ok)throw new Error(data.error||'MCP 工具调用失败')
+              return data
+            },{timeoutMs:180000,signal:abortController.signal,label:'工具调用'})
             resultContent=JSON.stringify(toolData.result??null)
             if(route&&!abortController.signal.aborted)latentOpening?.finish(route,toolData.result)
             }

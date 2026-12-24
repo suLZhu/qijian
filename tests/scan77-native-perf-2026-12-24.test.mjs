@@ -14,7 +14,10 @@ import {
   applyLocalAttachments, localAttachmentsFingerprint,
   __attachmentFingerprintStatsForTests,
 } from '../src/localBackend.mjs'
-import { jsonValueEqualsText, stripMirroredHeavyFields, __resetIdbStateForTests } from '../src/idbStateStore.mjs'
+import {
+  jsonValueEqualsText, stripMirroredHeavyFields, __resetIdbStateForTests,
+  __jsonEqualsStatsForTests, __resetJsonEqualsStatsForTests,
+} from '../src/idbStateStore.mjs'
 
 const mem = (seed = {}) => {
   const m = new Map(Object.entries(seed))
@@ -26,11 +29,11 @@ const java = name => readFileSync(new URL(
 
 test('P1-11 渲染死亡计数持久化+策略决策+手动重开清计数，恢复期不丢原生续装', () => {
   const activity = java('MainActivity')
-  assert.match(activity, /recordRendererDeath\(\)/)
+  assert.match(activity, /recordRendererDeath\(detail == null \|\| detail\.didCrash\(\)\)/, 'P2-4: 系统回收不计数')
   assert.match(activity, /RendererRecoveryPolicy\.record\(rendererDeaths\(\), now\)/)
   assert.match(activity, /\.commit\(\)/, '计数须同步落盘，进程被杀不洗白')
   assert.match(activity, /shouldAutoRecreate\(rendererDeaths\(\)/)
-  assert.match(activity, /clearRendererDeaths\(\); recreate\(\)/)
+  assert.match(activity, /clearRendererDeaths\(\); rendererReclaimStreak = new long\[0\];/)
   assert.doesNotMatch(activity, /lastAutoRendererRecoveryAt|>= 5000L/,
     '旧的 5 秒间隔口径必须退役，>5s 反复崩也要有界')
   const policy = java('RendererRecoveryPolicy')
@@ -68,9 +71,7 @@ test('P1-12 大库指纹：首扫分片 yield，复扫吃缓存，改抽样区�
   globalThis.localStorage = storage
   try {
     __resetFingerprintHashStatsForTests()
-    const t0 = performance.now()
     const first = await cheapBackupFingerprint(storage)
-    const firstMs = performance.now() - t0
     assert.ok(first)
     const afterFirst = fingerprintHashStats()
     assert.ok(afterFirst.yields >= Math.floor(big.length / FINGERPRINT_SLICE_CHARS) - 1,
@@ -78,15 +79,13 @@ test('P1-12 大库指纹：首扫分片 yield，复扫吃缓存，改抽样区�
     assert.ok(afterFirst.charsHashed >= big.length, '首扫仍是全量哈希，不抽样')
 
     __resetFingerprintHashStatsForTests()
-    const t1 = performance.now()
     assert.equal(await cheapBackupFingerprint(storage), first)
-    const secondMs = performance.now() - t1
     const afterSecond = fingerprintHashStats()
     assert.ok(afterSecond.cacheHits >= 1, '未变化大值复扫应命中精确值缓存')
+    // 确定性量级断言（rescan P2-8）：墙钟在全量并行负载下 flaky，
+    // 只认逐字哈希量骤降，不认毫秒数。
     assert.ok(afterSecond.charsHashed < 100000,
       '复扫逐字哈希量应骤降，实际 ' + afterSecond.charsHashed)
-    assert.ok(secondMs < 1000 && secondMs < firstMs + 250,
-      '复扫耗时量级受控：首扫 ' + firstMs.toFixed(1) + 'ms 复扫 ' + secondMs.toFixed(1) + 'ms')
 
     storage.setItem('ai-home.theme', big.slice(0, 7000) + 'y' + big.slice(7001))
     assert.notEqual(await cheapBackupFingerprint(storage), first,
@@ -107,7 +106,7 @@ test('P1-12 指纹在飞去重：并发调用只扫一遍', async () => {
   } finally { globalThis.localStorage = prior }
 })
 
-test('P1-12 附件指纹与旧全量顺序哈希等价，复扫吃缓存，改一字检出', async () => {
+test('P1-12/P2-5 附件指纹与旧全量顺序哈希等价，复扫只读元数据，改一字检出', async () => {
   const prior = globalThis.localStorage
   globalThis.localStorage = mem()
   try {
@@ -120,9 +119,11 @@ test('P1-12 附件指纹与旧全量顺序哈希等价，复扫吃缓存，改�
     const segment = id + ':image/png:' + data.length + ':' + data + ';'
     for (let i = 0; i < segment.length; i++) h = ((h << 5) + h + segment.charCodeAt(i)) | 0
     assert.ok(first.endsWith(':' + (h >>> 0).toString(36)), '附件指纹值不得因成本改造漂移：' + first)
-    const hitsBefore = __attachmentFingerprintStatsForTests().cacheHits
+    const before = __attachmentFingerprintStatsForTests()
     assert.equal(await localAttachmentsFingerprint(), first)
-    assert.ok(__attachmentFingerprintStatsForTests().cacheHits > hitsBefore, '未变化附件复扫应命中缓存')
+    const after = __attachmentFingerprintStatsForTests()
+    assert.ok(after.metaHits > before.metaHits, '未变化附件复扫应命中元数据小表')
+    assert.equal(after.rowsRead, before.rowsRead, '复扫不得再逐条读附件 data 行')
     await applyLocalAttachments([{ id, mime: 'image/png', data: data.slice(0, 6000) + 'b' + data.slice(6001) }])
     assert.notEqual(await localAttachmentsFingerprint(), first)
   } finally { globalThis.localStorage = prior }
@@ -156,6 +157,12 @@ test('P2 strip 流式等值：语义对齐 stringify，大字段早退不造大�
   assert.equal(jsonValueEqualsText({ at: new Date(0) }, '{"at":"1970-01-01T00:00:00.000Z"}'), true)
   assert.equal(jsonValueEqualsText({ a: 1, b: 2 }, '{"b":2,"a":1}'), false, '键序不同即不等（同 stringify 口径）')
   assert.equal(jsonValueEqualsText('栖间', '"栖间"'), true)
+  // 大字符串逃逸语义与 stringify 逐字对齐（rescan P2-8）：引号/
+  // 反斜杠/控制符/孤代理/代理对都不整段 stringify 也须判等。
+  for (const s of ['', 'a"b\\c', '\x00\x01\x08\x09\x0a\x0c\x0d\x1f\x7f', '栖间😀',
+    '\ud800', '\udc00', 'x\ud800y', '\ud83d\ude00', 'a'.repeat(20000) + '\n' + 'b'.repeat(20000)])
+    assert.equal(jsonValueEqualsText({ s }, JSON.stringify({ s })), true, JSON.stringify(s).slice(0, 40))
+  assert.equal(jsonValueEqualsText({ s: '\ud800' }, '{"s":"\ud800"}'), false, '孤代理未逃逸形态不等')
   assert.equal(jsonValueEqualsText(undefined, 'undefined'), false)
   assert.throws(() => jsonValueEqualsText({ n: 1n }, '{"n":1}'), /BigInt/)
   const circular = {}; circular.self = circular
@@ -171,7 +178,14 @@ test('P2 strip 流式等值：语义对齐 stringify，大字段早退不造大�
   assert.equal(stripMirroredHeavyFields({ projects: bigField }, storageOf(diffAtEnd)).projects, bigField,
     '尾部不同必须保留字段供水合')
   const diffAtStart = '{"a":"y' + equalText.slice(7)
-  const t0 = performance.now()
+  // 确定性早退断言（rescan P2-8）：旧 50ms 墙钟断言全量并行下
+  // flaky；改认实际比对扫描量——首字不同只扫首块量级，不扫 4MB。
+  __resetJsonEqualsStatsForTests()
   assert.equal(stripMirroredHeavyFields({ projects: bigField }, storageOf(diffAtStart)).projects, bigField)
-  assert.ok(performance.now() - t0 < 50, '首字不同应早退，不扫完 4MB')
+  assert.ok(__jsonEqualsStatsForTests().charsScanned < 32768,
+    '首字不同应早退，实际扫描 ' + __jsonEqualsStatsForTests().charsScanned)
+  __resetJsonEqualsStatsForTests()
+  assert.equal(stripMirroredHeavyFields({ projects: bigField }, storageOf(equalText)).projects, undefined)
+  assert.ok(__jsonEqualsStatsForTests().charsScanned >= 4 * 1024 * 1024,
+    '逐字相等必须真扫完全文，不许抽样冒充等值')
 })

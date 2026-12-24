@@ -1,4 +1,5 @@
 export const FISH_KEY:string
+export const FISH_PENDING_KEY:string
 export const FISH_EVENT:string
 export const PONDS:string[]
 export const MAX_FISH_RECORDS:number
@@ -7,11 +8,14 @@ export type FishRecord=FishRound & {result:'caught'|'escaped'|'cancelled';winner
 export type FishState={version:1;round:FishRound|null;records:FishRecord[];pack?:Record<string,string[]>}
 export function validFishState(s:unknown):boolean
 export function fishSaveError():string
+export function fishStorageNotice():string
 export function readFishState(storage?:Storage):FishState
 export function startFishRound(config:Pick<FishRound,'pond'|'target'|'conversationId'|'players'>,storage?:Storage,now?:number):FishState
 export function importFishPack(raw:unknown,storage?:Storage,mode?:'replace'|'merge'):FishState
 export function clearFishPack(storage?:Storage):FishState
-export function fishPendingSettlement():{roundId:string;conversationId:string;assistantId:string;messageId:string;role:'user'|'assistant';text:string}|null
+export type FishPendingSettlement={roundId:string;conversationId:string;assistantId:string;messageId:string;role:'user'|'assistant';at:number}
+export function fishPendingSettlements(storage?:Storage):FishPendingSettlement[]
+export function fishPendingSettlement(storage?:Storage):FishPendingSettlement|null
 export function retryFishSettlement(storage?:Storage,now?:number):FishRecord|null
 export function cancelFishRound(storage?:Storage,now?:number):FishState
 export function fishRoundToken(conversationId:string,assistantId?:string,storage?:Storage,now?:number):string|null

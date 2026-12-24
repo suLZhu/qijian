@@ -158,9 +158,13 @@ async function collectBackupPayloadOnce(kindId, people, options = {}) {
 // local+镜像+聊天+记忆表；取不到时退回 local+镜像戳），变化则
 // 整份重收集一次，仍在变明示拒绝出包，旧备份不动。恢复进行中/
 // 上次恢复未完成时直接拒绝收集。
-function localCollectStamp(storage) {
-  // 同步回退戳（完整指纹取不到时）：大值优先吃精确值缓存，未缓存
-  // 的冷值仍同步全量哈希——回退路径罕见且正确性优先，不抽样。
+// P2-5：回退戳改异步分片。此前同步回退路径聊天部分同步
+// stringify+addSync 全量扫、冷大值 hashSync 同步扫，完整指纹
+// 取不到时反而在前台制造最长长任务。现在与完整指纹同口径：
+// 精确值缓存 + 分片 yield + 聊天逐行 await 让行；哈希算法与
+// 拼接格式不变，戳值与同步版逐字一致。正确性口径不变：仍是
+// 全量内容哈希，不抽样。
+export async function localCollectStamp(storage) {
   try {
     const cache = fingerprintCacheFor(storage)
     const parts = []
@@ -170,14 +174,14 @@ function localCollectStamp(storage) {
     for (const key of keys) {
       if (!isWholeBackupKey(key)) continue
       const value = storage.getItem(key) || ''
-      parts.push(key + ':' + value.length + ':' + cache.hashSync('local:' + key, value).toString(36))
+      parts.push(key + ':' + value.length + ':' + (await cache.hash('local:' + key, value)).toString(36))
     }
     for (const [key, value] of heavyLocalEntries().sort((a, b) => a[0].localeCompare(b[0])))
-      parts.push('heavy:' + key + ':' + value.length + ':' + cache.hashSync('heavy:' + key, value).toString(36))
+      parts.push('heavy:' + key + ':' + value.length + ':' + (await cache.hash('heavy:' + key, value)).toString(36))
     const chats = currentLargeChats()?.conversations
     if (chats) for(const [person,list] of Object.entries(chats)){
       const hasher = createChunkedHasher()
-      for(const c of list||[]){const {messages,...meta}=c;hasher.addSync(JSON.stringify(meta)+';');for(const row of messages||[])hasher.addSync(JSON.stringify(row)+';')}
+      for(const c of list||[]){const {messages,...meta}=c;await hasher.add(JSON.stringify(meta)+';');for(const row of messages||[])await hasher.add(JSON.stringify(row)+';')}
       parts.push('chat:'+person+':'+hasher.value().toString(36))
     }
     return fnv(parts.join('\n')) + ':' + parts.length
@@ -185,7 +189,7 @@ function localCollectStamp(storage) {
 }
 async function collectStamp(storage) {
   const cheap = await cheapBackupFingerprint(storage).catch(() => '')
-  return cheap || localCollectStamp(storage)
+  return cheap || await localCollectStamp(storage)
 }
 export async function buildBackupPayload(kindId, people, options = {}) {
   const storage = options.storage || localStorage

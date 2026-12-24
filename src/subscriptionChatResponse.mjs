@@ -1,6 +1,7 @@
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { subscriptionProtocolConfig } from './server/subscriptionChat.mjs'
 import {readStreamChunkWithIdleTimeout,BACKGROUND_STREAM_IDLE_MS} from './backgroundOutput.mjs'
+import {STREAM_MAX_DELTA_CHARS} from './chatSendState.mjs'
 
 const json = (status, body) => Response.json(body, { status })
 
@@ -18,6 +19,10 @@ function subscriptionSink(controller, streaming) {
     text(delta) {
       const chunk = String(delta || '')
       if (!chunk) return
+      // P2-6a：非流式 sink 正文同样封顶，上游无限吐字不无界涨内存；
+      // 流式路径由 App 读流追踪器封顶，这里抛错走转换失败收尾。
+      if (text.length + chunk.length > STREAM_MAX_DELTA_CHARS)
+        throw new Error('模型输出超过单轮上限（' + STREAM_MAX_DELTA_CHARS + ' 字），已停止接收')
       text += chunk
       write({ choices: [{ index: 0, delta: { content: chunk } }] })
     },

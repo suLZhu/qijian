@@ -171,6 +171,17 @@ const nowISO = () => new Date().toISOString()
 // ── 附件：IndexedDB 字节 + objectURL 注册表 ─────────────────────────────────
 const ATT_DB = 'ai-home-local-attachments'
 const ATT_STORE = 'attachments'
+// P2-5 元数据指纹：每条附件的段哈希（poly/multiplier/mime/长度）
+// 随写入同事务落进 attachmentMeta 小表，指纹检查只读小表，
+// 不再逐条把全部附件 data 从 IDB 读出反序列化。DB v1→v2 只
+// 新增小表、附件行原样不动；存量附件首次指纹时逐条回填元数据
+// （只读一次），之后增量。段哈希算法与旧全量顺序 mix 数学等价，
+// 指纹值与旧版逐字一致，不误触发全量备份（兼容/迁移口径）。
+// 边界：绕过本模块直接改附件行（旧版 App 同 id 覆盖等）时元数据
+// 可能陈旧——本模块全部写路径（上传/恢复/回滚/删除）都同事务
+// 更新或删除元数据，缺失元数据会被指纹回填检出并修复。
+const ATT_META_STORE = 'attachmentMeta'
+const ATT_DB_VERSION = 2
 let attDbPromise = null
 // id → blob: URL。启动时由 warmupLocalAttachments() 预热，新上传即时注册。
 const attUrls = new Map()
@@ -179,10 +190,15 @@ function openAttDb() {
   if (!attDbPromise) {
     attDbPromise = new Promise((resolve, reject) => {
       if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB 不可用')); return }
-      const req = indexedDB.open(ATT_DB, 1)
-      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(ATT_STORE)) req.result.createObjectStore(ATT_STORE) }
+      const req = indexedDB.open(ATT_DB, ATT_DB_VERSION)
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(ATT_STORE)) req.result.createObjectStore(ATT_STORE)
+        if (!req.result.objectStoreNames.contains(ATT_META_STORE)) req.result.createObjectStore(ATT_META_STORE)
+      }
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => reject(req.error || new Error('附件库打开失败'))
+      // v1→v2 升级被旧窗口连接挡住时明示失败可重试，不无限挂。
+      req.onblocked = () => reject(new Error('附件库升级被其他窗口占用，请关闭其他栖间窗口后重试'))
     })
     // 失败后允许下次重试（不缓存 rejected promise）。
     attDbPromise.catch(() => { attDbPromise = null })
@@ -194,8 +210,9 @@ function putAttachment(store, record) { return store.keyPath === null ? store.pu
 
 function attTx(mode, run) {
   return openAttDb().then(db => new Promise((resolve, reject) => {
-    const tx = db.transaction(ATT_STORE, mode)
-    const req = run(tx.objectStore(ATT_STORE))
+    const hasMeta = db.objectStoreNames.contains(ATT_META_STORE)
+    const tx = db.transaction(hasMeta ? [ATT_STORE, ATT_META_STORE] : ATT_STORE, mode)
+    const req = run(tx.objectStore(ATT_STORE), hasMeta ? tx.objectStore(ATT_META_STORE) : null)
     let result
     if (req) { req.onsuccess = () => { result = req.result } ; req.onerror = () => reject(req.error) }
     tx.oncomplete = () => resolve(result)
@@ -208,17 +225,15 @@ function attTx(mode, run) {
 export async function exportLocalAttachments() {
   return await attTx('readonly', store => store.getAll())
 }
-// 附件指纹（scan77 P1-12 成本版）：仍逐条全量哈希 data，不抽样
-// （同长同样本替换也检出），但控成本：逐键读（键间可让行）、大
-// data 分片 yield 哈希、未变化附件吃精确值缓存（data 逐字相等才
-// 复用段哈希，缓存总量封顶）。段哈希与旧顺序 mix 数学等价
-// （h=33h+c 的线性展开），指纹值与旧版逐字一致，不误触发全量。
-// 扫描期间键集变化（并发增删附件）重试一次，仍在变明示抛错，
-// 调用方据此不误跳过备份。
-const ATT_FP_CACHE_MAX_CHARS = 16 * 1024 * 1024
-const attFpCache = new Map() // id -> {data, mime, poly, multiplier}
-let attFpCacheChars = 0
-const attFpStats = { cacheHits: 0, rowsHashed: 0, scans: 0 }
+// 附件指纹（P2-5 元数据增量版）：段哈希在写入时算好落小表，
+// 指纹只读元数据行（每条几十字节），总工作量随附件条数而非
+// 总字节数；不再常驻附件 data 副本缓存。段哈希与旧顺序 mix
+// 数学等价（h=33h+c 线性展开），指纹值与旧版逐字一致。
+// 存量/外部写入缺元数据时只读缺失行回填（回填写前在同事务
+// 复查元数据仍缺失，不覆盖并发恢复刚写入的新元数据）；多余
+// 元数据（行已删）同事务复查行确不存在才清。扫描期间键集
+// 变化重试一次，仍在变明示抛错，调用方据此不误跳过备份。
+const attFpStats = { scans: 0, metaHits: 0, rowsRead: 0, backfilled: 0 }
 export function __attachmentFingerprintStatsForTests() { return { ...attFpStats } }
 function pow33(n) {
   let result = 1, base = 33
@@ -229,30 +244,27 @@ function pow33(n) {
   }
   return result
 }
-async function attachmentSegmentHash(row) {
+async function attachmentMetaFor(row) {
   const id = String(row.id || ''), mime = String(row.mime || '')
   const data = typeof row.data === 'string' ? row.data : ''
-  const cached = attFpCache.get(id)
-  if (cached && cached.data === data && cached.mime === mime) {
-    attFpStats.cacheHits++
-    attFpCache.delete(id); attFpCache.set(id, cached)
-    return cached
-  }
   const segment = id + ':' + mime + ':' + data.length + ':' + data + ';'
-  const entry = { data, mime, poly: await hashTextChunked(segment, 0), multiplier: pow33(segment.length) }
-  attFpStats.rowsHashed++
-  if (data.length >= 65536 && data.length <= ATT_FP_CACHE_MAX_CHARS) {
-    const old = attFpCache.get(id)
-    if (old) { attFpCacheChars -= old.data.length; attFpCache.delete(id) }
-    attFpCache.set(id, entry)
-    attFpCacheChars += data.length
-    while (attFpCacheChars > ATT_FP_CACHE_MAX_CHARS && attFpCache.size) {
-      const [oldId, oldEntry] = attFpCache.entries().next().value
-      attFpCache.delete(oldId)
-      attFpCacheChars -= oldEntry.data.length
-    }
-  }
-  return entry
+  return { id, mime, length: data.length,
+    poly: await hashTextChunked(segment, 0), multiplier: pow33(segment.length) }
+}
+const validAttachmentMeta = (meta, id) => !!meta && meta.id === id &&
+  Number.isInteger(meta.poly) && Number.isInteger(meta.multiplier) &&
+  Number.isSafeInteger(meta.length) && meta.length >= 0 && typeof meta.mime === 'string'
+// 行与元数据同事务写：meta 为 null 表示删元数据，逼下次指纹回填
+// （回滚路径用，不在回滚时哈希大附件）。
+function putAttachmentWithMeta(store, metaStore, record, meta) {
+  putAttachment(store, record)
+  if (!metaStore) return
+  if (meta) metaStore.put(meta, record.id)
+  else metaStore.delete(record.id)
+}
+function deleteAttachmentWithMeta(store, metaStore, id) {
+  store.delete(id)
+  if (metaStore) metaStore.delete(id)
 }
 let attFpInflight = null
 export function localAttachmentsFingerprint() {
@@ -264,20 +276,62 @@ export function localAttachmentsFingerprint() {
 async function localAttachmentsFingerprintOnce() {
   attFpStats.scans++
   for (let attempt = 0; attempt < 2; attempt++) {
-    const keys = await attTx('readonly', store => store.getAllKeys())
-    let h = 5381, count = 0
-    for (const key of keys || []) {
+    const keys = (await attTx('readonly', store => store.getAllKeys())) || []
+    const metaRows = await attTx('readonly', (store, metaStore) =>
+      metaStore ? metaStore.getAll() : null).catch(() => null)
+    const metas = new Map()
+    if (Array.isArray(metaRows)) for (const meta of metaRows)
+      if (meta && typeof meta.id === 'string') metas.set(meta.id, meta)
+    const keySet = new Set(keys)
+    const segments = new Map()
+    const backfill = []
+    for (const key of keys) {
+      const meta = metas.get(key)
+      if (validAttachmentMeta(meta, key)) { segments.set(key, meta); attFpStats.metaHits++ }
+    }
+    // 缺元数据的行才读 data（存量首次/外部写入），逐条算段哈希。
+    for (const key of keys) {
+      if (segments.has(key)) continue
       const row = await attTx('readonly', store => store.get(key))
       if (!row) continue // 并发删除：键集复查会触发重试/抛错
-      count++
-      const entry = await attachmentSegmentHash(row)
-      h = (Math.imul(h, entry.multiplier) + entry.poly) >>> 0
+      attFpStats.rowsRead++
+      const meta = await attachmentMetaFor(row)
+      segments.set(key, meta)
+      backfill.push(meta)
     }
-    const after = await attTx('readonly', store => store.getAllKeys())
-    const sameKeys = (keys || []).length === (after || []).length &&
-      (keys || []).every((key, i) => key === after[i])
-    if (sameKeys && count === (keys || []).length)
-      return 'attachments:' + count + ':' + (h >>> 0).toString(36)
+    const extraMetaIds = [...metas.keys()].filter(id => !keySet.has(id))
+    if ((backfill.length || extraMetaIds.length) && Array.isArray(metaRows)) {
+      // 回填/清理同事务复查：元数据已被并发恢复写好就不覆盖；
+      // 行已被并发重建就不清它的元数据。IDB readwrite 事务串行，
+      // 复查与写入之间不会被另一写事务插入。
+      await attTx('readwrite', (store, metaStore) => {
+        if (!metaStore) return null
+        for (const meta of backfill) {
+          const get = metaStore.get(meta.id)
+          get.onsuccess = () => {
+            if (!validAttachmentMeta(get.result, meta.id)) {
+              metaStore.put(meta, meta.id)
+              attFpStats.backfilled++
+            }
+          }
+        }
+        for (const id of extraMetaIds) {
+          const getKey = store.getKey(id)
+          getKey.onsuccess = () => { if (getKey.result === undefined) metaStore.delete(id) }
+        }
+        return null
+      }).catch(() => { /* 回填失败不影响本次指纹值，下次再补 */ })
+    }
+    const after = (await attTx('readonly', store => store.getAllKeys())) || []
+    const sameKeys = keys.length === after.length && keys.every((key, i) => key === after[i])
+    if (sameKeys && segments.size === keys.length) {
+      let h = 5381
+      for (const key of keys) {
+        const entry = segments.get(key)
+        h = (Math.imul(h, entry.multiplier) + entry.poly) >>> 0
+      }
+      return 'attachments:' + keys.length + ':' + (h >>> 0).toString(36)
+    }
     if (attempt === 1) throw new Error('附件库在指纹扫描期间持续变化')
   }
 }
@@ -288,10 +342,18 @@ export async function applyLocalAttachments(records, {preserveExisting = false, 
   assertNoLeftoverRestoreJournal(store(), '附件写入', {restoreBypass})
   if (!Array.isArray(records) || records.some(r => !r || !/^[0-9a-f-]{36}$/i.test(r.id) || typeof r.data !== 'string' || r.data.length > 32 * 1024 * 1024 || typeof r.mime !== 'string')) throw new Error('附件备份数据无效')
   if (new Set(records.map(r => r.id)).size !== records.length) throw new Error('附件备份包含重复编号')
+  // 元数据在事务外分片算好（大附件不阻塞主线程），事务内与行
+  // 同写；冲突 abort 时行与元数据一起回滚，不留陈旧元数据。
+  const metas = new Map()
+  for (const record of records) metas.set(record.id, await attachmentMetaFor(record))
   const db = await openAttDb()
   assertNoLeftoverRestoreJournal(store(), '附件写入', {restoreBypass})
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(ATT_STORE, 'readwrite'), store = tx.objectStore(ATT_STORE), previous = []
+    const hasMeta = db.objectStoreNames.contains(ATT_META_STORE)
+    const tx = db.transaction(hasMeta ? [ATT_STORE, ATT_META_STORE] : ATT_STORE, 'readwrite')
+    const store = tx.objectStore(ATT_STORE)
+    const metaStore = hasMeta ? tx.objectStore(ATT_META_STORE) : null
+    const previous = []
     let failure
     for (const record of records) {
       const get = store.get(record.id)
@@ -299,10 +361,14 @@ export async function applyLocalAttachments(records, {preserveExisting = false, 
         const existing = get.result
         if (preserveExisting && existing) {
           if (existing.data !== record.data || existing.mime !== record.mime) { failure = new Error('备份附件与现有附件冲突，未恢复'); tx.abort() }
+          // 行已一致也要修元数据：存量陈旧/缺失元数据不能靠
+          // 「行没变」继续冒充指纹（meta 按 record 算，行与
+          // record 数据一致，写入即正确）。
+          else if (metaStore) metaStore.put(metas.get(record.id), record.id)
           return
         }
         previous.push({id:record.id, value:existing ?? null})
-        putAttachment(store, record)
+        putAttachmentWithMeta(store, metaStore, record, metas.get(record.id))
       }
     }
     if (replace) {
@@ -313,7 +379,7 @@ export async function applyLocalAttachments(records, {preserveExisting = false, 
         for (const existing of all.result || []) {
           if (incomingIds.has(existing.id)) continue
           previous.push({id:existing.id, value:existing})
-          store.delete(existing.id)
+          deleteAttachmentWithMeta(store, metaStore, existing.id)
         }
       }
     }
@@ -328,10 +394,15 @@ export async function rollbackLocalAttachments(previous, { restoreBypass = false
   const db = await openAttDb()
   assertNoLeftoverRestoreJournal(store(), '附件回滚', {restoreBypass})
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(ATT_STORE, 'readwrite'), store = tx.objectStore(ATT_STORE)
+    const hasMeta = db.objectStoreNames.contains(ATT_META_STORE)
+    const tx = db.transaction(hasMeta ? [ATT_STORE, ATT_META_STORE] : ATT_STORE, 'readwrite')
+    const store = tx.objectStore(ATT_STORE)
+    const metaStore = hasMeta ? tx.objectStore(ATT_META_STORE) : null
     for (const item of previous) {
-      if (item.value === null) store.delete(item.id)
-      else putAttachment(store, item.value)
+      // 回滚不哈希大附件：恢复行时删元数据，下次指纹只读该行回填；
+      // 删行时元数据同删，不留孤儿元数据冒充附件还在。
+      if (item.value === null) deleteAttachmentWithMeta(store, metaStore, item.id)
+      else putAttachmentWithMeta(store, metaStore, item.value, null)
     }
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error || new Error('附件回滚失败'))
@@ -1691,7 +1762,8 @@ export async function localHandle(path, init) {
       const id = uuid()
       const record = { id, name, mime, data, createdAt: nowISO() }
       try {
-        await attTx('readwrite', s => putAttachment(s, record))
+        const meta = await attachmentMetaFor(record)
+        await attTx('readwrite', (s, m) => putAttachmentWithMeta(s, m, record, meta))
       } catch (error) { return json(500, { error: '附件保存失败：' + (error && error.message) }) }
       const url = makeAttUrl(record)
       if (url) attUrls.set(id, url)
@@ -1715,7 +1787,7 @@ export async function localHandle(path, init) {
     if (attMatch && method === 'DELETE') {
       const id = attMatch[1]
       try {
-        await attTx('readwrite', s => s.delete(id))
+        await attTx('readwrite', (s, m) => deleteAttachmentWithMeta(s, m, id))
       } catch { /* 删除失败不阻断（下次启动自然不再引用） */ }
       const url = attUrls.get(id)
       if (url) { try { URL.revokeObjectURL(url) } catch { /* 忽略 */ }; attUrls.delete(id) }

@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import type {GameModuleProps} from './gameModuleTypes'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {confirmDialog} from './uiDialog'
-import {SNACKS,SNACKS_EVENT,SNACKS_KEY,readSnacksState,importSnackLabels,resetSnackLabels,startSnackSession,appendSnackTurn,requestSnackReply,skipSnackReply,finishSnackSession,expireSnackSession,clearSnackArchive,deleteSnackArchive,snackPending,type SnackFlavor,type SnackSession} from './snacksGame.mjs'
+import {SNACKS,SNACKS_EVENT,SNACKS_KEY,readSnacksState,importSnackLabels,resetSnackLabels,startSnackSession,appendSnackTurn,requestSnackReply,skipSnackReply,finishSnackSession,expireSnackSession,clearSnackArchive,deleteSnackArchive,snackPending,snackStorageNotice,type SnackFlavor,type SnackSession} from './snacksGame.mjs'
 import {IconCoffee,IconFlower,IconHeart,IconSparkles,IconStar,IconSun} from './icons'
 import './SnacksGame.css'
 
@@ -100,10 +100,11 @@ export function SnacksGame({assistants,onReply,onBack}:GameModuleProps){
     <nav className="snack-nav"><button type="button" className="snack-back" onClick={()=>{stopWaiting();onBack()}}>‹ 游戏屋</button><button type="button" aria-pressed={showArchive} onClick={()=>setShowArchive(v=>!v)}>小铺回忆 {state?.archives.length||0}</button></nav>
     <header className="snack-header"><div className="snack-shelf" aria-hidden="true">{(['mint','wine','soda','honey'] as SnackFlavor[]).map(x=><SnackIcon key={x} flavor={x}/>)}</div><h2>小机零食铺</h2><p>一份虚构的味道，一段想象中的聊天。</p></header>
     {(error||data.error)&&<p role="alert" className="snack-error">{error||data.error}</p>}
+    {!!snackStorageNotice()&&<p role="status" className="snack-muted">{snackStorageNotice()}</p>}
     {assistants.length>2&&<p className="snack-muted">零食铺一次带两位伙伴：{members.map(a=>a.name).join('、')}。{assistants.slice(2).map(a=>a.name).join('、')}暂未加入。</p>}
     {!onReply&&<p role="status" className="snack-muted">当前没有可用的模型连接。可以查看小铺和旧回忆，暂不能邀请助手。</p>}
     {showArchive?<section className="snack-panel"><h3>小铺回忆</h3><p className="snack-muted">这里只保留游戏内真实的交流，不会同步成普通聊天或长期记忆。</p>
-      <p className="snack-muted">小铺回忆保留最近 60 次，更早的会自动整理掉；也可以逐条删除。</p>
+      <p className="snack-muted">小铺回忆保留最近 60 次，更早的会自动整理掉；也可以逐条删除。四款游戏共用存档预算，空间不足时先整理最旧回忆。</p>
       {!!state?.lateNotices?.length&&<div className="snack-late"><strong>迟到未写入的回复</strong>{state.lateNotices.slice(0,5).map((n,i)=><small key={i}>{name(n.assistantId)} · {new Date(n.at).toLocaleString('zh-CN')} · {n.reason==='expired'?'零食时光已结束':'邀请已关闭'}，回复没有写入</small>)}</div>}
       {!state?.archives.length&&<p className="snack-empty">还没有收好的零食纸。</p>}{state?.archives.slice(0,archiveShown).map(a=><details key={a.id} className="snack-archive"><summary><SnackIcon flavor={a.flavor}/><span><strong>{a.label}</strong><small>{a.players.map(name).join('、')} · {new Date(a.endedAt).toLocaleDateString('zh-CN')} · {a.endReason==='expired'?'时间到':'已收好'}</small></span></summary><SnackTranscript session={a} name={name}/><button type="button" disabled={running} className="snack-secondary" onClick={()=>apply(()=>deleteSnackArchive(a.id))}>删除这条回忆</button></details>)}
       {!!state&&state.archives.length>archiveShown&&<button type="button" className="snack-secondary" onClick={()=>setArchiveShown(n=>n+10)}>加载更多回忆（还有 {state.archives.length-archiveShown} 条）</button>}

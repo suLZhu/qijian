@@ -220,7 +220,10 @@ test('清单13/14/15 MCP 描述可达、余额整回合、abort 透传接线', (
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
   // 调用记录与余额监控解耦：聊天前后不再查余额快照。
   assert.doesNotMatch(app, /turnRelay|snapshotBalances|recordRelayCalls/)
-  assert.ok(app.includes("signal:abortController.signal,body:JSON.stringify({person:target,name:route!.name"))
+  // P2-6c：MCP 调用走管线超时，pipelineSignal 与回合 abort 联动
+  // （用户停止/超时都 abort 请求），body 形状不变。
+  assert.ok(app.includes("signal:pipelineSignal,body:JSON.stringify({person:target,name:route!.name"))
+  assert.match(app, /label:'工具调用'\}\)/)
   const lb = readFileSync(new URL('../src/localBackend.mjs', import.meta.url), 'utf8')
   assert.match(lb, /AbortSignal\.any/)
   assert.match(lb, /client\.rpc\('tools\/call', \{name, arguments: args\}, init\?\.signal\)/)

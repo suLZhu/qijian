@@ -1,7 +1,7 @@
 import type {GameReply} from './gameModuleTypes'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {lazy,Suspense,useEffect,useRef,useState} from 'react'
-import {FISH_EVENT,PONDS,cancelFishRound,clearFishPack,fishPendingSettlement,fishSaveError,importFishPack,readFishState,retryFishSettlement,startFishRound,type FishState,type FishRecord} from './fishpond.mjs'
+import {FISH_EVENT,PONDS,cancelFishRound,clearFishPack,fishPendingSettlements,fishSaveError,fishStorageNotice,importFishPack,readFishState,retryFishSettlement,startFishRound,type FishState,type FishRecord} from './fishpond.mjs'
 import {SelectField} from './ThemedFields'
 import {IconFlower,IconMoon,IconSparkles} from './icons'
 import './GameHouse.css'
@@ -32,6 +32,8 @@ export function FishRoundStatus({conversationId}:{conversationId:string}){
 }
 export function GameHouse({assistants,conversations,activeIds,onOpenChat,messageExists,onReply}:{assistants:Assistant[];conversations:Record<string,FishConversation[]>;activeIds:Record<string,string>;onOpenChat:(chat:FishChat)=>void;messageExists?:(chat:FishChat)=>boolean;onReply?:GameReply}){
   const {state,error:readError}=useFishState()
+  // 重启后待结算从落盘恢复：打开游戏屋先自动重试一次，仍失败才留按钮。
+  useEffect(()=>{if(fishPendingSettlements().length){try{retryFishSettlement()}catch{}}},[])
   const [page,setPage]=useState<'house'|'pond'|'book'|'travel'|'questions'|'snacks'>('house')
   const [owner,setOwner]=useState(assistants[0]?.id||'')
   const [group,setGroup]=useState(false)
@@ -61,12 +63,13 @@ export function GameHouse({assistants,conversations,activeIds,onOpenChat,message
   return <section className="fish-house" aria-label="游戏屋">
     <header className="fish-house-head"><FishArt/><div><span>小手机 · 三人游乐角</span><h2>{page==='house'?'游戏屋':page==='pond'?'电子鱼塘':'我的鱼册'}</h2><p>{page==='house'?'一起散步、猜默契、吃糖、钓鱼。':'藏好秘密，等一条鱼自己游过来。'}</p></div></header>
     {(error||readError)&&<p role="alert" className="fish-error">{error||readError}</p>}
-    {!!fishPendingSettlement()&&<button className="fish-secondary" onClick={()=>{try{retryFishSettlement();setError('')}catch(e){setError((e as Error).message)}}}>重试保存鱼塘结算</button>}
+    {!!fishStorageNotice()&&<p role="status" className="fish-note">{fishStorageNotice()}</p>}
+    {!!fishPendingSettlements().length&&<button className="fish-secondary" onClick={()=>{try{retryFishSettlement();setError('')}catch(e){setError((e as Error).message)}}}>重试保存鱼塘结算（{fishPendingSettlements().length} 条待结算）</button>}
     {assistants.length>2&&<p className="fish-note">游戏屋一次带两位助手一起玩：{members.map(a=>a.name).join('、')}。{assistants.slice(2).map(a=>a.name).join('、')}暂未加入游戏。</p>}
     {page==='house'?<><button className="fish-game-card" onClick={()=>setPage('pond')}><span className="fish-game-symbol">🐟</span><span><strong>电子鱼塘</strong><small>藏词钓鱼 · 双人 / 三人 · {state?.round?'进行中':catches.length+' 条鱼'}</small></span><span>›</span></button><button className="fish-game-card game-house-travel" onClick={()=>setPage('travel')}><span className="fish-game-symbol" aria-hidden="true">✉</span><span><strong>童话旅行</strong><small>挑一张车票，留一张共同明信片</small></span><span>›</span></button><button className="fish-game-card game-house-questions" onClick={()=>setPage('questions')}><span className="fish-game-symbol" aria-hidden="true">✎</span><span><strong>默契五十问</strong><small>各自作答，等大家写完再揭晓</small></span><span>›</span></button><button className="fish-game-card game-house-snacks" onClick={()=>setPage('snacks')}><span className="fish-game-symbol" aria-hidden="true">🍬</span><span><strong>零食铺</strong><small>选一种创意口味，轻松玩一局</small></span><span>›</span></button></>:<>
     <nav className="fish-nav"><button onClick={()=>setPage('house')}>‹ 游戏屋</button><button aria-pressed={page==='pond'} onClick={()=>setPage('pond')}>鱼塘</button><button aria-pressed={page==='book'} onClick={()=>setPage('book')}>鱼册 {catches.length}</button></nav>
     {page==='book'?<section className="fish-book"><p>仅记录真实钓到的词、时间和获胜助手；不复制私人聊天原文。</p>{!catches.length&&<p className="fish-empty">还没有鱼，去聊天里钓一条吧。</p>}{catches.slice(0,bookShown).map(r=><article key={r.id}><span className="fish-book-icon">🐠</span><div><strong>{r.target}</strong><small>{r.pond} · {names([r.winner||''])} · {new Date(r.finishedAt).toLocaleString('zh-CN')}</small></div>{available(r)&&(!messageExists||messageExists({owner:r.winner||r.players[0],conversationId:r.conversationId,messageId:r.messageId}))?<button onClick={()=>go(r)}>原话 ›</button>:<small>原话不在当前记录</small>}</article>)}{catches.length>bookShown&&<button className="fish-secondary" onClick={()=>setBookShown(n=>n+20)}>加载更多（还有 {catches.length-bookShown} 条）</button>}
-    <p className="fish-note">鱼册保留最近 300 条记录，更早的会自动整理掉。</p>
+    <p className="fish-note">鱼册保留最近 300 条记录，更早的会自动整理掉。四款游戏共用存档预算，空间不足时保留最近记录、先整理最旧的。</p>
     {state?.records[0]?.result==='escaped'&&<p className="fish-empty">上一轮：鱼溜走了（你先说出了秘密词）。</p>}</section>:state?.round?<section className="fish-panel"><h3>正在垂钓</h3><p>{state.round.pond} · {names(state.round.players)}{state.round.players.length===2?' · 三人':' · 双人'}</p><div className="fish-secret"><small>只有你看得见的秘密词</small><strong>{state.round.target}</strong></div><p>回到指定聊天，自然引导助手说出秘密词。记得自己不要说出来。</p><button className="fish-primary" disabled={!available(state.round)} onClick={()=>go(state.round!)}>回到聊天</button><button className="fish-secondary" onClick={()=>{try{cancelFishRound();setError('')}catch(e){setError((e as Error).message)}}}>结束本轮</button></section>:<section className="fish-panel"><h3>1 · 选一起玩的朋友</h3><div className="fish-choices">{members.map(a=><button key={a.id} aria-pressed={!group&&selectedOwner===a.id} onClick={()=>{setOwner(a.id);setGroup(false);setSelectedConv('')}}>{a.name}</button>)}<button disabled={members.length!==2} aria-pressed={group} onClick={()=>setGroup(true)}>三人一起</button></div>
     {!group&&<div className="fish-label"><span>聊天窗口</span>{live.length?<SelectField ariaLabel="聊天窗口" value={conv?.id||''} options={live.map(c=>({value:c.id,label:c.title||'聊天'}))} onChange={setSelectedConv}/>:<p className="fish-note">请先为这位助手打开或建立一个聊天窗口</p>}</div>}
     <h3>2 · 记下助手选的鱼塘</h3><p>先让助手从下面四个鱼塘里选一个，再回来记下它的选择。无需向助手透露你的秘密词。</p><div className="fish-ponds">{PONDS.map((p,i)=><button data-pond={i} key={p} aria-pressed={pond===p} onClick={()=>{setPond(p);setWord('')}}><span>{pondArt[i]}</span>{p}</button>)}</div>

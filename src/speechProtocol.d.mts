@@ -35,7 +35,8 @@ export declare function cleanSpeechText(text: string): string
 export declare function readSpeechSettings(storage?:Storage):SpeechSettings
 export declare function readElevenLabsKey(storage?:Storage):string
 export declare function saveSpeechSettings(settings:SpeechSettings,options?:{elevenLabsApiKey?:string;storage?:Storage}):SpeechSettings
-export declare function synthesizeSpeech(options: {vendor:Vendor; config:{model:string;path:string;voice:string}; text:string; signal?:AbortSignal; fetchImpl?:typeof fetch}): Promise<Blob>
+export declare const SPEECH_SYNTHESIS_TIMEOUT_MS:number
+export declare function synthesizeSpeech(options: {vendor:Vendor; config:{model:string;path:string;voice:string}; text:string; signal?:AbortSignal; fetchImpl?:typeof fetch; timeoutMs?:number}): Promise<Blob>
 export declare function synthesizeConfiguredSpeech(options:{
   vendors?:Vendor[]
   text:string
@@ -47,5 +48,6 @@ export declare function synthesizeConfiguredSpeech(options:{
   apiKey?:string
   elevenLabsApiKey?:string
   storage?:Storage
+  timeoutMs?:number
 }):Promise<{audio:Blob;text:string;model:string;vendorId:string;vendor:string}>
 export declare function generatedVoiceFile(audio: Blob): Promise<File>

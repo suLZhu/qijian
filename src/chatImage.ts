@@ -8,6 +8,7 @@ import {subscriptionToken} from './subscriptionAccountCatalog.mjs'
 import {IMAGE_RATIOS,IMAGE_QUALITIES,imageOutputOptions} from './imageOutputOptions.mjs'
 import type {RouteAggregate} from './routeState.mjs'
 import {assertNoLeftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {runWithPipelineTimeout} from './chatSendState.mjs'
 
 export type ChatImageConfig={
   vendor:string;model:string;path:string;source?:'api'|'subscription';subscriptionId?:string;subscriptionModel?:string;
@@ -206,7 +207,18 @@ export function generatedImageType(base64:string){
   if(header.startsWith('RIFF')&&header.slice(8,12)==='WEBP')return {mime:'image/webp',extension:'webp'}
   throw Error('图片格式不受支持')
 }
+// P2-6c：生图总超时 race。此前只有 abort 定时器，请求/下载若
+// 无视 abort 信号挂死，busy 仍停在输出中；现在到期 race 拒绝
+// 调用方走失败收尾，迟到结果丢弃不落聊天。预算与内层 abort
+// 定时器同口径（订阅 310s / 直连 150s，含多候选重试总时长）。
 export async function generateConfiguredImage(text:string,sources:Sources,signal?:AbortSignal,config=loadImageConfig()){
+  const candidates=imageCandidates(config,sources)
+  const budget=candidates[0]?.account?310000:150000
+  return runWithPipelineTimeout(
+    pipelineSignal=>generateConfiguredImageInner(text,sources,pipelineSignal,config),
+    {timeoutMs:budget,signal,label:'生图'})
+}
+async function generateConfiguredImageInner(text:string,sources:Sources,signal?:AbortSignal,config=loadImageConfig()){
   const prompt=text.trim()
   if(!prompt||prompt.length>3000)throw Error('请提供 1–3000 字的生图描述')
   const candidates=imageCandidates(config,sources)
@@ -268,7 +280,10 @@ export async function generateConfiguredImage(text:string,sources:Sources,signal
 }
 export async function saveGeneratedImage(result:{mime:string;extension:string;base64:string},signal?:AbortSignal){
   const name='生成图片.'+result.extension
-  const response=await apiFetch('/api/attachments',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,mime:result.mime,data:result.base64}),signal})
+  // P2-6c：附件保存（本机 IDB 写）挂死同样不能吊住 busy。
+  const response=await runWithPipelineTimeout(
+    pipelineSignal=>apiFetch('/api/attachments',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,mime:result.mime,data:result.base64}),signal:pipelineSignal}),
+    {timeoutMs:30000,signal,label:'图片保存'})
   const data=await response.json().catch(()=>null)
   if(!response.ok||typeof data?.id!=='string'||typeof data?.url!=='string')throw Error('图片存储失败')
   return {name,type:result.mime,size:Math.floor(result.base64.length*3/4),preview:data.url,assetId:data.id}

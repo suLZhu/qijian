@@ -16,7 +16,12 @@ export const FINGERPRINT_SLICE_CHARS = 262144
 // 只缓存大值：小值哈希本身便宜，留副本只占内存。缓存总量封顶，
 // 超限按插入序淘汰最旧（Map 迭代序即插入序，命中时刷新位置）。
 const CACHE_MIN_CHARS = 65536
-const CACHE_MAX_CHARS = 32 * 1024 * 1024
+// P2-5：常驻上限 32MB→16MB。附件指纹改元数据后不再常驻附件
+// 副本（旧 16MB 附件缓存一并退役），指纹缓存总常驻上限由
+// 约 48MB 降到 16MB；被淘汰的大值复扫走分片哈希（idle 门控
+// + yield），只是多花 CPU，不影响指纹值与正确性。
+export const FINGERPRINT_CACHE_MAX_CHARS = 16 * 1024 * 1024
+const CACHE_MAX_CHARS = FINGERPRINT_CACHE_MAX_CHARS
 
 const stats = { scans: 0, yields: 0, charsHashed: 0, cacheHits: 0, cacheMisses: 0 }
 export function fingerprintHashStats() { return { ...stats } }
@@ -124,5 +129,7 @@ export function createValueHashCache({ maxChars = CACHE_MAX_CHARS, minChars = CA
     },
     clear() { entries.clear(); totalChars = 0 },
     get size() { return entries.size },
+    get chars() { return totalChars },
+    get maxChars() { return maxChars },
   }
 }

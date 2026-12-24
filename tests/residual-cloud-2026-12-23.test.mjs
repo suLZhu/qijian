@@ -310,7 +310,7 @@ test('P1-4 App 接线：exact 墓碑落 state/未知字段 extras/祖先只记�
   assert.match(app, /rememberCloudBase\(uploadState\)/, '首次迁移祖先记实际 payload')
   assert.doesNotMatch(app, /rememberCloudBase\(latestSnapshot\.current\)/, '不再拿 ack 时最新状态当祖先')
   assert.match(app, /shrinkAck:shrinkAckList\(shrink\)/, 'intentionalShrink ack 逐项回显')
-  assert.match(app, /response=await put\(shrinkAckList\(shrink\)\)/, 'force ack 逐项回显')
+  assert.match(app, /extra\.shrinkAck=shrinkAckList\(shrink\)/, 'force ack 逐项回显')
 })
 
 test('云 P2：PATCH 同源检查 + readBody 超限 413 真响应', async () => {

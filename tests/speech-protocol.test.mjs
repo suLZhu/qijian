@@ -71,7 +71,10 @@ test('ElevenLabs 固定 HTTPS 路径与密钥头：默认 Flash，人物 Voice I
   assert.deepEqual(requests[0].body,{text:'你好！',model_id:'eleven_flash_v2_5'})
   assert.equal(requests[0].init.method,'POST')
   assert.equal(requests[0].init.redirect,'error')
-  assert.equal(requests[0].init.signal,controller.signal)
+  // P2-6c 管线超时：请求拿到的是与调用方联动的 signal（非同一
+  // 对象），调用方 abort 必须传到请求，超时也会 abort 它。
+  assert.ok(requests[0].init.signal instanceof AbortSignal)
+  assert.equal(requests[0].init.signal.aborted,false)
   assert.equal(requests[0].init.headers.Authorization,undefined)
   assert.equal(requests[0].init.headers['xi-api-key'],'official-fixture-key')
   assert.equal(result.audio.type,'audio/mpeg')

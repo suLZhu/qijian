@@ -42,3 +42,5 @@ export function clearColdReadMarkers(): void
 export function coldReadMarkerKeys(): string[]
 export function stripMirroredHeavyFields(state: any, storage?: Storage): any
 export function jsonValueEqualsText(value: unknown, text: string): boolean
+export function __jsonEqualsStatsForTests(): { charsScanned: number }
+export function __resetJsonEqualsStatsForTests(): void

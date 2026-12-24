@@ -3,6 +3,7 @@ import { modelListUrl, orderedKeys } from './vendors.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
 import { readAssistantVoiceId,writeAssistantVoiceId } from './assistantVoice.mjs'
 import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { runWithPipelineTimeout } from './chatSendState.mjs'
 
 export const SPEECH_SETTINGS_KEY = 'ai-home.media.audio'
 export const ELEVENLABS_KEY = 'ai-home.speech.elevenlabs-key'
@@ -267,10 +268,18 @@ async function postCompatibleSpeech({vendor,config,text,signal,fetchImpl}) {
   return audio
 }
 
+// P2-6c：语音合成总超时。接口挂死（连接不断、无响应）时此前
+// 只有用户手动停止能解，busy 停在输出中；现在到期 abort 请求
+// 并拒绝调用方走失败收尾。60s 对 2000 字合成足够宽裕。
+export const SPEECH_SYNTHESIS_TIMEOUT_MS = 60000
+
 /** Legacy OpenAI-compatible path, retained for existing configurations. */
-export async function synthesizeSpeech({vendor,config,text,signal,fetchImpl=directModelFetch}) {
+export async function synthesizeSpeech({vendor,config,text,signal,fetchImpl=directModelFetch,timeoutMs}) {
   signal?.throwIfAborted()
-  return postCompatibleSpeech({vendor,config,text:requireSpokenText(text),signal,fetchImpl})
+  const spoken = requireSpokenText(text)
+  return runWithPipelineTimeout(
+    pipelineSignal => postCompatibleSpeech({vendor,config,text:spoken,signal:pipelineSignal,fetchImpl}),
+    { timeoutMs: timeoutMs ?? SPEECH_SYNTHESIS_TIMEOUT_MS, signal, label: '语音合成' })
 }
 
 // Translate known provider codes without echoing the response, which can contain credentials.
@@ -299,7 +308,12 @@ function elevenLabsResponseError(status,body){
 }
 
 /** Resolve credentials and settings for the originating assistant at request time. */
-export async function synthesizeConfiguredSpeech({vendors=[],text:rawText,assistantId,voiceId,signal,fetchImpl=directModelFetch,
+export async function synthesizeConfiguredSpeech(args) {
+  return runWithPipelineTimeout(
+    pipelineSignal => synthesizeConfiguredSpeechInner({ ...args, signal: pipelineSignal }),
+    { timeoutMs: args?.timeoutMs ?? SPEECH_SYNTHESIS_TIMEOUT_MS, signal: args?.signal, label: '语音合成' })
+}
+async function synthesizeConfiguredSpeechInner({vendors=[],text:rawText,assistantId,voiceId,signal,fetchImpl=directModelFetch,
   settings,apiKey,elevenLabsApiKey,storage=globalThis.localStorage}) {
   signal?.throwIfAborted()
   const config = settings===undefined ? readAssistantSpeechSettings(assistantId,storage).settings : normalizeSpeechSettings(settings)

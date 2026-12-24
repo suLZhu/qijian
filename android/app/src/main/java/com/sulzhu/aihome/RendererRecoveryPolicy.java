@@ -10,6 +10,14 @@ package com.sulzhu.aihome;
  * SharedPreferences，跨 Activity 重建与进程死亡都不清零，循环
  * 无法靠 recreate 本身把计数洗掉。窗口外的旧死亡自然过期，
  * 偶发一次崩溃仍是无感自动恢复。
+ *
+ * P2-4 区分死因：detail.didCrash()=false 是系统回收渲染进程
+ * （后台切走被 OnePlus 等回收最常见），不是页面崩溃——不进
+ * 崩溃计数窗，回前台无感重建，10 分钟内切后台被回收多少次
+ * 都不弹恢复对话框。唯一例外是「重建没站住」：前台刚重建
+ * 不久又被回收、连环发生，说明页面一加载就被系统杀掉，
+ * 无感重建会变成闪屏循环；这类连环回收走独立的内存连击
+ * 计数（不持久化、不污染崩溃窗），超限同样进对话框。
  */
 final class RendererRecoveryPolicy {
     /** 计数窗：10 分钟内的死亡累计。 */
@@ -18,6 +26,10 @@ final class RendererRecoveryPolicy {
     static final int MAX_AUTO_RECREATES = 3;
     /** 持久化记录上限，防异常写入把偏好撑大。 */
     static final int MAX_RECORDED_DEATHS = 16;
+    /** 重建后多久内又被系统回收，算「重建没站住」的连环回收。 */
+    static final long RECLAIM_STREAK_WINDOW_MS = 120L * 1000L;
+    /** 连环回收最多无感重建次数（含本次）；再回收就弹对话框。 */
+    static final int MAX_AUTO_RECLAIM_RECREATES = 5;
 
     private RendererRecoveryPolicy() { }
 
@@ -49,6 +61,40 @@ final class RendererRecoveryPolicy {
      */
     static boolean shouldAutoRecreate(long[] deathsIncludingCurrent, long now) {
         return prune(deathsIncludingCurrent, now).length <= MAX_AUTO_RECREATES;
+    }
+
+    /** 只有真崩溃（didCrash）进崩溃计数窗；系统回收不计数。 */
+    static boolean shouldCountDeath(boolean didCrash) {
+        return didCrash;
+    }
+
+    /**
+     * 系统回收的连环连击更新（纯内存，不持久化）：
+     *  - 后台被回收（切走应用后系统回收渲染进程）：正常现象，
+     *    连击清零，永不因它弹对话框；
+     *  - 前台被回收但距上次重建已久（页面健康运行过）：同样
+     *    清零，本次无感重建；
+     *  - 前台且刚重建不久又被回收：连击 +1，防闪屏循环。
+     * lastRecoveryAt<=0 表示本进程还没重建过，按健康处理。
+     */
+    static long[] reclaimStreakNext(long[] streak, long now,
+            boolean foreground, long lastRecoveryAt) {
+        if (!foreground) return new long[0];
+        if (lastRecoveryAt <= 0 || now - lastRecoveryAt >= RECLAIM_STREAK_WINDOW_MS)
+            return new long[0];
+        return record(streak, now);
+    }
+
+    /**
+     * 综合判定：崩溃窗未超限且连环回收未超限才无感重建。
+     * 系统回收本身不在 deaths 里，所以后台反复回收永远放行；
+     * 只有真崩溃连环或重建站不住连环才进恢复对话框。
+     */
+    static boolean shouldAutoRecreate(long[] deathsIncludingCurrent,
+            long[] reclaimStreakIncludingCurrent, long now) {
+        return shouldAutoRecreate(deathsIncludingCurrent, now)
+            && prune(reclaimStreakIncludingCurrent, now).length
+                <= MAX_AUTO_RECLAIM_RECREATES;
     }
 
     static String encode(long[] deaths) {

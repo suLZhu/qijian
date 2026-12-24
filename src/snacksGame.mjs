@@ -1,5 +1,6 @@
 import {isRestoreWriteGateActive,isRestoreCommittedAwaitingReload,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {cleanupMessageText} from './messageCleanup.mjs'
+import {OVER_LIMIT_ACCEPT_FACTOR,gameWriteBudget,jsonSize,dropCountToFit,trimNotice,evictNotice} from './gameQuota.mjs'
 
 // A fictional, opt-in game. The fixed styles below are original descriptions,
 // never provider parameters, executable scripts, memory directives or tool requests.
@@ -10,7 +11,7 @@ export const SNACK_SESSION_MS=30*60*1000
 export const MAX_SNACK_ARCHIVES=60
 export const MAX_SNACK_TURNS=200
 export const MAX_SNACK_ANSWER=12000
-const MAX_SNACK_BYTES=2*1024*1024
+const MAX_SNACK_BYTES=1536*1024
 const MAX_LATE_NOTICES=20
 export const SNACKS=Object.freeze([
   {id:'mint',name:'薄荷脆糖',hint:'清爽一点',style:'试试清透、轻巧、简洁的表达，像微凉的夏日空气。'},
@@ -33,23 +34,55 @@ const validTurn=(t,players,session)=>exact(t,['id','text','at','answers','skippe
 const validSession=(s,ended)=>exact(s,['id','flavor','label','players','startedAt','expiresAt','turns','endedAt','endReason'])&&nonempty(s.id,200)&&!!byId(s.flavor)&&validLabel(s.label)&&validPlayers(s.players)&&time(s.startedAt)&&s.expiresAt===s.startedAt+SNACK_SESSION_MS&&Array.isArray(s.turns)&&s.turns.length<=MAX_SNACK_TURNS&&s.turns.every(t=>validTurn(t,s.players,s))&&unique(s.turns.map(t=>t.id))&&s.turns.every((t,i)=>i===0||s.turns[i-1].at<=t.at)&&(!ended?(s.endedAt===undefined&&s.endReason===undefined):(time(s.endedAt)&&s.endedAt>=s.startedAt&&['ended','expired'].includes(s.endReason)))
 const empty=()=>({version:1,labels:{},session:null,archives:[]})
 const validLateNotice=v=>exact(v,['assistantId','at','reason'])&&nonempty(v.assistantId,200)&&time(v.at)&&['expired','closed'].includes(v.reason)
-export function validSnacksState(s){return exact(s,['version','labels','session','archives','lateNotices'])&&s.version===1&&validLabels(s.labels)&&(s.session===null||validSession(s.session,false))&&Array.isArray(s.archives)&&s.archives.length<=MAX_SNACK_ARCHIVES&&s.archives.every(v=>validSession(v,true))&&unique([...(s.session?[s.session.id]:[]),...s.archives.map(v=>v.id)])&&(s.lateNotices===undefined||(Array.isArray(s.lateNotices)&&s.lateNotices.length<=MAX_LATE_NOTICES&&s.lateNotices.every(validLateNotice)))}
+// 存量超上限不判损坏（P2-1）：形状成立但回忆超限时读侧裁剪保留最近，
+// 备份校验/恢复/自动备份同一 valid 口径；超过 10 倍仍判损坏。
+function normalizeSnacksState(s){
+  if(!exact(s,['version','labels','session','archives','lateNotices'])||s.version!==1||!validLabels(s.labels)
+    ||!(s.session===null||validSession(s.session,false))||!Array.isArray(s.archives)
+    ||s.archives.length>MAX_SNACK_ARCHIVES*OVER_LIMIT_ACCEPT_FACTOR||!s.archives.every(v=>validSession(v,true))
+    ||!unique([...(s.session?[s.session.id]:[]),...s.archives.map(v=>v.id)])
+    ||!(s.lateNotices===undefined||(Array.isArray(s.lateNotices)&&s.lateNotices.length<=MAX_LATE_NOTICES*OVER_LIMIT_ACCEPT_FACTOR&&s.lateNotices.every(validLateNotice))))return null
+  const parts=[];let archives=s.archives,lateNotices=s.lateNotices
+  if(archives.length>MAX_SNACK_ARCHIVES){
+    parts.push('小铺回忆 '+archives.length+'→'+MAX_SNACK_ARCHIVES+' 次')
+    archives=[...archives].sort((a,b)=>b.endedAt-a.endedAt).slice(0,MAX_SNACK_ARCHIVES)
+  }
+  if(lateNotices&&lateNotices.length>MAX_LATE_NOTICES){
+    parts.push('迟到记录保留最近 '+MAX_LATE_NOTICES+' 条')
+    lateNotices=[...lateNotices].sort((a,b)=>b.at-a.at).slice(0,MAX_LATE_NOTICES)
+  }
+  return {state:parts.length?{...s,archives,lateNotices}:s,parts}
+}
+export function validSnacksState(s){return normalizeSnacksState(s)!==null}
+let storageNotice=''
+export const snackStorageNotice=()=>storageNotice
 export function readSnacksState(storage=globalThis.localStorage){
   const raw=storage.getItem(SNACKS_KEY)
   if(raw===null)return empty()
   let s;try{s=JSON.parse(raw)}catch{throw Error('零食铺存档损坏，原文保留，请从备份恢复')}
-  if(!validSnacksState(s))throw Error('零食铺存档格式异常，原文保留，请从备份恢复')
-  return s
+  const normalized=normalizeSnacksState(s)
+  if(!normalized)throw Error('零食铺存档格式异常，原文保留，请从备份恢复')
+  if(normalized.parts.length)storageNotice=trimNotice('零食铺',normalized.parts)
+  return normalized.state
 }
 function checkWrite(storage){if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(storage))throw Error('恢复尚未结束，零食铺暂不能保存')}
 function write(storage,s){
   checkWrite(storage)
-  // 字节超限先淘汰最旧回忆（当前局永不淘汰），仍超限才报错，不顶爆配额。
-  let next=s,raw=JSON.stringify(next)
-  while(raw.length>MAX_SNACK_BYTES&&next.archives.length){next={...next,archives:next.archives.slice(0,-1)};raw=JSON.stringify(next)}
-  if(raw.length>MAX_SNACK_BYTES)throw Error('零食铺存档已达上限，请先清空旧回忆再继续，原存档保留')
-  if(!validSnacksState(next))throw Error('零食铺数据校验失败，原存档保留')
+  const normalized=normalizeSnacksState(s)
+  if(!normalized)throw Error('零食铺数据校验失败，原存档保留')
+  // 字节超限先淘汰最旧回忆（当前局永不淘汰，保留最近），预算含四游戏总和（P2-2）。
+  let next=normalized.state,raw=JSON.stringify(next),evicted=0
+  const budget=gameWriteBudget(storage,SNACKS_KEY,MAX_SNACK_BYTES)
+  while(raw.length>budget&&next.archives.length){
+    const sorted=[...next.archives].sort((a,b)=>b.endedAt-a.endedAt)
+    const drop=Math.max(1,dropCountToFit(raw.length,budget,sorted.slice().reverse().map(jsonSize)))
+    evicted+=drop
+    next={...next,archives:sorted.slice(0,sorted.length-drop)}
+    raw=JSON.stringify(next)
+  }
+  if(raw.length>budget)throw Error('零食铺存档已达上限（四游戏总预算已满），请先清空旧回忆或整理其他游戏再继续，原存档保留')
   storage.setItem(SNACKS_KEY,raw)
+  storageNotice=evicted?evictNotice('零食铺',['小铺回忆最旧 '+evicted+' 次']):''
   s=next
   if(typeof window!=='undefined'&&typeof CustomEvent!=='undefined')window.dispatchEvent(new CustomEvent(SNACKS_EVENT))
   return s

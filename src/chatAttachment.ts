@@ -2,6 +2,7 @@ import { apiFetch } from './apiBase.mjs'
 import { localHandle } from './localBackend.mjs'
 import { extractDocumentText, MAX_DOCUMENT_BYTES } from './documentText'
 import { dataUrlFromBlob } from './visionAttachments.mjs'
+import { runWithPipelineTimeout } from './chatSendState.mjs'
 
 type ChatBinary = {name:string;type:string;size:number;dataUrl:string}
 const imageType=/^image\/(?:jpeg|png|webp|gif|avif)$/i
@@ -37,9 +38,12 @@ export async function persistChatMedia({name,type,size,dataUrl}:ChatBinary,{loca
   localOnly?:boolean;signal?:AbortSignal
 }={}){
   signal?.throwIfAborted()
-  const init={method:'POST',credentials:'include' as const,signal,headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({name,mime:type,data:dataUrl.slice(dataUrl.indexOf(',')+1)})}
-  const response=localOnly?await localHandle('/api/attachments',init):await apiFetch('/api/attachments',init)
+  // P2-6c：附件保存挂死（IDB/服务器无响应）不能吊住发送回合。
+  const response=await runWithPipelineTimeout(pipelineSignal=>{
+    const init={method:'POST',credentials:'include' as const,signal:pipelineSignal,headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name,mime:type,data:dataUrl.slice(dataUrl.indexOf(',')+1)})}
+    return localOnly?localHandle('/api/attachments',init):apiFetch('/api/attachments',init)
+  },{timeoutMs:30000,signal,label:'附件保存'})
   const saved=response?.ok?await response.json():null
   if(!saved||typeof saved.id!=='string'||typeof saved.url!=='string')throw Error('附件保存失败，请重试')
   return {name,type,size,dataUrl,preview:saved.url,assetId:saved.id}

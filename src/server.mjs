@@ -9,8 +9,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { createMcpConnectionPool } from './server/mcpConnectionPool.mjs'
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { mkdirSync, readdirSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { initMemoryIndex, rebuildMemoryIndex, searchMemoryIndex } from './memoryIndex.mjs'
 import { initAttachments, saveAttachment, getAttachment, deleteAttachment, listBackupAttachments, restoreBackupAttachments, ATTACH_MAX_BODY } from './server/attachments.mjs'
 import { initInbox, addInboxMessage, listInbox, markInboxRead } from './inbox.mjs'
@@ -373,12 +373,44 @@ db.exec(`
 // 图片附件字节表：与 app_state 快照解耦，避免 Base64 撞 2 MB 整包上限（详见 REVIEW-2026-10-29）。
 // 缩水高水位读取：缺行/坏 JSON 时以现有云端快照计数为初始峰值
 // （升级前已有大库不因缺峰值被阶梯删光）；prev 为空且无行返回 null。
-function readShrinkPeaks(prev) {
+// source 区分峰值来源（rescan P2-9 双损坏）：row=峰值表完好、
+// snapshot=从完好快照计数恢复、none=两处都拿不到（快照损坏且
+// 峰值表缺失/损坏），此时重立峰值等于清零累计缩水账，force
+// repair 不许静默做——先试滚动备份恢复，恢复不了须明示确认。
+function readShrinkPeaksInfo(prev) {
+  let corrupt = false
   try {
     const row = db.prepare('SELECT peaks FROM cloud_shrink_peaks WHERE id=1').get()
-    if (row) { const parsed = JSON.parse(row.peaks); if (isPlainObj(parsed)) return parsed }
-  } catch { /* 坏峰值按缺行处理 */ }
-  return prev ? cloudStateCounts(prev) : null
+    if (row) {
+      const parsed = JSON.parse(row.peaks)
+      if (isPlainObj(parsed)) return { peaks: parsed, source: 'row', corrupt: false }
+      corrupt = true
+    }
+  } catch { corrupt = true /* 坏峰值按缺行处理，但来源要明示 */ }
+  if (prev) return { peaks: cloudStateCounts(prev), source: 'snapshot', corrupt }
+  return { peaks: null, source: 'none', corrupt }
+}
+function readShrinkPeaks(prev) { return readShrinkPeaksInfo(prev).peaks }
+// 双损坏时从启动滚动备份恢复峰值：新→旧逐份只读打开，第一份
+// 峰值行完好的为准（最新份可能正是双损坏后启动的副本，须往旧
+// 找）。只读峰值表、不碰备份其他数据；全坏/无备份返回 null。
+function recoverPeaksFromRollingBackups() {
+  try {
+    const dir = join(dirname(dbPath), 'backups')
+    const files = readdirSync(dir).filter(f => /^ai-home-.*\.sqlite$/.test(f)).sort().reverse()
+    for (const file of files) {
+      let backup = null
+      try {
+        backup = new DatabaseSync(join(dir, file), { readOnly: true })
+        const row = backup.prepare('SELECT peaks FROM cloud_shrink_peaks WHERE id=1').get()
+        const parsed = row ? JSON.parse(row.peaks) : null
+        if (isPlainObj(parsed) && Object.values(parsed).some(v => Number.isFinite(Number(v)) && Number(v) > 0))
+          return { peaks: parsed, file }
+      } catch { /* 这份备份也坏/无峰值表，试更旧的 */ }
+      finally { try { backup?.close() } catch { /* 忽略 */ } }
+    }
+  } catch { /* 无备份目录 */ }
+  return null
 }
 initAttachments(db)
 // MCP 5.0：旧版按 person 复制服务；启动时一次性迁移成全局服务 + 独立助手绑定。
@@ -1453,6 +1485,11 @@ const apiServer = createServer(async (req, res) => {
         const existing = db.prepare('SELECT payload, updated_at FROM app_state WHERE id=1').get()
         let confirmedShrinkKeys = []
         let rejection = null
+        // 双损坏 force repair 的峰值基线（P2-9）：undefined=走默认
+        // 读取；对象=峰值表/滚动备份恢复的峰值；null=用户明示确认
+        // 重立。写入段据此推进，不再静默按当前计数清历史。
+        let forcePeaksBase
+        let peaksRecoveredFrom = null
         if (existing) {
           let prev = null
           try { prev = JSON.parse(existing.payload) } catch { /* 损坏原文不许普通覆盖 */ }
@@ -1474,6 +1511,39 @@ const apiServer = createServer(async (req, res) => {
                   code: 'force-shrink', updatedAt: existing.updated_at, shrink,
                 } }
               else if (shrink) confirmedShrinkKeys = shrink.shrinks.map(item => item.key)
+            } else {
+              // 云快照损坏的 force repair（rescan P2-9）：峰值表完好
+              // 就拿峰值当缩水基线验（修复成小数据也要二次确认，
+              // 不因快照读不出就免检）；峰值表也缺失/损坏（双损坏）
+              // 先从滚动备份恢复峰值；恢复不了时重立峰值等于清零
+              // 累计缩水历史，必须用户明示 confirmPeaksReset 才放行，
+              // 不静默按当前计数重立。
+              const info = readShrinkPeaksInfo(null)
+              let peaks = info.peaks
+              if (!peaks) {
+                const recovered = recoverPeaksFromRollingBackups()
+                if (recovered) { peaks = recovered.peaks; peaksRecoveredFrom = recovered.file }
+              }
+              if (peaks) {
+                forcePeaksBase = peaks
+                const shrink = cloudStateShrinkProblem({}, nextState, peaks)
+                if (shrink && !cloudShrinkAckMatches(body.shrinkAck, shrink))
+                  rejection = { status: 409, body: {
+                    error: '云端快照已损坏，按历史高水位核对，本次修复覆盖会让' + cloudShrinkSummary(shrink) + '，请确认后再覆盖',
+                    code: 'force-shrink', updatedAt: existing.updated_at, shrink,
+                    ...(peaksRecoveredFrom ? { peaksRecoveredFrom } : {}),
+                  } }
+                else if (shrink) confirmedShrinkKeys = shrink.shrinks.map(item => item.key)
+              } else if (body.confirmPeaksReset === true) {
+                forcePeaksBase = null // 明示确认后才重立，写入段按当前计数立峰值
+              } else {
+                rejection = { status: 409, body: {
+                  error: '云端快照损坏，且缩水高水位记录' + (info.corrupt ? '也已损坏' : '缺失')
+                    + '，滚动备份里也恢复不到历史峰值。用本机数据修复并按当前数据重立高水位，会清零累计缩水历史（此后阶梯删除的拦截从当前量级重新计）。确认重立后再覆盖，或先修复服务器数据/备份。',
+                  code: 'force-peaks-reset', updatedAt: existing.updated_at,
+                  peaksStatus: info.corrupt ? 'corrupt' : 'missing',
+                } }
+              }
             }
           } else if (prevCorrupt) {
             rejection = { status: 409, body: { error: '云端快照损坏，已拒绝覆盖原文；可用本机数据修复（forceIntent=repair-cloud）或修复服务器数据', code: 'cloud-corrupt', updatedAt: existing.updated_at } }
@@ -1515,12 +1585,16 @@ const apiServer = createServer(async (req, res) => {
           let prevForPeaks = null
           if (existing) { try { prevForPeaks = JSON.parse(existing.payload) } catch { prevForPeaks = null } }
           const peaks = cloudShrinkPeaksNext(
-            existing ? readShrinkPeaks(isPlainObj(prevForPeaks) ? prevForPeaks : null) : null,
+            !existing ? null
+              : forcePeaksBase !== undefined ? forcePeaksBase
+              : readShrinkPeaks(isPlainObj(prevForPeaks) ? prevForPeaks : null),
             cloudStateCounts(nextState), existing ? confirmedShrinkKeys : true)
           db.prepare('INSERT INTO cloud_shrink_peaks (id,peaks) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET peaks=excluded.peaks').run(JSON.stringify(peaks))
           rebuildMemoryIndex(db, nextState)
           db.exec('COMMIT')
-          outcome = { status: 200, body: { ok: true, updatedAt } }
+          outcome = { status: 200, body: { ok: true, updatedAt,
+            ...(peaksRecoveredFrom ? { peaksRecoveredFrom } : {}),
+            ...(forcePeaksBase === null ? { peaksReset: true } : {}) } }
         }
       } catch (error) {
         try { db.exec('ROLLBACK') } catch { /* 已提交/已回滚 */ }

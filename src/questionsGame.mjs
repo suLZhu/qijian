@@ -1,6 +1,7 @@
 import {isRestoreWriteGateActive,isRestoreCommittedAwaitingReload,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {cleanupMessageText} from './messageCleanup.mjs'
 import {stripTagletCards} from './tagletCards.mjs'
+import {OVER_LIMIT_ACCEPT_FACTOR,gameWriteBudget,jsonSize,dropCountToFit,trimNotice,evictNotice} from './gameQuota.mjs'
 // 答案落盘前与其它游戏同一清洗口径：去隐藏标签/思考段/互动卡片，只留可见文字。
 const cleanAnswer=v=>cleanupMessageText(stripTagletCards(String(v??''))).replace(/<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi,'').replace(/<(option|action)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi,'').trim()
 
@@ -18,7 +19,8 @@ export const PRACTICE_QUESTIONS=Object.freeze([
 const MAX_QUESTION=500, MAX_ANSWER=12000, MAX_ITEMS=100, MAX_SESSIONS=100
 const str=(v,max)=>typeof v==='string'&&!!v.trim()&&v.length<=max
 const validQuestion=q=>str(q,MAX_QUESTION)
-const validDeck=deck=>Array.isArray(deck)&&deck.length>0&&deck.length<=MAX_ITEMS&&deck.every(validQuestion)
+const validDeck=(deck,maxItems=MAX_ITEMS)=>Array.isArray(deck)&&deck.length>0&&deck.length<=maxItems&&deck.every(validQuestion)
+const MAX_QUESTIONS_BYTES=1536*1024
 const record=v=>!!v&&typeof v==='object'&&!Array.isArray(v)
 const validHuman=a=>record(a)&&typeof a.skipped==='boolean'&&(a.skipped?a.text==='':str(a.text,MAX_ANSWER))&&Number.isFinite(a.at)
 const validAssistant=a=>record(a)&&str(a.assistantId,200)&&typeof a.skipped==='boolean'&&str(a.text,MAX_ANSWER)&&a.skipped===isSkip(a.text)&&Number.isFinite(a.at)
@@ -31,24 +33,60 @@ function validSession(s){
   if(s.source==='assistant'&&(!s.players.includes(s.questionAuthor)||s.questions.length>50))return false
   return s.rounds.every((r,i)=>validRound(r,s.players)&&(i<s.index?r.revealed:i===s.index||(!r.human&&r.assistants.length===0&&!r.revealed)))
 }
-export function validQuestionsState(s){return record(s)&&s.version===1&&(s.pack===null||validDeck(s.pack))&&Array.isArray(s.sessions)&&s.sessions.length<=MAX_SESSIONS&&s.sessions.every(validSession)&&new Set(s.sessions.map(s=>s.id)).size===s.sessions.length}
+// 存量超上限不判损坏（P2-1）：形状成立但组数超限时读侧裁剪保留最近
+// （未完成组优先保留），备份校验/恢复/自动备份同一 valid 口径；
+// 超过 10 倍仍判损坏。
+function normalizeQuestionsState(s){
+  if(!record(s)||s.version!==1||!(s.pack===null||validDeck(s.pack,MAX_ITEMS*OVER_LIMIT_ACCEPT_FACTOR))
+    ||!Array.isArray(s.sessions)||s.sessions.length>MAX_SESSIONS*OVER_LIMIT_ACCEPT_FACTOR
+    ||!s.sessions.every(validSession)||new Set(s.sessions.map(v=>v.id)).size!==s.sessions.length)return null
+  const parts=[];let pack=s.pack,sessions=s.sessions
+  if(pack&&pack.length>MAX_ITEMS){parts.push('个人题包 '+pack.length+'→'+MAX_ITEMS+' 题');pack=pack.slice(0,MAX_ITEMS)}
+  if(sessions.length>MAX_SESSIONS){
+    const open=sessions.filter(v=>v.index<v.questions.length).sort((a,b)=>b.startedAt-a.startedAt)
+    const done=sessions.filter(v=>v.index>=v.questions.length).sort((a,b)=>b.startedAt-a.startedAt)
+    const keep=new Set([...open,...done].slice(0,MAX_SESSIONS).map(v=>v.id))
+    parts.push('问答册 '+sessions.length+'→'+MAX_SESSIONS+' 组')
+    sessions=sessions.filter(v=>keep.has(v.id))
+  }
+  return {state:parts.length?{...s,pack,sessions}:s,parts}
+}
+export function validQuestionsState(s){return normalizeQuestionsState(s)!==null}
+let storageNotice=''
+export const questionsStorageNotice=()=>storageNotice
 const empty=()=>({version:1,pack:null,sessions:[]})
 export function readQuestionsState(storage=globalThis.localStorage){
   const raw=storage.getItem(QUESTIONS_KEY)
   if(raw===null)return empty()
   let state;try{state=JSON.parse(raw)}catch{throw new Error('五十问存档损坏，已保留原文，请从备份恢复')}
-  if(!validQuestionsState(state))throw new Error('五十问存档格式异常，已保留原文，请从备份恢复')
-  return state
+  const normalized=normalizeQuestionsState(state)
+  if(!normalized)throw new Error('五十问存档格式异常，已保留原文，请从备份恢复')
+  if(normalized.parts.length)storageNotice=trimNotice('五十问',normalized.parts)
+  return normalized.state
 }
 function checkWrite(storage){if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(storage))throw new Error('备份恢复尚未结束，五十问暂不能保存')}
 function write(storage,state){
   checkWrite(storage)
-  if(!validQuestionsState(state))throw Error('五十问数据异常，未写入')
-  const raw=JSON.stringify(state)
-  if(raw.length>2*1024*1024)throw Error('问答册存档已达上限，请先删除一组已结束的游戏整理，未覆盖已有记录')
+  const normalized=normalizeQuestionsState(state)
+  if(!normalized)throw Error('五十问数据异常，未写入')
+  // 字节超限先淘汰最旧的已结束组（未完成组永不淘汰，保留最近），
+  // 预算含四游戏总和（P2-2）。
+  let next=normalized.state,raw=JSON.stringify(next),evicted=0
+  const budget=gameWriteBudget(storage,QUESTIONS_KEY,MAX_QUESTIONS_BYTES)
+  while(raw.length>budget){
+    const done=next.sessions.filter(v=>v.index>=v.questions.length).sort((a,b)=>a.startedAt-b.startedAt)
+    if(!done.length)break
+    const drop=Math.max(1,dropCountToFit(raw.length,budget,done.map(jsonSize)))
+    evicted+=drop
+    const dropIds=new Set(done.slice(0,drop).map(v=>v.id))
+    next={...next,sessions:next.sessions.filter(v=>!dropIds.has(v.id))}
+    raw=JSON.stringify(next)
+  }
+  if(raw.length>budget)throw Error('问答册存档已达上限（四游戏总预算已满），请先删除一组已结束的游戏或整理其他游戏，未覆盖已有记录')
   storage.setItem(QUESTIONS_KEY,raw)
+  storageNotice=evicted?evictNotice('五十问',['已结束问答最旧 '+evicted+' 组']):''
   if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(QUESTIONS_EVENT))
-  return state
+  return next
 }
 export function importQuestionsPack(raw,storage=globalThis.localStorage,mode='replace'){
   let input=raw

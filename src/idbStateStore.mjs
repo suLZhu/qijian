@@ -429,15 +429,26 @@ function overlayNewerMirrors(state, storage, generation) {
   // characters 等键时，合并就把已删数据带回 GET/备份。名单非空
   // 时按助手字段只保留名单内 id（旧中文名键先映射到 id）；
   // 名单缺失/为空不猜、不删（损坏快照只读查看路径）。
+  // 名单滞后不裁新助手（rescan P2-7）：镜像即时写、快照防抖，
+  // 第三位助手已建记忆进镜像而名单还没进快照时，其键只出现在
+  // 镜像侧——按名单裁会把新数据裁出合并结果、下次保存落盘丢失。
+  // 故只裁「快照侧本身就带着、却不在自家名单里」的 id：那是
+  // 快照内部不一致（名单比其大字段新 = 已删残留）；只在镜像侧
+  // 出现的未知 id 是镜像比名单新，保留。逐字段判来源，不跨字段
+  // 借证据（已删者某字段镜像残留不能保住另一字段的快照残留）。
   const knownAssistantIds = Array.isArray(out.assistants)
     ? new Set(out.assistants.map(a => a?.id).filter(id => typeof id === 'string' && id)) : new Set()
+  const snapshotSideIds = {}
+  for (const field of PER_ASSISTANT_HEAVY_FIELDS)
+    snapshotSideIds[field] = object(out[field])
+      ? new Set(Object.keys(out[field]).map(key => LEGACY_ASSISTANT_NAME_TO_ID[key] || key)) : new Set()
   const pruneDeletedAssistants = field => {
     if (!knownAssistantIds.size || !object(out[field])) return
     const next = {}
     let changed = false
     for (const [key, value] of Object.entries(out[field])) {
       const id = LEGACY_ASSISTANT_NAME_TO_ID[key] || key
-      if (!knownAssistantIds.has(id)) { changed = true; continue }
+      if (!knownAssistantIds.has(id) && snapshotSideIds[field].has(id)) { changed = true; continue }
       if (id !== key) changed = true
       // 同一助手 id 键与旧名键并存时 id 键为准，不被旧名盖回。
       if (!(id in next) || key === id) next[id] = value
@@ -1295,14 +1306,51 @@ export async function removeHeavyLocal(key, storage = defaultStorage(), options 
 // 是整段主线程 jank。语义与 stringify 对齐：toJSON、undefined/
 // 函数/Symbol 在对象里省略在数组里变 null、NaN/Infinity 变 null、
 // 键序同 Object.keys；BigInt/循环引用抛错（调用方保留字段）。
+// 大字符串本身也不整段 stringify 造逃逸副本（rescan P2-8）：
+// 普通字符段分块与原文比对（块长有界，首块不同即早退、扫描量
+// 可测），只有引号/反斜杠/控制符/孤代理逐个拼逃逸 token 比对。
 const JSON_OMIT = Symbol('json-omit')
 const JSON_MISMATCH = Symbol('json-mismatch')
+const JSON_STRING_CHUNK = 8192
+// eslint-disable-next-line no-control-regex -- JSON 逃逸判定本就要匹配控制符
+const JSON_SPECIAL_RE = /["\\\u0000-\u001f\ud800-\udfff]/g
+let jsonEqualsCharsScanned = 0
+export function __jsonEqualsStatsForTests() { return { charsScanned: jsonEqualsCharsScanned } }
+export function __resetJsonEqualsStatsForTests() { jsonEqualsCharsScanned = 0 }
 export function jsonValueEqualsText(value, text) {
   if (typeof text !== 'string') return false
   let pos = 0
   const expect = token => {
+    jsonEqualsCharsScanned += token.length
     if (!text.startsWith(token, pos)) throw JSON_MISMATCH
     pos += token.length
+  }
+  const expectJsonString = v => {
+    expect('"')
+    let i = 0
+    while (i < v.length) {
+      JSON_SPECIAL_RE.lastIndex = i
+      const match = JSON_SPECIAL_RE.exec(v)
+      const runEnd = match ? match.index : v.length
+      while (i < runEnd) {
+        const chunk = v.slice(i, Math.min(runEnd, i + JSON_STRING_CHUNK))
+        expect(chunk)
+        i += chunk.length
+      }
+      if (!match) break
+      const code = v.charCodeAt(i)
+      if (code >= 0xd800 && code <= 0xdbff) {
+        const next = v.charCodeAt(i + 1)
+        if (next >= 0xdc00 && next <= 0xdfff) { expect(v.slice(i, i + 2)); i += 2; continue }
+      }
+      const escape = code === 0x22 ? '\\"' : code === 0x5c ? '\\\\'
+        : code === 0x08 ? '\\b' : code === 0x09 ? '\\t' : code === 0x0a ? '\\n'
+        : code === 0x0c ? '\\f' : code === 0x0d ? '\\r'
+        : '\\u' + code.toString(16).padStart(4, '0')
+      expect(escape)
+      i += 1
+    }
+    expect('"')
   }
   const prepare = (raw, key) => {
     let v = raw
@@ -1316,7 +1364,7 @@ export function jsonValueEqualsText(value, text) {
     if (depth > 512) throw new Error('JSON 嵌套过深')
     if (v === null) { expect('null'); return }
     switch (typeof v) {
-      case 'string': expect(JSON.stringify(v)); return
+      case 'string': expectJsonString(v); return
       case 'number': expect(Number.isFinite(v) ? String(v) : 'null'); return
       case 'boolean': expect(v ? 'true' : 'false'); return
       case 'bigint': throw new TypeError('BigInt 不可 JSON 序列化')
@@ -1343,7 +1391,7 @@ export function jsonValueEqualsText(value, text) {
           if (item === JSON_OMIT) continue
           if (!first) expect(',')
           first = false
-          expect(JSON.stringify(key) + ':')
+          expectJsonString(key); expect(':')
           write(item, depth + 1, ancestors)
         }
         expect('}')

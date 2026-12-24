@@ -8,6 +8,7 @@ export type TravelPostcard={id:string;tripId:string;turnId:string;at:number}
 export type TravelState={version:1;themes:TravelTheme[];activeId:string|null;trips:TravelTrip[];postcards:TravelPostcard[]}
 export const TRAVEL_THEMES:TravelTheme[]
 export function validTravelState(s:unknown):boolean
+export function travelStorageNotice():string
 export function readTravelState(storage?:Storage):TravelState
 export function pendingTravelPlayers(trip:TravelTrip|null|undefined,turn:TravelTurn|null|undefined):string[]
 export function importTravelThemes(raw:unknown,storage?:Storage,mode?:'replace'|'merge'):TravelState

@@ -8,6 +8,7 @@ export type QuestionsRound={human:QuestionsHuman|null;assistants:QuestionsAssist
 export type QuestionsSession={id:string;players:string[];source:QuestionsSource;questionAuthor?:string;questions:string[];rounds:QuestionsRound[];index:number;startedAt:number}
 export type QuestionsState={version:1;pack:string[]|null;sessions:QuestionsSession[]}
 export function validQuestionsState(state:unknown):state is QuestionsState
+export function questionsStorageNotice():string
 export function readQuestionsState(storage?:Storage):QuestionsState
 export function importQuestionsPack(raw:unknown,storage?:Storage,mode?:'replace'|'merge'):QuestionsState
 export function clearQuestionsPack(storage?:Storage):QuestionsState

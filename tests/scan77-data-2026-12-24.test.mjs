@@ -284,6 +284,60 @@ test('P2 legacy 双0镜像合并：已删助手数据不复活，旧名键映射
   }
 })
 
+// ── P2-7 legacy 镜像 prune 名单滞后不裁第三助手 ──
+test('P2-7 名单滞后：只在镜像侧的第三助手数据保留，快照侧已删残留仍裁', async () => {
+  const oldStorage = globalThis.localStorage
+  const read = async seed => {
+    // fake IDB 跨测残留会让 generation 变新、legacy 双 0 形态消失，先删库隔离。
+    await new Promise(resolve => {
+      const req = indexedDB.deleteDatabase('qijian-idb-state')
+      req.onsuccess = req.onerror = req.onblocked = () => resolve()
+    })
+    __resetIdbStateForTests()
+    const s = memStorage(seed)
+    globalThis.localStorage = s
+    await warmupIdbState(s)
+    return (await readLocalState(s)).state
+  }
+  try {
+    // 第三位助手已建记忆/角色卡进即时镜像，快照名单还没更新
+    // （legacy 双 0）：镜像侧独有的键不许被名单裁掉。
+    let state = await read({
+      'ai-home.local.state': JSON.stringify({
+        version: 3,
+        assistants: [{ id: 'assistant-yanweixi', name: '晏未晞' }, { id: 'assistant-yanshuo', name: '言朔' }],
+        memory: { 'assistant-yanweixi': '晏记忆', 'assistant-yanshuo': '朔记忆' },
+        characters: { 'assistant-yanweixi': { name: '晏未晞' } },
+      }),
+      'ai-home.memory': JSON.stringify({
+        'assistant-yanweixi': '晏记忆', 'assistant-yanshuo': '朔记忆', 'assistant-third': '第三位新记忆',
+      }),
+      'ai-home.characters': JSON.stringify({
+        'assistant-yanweixi': { name: '晏未晞' }, 'assistant-third': { name: '第三位' },
+      }),
+    })
+    assert.equal(state.memory['assistant-third'], '第三位新记忆', '名单滞后不裁第三助手记忆')
+    assert.deepEqual(state.characters['assistant-third'], { name: '第三位' }, '名单滞后不裁第三助手角色卡')
+
+    // 逐字段判来源：同一已删 id 在 memory 只剩镜像残留（镜像比
+    // 快照新，保留待名单对齐）、在 characters 是快照侧残留（裁）。
+    state = await read({
+      'ai-home.local.state': JSON.stringify({
+        version: 3,
+        assistants: [{ id: 'assistant-yanweixi', name: '晏未晞' }],
+        memory: { 'assistant-yanweixi': '晏记忆' },
+        characters: { 'assistant-yanweixi': { name: '晏未晞' }, 'assistant-yanshuo': { name: '言朔' } },
+      }),
+      'ai-home.memory': JSON.stringify({ 'assistant-yanweixi': '晏记忆', 'assistant-yanshuo': '镜像残留记忆' }),
+    })
+    assert.equal(state.memory['assistant-yanshuo'], '镜像残留记忆', '只在镜像侧的键保留，不跨字段借删')
+    assert.equal(state.characters['assistant-yanshuo'], undefined, '快照侧已删残留仍裁，不复活')
+  } finally {
+    __resetIdbStateForTests()
+    globalThis.localStorage = oldStorage
+  }
+})
+
 // ── P2 工具策略损坏修复入口 ──
 test('P2 工具策略损坏：GET/PUT 明示 code，确认修复保留原文后重置，未确认不改', async () => {
   const { localHandle } = await import('../src/localBackend.mjs')

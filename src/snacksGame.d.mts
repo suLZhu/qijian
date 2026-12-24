@@ -14,6 +14,7 @@ export type SnackLateNotice={assistantId:string;at:number;reason:'expired'|'clos
 export type SnacksState={version:1;labels:Partial<Record<SnackFlavor,string>>;session:SnackSession|null;archives:SnackArchive[];lateNotices?:SnackLateNotice[]}
 export type SnackRequest={kind:'snacks';prompt:string;history:{role:'assistant'|'user';content:string}[];useRecent:false}
 export function validSnacksState(s:unknown):boolean
+export function snackStorageNotice():string
 export function readSnacksState(storage?:Storage):SnacksState
 export function importSnackLabels(raw:unknown,storage?:Storage,mode?:'replace'|'merge'):SnacksState
 export function deleteSnackArchive(archiveId:string,storage?:Storage):SnacksState

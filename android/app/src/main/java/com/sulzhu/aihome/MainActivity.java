@@ -72,12 +72,27 @@ public class MainActivity extends BridgeActivity {
     private volatile boolean rendererGone = false;
     private boolean rendererRecoveryScheduled = false;
     private AlertDialog rendererRecoveryDialog;
+    // P2-4：系统回收（didCrash=false）不进崩溃计数窗。连环回收
+    // 连击只存内存：后台回收/健康运行后回收都清零，只有前台刚
+    // 重建不久又被回收才累计，防页面一加载就被杀的闪屏循环。
+    private long[] rendererReclaimStreak = new long[0];
+    private long lastRendererRecoveryAt = 0L;
     private long[] rendererDeaths() {
         return RendererRecoveryPolicy.decode(
             getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).getString(RENDERER_DEATHS_KEY, ""));
     }
-    private void recordRendererDeath() {
+    private void recordRendererDeath(boolean didCrash) {
         long now = System.currentTimeMillis();
+        if (!RendererRecoveryPolicy.shouldCountDeath(didCrash)) {
+            // 系统回收：不计数、不落盘。只更新连环回收连击——
+            // 后台被回收（切应用后 OnePlus 回收渲染进程）清零，
+            // 回前台无感重建，多少次都不弹恢复对话框。
+            boolean foreground = getLifecycle().getCurrentState()
+                .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED);
+            rendererReclaimStreak = RendererRecoveryPolicy.reclaimStreakNext(
+                rendererReclaimStreak, now, foreground, lastRendererRecoveryAt);
+            return;
+        }
         long[] deaths = RendererRecoveryPolicy.record(rendererDeaths(), now);
         // commit（非 apply）：进程随即被杀也不能丢这次计数，否则循环洗白。
         getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).edit()
@@ -95,7 +110,9 @@ public class MainActivity extends BridgeActivity {
             if (!rendererGone || isFinishing() || isDestroyed()
                 || !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return;
             if (rendererRecoveryDialog != null && rendererRecoveryDialog.isShowing()) return;
-            if (RendererRecoveryPolicy.shouldAutoRecreate(rendererDeaths(), System.currentTimeMillis())) {
+            if (RendererRecoveryPolicy.shouldAutoRecreate(rendererDeaths(),
+                    rendererReclaimStreak, System.currentTimeMillis())) {
+                lastRendererRecoveryAt = System.currentTimeMillis();
                 recreate();
                 return;
             }
@@ -106,7 +123,7 @@ public class MainActivity extends BridgeActivity {
                 .setTitle("栖间页面需要重开")
                 .setMessage("页面渲染进程连续停止。可以重新打开界面，不会清除聊天记录、记忆或配置。")
                 .setCancelable(false)
-                .setPositiveButton("重新打开", (d,w) -> { clearRendererDeaths(); recreate(); })
+                .setPositiveButton("重新打开", (d,w) -> { clearRendererDeaths(); rendererReclaimStreak = new long[0]; lastRendererRecoveryAt = System.currentTimeMillis(); recreate(); })
                 .setNegativeButton("退出栖间", (d,w) -> finish())
                 .create();
             rendererRecoveryDialog.show();
@@ -337,7 +354,9 @@ public class MainActivity extends BridgeActivity {
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 rendererGone = true;
-                recordRendererDeath();
+                // didCrash=false 是系统回收（后台切走被回收最常见），
+                // 不计数、无感重建；detail 缺失按真崩溃保守计数。
+                recordRendererDeath(detail == null || detail.didCrash());
                 if (webStartupRecovery != null) webStartupRecovery.stop();
                 // The renderer can be killed while the user briefly switches
                 // apps. Defer recovery until resumed; do not wake the screen.

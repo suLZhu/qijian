@@ -4,7 +4,7 @@ import {
   TRAVEL_EVENT,TRAVEL_THEMES,readTravelState,startTravel,addTravelTurn,
   travelReplyRequest,pendingTravelPlayers,saveTravelReply,skipTravelPending,
   collectTravelPostcard,finishTravel,importTravelThemes,clearTravelThemes,
-  deleteTravelTrip,deleteTravelPostcard,clearFinishedTravelTrips,
+  deleteTravelTrip,deleteTravelPostcard,clearFinishedTravelTrips,travelStorageNotice,
   type TravelState,type TravelTrip,type TravelTurn,
 } from './travelGame.mjs'
 import type {GameModuleProps} from './gameModuleTypes'
@@ -152,6 +152,7 @@ export function TravelGame({assistants,onReply,onBack}:GameModuleProps){
     {assistants.length>2&&<p className="travel-privacy">童话旅行一次带两位同行者：{members.map(a=>a.name).join('、')}。{assistants.slice(2).map(a=>a.name).join('、')}暂未加入。</p>}
     {(error||data.error)&&<p role="alert" className="travel-error">{error||data.error}</p>}
     {notice&&<p role="status" className="travel-notice">{notice}</p>}
+    {!!travelStorageNotice()&&<p role="status" className="travel-notice">{travelStorageNotice()}</p>}
     {!state?null:page==='postcards'?<div className="travel-list">
       {!state.postcards.length&&<p className="travel-empty">还没有明信片。聊完一站后，点一下收藏。</p>}
       {state.postcards.slice(0,cardsShown).map(card=>{
@@ -162,7 +163,7 @@ export function TravelGame({assistants,onReply,onBack}:GameModuleProps){
       })}
       {state.postcards.length>cardsShown&&<button type="button" onClick={()=>setCardsShown(n=>n+10)}>加载更多明信片（还有 {state.postcards.length-cardsShown} 张）</button>}
     </div>:page==='archive'?<div className="travel-list">
-      {openedArchive?<><button type="button" onClick={()=>setArchiveId('')}>‹ 返回旅行册</button><h3>{openedArchive.theme.title}</h3><p>{nameList(openedArchive.players)} · {stamp(openedArchive.startedAt)}</p><button type="button" onClick={()=>void removeTrip(openedArchive.id,openedArchive.theme.title)}>删除这趟旅行</button>{!openedArchive.turns.length&&<p className="travel-empty">这趟旅程还没有对话。</p>}{openedArchive.turns.map((turn,index)=>turnView(openedArchive,turn,index))}</>:<><p className="travel-privacy">旅行册 {state.trips.length} / 120 趟。满了可以删除旧旅程整理，再开启新旅程。</p>{!archived.length&&<p className="travel-empty">结束的旅程会在这里保存。</p>}{archived.slice(0,archiveShown).map(t=><div key={t.id} className="travel-archive-row"><button type="button" className="travel-archive-item" onClick={()=>setArchiveId(t.id)}><strong>{t.theme.title}</strong><small>{stamp(t.startedAt)} · {nameList(t.players)} · {t.turns.length} 站</small><span aria-hidden="true">›</span></button><button type="button" aria-label={'删除旅行 '+t.theme.title} onClick={()=>void removeTrip(t.id,t.theme.title)}>删除</button></div>)}{archived.length>archiveShown&&<button type="button" onClick={()=>setArchiveShown(n=>n+20)}>加载更多（还有 {archived.length-archiveShown} 趟）</button>}{!!archived.length&&<button type="button" onClick={()=>void clearArchive()}>清空已结束的旅程</button>}</>}
+      {openedArchive?<><button type="button" onClick={()=>setArchiveId('')}>‹ 返回旅行册</button><h3>{openedArchive.theme.title}</h3><p>{nameList(openedArchive.players)} · {stamp(openedArchive.startedAt)}</p><button type="button" onClick={()=>void removeTrip(openedArchive.id,openedArchive.theme.title)}>删除这趟旅行</button>{!openedArchive.turns.length&&<p className="travel-empty">这趟旅程还没有对话。</p>}{openedArchive.turns.map((turn,index)=>turnView(openedArchive,turn,index))}</>:<><p className="travel-privacy">旅行册 {state.trips.length} / 120 趟，保留最近的旅程与明信片（最多 3000 张）。满了可以删除旧旅程整理，再开启新旅程；四款游戏共用存档预算，空间不足时先自动整理最旧的已结束旅程。</p>{!archived.length&&<p className="travel-empty">结束的旅程会在这里保存。</p>}{archived.slice(0,archiveShown).map(t=><div key={t.id} className="travel-archive-row"><button type="button" className="travel-archive-item" onClick={()=>setArchiveId(t.id)}><strong>{t.theme.title}</strong><small>{stamp(t.startedAt)} · {nameList(t.players)} · {t.turns.length} 站</small><span aria-hidden="true">›</span></button><button type="button" aria-label={'删除旅行 '+t.theme.title} onClick={()=>void removeTrip(t.id,t.theme.title)}>删除</button></div>)}{archived.length>archiveShown&&<button type="button" onClick={()=>setArchiveShown(n=>n+20)}>加载更多（还有 {archived.length-archiveShown} 趟）</button>}{!!archived.length&&<button type="button" onClick={()=>void clearArchive()}>清空已结束的旅程</button>}</>}
     </div>:trip?<div className="travel-list">
       <div className="travel-ticket"><small>正在旅行 · {trip.players.length===2?'三人同行':'双人同行'}</small><h3>{trip.theme.title}</h3><p>{nameList(trip.players)}</p><p>{trip.theme.scene}</p></div>
       {!trip.turns.length&&<p className="travel-invitation">{trip.theme.invitation}</p>}
