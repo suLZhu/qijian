@@ -1,7 +1,7 @@
 import {isRestoreWriteGateActive,isRestoreCommittedAwaitingReload,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {cleanupMessageText} from './messageCleanup.mjs'
 import {stripTagletCards} from './tagletCards.mjs'
-import {OVER_LIMIT_ACCEPT_FACTOR,gameWriteBudget,jsonSize,dropCountToFit,trimNotice,evictNotice} from './gameQuota.mjs'
+import {OVER_LIMIT_ACCEPT_FACTOR,gameWriteBudget,jsonSize,dropCountToFit,trimNotice,evictNotice,utf8ByteLength,createStorageNotice} from './gameQuota.mjs'
 
 // Local-only game. Never serialize its state into model history, tool metadata or recall.
 export const FISH_KEY='ai-home.fishpond.v1'
@@ -27,7 +27,7 @@ function normalizeFishState(s){
   let records=s.records,pack=s.pack
   if(records.length>MAX_FISH_RECORDS){
     parts.push('鱼册 '+records.length+'→'+MAX_FISH_RECORDS+' 条')
-    records=[...records].sort((a,b)=>b.finishedAt-a.finishedAt).slice(0,MAX_FISH_RECORDS)
+    records=records.slice(0,MAX_FISH_RECORDS)
   }
   if(pack&&Object.values(pack).some(words=>words.length>100)){
     parts.push('鱼词包每塘保留最近 100 个词')
@@ -36,40 +36,40 @@ function normalizeFishState(s){
   return {state:parts.length?{...s,records,pack}:s,parts}
 }
 export function validFishState(s){return normalizeFishState(s)!==null}
-let storageNotice=''
-export const fishStorageNotice=()=>storageNotice
+const notice=createStorageNotice()
+export const fishStorageNotice=()=>notice.get()
 export function readFishState(storage=globalThis.localStorage){
   const raw=storage.getItem(FISH_KEY)
-  if(raw===null)return empty()
+  if(raw===null){notice.observe(null);return empty()}
   let s;try{s=JSON.parse(raw)}catch{throw Error('鱼塘存档损坏，原文保留，请从备份恢复')}
   const normalized=normalizeFishState(s)
   if(!normalized)throw Error('鱼塘存档格式异常，原文保留，请从备份恢复')
-  if(normalized.parts.length)storageNotice=trimNotice('鱼塘',normalized.parts)
+  notice.observe(raw,trimNotice('鱼塘',normalized.parts))
   return normalized.state
 }
 function checkWrite(storage){if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(storage))throw Error('恢复尚未结束，鱼塘暂不能保存')}
 function emit(detail){if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(FISH_EVENT,{detail}))}
-function write(storage,state,event){
+function write(storage,state,event,shrink=false){
   checkWrite(storage)
   const normalized=normalizeFishState(state)
   if(!normalized)throw Error('鱼塘数据校验失败，原存档保留')
   let next=normalized.state,raw=JSON.stringify(next)
-  const budget=gameWriteBudget(storage,FISH_KEY,MAX_FISH_BYTES)
+  const budget=gameWriteBudget(storage,FISH_KEY,MAX_FISH_BYTES,utf8ByteLength(raw),shrink)
   let evicted=0
-  while(raw.length>budget&&next.records.length){
-    const sorted=[...next.records].sort((a,b)=>b.finishedAt-a.finishedAt)
-    const drop=Math.max(1,dropCountToFit(raw.length,budget,sorted.slice().reverse().map(jsonSize)))
+  while(utf8ByteLength(raw)>budget&&next.records.length){
+    // 插入序淘汰：数组尾最旧，不看 finishedAt（防时钟回拨误判）。
+    const drop=Math.max(1,dropCountToFit(utf8ByteLength(raw),budget,next.records.slice().reverse().map(jsonSize)))
     evicted+=drop
-    next={...next,records:sorted.slice(0,sorted.length-drop)}
+    next={...next,records:next.records.slice(0,next.records.length-drop)}
     raw=JSON.stringify(next)
   }
-  if(raw.length>budget)throw Error('鱼塘存档已达上限（四游戏总预算已满），请先整理其他游戏的旧记录，原存档保留')
+  if(utf8ByteLength(raw)>budget)throw Error('鱼塘存档已达上限（四游戏总预算已满），请先整理其他游戏的旧记录，原存档保留')
   storage.setItem(FISH_KEY,raw)
   // 主存档能写了，顺带把内存里的待结算槽落盘，防恢复后又重启丢失。
   const pending=readPendingSettlements(storage)
   if(pending.length)persistPendingSettlements(storage,pending)
   fishError=''
-  storageNotice=evicted?evictNotice('鱼塘',['鱼册最旧 '+evicted+' 条']):''
+  notice.written(raw,evicted?evictNotice('鱼塘',['鱼册最旧 '+evicted+' 条']):'')
   emit(event)
   return next
 }
@@ -100,11 +100,11 @@ export function importFishPack(raw,storage=globalThis.localStorage,mode='replace
   return write(storage,{...state,pack:next},{type:'pack'})
 }
 export function clearFishPack(storage=globalThis.localStorage){
-  const state=readFishState(storage);return write(storage,{...state,pack:{}},{type:'pack'})
+  const state=readFishState(storage);return write(storage,{...state,pack:{}},{type:'pack'},true)
 }
 export function cancelFishRound(storage=globalThis.localStorage,now=Date.now()){
   const s=readFishState(storage);if(!s.round)return s
-  const next=write(storage,{...s,round:null,records:[{...s.round,result:'cancelled',finishedAt:now},...s.records]},{type:'cancelled'})
+  const next=write(storage,{...s,round:null,records:[{...s.round,result:'cancelled',finishedAt:now},...s.records]},{type:'cancelled'},true)
   clearPendingSettlements(storage,slot=>slot.roundId===s.round.id)
   return next
 }
@@ -131,45 +131,71 @@ let fishError=''
 export const fishSaveError=()=>fishError
 const validSlot=v=>!!v&&typeof v==='object'&&string(v.roundId)&&string(v.conversationId)
   &&string(v.assistantId)&&string(v.messageId)&&['user','assistant'].includes(v.role)&&Number.isFinite(v.at)
-const slotKey=slot=>slot.roundId+'\n'+slot.messageId
-const memoryPending=new WeakMap()
-let lastPending=[]
-function readPendingSettlements(storage){
-  let stored=[]
-  if(storage){
-    try{const parsed=JSON.parse(storage.getItem(FISH_PENDING_KEY)||'[]');if(Array.isArray(parsed))stored=parsed.filter(validSlot)}catch{}
-  }
-  const seen=new Set(),slots=[]
-  for(const slot of [...stored,...(storage?memoryPending.get(storage)||[]:lastPending)]){
-    if(seen.has(slotKey(slot)))continue
-    seen.add(slotKey(slot));slots.push(slot)
-  }
-  return slots.sort((a,b)=>a.at-b.at)
+  &&(v.seq===undefined||Number.isFinite(v.seq))
+// 待结算键进聊天备份/恢复清单（backups.mjs）时用同一形状校验：
+// 恢复带回的槽与鱼塘存档同源，不再残留旧槽结算幽灵消息。
+export function validFishPending(slots){
+  return Array.isArray(slots)&&slots.length<=MAX_PENDING_SETTLEMENTS*OVER_LIMIT_ACCEPT_FACTOR&&slots.every(validSlot)
 }
+const slotKey=slot=>slot.roundId+'\n'+slot.messageId
+// 待结算内存态以 storage 为键：{slots,storedRaw}。读侧规则（P2-5）：
+// 落盘原文与已知一致时以内存为准——清槽落盘失败后旧槽不复活；
+// 落盘原文变了（恢复/其他窗口换数据）以落盘为准、内存旧槽整批
+// 作废——恢复后不残留幽灵槽。顺序按单调 seq（插入序），不看
+// at 时间戳，时钟回拨时先到者仍先结算；旧槽无 seq 按数组序补。
+const pendingMemory=new WeakMap()
+let lastPending={slots:[],storedRaw:undefined}
+function normalizeSlots(slots){
+  const seen=new Set(),out=[]
+  slots.forEach((slot,i)=>{
+    const key=slotKey(slot);if(seen.has(key))return
+    seen.add(key);out.push({...slot,seq:Number.isFinite(slot.seq)?slot.seq:i})
+  })
+  return out.sort((a,b)=>a.seq-b.seq)
+}
+function pendingState(storage){
+  if(!storage)return lastPending
+  let raw=null;try{raw=storage.getItem(FISH_PENDING_KEY)}catch{}
+  let mem=pendingMemory.get(storage)
+  if(!mem||raw!==mem.storedRaw){
+    let stored=[]
+    try{const parsed=JSON.parse(raw||'[]');if(Array.isArray(parsed))stored=parsed.filter(validSlot)}catch{}
+    mem={slots:normalizeSlots(stored),storedRaw:raw}
+    pendingMemory.set(storage,mem)
+  }
+  return mem
+}
+function readPendingSettlements(storage){return pendingState(storage).slots}
 function persistPendingSettlements(storage,slots){
-  if(storage)memoryPending.set(storage,slots)
-  lastPending=slots
+  const mem=pendingState(storage)
+  mem.slots=normalizeSlots(slots)
+  lastPending={slots:mem.slots,storedRaw:mem.storedRaw}
   if(!storage)return
   try{
     checkWrite(storage)
-    if(slots.length)storage.setItem(FISH_PENDING_KEY,JSON.stringify(slots))
-    else storage.removeItem(FISH_PENDING_KEY)
-  }catch{/* 落盘失败保留内存槽，条件恢复后重试时再落盘/结算 */}
+    if(mem.slots.length){
+      const raw=JSON.stringify(mem.slots)
+      storage.setItem(FISH_PENDING_KEY,raw);mem.storedRaw=raw
+    }else{storage.removeItem(FISH_PENDING_KEY);mem.storedRaw=null}
+  }catch{/* 落盘失败保留内存槽（读侧以内存为准不清槽复活），条件恢复后重试时再落盘/结算 */}
+  lastPending={slots:mem.slots,storedRaw:mem.storedRaw}
 }
 function clearPendingSettlements(storage,match){
   const slots=readPendingSettlements(storage)
   const kept=slots.filter(slot=>!match(slot))
-  if(kept.length!==slots.length)persistPendingSettlements(storage,kept)
+  // 恒落盘：内存已空但落盘还有旧槽（上次清槽落盘失败）时也要
+  // 真正清掉，否则重启后旧槽复活。
+  persistPendingSettlements(storage,kept)
 }
 export const fishPendingSettlements=(storage=globalThis.localStorage)=>readPendingSettlements(storage).map(slot=>({...slot}))
 export const fishPendingSettlement=(storage=globalThis.localStorage)=>fishPendingSettlements(storage)[0]||null
 function settleSlot(slot,storage){
   const s=readFishState(storage),r=s.round
-  if(!r||r.id!==slot.roundId||r.conversationId!==slot.conversationId||!r.players.includes(slot.assistantId))return 'stale'
+  if(!r||r.id!==slot.roundId||r.conversationId!==slot.conversationId||!r.players.includes(slot.assistantId)||slot.at<r.startedAt)return 'stale'
   if(s.records.some(row=>row.messageId===slot.messageId&&row.conversationId===r.conversationId))return 'stale'
   // No private chat quote copied into the shared book. Keep the actual message ID, timestamp and winner.
   const record={...r,result:slot.role==='user'?'escaped':'caught',winner:slot.role==='assistant'?slot.assistantId:null,messageId:slot.messageId,finishedAt:slot.at}
-  write(storage,{...s,round:null,records:[record,...s.records]},{type:record.result,conversationId:r.conversationId,roundId:r.id})
+  write(storage,{...s,round:null,records:[record,...s.records]},{type:record.result,conversationId:r.conversationId,roundId:r.id},true)
   return record
 }
 export function retryFishSettlement(storage=globalThis.localStorage,now=Date.now()){
@@ -211,12 +237,18 @@ export function recordFishMessage(event,storage=globalThis.localStorage,now=Date
   }catch(error){
     // 未完成说词判定就失败（如存档损坏读不出）不记待结算，防误结算。
     if(!matched){fishError=String(error?.message||error);emit({type:'error',error:fishError});return null}
-    const slots=readPendingSettlements(storage)
-    if(!slots.some(v=>slotKey(v)===slotKey(slot)))slots.push(slot)
-    const kept=slots.slice(-MAX_PENDING_SETTLEMENTS)
-    persistPendingSettlements(storage,kept)
+    const slots=[...readPendingSettlements(storage)]
+    if(!slots.some(v=>slotKey(v)===slotKey(slot))){
+      if(slots.length>=MAX_PENDING_SETTLEMENTS){
+        // 超上限不顶掉先到者：本次不记入并明示；先到者重试结算
+        // 清槽后本轮仍在进行，后续说词仍可正常结算（可恢复）。
+        fishError=String(error?.message||error)+'（待结算已达上限 '+MAX_PENDING_SETTLEMENTS+' 条，本次未记入且未顶掉先到者；请先在游戏屋重试待结算，本轮仍在进行）'
+        emit({type:'error',error:fishError});return null
+      }
+      slots.push({...slot,seq:slots.reduce((max,v)=>Math.max(max,v.seq??-1),-1)+1})
+    }
+    persistPendingSettlements(storage,slots)
     fishError=String(error?.message||error)
-      +(slots.length>kept.length?'（待结算已达上限，最早的待结算已整理掉）':'')
     emit({type:'error',error:fishError})
     return null
   }

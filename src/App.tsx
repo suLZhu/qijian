@@ -133,7 +133,7 @@ import { LOCAL_MEMORY_RULES_CHANGED, collectLocalMemoryMaterial, hasExplicitReme
 import { observeAuxiliaryRequest, resolveAuxiliarySlot, shouldRedactOrganizeAmounts, noThinkingParams, organizeBudgetState } from './auxiliaryModel.mjs'
 import { selectMemoryRecall } from './memoryRecall.mjs'
 import { validateBackgroundOutput, validateBackgroundText, deliverValidatedBackgroundText, withBackgroundTimeout, readStreamChunkWithIdleTimeout, BACKGROUND_STREAM_IDLE_MS, nextBackgroundFailure, backgroundRetryGate } from './backgroundOutput.mjs'
-import { createChatStreamEndTracker, shouldResetStuckSend, runWithPipelineTimeout, STREAM_MAX_DELTA_CHARS } from './chatSendState.mjs'
+import { createChatStreamEndTracker, shouldResetStuckSend, runWithPipelineTimeout, STREAM_MAX_DELTA_CHARS, resolveMcpToolTimeoutMs } from './chatSendState.mjs'
 import { readVectorConfig, resolveVectorTarget, vectorModelKey, embedQuery, rerankDocuments, vectorStore, sharedVectorIndexer, syncVectorIndex, messageVectorItems, memoryVectorItems, runHistoryPreRetrieval, buildRecallDebugRecord, appendRecallDebug, semanticHits } from './vectorRecall.mjs'
 import {chooseChatLookupQuery,findOldChatHook} from './oldChatHooks.mjs'
 import {lifeMemorySelection,updateLifeMemory} from './lifeMemory.mjs'
@@ -3109,7 +3109,7 @@ export default function App() {
         e=>'【世界书：'+clipContextText(e.title,120)+'】\n'+clipContextText(e.content,1800),{hasSystem:!!system})
       {const guarded=guardRequestBudget(requestMessages,90000);requestMessages.splice(0,requestMessages.length,...guarded.messages);contextTrimmedChars=guarded.trimmed;if(guarded.trimmed)genDebug('context_budget_guard',{person:target,total:guarded.total,trimmed:guarded.trimmed})}
       // Load tools only from the active character's server-side MCP bindings.
-      const toolRoutes=new Map<string,{id:string;person:Person;name:string;connectionName:string}>()
+      const toolRoutes=new Map<string,{id:string;person:Person;name:string;connectionName:string;timeoutMs?:number}>()
       const latentOpening=(!options.agent&&!options.onAnswer&&sendConversationId)
         ?createLatentWindowRecall(localStorage,target,sendConversationId):null
       let latentRepeatFeedback=false
@@ -3911,11 +3911,18 @@ export default function App() {
             // P2-6c：MCP 工具总超时。论坛/记忆等外部工具挂死时
             // busy 不再无限停在输出中；超时走工具失败收尾，模型
             // 拿到明确错误可继续回复，迟到结果丢弃不写回。
+            // 长工具可配置：本机覆盖（按连接优先于全局）→ 工具/
+            // 服务元数据 timeoutMs（route 已解析）→ 默认 180s，
+            // 钳制 [5s,30min]；错误文案明示工具与上限秒数。
+            const mcpTimeoutMs=resolveMcpToolTimeoutMs(
+              (()=>{try{return localStorage.getItem('ai-home.mcpToolTimeoutMs.'+route!.id)}catch{return null}})(),
+              (()=>{try{return localStorage.getItem('ai-home.mcpToolTimeoutMs')}catch{return null}})(),
+              route!.timeoutMs)
             const toolData=await runWithPipelineTimeout(async pipelineSignal=>{
               const toolResponse=await apiFetch('/api/mcp/'+route!.id+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:pipelineSignal,body:JSON.stringify({person:target,name:route!.name,arguments:args,context:'private'})})
               const data=await toolResponse.json();if(!toolResponse.ok)throw new Error(data.error||'MCP 工具调用失败')
               return data
-            },{timeoutMs:180000,signal:abortController.signal,label:'工具调用'})
+            },{timeoutMs:mcpTimeoutMs,signal:abortController.signal,label:'MCP 工具「'+route!.name+'」（上限可调：本机 ai-home.mcpToolTimeoutMs 或服务 timeoutMs）'})
             resultContent=JSON.stringify(toolData.result??null)
             if(route&&!abortController.signal.aborted)latentOpening?.finish(route,toolData.result)
             }

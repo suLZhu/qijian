@@ -281,10 +281,13 @@ async function generateConfiguredImageInner(text:string,sources:Sources,signal?:
 export async function saveGeneratedImage(result:{mime:string;extension:string;base64:string},signal?:AbortSignal){
   const name='生成图片.'+result.extension
   // P2-6c：附件保存（本机 IDB 写）挂死同样不能吊住 busy。
-  const response=await runWithPipelineTimeout(
-    pipelineSignal=>apiFetch('/api/attachments',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,mime:result.mime,data:result.base64}),signal:pipelineSignal}),
-    {timeoutMs:30000,signal,label:'图片保存'})
-  const data=await response.json().catch(()=>null)
-  if(!response.ok||typeof data?.id!=='string'||typeof data?.url!=='string')throw Error('图片存储失败')
+  // response.json() 进超时 race：正文挂死同样按时复位。
+  const saved=await runWithPipelineTimeout(async pipelineSignal=>{
+    const response=await apiFetch('/api/attachments',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,mime:result.mime,data:result.base64}),signal:pipelineSignal})
+    const data=await response.json().catch(()=>null)
+    return {ok:response.ok,data}
+  },{timeoutMs:30000,signal,label:'图片保存'})
+  const data=saved.data
+  if(!saved.ok||typeof data?.id!=='string'||typeof data?.url!=='string')throw Error('图片存储失败')
   return {name,type:result.mime,size:Math.floor(result.base64.length*3/4),preview:data.url,assetId:data.id}
 }

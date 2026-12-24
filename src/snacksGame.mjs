@@ -1,6 +1,6 @@
 import {isRestoreWriteGateActive,isRestoreCommittedAwaitingReload,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {cleanupMessageText} from './messageCleanup.mjs'
-import {OVER_LIMIT_ACCEPT_FACTOR,gameWriteBudget,jsonSize,dropCountToFit,trimNotice,evictNotice} from './gameQuota.mjs'
+import {OVER_LIMIT_ACCEPT_FACTOR,gameWriteBudget,jsonSize,dropCountToFit,trimNotice,evictNotice,utf8ByteLength,createStorageNotice} from './gameQuota.mjs'
 
 // A fictional, opt-in game. The fixed styles below are original descriptions,
 // never provider parameters, executable scripts, memory directives or tool requests.
@@ -45,44 +45,44 @@ function normalizeSnacksState(s){
   const parts=[];let archives=s.archives,lateNotices=s.lateNotices
   if(archives.length>MAX_SNACK_ARCHIVES){
     parts.push('小铺回忆 '+archives.length+'→'+MAX_SNACK_ARCHIVES+' 次')
-    archives=[...archives].sort((a,b)=>b.endedAt-a.endedAt).slice(0,MAX_SNACK_ARCHIVES)
+    archives=archives.slice(0,MAX_SNACK_ARCHIVES)
   }
   if(lateNotices&&lateNotices.length>MAX_LATE_NOTICES){
     parts.push('迟到记录保留最近 '+MAX_LATE_NOTICES+' 条')
-    lateNotices=[...lateNotices].sort((a,b)=>b.at-a.at).slice(0,MAX_LATE_NOTICES)
+    lateNotices=lateNotices.slice(0,MAX_LATE_NOTICES)
   }
   return {state:parts.length?{...s,archives,lateNotices}:s,parts}
 }
 export function validSnacksState(s){return normalizeSnacksState(s)!==null}
-let storageNotice=''
-export const snackStorageNotice=()=>storageNotice
+const notice=createStorageNotice()
+export const snackStorageNotice=()=>notice.get()
 export function readSnacksState(storage=globalThis.localStorage){
   const raw=storage.getItem(SNACKS_KEY)
-  if(raw===null)return empty()
+  if(raw===null){notice.observe(null);return empty()}
   let s;try{s=JSON.parse(raw)}catch{throw Error('零食铺存档损坏，原文保留，请从备份恢复')}
   const normalized=normalizeSnacksState(s)
   if(!normalized)throw Error('零食铺存档格式异常，原文保留，请从备份恢复')
-  if(normalized.parts.length)storageNotice=trimNotice('零食铺',normalized.parts)
+  notice.observe(raw,trimNotice('零食铺',normalized.parts))
   return normalized.state
 }
 function checkWrite(storage){if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(storage))throw Error('恢复尚未结束，零食铺暂不能保存')}
-function write(storage,s){
+function write(storage,s,shrink=false){
   checkWrite(storage)
   const normalized=normalizeSnacksState(s)
   if(!normalized)throw Error('零食铺数据校验失败，原存档保留')
-  // 字节超限先淘汰最旧回忆（当前局永不淘汰，保留最近），预算含四游戏总和（P2-2）。
+  // 字节超限先淘汰最旧回忆（当前局永不淘汰，保留最近），预算含
+  // 四游戏总和（P2-2）；插入序淘汰（尾最旧），不看时间戳。
   let next=normalized.state,raw=JSON.stringify(next),evicted=0
-  const budget=gameWriteBudget(storage,SNACKS_KEY,MAX_SNACK_BYTES)
-  while(raw.length>budget&&next.archives.length){
-    const sorted=[...next.archives].sort((a,b)=>b.endedAt-a.endedAt)
-    const drop=Math.max(1,dropCountToFit(raw.length,budget,sorted.slice().reverse().map(jsonSize)))
+  const budget=gameWriteBudget(storage,SNACKS_KEY,MAX_SNACK_BYTES,utf8ByteLength(raw),shrink)
+  while(utf8ByteLength(raw)>budget&&next.archives.length){
+    const drop=Math.max(1,dropCountToFit(utf8ByteLength(raw),budget,next.archives.slice().reverse().map(jsonSize)))
     evicted+=drop
-    next={...next,archives:sorted.slice(0,sorted.length-drop)}
+    next={...next,archives:next.archives.slice(0,next.archives.length-drop)}
     raw=JSON.stringify(next)
   }
-  if(raw.length>budget)throw Error('零食铺存档已达上限（四游戏总预算已满），请先清空旧回忆或整理其他游戏再继续，原存档保留')
+  if(utf8ByteLength(raw)>budget)throw Error('零食铺存档已达上限（四游戏总预算已满），请先清空旧回忆或整理其他游戏再继续，原存档保留')
   storage.setItem(SNACKS_KEY,raw)
-  storageNotice=evicted?evictNotice('零食铺',['小铺回忆最旧 '+evicted+' 次']):''
+  notice.written(raw,evicted?evictNotice('零食铺',['小铺回忆最旧 '+evicted+' 次']):'')
   s=next
   if(typeof window!=='undefined'&&typeof CustomEvent!=='undefined')window.dispatchEvent(new CustomEvent(SNACKS_EVENT))
   return s
@@ -97,7 +97,7 @@ export function importSnackLabels(raw,storage=globalThis.localStorage,mode='repl
   const incoming=Object.fromEntries(Object.entries(labels).map(([k,v])=>[k,v.trim()]))
   return write(storage,{...s,labels:mode==='merge'?{...s.labels,...incoming}:incoming})
 }
-export function resetSnackLabels(storage=globalThis.localStorage){return write(storage,{...readSnacksState(storage),labels:{}})}
+export function resetSnackLabels(storage=globalThis.localStorage){return write(storage,{...readSnacksState(storage),labels:{}},true)}
 export function startSnackSession({flavor,players},storage=globalThis.localStorage,now=Date.now()){
   let s=readSnacksState(storage)
   if(s.session){if(now<s.session.expiresAt)throw Error('先结束正在进行的零食时光');s=archive(s,now,'expired')}
@@ -107,14 +107,14 @@ export function startSnackSession({flavor,players},storage=globalThis.localStora
 export function finishSnackSession(sessionId,storage=globalThis.localStorage,now=Date.now()){
   const s=readSnacksState(storage)
   if(!s.session||s.session.id!==sessionId)return s
-  return write(storage,archive(s,now,now>=s.session.expiresAt?'expired':'ended'))
+  return write(storage,archive(s,now,now>=s.session.expiresAt?'expired':'ended'),true)
 }
 export function expireSnackSession(storage=globalThis.localStorage,now=Date.now()){
   const s=readSnacksState(storage)
-  return s.session&&now>=s.session.expiresAt?write(storage,archive(s,now,'expired')):s
+  return s.session&&now>=s.session.expiresAt?write(storage,archive(s,now,'expired'),true):s
 }
-export function clearSnackArchive(storage=globalThis.localStorage){const s=readSnacksState(storage);return write(storage,{...s,archives:[]})}
-export function deleteSnackArchive(archiveId,storage=globalThis.localStorage){const s=readSnacksState(storage);if(!s.archives.some(a=>a.id===archiveId))return s;return write(storage,{...s,archives:s.archives.filter(a=>a.id!==archiveId)})}
+export function clearSnackArchive(storage=globalThis.localStorage){const s=readSnacksState(storage);return write(storage,{...s,archives:[]},true)}
+export function deleteSnackArchive(archiveId,storage=globalThis.localStorage){const s=readSnacksState(storage);if(!s.archives.some(a=>a.id===archiveId))return s;return write(storage,{...s,archives:s.archives.filter(a=>a.id!==archiveId)},true)}
 export const snackPending=(session,turn)=>session.players.filter(p=>!turn.answers.some(a=>a.assistantId===p)&&!turn.skipped.includes(p))
 function live(s,sessionId,now){if(!s.session||s.session.id!==sessionId||now<s.session.startedAt||now>=s.session.expiresAt)throw Error('本次零食时光已结束，未发出新的请求');return s.session}
 export function appendSnackTurn(sessionId,text,storage=globalThis.localStorage,now=Date.now()){
@@ -129,7 +129,7 @@ function replaceTurn(s,r,t){return {...s,session:{...r,turns:r.turns.map(x=>x.id
 export function skipSnackReply(sessionId,turnId,assistantId,storage=globalThis.localStorage,now=Date.now()){
   const s=readSnacksState(storage),r=live(s,sessionId,now),t=r.turns.at(-1)
   if(!t||t.id!==turnId||!snackPending(r,t).includes(assistantId))throw Error('当前没有这位伙伴的待回应消息')
-  return write(storage,replaceTurn(s,r,{...t,skipped:[...t.skipped,assistantId]}))
+  return write(storage,replaceTurn(s,r,{...t,skipped:[...t.skipped,assistantId]}),true)
 }
 export function createSnackRequest(session,turn,assistantId){
   if(!validSession(session,false)||session.turns.at(-1)?.id!==turn?.id)throw Error('不属于本局待回应的伙伴')

@@ -13,7 +13,8 @@ export function readFishState(storage?:Storage):FishState
 export function startFishRound(config:Pick<FishRound,'pond'|'target'|'conversationId'|'players'>,storage?:Storage,now?:number):FishState
 export function importFishPack(raw:unknown,storage?:Storage,mode?:'replace'|'merge'):FishState
 export function clearFishPack(storage?:Storage):FishState
-export type FishPendingSettlement={roundId:string;conversationId:string;assistantId:string;messageId:string;role:'user'|'assistant';at:number}
+export type FishPendingSettlement={roundId:string;conversationId:string;assistantId:string;messageId:string;role:'user'|'assistant';at:number;seq?:number}
+export function validFishPending(slots:unknown):boolean
 export function fishPendingSettlements(storage?:Storage):FishPendingSettlement[]
 export function fishPendingSettlement(storage?:Storage):FishPendingSettlement|null
 export function retryFishSettlement(storage?:Storage,now?:number):FishRecord|null

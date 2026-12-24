@@ -1,7 +1,7 @@
 import {isRestoreWriteGateActive,isRestoreCommittedAwaitingReload,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {cleanupMessageText} from './messageCleanup.mjs'
 import {stripTagletCards} from './tagletCards.mjs'
-import {OVER_LIMIT_ACCEPT_FACTOR,gameWriteBudget,jsonSize,dropCountToFit,trimNotice,evictNotice} from './gameQuota.mjs'
+import {OVER_LIMIT_ACCEPT_FACTOR,gameWriteBudget,jsonSize,dropCountToFit,trimNotice,evictNotice,utf8ByteLength,createStorageNotice} from './gameQuota.mjs'
 // 答案落盘前与其它游戏同一清洗口径：去隐藏标签/思考段/互动卡片，只留可见文字。
 const cleanAnswer=v=>cleanupMessageText(stripTagletCards(String(v??''))).replace(/<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi,'').replace(/<(option|action)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi,'').trim()
 
@@ -43,8 +43,8 @@ function normalizeQuestionsState(s){
   const parts=[];let pack=s.pack,sessions=s.sessions
   if(pack&&pack.length>MAX_ITEMS){parts.push('个人题包 '+pack.length+'→'+MAX_ITEMS+' 题');pack=pack.slice(0,MAX_ITEMS)}
   if(sessions.length>MAX_SESSIONS){
-    const open=sessions.filter(v=>v.index<v.questions.length).sort((a,b)=>b.startedAt-a.startedAt)
-    const done=sessions.filter(v=>v.index>=v.questions.length).sort((a,b)=>b.startedAt-a.startedAt)
+    const open=sessions.filter(v=>v.index<v.questions.length)
+    const done=sessions.filter(v=>v.index>=v.questions.length)
     const keep=new Set([...open,...done].slice(0,MAX_SESSIONS).map(v=>v.id))
     parts.push('问答册 '+sessions.length+'→'+MAX_SESSIONS+' 组')
     sessions=sessions.filter(v=>keep.has(v.id))
@@ -52,39 +52,40 @@ function normalizeQuestionsState(s){
   return {state:parts.length?{...s,pack,sessions}:s,parts}
 }
 export function validQuestionsState(s){return normalizeQuestionsState(s)!==null}
-let storageNotice=''
-export const questionsStorageNotice=()=>storageNotice
+const notice=createStorageNotice()
+export const questionsStorageNotice=()=>notice.get()
 const empty=()=>({version:1,pack:null,sessions:[]})
 export function readQuestionsState(storage=globalThis.localStorage){
   const raw=storage.getItem(QUESTIONS_KEY)
-  if(raw===null)return empty()
+  if(raw===null){notice.observe(null);return empty()}
   let state;try{state=JSON.parse(raw)}catch{throw new Error('五十问存档损坏，已保留原文，请从备份恢复')}
   const normalized=normalizeQuestionsState(state)
   if(!normalized)throw new Error('五十问存档格式异常，已保留原文，请从备份恢复')
-  if(normalized.parts.length)storageNotice=trimNotice('五十问',normalized.parts)
+  notice.observe(raw,trimNotice('五十问',normalized.parts))
   return normalized.state
 }
 function checkWrite(storage){if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(storage))throw new Error('备份恢复尚未结束，五十问暂不能保存')}
-function write(storage,state){
+function write(storage,state,shrink=false){
   checkWrite(storage)
   const normalized=normalizeQuestionsState(state)
   if(!normalized)throw Error('五十问数据异常，未写入')
   // 字节超限先淘汰最旧的已结束组（未完成组永不淘汰，保留最近），
-  // 预算含四游戏总和（P2-2）。
+  // 预算含四游戏总和（P2-2）；插入序淘汰（尾最旧），不看时间戳。
   let next=normalized.state,raw=JSON.stringify(next),evicted=0
-  const budget=gameWriteBudget(storage,QUESTIONS_KEY,MAX_QUESTIONS_BYTES)
-  while(raw.length>budget){
-    const done=next.sessions.filter(v=>v.index>=v.questions.length).sort((a,b)=>a.startedAt-b.startedAt)
+  const budget=gameWriteBudget(storage,QUESTIONS_KEY,MAX_QUESTIONS_BYTES,utf8ByteLength(raw),shrink)
+  while(utf8ByteLength(raw)>budget){
+    const done=next.sessions.filter(v=>v.index>=v.questions.length)
     if(!done.length)break
-    const drop=Math.max(1,dropCountToFit(raw.length,budget,done.map(jsonSize)))
+    const oldestFirst=done.slice().reverse()
+    const drop=Math.max(1,dropCountToFit(utf8ByteLength(raw),budget,oldestFirst.map(jsonSize)))
     evicted+=drop
-    const dropIds=new Set(done.slice(0,drop).map(v=>v.id))
+    const dropIds=new Set(oldestFirst.slice(0,drop).map(v=>v.id))
     next={...next,sessions:next.sessions.filter(v=>!dropIds.has(v.id))}
     raw=JSON.stringify(next)
   }
-  if(raw.length>budget)throw Error('问答册存档已达上限（四游戏总预算已满），请先删除一组已结束的游戏或整理其他游戏，未覆盖已有记录')
+  if(utf8ByteLength(raw)>budget)throw Error('问答册存档已达上限（四游戏总预算已满），请先删除一组已结束的游戏或整理其他游戏，未覆盖已有记录')
   storage.setItem(QUESTIONS_KEY,raw)
-  storageNotice=evicted?evictNotice('五十问',['已结束问答最旧 '+evicted+' 组']):''
+  notice.written(raw,evicted?evictNotice('五十问',['已结束问答最旧 '+evicted+' 组']):'')
   if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(QUESTIONS_EVENT))
   return next
 }
@@ -105,7 +106,7 @@ export function importQuestionsPack(raw,storage=globalThis.localStorage,mode='re
 }
 export function clearQuestionsPack(storage=globalThis.localStorage){
   const state=readQuestionsState(storage)
-  return write(storage,{...state,pack:null})
+  return write(storage,{...state,pack:null},true)
 }
 function newId(){return globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`}
 function same(a,b){return a.length===b.length&&a.every((v,i)=>v===b[i])}
@@ -170,11 +171,11 @@ function active(state,id,index){
   if(!s||!Number.isInteger(index)||s.index!==index||index>=s.questions.length||index<0)throw Error('题目已切换或本轮已结束，请回到当前游戏')
   return [s,s.rounds[index]]
 }
-function updateRound(storage,id,index,fn){
+function updateRound(storage,id,index,fn,shrink=false){
   const state=readQuestionsState(storage),[s,round]=active(state,id,index)
   const next=fn(round,s)
   if(next===round)return state
-  return write(storage,{...state,sessions:state.sessions.map(v=>v.id===id?{...v,rounds:v.rounds.map((r,i)=>i===index?next:r)}:v)})
+  return write(storage,{...state,sessions:state.sessions.map(v=>v.id===id?{...v,rounds:v.rounds.map((r,i)=>i===index?next:r)}:v)},shrink)
 }
 export function submitQuestionsHuman(id,index,{text='',skipped=false},storage=globalThis.localStorage,now=Date.now()){
   const answer={text:skipped?'':text.trim(),skipped:!!skipped,at:now}
@@ -225,18 +226,18 @@ export function skipQuestionsAssistant(id,index,assistantId,storage=globalThis.l
     if(!s.players.includes(assistantId))throw Error('这位助手不是本局参与者')
     if(r.assistants.some(a=>a.assistantId===assistantId))return r
     return {...r,assistants:[...r.assistants,{assistantId,text:'【跳过】这位伙伴已不在栖间，由你替他跳过本题',skipped:true,at:now}]}
-  })
+  },true)
 }
-export function revealQuestions(id,index,storage=globalThis.localStorage){return updateRound(storage,id,index,(r,s)=>{if(!completed(r,s.players))throw Error('所有参与者都提交或跳过后才能交换答案');return r.revealed?r:{...r,revealed:true}})}
+export function revealQuestions(id,index,storage=globalThis.localStorage){return updateRound(storage,id,index,(r,s)=>{if(!completed(r,s.players))throw Error('所有参与者都提交或跳过后才能交换答案');return r.revealed?r:{...r,revealed:true}},true)}
 export function advanceQuestions(id,index,storage=globalThis.localStorage){
   const state=readQuestionsState(storage),[s,r]=active(state,id,index)
   if(!r.revealed)throw Error('请先交换本题的答案')
-  return write(storage,{...state,sessions:state.sessions.map(v=>v.id===s.id?{...v,index:v.index+1}:v)})
+  return write(storage,{...state,sessions:state.sessions.map(v=>v.id===s.id?{...v,index:v.index+1}:v)},true)
 }
 export function deleteQuestionsSession(id,storage=globalThis.localStorage){
   const state=readQuestionsState(storage)
   if(!state.sessions.some(s=>s.id===id))return state
-  return write(storage,{...state,sessions:state.sessions.filter(s=>s.id!==id)})
+  return write(storage,{...state,sessions:state.sessions.filter(s=>s.id!==id)},true)
 }
 // UI uses this when rendering the public reveal area. Pending answers are not
 // even returned to the caller; only their status is available before reveal.

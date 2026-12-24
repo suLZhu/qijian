@@ -1,4 +1,5 @@
 import {compactToolSchemaPreserving,repairKnownToolSchema,summarizeToolDescription} from './toolSchema.mjs'
+import {resolveMcpToolTimeoutMs} from './chatSendState.mjs'
 
 const unavailable = {ok:false}
 const MAX_MCP_TOOLS = 64
@@ -114,6 +115,9 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2
         if(cost+size>MAX_MCP_TOOL_CHARS){stats.limited++;continue}
         cost+=size
         routes.set(safeName,{id:connection.id,person,name:tool.name,connectionName,
+          // 长工具超时可配置：工具元数据优先，其次服务（连接）
+          // 元数据；都没有则默认 180s，App 侧还有本机覆盖。
+          timeoutMs:resolveMcpToolTimeoutMs(tool,connection),
           rawSchema,modelSchema:parameters,rawDescription:description,modelDescription:toolDef.function.description})
         tools.push(toolDef)
       }catch{stats.limited++}

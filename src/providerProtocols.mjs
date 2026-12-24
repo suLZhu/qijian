@@ -1,5 +1,6 @@
 import { convertAnthropicStream, convertResponsesStream, toResponsesRequest, toAnthropicRequest, imageDataParts, sseEvents } from './server/subscriptionChat.mjs'
 import { mappedChatResponse } from './subscriptionChatResponse.mjs'
+import {STREAM_MAX_DELTA_CHARS} from './chatSendState.mjs'
 
 // Responses 保持原始图像与工具调用，不支持的内容必须报错，不能悄悄丢弃。
 export function buildResponsesRequest(body) {
@@ -77,8 +78,9 @@ export function buildGeminiRequest(body) {
   }
   return request
 }
-export async function convertGeminiStream(stream,sink){
-  const calls=[];let finish='stop'
+export async function convertGeminiStream(stream,sink,{maxToolArgsChars}={}){
+  const calls=[];let finish='stop';let toolArgsChars=0
+  const toolArgsCap=Math.max(1,Number(maxToolArgsChars)||STREAM_MAX_DELTA_CHARS)
   for await(const {data} of sseEvents(stream)){
     if(data==='[DONE]')break
     let item;try{item=JSON.parse(data)}catch{continue}
@@ -90,7 +92,11 @@ export async function convertGeminiStream(stream,sink){
     if(candidate?.finishReason&&['SAFETY','RECITATION','BLOCKLIST','PROHIBITED_CONTENT'].includes(candidate.finishReason))throw new Error('Gemini 拒绝了此请求：'+candidate.finishReason)
     for(const part of candidate?.content?.parts||[]){
       if(part.text){if(part.thought)sink.reasoning?.(part.text);else sink.text(part.text)}
-      if(part.functionCall?.name){const sig=typeof part.thoughtSignature==='string'?part.thoughtSignature:'';calls.push({id:'gemini-'+calls.length+'~'+sig,name:part.functionCall.name,args:JSON.stringify(part.functionCall.args||{})})}
+      if(part.functionCall?.name){const sig=typeof part.thoughtSignature==='string'?part.thoughtSignature:'';const args=JSON.stringify(part.functionCall.args||{})
+        // 整份参数逐个累积计数，越限明示报错不保留无界 calls。
+        toolArgsChars+=sig.length+String(part.functionCall.name).length+args.length
+        if(toolArgsChars>toolArgsCap)throw new Error('工具参数超过单轮上限（'+toolArgsCap+' 字），已停止接收；本轮工具调用未执行，可缩小任务后重试。')
+        calls.push({id:'gemini-'+calls.length+'~'+sig,name:part.functionCall.name,args})}
     }
     // finishReason 是终止事件：先吃完本帧尾部文字/工具，再收尾，
     // 不能等上游 EOF——保活不关流时正文已完整却永远「输出中」。

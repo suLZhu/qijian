@@ -1,7 +1,7 @@
 import {TRAVEL_KEY,validTravelState} from './travelGame.mjs'
 import {QUESTIONS_KEY,validQuestionsState} from './questionsGame.mjs'
 import {SNACKS_KEY,validSnacksState} from './snacksGame.mjs'
-import {FISH_KEY,validFishState} from './fishpond.mjs'
+import {FISH_KEY,FISH_PENDING_KEY,validFishState,validFishPending} from './fishpond.mjs'
 // 分类备份：模型 / 记忆 / 聊天 / 整体。纯逻辑放这里，文件落盘由原生桥或浏览器下载完成。
 import { pulseOwnerFromStorageKey } from './autonomyPulse.mjs'
 import { PULSE_SURFACE_STORAGE_KEY } from './pulseSurfaces.mjs'
@@ -11,7 +11,7 @@ import { RELAY_LEDGER_KEY, sanitizeRelayLedgerBackupValue } from './relayLedger.
 export const BACKUP_APP = 'qijian'
 export const BACKUP_VERSION = 1
 export const BACKUP_DIR_LABEL = '下载/栖间/'
-const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.chatStorage.v1','ai-home.local.stateStorage.v1','ai-home.local.stateStorageError','ai-home.local.stateStorageNewer.v1','ai-home.local.heavyVersions.v1','ai-home.local.restoreMirrorCommit.v1','ai-home.local.restoreJournal.v1','ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key','ai-home.douyin.auth'])
+const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.chatStorage.v1','ai-home.local.stateStorage.v1','ai-home.local.stateStorageError','ai-home.local.stateStorageNewer.v1','ai-home.local.heavyVersions.v1','ai-home.local.restoreMirrorCommit.v1','ai-home.local.assistantRosterMeta.v1','ai-home.local.restoreJournal.v1','ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key','ai-home.douyin.auth'])
 // 诊断/调试数据不进常规备份：记忆调试面板存的是原始查询与召回片段
 // （ai-home.memoryDebug.v1.<person>），请求诊断/工具调试/生成打点存的是
 // 原始请求与工具返回片段。它们只是本机排查材料，恢复时也不带回
@@ -43,7 +43,7 @@ export const isWholeBackupKey=key=>!excludedLocalKey(key)&&(key.startsWith('ai-h
 export const BACKUP_KINDS = [
   { id: 'models', label: '模型配置', prefix: '模型', desc: '供应商 / 模型 / 绑定 / API Key', keys: ['ai-home.vendors', 'ai-home.modelProfiles', 'ai-home.bindings', 'ai-home.modelConfig', 'ai-home.subscriptions', 'ai-home.apiKey', 'ai-home.routeState', 'ai-home.defaultModel'], serverKeys: true },
   { id: 'memory', label: '记忆', prefix: '记忆', desc: '所选助手的记忆，含候选与归档', keys: ['ai-home.local.memoryRecords', 'ai-home.memoryAuto', 'ai-home.memoryModels'], keyPrefixes: ['ai-home.memoryAuto.', 'ai-home.memoryModels.', 'ai-home.midTermMemory.', 'ai-home.destroyedIntercept.'], serverMemory: true },
-  { id: 'chat', label: '聊天记录', prefix: '聊天', desc: '所选助手的会话、消息与附件，含三人群聊与游戏存档', keys: ['ai-home.conversations', 'ai-home.messages', 'ai-home.activeConversationIds', 'ai-home.candy.v1', FISH_KEY, TRAVEL_KEY, QUESTIONS_KEY, SNACKS_KEY], keyPrefixes: ['ai-home.companionCircle.chat.v1.', 'ai-home.companionCircle.reply.v1.'] },
+  { id: 'chat', label: '聊天记录', prefix: '聊天', desc: '所选助手的会话、消息与附件，含三人群聊与游戏存档', keys: ['ai-home.conversations', 'ai-home.messages', 'ai-home.activeConversationIds', 'ai-home.candy.v1', FISH_KEY, FISH_PENDING_KEY, TRAVEL_KEY, QUESTIONS_KEY, SNACKS_KEY], keyPrefixes: ['ai-home.companionCircle.chat.v1.', 'ai-home.companionCircle.reply.v1.'] },
   { id: 'world', label: '世界书', prefix: '世界书', desc: '世界书条目 / 助手世界书内容', keys: ['ai-home.worldEntries', 'ai-home.worldbook'] },
   { id: 'mcp', label: 'MCP', prefix: 'MCP', desc: 'MCP 连接 / 本地服务配置', keys: ['ai-home.mcpConnections', 'ai-home.local.mcp', 'ai-home.local.mcpBindings'], serverMcp: true },
   { id: 'full', label: '整体数据', prefix: '整体', desc: '以上全部 + 世界书 / 主题 / 偏好', all: true, serverKeys: true, serverMemory: true, serverMcp: true },
@@ -124,6 +124,7 @@ const CORE_RESTORE_KEYS = {
   'ai-home.study.v1': isPlainObject,
   'ai-home.candy.v1': isPlainObject,
   [FISH_KEY]: validFishState,
+  [FISH_PENDING_KEY]: validFishPending,
   [TRAVEL_KEY]: validTravelState,
   [QUESTIONS_KEY]: validQuestionsState,
   [SNACKS_KEY]: validSnacksState,

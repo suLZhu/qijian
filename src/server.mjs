@@ -306,6 +306,25 @@ export function cloudShrinkSummary(shrink) {
 // 字段只重置该字段峰值，其余字段高水位原样保留——此前确认 bindings
 // 就把 messages 峰值一并清零，累计删 74% 从未进确认框。true=首次
 // 写入全重置；force/确认删除都只传命中且 ack 全对的字段清单。
+// 峰值行内容校验（rescan53 P2-1）：主表与滚动备份同口径——
+// 只验 plain object 时空对象/全零/无关字段的合法 JSON 会被当
+// 「完好」放行，双损坏 force repair 静默按小数据重立峰值、
+// 阶梯缩水也复活。完好峰值须：键全是已知计数键、值全是
+// 有限非负数、至少一项为正（真峰值由 cloudStateCounts 立，
+// 至少 assistants/messages 等一项为正；全零只可能是写坏）。
+// 任一不满足按损坏处理：有完好快照时以快照计数为峰值，
+// 双损坏时走滚动备份恢复/confirmPeaksReset 明示确认。
+const CLOUD_PEAK_KEYS = new Set(Object.keys(cloudStateCounts(null)))
+export function cloudShrinkPeaksValid(peaks) {
+  if (!isPlainObj(peaks)) return false
+  let anyPositive = false
+  for (const [key, value] of Object.entries(peaks)) {
+    if (!CLOUD_PEAK_KEYS.has(key)) return false
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return false
+    if (value > 0) anyPositive = true
+  }
+  return anyPositive
+}
 export function cloudShrinkPeaksNext(peaks, counts, resetKeys) {
   if (resetKeys === true || !isPlainObj(peaks)) return { ...counts }
   const reset = new Set(Array.isArray(resetKeys) ? resetKeys : [])
@@ -383,7 +402,9 @@ function readShrinkPeaksInfo(prev) {
     const row = db.prepare('SELECT peaks FROM cloud_shrink_peaks WHERE id=1').get()
     if (row) {
       const parsed = JSON.parse(row.peaks)
-      if (isPlainObj(parsed)) return { peaks: parsed, source: 'row', corrupt: false }
+      // 内容校验与滚动备份同口径（P2-1）：空/全零/无关字段/
+      // 负数/非数字的合法 JSON 同样算损坏，不当完好峰值放行。
+      if (cloudShrinkPeaksValid(parsed)) return { peaks: parsed, source: 'row', corrupt: false }
       corrupt = true
     }
   } catch { corrupt = true /* 坏峰值按缺行处理，但来源要明示 */ }
@@ -404,8 +425,7 @@ function recoverPeaksFromRollingBackups() {
         backup = new DatabaseSync(join(dir, file), { readOnly: true })
         const row = backup.prepare('SELECT peaks FROM cloud_shrink_peaks WHERE id=1').get()
         const parsed = row ? JSON.parse(row.peaks) : null
-        if (isPlainObj(parsed) && Object.values(parsed).some(v => Number.isFinite(Number(v)) && Number(v) > 0))
-          return { peaks: parsed, file }
+        if (cloudShrinkPeaksValid(parsed)) return { peaks: parsed, file }
       } catch { /* 这份备份也坏/无峰值表，试更旧的 */ }
       finally { try { backup?.close() } catch { /* 忽略 */ } }
     }

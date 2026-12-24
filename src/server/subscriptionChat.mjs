@@ -1,5 +1,6 @@
 import {upstreamErrorBody,readHttpErrorDetail} from '../chatHttpError.mjs'
 import {CODEX_CLIENT_USER_AGENT} from '../codexClientVersion.mjs'
+import {STREAM_MAX_DELTA_CHARS,assertToolArgsWithinCap} from '../chatSendState.mjs'
 // 订阅账号聊天协议适配：ChatGPT(Codex Responses) / Claude(Messages) / Grok(xAI Responses)。
 // 前端仍按 OpenAI Chat Completions 发请求，这里做「请求转换 + 流式事件转回 Chat Completions」。
 // 请求保留文本、用户图片和客户端工具调用；转换失败时显式报错。
@@ -226,7 +227,8 @@ function sse(payload) {
 }
 
 /** 把一个上游 SSE 字节流拆成 {event,data}；兼容只有 data: 的实现。 */
-export async function* sseEvents(stream) {
+export async function* sseEvents(stream, {maxBufferChars = STREAM_MAX_DELTA_CHARS + 65536} = {}) {
+  const bufferCap = Math.max(1, Number(maxBufferChars) || STREAM_MAX_DELTA_CHARS + 65536)
   const decoder = new TextDecoder()
   let buffer = ''
   function parse(raw) {
@@ -247,6 +249,10 @@ export async function* sseEvents(stream) {
       const item = parse(raw)
       if (item.data) yield item
     }
+    // 完整帧排空后残帧仍越限 = 单帧无分隔符无限涨：封顶明示
+    // 报错，转换层 buffer 不无界涨内存（与 App 单行封顶同口径）。
+    // 先排空再判，单 chunk 含多帧的正常大回复不误杀。
+    if (buffer.length > bufferCap) throw new Error('模型输出超过单轮上限（' + STREAM_MAX_DELTA_CHARS + ' 字），已停止接收')
   }
   buffer += decoder.decode()
   const tail = parse(buffer)
@@ -262,6 +268,26 @@ function toolCallChunk(tool, index) {
   }
 }
 
+// 工具参数累积预算（P2-6 残留）：转换层此前 tool.args += 无
+// 上限，封顶只在 App 读流与 sink 正文侧——上游无限吐工具
+// 参数时转换层（服务端/本地后端进程）内存无界。累积（含
+// id/名字）越单轮上限立即明示报错，不静默截断参数。
+function createToolArgsBudget(maxToolArgsChars) {
+  const cap = Math.max(1, Number(maxToolArgsChars) || STREAM_MAX_DELTA_CHARS)
+  let total = 0
+  const check = () => {
+    if (total > cap) throw new Error('工具参数超过单轮上限（' + cap + ' 字），已停止接收；本轮工具调用未执行，可缩小任务后重试。')
+  }
+  return {
+    add(chars) { total += Math.max(0, Number(chars) || 0); check() },
+    // done 帧整份替换已累积参数：按差额调整，不重复计数误杀。
+    replace(previousChars, nextChars) {
+      total += Math.max(0, Number(nextChars) || 0) - Math.max(0, Number(previousChars) || 0)
+      check()
+    },
+  }
+}
+
 function createSink(res, streaming, model) {
   let text = ''
   const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, prompt_tokens_details: { cached_tokens: 0 }, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
@@ -271,11 +297,14 @@ function createSink(res, streaming, model) {
     text(delta) {
       const chunk = String(delta || '')
       if (!chunk) return
+      if (text.length + chunk.length > STREAM_MAX_DELTA_CHARS)
+        throw new Error('模型输出超过单轮上限（' + STREAM_MAX_DELTA_CHARS + ' 字），已停止接收')
       text += chunk
       if (streaming) res.write(sse({ choices: [{ index: 0, delta: { content: chunk } }] }))
     },
     setTools(list, finishReason) {
       tools = Array.isArray(list) ? list.filter(tool => tool && tool.name) : []
+      assertToolArgsWithinCap(tools)
       if (finishReason) finish = finishReason
       if (!streaming || !tools.length) return
       res.write(sse({ choices: [{ index: 0, delta: { tool_calls: tools.map((tool, i) => toolCallChunk(tool, i)) } }] }))
@@ -324,8 +353,9 @@ export function anthropicUsage(usage = {}) {
 }
 
 /** Anthropic Messages SSE → Chat Completions。 */
-export async function convertAnthropicStream(stream, sink) {
+export async function convertAnthropicStream(stream, sink, {maxToolArgsChars} = {}) {
   const tools = new Map()
+  const argsBudget = createToolArgsBudget(maxToolArgsChars)
   let finish = 'stop'
   for await (const { event, data } of sseEvents(stream)) {
     if (data === '[DONE]') break
@@ -335,13 +365,14 @@ export async function convertAnthropicStream(stream, sink) {
     if (type === 'message_start' && payload.message?.usage) {
       sink.setUsage(anthropicUsage(payload.message.usage))
     } else if (type === 'content_block_start' && payload.content_block?.type === 'tool_use') {
+      argsBudget.add(String(payload.content_block.id || '').length + String(payload.content_block.name || '').length)
       tools.set(payload.index, { id: payload.content_block.id, name: payload.content_block.name, args: '' })
     } else if (type === 'content_block_delta') {
       const delta = payload.delta || {}
       if (delta.type === 'text_delta' && delta.text) sink.text(delta.text)
       else if (delta.type === 'input_json_delta' && delta.partial_json) {
         const tool = tools.get(payload.index)
-        if (tool) tool.args += delta.partial_json
+        if (tool) { argsBudget.add(String(delta.partial_json).length); tool.args += delta.partial_json }
       }
     } else if (type === 'message_delta') {
       if (payload.delta?.stop_reason === 'tool_use') finish = 'tool_calls'
@@ -356,8 +387,9 @@ export async function convertAnthropicStream(stream, sink) {
 }
 
 /** OpenAI/xAI Responses SSE → Chat Completions。 */
-export async function convertResponsesStream(stream, sink) {
+export async function convertResponsesStream(stream, sink, {maxToolArgsChars} = {}) {
   const calls = new Map()
+  const argsBudget = createToolArgsBudget(maxToolArgsChars)
   let finish = 'stop'
   for await (const { data } of sseEvents(stream)) {
     if (data === '[DONE]') break
@@ -368,17 +400,24 @@ export async function convertResponsesStream(stream, sink) {
       sink.text(payload.delta)
     } else if (type === 'response.output_item.added' && payload.item?.type === 'function_call') {
       const key = payload.item.id || payload.item.call_id
-      calls.set(key, { id: payload.item.call_id || payload.item.id, name: payload.item.name, args: payload.item.arguments || '' })
+      const initialArgs = typeof payload.item.arguments === 'string' ? payload.item.arguments : ''
+      argsBudget.add(String(payload.item.call_id || payload.item.id || '').length + String(payload.item.name || '').length + initialArgs.length)
+      calls.set(key, { id: payload.item.call_id || payload.item.id, name: payload.item.name, args: initialArgs })
     } else if (type === 'response.function_call_arguments.delta' && payload.delta) {
       const call = calls.get(payload.item_id)
-      if (call) call.args += payload.delta
+      if (call) { argsBudget.add(String(payload.delta).length); call.args += payload.delta }
     } else if (type === 'response.output_item.done' && payload.item?.type === 'function_call') {
       const key = payload.item.id || payload.item.call_id
       const existing = calls.get(key) || {}
+      const finalArgs = payload.item.arguments != null ? String(payload.item.arguments) : (existing.args || '')
+      // done 整份参数替换已累积的：只按差额计，正常收尾不误杀；
+      // 无 added 先行的 done 则整份计入（含 id/名字）。
+      if (calls.has(key)) argsBudget.replace((existing.args || '').length, finalArgs.length)
+      else argsBudget.add(String(payload.item.call_id || payload.item.id || '').length + String(payload.item.name || '').length + finalArgs.length)
       calls.set(key, {
         id: payload.item.call_id || payload.item.id || existing.id,
         name: payload.item.name || existing.name,
-        args: payload.item.arguments != null ? payload.item.arguments : (existing.args || ''),
+        args: finalArgs,
       })
     } else if (type === 'response.completed' || type === 'response.incomplete') {
       // response.completed / incomplete 是 Responses 的终止事件，必须

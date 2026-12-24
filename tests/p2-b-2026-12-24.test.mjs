@@ -35,8 +35,13 @@ test('P2-4 didCrash 区分系统回收：回收不计数、连环回收有界、
     '必须把 didCrash 传进计数决策，系统回收不计数')
   assert.match(activity, /shouldCountDeath\(didCrash\)/)
   assert.match(activity, /reclaimStreakNext\(/)
-  assert.match(activity, /shouldAutoRecreate\(rendererDeaths\(\),\s*rendererReclaimStreak,/)
-  assert.match(activity, /rendererReclaimStreak = new long\[0\]/, '手动重开清回收连击')
+  assert.match(activity, /shouldAutoRecreate\(rendererDeaths\(\),\s*rendererReclaimStreak\(\),/)
+  assert.match(activity, /RENDERER_RECLAIM_STREAK_KEY/, 'P1-1 连击落 SharedPreferences 跨 recreate')
+  assert.match(activity, /RENDERER_LAST_RECOVERY_KEY/, 'P1-1 上次重建时刻落盘')
+  assert.match(activity, /persistReclaimState\(RendererRecoveryPolicy\.reclaimStreakNext\(/, '回收即落盘连击')
+  assert.doesNotMatch(activity, /private long\[\] rendererReclaimStreak =/, '连击不得再是实例字段')
+  assert.match(activity, /scheduleHealthyReclaimClear\(\)/, '健康运行清零')
+  assert.match(activity, /persistReclaimState\(new long\[0\]/, '手动重开清回收连击并落盘')
   const policy = java('RendererRecoveryPolicy')
   assert.match(policy, /shouldCountDeath\(boolean didCrash\) \{\s*return didCrash;/)
   assert.match(policy, /MAX_AUTO_RECLAIM_RECREATES = 5/)
@@ -73,7 +78,7 @@ test('P2-5 缺元数据回填与孤儿元数据清理，值不变', async () => 
     const first = await localAttachmentsFingerprint()
     // 模拟存量/外部写入：直接删元数据行，指纹应只读该行回填。
     await new Promise((resolve, reject) => {
-      const req = indexedDB.open('ai-home-local-attachments', 2)
+      const req = indexedDB.open('ai-home-local-attachments')
       req.onsuccess = () => {
         const db = req.result
         const tx = db.transaction('attachmentMeta', 'readwrite')
@@ -205,17 +210,28 @@ test('P2-6b finish+usage 后工具尾巴不截，无尾巴短宽限收尾', () =
 
 // ── P2-6c 管线超时 ───────────────────────────────────────────────
 test('P2-6c 管线挂死无视 abort 也按时超时复位，迟到结果丢弃', async () => {
+  // 确定性假调度器：不靠墙钟量级断言，手动触发超时回调。
   let pipelineSignal
-  const started = Date.now()
-  await assert.rejects(
-    runWithPipelineTimeout(signal => {
-      pipelineSignal = signal
-      return new Promise(() => {}) // 挂死且无视 abort
-    }, { timeoutMs: 60, label: '工具调用' }),
-    error => error.code === 'pipeline-timeout' && /工具调用超时/.test(error.message),
-  )
-  assert.ok(Date.now() - started < 1000, '应在超时量级复位，不无限等')
+  let fireTimeout
+  let cleared = false
+  const pending = runWithPipelineTimeout(signal => {
+    pipelineSignal = signal
+    return new Promise(() => {}) // 挂死且无视 abort
+  }, {
+    timeoutMs: 60000, label: '工具调用',
+    setTimeoutImpl: fn => { fireTimeout = fn; return 1 },
+    clearTimeoutImpl: () => { cleared = true },
+  })
+  let settled = false
+  pending.then(() => { settled = true }, () => { settled = true })
+  await Promise.resolve()
+  assert.equal(settled, false, '超时回调未触发前不得提前复位')
+  assert.equal(pipelineSignal.aborted, false)
+  fireTimeout()
+  await assert.rejects(pending,
+    error => error.code === 'pipeline-timeout' && /工具调用超时/.test(error.message))
   assert.equal(pipelineSignal.aborted, true, '超时必须 abort 传给管线的 signal')
+  assert.equal(cleared, true, '收尾必须清掉超时定时器')
 })
 
 test('P2-6c 管线正常完成与调用方主动停止语义不变', async () => {
@@ -232,12 +248,13 @@ test('P2-6c 管线正常完成与调用方主动停止语义不变', async () =>
 test('P2-6c 语音合成接口挂死按时超时，不吊住 busy', async () => {
   const vendor = { id: 'v1', name: 'V', endpoint: 'https://example.invalid/v1', keys: [{ value: 'k', enabled: true }] }
   const config = { model: 'tts-1', voice: 'alloy', path: 'audio/speech' }
-  const started = Date.now()
+  let fetchSignal
   await assert.rejects(
-    synthesizeSpeech({ vendor, config, text: '你好', timeoutMs: 60, fetchImpl: () => new Promise(() => {}) }),
+    synthesizeSpeech({ vendor, config, text: '你好', timeoutMs: 60,
+      fetchImpl: (url, init) => { fetchSignal = init?.signal; return new Promise(() => {}) } }),
     /语音合成超时/,
   )
-  assert.ok(Date.now() - started < 1000)
+  assert.equal(fetchSignal?.aborted, true, '超时必须 abort 语音请求 signal')
 })
 
 test('P2-6c/d App 接线：工具超时与 send 永不抛', () => {

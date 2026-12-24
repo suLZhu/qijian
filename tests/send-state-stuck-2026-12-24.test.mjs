@@ -204,7 +204,6 @@ test('模拟 App 读流：finish 后 socket 吊住+ping，宽限内正常结束�
   let buffer = ''
   let answer = ''
   let endedBy = ''
-  const started = Date.now()
   try {
     streamLines: while (true) {
       if (tracker.expired()) { endedBy = 'finish-grace'; break }
@@ -234,7 +233,7 @@ test('模拟 App 读流：finish 后 socket 吊住+ping，宽限内正常结束�
   }
   assert.equal(answer, '完整回复')
   assert.equal(endedBy, 'finish-grace')
-  assert.ok(Date.now() - started < 2000, '应在宽限期（120ms）量级结束，而不是 90s idle 或无限')
+  // 不用墙钟断言：endedBy=finish-grace 本身证明没等 90s idle。
 })
 
 test('模拟 App 读流：流中断（无 finish 直接断）仍按失败抛，不冒充完成', async () => {

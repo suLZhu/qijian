@@ -68,15 +68,52 @@ public class MainActivity extends BridgeActivity {
     // in SharedPreferences so neither recreate nor process death resets it.
     private static final String RENDERER_PREFS = "aihome.renderer";
     private static final String RENDERER_DEATHS_KEY = "deaths";
+    private static final String RENDERER_RECLAIM_STREAK_KEY = "reclaimStreak";
+    private static final String RENDERER_LAST_RECOVERY_KEY = "lastRecoveryAt";
     private final Handler rendererRecoveryHandler = new Handler(Looper.getMainLooper());
     private volatile boolean rendererGone = false;
     private boolean rendererRecoveryScheduled = false;
     private AlertDialog rendererRecoveryDialog;
-    // P2-4：系统回收（didCrash=false）不进崩溃计数窗。连环回收
-    // 连击只存内存：后台回收/健康运行后回收都清零，只有前台刚
-    // 重建不久又被回收才累计，防页面一加载就被杀的闪屏循环。
-    private long[] rendererReclaimStreak = new long[0];
-    private long lastRendererRecoveryAt = 0L;
+    // P2-4/P1-1：系统回收（didCrash=false）不进崩溃计数窗。连环
+    // 回收连击与上次重建时刻同崩溃计数落 SharedPreferences——
+    // 旧实现是实例字段，recreate() 建新 Activity 即清零，连环
+    // 有界永不触发、前台闪屏循环无界。后台回收/健康运行后回收
+    // 清零，只有前台刚重建不久又被回收才累计，超限进对话框。
+    private long[] rendererReclaimStreak() {
+        return RendererRecoveryPolicy.decode(
+            getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE)
+                .getString(RENDERER_RECLAIM_STREAK_KEY, ""));
+    }
+    private long lastRendererRecoveryAt() {
+        return getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE)
+            .getLong(RENDERER_LAST_RECOVERY_KEY, 0L);
+    }
+    private void persistReclaimState(long[] streak, long lastRecoveryAt) {
+        // commit（非 apply）：随即 recreate/进程被杀也不能洗掉连击。
+        getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).edit()
+            .putString(RENDERER_RECLAIM_STREAK_KEY, RendererRecoveryPolicy.encode(streak))
+            .putLong(RENDERER_LAST_RECOVERY_KEY, lastRecoveryAt).commit();
+    }
+    private void clearReclaimState() {
+        getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).edit()
+            .remove(RENDERER_RECLAIM_STREAK_KEY)
+            .remove(RENDERER_LAST_RECOVERY_KEY).commit();
+    }
+    // 健康运行清零：重建后页面站满连环窗口还没再被回收，连击与
+    // 上次重建时刻一并清掉，之后偶发回收重新按首次无感重建。
+    private void scheduleHealthyReclaimClear() {
+        long lastRecoveryAt = lastRendererRecoveryAt();
+        if (lastRecoveryAt <= 0) return;
+        long delay = RendererRecoveryPolicy.RECLAIM_STREAK_WINDOW_MS
+            - (System.currentTimeMillis() - lastRecoveryAt);
+        if (delay <= 0) { clearReclaimState(); return; }
+        rendererRecoveryHandler.postDelayed(() -> {
+            if (!rendererGone && !isFinishing() && !isDestroyed()
+                && System.currentTimeMillis() - lastRendererRecoveryAt()
+                    >= RendererRecoveryPolicy.RECLAIM_STREAK_WINDOW_MS)
+                clearReclaimState();
+        }, delay);
+    }
     private long[] rendererDeaths() {
         return RendererRecoveryPolicy.decode(
             getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).getString(RENDERER_DEATHS_KEY, ""));
@@ -84,13 +121,15 @@ public class MainActivity extends BridgeActivity {
     private void recordRendererDeath(boolean didCrash) {
         long now = System.currentTimeMillis();
         if (!RendererRecoveryPolicy.shouldCountDeath(didCrash)) {
-            // 系统回收：不计数、不落盘。只更新连环回收连击——
+            // 系统回收：不进崩溃计数窗。只更新连环回收连击并落盘——
             // 后台被回收（切应用后 OnePlus 回收渲染进程）清零，
-            // 回前台无感重建，多少次都不弹恢复对话框。
+            // 回前台无感重建，多少次都不弹恢复对话框；前台刚重建
+            // 不久又被回收才累计，跨 recreate 不清零、超限进对话框。
             boolean foreground = getLifecycle().getCurrentState()
                 .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED);
-            rendererReclaimStreak = RendererRecoveryPolicy.reclaimStreakNext(
-                rendererReclaimStreak, now, foreground, lastRendererRecoveryAt);
+            long lastRecoveryAt = lastRendererRecoveryAt();
+            persistReclaimState(RendererRecoveryPolicy.reclaimStreakNext(
+                rendererReclaimStreak(), now, foreground, lastRecoveryAt), lastRecoveryAt);
             return;
         }
         long[] deaths = RendererRecoveryPolicy.record(rendererDeaths(), now);
@@ -111,8 +150,10 @@ public class MainActivity extends BridgeActivity {
                 || !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return;
             if (rendererRecoveryDialog != null && rendererRecoveryDialog.isShowing()) return;
             if (RendererRecoveryPolicy.shouldAutoRecreate(rendererDeaths(),
-                    rendererReclaimStreak, System.currentTimeMillis())) {
-                lastRendererRecoveryAt = System.currentTimeMillis();
+                    rendererReclaimStreak(), System.currentTimeMillis())) {
+                // 先落盘上次重建时刻再 recreate：新实例据此判定
+                // 下一次回收是不是“重建没站住”的连环回收。
+                persistReclaimState(rendererReclaimStreak(), System.currentTimeMillis());
                 recreate();
                 return;
             }
@@ -123,7 +164,7 @@ public class MainActivity extends BridgeActivity {
                 .setTitle("栖间页面需要重开")
                 .setMessage("页面渲染进程连续停止。可以重新打开界面，不会清除聊天记录、记忆或配置。")
                 .setCancelable(false)
-                .setPositiveButton("重新打开", (d,w) -> { clearRendererDeaths(); rendererReclaimStreak = new long[0]; lastRendererRecoveryAt = System.currentTimeMillis(); recreate(); })
+                .setPositiveButton("重新打开", (d,w) -> { clearRendererDeaths(); persistReclaimState(new long[0], System.currentTimeMillis()); recreate(); })
                 .setNegativeButton("退出栖间", (d,w) -> finish())
                 .create();
             rendererRecoveryDialog.show();
@@ -198,6 +239,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AutonomyWakePlugin.class);
         registerPlugin(ThemeLauncherPlugin.class);
         super.onCreate(savedInstanceState);
+        scheduleHealthyReclaimClear();
         setupEdgeToEdge();
         if (getBridge() != null) webStartupRecovery = new WebStartupRecovery(this, getBridge());
         if (systemBridge != null) systemBridge.handleOpenIntent(getIntent());

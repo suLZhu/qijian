@@ -39,12 +39,14 @@ export async function persistChatMedia({name,type,size,dataUrl}:ChatBinary,{loca
 }={}){
   signal?.throwIfAborted()
   // P2-6c：附件保存挂死（IDB/服务器无响应）不能吊住发送回合。
-  const response=await runWithPipelineTimeout(pipelineSignal=>{
+  // response.json() 必须在超时 race 之内：响应头到了、正文
+  // 挂死时同样按时超时复位，不吊住发送回合（P2-6 残留）。
+  const saved=await runWithPipelineTimeout(async pipelineSignal=>{
     const init={method:'POST',credentials:'include' as const,signal:pipelineSignal,headers:{'Content-Type':'application/json'},
       body:JSON.stringify({name,mime:type,data:dataUrl.slice(dataUrl.indexOf(',')+1)})}
-    return localOnly?localHandle('/api/attachments',init):apiFetch('/api/attachments',init)
+    const response=localOnly?await localHandle('/api/attachments',init):await apiFetch('/api/attachments',init)
+    return response?.ok?await response.json():null
   },{timeoutMs:30000,signal,label:'附件保存'})
-  const saved=response?.ok?await response.json():null
   if(!saved||typeof saved.id!=='string'||typeof saved.url!=='string')throw Error('附件保存失败，请重试')
   return {name,type,size,dataUrl,preview:saved.url,assetId:saved.id}
 }

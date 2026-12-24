@@ -110,4 +110,41 @@ public final class RendererRecoveryPolicyTest {
         assertFalse(RendererRecoveryPolicy.shouldAutoRecreate(
             deaths, new long[0], T0 + RendererRecoveryPolicy.MAX_AUTO_RECREATES * 30_000L));
     }
+
+    @Test public void reclaimLoopBoundedAcrossRecreateViaPersistedState() {
+        // P1-1 真形态：连击与上次重建时刻只活在 SharedPreferences
+        // 字符串里，每轮回收都“新建 Activity”从落盘值重新读——
+        // 实例字段清零的旧形态在这里每轮都会把连击洗掉、无界重建。
+        String streakRaw = "";
+        long lastRecoveryAt = 0L;
+        long now = T0;
+        int autoRecreates = 0;
+        for (int round = 0; round < 50; round++) {
+            long[] streak = RendererRecoveryPolicy.reclaimStreakNext(
+                RendererRecoveryPolicy.decode(streakRaw), now, true, lastRecoveryAt);
+            streakRaw = RendererRecoveryPolicy.encode(streak); // 落盘 commit
+            if (!RendererRecoveryPolicy.shouldAutoRecreate(
+                    new long[0], RendererRecoveryPolicy.decode(streakRaw), now)) {
+                assertTrue("连环回收必须有界进对话框，实际无感重建 " + autoRecreates + " 次",
+                    autoRecreates <= RendererRecoveryPolicy.MAX_AUTO_RECLAIM_RECREATES + 1);
+                return;
+            }
+            autoRecreates++;
+            lastRecoveryAt = now; // 落盘后 recreate，新实例只读落盘值
+            now += 10_000L; // 页面一加载 10 秒就被系统回收
+        }
+        fail("50 轮连环回收仍未进对话框：闪屏循环无界");
+    }
+
+    @Test public void healthyRunAfterRecreateClearsPersistedStreak() {
+        // 重建后健康运行满连环窗口：下一次前台回收连击清零、
+        // 无感重建，不因旧连击误弹对话框。
+        long[] streak = {T0, T0 + 10_000L, T0 + 20_000L};
+        long healthy = T0 + RendererRecoveryPolicy.RECLAIM_STREAK_WINDOW_MS + 60_000L;
+        long[] next = RendererRecoveryPolicy.reclaimStreakNext(
+            RendererRecoveryPolicy.decode(RendererRecoveryPolicy.encode(streak)),
+            healthy, true, T0);
+        assertEquals(0, next.length);
+        assertTrue(RendererRecoveryPolicy.shouldAutoRecreate(new long[0], next, healthy));
+    }
 }

@@ -1,9 +1,11 @@
 export const GAME_STORAGE_KEYS:string[]
 export const TOTAL_GAME_BYTES:number
 export const OVER_LIMIT_ACCEPT_FACTOR:number
+export function utf8ByteLength(text:string):number
 export function otherGameBytes(storage:Storage,ownKey:string):number
-export function gameWriteBudget(storage:Storage,ownKey:string,ownCap:number):number
+export function gameWriteBudget(storage:Storage,ownKey:string,ownCap:number,rawBytes?:number,shrink?:boolean):number
 export function jsonSize(value:unknown):number
 export function dropCountToFit(size:number,budget:number,sizesOldestFirst:number[]):number
 export function trimNotice(game:string,parts:string[]):string
 export function evictNotice(game:string,parts:string[]):string
+export function createStorageNotice():{get():string;observe(raw:string|null,trimText?:string):string;written(raw:string,evictText?:string):string}

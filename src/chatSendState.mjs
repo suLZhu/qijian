@@ -18,13 +18,24 @@
 //    上限（正文+思考+工具参数），无 finish 的无限流同样被截
 //    并明示（capped），answer 不再无界涨内存/busy 无限。
 //  - (b) finish+usage 已到但工具尾巴在 usage 之后到（网关顺序
-//    异常）：本轮出现过工具调用或 finish_reason=tool_calls 时，
-//    usage 不立即结束，留一个短工具尾巴宽限吃完尾部增量，
-//    仍受总截止封顶；[DONE] 正常到达时照常立即结束，不白等。
+//    异常）：只在工具调用可证明不完整时（参数 JSON 未闭合、
+//    缺 id/名字，或 finish=tool_calls 却还没收到任何调用）才留
+//    短工具尾巴宽限吃完尾部增量，仍受总截止封顶；已收到的
+//    工具调用全部完整（id/名字齐、参数可解析）时 usage 一到
+//    立即结束，不再每轮工具轮无谓多等 1s。尾巴增量把参数
+//    补完整的那一帧同样立即结束。
 // 未 finish 时不干预原有 idle 超时（字符上限除外），流中断仍
 // 按失败处理。
 
 export const STREAM_FINISH_GRACE_MS = 3000
+
+export function assertToolArgsWithinCap(tools, maxChars = STREAM_MAX_DELTA_CHARS) {
+  const cap = Math.max(1, Number(maxChars) || STREAM_MAX_DELTA_CHARS)
+  if (toolArgsChars(tools) > cap) {
+    throw new Error('工具参数超过单轮上限（' + cap + ' 字），已停止接收；本轮工具调用未执行，可缩小任务后重试。')
+  }
+}
+
 // finish 后真增量尾巴的总截止：正常尾巴是几帧的事，30s 足够
 // 吃完顺序异常的尾部，又保证 busy 最迟半分钟复位。
 export const STREAM_FINISH_MAX_TAIL_MS = 30000
@@ -36,30 +47,98 @@ export const STREAM_TOOL_TAIL_GRACE_MS = 1000
 // 未完成，不让 answer 无界增长把页面拖死。
 export const STREAM_MAX_DELTA_CHARS = 2000000
 
-function deltaCharsOf(chunk) {
+// 工具参数累积上限（P2-6 残留）：转换层（订阅 Anthropic/
+// Responses、Gemini）与 sink 侧共用同一口径——全部工具调用的
+// id+名字+参数字符总和不得越单轮上限，越限明示报错停止接收，
+// 不静默截断参数（截断的参数执行起来比报错更危险）。
+export function toolArgsChars(tools) {
+  let chars = 0
+  for (const tool of Array.isArray(tools) ? tools : []) {
+    if (typeof tool?.id === 'string') chars += tool.id.length
+    if (typeof tool?.name === 'string') chars += tool.name.length
+    if (typeof tool?.args === 'string') chars += tool.args.length
+  }
+  return chars
+}
+
+// 递归计数字符串载荷：数组形态 content（[{type:'text',text}]、
+// [{type:'input_audio',input_audio:{data}}]）、audio delta
+// （{data,transcript}）、refusal 等都计入单轮上限。此前只数
+// 字符串形态，数组/audio 无限吐时上限形同虚设，只剩单行
+// buffer 封顶兜底。depth 封顶防畸形嵌套把计数本身拖死；
+// 超深部分按「有增量」处理并计一个哨兵量，不静默放行。
+function payloadChars(value, depth = 0) {
+  if (typeof value === 'string') return value.length
+  if (!value || typeof value !== 'object') return 0
+  if (depth > 6) return 1
+  let chars = 0
+  if (Array.isArray(value)) {
+    for (const item of value) chars += payloadChars(item, depth + 1)
+    return chars
+  }
+  for (const [key, item] of Object.entries(value)) {
+    // type/role/format 等枚举字段不是载荷，不计数也不算增量。
+    if (key === 'type' || key === 'role' || key === 'format') continue
+    chars += payloadChars(item, depth + 1)
+  }
+  return chars
+}
+
+function deltaCharsOf(chunk, toolFragments) {
   const choices = Array.isArray(chunk?.choices) ? chunk.choices : []
   let chars = 0
   let hasDelta = false
   let hasToolDelta = false
-  for (const choice of choices) {
+  choices.forEach((choice, choiceIndex) => {
     const delta = choice?.delta || choice?.message || {}
-    for (const field of ['content', 'reasoning_content', 'reasoning']) {
-      if (typeof delta[field] === 'string' && delta[field]) {
-        chars += delta[field].length
-        hasDelta = true
-      }
+    for (const field of ['content', 'reasoning_content', 'reasoning', 'refusal', 'audio']) {
+      const fieldChars = payloadChars(delta[field])
+      if (fieldChars) { chars += fieldChars; hasDelta = true }
     }
-    if (Array.isArray(delta.tool_calls)) {
-      for (const call of delta.tool_calls) {
-        hasDelta = true
-        hasToolDelta = true
-        if (typeof call?.id === 'string') chars += call.id.length
-        if (typeof call?.function?.name === 'string') chars += call.function.name.length
-        if (typeof call?.function?.arguments === 'string') chars += call.function.arguments.length
-      }
+    const calls = []
+    if (Array.isArray(delta.tool_calls)) calls.push(...delta.tool_calls)
+    // 旧形态 function_call 单调用增量同口径计数与完整性判定。
+    if (delta.function_call && typeof delta.function_call === 'object') {
+      calls.push({ index: 0, id: delta.function_call.id, function: delta.function_call })
     }
-  }
+    for (const call of calls) {
+      hasDelta = true
+      hasToolDelta = true
+      const key = choiceIndex + ':' + (Number.isInteger(call?.index) ? call.index : 0)
+      const fragment = toolFragments.get(key) || { id: '', name: '', args: '' }
+      if (typeof call?.id === 'string' && call.id) { chars += call.id.length; fragment.id += call.id }
+      const fn = call?.function || {}
+      if (typeof fn.name === 'string' && fn.name) { chars += fn.name.length; fragment.name += fn.name }
+      if (typeof fn.arguments === 'string' && fn.arguments) {
+        chars += fn.arguments.length
+        // 完整性判定只需存到上限为止，超限本轮反正 capped 收尾。
+        if (fragment.args.length <= STREAM_MAX_DELTA_CHARS) fragment.args = (fragment.args + fn.arguments).slice(0, STREAM_MAX_DELTA_CHARS + 1)
+      } else if (fn.arguments && typeof fn.arguments === 'object') {
+        // 个别网关直接给对象形态参数：按序列化长度计数，整份替换。
+        let serialized = ''
+        try { serialized = JSON.stringify(fn.arguments) || '' } catch { serialized = '' }
+        chars += serialized.length
+        if (serialized) fragment.args = serialized
+      }
+      toolFragments.set(key, fragment)
+    }
+  })
   return { chars, hasDelta, hasToolDelta }
+}
+
+// 已收到的工具调用是否可证明完整：id/名字齐（App 派发前提），
+// 参数为空（无参工具按 {}）或可解析 JSON。任一不完整都可能
+// 还有尾巴在 usage 之后，值得等短宽限；全部完整则尾巴只能
+// 是新调用/破坏已闭合参数，不为它每轮多等。
+function toolFragmentsComplete(toolFragments) {
+  if (!toolFragments.size) return false
+  for (const fragment of toolFragments.values()) {
+    if (!fragment.id || !fragment.name) return false
+    const args = fragment.args.trim()
+    if (!args) continue
+    try { JSON.parse(args) } catch { return false }
+  }
+  return true
 }
 
 function chunkFinishReason(chunk) {
@@ -90,6 +169,7 @@ export function createChatStreamEndTracker({
   let deltaChars = 0
   let capped = false
   let toolTailWaitArmed = false
+  const toolFragments = new Map()
   const tailDeadline = () => finishAt + maxTail
   return {
     get finished() { return Boolean(finishReason) },
@@ -101,7 +181,7 @@ export function createChatStreamEndTracker({
     noteChunk(chunk) {
       if (!chunk || typeof chunk !== 'object') return false
       const at = now()
-      const { chars, hasDelta, hasToolDelta } = deltaCharsOf(chunk)
+      const { chars, hasDelta, hasToolDelta } = deltaCharsOf(chunk, toolFragments)
       deltaChars += chars
       if (hasToolDelta) sawToolDelta = true
       if (deltaChars > charCap) { capped = true; return true }
@@ -119,9 +199,11 @@ export function createChatStreamEndTracker({
       if (finishReason && usageSeen) {
         const toolInvolved = sawToolDelta || finishReason === 'tool_calls'
         if (!toolInvolved) return true
-        // usage 后可能还有工具尾巴：只留短宽限等尾巴（不必等满
-        // finish 宽限），尾巴增量到达会按真增量规则顺延（总
-        // 截止封顶）；无尾巴则宽限到期收尾，不截工具参数。
+        // 工具调用已全部完整：不等尾巴，立即结束（省每轮 1s）。
+        if (toolFragmentsComplete(toolFragments)) return true
+        // 可证明不完整（参数未闭合/缺 id/名字/调用还没到）才
+        // 留短宽限等尾巴；尾巴增量按真增量规则顺延（总截止
+        // 封顶），补完整的那一帧走上面立即结束。
         if (!hasDelta && !toolTailWaitArmed) {
           toolTailWaitArmed = true
           deadline = Math.min(at + toolTailGrace, tailDeadline())
@@ -149,7 +231,7 @@ export function createChatStreamEndTracker({
 // 调用方也按时拿到超时错误走既有失败收尾复位 busy；迟到结果
 // 被丢弃，不再写回已收尾的回合。用户主动停止（signal abort）
 // 原样透传，不冒充超时。
-export async function runWithPipelineTimeout(run, { timeoutMs, signal, label = '操作' } = {}) {
+export async function runWithPipelineTimeout(run, { timeoutMs, signal, label = '操作', setTimeoutImpl = setTimeout, clearTimeoutImpl = clearTimeout } = {}) {
   const budget = Math.max(1, Number(timeoutMs) || 0)
   signal?.throwIfAborted()
   const controller = new AbortController()
@@ -167,7 +249,7 @@ export async function runWithPipelineTimeout(run, { timeoutMs, signal, label = '
         signal?.addEventListener?.('abort', rejectOnCallerAbort, { once: true })
       }),
       new Promise((_, reject) => {
-        timer = setTimeout(() => {
+        timer = setTimeoutImpl(() => {
           const error = new Error(label + '超时（' + Math.round(budget / 1000) + ' 秒），已停止等待')
           error.code = 'pipeline-timeout'
           controller.abort(error)
@@ -176,10 +258,39 @@ export async function runWithPipelineTimeout(run, { timeoutMs, signal, label = '
       }),
     ])
   } finally {
-    clearTimeout(timer)
+    clearTimeoutImpl(timer)
     signal?.removeEventListener?.('abort', forwardAbort)
     if (rejectOnCallerAbort) signal?.removeEventListener?.('abort', rejectOnCallerAbort)
   }
+}
+
+// MCP 长工具超时（P2-6 残留）：默认 180s 硬顶会截断合法长工具，
+// 改为可配置 + 明示。配置来源按优先级：工具自身元数据 →
+// MCP 服务（连接）元数据 → 本机覆盖（App 读 localStorage
+// ai-home.mcpToolTimeoutMs / ai-home.mcpToolTimeoutMs.<连接id>）
+// → 默认 180s。只认显式字段名 timeoutMs / timeout_ms（毫秒）
+// 与 timeoutSeconds / timeout_seconds（秒），不猜裸 timeout
+// 的单位。钳制 [5s, 30min]：配错不至于秒杀工具，也不至于
+// 把 busy 吊到不可收拾；超时仍走 race 复位，不卡死。
+export const MCP_TOOL_TIMEOUT_DEFAULT_MS = 180000
+export const MCP_TOOL_TIMEOUT_MIN_MS = 5000
+export const MCP_TOOL_TIMEOUT_MAX_MS = 1800000
+export function resolveMcpToolTimeoutMs(...candidates) {
+  for (const candidate of candidates) {
+    let value = NaN
+    if (typeof candidate === 'number' || typeof candidate === 'string') {
+      value = Number(candidate)
+    } else if (candidate && typeof candidate === 'object') {
+      if (candidate.timeoutMs != null) value = Number(candidate.timeoutMs)
+      else if (candidate.timeout_ms != null) value = Number(candidate.timeout_ms)
+      else if (candidate.timeoutSeconds != null) value = Number(candidate.timeoutSeconds) * 1000
+      else if (candidate.timeout_seconds != null) value = Number(candidate.timeout_seconds) * 1000
+    }
+    if (Number.isFinite(value) && value > 0) {
+      return Math.min(MCP_TOOL_TIMEOUT_MAX_MS, Math.max(MCP_TOOL_TIMEOUT_MIN_MS, Math.round(value)))
+    }
+  }
+  return MCP_TOOL_TIMEOUT_DEFAULT_MS
 }
 
 // busy 兜底复位的所有权判定：send() 在 try 之前就置 busy（气泡上屏、

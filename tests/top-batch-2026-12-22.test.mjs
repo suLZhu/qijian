@@ -223,7 +223,8 @@ test('清单13/14/15 MCP 描述可达、余额整回合、abort 透传接线', (
   // P2-6c：MCP 调用走管线超时，pipelineSignal 与回合 abort 联动
   // （用户停止/超时都 abort 请求），body 形状不变。
   assert.ok(app.includes("signal:pipelineSignal,body:JSON.stringify({person:target,name:route!.name"))
-  assert.match(app, /label:'工具调用'\}\)/)
+  assert.match(app, /timeoutMs:mcpTimeoutMs,signal:abortController\.signal,label:'MCP 工具「'\+route!\.name/)
+  assert.match(app, /resolveMcpToolTimeoutMs\(/)
   const lb = readFileSync(new URL('../src/localBackend.mjs', import.meta.url), 'utf8')
   assert.match(lb, /AbortSignal\.any/)
   assert.match(lb, /client\.rpc\('tools\/call', \{name, arguments: args\}, init\?\.signal\)/)

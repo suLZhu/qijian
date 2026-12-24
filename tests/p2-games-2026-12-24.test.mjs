@@ -4,9 +4,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {FISH_KEY,FISH_PENDING_KEY,readFishState,validFishState,fishStorageNotice,startFishRound,cancelFishRound,recordFishMessage,retryFishSettlement,fishPendingSettlements,importFishPack} from '../src/fishpond.mjs'
-import {TRAVEL_KEY,readTravelState,validTravelState,travelStorageNotice,startTravel,deleteTravelTrip,clearTravelThemes} from '../src/travelGame.mjs'
-import {SNACKS_KEY,readSnacksState,validSnacksState,snackStorageNotice,startSnackSession,clearSnackArchive,deleteSnackArchive} from '../src/snacksGame.mjs'
-import {QUESTIONS_KEY,readQuestionsState,validQuestionsState,questionsStorageNotice,clearQuestionsPack} from '../src/questionsGame.mjs'
+import {TRAVEL_KEY,readTravelState,validTravelState,travelStorageNotice,startTravel,deleteTravelTrip,clearTravelThemes,addTravelTurn} from '../src/travelGame.mjs'
+import {SNACKS_KEY,readSnacksState,validSnacksState,snackStorageNotice,startSnackSession,clearSnackArchive,deleteSnackArchive,appendSnackTurn} from '../src/snacksGame.mjs'
+import {QUESTIONS_KEY,readQuestionsState,validQuestionsState,questionsStorageNotice,clearQuestionsPack,submitQuestionsHuman} from '../src/questionsGame.mjs'
 import {GAME_STORAGE_KEYS,TOTAL_GAME_BYTES} from '../src/gameQuota.mjs'
 import {collectBackupLocal,localKeysForRestore,makeBackupEnvelope,validateRestoreCoreKeys} from '../src/backups.mjs'
 
@@ -25,7 +25,7 @@ const travelTrip=(i,turns=1,reply='回信',finished=true)=>({id:'t'+i,theme:{id:
   turns:Array.from({length:turns},(_,j)=>({id:'turn'+i+'-'+j,at:i*1000,observation:'见闻',replies:[{assistantId:'a',text:reply,at:i*1000}],skipped:[]}))})
 
 test('P2-1 鱼册 301 条读侧裁剪保留最近，不判损坏，开始/取消可用',()=>{
-  const raw=JSON.stringify({version:1,round:null,records:Array.from({length:301},(_,i)=>fishRecord(i)),pack:{}})
+  const raw=JSON.stringify({version:1,round:null,records:Array.from({length:301},(_,i)=>fishRecord(300-i)),pack:{}})
   assert.equal(validFishState(JSON.parse(raw)),true,'301 条不再判损坏')
   const s=storage({[FISH_KEY]:raw})
   const state=readFishState(s)
@@ -43,7 +43,7 @@ test('P2-1 鱼册 301 条读侧裁剪保留最近，不判损坏，开始/取消
 })
 
 test('P2-1 零食回忆 61 档读侧裁剪，清空/开局可用',()=>{
-  const raw=JSON.stringify({version:1,labels:{},session:null,archives:Array.from({length:61},(_,i)=>snackArchive(i))})
+  const raw=JSON.stringify({version:1,labels:{},session:null,archives:Array.from({length:61},(_,i)=>snackArchive(60-i))})
   assert.equal(validSnacksState(JSON.parse(raw)),true)
   const s=storage({[SNACKS_KEY]:raw})
   const state=readSnacksState(s)
@@ -62,7 +62,7 @@ test('P2-1 明信片 3001 张读侧裁剪，旅程 121 趟保留进行中，孤�
   const trips=Array.from({length:120},(_,i)=>travelTrip(i,26))
   const cards=[];let n=0
   for(const t of trips)for(const turn of t.turns)if(n<3001)cards.push({id:'c'+n,tripId:t.id,turnId:turn.id,at:n++})
-  const raw=JSON.stringify({version:1,themes:[],activeId:null,trips,postcards:cards})
+  const raw=JSON.stringify({version:1,themes:[],activeId:null,trips,postcards:cards.slice().reverse()})
   assert.equal(validTravelState(JSON.parse(raw)),true,'3001 张不再判损坏')
   const s=storage({[TRAVEL_KEY]:raw})
   const state=readTravelState(s)
@@ -73,7 +73,7 @@ test('P2-1 明信片 3001 张读侧裁剪，旅程 121 趟保留进行中，孤�
   assert.ok(startTravel({themeId:'tea-window',players:['a']},s,999999).activeId,'整理后能出发')
   assert.ok(JSON.parse(s.getItem(TRAVEL_KEY)).postcards.length<=3000,'落盘已裁剪')
   // 121 趟含一趟进行中（最旧）：裁剪保留进行中 + 最近已结束，孤儿明信片整理掉不判损坏
-  const many=[travelTrip(0,1,'回信',false),...Array.from({length:120},(_,i)=>travelTrip(i+1))]
+  const many=[travelTrip(0,1,'回信',false),...Array.from({length:120},(_,i)=>travelTrip(120-i))]
   const s2=storage({[TRAVEL_KEY]:JSON.stringify({version:1,themes:[],activeId:'t0',trips:many,
     postcards:[{id:'orphan',tripId:'t1',turnId:'turn1-0',at:1},{id:'ok',tripId:'t120',turnId:'turn120-0',at:2}]})})
   const trimmed=readTravelState(s2)
@@ -90,7 +90,7 @@ test('P2-1 五十问 101 组裁剪保留未完成，题包 101 题裁剪',()=>{
     rounds:[done?{human:{text:'答',skipped:false,at:i},assistants:[{assistantId:'a',text:'答',skipped:false,at:i}],revealed:true}
       :{human:null,assistants:[],revealed:false}],index:done?1:0,startedAt:i})
   const raw=JSON.stringify({version:1,pack:Array.from({length:101},(_,i)=>'题'+i),
-    sessions:[session(0,false),...Array.from({length:100},(_,i)=>session(i+1,true))]})
+    sessions:[session(0,false),...Array.from({length:100},(_,i)=>session(100-i,true))]})
   assert.equal(validQuestionsState(JSON.parse(raw)),true)
   const s=storage({[QUESTIONS_KEY]:raw})
   const state=readQuestionsState(s)
@@ -106,9 +106,9 @@ test('P2-1 备份 verify/restore/收集与读侧同口径，超限存量可备�
   const cards=[];let n=0
   for(const t of trips)for(const turn of t.turns)if(n<3001)cards.push({id:'c'+n,tripId:t.id,turnId:turn.id,at:n++})
   const local={
-    [FISH_KEY]:JSON.stringify({version:1,round:null,records:Array.from({length:301},(_,i)=>fishRecord(i)),pack:{}}),
-    [SNACKS_KEY]:JSON.stringify({version:1,labels:{},session:null,archives:Array.from({length:61},(_,i)=>snackArchive(i))}),
-    [TRAVEL_KEY]:JSON.stringify({version:1,themes:[],activeId:null,trips,postcards:cards}),
+    [FISH_KEY]:JSON.stringify({version:1,round:null,records:Array.from({length:301},(_,i)=>fishRecord(300-i)),pack:{}}),
+    [SNACKS_KEY]:JSON.stringify({version:1,labels:{},session:null,archives:Array.from({length:61},(_,i)=>snackArchive(60-i))}),
+    [TRAVEL_KEY]:JSON.stringify({version:1,themes:[],activeId:null,trips,postcards:cards.slice().reverse()}),
   }
   // 自动备份 verify 与恢复共用 validateRestoreCoreKeys：超限不再判 corrupt
   assert.equal(validateRestoreCoreKeys(local),true)
@@ -130,27 +130,28 @@ test('P2-2 四游戏总预算：零食写入按总和淘汰最旧回忆，保留
   const big='字'.repeat(12000)
   const s=storage({
     [TRAVEL_KEY]:'x'.repeat(2_800_000),
-    [SNACKS_KEY]:JSON.stringify({version:1,labels:{},session:null,archives:Array.from({length:60},(_,i)=>snackArchive(i,big))}),
+    [SNACKS_KEY]:JSON.stringify({version:1,labels:{},session:null,archives:Array.from({length:60},(_,i)=>snackArchive(59-i,big))}),
   })
-  deleteSnackArchive('s59',s)
+  startSnackSession({flavor:'mint',players:['a']},s,10_000_000_000)
   const after=readSnacksState(s)
-  const total=(s.getItem(TRAVEL_KEY)||'').length+(s.getItem(SNACKS_KEY)||'').length
-  assert.ok(total<=TOTAL_GAME_BYTES,'四游戏总和不超总预算: '+total)
-  assert.ok(after.archives.length<59,'最旧回忆被淘汰')
-  assert.equal(after.archives[0].id,'s58','保留最近')
+  const enc=new TextEncoder()
+  const total=enc.encode(s.getItem(TRAVEL_KEY)||'').length+enc.encode(s.getItem(SNACKS_KEY)||'').length
+  assert.ok(total<=TOTAL_GAME_BYTES,'四游戏总和不超总预算(UTF-8字节): '+total)
+  assert.ok(after.archives.length<60,'最旧回忆被淘汰')
+  assert.equal(after.archives[0].id,'s59','保留最近')
   assert.ok(!after.archives.some(a=>a.id==='s0'),'最旧先走')
   assert.match(snackStorageNotice(),/保留最近.*小铺回忆最旧/,'淘汰明示')
 })
 
 test('P2-2 旅行/五十问字节淘汰：只淘汰最旧已结束，进行中/未完成必留',()=>{
   const big='字'.repeat(8000)
-  const trips=[travelTrip(0,1,'回信',false),...Array.from({length:25},(_,i)=>travelTrip(i+1,10,big))]
+  const trips=[travelTrip(0,1,'回信',false),...Array.from({length:25},(_,i)=>travelTrip(25-i,10,big))]
   const cards=trips.slice(1).map(t=>({id:'c'+t.id,tripId:t.id,turnId:t.turns[0].id,at:1}))
-  const s=storage({[TRAVEL_KEY]:JSON.stringify({version:1,themes:[],activeId:'t0',trips,postcards:cards})})
-  assert.ok(s.getItem(TRAVEL_KEY).length>1536*1024,'注入超单游戏上限')
-  clearTravelThemes(s)
+  const s=storage({[TRAVEL_KEY]:JSON.stringify({version:1,themes:[],activeId:'t0',trips,postcards:cards.slice().reverse()})})
+  assert.ok(new TextEncoder().encode(s.getItem(TRAVEL_KEY)).length>1536*1024,'注入超单游戏上限(UTF-8字节)')
+  addTravelTurn('t0','新见闻',s,999999)
   const after=readTravelState(s)
-  assert.ok(s.getItem(TRAVEL_KEY).length<=1536*1024,'淘汰到上限内')
+  assert.ok(new TextEncoder().encode(s.getItem(TRAVEL_KEY)).length<=1536*1024,'淘汰到上限内(UTF-8字节)')
   assert.ok(after.trips.some(t=>t.id==='t0'),'进行中旅程必留')
   assert.ok(!after.trips.some(t=>t.id==='t1'),'最旧已结束先淘汰')
   assert.ok(after.trips.some(t=>t.id==='t25'),'保留最近')
@@ -163,11 +164,11 @@ test('P2-2 旅行/五十问字节淘汰：只淘汰最旧已结束，进行中/�
     index:1,startedAt:i})
   const open={id:'q-open',players:['a'],source:'custom',questions:['题？'],
     rounds:[{human:null,assistants:[],revealed:false}],index:0,startedAt:0}
-  const qs=storage({[QUESTIONS_KEY]:JSON.stringify({version:1,pack:['题'],sessions:[open,...Array.from({length:80},(_,i)=>done(i+1))]})})
-  assert.ok(qs.getItem(QUESTIONS_KEY).length>1536*1024)
-  clearQuestionsPack(qs)
+  const qs=storage({[QUESTIONS_KEY]:JSON.stringify({version:1,pack:['题'],sessions:[open,...Array.from({length:80},(_,i)=>done(80-i))]})})
+  assert.ok(new TextEncoder().encode(qs.getItem(QUESTIONS_KEY)).length>1536*1024)
+  submitQuestionsHuman('q-open',0,{text:'答'},qs,999)
   const qAfter=readQuestionsState(qs)
-  assert.ok(qs.getItem(QUESTIONS_KEY).length<=1536*1024,'淘汰到上限内')
+  assert.ok(new TextEncoder().encode(qs.getItem(QUESTIONS_KEY)).length<=1536*1024,'淘汰到上限内(UTF-8字节)')
   assert.ok(qAfter.sessions.some(v=>v.id==='q-open'),'未完成组必留')
   assert.ok(!qAfter.sessions.some(v=>v.id==='q1'),'最旧已结束先淘汰')
   assert.ok(qAfter.sessions.some(v=>v.id==='q80'),'保留最近')
@@ -175,7 +176,7 @@ test('P2-2 旅行/五十问字节淘汰：只淘汰最旧已结束，进行中/�
 })
 
 test('P2-2 鱼塘字节淘汰最旧鱼册；总预算满且无可淘汰时明示报错保原文',()=>{
-  const records=Array.from({length:300},(_,i)=>({...fishRecord(i),conversationId:'c'.repeat(2000)}))
+  const records=Array.from({length:300},(_,i)=>({...fishRecord(299-i),conversationId:'c'.repeat(2000)}))
   const s=storage({[FISH_KEY]:JSON.stringify({version:1,round:null,records,pack:{}})})
   importFishPack('{"浪漫":["月光"]}',s)
   const after=readFishState(s)
@@ -183,10 +184,12 @@ test('P2-2 鱼塘字节淘汰最旧鱼册；总预算满且无可淘汰时明示
   assert.ok(after.records.length<300&&after.records[0].id==='r299','保留最近')
   assert.match(fishStorageNotice(),/保留最近.*鱼册最旧/,'淘汰明示')
 
+  const bigSession={id:'live',flavor:'mint',label:'薄荷脆糖',players:['a'],startedAt:0,expiresAt:1800000,
+    turns:[{id:'t',text:'字'.repeat(12000),at:1,answers:[{assistantId:'a',text:'字'.repeat(12000),at:2}],skipped:[]}]}
   const full=storage({[TRAVEL_KEY]:'x'.repeat(TOTAL_GAME_BYTES+1000),
-    [SNACKS_KEY]:JSON.stringify({version:1,labels:{},session:null,archives:[]})})
+    [SNACKS_KEY]:JSON.stringify({version:1,labels:{},session:bigSession,archives:[]})})
   const before=full.getItem(SNACKS_KEY)
-  assert.throws(()=>startSnackSession({flavor:'mint',players:['a']},full,1000),/四游戏总预算已满.*整理其他游戏/)
+  assert.throws(()=>appendSnackTurn('live','再聊一句',full,1000),/四游戏总预算已满.*整理其他游戏/)
   assert.equal(full.getItem(SNACKS_KEY),before,'失败不覆盖原文')
 })
 

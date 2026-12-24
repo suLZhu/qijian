@@ -33,7 +33,8 @@ test('P1-11 渲染死亡计数持久化+策略决策+手动重开清计数，恢
   assert.match(activity, /RendererRecoveryPolicy\.record\(rendererDeaths\(\), now\)/)
   assert.match(activity, /\.commit\(\)/, '计数须同步落盘，进程被杀不洗白')
   assert.match(activity, /shouldAutoRecreate\(rendererDeaths\(\)/)
-  assert.match(activity, /clearRendererDeaths\(\); rendererReclaimStreak = new long\[0\];/)
+  assert.match(activity, /clearRendererDeaths\(\); persistReclaimState\(new long\[0\],/)
+  assert.match(activity, /RENDERER_RECLAIM_STREAK_KEY/, 'P1-1 连击落盘跨 recreate')
   assert.doesNotMatch(activity, /lastAutoRendererRecoveryAt|>= 5000L/,
     '旧的 5 秒间隔口径必须退役，>5s 反复崩也要有界')
   const policy = java('RendererRecoveryPolicy')

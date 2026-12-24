@@ -16,8 +16,11 @@ package com.sulzhu.aihome;
  * 崩溃计数窗，回前台无感重建，10 分钟内切后台被回收多少次
  * 都不弹恢复对话框。唯一例外是「重建没站住」：前台刚重建
  * 不久又被回收、连环发生，说明页面一加载就被系统杀掉，
- * 无感重建会变成闪屏循环；这类连环回收走独立的内存连击
- * 计数（不持久化、不污染崩溃窗），超限同样进对话框。
+ * 无感重建会变成闪屏循环；这类连环回收走独立连击计数
+ * （不污染崩溃窗），连击与上次重建时刻由 MainActivity 同
+ * 崩溃计数落 SharedPreferences，跨 recreate 与进程死亡都
+ * 不清零（P1-1：实例字段会被 recreate 洗掉、实际无界），
+ * 超限同样进对话框；健康运行满连环窗口后清零。
  */
 final class RendererRecoveryPolicy {
     /** 计数窗：10 分钟内的死亡累计。 */
@@ -69,13 +72,13 @@ final class RendererRecoveryPolicy {
     }
 
     /**
-     * 系统回收的连环连击更新（纯内存，不持久化）：
+     * 系统回收的连环连击更新（纯函数，状态由调用方落盘）：
      *  - 后台被回收（切走应用后系统回收渲染进程）：正常现象，
      *    连击清零，永不因它弹对话框；
      *  - 前台被回收但距上次重建已久（页面健康运行过）：同样
      *    清零，本次无感重建；
      *  - 前台且刚重建不久又被回收：连击 +1，防闪屏循环。
-     * lastRecoveryAt<=0 表示本进程还没重建过，按健康处理。
+     * lastRecoveryAt<=0 表示还没重建过/健康清零后，按健康处理。
      */
     static long[] reclaimStreakNext(long[] streak, long now,
             boolean foreground, long lastRecoveryAt) {

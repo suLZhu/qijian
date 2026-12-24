@@ -94,6 +94,17 @@ export const HEAVY_VERSION_KEY = 'ai-home.local.heavyVersions.v1'
 // persist 前被杀标记不在，重启丢弃暂存回旧完整代，不拼代。标记是
 // 本机内部键，不进备份（backups EXCLUDED_LOCAL_KEYS 同步登记）。
 export const RESTORE_MIRROR_COMMIT_KEY = 'ai-home.local.restoreMirrorCommit.v1'
+// 助手名单元数据（rescan53 P2-2）：legacy 双 0 下「第三助手重字段
+// 先 flush、轻名单滞后」与「已删助手只剩镜像残留」形态相同、
+// 无排序信息不可区分。每次快照保存先于重字段/轻字段落一份
+// 小元数据：known=本次名单、deleted=曾经在名单里而本次不在
+// （删除墓碑）、seen={id:代次}=重字段里出现过的 id。读侧
+// prune 据此区分：墓碑 id 任一侧残留都裁；known/seen 代次比
+// 轻名单新 = 名单滞后，数据保留。无元数据的旧数据保持旧
+// 口径（快照侧未知裁、镜像独有保留，偏向保新）。本机内部键，
+// 不进备份（backups EXCLUDED_LOCAL_KEYS 同步登记）；恢复带来
+// 的新名单 generation 更新，旧墓碑不盖恢复名单（见 prune）。
+export const ASSISTANT_ROSTER_META_KEY = 'ai-home.local.assistantRosterMeta.v1'
 const RESTORE_STAGING_PREFIX = 'state.restoreStaging:'
 const restoreStagingRecord = key => RESTORE_STAGING_PREFIX + key
 // 本进程正在进行的恢复暂存（generation）：预热不得把它的暂存当
@@ -421,7 +432,47 @@ function selectHeavyRecord(records, generation) {
 // 非大聊天模式旧快照不得盖回更新的镜像字段。legacy 双 0 时镜像胜。
 const PER_ASSISTANT_HEAVY_FIELDS = ['memory', 'memoryEntries', 'prompt', 'characters', 'worldbook']
 const LEGACY_ASSISTANT_NAME_TO_ID = { '晏未晞': 'assistant-yanweixi', '言朔': 'assistant-yanshuo' }
-function overlayNewerMirrors(state, storage, generation) {
+const rosterIdsOf = assistants => Array.isArray(assistants)
+  ? assistants.map(a => a?.id).filter(id => typeof id === 'string' && id) : []
+function readAssistantRosterMeta(storage) {
+  try {
+    const meta = JSON.parse(storage?.getItem(ASSISTANT_ROSTER_META_KEY) || 'null')
+    if (!object(meta)) return null
+    const ids = list => Array.isArray(list) ? list.filter(id => typeof id === 'string' && id) : []
+    const seen = {}
+    if (object(meta.seen)) for (const [id, at] of Object.entries(meta.seen))
+      if (Number.isFinite(Number(at)) && Number(at) > 0) seen[id] = Number(at)
+    return { generation: Number(meta.generation) || 0, known: ids(meta.known),
+      deleted: ids(meta.deleted), seen }
+  } catch { return null }
+}
+// 保存时先落名单元数据、再落重字段/轻名单（P2-2）：任一步被杀，
+// 元数据都不旧于已落盘的重字段——第三助手重字段先落、名单滞后
+// 时 known/seen 代次比轻名单新，prune 不裁；删除保存的墓碑先落，
+// 镜像残留重启后被裁。名单为空/缺失不记（空壳保存不许把全员
+// 打成墓碑）。写失败只退回旧口径，不阻断保存本身。
+function recordAssistantRosterMeta(storage, { rosterIds, heavyFields, generation, previousRosterIds = [] }) {
+  if (!storage || !rosterIds?.length || !(generation > 0)) return
+  try {
+    const prev = readAssistantRosterMeta(storage)
+    const roster = new Set(rosterIds)
+    const deleted = new Set(prev?.deleted || [])
+    for (const id of [...(prev?.known || []), ...previousRosterIds])
+      if (!roster.has(id)) deleted.add(id)
+    for (const id of roster) deleted.delete(id)
+    const seen = { ...(prev?.seen || {}) }
+    for (const field of PER_ASSISTANT_HEAVY_FIELDS)
+      if (object(heavyFields?.[field]))
+        for (const key of Object.keys(heavyFields[field])) {
+          const id = LEGACY_ASSISTANT_NAME_TO_ID[key] || key
+          if (!deleted.has(id)) seen[id] = Math.max(seen[id] || 0, generation)
+        }
+    for (const id of roster) seen[id] = Math.max(seen[id] || 0, generation)
+    storage.setItem(ASSISTANT_ROSTER_META_KEY, JSON.stringify(
+      { v: 1, generation, known: [...roster], deleted: [...deleted], seen }))
+  } catch { /* 元数据写不进退回旧 prune 口径，保存照常 */ }
+}
+function overlayNewerMirrors(state, storage, generation, rosterGeneration = generation) {
   if (!object(state)) return state
   const out = { ...state }
   // 已删助手不复活（scan77 P2）：legacy 双 0 合并把快照与镜像的
@@ -436,19 +487,33 @@ function overlayNewerMirrors(state, storage, generation) {
   // 快照内部不一致（名单比其大字段新 = 已删残留）；只在镜像侧
   // 出现的未知 id 是镜像比名单新，保留。逐字段判来源，不跨字段
   // 借证据（已删者某字段镜像残留不能保住另一字段的快照残留）。
-  const knownAssistantIds = Array.isArray(out.assistants)
-    ? new Set(out.assistants.map(a => a?.id).filter(id => typeof id === 'string' && id)) : new Set()
+  // 名单元数据区分两种残留形态（rescan53 P2-2）：删除墓碑在案
+  // 且名单里也没有的 id，任一侧残留（含只剩镜像）都裁，不复活；
+  // known/seen 代次比轻名单新的 id 是重字段先 flush、名单滞后
+  // 的新助手，快照侧带着也不裁。名单里还有的 id 永远保留
+  // （删除保存轻名单没落盘时整人复活可重删，不做名单活着、
+  // 数据被裁的半复活；恢复名单同理盖旧墓碑）。无元数据旧数据
+  // 两条都不触发，保持上面的旧口径。
+  const knownAssistantIds = new Set(rosterIdsOf(out.assistants))
+  const rosterMeta = readAssistantRosterMeta(storage)
+  const tombstoned = id => !!rosterMeta && rosterMeta.deleted.includes(id) &&
+    !knownAssistantIds.has(id)
+  const rosterLaggingNew = id => !!rosterMeta &&
+    ((rosterMeta.generation > rosterGeneration && rosterMeta.known.includes(id)) ||
+      (rosterMeta.seen[id] || 0) > rosterGeneration)
   const snapshotSideIds = {}
   for (const field of PER_ASSISTANT_HEAVY_FIELDS)
     snapshotSideIds[field] = object(out[field])
       ? new Set(Object.keys(out[field]).map(key => LEGACY_ASSISTANT_NAME_TO_ID[key] || key)) : new Set()
   const pruneDeletedAssistants = field => {
-    if (!knownAssistantIds.size || !object(out[field])) return
+    if ((!knownAssistantIds.size && !rosterMeta?.deleted.length) || !object(out[field])) return
     const next = {}
     let changed = false
     for (const [key, value] of Object.entries(out[field])) {
       const id = LEGACY_ASSISTANT_NAME_TO_ID[key] || key
-      if (!knownAssistantIds.has(id) && snapshotSideIds[field].has(id)) { changed = true; continue }
+      if (tombstoned(id)) { changed = true; continue }
+      if (!knownAssistantIds.has(id) && snapshotSideIds[field].has(id) &&
+          !rosterLaggingNew(id)) { changed = true; continue }
       if (id !== key) changed = true
       // 同一助手 id 键与旧名键并存时 id 键为准，不被旧名盖回。
       if (!(id in next) || key === id) next[id] = value
@@ -796,7 +861,10 @@ async function migrateOrLoad(storage) {
       storage.setItem(STATE_KEY, lightRaw)
       try { storage.setItem(STATE_MARKER_KEY, 'indexed') } catch { /* 标记写不进下次幂等重迁 */ }
       noteError(storage, null)
-      cachedState = overlayNewerMirrors({ ...light, ...fields }, storage, generation)
+      // 名单代次用迁移前轻字段的 generation（legacy=0），不用
+      // 本次迁移新铸的代号，否则名单元数据的 known/seen 永远
+      // 不比名单新、滞后保护失效（P2-2）。
+      cachedState = overlayNewerMirrors({ ...light, ...fields }, storage, generation, lightGeneration)
       cachedStorage = storage; cachedLightRaw = lightRaw
       return { ok: true, migrated: true, backupSafe: true }
     } catch (error) {
@@ -914,6 +982,13 @@ export async function writeLocalState(state, storage = defaultStorage(), options
         error.code = 'STATE_TOO_LARGE'
         throw error
       }
+      // 名单元数据先于快照落（P2-2，含删除墓碑）。
+      recordAssistantRosterMeta(storage, {
+        rosterIds: rosterIdsOf(effectiveState?.assistants),
+        heavyFields: splitLocalState(effectiveState || {}).heavy,
+        generation: Date.now(),
+        previousRosterIds: rosterIdsOf(parseState(existingRaw)?.assistants),
+      })
       storage.setItem(STATE_KEY, payload)
       storage.setItem(STATE_UPDATED_KEY, updatedAt)
       cachedState = effectiveState; cachedStorage = storage; cachedLightRaw = payload
@@ -978,6 +1053,16 @@ export async function writeLocalState(state, storage = defaultStorage(), options
     // 任一步被杀，读侧选上一完整代，不拼代。lightOnly 不换代。
     const generation = skipHeavy ? previousGeneration
       : Math.max(Date.now(), previousGeneration + 1)
+    // 名单元数据先于重字段/轻名单落（P2-2）：重字段先 flush、
+    // 轻名单没落就被杀时 known/seen 仍比名单新，第三助手不被
+    // prune 裁；删除保存的墓碑同理先落，镜像残留重启被裁。
+    // lightOnly 不换代时元数据代次取当前时刻，保证墓碑照常记。
+    recordAssistantRosterMeta(storage, {
+      rosterIds: rosterIdsOf(light.assistants),
+      heavyFields: skipHeavy ? { ...(cachedHeavy || {}), ...heavy } : heavyFields,
+      generation: generation > 0 ? generation : Date.now(),
+      previousRosterIds: rosterIdsOf(parseState(existingRaw)?.assistants),
+    })
     if (!skipHeavy) {
       const slot = HEAVY_SLOTS.find(name => name !== previous?.slot) || HEAVY_SLOTS[0]
       try { await idbSet(slot, { fields: heavyFields, updatedAt, generation }) }

@@ -1,7 +1,7 @@
 import { isRestoreWriteGateActive, isRestoreCommittedAwaitingReload, leftoverRestoreJournal } from './restoreWriteGate.mjs'
 import { cleanupMessageText } from './messageCleanup.mjs'
 import { stripTagletCards } from './tagletCards.mjs'
-import { OVER_LIMIT_ACCEPT_FACTOR, gameWriteBudget, jsonSize, dropCountToFit, trimNotice, evictNotice } from './gameQuota.mjs'
+import { OVER_LIMIT_ACCEPT_FACTOR, gameWriteBudget, jsonSize, dropCountToFit, trimNotice, evictNotice, utf8ByteLength, createStorageNotice } from './gameQuota.mjs'
 
 // All travel material is either original UI worldbuilding or a personal local
 // import. Nothing here is an instruction for ordinary chat, recall, or memory.
@@ -54,7 +54,7 @@ function normalizeTravelState(s){
   let themes=s.themes,trips=s.trips,postcards=s.postcards
   if(themes.length>MAX_THEMES){parts.push('私人主题 '+themes.length+'→'+MAX_THEMES+' 个');themes=themes.slice(0,MAX_THEMES)}
   if(trips.length>MAX_TRIPS){
-    const finished=[...trips].filter(t=>t.finishedAt!==null).sort((a,b)=>b.startedAt-a.startedAt)
+    const finished=trips.filter(t=>t.finishedAt!==null)
     const keep=new Set([...opens,...finished.slice(0,MAX_TRIPS-opens.length)].map(t=>t.id))
     parts.push('旅行册 '+trips.length+'→'+MAX_TRIPS+' 趟')
     trips=trips.filter(t=>keep.has(t.id))
@@ -76,57 +76,58 @@ function normalizeTravelState(s){
   postcards=usable
   if(postcards.length>MAX_POSTCARDS){
     parts.push('明信片 '+postcards.length+'→'+MAX_POSTCARDS+' 张')
-    postcards=[...postcards].sort((a,b)=>b.at-a.at).slice(0,MAX_POSTCARDS)
+    postcards=postcards.slice(0,MAX_POSTCARDS)
   }
   return {state:parts.length?{...s,themes,trips,postcards}:s,parts}
 }
 export function validTravelState(s){return normalizeTravelState(s)!==null}
-let storageNotice=''
-export const travelStorageNotice=()=>storageNotice
+const notice=createStorageNotice()
+export const travelStorageNotice=()=>notice.get()
 const empty=()=>({version:1,themes:[],activeId:null,trips:[],postcards:[]})
 const id=()=>globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)
 export function readTravelState(storage=globalThis.localStorage){
   const raw=storage.getItem(TRAVEL_KEY)
-  if(raw===null)return empty()
+  if(raw===null){notice.observe(null);return empty()}
   let state
   try{state=JSON.parse(raw)}catch{throw Error('旅行存档损坏，未覆盖原文，请从备份恢复')}
   const normalized=normalizeTravelState(state)
   if(!normalized)throw Error('旅行存档格式异常，未覆盖原文，请从备份恢复')
-  if(normalized.parts.length)storageNotice=trimNotice('旅行',normalized.parts)
+  notice.observe(raw,trimNotice('旅行',normalized.parts))
   return normalized.state
 }
 function checkWrite(storage){
   if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(storage))throw Error('备份恢复尚未结束，旅行暂不能发送或保存')
 }
-function write(storage,state){
+function write(storage,state,shrink=false){
   checkWrite(storage)
   const normalized=normalizeTravelState(state)
   if(!normalized)throw Error('无效旅行存档，未写入')
   // 字节超限先淘汰最旧的已结束旅程（连带明信片，进行中永不淘汰，
   // 保留最近），再淘汰最旧明信片；预算含四游戏总和（P2-2）。
+  // 顺序一律插入序（数组头最新、尾最旧），不看时间戳防时钟回拨。
   let next=normalized.state,raw=JSON.stringify(next)
-  const budget=gameWriteBudget(storage,TRAVEL_KEY,MAX_TRAVEL_BYTES)
+  const budget=gameWriteBudget(storage,TRAVEL_KEY,MAX_TRAVEL_BYTES,utf8ByteLength(raw),shrink)
   const evicted=[]
-  while(raw.length>budget){
-    const finished=next.trips.filter(t=>t.finishedAt!==null).sort((a,b)=>a.startedAt-b.startedAt)
+  while(utf8ByteLength(raw)>budget){
+    const finished=next.trips.filter(t=>t.finishedAt!==null)
     if(finished.length){
       const cardSize=new Map()
       for(const card of next.postcards)cardSize.set(card.tripId,(cardSize.get(card.tripId)||0)+jsonSize(card)+1)
-      const drop=Math.max(1,dropCountToFit(raw.length,budget,finished.map(t=>jsonSize(t)+(cardSize.get(t.id)||0))))
-      const dropIds=new Set(finished.slice(0,drop).map(t=>t.id))
+      const oldestFirst=finished.slice().reverse()
+      const drop=Math.max(1,dropCountToFit(utf8ByteLength(raw),budget,oldestFirst.map(t=>jsonSize(t)+(cardSize.get(t.id)||0))))
+      const dropIds=new Set(oldestFirst.slice(0,drop).map(t=>t.id))
       evicted.push('已结束旅程最旧 '+drop+' 趟')
       next={...next,trips:next.trips.filter(t=>!dropIds.has(t.id)),postcards:next.postcards.filter(c=>!dropIds.has(c.tripId))}
     }else if(next.postcards.length){
-      const sorted=[...next.postcards].sort((a,b)=>b.at-a.at)
-      const drop=Math.max(1,dropCountToFit(raw.length,budget,sorted.slice().reverse().map(jsonSize)))
+      const drop=Math.max(1,dropCountToFit(utf8ByteLength(raw),budget,next.postcards.slice().reverse().map(jsonSize)))
       evicted.push('明信片最旧 '+drop+' 张')
-      next={...next,postcards:sorted.slice(0,sorted.length-drop)}
+      next={...next,postcards:next.postcards.slice(0,next.postcards.length-drop)}
     }else break
     raw=JSON.stringify(next)
   }
-  if(raw.length>budget)throw Error('旅行册存档已达上限（四游戏总预算已满），请在旅行册删除旧旅程或整理其他游戏后再继续，未覆盖已有记录')
+  if(utf8ByteLength(raw)>budget)throw Error('旅行册存档已达上限（四游戏总预算已满），请在旅行册删除旧旅程或整理其他游戏后再继续，未覆盖已有记录')
   storage.setItem(TRAVEL_KEY,raw)
-  storageNotice=evicted.length?evictNotice('旅行',evicted):''
+  notice.written(raw,evicted.length?evictNotice('旅行',evicted):'')
   if(typeof window!=='undefined')window.dispatchEvent(new Event(TRAVEL_EVENT))
   return next
 }
@@ -135,8 +136,8 @@ function current(state,tripId){
   if(!trip)throw Error('这次旅行已经结束或不再是当前旅程')
   return trip
 }
-function replaceTrip(storage,state,trip){
-  return write(storage,{...state,trips:state.trips.map(t=>t.id===trip.id?trip:t)})
+function replaceTrip(storage,state,trip,shrink=false){
+  return write(storage,{...state,trips:state.trips.map(t=>t.id===trip.id?trip:t)},shrink)
 }
 export function importTravelThemes(raw,storage=globalThis.localStorage,mode='replace'){
   let parsed=raw
@@ -154,7 +155,7 @@ export function importTravelThemes(raw,storage=globalThis.localStorage,mode='rep
 }
 export function clearTravelThemes(storage=globalThis.localStorage){
   const state=readTravelState(storage)
-  return write(storage,{...state,themes:[]})
+  return write(storage,{...state,themes:[]},true)
 }
 export function startTravel({themeId,players},storage=globalThis.localStorage,now=Date.now()){
   const state=readTravelState(storage)
@@ -204,7 +205,7 @@ export function skipTravelPending(tripId,turnId,storage=globalThis.localStorage)
   if(turn?.id!==turnId)throw Error('这轮观察已失效')
   const missing=pendingTravelPlayers(trip,turn)
   if(!missing.length)return state
-  return replaceTrip(storage,state,{...trip,turns:trip.turns.map(t=>t.id===turnId?{...t,skipped:[...t.skipped,...missing]}:t)})
+  return replaceTrip(storage,state,{...trip,turns:trip.turns.map(t=>t.id===turnId?{...t,skipped:[...t.skipped,...missing]}:t)},true)
 }
 export function collectTravelPostcard(tripId,turnId,storage=globalThis.localStorage,now=Date.now()){
   if(readTravelState(storage).postcards.length>=MAX_POSTCARDS)throw Error('明信片已达上限，请先删除旧明信片整理')
@@ -217,7 +218,7 @@ export function collectTravelPostcard(tripId,turnId,storage=globalThis.localStor
 export function finishTravel(tripId,storage=globalThis.localStorage,now=Date.now()){
   const state=readTravelState(storage),trip=current(state,tripId)
   if(pendingTravelPlayers(trip,trip.turns.at(-1)).length)throw Error('请先处理最后一轮未完成的回复')
-  return write(storage,{...state,activeId:null,trips:state.trips.map(t=>t.id===tripId?{...t,finishedAt:now}:t)})
+  return write(storage,{...state,activeId:null,trips:state.trips.map(t=>t.id===tripId?{...t,finishedAt:now}:t)},true)
 }
 
 // 整理入口：删已结束旅程（连带其明信片）、删单张明信片、清空已结束旅程。
@@ -227,16 +228,16 @@ export function deleteTravelTrip(tripId,storage=globalThis.localStorage){
   const trip=state.trips.find(t=>t.id===tripId)
   if(!trip)return state
   if(trip.finishedAt===null)throw Error('这趟旅行还在进行，先结束旅程再删除')
-  return write(storage,{...state,trips:state.trips.filter(t=>t.id!==tripId),postcards:state.postcards.filter(c=>c.tripId!==tripId)})
+  return write(storage,{...state,trips:state.trips.filter(t=>t.id!==tripId),postcards:state.postcards.filter(c=>c.tripId!==tripId)},true)
 }
 export function deleteTravelPostcard(cardId,storage=globalThis.localStorage){
   const state=readTravelState(storage)
   if(!state.postcards.some(c=>c.id===cardId))return state
-  return write(storage,{...state,postcards:state.postcards.filter(c=>c.id!==cardId)})
+  return write(storage,{...state,postcards:state.postcards.filter(c=>c.id!==cardId)},true)
 }
 export function clearFinishedTravelTrips(storage=globalThis.localStorage){
   const state=readTravelState(storage)
   const kept=state.trips.filter(t=>t.finishedAt===null)
   const keptIds=new Set(kept.map(t=>t.id))
-  return write(storage,{...state,trips:kept,postcards:state.postcards.filter(c=>keptIds.has(c.tripId))})
+  return write(storage,{...state,trips:kept,postcards:state.postcards.filter(c=>keptIds.has(c.tripId))},true)
 }

@@ -1,7 +1,7 @@
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { subscriptionProtocolConfig } from './server/subscriptionChat.mjs'
 import {readStreamChunkWithIdleTimeout,BACKGROUND_STREAM_IDLE_MS} from './backgroundOutput.mjs'
-import {STREAM_MAX_DELTA_CHARS} from './chatSendState.mjs'
+import {STREAM_MAX_DELTA_CHARS,assertToolArgsWithinCap} from './chatSendState.mjs'
 
 const json = (status, body) => Response.json(body, { status })
 
@@ -9,6 +9,7 @@ function subscriptionSink(controller, streaming) {
   const encoder = new TextEncoder()
   const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, prompt_tokens_details: { cached_tokens: 0 }, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
   let text = ''
+  let reasoningChars = 0
   let tools = []
   let finish = 'stop'
   const write = payload => {
@@ -26,9 +27,18 @@ function subscriptionSink(controller, streaming) {
       text += chunk
       write({ choices: [{ index: 0, delta: { content: chunk } }] })
     },
-    reasoning(delta) { if (delta) write({ choices: [{ index: 0, delta: { reasoning_content: String(delta) } }] }) },
+    reasoning(delta) {
+      if (!delta) return
+      const chunk = String(delta)
+      reasoningChars += chunk.length
+      if (reasoningChars > STREAM_MAX_DELTA_CHARS)
+        throw new Error('模型输出超过单轮上限（' + STREAM_MAX_DELTA_CHARS + ' 字），已停止接收')
+      write({ choices: [{ index: 0, delta: { reasoning_content: chunk } }] })
+    },
     setTools(list, reason) {
       tools = Array.isArray(list) ? list.filter(tool => tool && tool.name) : []
+      // 工具参数累积上限 sink 侧兜底（Gemini 等整份参数路径）。
+      assertToolArgsWithinCap(tools)
       if (reason) finish = reason
       if (!tools.length) return
       write({ choices: [{ index: 0, delta: { tool_calls: tools.map((tool, i) => ({ index: i, id: tool.id || 'call_' + i, type: 'function', function: { name: tool.name, arguments: tool.args || '{}' } })) } }] })

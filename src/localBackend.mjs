@@ -177,33 +177,98 @@ const ATT_STORE = 'attachments'
 // 新增小表、附件行原样不动；存量附件首次指纹时逐条回填元数据
 // （只读一次），之后增量。段哈希算法与旧全量顺序 mix 数学等价，
 // 指纹值与旧版逐字一致，不误触发全量备份（兼容/迁移口径）。
-// 边界：绕过本模块直接改附件行（旧版 App 同 id 覆盖等）时元数据
-// 可能陈旧——本模块全部写路径（上传/恢复/回滚/删除）都同事务
-// 更新或删除元数据，缺失元数据会被指纹回填检出并修复。
+// 元数据陈旧检测（rescan53 P2-3）：每行带 fpStamp 校验戳
+// （由段哈希派生，随行同事务写），attachments 上建 fpStamp
+// 索引；指纹扫描用 index key cursor 只读戳（不读 data 行）
+// 与元数据 stamp 对照——绕过本模块同 id 覆盖行（旧版 App
+// 行形状无戳、或戳与元数据不一致）即检出，只读该行重算
+// 并回填元数据+行戳自愈。连戳一起原样复制只改 data 的
+// 写入无从区分（须读 data 才能验），不在检测面内。
+// DB 版本/降级：不再固定版本打开（旧口径 open(2) 撞上更高
+// 版本库直接 VersionError，降级装旧包附件不可用）。先无版本
+// 打开看现有库：结构齐全直接用（未来版本库降级到本版也能
+// 读，行形状兼容时不丢数据）；已知旧版（≤v3）缺表/缺索引
+// 才升级补齐（只加表/索引，附件行原样不动）；未来版本缺
+// 索引不强行再升版，指纹退回逐行读验（慢但正确）。已升到
+// v2/v3 的库旧版 App（固定 open(1)）仍打不开——IDB 版本
+// 不能降，已发布旧代码改不了；数据未删，装回新版即恢复，
+// 本版打开/升级失败一律明示「数据未删除」不冒充空库。
 const ATT_META_STORE = 'attachmentMeta'
-const ATT_DB_VERSION = 2
+const ATT_STAMP_INDEX = 'fpStamp'
+const ATT_DB_VERSION = 3
 let attDbPromise = null
+let attDbHandle = null
 // id → blob: URL。启动时由 warmupLocalAttachments() 预热，新上传即时注册。
 const attUrls = new Map()
 
+function attSchemaOk(db) {
+  try {
+    if (!db.objectStoreNames.contains(ATT_STORE) ||
+        !db.objectStoreNames.contains(ATT_META_STORE)) return false
+    const store = db.transaction(ATT_STORE, 'readonly').objectStore(ATT_STORE)
+    return store.indexNames.contains(ATT_STAMP_INDEX)
+  } catch { return false }
+}
+function trackAttDb(db) {
+  attDbHandle = db
+  // 其他窗口要升级时让路关连接，不把升级堵成 onblocked 死等；
+  // 下次用时无版本重开（可能已是更高版本，结构齐全照常读）。
+  db.onversionchange = () => { try { db.close() } catch { /* 忽略 */ }
+    if (attDbHandle === db) { attDbHandle = null; attDbPromise = null } }
+  return db
+}
+function openAttDbRaw(version) {
+  return new Promise((resolve, reject) => {
+    const req = version ? indexedDB.open(ATT_DB, version) : indexedDB.open(ATT_DB)
+    let blocked = false
+    req.onupgradeneeded = () => {
+      const db = req.result
+      if (!db.objectStoreNames.contains(ATT_STORE)) db.createObjectStore(ATT_STORE)
+      if (!db.objectStoreNames.contains(ATT_META_STORE)) db.createObjectStore(ATT_META_STORE)
+      const store = req.transaction.objectStore(ATT_STORE)
+      if (!store.indexNames.contains(ATT_STAMP_INDEX))
+        store.createIndex(ATT_STAMP_INDEX, 'fpStamp', { unique: false })
+    }
+    req.onsuccess = () => {
+      if (blocked) { try { req.result.close() } catch { /* 忽略 */ } return }
+      resolve(trackAttDb(req.result))
+    }
+    req.onerror = () => reject(req.error || new Error('附件库打开失败（附件数据未删除）'))
+    // 升级被旧窗口连接挡住时明示失败可重试，不无限挂、不动数据。
+    req.onblocked = () => { blocked = true
+      reject(new Error('附件库升级被其他窗口占用，请关闭其他栖间窗口后重试（附件数据未删除）')) }
+  })
+}
+async function openAttDbOnce() {
+  if (typeof indexedDB === 'undefined') throw new Error('IndexedDB 不可用')
+  const db = await openAttDbRaw()
+  if (attSchemaOk(db)) return db
+  if (db.version > ATT_DB_VERSION) return db // 未来版本库：原样用，缺索引走逐行验回退
+  const target = db.version < ATT_DB_VERSION ? ATT_DB_VERSION : db.version + 1
+  try { db.close() } catch { /* 忽略 */ }
+  if (attDbHandle === db) attDbHandle = null
+  try {
+    return await openAttDbRaw(target)
+  } catch (error) {
+    // 竞态：另一窗口已升到更高版本，无版本重开原样用，不报 VersionError 砖死。
+    if (error?.name === 'VersionError') return openAttDbRaw()
+    throw error
+  }
+}
 function openAttDb() {
   if (!attDbPromise) {
-    attDbPromise = new Promise((resolve, reject) => {
-      if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB 不可用')); return }
-      const req = indexedDB.open(ATT_DB, ATT_DB_VERSION)
-      req.onupgradeneeded = () => {
-        if (!req.result.objectStoreNames.contains(ATT_STORE)) req.result.createObjectStore(ATT_STORE)
-        if (!req.result.objectStoreNames.contains(ATT_META_STORE)) req.result.createObjectStore(ATT_META_STORE)
-      }
-      req.onsuccess = () => resolve(req.result)
-      req.onerror = () => reject(req.error || new Error('附件库打开失败'))
-      // v1→v2 升级被旧窗口连接挡住时明示失败可重试，不无限挂。
-      req.onblocked = () => reject(new Error('附件库升级被其他窗口占用，请关闭其他栖间窗口后重试'))
-    })
+    attDbPromise = openAttDbOnce()
     // 失败后允许下次重试（不缓存 rejected promise）。
     attDbPromise.catch(() => { attDbPromise = null })
   }
   return attDbPromise
+}
+export async function __resetAttachmentDbForTests() {
+  const pending = attDbPromise
+  attDbPromise = null
+  try { attDbHandle?.close() } catch { /* 忽略 */ }
+  attDbHandle = null
+  if (pending) { try { (await pending)?.close() } catch { /* 忽略 */ } }
 }
 
 function putAttachment(store, record) { return store.keyPath === null ? store.put(record, record.id) : store.put(record) }
@@ -222,8 +287,14 @@ function attTx(mode, run) {
 }
 
 // 备份复用附件库本身；读取失败向调用方报告，不能生成缺附件的成功备份。
+// fpStamp 是本机校验戳，不进备份（恢复时按内容重算）。
 export async function exportLocalAttachments() {
-  return await attTx('readonly', store => store.getAll())
+  const rows = await attTx('readonly', store => store.getAll())
+  return (rows || []).map(row => {
+    if (!row || typeof row !== 'object' || !('fpStamp' in row)) return row
+    const { fpStamp: _stamp, ...rest } = row
+    return rest
+  })
 }
 // 附件指纹（P2-5 元数据增量版）：段哈希在写入时算好落小表，
 // 指纹只读元数据行（每条几十字节），总工作量随附件条数而非
@@ -233,7 +304,7 @@ export async function exportLocalAttachments() {
 // 复查元数据仍缺失，不覆盖并发恢复刚写入的新元数据）；多余
 // 元数据（行已删）同事务复查行确不存在才清。扫描期间键集
 // 变化重试一次，仍在变明示抛错，调用方据此不误跳过备份。
-const attFpStats = { scans: 0, metaHits: 0, rowsRead: 0, backfilled: 0 }
+const attFpStats = { scans: 0, metaHits: 0, rowsRead: 0, backfilled: 0, staleMeta: 0 }
 export function __attachmentFingerprintStatsForTests() { return { ...attFpStats } }
 function pow33(n) {
   let result = 1, base = 33
@@ -244,20 +315,50 @@ function pow33(n) {
   }
   return result
 }
+const attachmentStampFor = meta =>
+  '1:' + meta.length + ':' + (meta.poly >>> 0).toString(36) + ':' +
+  (meta.multiplier >>> 0).toString(36) + ':' + meta.mime
 async function attachmentMetaFor(row) {
   const id = String(row.id || ''), mime = String(row.mime || '')
   const data = typeof row.data === 'string' ? row.data : ''
   const segment = id + ':' + mime + ':' + data.length + ':' + data + ';'
-  return { id, mime, length: data.length,
+  const meta = { id, mime, length: data.length,
     poly: await hashTextChunked(segment, 0), multiplier: pow33(segment.length) }
+  meta.stamp = attachmentStampFor(meta)
+  return meta
 }
+// 元数据自洽校验：stamp 须与自身字段派生一致（poly 被改坏成
+// 合法整数时 stamp 对不上，按陈旧读行自愈，不拿坏 poly 算指纹）。
 const validAttachmentMeta = (meta, id) => !!meta && meta.id === id &&
   Number.isInteger(meta.poly) && Number.isInteger(meta.multiplier) &&
-  Number.isSafeInteger(meta.length) && meta.length >= 0 && typeof meta.mime === 'string'
+  Number.isSafeInteger(meta.length) && meta.length >= 0 && typeof meta.mime === 'string' &&
+  meta.stamp === attachmentStampFor(meta)
+// 行戳全表对照：index key cursor 只读戳与主键，不反序列化
+// data 行。无索引（未来版本库）返回 null，调用方退回逐行验。
+async function readAttachmentStamps() {
+  const db = await openAttDb()
+  if (!db.objectStoreNames.contains(ATT_STORE)) return null
+  const tx = db.transaction(ATT_STORE, 'readonly')
+  const store = tx.objectStore(ATT_STORE)
+  if (!store.indexNames.contains(ATT_STAMP_INDEX)) return null
+  return new Promise((resolve, reject) => {
+    const stamps = new Map()
+    const req = store.index(ATT_STAMP_INDEX).openKeyCursor()
+    req.onsuccess = () => {
+      const cursor = req.result
+      if (!cursor) { resolve(stamps); return }
+      stamps.set(cursor.primaryKey, cursor.key)
+      cursor.continue()
+    }
+    req.onerror = () => reject(req.error)
+    tx.onerror = () => reject(tx.error)
+  })
+}
 // 行与元数据同事务写：meta 为 null 表示删元数据，逼下次指纹回填
-// （回滚路径用，不在回滚时哈希大附件）。
+// （回滚路径用，不在回滚时哈希大附件）。有 meta 时行带 fpStamp
+// 同写，外部覆盖丢戳/戳不一致都会被指纹检出（P2-3）。
 function putAttachmentWithMeta(store, metaStore, record, meta) {
-  putAttachment(store, record)
+  putAttachment(store, meta ? { ...record, fpStamp: meta.stamp } : record)
   if (!metaStore) return
   if (meta) metaStore.put(meta, record.id)
   else metaStore.delete(record.id)
@@ -283,13 +384,19 @@ async function localAttachmentsFingerprintOnce() {
     if (Array.isArray(metaRows)) for (const meta of metaRows)
       if (meta && typeof meta.id === 'string') metas.set(meta.id, meta)
     const keySet = new Set(keys)
+    // 行戳对照（P2-3）：元数据自洽还不够，行戳须与元数据 stamp
+    // 一致才算命中——外部同 id 覆盖行丢戳/换戳即陈旧，只读该行
+    // 重算。无索引时 stamps=null，全部逐行验（慢但不拿陈旧冒充）。
+    const stamps = await readAttachmentStamps().catch(() => null)
     const segments = new Map()
     const backfill = []
     for (const key of keys) {
       const meta = metas.get(key)
-      if (validAttachmentMeta(meta, key)) { segments.set(key, meta); attFpStats.metaHits++ }
+      if (validAttachmentMeta(meta, key) && stamps && stamps.get(key) === meta.stamp) {
+        segments.set(key, meta); attFpStats.metaHits++
+      } else if (meta) attFpStats.staleMeta++
     }
-    // 缺元数据的行才读 data（存量首次/外部写入），逐条算段哈希。
+    // 缺/陈旧元数据的行才读 data（存量首次/外部写入），逐条算段哈希。
     for (const key of keys) {
       if (segments.has(key)) continue
       const row = await attTx('readonly', store => store.get(key))
@@ -297,30 +404,41 @@ async function localAttachmentsFingerprintOnce() {
       attFpStats.rowsRead++
       const meta = await attachmentMetaFor(row)
       segments.set(key, meta)
-      backfill.push(meta)
+      backfill.push({ meta, row })
     }
     const extraMetaIds = [...metas.keys()].filter(id => !keySet.has(id))
-    if ((backfill.length || extraMetaIds.length) && Array.isArray(metaRows)) {
-      // 回填/清理同事务复查：元数据已被并发恢复写好就不覆盖；
+    let changedDuringBackfill = false
+    if (backfill.length || extraMetaIds.length) {
+      // 回填/清理同事务复查：行内容与刚哈希的快照逐字一致才写
+      // 元数据+行戳（并发恢复已换行就不拿旧戳盖新行，整轮重试）；
       // 行已被并发重建就不清它的元数据。IDB readwrite 事务串行，
       // 复查与写入之间不会被另一写事务插入。
       await attTx('readwrite', (store, metaStore) => {
-        if (!metaStore) return null
-        for (const meta of backfill) {
-          const get = metaStore.get(meta.id)
+        for (const { meta, row } of backfill) {
+          const get = store.get(meta.id)
           get.onsuccess = () => {
-            if (!validAttachmentMeta(get.result, meta.id)) {
-              metaStore.put(meta, meta.id)
-              attFpStats.backfilled++
-            }
+            const current = get.result
+            if (!current) { changedDuringBackfill = true; return }
+            const sameData = (typeof current.data === 'string' ? current.data : '') ===
+              (typeof row.data === 'string' ? row.data : '')
+            const sameMime = String(current.mime || '') === String(row.mime || '')
+            if (!sameData || !sameMime) { changedDuringBackfill = true; return }
+            if (current.fpStamp !== meta.stamp)
+              putAttachment(store, { ...current, fpStamp: meta.stamp })
+            if (metaStore) metaStore.put(meta, meta.id)
+            attFpStats.backfilled++
           }
         }
-        for (const id of extraMetaIds) {
+        if (metaStore) for (const id of extraMetaIds) {
           const getKey = store.getKey(id)
           getKey.onsuccess = () => { if (getKey.result === undefined) metaStore.delete(id) }
         }
         return null
       }).catch(() => { /* 回填失败不影响本次指纹值，下次再补 */ })
+    }
+    if (changedDuringBackfill) {
+      if (attempt === 1) throw new Error('附件库在指纹扫描期间持续变化')
+      continue
     }
     const after = (await attTx('readonly', store => store.getAllKeys())) || []
     const sameKeys = keys.length === after.length && keys.every((key, i) => key === after[i])
@@ -361,10 +479,15 @@ export async function applyLocalAttachments(records, {preserveExisting = false, 
         const existing = get.result
         if (preserveExisting && existing) {
           if (existing.data !== record.data || existing.mime !== record.mime) { failure = new Error('备份附件与现有附件冲突，未恢复'); tx.abort() }
-          // 行已一致也要修元数据：存量陈旧/缺失元数据不能靠
+          // 行已一致也要修元数据+行戳：存量陈旧/缺失元数据不能靠
           // 「行没变」继续冒充指纹（meta 按 record 算，行与
           // record 数据一致，写入即正确）。
-          else if (metaStore) metaStore.put(metas.get(record.id), record.id)
+          else {
+            const meta = metas.get(record.id)
+            if (existing.fpStamp !== meta.stamp)
+              putAttachment(store, { ...existing, fpStamp: meta.stamp })
+            if (metaStore) metaStore.put(meta, record.id)
+          }
           return
         }
         previous.push({id:record.id, value:existing ?? null})
