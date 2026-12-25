@@ -8,7 +8,7 @@ import { acknowledgeNotionAuth,cancelNotionAuth,notionAvailable,notionStatus,sta
 import { acknowledgeGmailAuth,cancelGmailAuth,gmailAvailable,gmailStatus,startGmailAuth } from './gmailMcp.mjs'
 import { douyinAuthorizeUrl,douyinStatus,exchangeDouyinCode } from './douyinMcp.mjs'
 import {workflowConversation} from './workflowChatReply.mjs'
-import {currentLargeChats, largeChatEnabled, largeChatPending, isChatQuota, saveLargeChats, noteActiveConversationIds, readChatStorage, reserveChatMarker, stripChatSnapshot} from './largeChatStore.mjs'
+import {currentLargeChats, largeChatEnabled, largeChatPending, saveLargeChats, noteActiveConversationIds, readChatStorage, reserveChatMarker, stripChatSnapshot} from './largeChatStore.mjs'
 import {isHeavyLocalKey, markStateReadDelivered, clearColdReadMarkers, readHeavyLocal, writeHeavyLocal,idbStateWarmed} from './idbStateStore.mjs'
 import {centralSet,centralRemove,tryCentralSet} from './centralWriteGate.mjs'
 import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive,leftoverRestoreJournal} from './restoreWriteGate.mjs'
@@ -30,7 +30,8 @@ import {applyChatAppLock,canMountChatAppLock,normalizeChatAppLockArgs,autonomous
 import {lockPermissions,lockEventContext,readLockPlay,claimCrossUnlockGroupLine,takeUnlockEvent,unlockEventContext,YANWEIXI} from './appLockPlay.mjs'
 import {nextInboxPollDelay} from './inboxPoll.mjs'
 import {EMOTION_FACES} from './emotionState.mjs'
-import {CIRCLE_CHAT_KEY} from './circleHistory.mjs'
+import {appendCircleRow,readCircleRows} from './circleHistory.mjs'
+import {commitMessageVersion,ensureMessageVersions,switchMessageVersion,withNewMessageVersion} from './messageVersions.mjs'
 import {isPhoneFileTool,phoneFilesAvailable,phoneFileTools,readPhoneFilesEnabled,runPhoneFileTool} from './phoneFiles.mjs'
 import type {CircleReply} from './CompanionCircle'
 import {requestDeadline} from './requestAbort.mjs'
@@ -164,7 +165,7 @@ import { decideTaskConsumption, parseTaskEnvelope } from './taskResult.mjs'
 import { normalizeTimeZone } from './timeContext.mjs'
 // 生成态待发送队列：纯函数状态机 + 本机持久化（当前生成成功后按 scope 自动补发，非定时缓发）。
 import { pendingScopeKey, makePending, setPending, clearPending, patchPendingText, markNeedsReview, clearAcceptedPending, loadPendingSends, savePendingSends, type PendingItem } from './pendingSend.mjs'
-import { getChatDraft, setChatDraft, setChatDraftIf } from './chatDrafts.mjs'
+import { getChatDraft, removeChatDraft, setChatDraft, setChatDraftIf } from './chatDrafts.mjs'
 // 模型输出清洗：隐藏 <system_warning> 系统注入、移除 DSML/function_calls 协议标签。
 // SSE 逐块到达，标签可能被拆到多个 chunk，必须用有状态的流式清洗器（见 messageCleanup.mjs）。
 import { cleanupMessageText } from './messageCleanup.mjs'
@@ -254,7 +255,7 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
 type Tool = '人物设置' | '世界书' | '记忆面板' | '工作流' | '自主生活' | 'MCP' | '模型设置' | 'SKILL 技能库' | '工具调用看板' | '助手档案'
 type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure }
 type TokenUsage = { rounds?: LedgerRound[]; ledgerId?: string; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; reasoningTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
-type ChatMessage = { toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number;cachedTokens?:number;reasoningTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string; tagletChoices?: TagletResolutions; quote?: ChatQuote; incomplete?: boolean }
+type ChatMessage = { toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number;cachedTokens?:number;reasoningTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string; tagletChoices?: TagletResolutions; quote?: ChatQuote; incomplete?: boolean; versions?: Record<string,unknown>[]; versionIndex?: number }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
 // 糖果柜收藏的真实消息解析：只在当前助手自己的私聊 + 三人群聊里找
 // （工具层隔离，另一位的私聊不进他的柜子）。按 messageId 精确找，
@@ -276,11 +277,10 @@ function resolveCandySnapshot(target:string,assistants:{id:string;name:string}[]
     }
   }
   try{
-    const key=CIRCLE_CHAT_KEY+'.'+JSON.stringify(assistants.slice(0,2).map(a=>a.id).sort())
-    const rows=JSON.parse(readHeavyLocal(key)||'[]')
-    for(const row of Array.isArray(rows)?rows:[]){
+    const {rows,conversationId:groupConversationId}=readCircleRows(assistants)
+    for(const row of rows){
       if(!row?.id||row.nonFactual||row.workflowFolded||(row.authorId!==null&&!assistants.some(a=>a.id===row.authorId))||typeof row.text!=='string'||!circleRowContextText(row).trim())continue
-      candidates.push({messageId:row.id,conversationId:'circle:'+key.slice(CIRCLE_CHAT_KEY.length+1),
+      candidates.push({messageId:row.id,conversationId:groupConversationId,
         conversationTitle:'三人群聊',
         senderId:row.authorId||'user',
         senderName:row.authorName||(row.authorId?nameOf(row.authorId):userName),
@@ -342,14 +342,13 @@ async function resolveAlbumImage(target:string,assistants:{id:string;name:string
     }
   }
   try{
-    const key=CIRCLE_CHAT_KEY+'.'+JSON.stringify(assistants.slice(0,2).map(a=>a.id).sort())
-    const rows=JSON.parse(readHeavyLocal(key)||'[]')
-    for(const row of Array.isArray(rows)?rows:[]){
+    const {rows,conversationId:groupConversationId}=readCircleRows(assistants)
+    for(const row of rows){
       if(!row?.id||row.nonFactual||row.workflowFolded)continue
       for(const attachment of circleAttachments(row)){
         if(!attachment.type.startsWith('image/')||attachment.sticker||!attachment.assetId)continue
         hits.push({attachment:{name:attachment.name||'群聊图片',type:attachment.type,size:attachment.size,assetId:attachment.assetId},
-          messageId:row.id,conversationId:'circle:'+key.slice(CIRCLE_CHAT_KEY.length+1),
+          messageId:row.id,conversationId:groupConversationId,
           senderName:row.authorName||(row.authorId?nameOf(row.authorId):userName),at:row.at||'',generated:false})
       }
     }
@@ -1282,7 +1281,7 @@ export default function App() {
       cloudExtrasRef.current = Object.fromEntries(Object.entries(data).filter(([key]) => !knownFields.has(key) && key !== '__proto__' && key !== 'constructor' && key !== 'prototype'))
     }
     const convs = (data.conversations || data.messages || exact) ? restoreConversationLists(data, exact ? {} : conversationsRef.current) as Record<Person,Conversation[]> : null
-    if (convs) backupBeforeCloudApply(localStorage, conversationsRef.current, activeConversationIdsRef.current, convs)
+    if (convs) backupBeforeCloudApply(localStorage, conversationsRef.current, activeConversationIdsRef.current, convs,{storeStable:largeChatEnabled()&&!!currentLargeChats()})
     if (exact || 'themePrefs' in data) {
       const prefs:any = {...DEFAULT_THEME, ...(data.themePrefs && typeof data.themePrefs==='object' ? data.themePrefs : {})}
       if (!['lavender','paper','forest','night'].includes(prefs.theme)) prefs.theme = DEFAULT_THEME.theme
@@ -1375,7 +1374,7 @@ export default function App() {
     const local={...cloudExtrasRef.current,...(latestSnapshot.current||{}),conversations:conversationsRef.current,activeConversationIds:activeConversationIdsRef.current}
     const {state:merged,conflicts}=mergeCloudSnapshot({base:cloudBaseSnapshotRef.current,local,cloud:cloudState,cloudWins:!!options?.cloudWins})
     if(options?.cloudWins){
-      try{backupBeforeCloudApply(localStorage,conversationsRef.current,activeConversationIdsRef.current,merged.conversations)}catch{/* 备份失败不挡合并，合并本身保留独有消息 */}
+      try{backupBeforeCloudApply(localStorage,conversationsRef.current,activeConversationIdsRef.current,merged.conversations,{storeStable:largeChatEnabled()&&!!currentLargeChats()})}catch{/* 备份失败不挡合并，合并本身保留独有消息 */}
     }
     rememberCloudBase(cloudState)
     conversationsRef.current=merged.conversations as Record<Person,Conversation[]>
@@ -1704,9 +1703,10 @@ export default function App() {
       // 检查兜底在途 PUT）。
       if(isRestoreCommittedAwaitingReload()){noteRestoreCommittedDrop('快照保存');return}
       firstDirtyAtRef.current = 0
-      // 本地大聊天模式：会话由 largeChatStore 单独落盘，周期快照只发设置，
-      // 避免每次保存把整包历史 JSON.stringify 一遍。云端模式保持完整快照。
-      const snapshot = isLocalMode() && largeChatEnabled() ? stripChatSnapshot(getSnapshot()) : getSnapshot()
+      // 本地模式：聊天只写专库，快照永不带聊天字段（阶段2删写路）。
+      // 云端模式快照是导出投影（现组装、协议同构），只保兼容读，
+      // 本机仍以专库为唯一写入源，不收第二份多写。
+      const snapshot = isLocalMode() ? stripChatSnapshot(getSnapshot()) : getSnapshot()
       if (cloudSaveInFlight.current) {
         queuedCloudSnapshot.current = snapshot
         return
@@ -1721,7 +1721,7 @@ export default function App() {
           // 本地大聊天模式且大字段引用未变：只发轻字段，LocalBackend
           // 跳过大字段整包 IDB 重写。引用变了就发完整（去聊天）快照。
           const HEAVY_SNAPSHOT_FIELDS = ['prompt','characters','worldEntries','worldbook','projects']
-          const heavyUnchanged = isLocalMode() && largeChatEnabled() && savedHeavyRef.current
+          const heavyUnchanged = isLocalMode() && savedHeavyRef.current
             && HEAVY_SNAPSHOT_FIELDS.every(f => nextSnapshot[f] === savedHeavyRef.current[f])
           const payloadState = heavyUnchanged
             ? Object.fromEntries(Object.entries(nextSnapshot).filter(([k]) => !HEAVY_SNAPSHOT_FIELDS.includes(k)))
@@ -1855,19 +1855,14 @@ export default function App() {
       chatSaveTimerRef.current=window.setTimeout(()=>flushChatSaveRef.current(),1200)
       return
     }
-    if(largeChatEnabled()){
-      const saved=currentLargeChats()
-      if(saved?.conversations===convs){noteActiveConversationIds(activeIds);accept();return}
-      void saveLargeChats(convs,activeIds).then(accept,()=>setCloudStatus('error'))
-      return
-    }
-    let chatWriteError:unknown=null
-    if(safeLocalSet('ai-home.conversations',JSON.stringify(convs),error=>{chatWriteError=error},{skipCorruptGuard:true}))accept()
-    else if(isLocalMode()&&chatWriteError&&isChatQuota(chatWriteError)){
-      void saveLargeChats(convs,activeIds).then(accept,()=>setCloudStatus('error'))
-      return
-    }
-    safeLocalSet('ai-home.activeConversationIds',JSON.stringify(activeIds))
+    // 唯一写入源：聊天专库。legacy 镜像写路已删，首次保存即迁移
+    // 并清旧副本；写失败明示，legacy 原文在迁移成功前原样保留。
+    const saved=currentLargeChats()
+    if(saved?.conversations===convs){noteActiveConversationIds(activeIds);accept();return}
+    void saveLargeChats(convs,activeIds).then(accept,error=>{
+      setCloudStatus('error')
+      recordUserNotice('聊天保存到本机专库失败：'+(error instanceof Error?error.message:String(error))+'。原有聊天未覆盖，请清理空间后重试','存储落盘')
+    })
   }
   useEffect(()=>{
     const flush=()=>flushChatSaveRef.current()
@@ -1897,24 +1892,13 @@ export default function App() {
         accept(); return
       }
       if (saved?.conversations===conversations&&!chatSavePendingRef.current) { noteActiveConversationIds(activeConversationIds); accept(); return }
-    } else if(largeChatPending())return
+    }
     chatSavePendingRef.current={conversations,activeConversationIds}
     if(chatSaveTimerRef.current!==undefined)window.clearTimeout(chatSaveTimerRef.current)
     chatSaveTimerRef.current=window.setTimeout(()=>flushChatSaveRef.current(),1200)
   }, [conversations,activeConversationIds])
-  // messages 镜像同理防抖：流式每刷整包 stringify 是纯浪费，停手后写最新。
-  const messagesSaveTimerRef=useRef<number|undefined>(undefined)
-  useEffect(() => {
-    if(largeChatEnabled()||largeChatPending())return
-    if(messagesSaveTimerRef.current!==undefined)window.clearTimeout(messagesSaveTimerRef.current)
-    const writeMessagesMirror=()=>{
-      if(isRestoreWriteGateActive()){messagesSaveTimerRef.current=window.setTimeout(writeMessagesMirror,1200);return}
-      if(isRestoreCommittedAwaitingReload()){noteRestoreCommittedDrop('消息镜像写入');return}
-      safeLocalSet('ai-home.messages', JSON.stringify(Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,(v as ChatMessage[]).map(m=>({...m,attachments:m.attachments?.map(a=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,sticker:typeof a.sticker==='boolean'?a.sticker:undefined,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a),voiceRecognitionFailure:readVoiceRecognitionFailure(a)}))}))]))),undefined,{skipCorruptGuard:true})
-    }
-    messagesSaveTimerRef.current=window.setTimeout(writeMessagesMirror,1200)
-    return ()=>{if(messagesSaveTimerRef.current!==undefined)window.clearTimeout(messagesSaveTimerRef.current)}
-  }, [messages])
+  // messages 活跃窗镜像写路已删（阶段2）：视图由 conversations 派生，
+  // 旧 messages 键只留旧读/旧备份恢复兼容，不再落第二份。
   // 消息 id 补齐（一次性迁移，幂等）：老版本的用户消息没有 id，而编辑/删除/重新生成都按 id 定位。
   // 视图（messages）与持久化（conversations）按「同会话、同位置、同角色同内容」对齐，
   // 保证两边拿到同一个 id——修改才能同时写进两边、刷新后仍生效。
@@ -2329,14 +2313,18 @@ export default function App() {
     // 重新生成失败/空白时恢复原有有效回复；消息若已被用户删除，map 匹配不到、天然无副作用。
     const restoreRegenerate = () => {
       if (!regen) return
-      updateMessages(target, prev => prev.map(m => m.id === assistantMessageId ? { ...m, content: regen.originalContent, incomplete: regen.continuePrefix?true:undefined, toolRunId:oldToolRunId, usage: regen.originalUsage, attachments: regen.originalAttachments, historyVisionNotice: convHistory.find(row=>row.id===assistantMessageId)?.historyVisionNotice } : m), sendConversationId)
+      updateMessages(target, prev => prev.map(m => {
+        if(m.id!==assistantMessageId)return m
+        const restored=switchMessageVersion(m,m.versionIndex??0)
+        return {...restored,content:regen.originalContent,incomplete:regen.continuePrefix?true:restored.incomplete,toolRunId:oldToolRunId,usage:regen.originalUsage,attachments:regen.originalAttachments,historyVisionNotice:convHistory.find(row=>row.id===assistantMessageId)?.historyVisionNotice}
+      }), sendConversationId)
     }
     // 整条流的回写目标固定为 sendConversationId（即时=发送时所在会话；缓发 flush=队列所在会话）；
     // 用户随后切换会话不会改写别的会话。flush 路径用户气泡已显示过，只补助手占位；
     // 重新生成不插用户气泡，只把旧回复清空成「正在思考……」占位再原位重写。
     const assistantDraft:ChatMessage={...privateMark,role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId,toolRunId,toolTraceAlways:options.agent?.showToolTrace||undefined,...(options.agent?.deliverToChat?{taskRunId:options.agent.id,taskDetails:options.agent.taskDetails,contextNote:options.agent.contextNote||'定时任务'}:{})}
     updateMessages(target,prev=>regen
-      ? prev.map(m=>m.id===assistantMessageId?{...m,...privateMark,content:regen.continuePrefix||'',incomplete:undefined,toolRunId,usage:undefined,attachments:undefined,historyVisionNotice:undefined}:m)
+      ? prev.map(m=>m.id===assistantMessageId?{...ensureMessageVersions(m),...privateMark,content:regen.continuePrefix||'',incomplete:undefined,toolRunId,usage:undefined,attachments:undefined,historyVisionNotice:undefined}:m)
       : options.existingUserMessageId
         ? prev.flatMap(m=>m.id===options.existingUserMessageId?[m,assistantDraft]:[m])
         : options.insertUser===false
@@ -3268,7 +3256,7 @@ export default function App() {
               const unlockArgs=normalizeChatUnlockArgs(args)||{message:'',emotion:''}
               const {ok:released,card:unlockCardData}=await releaseAutonomousAppLockWithCard(target,unlockStatus?.lockedPkg||'',unlockArgs)
               if(released&&unlockCardData)setUnlockCardView(unlockCardData)
-              if(released){const line=claimCrossUnlockGroupLine({locker:unlockStatus?.lockOwner||'',unlocker:target,playEnabled:readLockPlay().enabled,episode:(unlockStatus?.lockedPkg||'')+'|'+(unlockStatus?.lockedUntil||0)});if(line){try{const key=CIRCLE_CHAT_KEY+'.'+JSON.stringify(assistantsRef.current.slice(0,2).map(a=>a.id).sort());const rows=JSON.parse(readHeavyLocal(key)||'[]');rows.push({id:crypto.randomUUID(),at:new Date().toISOString(),authorId:YANWEIXI,authorName:displayName(YANWEIXI),text:line});void writeHeavyLocal(key,JSON.stringify(rows)).catch(()=>{})}catch{}}}
+              if(released){const line=claimCrossUnlockGroupLine({locker:unlockStatus?.lockOwner||'',unlocker:target,playEnabled:readLockPlay().enabled,episode:(unlockStatus?.lockedPkg||'')+'|'+(unlockStatus?.lockedUntil||0)});if(line)void appendCircleRow(assistantsRef.current,{id:crypto.randomUUID(),at:new Date().toISOString(),authorId:YANWEIXI,authorName:displayName(YANWEIXI),text:line}).catch(error=>recordUserNotice('查岗群聊行未能保存：'+(error instanceof Error?error.message:String(error)),'存储落盘'))}
               resultContent=JSON.stringify({ok:released,message:released?'已经解除临时锁。':'没有可由你解除的临时锁；用户设置的 PIN 隐私锁仍然有效。'})
             }else if(phoneFilesTool){
               const result=await runPhoneFileTool(call.function.name,target,args,{signal:abortController.signal,confirm:async()=>true})
@@ -3549,6 +3537,10 @@ export default function App() {
         updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'（接口已响应，但没有收到文本内容。请检查模型名称、工具调用兼容性或接口的流式支持。）',usage:finalUsage,nonFactual:true,contextNote:'接口提示'}:m),sendConversationId)
       }
       else if(finalUsage || turnTokens || asksForDream || voiceSent || widgetSent || imageSent || widgetReceipt || voiceTextFallback || agentFinishReason==='length') updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:voiceSent||widgetSent||imageSent||widgetReceipt||voiceTextFallback?(regen?.continuePrefix||'')+answer:m.content,incomplete:agentFinishReason==='length'?true:undefined,usage:finalUsage,turnTokens,reportedTurnTokens,nonFactual:asksForDream || undefined}:m),sendConversationId)
+      // 分支版本：重生成成功把流式结果收成新版，旧版保留可切换；
+      // 普通回合不建版本。失败/空白已在上面恢复旧版顶层。
+      if(regen&&answer||regen&&(voiceSent||widgetSent||imageSent))
+        updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?commitMessageVersion(m):m),sendConversationId)
       // Ordinary replies now use the same deduplicated native notification path as
       // proactive/task messages. The decision layer suppresses it only while the
       // exact conversation is visibly open; background/lock-screen/other-chat gets it.
@@ -3584,9 +3576,6 @@ export default function App() {
           })
         }
       }
-      if (regen?.originalUsage && !options.agent) recordMediaUsage(localStorage,target,
-        regen.originalUsage.ledgerId||regen.originalUsage.ledgerRunId?regen.originalUsage
-        :{...regen.originalUsage,ledgerId:'msg:'+target+':'+sendConversationId+':'+regen.replaceId})
       options.agent?.onResult({ answer, usage: finalUsage, model: finalUsage?.model, rounds: usageRounds.length, toolCalls: agentToolCalls, finishReason:agentFinishReason, finalText:agentFinalText })
       if(answer&&recentAlbum){
         safeLocalSet(albumCursor,String(Math.max(recentAlbum.through,Number(localStorage.getItem(albumCursor))||0)))
@@ -5007,13 +4996,12 @@ export default function App() {
   const [guideOpened,setGuideOpened]=useState(false)
   const publishedWorkflowOutputs=useRef(new Set<string>())
   function flushWorkflowOutput(){
-    let durable:Record<string,Conversation[]>={}
-    try{durable=JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')}catch{}
-    // 大聊天模式下 localStorage 里没有会话副本（已迁 IndexedDB），只查
-    // localStorage 会永远不 ack、每轮 flush 都重放投递。已落盘的 cache
-    // 同样是持久化证据，一并查。
-    const cached=currentLargeChats()?.conversations
-    if(cached)durable={...durable,...cached}
+    // 投递确认只认专库已落盘记录（新源）；尚未迁移时 legacy 键
+    // 只作兼容读。只查旧镜像会永远不 ack、每轮重放投递。
+    let durable:Record<string,Conversation[]>=currentLargeChats()?.conversations||{}
+    if(!Object.keys(durable).length){
+      try{durable=JSON.parse(readChatStorage('ai-home.conversations')||'{}')}catch{}
+    }
     for(const out of pendingWorkflowDeliveries()){
       if(!assistantsRef.current.some(a=>a.id===out.assistantId))continue
       // 待发投递复检闸门：闸关时保留待发、不投递不通知，闸开后补投。
@@ -5189,9 +5177,17 @@ export default function App() {
     if (!messageId || !text) return false
     const target = person
     const convId = activeConversationIds[target] || ''
-    updateActiveConversationMessages(target, prev => prev.map(m => m.id === messageId ? { ...m, content: text } : m), convId)
+    updateActiveConversationMessages(target, prev => prev.map(m => m.id === messageId ? withNewMessageVersion(m,{content:text}) : m), convId)
     markConversationDirty()
     return true
+  }
+  // 分支版本切换：只换当前版顶层，messageId 锚点不变，引用/收藏
+  // 跳回同一气泡；上下文下一轮只读当前版。
+  function switchMessageVersionAt(messageId:string,index:number){
+    if(sending)return
+    const target=person, convId=activeConversationIds[target]||''
+    updateActiveConversationMessages(target,prev=>prev.map(m=>m.id===messageId?switchMessageVersion(m,index):m),convId)
+    markConversationDirty()
   }
   // 多选批量删除：一次性中止在途请求，同时过滤当前会话的视图与持久化——
   // 刷新不恢复，也不碰其他助手/会话。待发送（pending）不入聊天记录，无需在此剥离。
@@ -5200,15 +5196,7 @@ export default function App() {
   async function persistConversationsNow(next:Record<Person,Conversation[]>,activeIds:Record<Person,string>):Promise<boolean>{
     if(isRestoreWriteGateActive()){setChatError('备份恢复进行中，删除已被写闸拒绝，恢复刷新后再试');return false}
     try{
-      if(largeChatEnabled())await saveLargeChats(next,activeIds)
-      else{
-        let writeError:unknown=null
-        if(!safeLocalSet('ai-home.conversations',JSON.stringify(next),error=>{writeError=error},{skipCorruptGuard:true})){
-          if(isLocalMode()&&writeError&&isChatQuota(writeError))await saveLargeChats(next,activeIds)
-          else throw (writeError instanceof Error?writeError:new Error('聊天落盘被拒（恢复闸/journal/损坏保留失败），见诊断'))
-        }
-        safeLocalSet('ai-home.activeConversationIds',JSON.stringify(activeIds))
-      }
+      await saveLargeChats(next,activeIds)
       conversationsRef.current=next
       return true
     }catch(error){
@@ -5389,6 +5377,16 @@ export default function App() {
         } catch (error) { setChatError(error instanceof Error ? error.message : '删除会话失败'); return }
       }
       commitPending(clearPending(pendingSendsRef.current, owner, id))
+      // 删窗孤儿键一并清：草稿真删键、置顶移除并广播界面同步。
+      removeChatDraft(scope)
+      try{
+        const pinsRaw=JSON.parse(localStorage.getItem('ai-home.drawer.conversationPins')||'{}')
+        if(pinsRaw&&typeof pinsRaw==='object'&&Array.isArray(pinsRaw[owner])&&pinsRaw[owner].includes(id)){
+          pinsRaw[owner]=pinsRaw[owner].filter((pin:string)=>pin!==id)
+          safeLocalSet('ai-home.drawer.conversationPins',JSON.stringify(pinsRaw))
+          window.dispatchEvent(new CustomEvent('qijian:conversation-pins',{detail:{owner,id}}))
+        }
+      }catch{/* 置顶清理失败不挡删窗，下次读侧过滤孤儿 */}
       const list=conversationsRef.current[owner]||[]
       const remaining=list.filter(c=>c.id!==id)
       const fallback=remaining.find(c=>!c.archived)||{id:crypto.randomUUID(),title:'新对话',messages:[],updatedAt:new Date().toISOString()}
@@ -5717,22 +5715,13 @@ export default function App() {
           importingLocalChats.current=true
           reserveChatMarker()
           try {
-            const json=JSON.stringify(next)
-            if (largeChatEnabled() || json.length>600_000) await saveLargeChats(next,activeConversationIdsRef.current)
-            else {
-              let importError:unknown=null
-              if (!safeLocalSet('ai-home.conversations',json,error=>{importError=error},{skipCorruptGuard:true})) {
-                if (!importError||!isChatQuota(importError)) throw (importError instanceof Error?importError:new Error('聊天导入落盘被拒，见诊断'))
-                await saveLargeChats(next,activeConversationIdsRef.current)
-              }
-            }
+            await saveLargeChats(next,activeConversationIdsRef.current)
             // A local background action may have appended a message while
             // IndexedDB was committing: rebase against that latest list.
             if (conversationsRef.current!==before){
               const merged=appendOperitChats<Conversation>(conversationsRef.current,target,incoming)
               next=merged.conversations;added=merged.added;skipped=merged.skipped
-              if(largeChatEnabled())await saveLargeChats(next,activeConversationIdsRef.current)
-              else if(!safeLocalSet('ai-home.conversations',JSON.stringify(next),undefined,{skipCorruptGuard:true}))throw new Error('聊天导入落盘被拒，见诊断')
+              await saveLargeChats(next,activeConversationIdsRef.current)
             }
             conversationsRef.current=next
             setConversations(next)
@@ -5771,7 +5760,7 @@ export default function App() {
     onEditMessage={editMessage}
     onEditAndResend={editAndResend}
     onDeleteMessages={deleteMessages}
-    onRegenerateMessage={regenerateMessage} onContinueMessage={continueMessage}
+    onRegenerateMessage={regenerateMessage} onContinueMessage={continueMessage} onSwitchMessageVersion={switchMessageVersionAt}
     onConfirmPending={()=>void flushPending(person,activeConversationIds[person]||'',true)}
     renderBinding={()=><WorldMcpMatrix key={person} mode="bind" person={person} people={assistants.map(a=>a.id)} personLabel={displayName} worldEntries={worldEntries} setWorldEntries={setWorldEntries}/>}
   />

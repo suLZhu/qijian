@@ -1,9 +1,12 @@
-// Only chat history moves out of the browser's small synchronous quota.
-// Legacy keys remain authoritative until the IndexedDB transaction commits and
-// the mode marker is written. Do not truncate any owner or conversation.
+// 聊天专库（阶段2唯一写入源）：私聊与群聊同库不同记录，各自双代
+// 槽轮换写（新代写另一槽，上一完整代保留可回退），形状校验后才
+// 落盘，坏形状不固化、损坏不当空。legacy 镜像/快照聊天字段/
+// messages 镜像只留旧读与旧备份恢复兼容，写路已删：首次保存即
+// 迁移进专库并清 legacy 副本。备份导出契约同构（见 backupService
+// 把专库投影回三键+群聊键），旧备份文件恢复不受影响。
 import {pickActiveConversationIds,pickActiveMessagesFromSnapshot,restoreConversationLists} from './cloudRecovery.mjs'
 import {bootLog} from './bootLog.mjs'
-import {mergeColdValues,purgeStateHeavyFields} from './idbStateStore.mjs'
+import {idbDelete,mergeColdValues,purgeStateHeavyFields,removeHeavyLocal} from './idbStateStore.mjs'
 import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive,leftoverRestoreJournal,restoreCommittedError,restoreJournalError,restoreWriteGateError} from './restoreWriteGate.mjs'
 import {preserveCorruptRaw} from './corruptBackup.mjs'
 
@@ -12,16 +15,25 @@ export const CHAT_CONVERSATIONS='ai-home.conversations'
 export const CHAT_ACTIVE='ai-home.activeConversationIds'
 export const CHAT_MESSAGES='ai-home.messages'
 export const CHAT_KEYS=[CHAT_CONVERSATIONS,CHAT_ACTIVE,CHAT_MESSAGES]
+export const GROUP_CHAT_KEY_PREFIX='ai-home.companionCircle.chat.v1.'
+export const GROUP_REPLY_KEY_PREFIX='ai-home.companionCircle.reply.v1.'
+export const GROUP_CHAT_EVENT='qijian:group-chat'
 const STATE='ai-home.local.state'
-const SLOT='current'
-let dbPromise, warming, cache, pending=0, saving=null, saveQueue=[]
+const PRIVATE_SLOTS=['current','previous']
+const GROUP_SLOTS=['group.current','group.previous']
+let dbPromise, warming, cache, cacheSlot, groupCache, groupSlot, groupLoaded=false
+let pending=0, saving=null, saveQueue=[], groupSaving=null, groupSaveQueue=[]
+let lastGeneration=0, lastGroupGeneration=0
 // 预热状态（P0）：indexed 模式下 cache 未装载 = 真历史还没读到，
 // 此时基于空读派生的保存绝不能整包覆盖 IDB 快照。预热失败记
 // lastWarmupError，保存先重试预热、仍失败明示拒绝不写。
 let lastWarmupError=null
 export function largeChatWarmupError(){return lastWarmupError}
 export function __resetLargeChatForTests(){
-  dbPromise=undefined;warming=undefined;cache=undefined;pending=0;saving=null;saveQueue=[];lastWarmupError=null
+  dbPromise=undefined;warming=undefined;cache=undefined;cacheSlot=undefined
+  groupCache=undefined;groupSlot=undefined;groupLoaded=false
+  pending=0;saving=null;saveQueue=[];groupSaving=null;groupSaveQueue=[]
+  lastGeneration=0;lastGroupGeneration=0;lastWarmupError=null
 }
 const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x)
 export function largeChatEnabled(storage=globalThis.localStorage) {
@@ -34,6 +46,33 @@ export function reserveChatMarker(){
   catch{/* A low-quota browser can still use its existing legacy chats. */}
 }
 export function isChatQuota(error){return error?.name==='QuotaExceededError'||error?.code===22||/quota/i.test(String(error?.message||''))}
+
+// ── 形状校验：写前验、读时选代验。坏形状的代不选、不固化。──
+export function validConversationsShape(conversations){
+  if(!object(conversations))return false
+  for(const list of Object.values(conversations)){
+    if(!Array.isArray(list))return false
+    for(const conversation of list){
+      if(!object(conversation)||typeof conversation.id!=='string')return false
+      if(conversation.messages!==undefined&&!Array.isArray(conversation.messages))return false
+      for(const message of conversation.messages||[])
+        if(!object(message)||typeof message.role!=='string')return false
+    }
+  }
+  return true
+}
+export function validChatRowShape(row){
+  return object(row)&&validConversationsShape(row.conversations)&&object(row.activeConversationIds)
+    &&Object.values(row.activeConversationIds).every(id=>typeof id==='string')
+}
+export function validGroupShape(group){
+  return object(group)&&typeof group.id==='string'&&!!group.id
+    &&Array.isArray(group.messages)
+    &&group.messages.every(row=>object(row)&&typeof row.id==='string'&&typeof row.text==='string')
+    &&(group.memberIds===undefined||(Array.isArray(group.memberIds)&&group.memberIds.every(id=>typeof id==='string')))
+}
+const generationOf=row=>Number.isSafeInteger(row?.generation)&&row.generation>0?row.generation:0
+
 function database() {
   if (!dbPromise) dbPromise=new Promise((resolve,reject)=>{
     if(!globalThis.indexedDB) return reject(new Error('此设备的聊天数据库不可用'))
@@ -45,29 +84,43 @@ function database() {
   }).catch(error=>{dbPromise=undefined;throw error})
   return dbPromise
 }
-async function access(put,row) {
+async function access(mode,slot,row) {
   const db=await database()
   return new Promise((resolve,reject)=>{
-    const tx=db.transaction('snapshots',put?'readwrite':'readonly')
+    const tx=db.transaction('snapshots',mode==='get'?'readonly':'readwrite')
     const table=tx.objectStore('snapshots')
-    const req=put?table.put(row,SLOT):table.get(SLOT)
+    const req=mode==='get'?table.get(slot):mode==='delete'?table.delete(slot):table.put(row,slot)
     tx.oncomplete=()=>resolve(req.result)
     tx.onabort=()=>reject(tx.error || new Error('聊天数据库写入未完成'))
   })
 }
+// 双代选读：两槽都读，形状合法者按 generation 取新；一槽坏一槽
+// 好用好槽（坏槽下次写被新代覆盖自愈）；两槽都坏且有内容 =
+// 损坏明示抛错，绝不当空、绝不覆盖原文。
+async function readDualSlots(slots,valid,label){
+  const rows=await Promise.all(slots.map(slot=>access('get',slot)))
+  const candidates=rows.map((row,index)=>({row,slot:slots[index]}))
+    .filter(entry=>entry.row!==undefined&&entry.row!==null)
+  if(!candidates.length)return null
+  const good=candidates.filter(entry=>valid(entry.row))
+  if(!good.length)throw new Error(label+'两代记录形状都损坏，未覆盖现有聊天；请从备份恢复')
+  good.sort((a,b)=>generationOf(b.row)-generationOf(a.row)||slots.indexOf(a.slot)-slots.indexOf(b.slot))
+  return good[0]
+}
+const otherSlot=(slots,slot)=>slots.find(name=>name!==slot)||slots[0]
+
 // 附件字节已单独存在附件库（assetId 可取回）时，消息里内嵌的 base64
-// data: 预览只是重复副本：历史越长，它把快照和内存撑得越大。原地剥掉，
-// 下一次保存落盘后快照也随之瘦身；没有 assetId 的预览是唯一副本，绝不动。
+// data: 预览只是重复副本：原地剥掉（含旧版本附件），下一次保存
+// 落盘后快照也随之瘦身；没有 assetId 的预览是唯一副本，绝不动。
 export function stripInlineAttachmentPreviews(conversations) {
   if (!object(conversations)) return 0
   let stripped = 0
-  for (const list of Object.values(conversations)) {
-    if (!Array.isArray(list)) continue
-    for (const conversation of list) {
-      if (!Array.isArray(conversation?.messages)) continue
-      for (const message of conversation.messages) {
-        if (!Array.isArray(message?.attachments)) continue
-        for (const attachment of message.attachments) {
+  const stripList=list=>{
+    for (const message of list||[]) {
+      const holders=[message,...(Array.isArray(message?.versions)?message.versions:[])]
+      for(const holder of holders){
+        if (!Array.isArray(holder?.attachments)) continue
+        for (const attachment of holder.attachments) {
           if (!attachment?.assetId) continue
           if (typeof attachment.preview === 'string' && attachment.preview.startsWith('data:')) { delete attachment.preview; stripped++ }
           if (typeof attachment.dataUrl === 'string' && attachment.dataUrl.startsWith('data:')) { delete attachment.dataUrl; stripped++ }
@@ -75,21 +128,38 @@ export function stripInlineAttachmentPreviews(conversations) {
       }
     }
   }
+  for (const list of Object.values(conversations)) {
+    if (!Array.isArray(list)) continue
+    for (const conversation of list) stripList(conversation?.messages)
+  }
   return stripped
 }
+// 新源稳定后清残余整份副本：legacyBackup（快照迁移保险）与
+// recoveryBackup（云覆盖前整份聊天）无人读、含已删会话，销毁与
+// 日常清理都覆盖它们。旧备份文件是另一回事，恢复不受影响。
+export async function cleanupResidualChatCopies(storage=globalThis.localStorage){
+  try{storage?.removeItem('ai-home.recoveryBackup.v1')}catch{/* 清理失败下次再清 */}
+  try{await idbDelete('state.legacyBackup')}catch{/* 同上 */}
+}
 export async function warmupLargeChats() {
-  if (!largeChatEnabled()||cache) return
+  if (cache&&groupLoaded) return
   bootLog('idb-read-start')
-  warming ??= access(false).then(data=>{
+  warming ??= (async()=>{
+    // 专库不可用且尚未迁移：legacy 旧读仍可用，不把快照读打成 500；
+    // 已迁移（indexed）时库不可用必须明示失败，绝不当空。
+    if(!globalThis.indexedDB&&!largeChatEnabled()){groupLoaded=true;return}
+    const group=await readDualSlots(GROUP_SLOTS,validGroupShape,'群聊库')
+    if(group){groupCache=group.row;groupSlot=group.slot;lastGroupGeneration=Math.max(lastGroupGeneration,generationOf(group.row))
+      try{globalThis.window?.dispatchEvent(new CustomEvent(GROUP_CHAT_EVENT,{detail:{id:group.row.id}}))}catch{/* Node 无 window */}}
+    groupLoaded=true
+    if(!largeChatEnabled()||cache)return
+    const picked=await readDualSlots(PRIVATE_SLOTS,validChatRowShape,'本机聊天库')
+    if(!picked)throw new Error('本机聊天库读取失败，未覆盖现有聊天')
+    const data=picked.row
     bootLog('idb-read-done')
-    if (!object(data?.conversations)||!object(data?.activeConversationIds)) throw new Error('本机聊天库读取失败，未覆盖现有聊天')
     const stripped=stripInlineAttachmentPreviews(data.conversations)
     bootLog('idb-strip-previews',`stripped=${stripped}`)
-    // 剥掉的预览只在内存里生效，下一次真实保存时顺带落盘。不再定时整包
-    // 重写快照瘦身：整包 put 的结构化克隆会长时间占主线程，正好撞上用户
-    // 点进聊天的时刻就是一次假死。旧快照原样保留，不覆盖、不清数据。
-    // activeIds 的小键比快照新（切换会话只写小键，见 noteActiveConversationIds），
-    // 启动时以它为准合并。
+    // activeIds 的小键比快照新（切换会话只写小键），启动时以它为准合并。
     const localActiveRaw=globalThis.localStorage?.getItem(CHAT_ACTIVE)??null
     try{
       const localActive=JSON.parse(localActiveRaw||'null')
@@ -99,21 +169,28 @@ export async function warmupLargeChats() {
     }catch{/* 小键损坏就用快照里的，原文保留不被下次小键写抹掉 */
       preserveCorruptRaw(globalThis.localStorage,CHAT_ACTIVE,localActiveRaw)}
     cache ??= data
+    cacheSlot ??= picked.slot
+    lastGeneration=Math.max(lastGeneration,generationOf(data))
     lastWarmupError=null
-  }).catch(error=>{lastWarmupError=error;throw error}).finally(()=>{warming=undefined})
+    void cleanupResidualChatCopies()
+  })().catch(error=>{lastWarmupError=error;throw error}).finally(()=>{warming=undefined})
   await warming
   bootLog('idb-warmup-done')
 }
 export function currentLargeChats(){return largeChatEnabled()?cache:undefined}
-// 只切换了当前会话时不要整包重写快照：put() 要把全部历史结构化克隆一遍，
-// 历史越大主线程卡得越久、内存涨得越高（点卡片进聊天就假死的元凶）。
-// activeIds 只是几个 id，写 localStorage 小键即可；内存 cache 同步更新，
-// 下一次真实保存会把最新 activeIds 一并写进快照，启动时小键优先合并。
+export function currentGroupChat(){return groupCache}
+// 合成 id 双认：存量锚点 conversationId='circle:[成员id]' 与群聊
+// 记录 id（首次迁移时原样捕获、之后与成员解耦）都认作同一群聊。
+export function isGroupConversationId(id){
+  return typeof id==='string'&&(id===groupCache?.id||id.startsWith('circle:'))
+}
+export function resolveGroupConversationId(id){
+  return isGroupConversationId(id)?(groupCache?.id||id):id
+}
+// 只切换了当前会话时不要整包重写快照：activeIds 写小键即可，
+// 内存 cache 同步更新，下一次真实保存一并写进专库。
 export function noteActiveConversationIds(activeConversationIds){
   if(!object(activeConversationIds))return
-  // 恢复进行中/已提交等刷新/上次恢复未完成：小键也是聊天代际的
-  // 一部分，恢复前状态不写回拼代。indexed 未预热时空读派生的
-  // activeIds 同样不写（真值还在 IDB 里）。
   if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload())return
   if(leftoverRestoreJournal(globalThis.localStorage))return
   if(largeChatEnabled()&&!cache)return
@@ -122,7 +199,7 @@ export function noteActiveConversationIds(activeConversationIds){
     const raw=globalThis.localStorage?.getItem(CHAT_ACTIVE)
     if(raw){try{if(!object(JSON.parse(raw)))preserveCorruptRaw(globalThis.localStorage,CHAT_ACTIVE,raw)}catch{preserveCorruptRaw(globalThis.localStorage,CHAT_ACTIVE,raw)}}
     globalThis.localStorage?.setItem(CHAT_ACTIVE,JSON.stringify(activeConversationIds))
-  }catch{/* 快照里仍有旧值，下次保存修正 */}
+  }catch{/* 专库里仍有旧值，下次保存修正 */}
 }
 export function readChatStorage(key,storage=globalThis.localStorage){
   const row=currentLargeChats()
@@ -140,34 +217,39 @@ export function stripChatSnapshot(state) {
 }
 export function durableSnapshot(state) {
   const row=currentLargeChats()
-  return row?{...(object(state)?stripChatSnapshot(state):{}),...row,messages:pickActiveMessagesFromSnapshot(row.conversations,row.activeConversationIds)}:state
+  return row?{...(object(state)?stripChatSnapshot(state):{}),
+    conversations:row.conversations,activeConversationIds:row.activeConversationIds,
+    messages:pickActiveMessagesFromSnapshot(row.conversations,row.activeConversationIds)}:state
 }
 function removeLegacyCopies(storage) {
-  // This is an optional space recovery after the new authoritative copy exists.
-  // Keep unrelated settings; never delete attachment or memory stores.
+  // 专库新代已落盘后清 legacy 镜像与快照聊天字段，防复活占配额。
   try {
     for (const key of CHAT_KEYS) storage.removeItem(key)
     const raw=storage.getItem(STATE)
     if(raw) storage.setItem(STATE, JSON.stringify(stripChatSnapshot(JSON.parse(raw))))
-    // 快照大字段在 IndexedDB 时同步清掉其中的聊天副本，防 GET 合并复活。
     void purgeStateHeavyFields(['conversations','messages','activeConversationIds'])
-  } catch { /* The marker still prevents stale copies being used by this app. */ }
+  } catch { /* marker 已阻止旧副本被本应用使用 */ }
 }
-async function writeLargeChats(row) {
+async function writeLargeChats(conversations,activeConversationIds) {
   const storage=globalThis.localStorage
   if(!storage)throw new Error('本机聊天存储无法打开')
   const enabled=largeChatEnabled(storage)
+  const generation=Math.max(lastGeneration,generationOf(cache))+1
+  const row={version:2,generation,conversations,activeConversationIds}
+  if(!validChatRowShape(row))throw new Error('本机聊天数据格式无效，未写入')
+  const slot=cacheSlot?otherSlot(PRIVATE_SLOTS,cacheSlot):PRIVATE_SLOTS[0]
   bootLog('idb-save-start')
-  await access(true,row)
+  await access('put',slot,row)
   bootLog('idb-save-done')
+  lastGeneration=generation
   if(!enabled){
     storage.setItem(CHAT_STORE_MARKER,'indexed')
     removeLegacyCopies(storage)
+    void cleanupResidualChatCopies(storage)
   }else{
-    // 小键与快照保持一致，避免恢复/回滚后小键残留旧值盖过快照。
-    try{storage.setItem(CHAT_ACTIVE,JSON.stringify(row.activeConversationIds))}catch{/* 快照仍是权威 */}
+    try{storage.setItem(CHAT_ACTIVE,JSON.stringify(activeConversationIds))}catch{/* 专库仍是权威 */}
   }
-  cache=row
+  cache=row;cacheSlot=slot
   lastWarmupError=null
   return row
 }
@@ -178,16 +260,12 @@ function chatGateError(options){
   if(leftoverRestoreJournal(globalThis.localStorage))return restoreJournalError('聊天保存')
   return null
 }
-// 保存合并（latest-wins）：整包快照写入很慢，启动/流式期间若每次变更都排队
-// 一份完整副本，队列本身就会把内存撑爆。正在写时只保留最新一份待写，
-// 旧的等待者随最新一份落盘一起完成（最新状态即权威状态）。
-// P0 预热闸：indexed 模式 cache 未装载（预热未完成/已失败）时保存
-// 先等预热，预热失败明示拒绝、绝不把空读派生的空聊天整包写回覆盖
-// IDB 真历史；预热成功后冷窗口内的保存与真历史结构合并（新消息
-// 保留、旧历史不丢，冷窗口删除可能复活——删除可重做，整包丢失
-// 不可恢复）。恢复自身走 restoreBypass 权威替换，不合并。
+// 保存合并（latest-wins）+ 预热闸：indexed 未预热先等预热，失败
+// 明示拒绝不写；冷窗口保存与真历史结构合并。恢复走 bypass 权威替换。
 export function saveLargeChats(conversations,activeConversationIds,options={}) {
-  if(!object(conversations)||!object(activeConversationIds))return Promise.reject(new Error('本机聊天数据格式无效'))
+  if(!validConversationsShape(conversations)||!object(activeConversationIds)
+    ||!Object.values(activeConversationIds).every(id=>typeof id==='string'))
+    return Promise.reject(new Error('本机聊天数据格式无效'))
   const gated=chatGateError(options)
   if(gated)return Promise.reject(gated)
   const row={conversations,activeConversationIds}
@@ -199,11 +277,6 @@ export function saveLargeChats(conversations,activeConversationIds,options={}) {
     const bypass=!!options?.restoreBypass
     const job={row,waiters:[waiter],bypass,warmedAtCall,enabledAtCall}
     if(saving){
-      // 异类（恢复 bypass 与普通保存）不合并：合并会吞掉 bypass
-      // 语义或让普通保存搭恢复的车绕过写闸。队列是数组：同类只与
-      // 队尾段合并（latest-wins），异类新起一段排队尾顺序执行。
-      // 旧单槽+after 链在异类交替三段以上时丢中间段、waiter 永不
-      // resolve（残留 P1）。
       const tail=saveQueue[saveQueue.length-1]
       if(tail&&tail.bypass===bypass){
         tail.row=row;tail.waiters.push(waiter)
@@ -221,10 +294,7 @@ async function runSaveJob(current){
     const gatedNow=chatGateError({restoreBypass:current.bypass})
     if(gatedNow)throw gatedNow
     let finalRow=current.row
-    if(largeChatEnabled()&&!cache){
-      // 预热失败直接抛：本次保存不落盘，IDB 真历史原样保留。
-      await warmupLargeChats()
-    }
+    if(largeChatEnabled()&&!cache)await warmupLargeChats()
     if(largeChatEnabled()&&cache&&!current.warmedAtCall&&!current.bypass){
       finalRow={
         conversations:mergeColdValues(cache.conversations,current.row.conversations),
@@ -232,9 +302,7 @@ async function runSaveJob(current){
           Object.entries(current.row.activeConversationIds).filter(([,id])=>typeof id==='string'&&id))},
       }
     }
-    const saved=await writeLargeChats(finalRow)
-    // 迁移写（调用时未 indexed）是权威整包：排队后继保存基于
-    // 同一份内存真值，不再按冷读与刚写的 cache 合并复活旧会话。
+    const saved=await writeLargeChats(finalRow.conversations,finalRow.activeConversationIds)
     if(!current.enabledAtCall)for(const q of saveQueue)q.warmedAtCall=true
     for(const w of current.waiters)w.resolve(saved)
   }catch(error){
@@ -245,23 +313,121 @@ async function runSaveJob(current){
     if(next)void runSaveJob(next)
   }
 }
+
+// ── 群聊记录：与私聊同库独立记录、独立双代，保存只克隆群聊行，
+// 不整包克隆私聊。id 首次迁移原样捕获合成 id，之后键与成员解耦：
+// 换成员不换 id、不成孤儿，存量锚点双认（isGroupConversationId）。
+export function saveGroupChat(group,options={}){
+  if(!validGroupShape(group))return Promise.reject(new Error('群聊数据格式无效，未写入'))
+  const gated=chatGateError(options)
+  if(gated)return Promise.reject(gated)
+  return new Promise((resolve,reject)=>{
+    const job={group,waiters:[{resolve,reject}],bypass:!!options?.restoreBypass}
+    if(groupSaving){
+      const tail=groupSaveQueue[groupSaveQueue.length-1]
+      if(tail&&tail.bypass===job.bypass){tail.group=group;tail.waiters.push(...job.waiters)}
+      else groupSaveQueue.push(job)
+      return
+    }
+    void runGroupSaveJob(job)
+  })
+}
+async function runGroupSaveJob(current){
+  groupSaving=current
+  try{
+    const gatedNow=chatGateError({restoreBypass:current.bypass})
+    if(gatedNow)throw gatedNow
+    if(!groupLoaded)await warmupLargeChats()
+    const generation=Math.max(lastGroupGeneration,generationOf(groupCache))+1
+    const row={...current.group,version:2,generation}
+    if(!validGroupShape(row))throw new Error('群聊数据格式无效，未写入')
+    const slot=groupSlot?otherSlot(GROUP_SLOTS,groupSlot):GROUP_SLOTS[0]
+    await access('put',slot,row)
+    lastGroupGeneration=generation
+    groupCache=row;groupSlot=slot;groupLoaded=true
+    // 专库已是新源：legacy 群聊键/回复偏好键清掉，不留第二份。
+    if(typeof row.legacyGroupKey==='string'&&row.legacyGroupKey){
+      const storage=globalThis.localStorage
+      try{await removeHeavyLocal(GROUP_CHAT_KEY_PREFIX+row.legacyGroupKey,storage,{restoreBypass:current.bypass})}catch{/* 下次保存再清 */}
+      try{storage?.removeItem(GROUP_REPLY_KEY_PREFIX+row.legacyGroupKey)}catch{/* 同上 */}
+    }
+    try{globalThis.window?.dispatchEvent(new CustomEvent(GROUP_CHAT_EVENT,{detail:{id:row.id}}))}catch{/* Node 无 window */}
+    for(const w of current.waiters)w.resolve(row)
+  }catch(error){
+    for(const w of current.waiters)w.reject(error)
+  }finally{
+    groupSaving=null
+    const next=groupSaveQueue.shift()
+    if(next)void runGroupSaveJob(next)
+  }
+}
+// 销毁覆盖双代旧槽：上一代整份聊天含已销毁内容，销毁时把旧槽
+// 覆盖成当前代（或删旧槽），残余副本一并清。无缓存时无事可做
+// （旧槽若存在会在预热时装载，销毁入口都在预热之后）。
+export async function purgeChatPreviousGenerations(){
+  const jobs=[]
+  if(cache&&cacheSlot)jobs.push(access('put',otherSlot(PRIVATE_SLOTS,cacheSlot),cache))
+  if(groupCache&&groupSlot)jobs.push(access('put',otherSlot(GROUP_SLOTS,groupSlot),groupCache))
+  await Promise.all(jobs)
+  await cleanupResidualChatCopies()
+}
+
 // Restore only the provided logical keys. Callers still own the rest of the
 // backup transaction (remembered facts, attachments, preferences).
+// 群聊键（旧备份同构）在此收进专库群聊记录，不再落回 legacy 键；
+// 回滚同时回私聊与群聊旧代。
 export async function applyLargeChatRestore(storage, values, allowMigration=false, force=false) {
-  if(storage!==globalThis.localStorage||!CHAT_KEYS.some(key=>Object.hasOwn(values,key)))return {values}
-  const needed=largeChatEnabled(storage)||allowMigration&&(force||Math.max(values[CHAT_CONVERSATIONS]?.length??0,values[CHAT_MESSAGES]?.length??0)>600_000)
-  if(!needed)return {values}
+  if(storage!==globalThis.localStorage)return {values}
+  const groupKeys=Object.keys(values).filter(key=>
+    key.startsWith(GROUP_CHAT_KEY_PREFIX)||key.startsWith(GROUP_REPLY_KEY_PREFIX))
+  const hasChat=CHAT_KEYS.some(key=>Object.hasOwn(values,key))
+  if(!hasChat&&!groupKeys.length)return {values}
+  const needed=largeChatEnabled(storage)||allowMigration&&(force||hasChat&&Math.max(values[CHAT_CONVERSATIONS]?.length??0,values[CHAT_MESSAGES]?.length??0)>600_000)
+  if(!needed&&!groupKeys.length)return {values}
   await warmupLargeChats()
   const current=key=>JSON.parse(readChatStorage(key,storage)||'{}')
-  const oldConvs=restoreConversationLists({conversations:current(CHAT_CONVERSATIONS),messages:largeChatEnabled(storage)?{}:current(CHAT_MESSAGES)})
-  const oldActive=pickActiveConversationIds(oldConvs,current(CHAT_ACTIVE))
-  const nextVal=key=>Object.hasOwn(values,key)?JSON.parse(values[key]):undefined
-  const nextConvs=Object.hasOwn(values,CHAT_CONVERSATIONS)||Object.hasOwn(values,CHAT_MESSAGES)
-    ? restoreConversationLists({conversations:nextVal(CHAT_CONVERSATIONS),messages:nextVal(CHAT_MESSAGES)})
-    :oldConvs
-  const nextActive=pickActiveConversationIds(nextConvs,nextVal(CHAT_ACTIVE)??oldActive)
-  const light=Object.fromEntries(Object.entries(values).filter(([key])=>!CHAT_KEYS.includes(key)))
+  const oldConvs=largeChatEnabled(storage)&&cache?cache.conversations
+    :restoreConversationLists({conversations:current(CHAT_CONVERSATIONS),messages:current(CHAT_MESSAGES)})
+  const oldActive=pickActiveConversationIds(oldConvs,
+    largeChatEnabled(storage)&&cache?cache.activeConversationIds:current(CHAT_ACTIVE))
+  const oldGroup=groupCache
+  const light=Object.fromEntries(Object.entries(values).filter(([key])=>
+    !(needed&&CHAT_KEYS.includes(key))&&!groupKeys.includes(key)))
   if(typeof light[STATE]==='string') light[STATE]=JSON.stringify(stripChatSnapshot(JSON.parse(light[STATE])))
-  await saveLargeChats(nextConvs,nextActive,{restoreBypass:true})
-  return {values:light,rollback:async()=>{await saveLargeChats(oldConvs,oldActive,{restoreBypass:true})}}
+  // 群聊恢复：取备份里第一份群聊记录（同构备份只有一份），
+  // id 按其 legacy 键原样重建合成 id，存量锚点继续双认。
+  let nextGroup=oldGroup
+  const chatKey=groupKeys.find(key=>key.startsWith(GROUP_CHAT_KEY_PREFIX))
+  if(chatKey){
+    const rows=JSON.parse(values[chatKey])
+    if(!Array.isArray(rows))throw new Error('备份群聊数据格式无效，未恢复')
+    const legacyGroupKey=chatKey.slice(GROUP_CHAT_KEY_PREFIX.length)
+    const replyRaw=values[GROUP_REPLY_KEY_PREFIX+legacyGroupKey]
+    nextGroup={
+      id:'circle:'+legacyGroupKey,legacyGroupKey,
+      memberIds:(()=>{try{const parsed=JSON.parse(legacyGroupKey);return Array.isArray(parsed)?parsed.filter(id=>typeof id==='string'):[]}catch{return []}})(),
+      messages:rows,
+      ...(replyRaw?{replyPrefs:JSON.parse(replyRaw)}:{}),
+    }
+    if(!validGroupShape(nextGroup))throw new Error('备份群聊数据格式无效，未恢复')
+  }
+  if(needed){
+    const nextVal=key=>Object.hasOwn(values,key)?JSON.parse(values[key]):undefined
+    const nextConvs=Object.hasOwn(values,CHAT_CONVERSATIONS)||Object.hasOwn(values,CHAT_MESSAGES)
+      ? restoreConversationLists({conversations:nextVal(CHAT_CONVERSATIONS),messages:nextVal(CHAT_MESSAGES)})
+      :oldConvs
+    const nextActive=pickActiveConversationIds(nextConvs,nextVal(CHAT_ACTIVE)??oldActive)
+    await saveLargeChats(nextConvs,nextActive,{restoreBypass:true})
+  }
+  if(nextGroup!==oldGroup)await saveGroupChat(nextGroup,{restoreBypass:true})
+  return {values:light,rollback:async()=>{
+    if(needed)await saveLargeChats(oldConvs,oldActive,{restoreBypass:true})
+    if(nextGroup!==oldGroup){
+      if(oldGroup)await saveGroupChat(oldGroup,{restoreBypass:true})
+      else{
+        await Promise.all(GROUP_SLOTS.map(slot=>access('delete',slot)))
+        groupCache=undefined;groupSlot=undefined
+      }
+    }
+  }}
 }

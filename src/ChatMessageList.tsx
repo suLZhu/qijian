@@ -10,7 +10,7 @@ import { ChatWidget } from './PhoneDesktop'
 import { VoiceMessage } from './VoiceMessage'
 import type { VoiceRecognitionFailure } from './voiceRecognitionFallback.mjs'
 import { MessageBubbleMenu, type BubbleMenuItem } from './MessageBubbleMenu'
-import { IconCopy, IconEdit, IconList, IconQuote, IconRefresh, IconStar, IconTrash } from './icons'
+import { IconBack, IconChevronRight, IconCopy, IconEdit, IconList, IconQuote, IconRefresh, IconStar, IconTrash } from './icons'
 import type { ChatQuote } from './chatQuote.mjs'
 import { MessageReasoning } from './MessageReasoning'
 import { MessageToolTrace } from './MessageToolTrace'
@@ -19,6 +19,7 @@ import { RichText } from './RichText'
 import { TagletMessageText } from './TagletCards'
 import { stripTagletCards, type TagletResolution, type TagletResolutions } from './tagletCards.mjs'
 import { cleanupMessageText } from './messageCleanup.mjs'
+import { messageVersionCount, messageVersionIndex } from './messageVersions.mjs'
 import { assetUrl } from './apiBase.mjs'
 import { chatTimeDivider, messageDate, messageDetailTime, type ChatDisplayPrefs } from './chatDisplayPrefs.mjs'
 import { SugarJarScopeContext } from './sugarJarContext'
@@ -42,7 +43,7 @@ export type ChatAttachment = {
 export type ChatMessageView = TokenMessage & {
   content: string; toolRunId?: string | null; toolTraceAlways?: boolean; reasoning?: string
   contextNote?: string; taskDetails?: string; workflowFolded?: boolean
-  quote?: ChatQuote; incomplete?: boolean
+  quote?: ChatQuote; incomplete?: boolean; versions?: Record<string,unknown>[]; versionIndex?: number
   historyVisionNotice?: string; attachments?: ChatAttachment[]; taskRunId?: string
   // 互动卡片已选状态，按 blockKey 记在消息上，随消息落盘/备份。
   tagletChoices?: TagletResolutions
@@ -62,6 +63,7 @@ export type ChatMessageActions = {
   editMessage: (message: ChatMessageView) => void
   selectMessage: (id: string) => void
   regenerateMessage: (id: string) => void
+  switchVersion: (id: string, index: number) => void
   openHearingSetup: () => void
   translateReasoning?: (text: string) => Promise<string>
   phoneWidgetEvent?: WidgetBridge
@@ -265,6 +267,13 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
   {bubbleUsage && <TokenUsageDetails usage={bubbleUsage}/>}
 </div>}
 {props.continuable && props.hasContinue && !props.sending && <div className="qj-continue-row"><button type="button" className="qj-continue-button" onClick={event=>{event.stopPropagation();if(m.id)actions.continueMessage(m.id)}}>继续生成</button></div>}
+{m.id && messageVersionCount(m)>1 && <div className="qj-version-row" aria-label="消息版本">
+  <button type="button" className="qj-icon" aria-label="上一版" disabled={props.sending||messageVersionIndex(m)<=0}
+    onClick={event=>{event.stopPropagation();actions.switchVersion(m.id!,messageVersionIndex(m)-1)}}><IconBack size={12}/></button>
+  <span>{messageVersionIndex(m)+1}/{messageVersionCount(m)}</span>
+  <button type="button" className="qj-icon" aria-label="下一版" disabled={props.sending||messageVersionIndex(m)>=messageVersionCount(m)-1}
+    onClick={event=>{event.stopPropagation();actions.switchVersion(m.id!,messageVersionIndex(m)+1)}}><IconChevronRight size={12}/></button>
+</div>}
 {props.actionOpen && !selecting && (() => {
   const plain = m.role === 'assistant' ? stripTagletCards(text) : m.content
   const items: BubbleMenuItem[] = []

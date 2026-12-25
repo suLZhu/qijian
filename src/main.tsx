@@ -96,6 +96,9 @@ else {
   // 云端模式也预热：小手机房间强制存 IndexedDB，与模式无关；不预热
   // 时 PhoneDesktop 按未预热只读处理，房间会一直打不开真状态。
   void warmupIdbState().catch(()=>{})
+  // 群聊记录在聊天专库：后台预热装载，打开群聊时缓存已就绪；
+  // 失败不挡首屏，群聊读口会明示/走 legacy 兼容读。
+  void warmupLargeChats().catch(()=>{})
   void renderApp().catch(renderFatal)
 }
 bootLog('main-eval-done',`large=${largeChatEnabled()} recovering=${recovering} safeMode=${safeMode}`)

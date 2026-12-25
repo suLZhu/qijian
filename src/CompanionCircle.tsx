@@ -1,7 +1,9 @@
 import {FishRoundStatus} from './GameHouse'
 import {fishRoundToken,recordFishMessage} from './fishpond.mjs'
 import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
-import {CIRCLE_CHAT_KEY} from './circleHistory.mjs'
+import {circleConversationId,readCircleRows} from './circleHistory.mjs'
+import {currentGroupChat,saveGroupChat,GROUP_CHAT_EVENT} from './largeChatStore.mjs'
+import {messageVersionCount,messageVersionIndex,switchMessageVersion,withNewMessageVersion} from './messageVersions.mjs'
 import {HEAVY_LOCAL_MERGED_EVENT,isHeavyLocalKey,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
 import {MessageBubbleMenu,type BubbleMenuItem} from './MessageBubbleMenu'
 import {IconCopy,IconEdit,IconFile,IconList,IconQuote,IconRefresh,IconStar,IconStop,IconTrash} from './icons'
@@ -62,7 +64,7 @@ const TODOS='ai-home.companionCircle.todos.v1'
 
 type Member={id:string;name:string;avatar?:string}
 type Todo={id:string;day:string;text:string;done:boolean}
-export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;attachments?:CircleAttachment[];reasoning?:string;incomplete?:boolean;stickerId?:string;imageId?:string;tagletChoices?:TagletResolutions;quote?:ChatQuote}
+export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;attachments?:CircleAttachment[];reasoning?:string;incomplete?:boolean;stickerId?:string;imageId?:string;tagletChoices?:TagletResolutions;quote?:ChatQuote;versions?:Record<string,unknown>[];versionIndex?:number}
 export type CircleReplyResult={text:string;reasoning?:string;incomplete?:boolean}
 export type CircleReply=(target:string,history:CircleMessage[],signal:AbortSignal,binding:{conversationId:string;messageId:string},options?:{onDelta?:(delta:{text:string;reasoning:string})=>void;continuePrefix?:string})=>Promise<CircleReplyResult>
 type DraftAttachment=CircleAttachment&{dataUrl?:string;preview?:string}
@@ -246,25 +248,56 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     return scoped
   },[assistants,libraryStickerSources,worldbookStickerSources])
   const groupKey=JSON.stringify(members.map(member=>member.id).sort())
-  const toolConversationId='circle:'+groupKey
+  // 群聊已并入聊天专库：id 原样保留、与成员解耦，换成员不换 id。
+  const toolConversationId=circleConversationId(members)
   const toolCalls=useToolCalls(chatOpen?toolConversationId:'')
-  const [history,saveHistory]=useRows<CircleMessage>(CIRCLE_CHAT_KEY+'.'+groupKey,isMessage,setGroupError,chatOpen)
-  const prefsKey='ai-home.companionCircle.reply.v1.'+groupKey
+  const legacyGroupKey=currentGroupChat()?.legacyGroupKey||groupKey
   const [prefs,setPrefs]=useState(()=>{
-    try{return circleReplyPrefs(JSON.parse(localStorage.getItem(prefsKey)||'null'),members)}
+    const stored=currentGroupChat()?.replyPrefs
+    if(stored)return circleReplyPrefs(stored,members)
+    try{return circleReplyPrefs(JSON.parse(localStorage.getItem('ai-home.companionCircle.reply.v1.'+groupKey)||'null'),members)}
     catch{return circleReplyPrefs(null,members)}
   })
+  const prefsRef=useRef(prefs);prefsRef.current=prefs
+  const [history,setHistory]=useState<CircleMessage[]>(()=>chatOpen
+    ?(readCircleRows(members).rows as CircleMessage[]).filter(row=>row&&typeof row.id==='string'&&isMessage(row)):[])
+  const historyRef=useRef(history);historyRef.current=history
+  function persistGroup(rows:CircleMessage[],nextPrefs=prefsRef.current){
+    void saveGroupChat({id:toolConversationId,legacyGroupKey,
+      memberIds:members.map(member=>member.id),replyPrefs:nextPrefs,messages:rows})
+      .catch(()=>setGroupError('这台设备未能保存群聊记录，刷新后可能消失；原有记录没有更改。'))
+  }
+  function saveHistory(transform:(before:CircleMessage[])=>CircleMessage[]){
+    if(centralWriteError(localStorage)){
+      setGroupError('备份恢复未结束，群聊记录暂不能保存以免拼代；请先在备份中心重新完成恢复或确认放弃。')
+      return false
+    }
+    try{
+      const next=transform(historyRef.current)
+      historyRef.current=next;setHistory(next);persistGroup(next)
+      return true
+    }catch{setGroupError('这台设备未能保存内容，原有记录没有更改。');return false}
+  }
+  // 查岗趣味行等旁路追加进专库后，打开着的群聊同步新行。
+  useEffect(()=>{
+    if(!chatOpen)return
+    const onGroup=()=>{
+      const rows=currentGroupChat()?.messages as CircleMessage[]|undefined
+      if(rows&&rows!==historyRef.current){historyRef.current=rows;setHistory(rows)}
+    }
+    window.addEventListener(GROUP_CHAT_EVENT,onGroup)
+    return ()=>window.removeEventListener(GROUP_CHAT_EVENT,onGroup)
+  },[chatOpen])
   function savePrefs(next:typeof prefs){
-    setPrefs(next)
+    setPrefs(next);prefsRef.current=next
     if(centralWriteError(localStorage)){
       setGroupError('备份恢复未结束，回复设置只在本次使用中生效，未落盘。')
       return
     }
-    try{centralSet(localStorage,prefsKey,JSON.stringify(next))}
-    catch{setGroupError('回复设置只在本次使用中生效，设备未能保存。')}
+    persistGroup(historyRef.current,next)
   }
   // 群聊草稿落盘（与私聊同一 chatDrafts 存储），刷新/重进不丢。
-  const draftScope='circle:'+groupKey
+  const draftScope=toolConversationId
   const [groupDraft,setGroupDraftState]=useState(()=>getChatDraft(draftScope))
   const setGroupDraft=(value:string|((old:string)=>string))=>{
     setGroupDraftState(old=>{
@@ -335,7 +368,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   messagesRef.current=messages
   // 群聊发送串行队列：回复进行中再发/点选卡片都排队依次跑，
   // 任务落盘（circleQueue），刷新恢复 pending、running 转待确认防重发。
-  const [queueJobs,setQueueJobs]=useState<CircleQueueJob[]>(()=>loadCircleQueue(localStorage,groupKey))
+  const [queueJobs,setQueueJobs]=useState<CircleQueueJob[]>(()=>loadCircleQueue(localStorage,legacyGroupKey))
   const queueRef=useRef(queueJobs)
   const groupRunning=useRef(false)
   const queueRecovered=useRef(false)
@@ -520,13 +553,13 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
         {onDelta:liveRun.onDelta,...(mode==='continue'?{continuePrefix:row.text}:{})})
       if(!result.text.trim())throw Error('模型没有返回可显示的文字')
       if(saveHistory(old=>old.map(item=>item.id===row.id
-        ?{...item,text:result.text,reasoning:result.reasoning||undefined,incomplete:result.incomplete||undefined,at:iso()}:item))&&fishRoundId)
+        ?withNewMessageVersion(item,{text:result.text,reasoning:result.reasoning||undefined,incomplete:result.incomplete||undefined,at:iso()}):item))&&fishRoundId)
         recordFishMessage({roundId:fishRoundId,conversationId:toolConversationId,assistantId:member.id,messageId:row.id,role:'assistant',text:result.text})
     }catch(error){
       const partial=liveRef.current
       if(partial&&partial.text.trim()&&partial.text!==row.text)
         saveHistory(old=>old.map(item=>item.id===row.id
-          ?{...item,text:partial.text,reasoning:partial.reasoning||item.reasoning,incomplete:true,at:iso()}:item))
+          ?withNewMessageVersion(item,{text:partial.text,reasoning:partial.reasoning||item.reasoning,incomplete:true,at:iso()}):item))
       if(!controller.signal.aborted)setGroupError(member.name+'：'+circleReplyHint(error))
     }finally{
       liveRun.finish()
@@ -723,7 +756,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   }
   function persistQueue(jobs:CircleQueueJob[]){
     queueRef.current=jobs;setQueueJobs(jobs)
-    try{saveCircleQueue(localStorage,groupKey,jobs)}
+    try{saveCircleQueue(localStorage,legacyGroupKey,jobs)}
     catch{setGroupError('排队任务未能落盘，刷新后可能丢失；当前回复不受影响。')}
   }
   function pumpQueue(){
@@ -757,7 +790,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     if(!chatOpen||queueRecovered.current)return
     if(queueRef.current.length&&!history.length)return
     queueRecovered.current=true
-    const recovered=recoverCircleQueue(loadCircleQueue(localStorage,groupKey),history)
+    const recovered=recoverCircleQueue(loadCircleQueue(localStorage,legacyGroupKey),history)
     persistQueue(recovered.jobs)
     pumpQueue()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -791,7 +824,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   }
   return <section className="qj-circle-chat" aria-label="聊天室">
     {messageEdit&&<MessageEditDialog key={messageEdit.id} initialText={messageEdit.text} onCancel={()=>setMessageEdit(null)}
-      onSave={text=>saveHistory(old=>old.map(row=>row.id===messageEdit.id?{...row,text}:row))}/>}
+      onSave={text=>saveHistory(old=>old.map(row=>row.id===messageEdit.id?withNewMessageVersion(row,{text}):row))}/>}
     {posterOpen&&selected&&<ChatPoster messages={messages.filter(row=>selected.includes(row.id)).map(row=>({
       role:row.authorId===null?'user':'assistant',authorName:row.authorId===null?userName||'我':row.authorName,content:row.text,
       stickerSources:row.authorId===null?libraryStickerSources:authorStickerSources.get(row.authorId),
@@ -912,6 +945,13 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
                 {row.incomplete&&row.authorId&&messages.at(-1)?.id===row.id&&!busy&&
                   <div className="qj-continue-row"><button type="button" className="qj-continue-button"
                     onClick={event=>{event.stopPropagation();void rerunGroup(row,'continue')}}>继续生成</button></div>}
+                {messageVersionCount(row)>1&&<div className="qj-version-row" aria-label="消息版本">
+                  <button type="button" className="qj-icon" aria-label="上一版" disabled={isLiveRow||busy||messageVersionIndex(row)<=0}
+                    onClick={event=>{event.stopPropagation();saveHistory(old=>old.map(item=>item.id===row.id?switchMessageVersion(item,messageVersionIndex(item)-1):item))}}><IconBack size={12}/></button>
+                  <span>{messageVersionIndex(row)+1}/{messageVersionCount(row)}</span>
+                  <button type="button" className="qj-icon" aria-label="下一版" disabled={isLiveRow||busy||messageVersionIndex(row)>=messageVersionCount(row)-1}
+                    onClick={event=>{event.stopPropagation();saveHistory(old=>old.map(item=>item.id===row.id?switchMessageVersion(item,messageVersionIndex(item)+1):item))}}><IconChevronRight size={12}/></button>
+                </div>}
                 {messageAction===row.id&&!selected&&(() => {
                   const plain=row.authorId===null?row.text:stripTagletCards(row.text)
                   const items:BubbleMenuItem[]=[]

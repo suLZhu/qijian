@@ -87,10 +87,17 @@ export function ledgerEntriesFromConversations(assistantId, conversations, vendo
   for (const conversation of conversations || []) {
     const messages = conversation?.messages || []
     messages.forEach((message, index) => {
-      if (message?.role !== 'assistant' || !message.usage) return
+      if (message?.role !== 'assistant') return
       const fallback = 'msg:' + assistantId + ':' + (conversation.id || '') + ':' + (message.id || index)
-      entries.push(...ledgerEntriesFromUsage(assistantId, message.usage,
-        usageBaseId(message.usage, fallback), vendorNames))
+      // 分支版本：每版生成都真实花了钱，逐版入账对账；顶层是当前版
+      // 镜像不重复计。无 ledgerId 的存量第 1 版沿用旧 fallback 防双计。
+      const versions = Array.isArray(message.versions) && message.versions.length
+        ? message.versions : [message]
+      versions.forEach((version, versionIndex) => {
+        if (!version?.usage) return
+        entries.push(...ledgerEntriesFromUsage(assistantId, version.usage,
+          usageBaseId(version.usage, versionIndex ? fallback + ':v' + versionIndex : fallback), vendorNames))
+      })
     })
   }
   return entries
@@ -370,10 +377,15 @@ export async function foldTokenLedgerStockAsync(storage, sources = {}, yieldFn) 
       const messages = conversation?.messages || []
       for (let index = 0; index < messages.length; index++) {
         const message = messages[index]
-        if (message?.role === 'assistant' && message.usage) {
+        if (message?.role === 'assistant') {
           const fallback = 'msg:' + assistantId + ':' + (conversation.id || '') + ':' + (message.id || index)
-          added += ingestTokenEntries(ledger, ledgerEntriesFromUsage(assistantId, message.usage,
-            usageBaseId(message.usage, fallback), vendorNames), seen)
+          const versions = Array.isArray(message.versions) && message.versions.length
+            ? message.versions : [message]
+          versions.forEach((version, versionIndex) => {
+            if (!version?.usage) return
+            added += ingestTokenEntries(ledger, ledgerEntriesFromUsage(assistantId, version.usage,
+              usageBaseId(version.usage, versionIndex ? fallback + ':v' + versionIndex : fallback), vendorNames), seen)
+          })
         }
         if (++scanned % 2000 === 0) await give()
       }

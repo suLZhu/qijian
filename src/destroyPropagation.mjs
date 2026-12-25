@@ -5,6 +5,7 @@ import { readCoreState, saveCoreState } from './memoryCoreStore.mjs'
 import { cleanupRecord, scrubDestroyed, mergeTombstones, textMatchesDestroyedPrints, destroyedWindowHash } from './memoryCore.mjs'
 import { dreamTransaction } from './dreamStore.mjs'
 import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
+import {purgeChatPreviousGenerations} from './largeChatStore.mjs'
 
 export const DESTROYED_INTERCEPT_KEY = 'ai-home.destroyedIntercept.v1.'
 
@@ -223,5 +224,9 @@ export async function propagateDestroy(person, record, { storage = defaultStorag
       if (keys.length) await store.deleteKeys(keys)
     }
   } catch (error) { failures.push('vector: ' + (error instanceof Error ? error.message : String(error))) }
+  // 销毁覆盖残余整份副本：聊天专库双代旧槽 + legacyBackup/
+  // recoveryBackup，含已销毁内容的旧代不留。
+  try { await purgeChatPreviousGenerations() }
+  catch (error) { failures.push('chat-copies: ' + (error instanceof Error ? error.message : String(error))) }
   return { failures, persons: targets }
 }

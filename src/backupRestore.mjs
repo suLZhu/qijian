@@ -1,5 +1,5 @@
 import {applyLargeChatRestore,isChatQuota,largeChatEnabled} from './largeChatStore.mjs'
-import {applyIdbRestore,heavyLocalEntries,idbStateWarmed,isHeavyLocalKey,readHeavyLocal,readLocalStateSync,removeHeavyLocal,warmupIdbState,writeHeavyLocal} from './idbStateStore.mjs'
+import {applyIdbRestore,heavyLocalEntries,idbStateWarmed,isHeavyLocalKey,purgeStateHeavyFields,readHeavyLocal,readLocalStateSync,removeHeavyLocal,warmupIdbState,writeHeavyLocal} from './idbStateStore.mjs'
 import { mergeAssistantChatRestore } from './backupAssistant.mjs'
 import { restoreDreamData } from './dreamStore.mjs'
 import { restoreTurnEmotions } from './emotionStore.mjs'
@@ -572,9 +572,18 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     const persist=values=>{for (const [key,value] of Object.entries(values)) if (typeof value === 'string') storage.setItem(key,value)}
     // 冷热分离：完整快照与大镜像键的大体积部分先落 IndexedDB（带回滚），
     // 同步 persist 只写轻量子集，避免恢复大备份时 localStorage 配额爆掉。
-    const idb=await applyIdbRestore(storage,writes)
+    // 群聊键不走重镜像暂存：阶段2群聊在聊天专库，绕过 applyIdbRestore
+    // 直交 applyLargeChatRestore 收进专库（大群聊 spill 时也不会被
+    // 暂存吞掉、被旧专库记录遮蔽）。
+    const groupWrites={}
+    const idbWrites={...writes}
+    for(const key of Object.keys(idbWrites))
+      if(key.startsWith('ai-home.companionCircle.chat.v1.')||key.startsWith('ai-home.companionCircle.reply.v1.')){
+        groupWrites[key]=idbWrites[key];delete idbWrites[key]
+      }
+    const idb=await applyIdbRestore(storage,idbWrites)
     rollbackIdb=idb.rollback
-    const chat=await applyLargeChatRestore(storage,idb.values,useIndexedChats)
+    const chat=await applyLargeChatRestore(storage,{...idb.values,...groupWrites},useIndexedChats)
     rollbackChats=chat.rollback
     try{persist(chat.values)}catch(error){
       if(!useIndexedChats||rollbackChats||!isChatQuota(error))throw error
@@ -589,6 +598,8 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     // persist 前被杀重启丢弃暂存回旧代，persist 后提交前被杀重启
     // 按标记晋升，轻重镜像同恢复代。提交失败走回滚全回旧代。
     await idb.commit?.()
+    // 恢复快照里的聊天字段是旧副本：聊天已进专库，清快照重字段残余。
+    if(rollbackChats)await purgeStateHeavyFields(['conversations','messages','activeConversationIds'])
     // 已 spill 进 IndexedDB 的大镜像键清掉 localStorage 旧副本释放配额
     // （缓存/IDB 为准，备份导出会叠回；提交晋升已清，这里兜底）。
     for (const key of idb.spilledKeys || []) { try { storage.removeItem(key) } catch {} }
@@ -617,7 +628,8 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     try { await rollbackChats?.() } catch { failed = true }
     try { await rollbackIdb?.() } catch { failed = true }
     for (const [key,value] of Object.entries(previous)) {
-      if (rollbackChats && largeChatEnabled(storage) && (key==='ai-home.conversations'||key==='ai-home.messages'||key==='ai-home.activeConversationIds')) continue
+      if (rollbackChats && (key==='ai-home.conversations'||key==='ai-home.messages'||key==='ai-home.activeConversationIds'
+        ||key.startsWith('ai-home.companionCircle.chat.v1.')||key.startsWith('ai-home.companionCircle.reply.v1.'))) continue
       try {
         if (value === null) {
           if (isHeavyLocalKey(key) && storage === globalThis.localStorage) await removeHeavyLocal(key, storage, { restoreBypass: true })

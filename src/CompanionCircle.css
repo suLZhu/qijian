@@ -247,3 +247,6 @@ body.plain-base .qj-circle-latest{background-color:var(--skin-canvas-bg,#FFFFFF)
 }.qj-circle-bubble .rich-text{white-space:normal}
 .qj-circle-file{display:flex;align-items:center;gap:var(--space-1);margin-block-start:var(--space-1);overflow-wrap:anywhere}
 .qj-circle-bubble .qj-bubble-voices{margin-block-start:var(--space-1)}
+.qj-version-row{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:12px;opacity:.75}
+.qj-version-row button{border:0;background:transparent;color:inherit;font-size:16px;line-height:1;padding:2px 6px;cursor:pointer}
+.qj-version-row button:disabled{opacity:.3;cursor:default}

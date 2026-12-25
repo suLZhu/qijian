@@ -65,8 +65,7 @@ import { ComposerVoiceRecorder } from './ComposerVoiceRecorder'
 import { ChatPoster } from './ChatPoster'
 import { ChatDraftAttachment } from './ChatDraftAttachment'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
-import {readCircleConversation,CIRCLE_CHAT_KEY,circleGroupKey} from './circleHistory.mjs'
-import {readHeavyLocal} from './idbStateStore.mjs'
+import {readCircleConversation,readCircleRows} from './circleHistory.mjs'
 import {makeQuote,extractCodeBlocks,type ChatQuote} from './chatQuote.mjs'
 import {saveUserFavorite,readUserFavorites} from './sugarJar.mjs'
 import {searchChatHistory,type ChatSearchHit} from './chatSearch.mjs'
@@ -153,6 +152,7 @@ type AppLayoutProps = {
   onDeleteMessages?:(ids:string[])=>void
   onRegenerateMessage?:(id:string)=>Promise<unknown>
   onContinueMessage?:(id:string)=>Promise<unknown>
+  onSwitchMessageVersion?:(id:string,index:number)=>void
   onConfirmPending?:()=>void
   chatError?: string
   onDismissChatError?:()=>void
@@ -293,6 +293,15 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [memoryTab,setMemoryTab]=useState<MemorySpaceTab>('memory')
   const [modelOpen,setModelOpen]=useState(false)
   const [conversationPins,setConversationPins]=useState(readConversationPins)
+  useEffect(()=>{
+    const onPins=(event:Event)=>{
+      const detail=(event as CustomEvent).detail
+      if(!detail?.owner||!detail?.id)return
+      setConversationPins(old=>({...old,[detail.owner]:(old[detail.owner]||[]).filter(id=>id!==detail.id)}))
+    }
+    window.addEventListener('qijian:conversation-pins',onPins)
+    return ()=>window.removeEventListener('qijian:conversation-pins',onPins)
+  },[])
   function toggleConversationPin(assistantId:string,conversationId:string){
     const ids=conversationPins[assistantId]||[]
     const updated={...conversationPins,[assistantId]:ids.includes(conversationId)?ids.filter(id=>id!==conversationId):[...ids,conversationId]}
@@ -929,8 +938,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
   const searchResult=searchOpen?searchChatHistory({
     conversationsByAssistant:data.conversations,assistants:data.assistants,
-    groupMessages:(()=>{try{return JSON.parse(readHeavyLocal(CIRCLE_CHAT_KEY+'.'+circleGroupKey(data.assistants))||'[]')}catch{return []}})(),
-    groupConversationId:'circle:'+circleGroupKey(data.assistants),
+    groupMessages:readCircleRows(data.assistants).rows,
+    groupConversationId:readCircleRows(data.assistants).conversationId,
     favorites:(()=>{try{return readUserFavorites(localStorage)}catch{return []}})(),
     query:searchQuery,
   }):null
@@ -956,6 +965,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
       setMessageAction(null);void messageLatest.current.props.onRegenerateMessage?.(id)
     },
+    switchVersion:(id,index)=>{messageLatest.current.props.onSwitchMessageVersion?.(id,index)},
     openHearingSetup:()=>messageLatest.current.openHearingSetup(),
     translateReasoning:text=>messageLatest.current.props.onTranslateReasoning(text),
     phoneWidgetEvent:(event,signal)=>messageLatest.current.props.onPhoneWidgetEvent(event,signal),

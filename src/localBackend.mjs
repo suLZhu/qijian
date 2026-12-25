@@ -1017,7 +1017,7 @@ export async function localHandle(path, init) {
     if (p === '/api/state' && method === 'PUT') {
       const b = await readBody(init)
       if (!b.state || typeof b.state !== 'object' || Array.isArray(b.state)) return json(400, { error: 'state 格式无效' })
-      const nextState=largeChatEnabled()?stripChatSnapshot(b.state):b.state
+      const nextState=stripChatSnapshot(b.state) // 快照聊天字段删写路：聊天只写专库
       try { JSON.stringify(nextState) } catch { return json(400, { error: 'state 无法序列化' }) }
       // 大字段进 IndexedDB、轻字段进 localStorage（idbStateStore 冷热
       // 分离），解除旧 4.5MB 上限；写失败已在 store 内回滚上一代。

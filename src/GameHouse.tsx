@@ -1,4 +1,5 @@
 import type {GameReply} from './gameModuleTypes'
+import {circleConversationId,isGroupConversationId} from './circleHistory.mjs'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {lazy,Suspense,useEffect,useRef,useState} from 'react'
 import {FISH_EVENT,PONDS,cancelFishRound,clearFishPack,fishPendingSettlements,fishSaveError,fishStorageNotice,importFishPack,readFishState,retryFishSettlement,startFishRound,type FishState,type FishRecord} from './fishpond.mjs'
@@ -49,10 +50,10 @@ export function GameHouse({assistants,conversations,activeIds,onOpenChat,message
   const selectedOwner=members.some(a=>a.id===owner)?owner:members[0]?.id||''
   const live=(conversations[selectedOwner]||[]).filter(c=>!c.archived)
   const conv=live.find(c=>c.id===selectedConv)||live.find(c=>c.id===activeIds[selectedOwner])||live[0]
-  const groupId='circle:'+JSON.stringify(members.map(a=>a.id).sort())
+  const groupId=circleConversationId(members)
   const names=(ids:string[])=>ids.map(id=>assistants.find(a=>a.id===id)?.name||'已移除的助手').join('、')
   const go=(r:FishRecord|NonNullable<FishState['round']>)=>onOpenChat({owner:r.players[0],conversationId:r.conversationId,...('messageId'in r&&r.messageId?{messageId:r.messageId}:{})})
-  const available=(r:NonNullable<FishState['round']>)=>r.conversationId===groupId?members.length===2:r.players.length===1&&(conversations[r.players[0]]||[]).some(c=>!c.archived&&c.id===r.conversationId)
+  const available=(r:NonNullable<FishState['round']>)=>isGroupConversationId(r.conversationId)?members.length===2:r.players.length===1&&(conversations[r.players[0]]||[]).some(c=>!c.archived&&c.id===r.conversationId)
   function start(){try{const scope=group?groupId:conv?.id||'';const players=group?members.map(a=>a.id):[selectedOwner];if(group&&players.length!==2)throw Error('三人模式需要两位助手');if(!scope)throw Error('请先为这位助手打开或建立一个聊天窗口');startFishRound({pond,target:word,conversationId:scope,players});setWord('');setError('');onOpenChat({owner:players[0],conversationId:scope})}catch(e){setError((e as Error).message)}}
   function savePack(raw:string){try{importFishPack(raw,undefined,packMode);setImporting(false);setPackText('');setWord('');setError('')}catch(e){setError((e as Error).message)}}
   function clearPack(){try{clearFishPack();setWord('');setError('')}catch(e){setError((e as Error).message)}}

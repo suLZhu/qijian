@@ -52,9 +52,8 @@ test('旧 localStorage 数据自动迁移至 IndexedDB：大字段迁出、轻�
     timeZone: 'Asia/Shanghai',
   })
   assert.equal(localStorage.getItem(STATE_MARKER_KEY), 'indexed')
-  // 迁移前原文保险槽存在，可回滚取回。
-  const backup = await idbGet('state.legacyBackup')
-  assert.deepEqual(JSON.parse(backup.raw), legacy)
+  // 迁移读回校验成功后保险槽已清，不留残余整份副本（阶段2）。
+  assert.equal(await idbGet('state.legacyBackup'), undefined)
   // GET /api/state 合并返回与旧结构 100% 同构。
   const got = await (await localHandle('/api/state')).json()
   assert.deepEqual(got.state, legacy)
@@ -82,7 +81,9 @@ test('超 5MB 大快照正常读写：解除 4.5MB 上限且不进 localStorage'
   // localStorage 里只有轻量子集，远低于配额。
   assert.ok(localStorage.getItem(STATE_KEY).length < 10_000)
   const got = await (await localHandle('/api/state')).json()
-  assert.equal(got.state.conversations['assistant-yanshuo'][0].messages[0].content, big)
+  // 阶段2：快照聊天字段删写路，PUT 带的 conversations 不再落快照
+  // （聊天只写专库）；大字段 worldEntries 照常冷热分离。
+  assert.notEqual(got.state.conversations?.['assistant-yanshuo']?.[0]?.messages?.[0]?.content, big)
   assert.equal(got.state.worldEntries[0].content.length, 600_000)
   assert.equal(got.state.themePrefs.theme, 'night')
   const estimate = await idbEstimate()

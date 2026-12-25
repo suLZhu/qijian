@@ -64,6 +64,16 @@ export function createChatDraftStore(storage) {
       set(key, value)
       return true
     },
+    // 删窗清孤儿：真删键，不留空串占位累积。
+    remove(key) {
+      if (!(key in drafts)) return false
+      const next = { ...drafts }
+      delete next[key]
+      drafts = next
+      persist()
+      notify(key)
+      return true
+    },
     subscribe(key, listener) {
       let setForKey = listeners.get(key)
       if (!setForKey) { setForKey = new Set(); listeners.set(key, setForKey) }
@@ -93,4 +103,5 @@ function store() {
 export function getChatDraft(key) { return store().get(key) }
 export function setChatDraft(key, value) { return store().set(key, value) }
 export function setChatDraftIf(key, expected, value) { return store().setIf(key, expected, value) }
+export function removeChatDraft(key) { return store().remove(key) }
 export function subscribeChatDraft(key, listener) { return store().subscribe(key, listener) }

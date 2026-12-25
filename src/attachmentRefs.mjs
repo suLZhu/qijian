@@ -41,8 +41,13 @@ export function assetIdsOfMessages(list) {
   const ids = new Set()
   if (!Array.isArray(list)) return ids
   for (const m of list) {
-    for (const a of (m && m.attachments) || []) {
-      if (a?.assetId && a.type !== 'application/x-qijian-widget') ids.add(a.assetId)
+    // 分支旧版附件同样是活引用：切回旧版不能成破图，删除消息时
+    // 旧版 assetId 也要进待释放集（全局扫描仍决定真删与否）。
+    const holders = [m, ...(Array.isArray(m?.versions) ? m.versions : [])]
+    for (const holder of holders) {
+      for (const a of (holder && holder.attachments) || []) {
+        if (a?.assetId && a.type !== 'application/x-qijian-widget') ids.add(a.assetId)
+      }
     }
   }
   return ids

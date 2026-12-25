@@ -17,7 +17,7 @@
 //   1. 启动检测到 localStorage 旧快照含大字段、且 IndexedDB 尚无对应
 //      记录时，先把旧快照原文存入 IndexedDB 的 state.legacyBackup 保险
 //      槽，再写大字段记录并读回校验，全部成功后才把 localStorage 换成
-//      轻量子集并写迁移标记。
+//      轻量子集并写迁移标记，保险槽随即删除不留残余整份副本。
 //   2. 任一步失败：localStorage 旧快照原样保留（只读兜底，GET 照常返回
 //      完整数据），错误写入 ai-home.local.stateStorageError 供界面提示，
 //      下次启动/读取自动重试迁移。绝不先删后写。
@@ -879,6 +879,9 @@ async function migrateOrLoad(storage) {
       // 不比名单新、滞后保护失效（P2-2）。
       cachedState = overlayNewerMirrors({ ...light, ...fields }, storage, generation, lightGeneration)
       cachedStorage = storage; cachedLightRaw = lightRaw
+      // 迁移已读回校验成功：legacyBackup 只是迁移期保险，残余整份
+      // 副本（含已删会话）随即清掉，不长期留第二份。失败路径保留。
+      try { await idbDelete(LEGACY_BACKUP_RECORD) } catch { /* 下次清理再删 */ }
       return { ok: true, migrated: true, backupSafe: true }
     } catch (error) {
       // 回滚路径：localStorage 旧快照未动（或仅标记未写），GET 继续返回

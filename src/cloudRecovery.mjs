@@ -116,7 +116,13 @@ export function shouldBackupBeforeApply(localConvs, cloudConvs) {
   return false
 }
 
-export function backupBeforeCloudApply(storage, localConvs, localActiveIds, cloudConvs) {
+export function backupBeforeCloudApply(storage, localConvs, localActiveIds, cloudConvs, options = {}) {
+  // 聊天专库双代已稳定时不再写整份 recoveryBackup 残余副本，
+  // 并清掉存量那份；双代旧槽就是回退保险。未迁移时保留旧保险。
+  if (options.storeStable) {
+    try { centralRemove(storage,RECOVERY_BACKUP_KEY,{bypass:'restore'}) } catch { /* 下次再清 */ }
+    return false
+  }
   if (!shouldBackupBeforeApply(localConvs, cloudConvs)) return false
   try { centralSet(storage,RECOVERY_BACKUP_KEY, JSON.stringify(buildRecoveryBackup(localConvs, localActiveIds)),{bypass:'restore'}) }
   catch { throw new Error('本地聊天备份失败，已停止覆盖；请先释放空间后重试') }

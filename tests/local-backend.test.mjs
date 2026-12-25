@@ -58,7 +58,9 @@ test('状态快照：PUT→GET 往返与校验', async () => {
 
   const got = await getJSON('/api/state')
   assert.equal(got.status, 200)
-  assert.deepEqual(got.data.state, state)
+  // 阶段2：快照聊天字段删写路，PUT 的 conversations 不落快照；
+  // 聊天只写专库，设置字段照常往返。
+  assert.deepEqual(got.data.state, { version: 2, timeZone: 'Asia/Shanghai' })
   assert.equal(got.data.updatedAt, put.data.updatedAt)
 })
 
@@ -336,7 +338,10 @@ test('本机聊天分类恢复先更新后端快照，旧快照不会盖回',asy
   // 随页面重建清零）；这里模拟 reload。
   clearRestoreCommittedForTests()
   await syncRestoredSnapshot(localStorage,{conversations:restored},state=>localHandle('/api/state',{method:'PUT',body:JSON.stringify({state})}))
-  assert.equal((await (await localHandle('/api/state')).json()).state.conversations.a[0].id,'new')
+  // 阶段2：恢复的聊天进专库/legacy 恢复键，快照不再带聊天字段，
+  // 旧快照更盖不回；pending 清除即同步完成。
+  assert.equal((await (await localHandle('/api/state')).json()).state.conversations,undefined)
+  assert.equal(JSON.parse(localStorage.getItem('ai-home.conversations')).a[0].id,'new')
   assert.equal(localStorage.getItem('ai-home.restorePending'),null)
 })
 

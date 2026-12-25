@@ -1,4 +1,4 @@
-import {CHAT_KEYS, currentLargeChats, largeChatEnabled, readChatStorage, warmupLargeChats} from './largeChatStore.mjs'
+import {CHAT_KEYS, GROUP_CHAT_KEY_PREFIX, GROUP_REPLY_KEY_PREFIX, currentGroupChat, currentLargeChats, largeChatEnabled, readChatStorage, warmupLargeChats} from './largeChatStore.mjs'
 import {overlayIdbBackupLocal, heavyLocalEntries, warmupIdbState} from './idbStateStore.mjs'
 import {exportAlbumSnapshot} from './albumStore.mjs'
 import { exportEmotionMemorySnapshot } from './emotionStore.mjs'
@@ -74,10 +74,24 @@ async function collectBackupPayloadOnce(kindId, people, options = {}) {
       for(const key of Object.keys(local)) if(!Object.hasOwn(cropped,key)) delete local[key]
       Object.assign(local,cropped)
     }
-    if(largeChatEnabled(storage)&&(kindId==='chat'||kindId==='full')){
-      await warmupLargeChats()
-      // The conversation list is complete. Do not duplicate the active thread in the backup.
-      for(const key of CHAT_KEYS) local[key]=key==='ai-home.messages'?'{}':readChatStorage(key,storage)
+    if((kindId==='chat'||kindId==='full')&&storage===globalThis.localStorage){
+      // 专库不可用且未迁移时走 legacy 键导出，不因预热失败丢备份；
+      // 已迁移（indexed）时预热失败必须拒绝出缺项备份。
+      await warmupLargeChats().catch(error=>{if(largeChatEnabled(storage))throw error})
+      if(largeChatEnabled(storage)){
+        // The conversation list is complete. Do not duplicate the active thread in the backup.
+        for(const key of CHAT_KEYS) local[key]=key==='ai-home.messages'?'{}':readChatStorage(key,storage)
+      }
+      // 群聊在专库：投影回同构 legacy 键导出，旧备份恢复路径不变；
+      // 专库无群聊记录时保留 overlay 的 legacy 群聊键（迁移前兼容）。
+      const group=currentGroupChat()
+      if(group){
+        for(const key of Object.keys(local))
+          if(key.startsWith(GROUP_CHAT_KEY_PREFIX)||key.startsWith(GROUP_REPLY_KEY_PREFIX))delete local[key]
+        const legacyGroupKey=group.legacyGroupKey||JSON.stringify([...(group.memberIds||[])].sort())
+        local[GROUP_CHAT_KEY_PREFIX+legacyGroupKey]=JSON.stringify(group.messages)
+        if(group.replyPrefs)local[GROUP_REPLY_KEY_PREFIX+legacyGroupKey]=JSON.stringify(group.replyPrefs)
+      }
     }
     return local
   }
@@ -159,6 +173,8 @@ export async function localCollectStamp(storage) {
     }
     for (const [key, value] of heavyLocalEntries().sort((a, b) => a[0].localeCompare(b[0])))
       parts.push('heavy:' + key + ':' + value.length + ':' + (await cache.hash('heavy:' + key, value)).toString(36))
+    const group = currentGroupChat()
+    if (group) parts.push('group:'+group.id+':'+(await cache.hash('group:'+group.id, JSON.stringify(group.messages))).toString(36))
     const chats = currentLargeChats()?.conversations
     if (chats) for(const [person,list] of Object.entries(chats)){
       const hasher = createChunkedHasher()
