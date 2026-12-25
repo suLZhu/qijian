@@ -47,6 +47,7 @@ export function categoryOfLocalKey(key) {
     || text === 'ai-home.candy.v1'
     || ['ai-home.fishpond.v1','ai-home.gameTravel.v1','ai-home.gameQuestions.v1','ai-home.gameSnacks.v1'].includes(text)) return 'chat'
   if (inKind(text, MEMORY) || text === 'ai-home.local.memoryRecords' || text.startsWith('ai-home.memory')
+    || text.startsWith('ai-home.midTermMemory.')
     || text.startsWith('ai-home.profileTraits.')
     || text.startsWith('ai-home.destroyedIntercept.')
     || text==='ai-home.identityCard' || text==='ai-home.identityMigrated' || text.startsWith('ai-home.memoryCore.') || text.startsWith('ai-home.memoryCoreMigrated.') || text.startsWith('ai-home.nightDream.')) return 'memory'

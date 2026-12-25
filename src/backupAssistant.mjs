@@ -27,6 +27,10 @@ function scopedSnapshot(source, id, fields) {
   const part = {}
   for (const field of fields) {
     const value = snapshot[field]
+    if (field === 'identityCard') {
+      if (value && typeof value === 'object' && !Array.isArray(value)) part[field] = value
+      continue
+    }
     if (value && typeof value === 'object' && !Array.isArray(value))
       part[field] = Object.hasOwn(value, id) ? { [id]: value[id] } : {}
   }

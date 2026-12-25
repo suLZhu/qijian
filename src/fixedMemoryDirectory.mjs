@@ -433,24 +433,26 @@ function migrateFixedLegacyToCore(payload, storage) {
   const items = Array.isArray(tables.items) ? tables.items : []
   const controls = Array.isArray(tables.memoryControls) ? tables.memoryControls : []
   const traitRows = [...(tables.userProfiles||[]), ...(tables.assistantProfiles||[]), ...(tables.procedures||[])]
-  if (!items.length && !controls.length && !traitRows.length) return { migrated: 0, conflicts: [] }
+  const relationRows = Array.isArray(tables.memoryRelations) ? tables.memoryRelations : []
+  if (!items.length && !controls.length && !traitRows.length && !relationRows.length) return { migrated: 0, conflicts: [] }
   const perPerson = new Map()
   const bucket = person => {
-    if (!perPerson.has(person)) perPerson.set(person, { entries: [], traits: [], destroyedIds: [], destroyedPrints: [] })
+    if (!perPerson.has(person)) perPerson.set(person, { entries: [], traits: [], relations: [], destroyedIds: [], destroyedPrints: [] })
     return perPerson.get(person)
   }
-  for (const row of items) if (row && typeof row === 'object') bucket(row.person || row.assistantId || 'assistant-yanweixi').entries.push(row)
-  for (const row of traitRows) if (row && typeof row === 'object') bucket(row.assistantId || row.person || 'assistant-yanweixi').traits.push(row)
+  for (const row of items) if (row && typeof row === 'object') bucket(row.person || row.assistantId || 'assistant-unknown').entries.push(row)
+  for (const row of traitRows) if (row && typeof row === 'object') bucket(row.assistantId || row.person || 'assistant-unknown').traits.push(row)
+  for (const row of relationRows) if (row && typeof row === 'object') bucket(row.assistantId || row.person || 'assistant-unknown').relations.push(row)
   for (const row of controls) {
     const marker = memoryTombstoneOf(row)
     if (!marker) continue
-    const b = bucket(marker.person || marker.assistantId || row.assistantId || 'assistant-yanweixi')
+    const b = bucket(marker.person || marker.assistantId || row.assistantId || 'assistant-unknown')
     if (marker.id) b.destroyedIds.push(marker.id)
     if (Array.isArray(marker.prints)) b.destroyedPrints.push(...marker.prints)
   }
   let migrated = 0; const conflicts = []
   for (const [person, b] of perPerson) {
-    const result = migrateLegacyToCore({ entries: b.entries, traits: b.traits, destroyedIds: b.destroyedIds, destroyedPrints: b.destroyedPrints, existing: readCoreState(person, storage) })
+    const result = migrateLegacyToCore({ entries: b.entries, traits: b.traits, relations: b.relations, destroyedIds: b.destroyedIds, destroyedPrints: b.destroyedPrints, existing: readCoreState(person, storage) })
     saveCoreState(person, result.state, storage)
     migrated += b.entries.length; conflicts.push(...result.conflicts)
   }

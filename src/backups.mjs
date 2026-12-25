@@ -82,7 +82,9 @@ export const isWholeBackupKey=key=>!excludedLocalKey(key)&&(key.startsWith('ai-h
 
 export const BACKUP_KINDS = [
   { id: 'models', label: '模型配置', prefix: '模型', desc: '供应商 / 模型 / 绑定 / API Key', keys: ['ai-home.vendors', 'ai-home.modelProfiles', 'ai-home.bindings', 'ai-home.modelConfig', 'ai-home.subscriptions', 'ai-home.apiKey', 'ai-home.routeState', 'ai-home.defaultModel'], serverKeys: true },
-  { id: 'memory', label: '记忆', prefix: '记忆', desc: '所选助手的记忆（core 唯一源，含候选与归档）与身份卡', keys: ['ai-home.identityCard', 'ai-home.identityMigrated'], keyPrefixes: ['ai-home.memoryCore.', 'ai-home.memoryCoreMigrated.v2.', 'ai-home.nightDream.'], serverMemory: true },
+  // 记忆分类带旧键：未迁移完的旧中期/画像/条目/销毁指纹不能因只备
+  // core 而丢；恢复侧 transformLegacyRestore 改道 core，旧键不落回。
+  { id: 'memory', label: '记忆', prefix: '记忆', desc: '所选助手的记忆（core 唯一源，含候选与归档）与身份卡', keys: ['ai-home.identityCard', 'ai-home.identityMigrated', 'ai-home.local.memoryRecords', 'ai-home.memoryEntries', 'ai-home.memory'], keyPrefixes: ['ai-home.memoryCore.', 'ai-home.memoryCoreMigrated.v2.', 'ai-home.nightDream.', 'ai-home.midTermMemory.', 'ai-home.profileTraits.', 'ai-home.destroyedIntercept.'], serverMemory: true },
   { id: 'chat', label: '聊天记录', prefix: '聊天', desc: '所选助手的会话、消息与附件，含三人群聊与游戏存档', keys: ['ai-home.conversations', 'ai-home.messages', 'ai-home.activeConversationIds', 'ai-home.candy.v1', FISH_KEY, FISH_PENDING_KEY, TRAVEL_KEY, QUESTIONS_KEY, SNACKS_KEY], keyPrefixes: ['ai-home.companionCircle.chat.v1.', 'ai-home.companionCircle.reply.v1.'] },
   { id: 'world', label: '世界书', prefix: '世界书', desc: '世界书条目 / 助手世界书内容', keys: ['ai-home.worldEntries', 'ai-home.worldbook'] },
   { id: 'mcp', label: 'MCP', prefix: 'MCP', desc: 'MCP 连接 / 本地服务配置', keys: ['ai-home.mcpConnections', 'ai-home.local.mcp', 'ai-home.local.mcpBindings'], serverMcp: true },
@@ -107,6 +109,23 @@ export function isChatComponentKey(key){
   return false
 }
 const matchesKindKey=(kind,key)=>(kind.keys||[]).includes(key)||(kind.keyPrefixes||[]).some(prefix=>key.startsWith(prefix))||(kind.id==='chat'&&isChatComponentKey(key))
+const SNAPSHOT_FIELDS_BY_KIND = {
+  world: { worldEntries: 'ai-home.worldEntries', worldbook: 'ai-home.worldbook' },
+  chat: { conversations: 'ai-home.conversations', messages: 'ai-home.messages', activeConversationIds: 'ai-home.activeConversationIds' },
+  // 记忆快照分片：core/身份/旧 memory map 只存快照时分项备份不缺项
+  memory: { memoryCore: null, identityCard: 'ai-home.identityCard', memory: 'ai-home.memory', memoryEntries: 'ai-home.memoryEntries' },
+}
+// 分项恢复的快照分片只留本类字段，畸形文件夹带的其他字段不落盘
+function cropSnapshotForKind(raw, kindId) {
+  const fields = SNAPSHOT_FIELDS_BY_KIND[kindId]
+  if (!fields || typeof raw !== 'string') return null
+  let snapshot = null
+  try { snapshot = JSON.parse(raw) } catch { return null }
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null
+  const part = {}
+  for (const field of Object.keys(fields)) if (Object.hasOwn(snapshot, field)) part[field] = snapshot[field]
+  return Object.keys(part).length ? JSON.stringify(part) : null
+}
 
 export function backupKind(id) {
   return BACKUP_KINDS.find(kind => kind.id === id) || null
@@ -252,12 +271,17 @@ export function localKeysForRestore(payload, kindId) {
     // A category restore must never overwrite unrelated settings, even with a malformed file.
     if (kind.all) return sanitizeRestore(Object.fromEntries(Object.entries(source).filter(([key,value]) =>
       isWholeBackupKey(key) && typeof value === 'string')))
-    return sanitizeRestore(Object.fromEntries(Object.entries(source).filter(([key,value]) => typeof value === 'string' && matchesKindKey(kind,key))))
+    const out = Object.fromEntries(Object.entries(source).filter(([key,value]) => typeof value === 'string' && matchesKindKey(kind,key)))
+    const snapshotPart = cropSnapshotForKind(source['ai-home.local.state'], kindId)
+    if (snapshotPart) out['ai-home.local.state'] = snapshotPart
+    return sanitizeRestore(out)
   }
   if (payload.kind === 'full' && kindId !== 'full') {
     const out = {}
     const local = payload.data.local && typeof payload.data.local === 'object' ? payload.data.local : {}
     for (const [key, value] of Object.entries(local)) if (typeof value === 'string' && matchesKindKey(kind,key)) out[key] = value
+    const snapshotPart = cropSnapshotForKind(local['ai-home.local.state'], kindId)
+    if (snapshotPart) out['ai-home.local.state'] = snapshotPart
     return sanitizeRestore(out)
   }
   throw new Error('备份类型不匹配：这是「' + (backupKind(payload.kind)?.label || payload.kind) + '」，不能恢复到「' + kind.label + '」')
@@ -268,10 +292,6 @@ export function localKeysForRestore(payload, kindId) {
 // （恢复侧过滤不误恢复，但文件发给别人等于发群聊记忆）。裁到本类
 // 键/前缀 + 本类快照字段；镜像键缺失而快照里有本类字段时补回镜像
 // 键，保证只存快照的旧数据分项备份不缺项。
-const SNAPSHOT_FIELDS_BY_KIND = {
-  world: { worldEntries: 'ai-home.worldEntries', worldbook: 'ai-home.worldbook' },
-  chat: { conversations: 'ai-home.conversations', messages: 'ai-home.messages', activeConversationIds: 'ai-home.activeConversationIds' },
-}
 export function cropBackupLocalToKind(local, kindId) {
   const kind = backupKind(kindId)
   if (!kind || kind.all || !local || typeof local !== 'object') return local
@@ -291,7 +311,7 @@ export function cropBackupLocalToKind(local, kindId) {
       for (const [field, mirrorKey] of Object.entries(fields)) {
         if (!Object.hasOwn(snapshot, field)) continue
         part[field] = snapshot[field]
-        if (out[mirrorKey] === undefined) out[mirrorKey] = JSON.stringify(snapshot[field])
+        if (mirrorKey && out[mirrorKey] === undefined) out[mirrorKey] = JSON.stringify(snapshot[field])
       }
       if (Object.keys(part).length) out['ai-home.local.state'] = JSON.stringify(part)
     }

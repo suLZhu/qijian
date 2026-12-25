@@ -792,7 +792,6 @@ async function mcpOpen(url, token, customHeaders) {
   return sid
 }
 
-const LATENT_PEOPLE = ['assistant-yanweixi', 'assistant-yanshuo']
 const publicMcpConnection = row => {
   if (!row || typeof row !== 'object') return row
   const { token: _token, headers: _headers, assistantTokens: _assistantTokens, ...rest } = row
@@ -1043,15 +1042,31 @@ export async function localHandle(path, init) {
     }
 
     // ── Latent 一次性导入（harvest）：只读工具拼凑取回云端内容。
-    // 任一人失败整体失败、不删连接（前端成功落 core 后才 DELETE 连接行）。
+    // people 以连接存量 assistantTokens 为准，不硬编码助手 id；
+    // 拼凑检索无法证明全量：complete 只在有全量导出工具且成功时为
+    // true，其余一律 complete=false + incompleteReasons 明示，前端
+    // 导入落盘后必须经用户二次确认放弃未取回部分才删连接。
+    // 0 条/空文本不算成功：整体 0 条直接失败不删连接。
     if (p === '/api/memory/latent-import' && method === 'POST') {
       const row = readMcpCatalog().find(c => c.provider === 'latent')
       if (!row) return json(404, { error: '没有 Latent 连接可导入' })
+      const connectionPeople = Object.entries(row.assistantTokens || {})
+        .filter(([, token]) => typeof token === 'string' && token.trim()).map(([person]) => person)
+      if (!connectionPeople.length)
+        return json(502, { error: 'Latent 连接里没有任何助手的 token，导入未完成，连接未删除' })
       const people = {}
+      const incompleteReasons = []
+      const meaningfulText = value => {
+        if (typeof value === 'string') return value.trim().length >= 4
+        if (Array.isArray(value)) return value.some(meaningfulText)
+        if (value && typeof value === 'object')
+          return ['text','content','fact','summary','statement','records','items','results','memories','facts']
+            .some(key => meaningfulText(value[key]))
+        return false
+      }
       try {
-        for (const person of LATENT_PEOPLE) {
-          const token = typeof row.assistantTokens?.[person] === 'string' ? row.assistantTokens[person].trim() : ''
-          if (!token) throw new Error(person + ' 的 Latent token 缺失，导入未完成，连接未删除')
+        for (const person of connectionPeople) {
+          const token = row.assistantTokens[person].trim()
           const headers = { 'X-Qijian-Assistant': person }
           const poolId = row.id + ':' + person
           const tools = await mcpTools(row.url, token, poolId, headers, init?.signal, 'latent')
@@ -1063,10 +1078,27 @@ export async function localHandle(path, init) {
             return interceptDestroyedResult(raw, readDestroyedIntercept(person, store())).result
           }
           const results = []
-          if (byName.has('latent_session_start')) {
-            try { results.push(await call('latent_session_start', {})) }
-            catch { results.push(await call('latent_session_start', { context: 'private' })) }
+          const stats = { tools: [...byName.keys()], calls: 0, emptyCalls: 0, failures: [], exportTool: '' }
+          const harvest = async (name, args, mark) => {
+            stats.calls++
+            const raw = await call(name, args)
+            if (!meaningfulText(raw)) stats.emptyCalls++
+            results.push({ _qijianHarvest: mark, result: raw })
+            return raw
           }
+          // 全量导出工具（若服务端提供）是唯一完整性判据
+          const exportName = ['latent_export','latent_list_all','latent_list','latent_dump','latent_backup'].find(n => byName.has(n))
+          if (exportName) {
+            try { const raw = await harvest(exportName, {}, { tool: exportName, export: true }); if (meaningfulText(raw)) stats.exportTool = exportName; else stats.failures.push(exportName + ' 返回空内容，不算全量导出') }
+            catch (error) { stats.failures.push(exportName + ': ' + (error.message || '失败')) }
+          }
+          if (byName.has('latent_session_start')) {
+            try { await harvest('latent_session_start', {}, { tool: 'latent_session_start' }) }
+            catch {
+              try { await harvest('latent_session_start', { context: 'private' }, { tool: 'latent_session_start' }) }
+              catch (error) { stats.failures.push('latent_session_start: ' + (error.message || '失败')) }
+            }
+          } else stats.failures.push('缺少 latent_session_start 工具')
           if (byName.has('latent_search')) {
             const props = byName.get('latent_search').inputSchema?.properties || {}
             const queryKey = ['query','q','text','keyword'].find(k => props[k]) || 'query'
@@ -1074,24 +1106,34 @@ export async function localHandle(path, init) {
               const args = { [queryKey]: query }
               if (props.limit) args.limit = 50
               if (props.context) args.context = 'private'
-              results.push(await call('latent_search', args))
+              // 私密查询的结果标 L3：纯文本行无等级字段，不标会漏进群聊
+              await harvest('latent_search', args, { tool: 'latent_search', query, level: /私密|亲密/.test(query) ? 'L3' : 'L1' })
             }
-          }
+          } else stats.failures.push('缺少 latent_search 工具')
           if (byName.has('latent_passive_recall')) {
             const props = byName.get('latent_passive_recall').inputSchema?.properties || {}
             const args = {}
             if (props.query) args.query = '全部记忆'
             if (props.limit) args.limit = 50
             if (props.context) args.context = 'private'
-            try { results.push(await call('latent_passive_recall', args)) } catch { /* 被动召回可选 */ }
+            try { await harvest('latent_passive_recall', args, { tool: 'latent_passive_recall' }) }
+            catch (error) { stats.failures.push('latent_passive_recall: ' + (error.message || '失败')) }
           }
-          if (!results.length) throw new Error('Latent 没有返回可导入内容，连接未删除')
-          people[person] = { results }
+          const meaningful = results.filter(r => meaningfulText(r.result)).length
+          stats.meaningfulResults = meaningful
+          if (!meaningful) incompleteReasons.push(person + ' 本次取回 0 条有效内容')
+          if (stats.failures.length) incompleteReasons.push(person + ' 部分工具失败：' + stats.failures.join('；'))
+          if (!stats.exportTool) incompleteReasons.push(person + ' 只能拼凑检索（session_start+关键词搜索），无法证明云端全量已取回')
+          people[person] = { results, stats }
         }
       } catch (error) {
         return json(502, { error: 'Latent 一次性导入失败，连接未删除，可重试：' + (error.message || '导入失败') })
       }
-      return json(200, { people })
+      const totalMeaningful = Object.values(people).reduce((sum, p) => sum + (p.stats.meaningfulResults || 0), 0)
+      if (!totalMeaningful)
+        return json(502, { error: 'Latent 本次取回 0 条有效内容（空文本不算导入成功），连接未删除，可重试或放弃内容删除连接', people, connectionPeople, complete: false, incompleteReasons })
+      const complete = incompleteReasons.length === 0
+      return json(200, { people, connectionPeople, complete, incompleteReasons })
     }
 
     // ── 记账单 ──
@@ -1348,7 +1390,8 @@ export async function localHandle(path, init) {
     if (mcpMatch && method === 'DELETE' && !mcpMatch[2]) {
       const all = readMcpCatalog()
       await localMcpPool.drop(mcpMatch[1])
-      await Promise.all(LATENT_PEOPLE.map(person => localMcpPool.drop(mcpMatch[1] + ':' + person)))
+      const deletedRow = all.find(c => c.id === mcpMatch[1])
+      await Promise.all(Object.keys(deletedRow?.assistantTokens || {}).map(person => localMcpPool.drop(mcpMatch[1] + ':' + person)))
       const next = all.filter(c => c.id !== mcpMatch[1])
       if (next.length === all.length) return json(404, { error: '未找到 MCP 服务' })
       const bindings = readJSON(K.mcpBindings, {})

@@ -39,7 +39,7 @@ function payloadFixture(marker) {
   const payload = makeBackupEnvelope('full', {
     'ai-home.conversations': JSON.stringify({ a: [{ id: 'c-' + marker, messages: [] }] }),
     'ai-home.messages': JSON.stringify({ ['c-' + marker]: [{ role: 'user', content: '聊天-' + marker }] }),
-    'ai-home.local.memoryRecords': JSON.stringify([{ id: 'm-' + marker, text: '记忆-' + marker }]),
+    'ai-home.local.memoryRecords': JSON.stringify([{ id: 'm-' + marker, person: 'assistant-yanweixi', text: '记忆-' + marker }]),
     'ai-home.vendors': JSON.stringify([{ id: 'v-' + marker }]),
     'ai-home.worldEntries': JSON.stringify([{ id: 'w-' + marker }]),
   }, {})
@@ -216,7 +216,7 @@ test('每日增量成功不删最后一份完整恢复点，且只恢复本次�
   storage.setItem('qijian.backupPlan.v1', JSON.stringify(state))
   bridge._now = t1
   const changed = payloadFixture('old')
-  changed.data.local['ai-home.local.memoryRecords'] = JSON.stringify([{ id: 'm-new', text: '记忆-new' }])
+  changed.data.local['ai-home.local.memoryRecords'] = JSON.stringify([{ id: 'm-new', person: 'assistant-yanweixi', text: '记忆-new' }])
   const daily = await runBackupPlan({ ...deps, now: t1, build: async () => changed })
   assert.equal(daily.mode, 'daily')
   assert.deepEqual(daily.categories, ['memory'])
@@ -411,7 +411,7 @@ test('坏的更新全量不能挤掉旧的好全量：每日增量轮换只认�
   storage.setItem('qijian.backupPlan.v1', JSON.stringify(state))
   bridge._now = t1
   const changed = payloadFixture('old')
-  changed.data.local['ai-home.local.memoryRecords'] = JSON.stringify([{ id: 'm-new', text: '记忆-new' }])
+  changed.data.local['ai-home.local.memoryRecords'] = JSON.stringify([{ id: 'm-new', person: 'assistant-yanweixi', text: '记忆-new' }])
   const daily = await runBackupPlan({ ...deps, now: t1, build: async () => changed })
   assert.equal(daily.mode, 'daily')
   assert.ok(!daily.pruned.includes(goodName), '旧的好全量不能被轮换删掉')
@@ -511,7 +511,7 @@ test('无清单旧全量不挤掉已验证全量：每日轮换两者都留、�
   storage.setItem('qijian.backupPlan.v1', JSON.stringify(state))
   bridge._now = t1
   const changed = payloadFixture('good')
-  changed.data.local['ai-home.local.memoryRecords'] = JSON.stringify([{ id: 'm-new', text: '记忆-new' }])
+  changed.data.local['ai-home.local.memoryRecords'] = JSON.stringify([{ id: 'm-new', person: 'assistant-yanweixi', text: '记忆-new' }])
   const daily = await runBackupPlan({ ...deps, now: t1, build: async () => changed })
   assert.equal(daily.mode, 'daily')
   assert.ok(!daily.pruned.includes(goodName), '不能因无清单份把已验证全量轮换掉')

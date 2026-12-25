@@ -13,8 +13,9 @@ import {
 } from './memoryCore.mjs'
 import {
   readIdentityCard, saveIdentityCard, readCoreState, saveCoreState,
-  migrateLegacyMemoryOnce, coreCorruptNotice,
+  migrateLegacyMemoryOnce, coreCorruptNotice, coreKey, resetCorruptCore,
 } from './memoryCoreStore.mjs'
+import { propagateDestroy } from './destroyPropagation.mjs'
 import { warmupLocalMemory } from './memoryDatabase.mjs'
 import { announceMcpBindingChange } from './useMcpSettings'
 
@@ -57,9 +58,9 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
     return ()=>{alive=false}
   },[local])
 
-  const updCard=(c:any)=>{ setCard(c); saveIdentityCard(c) }
-  const updState=(s:any)=>{ const next=enforceCoreCaps(s); setState(next); saveCoreState(person,next) }
   const fail=(e:unknown)=>setError(e instanceof Error?e.message:String(e))
+  const updCard=(c:any)=>{ try{ setCard(c); saveIdentityCard(c) }catch(e){ fail(e); setCard(readIdentityCard()) } }
+  const updState=(s:any)=>{ try{ const next=enforceCoreCaps(s); setState(next); saveCoreState(person,next) }catch(e){ fail(e); setState(readCoreState(person)) } }
 
   const records=state.records.filter((r:any)=>!query.trim()||r.text.includes(query.trim())||(r.summary||'').includes(query.trim()))
   const byState=(name:string)=>records.filter((r:any)=>r.state===name)
@@ -67,7 +68,7 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
   const confirmCandidate=(id:string)=>{
     const next=JSON.parse(JSON.stringify(state))
     const row=next.records.find((r:any)=>r.id===id)
-    if(row){ row.state='current'; row.updatedAtMs=Date.now() }
+    if(row){ row.state='current'; row.updatedAtMs=Date.now(); next.rejected=(next.rejected||[]).filter((fp:string)=>fp!==fingerprint(row.text)) }
     updState(next)
   }
   const rejectCandidate=(id:string)=>{
@@ -80,15 +81,16 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
     updState(next)
   }
   const destroyRecord=async(id:string)=>{
-    if(!await confirmDialog({title:'永久销毁',message:'永久销毁这条记忆？销毁后永不复活，旧备份恢复也不会带回。',danger:true,confirmLabel:'永久销毁'}))return
-    updState(cleanupRecord(state,id,{destroy:true}).state)
-    // 销毁传播到另一位 core（同文 scrub），避免群聊浮现带回。
-    for(const other of assistants){
-      if(other.id===person)continue
-      const otherState=readCoreState(other.id)
-      const hit=otherState.records.find((r:any)=>r.text===state.records.find((x:any)=>x.id===id)?.text)
-      if(hit)saveCoreState(other.id,cleanupRecord(otherState,hit.id,{destroy:true}).state)
-    }
+    const record=state.records.find((x:any)=>x.id===id)
+    if(!record)return
+    if(!await confirmDialog({title:'永久销毁',message:'永久销毁这条记忆？销毁后永不复活，旧备份恢复也不会带回；另一位记忆、消息向量与梦记里的相关内容一并清理。',danger:true,confirmLabel:'永久销毁'}))return
+    setError(''); setNotice('')
+    try{
+      const propagated=await propagateDestroy(person,record,{people:assistants.map(a=>a.id)})
+      setState(readCoreState(person))
+      if(propagated.failures.length)fail(new Error('记忆已销毁，但传播清理部分失败：'+propagated.failures.join('；')))
+      else setNotice('已永久销毁，全部副本与向量/梦记相关内容已清理。')
+    }catch(e){ fail(e); setState(readCoreState(person)) }
   }
 
   const runMigration=async()=>{
@@ -104,8 +106,9 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
     setNotice('已按上限归档/清理：当前 '+state.records.filter((r:any)=>r.state==='current').length+' 条，回收站 '+byState('trashed').length+' 条。')
   }
 
-  // Latent 一次性导入：harvest 成功并落 core 回读校验后才删连接；
-  // 导入失败不删连接，内容还在云端可重试。
+  // Latent 一次性导入：harvest 拼凑检索无法证明全量。导入落 core
+  // 回读校验后，只有后端明确 complete 才直接删连接；不完整/0条/
+  // 缺人一律不删，明示后经用户二次确认放弃未取回部分才删。
   const importLatent=async()=>{
     if(!latentConn||busy)return
     setBusy('latent'); setError(''); setNotice('')
@@ -113,28 +116,53 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
       const response=await apiFetch('/api/memory/latent-import',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:'{}'})
       const data=await response.json().catch(()=>({}))
       if(!response.ok)throw new Error(data.error||'Latent 导入失败，连接未删除，可重试')
+      // people 以连接存量为准：返回谁导谁（含已移除助手），不按前端名册过滤
+      const returnedPeople=Object.keys(data.people||{})
+      if(!returnedPeople.length)throw new Error('Latent 没有返回任何人的内容，导入 0 条，连接未删除')
       const reports:any[]=[]
-      for(const assistant of assistants){
-        const raw=data.people?.[assistant.id]
-        if(!raw)continue
+      let totalImported=0
+      for(const personId of returnedPeople){
+        const raw=data.people[personId]
         const parsed={records:parseLatentHarvest(raw.results||raw)}
-        const before=readCoreState(assistant.id)
+        totalImported+=parsed.records.length
+        const before=readCoreState(personId)
         const migrated=migrateLegacyToCore({latentRecords:parsed.records,existing:before})
-        saveCoreState(assistant.id,migrated.state)
-        const check=readCoreState(assistant.id)
-        if(check.records.length<before.records.length)throw new Error('导入落盘校验失败，连接未删除')
-        reports.push({person:assistant.id,imported:parsed.records.length,conflicts:migrated.conflicts||[]})
+        const saved=saveCoreState(personId,migrated.state)
+        // 回读落盘原文校验（绕缓存）
+        let back:any=null
+        try{ back=JSON.parse(localStorage.getItem(coreKey(personId))||'null') }catch{ back=null }
+        if(!back||!Array.isArray(back.records)||back.records.length!==saved.records.length)
+          throw new Error('导入落盘回读校验失败（'+personId+'），连接未删除')
+        reports.push({person:personId,imported:parsed.records.length,conflicts:migrated.conflicts||[]})
+      }
+      if(!totalImported)throw new Error('Latent 本次导入 0 条有效内容，连接未删除，可重试或放弃内容删除连接')
+      const missing=assistants.map(a=>a.id).filter(id=>!returnedPeople.includes(id))
+      const zeroPeople=reports.filter(r=>!r.imported).map(r=>r.person)
+      const reasons:string[]=[...(data.incompleteReasons||[])]
+      if(missing.length)reasons.push('连接里没有这些助手的 token，未导入：'+missing.join('、'))
+      if(zeroPeople.length)reasons.push('这些人本次导入 0 条：'+zeroPeople.join('、'))
+      const complete=data.complete===true&&!missing.length&&!zeroPeople.length
+      setState(readCoreState(person))
+      if(!complete){
+        const confirmed=await confirmDialog({
+          title:'导入不完整，确认删除连接？',
+          message:'已导入 '+totalImported+' 条并落盘，但无法证明云端全量已取回：'+reasons.join('；')+'。删除连接后未取回部分将无法再取。确认放弃未取回部分并删除连接吗？取消则保留连接，可稍后重试导入。',
+          danger:true,confirmLabel:'放弃未取回并删除',cancelLabel:'保留连接'})
+        if(!confirmed){
+          setNotice('Latent 已导入 '+totalImported+' 条，连接已保留（导入不完整，未删除）。'+JSON.stringify(reports))
+          return
+        }
       }
       const del=await apiFetch('/api/mcp/'+encodeURIComponent(latentConn.id),{method:'DELETE',credentials:'include',headers:{'Content-Type':'application/json'},body:'{}'})
       if(!del.ok)throw new Error('内容已导入，但删除 Latent 连接失败，请到 MCP 页手动移除')
       setLatentConn(null); announceMcpBindingChange()
       setState(readCoreState(person))
-      setNotice('Latent 已一次性导入并退役连接。'+JSON.stringify(reports))
+      setNotice((complete?'Latent 已一次性完整导入并退役连接。':'Latent 已导入 '+totalImported+' 条，经确认放弃未取回部分并删除连接。')+JSON.stringify(reports))
     }catch(e){ fail(e) } finally{ setBusy('') }
   }
   const abandonLatent=async()=>{
     if(!latentConn||busy)return
-    if(!await confirmDialog({title:'放弃 Latent 内容',message:'不导入，直接删除 Latent 连接？云端内容将无法再取回。',danger:true,confirmLabel:'放弃并删除'}))return
+    if(!await confirmDialog({title:'放弃 Latent 内容',message:'不导入，直接删除 Latent 连接？云端全部内容将无法再取回。确认放弃吗？',danger:true,confirmLabel:'放弃并删除'}))return
     setBusy('latent'); setError('')
     try{
       const del=await apiFetch('/api/mcp/'+encodeURIComponent(latentConn.id),{method:'DELETE',credentials:'include',headers:{'Content-Type':'application/json'},body:'{}'})
@@ -157,7 +185,11 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
 
   return <div className="memory-panel">
     <p>记忆由助手自己判断记录（8 个记忆工具），没有后台自动整理。浮现够格才递、否则留空；私聊群聊相通，L3 不进群聊。</p>
-    {corrupt&&<p role="alert">记忆数据曾损坏，原文已保留在诊断备份里：{corrupt}</p>}
+    {corrupt&&<p role="alert">记忆数据损坏，原文已保留，普通写入已拒绝覆盖：{corrupt}
+      <button type="button" onClick={async()=>{
+        if(!await confirmDialog({title:'放弃损坏原文重建',message:'损坏原文会保留在诊断备份里，但当前记忆库将从空重建。确认放弃吗？建议先从备份恢复。',danger:true,confirmLabel:'放弃并重建'}))return
+        try{ resetCorruptCore(person); setState(readCoreState(person)); setNotice('已放弃损坏原文并重建空记忆库，原文保留在诊断备份。') }catch(e){ fail(e) }
+      }}>放弃损坏原文重建</button></p>}
     {notice&&<p role="status">{notice}</p>}
     {error&&<p role="alert">{error}</p>}
     {state.migrationReport&&<details><summary>迁移报告</summary><pre>{JSON.stringify(state.migrationReport,null,2)}</pre></details>}
@@ -232,7 +264,7 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
     </section>
 
     {latentConn&&<section aria-label="Latent 一次性导入"><h3>Latent 一次性导入</h3>
-      <p>检测到旧 Latent 连接。内容在云端、本机零副本：先一次性导入进新记忆库，成功后自动退役连接；导入失败不删连接，可重试。</p>
+      <p>检测到旧 Latent 连接。内容在云端、本机零副本：先一次性导入进新记忆库；拼凑检索无法证明全量，导入不完整时会明示并经你二次确认才删连接，失败/0条不删连接可重试。</p>
       <button type="button" disabled={!!busy} onClick={()=>void importLatent()}>{busy==='latent'?'导入中…':'一次性导入并退役'}</button>
       <button type="button" disabled={!!busy} onClick={()=>void abandonLatent()}>放弃内容并删除连接</button>
     </section>}

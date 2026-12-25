@@ -115,13 +115,37 @@ export function scanCorrectionSources({card,records=[],extraTexts=[]}={}){
 }
 
 // ---------- 记录库 ----------
+// 等级判定深扫：L3 标记常嵌在 currentState/source/history/state 里，
+// 只看顶层会把私密降级成 L1 进群聊。正文类字段不扫（文本里提到
+// 「私密」不等于等级），只认等级字段与 tags。
+export const LEVEL_RANK={L1:1,L2:2,L3:3}
+const LEVEL_FIELDS=['level','privacyLevel','privacy_level','privacy','sensitivity','category','scope']
+const L3_NAMES=new Set(['l3','l3_intimate','intimate_boundary','亲密边界','私密边界','亲密偏好','私密偏好','高度私密','成人向','intimate'])
+export function levelOfLegacy(e={},depth=0){
+  if(!e||typeof e!=='object'||depth>6)return 'L1'
+  let best='L1'
+  const consider=v=>{
+    const raw=str(v).toLowerCase();if(!raw)return
+    if(L3_NAMES.has(raw)||raw.includes('l3_intimate'))best='L3'
+    else if(best!=='L3'&&(raw==='l2'||raw.includes('l2_personal')))best='L2'
+  }
+  if(Array.isArray(e)){for(const v of e){const l=levelOfLegacy(v,depth+1);if(LEVEL_RANK[l]>LEVEL_RANK[best])best=l}return best}
+  for(const f of LEVEL_FIELDS)consider(e[f])
+  if(Array.isArray(e.tags))for(const t of e.tags)consider(t)
+  for(const [k,v] of Object.entries(e)){
+    if(['text','content','summary','title','statement','quote','coreQuote'].includes(k))continue
+    if(v&&typeof v==='object'){const l=levelOfLegacy(v,depth+1);if(LEVEL_RANK[l]>LEVEL_RANK[best])best=l}
+  }
+  return best
+}
+const levelOfRow=r=>{const deep=levelOfLegacy(r);return LEVEL_RANK[deep]>LEVEL_RANK[['L1','L2','L3'].includes(r?.level)?r.level:'L1']?deep:(['L1','L2','L3'].includes(r?.level)?r.level:'L1')}
 export function blankMemoryState(){return {records:[],unresolved:[],threads:[],notes:[],tombstones:[],surfaced:{},rejected:[],migratedAt:null,migrationReport:null}}
 export function normalizeMemoryState(raw){
   const s=blankMemoryState();if(!raw||typeof raw!=='object')return s
-  s.records=Array.isArray(raw.records)?raw.records.filter(r=>r&&r.id&&str(r.text)).map(r=>({state:'current',level:'L1',hits:0,...r,text:str(r.text)})):[]
-  s.unresolved=Array.isArray(raw.unresolved)?raw.unresolved.filter(u=>u&&u.id&&str(u.text)):[]
-  s.threads=Array.isArray(raw.threads)?raw.threads.filter(t=>t&&t.id):[]
-  s.notes=Array.isArray(raw.notes)?raw.notes.filter(n=>n&&n.id):[]
+  s.records=Array.isArray(raw.records)?raw.records.filter(r=>r&&r.id&&str(r.text)).map(r=>({state:'current',hits:0,...r,level:levelOfRow(r),text:str(r.text)})):[]
+  s.unresolved=Array.isArray(raw.unresolved)?raw.unresolved.filter(u=>u&&u.id&&str(u.text)).map(u=>({...u,level:levelOfRow(u)})):[]
+  s.threads=Array.isArray(raw.threads)?raw.threads.filter(t=>t&&t.id).map(t=>({...t,level:levelOfRow(t)})):[]
+  s.notes=Array.isArray(raw.notes)?raw.notes.filter(n=>n&&n.id).map(n=>({...n,level:levelOfRow(n)})):[]
   s.tombstones=Array.isArray(raw.tombstones)?raw.tombstones.filter(t=>t&&(t.fingerprint||t.legacyId||t.prints)):[]
   s.surfaced=raw.surfaced&&typeof raw.surfaced==='object'&&!Array.isArray(raw.surfaced)?raw.surfaced:{}
   s.rejected=Array.isArray(raw.rejected)?[...new Set(raw.rejected.filter(x=>typeof x==='string'))].slice(-5000):[]
@@ -131,7 +155,65 @@ export function normalizeMemoryState(raw){
 }
 export const fingerprint=text=>{let h=5381;const t=str(text);for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))>>>0;return 'fp'+h.toString(36)+'_'+t.length}
 const normText=t=>str(t).replace(/[，。！？、,.!?\s]/g,'')
-const isDestroyed=(s,text)=>s.tombstones.some(t=>t.fingerprint===fingerprint(text)||(t.norm&&normText(text).includes(t.norm)))
+// 销毁 prints（滑窗哈希，只存哈希不存原文）：改述副本共享 ≥8 字片段
+// 也拦截。窗口带长度标记 s<长度>.<哈希>，旧存量无标记哈希（10 字窗
+// 或 6–9 字整段）继续认。destroyPropagation 复用此处，不双份逻辑。
+const printNormalize=t=>String(t||'').normalize('NFKC').toLowerCase().replace(/\s+/gu,'')
+export function destroyedWindowHash(text){
+  let a=2166136261,b=2166136261
+  for(let i=0;i<text.length;i++){
+    a=Math.imul(a^text.charCodeAt(i),16777619)>>>0
+    b=Math.imul(b^text.charCodeAt(text.length-1-i),16777619)>>>0
+  }
+  return a.toString(36)+'.'+b.toString(36)
+}
+const printLengthsCache=new WeakMap()
+function printLengths(prints){
+  let cached=printLengthsCache.get(prints)
+  if(cached)return cached
+  const tagged=new Set();let legacy=false
+  for(const p of prints){
+    const m=/^s(\d+)\./.exec(p)
+    if(m)tagged.add(Number(m[1]))
+    else if(!p.startsWith('src.'))legacy=true
+  }
+  cached={tagged:[...tagged].filter(len=>len>=2&&len<=64),legacy}
+  printLengthsCache.set(prints,cached)
+  return cached
+}
+export function textMatchesDestroyedPrints(text,prints){
+  if(!prints?.size)return false
+  const normalized=printNormalize(text)
+  if(normalized.length<2)return false
+  const {tagged,legacy}=printLengths(prints)
+  for(const len of tagged){
+    if(len>normalized.length)continue
+    for(let i=0;i+len<=normalized.length;i++)
+      if(prints.has('s'+len+'.'+destroyedWindowHash(normalized.slice(i,i+len))))return true
+  }
+  if(legacy){
+    for(let len=6;len<=10&&len<=normalized.length;len++)
+      for(let i=0;i+len<=normalized.length;i++)
+        if(prints.has(destroyedWindowHash(normalized.slice(i,i+len))))return true
+  }
+  return false
+}
+export const tombstonePrints=s=>new Set((s.tombstones||[]).flatMap(t=>Array.isArray(t.prints)?t.prints:[]))
+export function destroyedPrintsForTexts(texts){
+  const phrases=new Set()
+  const sentences=(texts||[]).flatMap(t=>String(t||'').split(/[。！？；;\n]+/u)).map(x=>x.trim()).filter(Boolean)
+  for(const sentence of sentences)if(printNormalize(sentence).length>=6)phrases.add(sentence)
+  if(!phrases.size)for(const sentence of sentences)if(printNormalize(sentence).length>=2)phrases.add(sentence)
+  const prints=new Set()
+  for(const phrase of phrases){
+    const text=printNormalize(phrase)
+    if(text.length<10){prints.add('s'+text.length+'.'+destroyedWindowHash(text));continue}
+    for(let i=0;i+8<=text.length;i++)prints.add('s8.'+destroyedWindowHash(text.slice(i,i+8)))
+    for(let i=0;i+10<=text.length;i++)prints.add(destroyedWindowHash(text.slice(i,i+10)))
+  }
+  return [...prints].slice(0,8000)
+}
+const isDestroyed=(s,text,prints=tombstonePrints(s))=>s.tombstones.some(t=>t.fingerprint===fingerprint(text)||(t.norm&&normText(text).includes(t.norm)))||textMatchesDestroyedPrints(text,prints)
 // 助手判断后写回：正文+当下状态；销毁过的永不复活；10分钟内同文去重
 export function appendRecord(state,opts={}){
   return appendRecordRaw(normalizeMemoryState(state),opts)
@@ -170,15 +252,13 @@ export function correctRecord(state,id,{text='',reason='',at}={}){
 export function cleanupRecord(state,id,{destroy=false,reason='',at}={}){
   const s=normalizeMemoryState(state);const r=s.records.find(x=>x.id===id)
   if(!r)return{state:s,removed:null}
-  if(destroy){s.tombstones.push({fingerprint:fingerprint(r.text),norm:normText(r.text),...(r.legacyId?{legacyId:r.legacyId}:{}),at:nowIso(at),reason:str(reason)})
-    const norm=normText(r.text)
-    s.records=s.records.filter(x=>x.id!==id&&!(norm&&normText(x.text).includes(norm)))
-    for(const x of s.records){x.chain=(x.chain||[]).filter(c=>!(norm&&normText(c.text).includes(norm)));if(norm&&normText(x.currentState).includes(norm))x.currentState='';if(norm&&normText(x.summary).includes(norm))x.summary=x.text.slice(0,80)}
-    s.notes=s.notes.filter(n=>!(norm&&normText(n.text).includes(norm)))
-    s.unresolved=s.unresolved.filter(u=>!(norm&&normText(u.text).includes(norm)))
-    s.threads=s.threads.filter(t=>!(norm&&normText(t.text).includes(norm)))
+  if(destroy){
+    const prints=destroyedPrintsForTexts([r.text,r.currentState,r.summary,...(r.chain||[]).map(c=>c.text)])
+    s.tombstones.push({fingerprint:fingerprint(r.text),norm:normText(r.text),prints,...(r.legacyId?{legacyId:r.legacyId}:{}),at:nowIso(at),reason:str(reason)})
+    s.records=s.records.filter(x=>x.id!==id)
     delete s.surfaced[id]
-    return{state:s,removed:r,destroyed:true}}
+    // prints scrub：同文/改述/便条/未解决/线索/链一并清，不留副本
+    return{state:scrubDestroyed(s),removed:r,destroyed:true}}
   r.state='trashed';r.trashedAt=nowIso(at);return{state:s,removed:r}
 }
 export function restoreRecord(state,id){
@@ -188,27 +268,27 @@ export function restoreRecord(state,id){
 }
 
 // ---------- 未解决清单：他自己记、自己划 ----------
-export function unresolvedOp(state,{action,text='',id='',by='',at}={}){
+export function unresolvedOp(state,{action,text='',id='',by='',at,level='L1'}={}){
   const s=normalizeMemoryState(state)
   if(action==='add'){const body=str(text);if(!body)throw new Error('未解决事项不能为空')
     const dup=s.unresolved.find(u=>u.status==='open'&&u.text===body);if(dup)return{state:s,item:dup,deduped:true}
-    const item={id:newMemoryId('open'),text:body,status:'open',by:str(by),createdAt:nowIso(at)};s.unresolved.push(item);return{state:s,item}}
+    const item={id:newMemoryId('open'),text:body,status:'open',by:str(by),level:levelOfLegacy({level}),createdAt:nowIso(at)};s.unresolved.push(item);return{state:s,item}}
   if(action==='close'){const u=s.unresolved.find(x=>x.id===id||x.text===str(text));if(!u)return{state:s,item:null}
     u.status='closed';u.closedAt=nowIso(at);return{state:s,item:u}}
   return{state:s,items:s.unresolved.filter(u=>u.status==='open')}
 }
 
 // ---------- 会话线索 ----------
-export function threadClose(state,{text,at}={}){
+export function threadClose(state,{text,at,level='L1'}={}){
   const s=normalizeMemoryState(state);const body=str(text);if(!body)throw new Error('线索不能为空')
-  const thread={id:newMemoryId('thread'),text:body,at:nowIso(at)};s.threads.push(thread);s.threads=s.threads.slice(-400)
+  const thread={id:newMemoryId('thread'),text:body,level:levelOfLegacy({level}),at:nowIso(at)};s.threads.push(thread);s.threads=s.threads.slice(-400)
   return{state:s,thread}
 }
 
 // ---------- 便条：人写，助手判断回话 ----------
-export function addNote(state,{text,at}={}){
+export function addNote(state,{text,at,level='L1'}={}){
   const s=normalizeMemoryState(state);const body=str(text);if(!body)throw new Error('便条不能为空')
-  const note={id:newMemoryId('note'),text:body,status:'pending',at:nowIso(at)};s.notes.push(note);return{state:s,note}
+  const note={id:newMemoryId('note'),text:body,status:'pending',level:levelOfLegacy({level}),at:nowIso(at)};s.notes.push(note);return{state:s,note}
 }
 export function replyNote(state,id,{reply,applied=false,at}={}){
   const s=normalizeMemoryState(state);const n=s.notes.find(x=>x.id===id)
@@ -225,7 +305,7 @@ export function lexicalScore(query,text){
   let hit=0;for(const b of qb)if(tb.has(b))hit++
   return hit/qb.size
 }
-export function searchRecords(state,{query='',limit=8,includeHistory=false,allowL3=true,vectorScores=null,vectorFloor=0.55}={}){
+export function searchRecords(state,{query='',limit=8,includeHistory=false,allowL3=false,vectorScores=null,vectorFloor=0.55}={}){
   const s=normalizeMemoryState(state)
   const pool=s.records.filter(r=>(includeHistory?['current','superseded','archived'].includes(r.state):r.state==='current')&&(allowL3||r.level!=='L3'))
   const scored=pool.map(r=>{
@@ -240,7 +320,7 @@ export function searchRecords(state,{query='',limit=8,includeHistory=false,allow
     ...(includeHistory&&x.record.chain?.length?{history:x.record.chain}:{})}))
 }
 // 自动浮现：够格才递，留空优先；当天新事静默；一本冷却账
-export function surfaceRecords(state,{query='',at,allowL3=true,vectorScores=null,floor=0.35,silenceMinutes=120,cooldownHours=24}={}){
+export function surfaceRecords(state,{query='',at,allowL3=false,vectorScores=null,floor=0.35,silenceMinutes=120,cooldownHours=24}={}){
   const s=normalizeMemoryState(state);const t=at??Date.now()
   const hits=searchRecords(s,{query,limit:6,allowL3,vectorScores})
   const out=[]
@@ -256,12 +336,13 @@ export function surfaceRecords(state,{query='',at,allowL3=true,vectorScores=null
   return{state:s,surfaced:out}
 }
 // 换窗召回：未回便条+未解决+上次线索+新近记录
-export function sessionStart(state,{allowL3=true,limit=5}={}){
+export function sessionStart(state,{allowL3=false,limit=5}={}){
   const s=normalizeMemoryState(state)
+  const allowed=x=>allowL3||x.level!=='L3'
   return{
-    notes:s.notes.filter(n=>n.status==='pending'),
-    unresolved:s.unresolved.filter(u=>u.status==='open'),
-    thread:s.threads[s.threads.length-1]||null,
+    notes:s.notes.filter(n=>n.status==='pending'&&allowed(n)),
+    unresolved:s.unresolved.filter(u=>u.status==='open'&&allowed(u)),
+    thread:[...s.threads].reverse().find(allowed)||null,
     recent:s.records.filter(r=>r.state==='current'&&(allowL3||r.level!=='L3')).slice(-limit).reverse()
       .map(r=>({id:r.id,text:r.text,currentState:r.currentState,level:r.level})),
   }
@@ -274,42 +355,108 @@ export function sessionStartContext(state,opts={}){
   if(x.recent.length&&!lean)lines.push('【最近记下的】\n'+x.recent.map(r=>`- ${r.text}${r.currentState?'（当下：'+r.currentState+'）':''}`).join('\n'))
   return lines.join('\n\n')
 }
+// 旧中期/画像真实形状：midTerm 是 {days:{date:{detail,highlights,events}}}
+// 或数组；profileTraits 是 {traits:[...]} 或数组。备份/迁移共用一处解析。
+export function summariesFromLegacyMidTerm(value){
+  if(Array.isArray(value))return value.filter(x=>x&&typeof x==='object')
+  if(value?.days&&typeof value.days==='object'){
+    const out=[]
+    for(const [date,day] of Object.entries(value.days)){
+      const text=[day?.detail,...(Array.isArray(day?.highlights)?day.highlights:[])].filter(Boolean).join('；')
+      if(text)out.push({date,text,level:day?.level,privacyLevel:day?.privacyLevel||day?.privacy_level})
+      for(const ev of Array.isArray(day?.events)?day.events:[])
+        if(ev?.text)out.push({date,text:ev.text,level:ev.level,privacyLevel:ev.privacyLevel||ev.privacy_level})
+    }
+    return out
+  }
+  if(Array.isArray(value?.summaries))return value.summaries
+  return []
+}
+export function traitsFromLegacyProfile(value){
+  if(Array.isArray(value))return value
+  if(Array.isArray(value?.traits))return value.traits
+  return []
+}
 // ---------- 全量迁移映射（旧管线 → core 唯一源） ----------
 // lifecycle: active→current, archived→archived, candidate→candidate(待确认),
 // rejected→指纹清单不复活, retracted/superseded→留链状态, 未完→未解决,
 // 中期摘要→线索, 画像→便条(助手判断), 墓碑指纹并入, L3 不降级, 锚点/时间保留。
-const LEVEL_RANK={L1:1,L2:2,L3:3}
-export const levelOfLegacy=(e={})=>{
-  const raw=str(e.level||e.privacyLevel||e.privacy_level||e.privacy||e.sensitivity||e.category||e.scope).toLowerCase()
-  if(raw==='l3'||raw.includes('l3_intimate')||['亲密边界','私密边界','亲密偏好','私密偏好','高度私密','成人向','intimate_boundary'].includes(raw))return 'L3'
-  if(raw==='l2'||raw.includes('l2_personal'))return 'L2'
-  return 'L1'
-}
 const timeMs=v=>{const t=typeof v==='number'?v:Date.parse(v||'');return Number.isFinite(t)&&t>0?t:undefined}
+// 状态合并：时间优先（新状态不被旧秩覆盖），但终局墓碑优先——
+// retracted/superseded 是「记错/已被取代」，旧副本再新也不复活。
+const STATE_RANK={current:0,candidate:1,archived:2,superseded:3,retracted:4,trashed:5}
+const TERMINAL_STATES=new Set(['retracted','superseded'])
+export function pickRecordState(aState,aTime,bState,bTime){
+  const a=aState||'current',b=bState||'current'
+  if(a===b)return a
+  const aTerm=TERMINAL_STATES.has(a),bTerm=TERMINAL_STATES.has(b)
+  if(aTerm!==bTerm)return aTerm?a:b
+  const at=Number(aTime)||0,bt=Number(bTime)||0
+  if(at&&bt&&at!==bt)return at>bt?a:b
+  if(at&&!bt)return a
+  if(bt&&!at)return b
+  return (STATE_RANK[a]??0)>=(STATE_RANK[b]??0)?a:b
+}
+// 墓碑去重合并：同 legacyId/fingerprint/norm 并成一条，prints/norm
+// 取并集不丢；纯 prints 墓碑并成一条。
+export function mergeTombstones(list){
+  const byKey=new Map();const printsOnly=[]
+  for(const t of list||[]){
+    if(!t||typeof t!=='object')continue
+    const key=t.legacyId?'legacy:'+t.legacyId:t.fingerprint?'fp:'+t.fingerprint:''
+    if(!key){printsOnly.push(t);continue}
+    const old=byKey.get(key)
+    if(!old){byKey.set(key,{...t,prints:Array.isArray(t.prints)?[...t.prints]:undefined});continue}
+    const merged={...old,...t}
+    merged.prints=[...new Set([...(old.prints||[]),...(t.prints||[])])].slice(0,20000)
+    if(!merged.prints.length)delete merged.prints
+    merged.norm=old.norm&&t.norm?(old.norm.length>=t.norm.length?old.norm:t.norm):old.norm||t.norm
+    if(!merged.norm)delete merged.norm
+    merged.fingerprint=old.fingerprint||t.fingerprint
+    if(!merged.fingerprint)delete merged.fingerprint
+    merged.legacyId=old.legacyId||t.legacyId
+    if(!merged.legacyId)delete merged.legacyId
+    byKey.set(key,merged)
+  }
+  const out=[...byKey.values()]
+  if(printsOnly.length){
+    const prints=[...new Set(printsOnly.flatMap(t=>Array.isArray(t.prints)?t.prints:[]))].slice(0,20000)
+    const norms=printsOnly.map(t=>t.norm).filter(Boolean)
+    out.push({...(prints.length?{prints}:{}),...(norms.length?{norm:norms.sort((x,y)=>y.length-x.length)[0]}:{}),at:printsOnly.map(t=>t.at).filter(Boolean).sort().at(-1)||nowIso()})
+  }
+  return out
+}
+const parseMaybeJson=v=>{if(typeof v!=='string')return v;try{return JSON.parse(v)}catch{return v}}
 export const anchorOfLegacy=(e={})=>{
-  if(e.anchor&&typeof e.anchor==='object')return e.anchor
-  const src=e.source&&typeof e.source==='object'?e.source:{}
-  const conversationId=e.conversationId||e.sourceConversationId||src.sessionId||src.conversationId||''
-  const messageId=e.messageId||src.startMessageId||src.messageId||(Array.isArray(e.sourceMessageIds)?e.sourceMessageIds[0]:'')||''
-  const at=e.occurredAt||src.occurredAt||e.createdAt||''
+  const anchor=parseMaybeJson(e.anchor)
+  if(anchor&&typeof anchor==='object')return anchor
+  const srcRaw=parseMaybeJson(e.source)
+  const src=srcRaw&&typeof srcRaw==='object'?srcRaw:{}
+  const conversationId=e.conversationId||e.conversation_id||e.sourceConversationId||e.source_conversation_id||src.sessionId||src.session_id||src.conversationId||src.conversation_id||''
+  const sourceIds=parseMaybeJson(e.sourceMessageIds||e.source_message_ids)
+  const messageId=e.messageId||e.message_id||src.startMessageId||src.start_message_id||src.messageId||src.message_id||(Array.isArray(sourceIds)?sourceIds[0]:'')||''
+  const at=e.occurredAt||e.occurred_at||src.occurredAt||src.occurred_at||e.createdAt||e.created_at||''
+  const quote=src.coreQuote||src.core_quote||e.coreQuote||e.core_quote
   if(!conversationId&&!messageId&&!at)return null
-  return {conversationId:String(conversationId||''),messageId:String(messageId||''),...(at?{at:String(at)}:{}),...(src.coreQuote?{quote:String(src.coreQuote).slice(0,300)}:{})}
+  return {conversationId:String(conversationId||''),messageId:String(messageId||''),...(at?{at:String(at)}:{}),...(quote?{quote:String(quote).slice(0,300)}:{})}
 }
 const legacyText=e=>str(e?.text||e?.content||e?.summary||e?.statement||e?.title)
-export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[],latentRecords=[],tombstones=[],destroyedIds=[],destroyedPrints=[],existing=null,at}={}){
+export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[],relations=[],latentRecords=[],tombstones=[],destroyedIds=[],destroyedPrints=[],existing=null,at}={}){
   let s=existing?normalizeMemoryState(existing):blankMemoryState()
-  const conflicts=[];const report={records:0,archived:0,candidate:0,superseded:0,retracted:0,rejected:0,unresolved:0,threads:0,notes:0,tombstones:0,skippedDestroyed:0,skippedDuplicate:0,latent:0}
+  const conflicts=[];const report={records:0,archived:0,candidate:0,superseded:0,retracted:0,rejected:0,unresolved:0,threads:0,notes:0,relations:0,tombstones:0,skippedDestroyed:0,skippedDuplicate:0,latent:0}
   // 墓碑先行：销毁过的永不因迁移复活
   const deadIds=new Set(destroyedIds.map(String))
   for(const t of tombstones||[]){
     const row=typeof t==='string'?{fingerprint:t}:t
-    if(!row||(!row.fingerprint&&!row.legacyId&&!row.id))continue
+    if(!row||(!row.fingerprint&&!row.legacyId&&!row.id&&!row.memoryId&&!row.norm&&!row.prints))continue
     const legacyId=row.legacyId||row.id||row.memoryId
     if(legacyId)deadIds.add(String(legacyId))
-    if(!s.tombstones.some(x=>(row.fingerprint&&x.fingerprint===row.fingerprint)||(legacyId&&x.legacyId===legacyId))){
-      s.tombstones.push({...(row.fingerprint?{fingerprint:row.fingerprint}:{}),...(row.norm?{norm:row.norm}:{}),...(legacyId?{legacyId:String(legacyId)}:{}),at:row.at||row.destroyedAt||nowIso(at)});report.tombstones++
-    }
+    s.tombstones.push({...(row.fingerprint?{fingerprint:row.fingerprint}:{}),...(row.norm?{norm:row.norm}:{}),
+      ...(Array.isArray(row.prints)&&row.prints.length?{prints:row.prints.filter(x=>typeof x==='string')}:{}),
+      ...(legacyId?{legacyId:String(legacyId)}:{}),at:row.at||row.destroyedAt||nowIso(at)})
+    report.tombstones++
   }
+  s.tombstones=mergeTombstones(s.tombstones)
   for(const id of deadIds)
     if(!s.tombstones.some(x=>x.legacyId===id)){s.tombstones.push({legacyId:id,at:nowIso(at)});report.tombstones++}
   if(Array.isArray(destroyedPrints)&&destroyedPrints.length){
@@ -329,46 +476,56 @@ export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[]
     if(legacyId&&deadIds.has(legacyId)){report.skippedDestroyed++;return null}
     if(isDestroyed(s,body)){report.skippedDestroyed++;return null}
     const lifecycle=str(e.lifecycle||e.state||'active').toLowerCase()
-    const factState=str(e.factState||'').toLowerCase()
+    const factState=str(e.factState||e.fact_state||'').toLowerCase()
+    const title0=str(e.title);const fullText=title0&&body!==title0&&!body.startsWith(title0)?title0+'：'+body:body
     if(lifecycle==='rejected'||factState==='rejected'){
-      const fp=fingerprint(body);if(!s.rejected.includes(fp))s.rejected.push(fp);report.rejected++;return null
+      for(const fp of [fingerprint(body),fingerprint(fullText)])if(!s.rejected.includes(fp))s.rejected.push(fp)
+      report.rejected++;return null
     }
-    if(s.rejected.includes(fingerprint(body))&&source!=='latent'){report.rejected++;return null}
+    // rejected 不分来源：Latent/旧备份/文件导入一律不复活
+    if(s.rejected.includes(fingerprint(body))||s.rejected.includes(fingerprint(fullText))){report.rejected++;return null}
     let recordState='current'
     if(factState==='retracted'||lifecycle==='retracted')recordState='retracted'
     else if(factState==='superseded'||lifecycle==='superseded')recordState='superseded'
-    else if(lifecycle==='archived'||e.manualArchive)recordState='archived'
+    else if(lifecycle==='archived'||e.manualArchive||e.manual_archive)recordState='archived'
     else if(lifecycle==='candidate'||lifecycle==='pending')recordState='candidate'
-    else if(lifecycle==='trashed'||e.deletedAt)recordState='trashed'
+    else if(lifecycle==='trashed'||e.deletedAt||e.deleted_at)recordState='trashed'
     const level=levelOfLegacy(e)
-    const existingRec=(legacyId&&byLegacy.get(legacyId))||byText.get(normText(body))
+    const existingRec=(legacyId&&byLegacy.get(legacyId))||byText.get(normText(body))||byText.get(normText(fullText))
     if(existingRec){
-      // 同文合并：等级只升不降，锚点补齐，状态以更「终局」为准
+      // 同文合并：等级只升不降，锚点补齐；状态时间优先、终局墓碑优先
       if(LEVEL_RANK[level]>LEVEL_RANK[existingRec.level||'L1'])existingRec.level=level
       if(!existingRec.anchor)existingRec.anchor=anchorOfLegacy(e)
-      const rank={current:0,candidate:1,archived:2,superseded:3,retracted:4,trashed:5}
-      if((rank[recordState]??0)>(rank[existingRec.state]??0))existingRec.state=recordState
-      if(existingRec.text!==body||(existingRec.by&&existingRec.by!==source))conflicts.push({text:body,kept:existingRec.id,dropped:source})
+      const incomingTime=timeMs(e.updatedAt||e.updated_at||e.occurredAt||e.occurred_at||e.createdAt||e.created_at)
+      existingRec.state=pickRecordState(existingRec.state,existingRec.updatedAtMs||existingRec.createdAtMs,recordState,incomingTime)
+      if(incomingTime&&(incomingTime>(existingRec.updatedAtMs||0))){
+        existingRec.updatedAtMs=incomingTime
+        const csRaw=parseMaybeJson(e.currentState??e.current_state);const cs=str(csRaw?.summary||csRaw||'');if(cs)existingRec.currentState=cs
+        if(str(e.summary))existingRec.summary=str(e.summary)
+      }
+      if((existingRec.text!==body&&existingRec.text!==fullText)||(existingRec.by&&existingRec.by!==source))conflicts.push({text:body,kept:existingRec.id,dropped:source})
       report.skippedDuplicate++;return existingRec
     }
-    const created=timeMs(e.occurredAt||e.createdAt||e.at)||at||Date.now()
-    const title=str(e.title);const text=title&&body!==title&&!body.startsWith(title)?title+'：'+body:body
-    const r=appendRecordRaw(s,{text,currentState:str(e.currentState?.summary||e.currentState||''),summary:str(e.summary||''),level,
-      anchor:anchorOfLegacy(e),by:str(e.by||e.createdBy||source),at:created,legacyId:legacyId||undefined,recordState,
-      hits:Number(e.wakeCount||e.recallCount||e.hits)||0,
-      chain:Array.isArray(e.history)?e.history.slice(-20).map(h=>({id:String(h.id||''),text:str(h.state?.summary||h.text||''),reason:str(h.reason||''),at:h.changedAt||h.at||''})).filter(h=>h.text):[],
-      supersededBy:e.nextFactId||e.supersededBy||undefined})
+    const created=timeMs(e.occurredAt||e.occurred_at||e.createdAt||e.created_at||e.at)||at||Date.now()
+    const title=title0;const text=fullText
+    const csRaw=parseMaybeJson(e.currentState??e.current_state)
+    const historyRaw=parseMaybeJson(e.history)
+    const r=appendRecordRaw(s,{text,currentState:str(csRaw?.summary||csRaw||''),summary:str(e.summary||''),level,
+      anchor:anchorOfLegacy(e),by:str(e.by||e.createdBy||e.created_by||source),at:created,legacyId:legacyId||undefined,recordState,
+      hits:Number(e.wakeCount||e.wake_count||e.recallCount||e.recall_count||e.hits)||0,
+      chain:Array.isArray(historyRaw)?historyRaw.slice(-20).map(h=>({id:String(h.id||''),text:str(h.state?.summary||h.text||''),reason:str(h.reason||''),at:h.changedAt||h.changed_at||h.at||''})).filter(h=>h.text):[],
+      supersededBy:e.nextFactId||e.next_fact_id||e.supersededBy||undefined})
     s=r.state
     if(!r.record){if(r.rejected==='destroyed')report.skippedDestroyed++;return null}
-    if(e.updatedAt)r.record.updatedAtMs=timeMs(e.updatedAt)||r.record.updatedAtMs
+    if(e.updatedAt||e.updated_at)r.record.updatedAtMs=timeMs(e.updatedAt||e.updated_at)||r.record.updatedAtMs
     byText.set(normText(r.record.text),r.record);if(legacyId)byLegacy.set(legacyId,r.record)
     report.records++;if(recordState==='archived')report.archived++;if(recordState==='candidate')report.candidate++
     if(recordState==='superseded')report.superseded++;if(recordState==='retracted')report.retracted++
     // 未完线头 → 未解决清单（记录本身保留）
-    const work=str(e.ledgerWorkState||e.workState||'')
+    const work=str(e.ledgerWorkState||e.ledger_work_state||e.workState||e.work_state||'')
     const lifeOpen=e.life?.v===1&&!e.life.endedAt
     if((work==='open'||lifeOpen)&&recordState==='current'){
-      const u=unresolvedOp(s,{action:'add',text:(title||body).slice(0,300),by:source,at:created});s=u.state;if(!u.deduped)report.unresolved++
+      const u=unresolvedOp(s,{action:'add',text:(title||body).slice(0,300),by:source,at:created,level});s=u.state;if(!u.deduped)report.unresolved++
     }
     return r.record
   }
@@ -377,24 +534,45 @@ export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[]
   for(const ev of events||[]){
     const body=legacyText(ev);if(!body)continue
     if(ev.closed||ev.status==='closed'||ev.status==='done')addRecord(ev,'event-closed')
-    else{const u=unresolvedOp(s,{action:'add',text:body.slice(0,300),by:'event',at:timeMs(ev.createdAt||ev.at)||at});s=u.state;if(!u.deduped)report.unresolved++}
+    else if(!isDestroyed(s,body)&&!s.rejected.includes(fingerprint(body))){const u=unresolvedOp(s,{action:'add',text:body.slice(0,300),by:'event',at:timeMs(ev.createdAt||ev.created_at||ev.at)||at,level:levelOfLegacy(ev)});s=u.state;if(!u.deduped)report.unresolved++}
   }
   for(const sm of summaries||[]){
     const body=str(sm.text||sm.summary||sm.detail);if(!body)continue
+    if(isDestroyed(s,body)||s.rejected.includes(fingerprint(body)))continue
     const label=sm.date?`[历史摘要 ${sm.date}] `:'[历史摘要] '
-    if(s.threads.some(t=>t.text===label+body))continue
-    const r=threadClose(s,{text:(label+body).slice(0,4000),at:timeMs(sm.at||sm.date)||at});s=r.state;report.threads++
+    const level=levelOfLegacy(sm)
+    const dupThread=s.threads.find(t=>t.text===label+body)
+    if(dupThread){if(LEVEL_RANK[level]>LEVEL_RANK[dupThread.level||'L1'])dupThread.level=level;continue}
+    const r=threadClose(s,{text:(label+body).slice(0,4000),at:timeMs(sm.at||sm.date)||at,level});s=r.state;report.threads++
+  }
+  // 记忆关系 → 线索（保两端 id/类型/等级，不静默丢表）
+  for(const rel of relations||[]){
+    if(!rel||typeof rel!=='object')continue
+    const from=str(rel.fromId||rel.from_id||rel.sourceId||rel.source_id||rel.from||rel.memoryId||rel.memory_id)
+    const to=str(rel.toId||rel.to_id||rel.targetId||rel.target_id||rel.to||rel.relatedId||rel.related_id)
+    const kind=str(rel.type||rel.kind||rel.relation||rel.label||'关联')
+    const body=str(rel.text||rel.content||rel.summary)||(from||to?`[记忆关系] ${from||'?'} —${kind}→ ${to||'?'}`:'')
+    if(!body||isDestroyed(s,body)||s.rejected.includes(fingerprint(body)))continue
+    if(s.threads.some(t=>t.text===body))continue
+    const r=threadClose(s,{text:body.slice(0,1000),at:timeMs(rel.createdAt||rel.created_at||rel.at)||at,level:levelOfLegacy(rel)});s=r.state;report.relations++;report.threads++
   }
   const traitCandidates=[]
   for(const t of traits||[]){
     const body=str(t.statement||t.text);if(!body)continue
     traitCandidates.push(body)
-    if(t.deletedAt||t.status==='rejected')continue
     const noteText='[画像候选·请判断] '+body
-    if(s.notes.some(n=>n.text===noteText))continue
-    const r=addNote(s,{text:noteText,at:timeMs(t.updatedAt||t.createdAt)||at});s=r.state;report.notes++
+    if(t.deletedAt||t.deleted_at||t.status==='rejected'){
+      for(const fp of [fingerprint(body),fingerprint(noteText)])if(!s.rejected.includes(fp))s.rejected.push(fp)
+      report.rejected++;continue
+    }
+    if(isDestroyed(s,body)||s.rejected.includes(fingerprint(body))||s.rejected.includes(fingerprint(noteText)))continue
+    const level=levelOfLegacy(t)
+    const dupNote=s.notes.find(n=>n.text===noteText)
+    if(dupNote){if(LEVEL_RANK[level]>LEVEL_RANK[dupNote.level||'L1'])dupNote.level=level;continue}
+    const r=addNote(s,{text:noteText,at:timeMs(t.updatedAt||t.updated_at||t.createdAt||t.created_at)||at,level});s=r.state;report.notes++
   }
-  s=enforceCoreCaps(s)
+  // 终局 scrub：本轮新登记的 rejected/墓碑把已有副本一并清掉
+  s=enforceCoreCaps(scrubDestroyed(s))
   s.migratedAt=nowIso(at);s.migrationReport={...report,conflicts:conflicts.length,at:s.migratedAt}
   return{state:s,conflicts,traitCandidates,report}
 }
@@ -404,7 +582,11 @@ export function scrubDestroyed(state){
   const norms=s.tombstones.map(t=>t.norm).filter(Boolean)
   const fps=new Set(s.tombstones.map(t=>t.fingerprint).filter(Boolean))
   const legacyIds=new Set(s.tombstones.map(t=>t.legacyId).filter(Boolean))
-  const hit=text=>{const n=normText(text);return fps.has(fingerprint(text))||norms.some(x=>x&&n.includes(x))}
+  const prints=tombstonePrints(s)
+  const rejected=new Set(s.rejected)
+  // 墓碑（指纹/norm/prints 改述）+ rejected 指纹一律 scrub：
+  // 合并/迁移/落盘都走这里，被拒与已销毁不经任何一路复活。
+  const hit=text=>{if(!str(text))return false;const n=normText(text);return fps.has(fingerprint(text))||rejected.has(fingerprint(text))||norms.some(x=>x&&n.includes(x))||textMatchesDestroyedPrints(text,prints)}
   s.records=s.records.filter(r=>!(r.legacyId&&legacyIds.has(r.legacyId))&&!hit(r.text))
   for(const r of s.records){r.chain=(r.chain||[]).filter(c=>!hit(c.text));if(hit(r.currentState))r.currentState='';if(hit(r.summary))r.summary=r.text.slice(0,80)}
   s.notes=s.notes.filter(n=>!hit(n.text)&&!hit(n.reply||''))
@@ -443,21 +625,25 @@ export function enforceCoreCaps(state){
 export function mergeCoreStates(a,b){
   const left=normalizeMemoryState(a),right=normalizeMemoryState(b)
   let s={...blankMemoryState(),
-    tombstones:[...left.tombstones,...right.tombstones.filter(t=>!left.tombstones.some(x=>x.fingerprint===t.fingerprint&&x.legacyId===t.legacyId))],
-    rejected:[...new Set([...left.rejected,...right.rejected])],
+    tombstones:mergeTombstones([...left.tombstones,...right.tombstones]),
+    rejected:[...new Set([...left.rejected,...right.rejected])].slice(-5000),
     migratedAt:right.migratedAt||left.migratedAt,migrationReport:right.migrationReport||left.migrationReport}
-  const rank={current:0,candidate:1,archived:2,superseded:3,retracted:4,trashed:5}
   const byKey=new Map()
   for(const r of [...left.records,...right.records]){
     const key=r.legacyId?'legacy:'+r.legacyId:'text:'+normText(r.text)
     const old=byKey.get(key)
     if(!old){byKey.set(key,{...r});continue}
-    const newer=(r.updatedAtMs||r.createdAtMs||0)>=(old.updatedAtMs||old.createdAtMs||0)?r:old
-    const merged={...old,...newer}
+    const oldTime=old.updatedAtMs||old.createdAtMs||0,rTime=r.updatedAtMs||r.createdAtMs||0
+    const newer=rTime>=oldTime?r:old
+    const merged={...old,...newer,id:old.id}
     merged.level=LEVEL_RANK[r.level||'L1']>LEVEL_RANK[old.level||'L1']?r.level:old.level
-    merged.state=(rank[r.state]??0)>(rank[old.state]??0)?r.state:old.state
-    merged.anchor=merged.anchor||old.anchor||r.anchor
+    // 状态时间优先、终局墓碑优先：旧 archived/trashed 秩不再覆盖新 current
+    merged.state=pickRecordState(old.state,oldTime,r.state,rTime)
+    merged.anchor=newer.anchor||old.anchor||r.anchor
     merged.hits=Math.max(old.hits||0,r.hits||0)
+    merged.createdAtMs=Math.min(old.createdAtMs||Infinity,r.createdAtMs||Infinity)
+    if(!Number.isFinite(merged.createdAtMs))delete merged.createdAtMs
+    merged.updatedAtMs=Math.max(oldTime,rTime)||undefined
     merged.chain=[...(old.chain||[]),...(r.chain||[])].filter((c,i,arr)=>arr.findIndex(x=>x.text===c.text)===i).slice(-20)
     byKey.set(key,merged)
   }
@@ -465,14 +651,26 @@ export function mergeCoreStates(a,b){
   const unresolved=new Map()
   for(const u of [...left.unresolved,...right.unresolved]){
     const key=normText(u.text);const old=unresolved.get(key)
-    if(!old||(u.status==='closed'&&old.status!=='closed'))unresolved.set(key,u)
+    if(!old){unresolved.set(key,{...u});continue}
+    const oldTime=timeMs(old.closedAt||old.createdAt)||0,uTime=timeMs(u.closedAt||u.createdAt)||0
+    const winner=uTime>oldTime?u:uTime<oldTime?old:(u.status==='closed'&&old.status!=='closed'?u:old)
+    unresolved.set(key,{...winner,level:LEVEL_RANK[u.level||'L1']>LEVEL_RANK[old.level||'L1']?u.level:old.level})
   }
   s.unresolved=[...unresolved.values()]
   const notes=new Map()
-  for(const n of [...left.notes,...right.notes]){const old=notes.get(n.id);if(!old||(n.status==='replied'&&old.status!=='replied'))notes.set(n.id,n)}
+  for(const n of [...left.notes,...right.notes]){
+    const old=notes.get(n.id)
+    if(!old){notes.set(n.id,{...n});continue}
+    const oldTime=timeMs(old.repliedAt||old.at)||0,nTime=timeMs(n.repliedAt||n.at)||0
+    const winner=nTime>oldTime?n:nTime<oldTime?old:(n.status==='replied'&&old.status!=='replied'?n:old)
+    notes.set(n.id,{...winner,level:LEVEL_RANK[n.level||'L1']>LEVEL_RANK[old.level||'L1']?n.level:old.level})
+  }
   s.notes=[...notes.values()]
   const threads=new Map()
-  for(const t of [...left.threads,...right.threads])threads.set(t.text,t)
+  for(const t of [...left.threads,...right.threads]){
+    const old=threads.get(t.text)
+    if(!old||LEVEL_RANK[t.level||'L1']>LEVEL_RANK[old.level||'L1'])threads.set(t.text,{...t,level:old&&LEVEL_RANK[old.level||'L1']>LEVEL_RANK[t.level||'L1']?old.level:t.level})
+  }
   s.threads=[...threads.values()].sort((x,y)=>String(x.at).localeCompare(String(y.at)))
   s.surfaced={...left.surfaced}
   for(const [id,at] of Object.entries(right.surfaced))s.surfaced[id]=Math.max(s.surfaced[id]||0,at||0)
@@ -480,17 +678,32 @@ export function mergeCoreStates(a,b){
 }
 export function mergeIdentityCards(existing,incoming){
   const a=normalizeIdentityCard(existing),b=normalizeIdentityCard(incoming);const conflicts=[]
+  // 时间优先：history 里该字段最近一次变更所在的一侧胜（包括改空/禁用），
+  // 旧值不再因「已有值」压过新纠正；两侧都无 history 才保留 existing 并报冲突。
+  const lastChange=(card,f)=>[...card.history].reverse().find(h=>h.field===f)
   for(const f of IDENTITY_FIELDS){
-    if(!a.fields[f]&&b.fields[f])a.fields[f]=b.fields[f]
-    else if(a.fields[f]&&b.fields[f]&&a.fields[f]!==b.fields[f])conflicts.push({field:f,kept:a.fields[f],others:[b.fields[f]]})
+    if(a.fields[f]===b.fields[f])continue
+    const ha=lastChange(a,f),hb=lastChange(b,f)
+    const ta=ha?timeMs(ha.at)||0:0,tb=hb?timeMs(hb.at)||0:0
+    if(hb&&(!ha||tb>ta)){a.fields[f]=b.fields[f];continue}
+    if(ha&&(!hb||ta>tb))continue
+    if(!a.fields[f]&&b.fields[f]){a.fields[f]=b.fields[f];continue}
+    if(a.fields[f]&&b.fields[f])conflicts.push({field:f,kept:a.fields[f],others:[b.fields[f]]})
   }
   a.bannedCallNames=[...new Set([...a.bannedCallNames,...b.bannedCallNames])].slice(0,20)
   if(a.bannedCallNames.includes(a.fields.callName))a.fields.callName=''
   const seen=new Set(a.history.map(h=>JSON.stringify(h)))
-  a.history=[...a.history,...b.history.filter(h=>!seen.has(JSON.stringify(h)))].slice(-100)
-  const pseen=new Set(a.proposals.map(p=>p.id))
-  a.proposals=[...a.proposals,...b.proposals.filter(p=>!pseen.has(p.id))].slice(-20)
-  a.migrationConflicts=[...(a.migrationConflicts||[]),...(b.migrationConflicts||[]),...conflicts].slice(-20)
+  a.history=[...a.history,...b.history.filter(h=>!seen.has(JSON.stringify(h)))]
+    .sort((x,y)=>(timeMs(x.at)||0)-(timeMs(y.at)||0)).slice(-100)
+  const proposals=new Map(a.proposals.map(p=>[p.id,p]))
+  for(const p of b.proposals){
+    const old=proposals.get(p.id)
+    if(!old||(old.status==='pending'&&p.status!=='pending'))proposals.set(p.id,p)
+  }
+  a.proposals=[...proposals.values()].slice(-20)
+  const conflictSeen=new Set()
+  a.migrationConflicts=[...(a.migrationConflicts||[]),...(b.migrationConflicts||[]),...conflicts]
+    .filter(c=>{const k=JSON.stringify(c);if(conflictSeen.has(k))return false;conflictSeen.add(k);return true}).slice(-20)
   return{card:a,conflicts}
 }
 // 历史原文召回抑制（改读 core）：撤回/销毁锚点消息不进历史，取代只在明确回顾时放行
@@ -507,30 +720,47 @@ export function coreHistoryAllowed(state,message,{historyQuery=false}={}){
   return true
 }
 export const coreHistoryEpoch=state=>{const s=normalizeMemoryState(state);return s.records.filter(r=>['retracted','superseded'].includes(r.state)).length+':'+s.tombstones.length}
-// Latent harvest 结果解析：工具返回可能是 JSON 文本/结构化，尽量保 L3/锚点/时间
+// Latent harvest 结果解析：工具返回可能是 JSON 文本/结构化，尽量保 L3/锚点/时间。
+// 纯文本行没有等级字段：靠 harvest 来源标记（后端把「私密 亲密」查询的
+// 结果标 _qijianHarvest.level='L3'）继承等级，绝不默认 L1 漏进群聊。
+// 空文本/空结果解析出 0 条，调用方必须据此拒绝删连接（见 MemoryPanel）。
 export function parseLatentHarvest(results){
-  const records=[];const seen=new Set()
-  const push=row=>{
+  const records=[];const seen=new Map()
+  const push=(row,inheritedLevel)=>{
     if(!row||typeof row!=='object')return
-    const text=str(row.text||row.content||row.fact||row.summary||row.statement)
-    if(!text||seen.has(normText(text)))return
-    seen.add(normText(text))
-    records.push({id:row.id?String(row.id):undefined,text,level:levelOfLegacy(row),
-      anchor:anchorOfLegacy(row),createdAt:row.createdAt||row.occurredAt||row.at,
-      lifecycle:row.lifecycle||row.state||'active',factState:row.factState,summary:str(row.summary||'')})
+    const text=str([row.text,row.content,row.fact,row.summary,row.statement].find(v=>typeof v==='string')||'').replace(/^[-•*\d.、\s]+/,'').trim()
+    if(!text)return
+    const own=levelOfLegacy(row)
+    const level=LEVEL_RANK[own]>=LEVEL_RANK[inheritedLevel||'L1']?own:inheritedLevel
+    const key=normText(text);const dup=seen.get(key)
+    if(dup){if(LEVEL_RANK[level]>LEVEL_RANK[dup.level])dup.level=level;if(!dup.anchor)dup.anchor=anchorOfLegacy(row);return}
+    const record={id:row.id?String(row.id):undefined,text,title:str(row.title||'')||undefined,level,
+      anchor:anchorOfLegacy(row),createdAt:row.createdAt||row.created_at||row.occurredAt||row.occurred_at||row.at,
+      updatedAt:row.updatedAt||row.updated_at,
+      lifecycle:row.lifecycle||row.state||'active',factState:row.factState||row.fact_state,summary:str(row.summary||'')}
+    seen.set(key,record);records.push(record)
   }
-  const walk=value=>{
+  const walk=(value,inheritedLevel='L1')=>{
     if(!value)return
     if(typeof value==='string'){
       const trimmed=value.trim()
-      if(trimmed.startsWith('{')||trimmed.startsWith('[')){try{walk(JSON.parse(trimmed));return}catch{}}
-      for(const line of trimmed.split(/\n+/)){const t=line.replace(/^[-•*\d.、\s]+/,'').trim();if(t.length>=4)push({text:t})}
+      if(!trimmed)return
+      if(trimmed.startsWith('{')||trimmed.startsWith('[')){try{walk(JSON.parse(trimmed),inheritedLevel);return}catch{}}
+      for(const line of trimmed.split(/\n+/)){const t=line.replace(/^[-•*\d.、\s]+/,'').trim();if(t.length>=4)push({text:t},inheritedLevel)}
       return
     }
-    if(Array.isArray(value)){for(const v of value)walk(v);return}
+    if(Array.isArray(value)){for(const v of value)walk(v,inheritedLevel);return}
     if(typeof value==='object'){
-      if(value.text||value.content||value.fact||value.summary||value.statement)push(value)
-      for(const key of ['records','items','results','memories','facts','unresolved','notes','threads','recent','content','structuredContent','result','data'])if(value[key]!==undefined)walk(value[key])
+      // 后端 harvest 包装：{_qijianHarvest:{level,query},result}
+      const mark=value._qijianHarvest
+      if(mark&&typeof mark==='object'){
+        const level=levelOfLegacy({level:mark.level})==='L3'||/私密|亲密/.test(str(mark.query))?'L3':inheritedLevel
+        walk(value.result,level);return
+      }
+      const own=levelOfLegacy(value)
+      const level=LEVEL_RANK[own]>LEVEL_RANK[inheritedLevel]?own:inheritedLevel
+      if(value.text||value.content||value.fact||value.summary||value.statement)push(value,level)
+      for(const key of ['records','items','results','memories','facts','unresolved','notes','threads','recent','content','structuredContent','result','data'])if(value[key]!==undefined)walk(value[key],level)
     }
   }
   for(const r of results||[])walk(r)
@@ -540,15 +770,15 @@ export function parseLatentHarvest(results){
 export const MEMORY_TOOLS=[
  {name:'memory_session_start',description:'换窗召回：未回便条、未解决清单、上次线索、最近记录。开场先看。',parameters:{type:'object',properties:{},additionalProperties:false}},
  {name:'memory_search',description:'检索自己的记忆（含翻原话锚点）。问现在只返当前，问以前带 history=true。',parameters:{type:'object',properties:{query:{type:'string'},history:{type:'boolean'}},required:['query'],additionalProperties:false}},
- {name:'memory_append',description:'你判断值得记时自己写回：正文+当下状态。不要记评语。回便条时带 noteId，text 写回话。',parameters:{type:'object',properties:{text:{type:'string'},currentState:{type:'string'},level:{type:'string',enum:['L1','L3']},noteId:{type:'string'}},required:['text'],additionalProperties:false}},
+ {name:'memory_append',description:'你判断值得记时自己写回：正文+当下状态。不要记评语。回便条时带 noteId，text 写回话。',parameters:{type:'object',properties:{text:{type:'string'},currentState:{type:'string'},level:{type:'string',enum:['L1','L2','L3']},noteId:{type:'string'}},required:['text'],additionalProperties:false}},
  {name:'memory_supersede',description:'事实变了：新记录取代旧的，留变迁链。',parameters:{type:'object',properties:{id:{type:'string'},text:{type:'string'},currentState:{type:'string'},reason:{type:'string'}},required:['id','text'],additionalProperties:false}},
  {name:'memory_correct',description:'记错了：给 text 更正，只给 reason 撤回。',parameters:{type:'object',properties:{id:{type:'string'},text:{type:'string'},reason:{type:'string'}},required:['id'],additionalProperties:false}},
  {name:'memory_cleanup',description:'清理：默认进回收站；destroy=true 永久销毁且永不复活（需用户确认）。',parameters:{type:'object',properties:{id:{type:'string'},destroy:{type:'boolean'}},required:['id'],additionalProperties:false}},
- {name:'memory_unresolved',description:'未解决清单你自己记自己划：action=add/close/list。悬着没完的事记，完了划。',parameters:{type:'object',properties:{action:{type:'string',enum:['add','close','list']},text:{type:'string'},id:{type:'string'}},required:['action'],additionalProperties:false}},
- {name:'memory_thread_close',description:'会话收尾：记下聊到哪、什么状态，下次开场带回。',parameters:{type:'object',properties:{text:{type:'string'}},required:['text'],additionalProperties:false}},
+ {name:'memory_unresolved',description:'未解决清单你自己记自己划：action=add/close/list。悬着没完的事记，完了划。私密事项带 level=L3。',parameters:{type:'object',properties:{action:{type:'string',enum:['add','close','list']},text:{type:'string'},id:{type:'string'},level:{type:'string',enum:['L1','L2','L3']}},required:['action'],additionalProperties:false}},
+ {name:'memory_thread_close',description:'会话收尾：记下聊到哪、什么状态，下次开场带回。私密线索带 level=L3。',parameters:{type:'object',properties:{text:{type:'string'},level:{type:'string',enum:['L1','L2','L3']}},required:['text'],additionalProperties:false}},
 ]
 export function runMemoryTool(state,name,args={},ctx={}){
-  const allowL3=ctx.allowL3!==false
+  const allowL3=ctx.allowL3===true // 默认不带 L3，只有明确私密回合才传 true
   switch(name){
     case 'memory_session_start':return{state:normalizeMemoryState(state),result:sessionStartContext(state,{allowL3})}
     case 'memory_search':return{state:normalizeMemoryState(state),result:searchRecords(state,{query:args.query,includeHistory:!!args.history,allowL3,vectorScores:ctx.vectorScores})}
@@ -557,7 +787,7 @@ export function runMemoryTool(state,name,args={},ctx={}){
     case 'memory_correct':{const r=correctRecord(state,args.id,args);return{state:r.state,result:{saved:!!r.record}}}
     case 'memory_cleanup':{if(args.destroy&&!ctx.destroyConfirmed)return{state:normalizeMemoryState(state),result:{saved:false,needsConfirmation:true}}
       const r=cleanupRecord(state,args.id,{destroy:!!args.destroy});return{state:r.state,result:{saved:!!r.removed,destroyed:!!r.destroyed}}}
-    case 'memory_unresolved':{const r=unresolvedOp(state,{...args,by:ctx.by});return{state:r.state,result:r.items||r.item}}
+    case 'memory_unresolved':{const r=unresolvedOp(state,{...args,by:ctx.by});const items=r.items?r.items.filter(u=>allowL3||u.level!=='L3'):null;return{state:r.state,result:items||r.item}}
     case 'memory_thread_close':{const r=threadClose(state,args);return{state:r.state,result:{id:r.thread.id,saved:true,proposeCallName:args.proposeCallName||null}}}
     default:throw new Error('未知记忆工具 '+name)
   }

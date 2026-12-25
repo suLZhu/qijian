@@ -16,3 +16,8 @@ export declare function normalizeDreamSchedule(raw:any):any
 export declare function readDreamSchedule(person:string,storage?:any):any
 export declare function writeDreamSchedule(person:string,patch:any,storage?:any):any
 export declare function migrateLegacyMemoryOnce(people:string[],opts?:any):Promise<any>
+export const UNKNOWN_PERSON:string
+export declare function storedValueCorrupt(storage:any,key:string,validate:(value:any)=>boolean):boolean
+export declare function isCoreCorrupt(person:string,storage?:any):boolean
+export declare function isIdentityCorrupt(storage?:any):boolean
+export declare function resetCorruptCore(person:string,storage?:any):any

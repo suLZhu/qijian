@@ -57,13 +57,16 @@ export function cloudStateShapeValid(state) {
     'modelConfig', 'memory', 'memoryEntries', 'prompt', 'characters', 'userSettings',
     'worldbook', 'mcpConnections', 'bindings', 'chatPool', 'memoryCore', 'identityCard']
   for (const field of objectFields)
-    if (Object.hasOwn(state, field) && state[field] != null && !plainObject(state[field])) return false
+    if (Object.hasOwn(state, field) && state[field] != null && !plainObject(state[field])
+      && !(['memory','memoryEntries'].includes(field) && Array.isArray(state[field]))) return false
   const arrayFields = ['assistants', 'worldEntries', 'projects', 'modelProfiles']
   for (const field of arrayFields)
     if (Object.hasOwn(state, field) && state[field] != null && !Array.isArray(state[field])
       && !(field === 'worldEntries' && plainObject(state[field]))) return false
-  for (const field of ['conversations', 'messages', 'memoryEntries'])
+  for (const field of ['conversations', 'messages'])
     if (plainObject(state[field]) && !Object.values(state[field]).every(row => Array.isArray(row))) return false
+  // memoryEntries 真实形状 per-person map（值条目数组）或旧数组
+  if (plainObject(state.memoryEntries) && !Object.values(state.memoryEntries).every(row => Array.isArray(row) || typeof row === 'string')) return false
   return true
 }
 
@@ -376,11 +379,26 @@ export function mergeCloudSnapshot({ base, local, cloud, cloudWins = false } = {
   for (const field of ['assistants', 'projects', 'modelProfiles'])
     state[field] = mergeById(b[field], l[field], c[field], cloudWins, mark(field))
   state.worldEntries = mergeById(normalizeWorldEntries(b.worldEntries), normalizeWorldEntries(l.worldEntries), normalizeWorldEntries(c.worldEntries), cloudWins, mark('worldEntries'))
+  // 旧 memoryEntries 数组形状先归一成 per-person map 再合并，不丢
+  const entriesMap = value => {
+    if (Array.isArray(value)) {
+      const out = {}
+      for (const row of value) {
+        const person = row?.person || row?.assistantId || 'assistant-unknown'
+        ;(out[person] ||= []).push(row)
+      }
+      return out
+    }
+    return objOr(value)
+  }
   for (const field of ['memoryEntries', 'mcpConnections']) {
-    const persons = new Set([...Object.keys(objOr(b[field])), ...Object.keys(objOr(l[field])), ...Object.keys(objOr(c[field]))])
+    const bm = field === 'memoryEntries' ? entriesMap(b[field]) : objOr(b[field])
+    const lm = field === 'memoryEntries' ? entriesMap(l[field]) : objOr(l[field])
+    const cm = field === 'memoryEntries' ? entriesMap(c[field]) : objOr(c[field])
+    const persons = new Set([...Object.keys(bm), ...Object.keys(lm), ...Object.keys(cm)])
     state[field] = {}
     for (const person of persons)
-      state[field][person] = mergeById(objOr(b[field])[person], objOr(l[field])[person], objOr(c[field])[person], cloudWins, mark(field))
+      state[field][person] = mergeById(bm[person], lm[person], cm[person], cloudWins, mark(field))
   }
   const empties = {
     memory: () => '', prompt: () => '', worldbook: () => '',
@@ -390,8 +408,11 @@ export function mergeCloudSnapshot({ base, local, cloud, cloudWins = false } = {
     userSettings: () => ({ callName: '', userName: '', pronoun: '', identity: '', relationship: '', preferences: '', notes: '', avatar: '' }),
     themePrefs: () => undefined, chatPool: () => null,
   }
-  for (const field of ['memory', 'prompt', 'worldbook', 'bindings', 'characters', 'modelConfig', 'userSettings', 'themePrefs', 'chatPool'])
-    state[field] = mergeMap(b[field], l[field], c[field], cloudWins, mark(field), empties[field])
+  for (const field of ['memory', 'prompt', 'worldbook', 'bindings', 'characters', 'modelConfig', 'userSettings', 'themePrefs', 'chatPool']) {
+    // memory 数组形状归一成 map（person→条目数组），map 形状原样逐人合并
+    const norm = v => field === 'memory' && Array.isArray(v) ? entriesMap(v) : v
+    state[field] = mergeMap(norm(b[field]), norm(l[field]), norm(c[field]), cloudWins, mark(field), empties[field])
+  }
   // core/身份卡：并集合并（墓碑优先、L3 不降级），不走三方选一丢记录
   state.memoryCore = {}
   for (const person of new Set([...Object.keys(objOr(l.memoryCore)), ...Object.keys(objOr(c.memoryCore))]))

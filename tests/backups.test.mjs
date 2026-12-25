@@ -131,7 +131,7 @@ test('分类恢复拒绝备份文件中夹带的其它类别设置', () => {
   assert.throws(() => localKeysForRestore(malicious,'world'), /类型不匹配/)
 })
 
-test('记忆分类备份只带 core/身份卡/夜梦排程，旧键不进新备份', () => {
+test('记忆分类备份带 core/身份卡/夜梦排程与未迁旧键，配置键不进', () => {
   const core = JSON.stringify({records:[{id:'r1',text:'旧事',state:'current',level:'L1'}],unresolved:[],notes:[],threads:[],tombstones:[],surfaced:{},rejected:[]})
   const memoryStorage = fakeStorage({
     'ai-home.memoryCore.assistant-a': core,
@@ -142,7 +142,7 @@ test('记忆分类备份只带 core/身份卡/夜梦排程，旧键不进新备�
     'ai-home.local.memoryRecords':'[]', 'ai-home.vendors':'[]',
   })
   const local = collectBackupLocal(memoryStorage, 'memory')
-  assert.deepEqual(Object.keys(local).sort(), ['ai-home.identityCard','ai-home.identityMigrated','ai-home.memoryCore.assistant-a','ai-home.nightDream.assistant-a'])
+  assert.deepEqual(Object.keys(local).sort(), ['ai-home.identityCard','ai-home.identityMigrated','ai-home.local.memoryRecords','ai-home.memoryCore.assistant-a','ai-home.nightDream.assistant-a'])
   const payload = makeBackupEnvelope('memory', {...local, 'ai-home.vendors':'[]'})
   assert.deepEqual(localKeysForRestore(payload, 'memory'), local)
 })

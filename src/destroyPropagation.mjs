@@ -2,7 +2,7 @@
 // 指纹留 core 墓碑，旧备份/Latent 导入回来时拦截，永不复活。
 import { vectorStore} from './vectorRecall.mjs'
 import { readCoreState, saveCoreState } from './memoryCoreStore.mjs'
-import { cleanupRecord, scrubDestroyed } from './memoryCore.mjs'
+import { cleanupRecord, scrubDestroyed, mergeTombstones, textMatchesDestroyedPrints, destroyedWindowHash } from './memoryCore.mjs'
 import { dreamTransaction } from './dreamStore.mjs'
 import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
 
@@ -20,7 +20,8 @@ const add = (text, min = 6) => {
 const value = String(text || '').trim()
 if (normalize(value).length >= min) phrases.add(value)
 }
-const bodySentences = [record?.content, record?.summary]
+const bodySentences = [record?.content, record?.text, record?.currentState, record?.summary,
+...(record?.chain || []).map(c => c?.text)]
 .flatMap(text => String(text || '').split(/[。！？；;\n]+/u))
 add(record?.title)
 for (const sentence of bodySentences) add(sentence)
@@ -65,14 +66,7 @@ return sentences.filter(sentence =>!textMatchesDestroyed(sentence, phrases)).joi
 // 8 字也漏。现在短语整段、长语 8 字窗（与本地共享片段口径一致）
 // + 10 字窗都登记，匹配按登记过的长度滑窗；旧存量无标记哈希
 // （10 字窗或 6–9 字整段）继续认，不因升级失效。
-function hashWindow(text) {
-let a = 2166136261, b = 2166136261
-for (let i = 0; i < text.length; i++) {
-a = Math.imul(a ^ text.charCodeAt(i), 16777619) >>> 0
-b = Math.imul(b ^ text.charCodeAt(text.length - 1 - i), 16777619) >>> 0
-}
-return a.toString(36) + '.' + b.toString(36)
-}
+const hashWindow = destroyedWindowHash
 const taggedPrint = text => 's' + text.length + '.' + hashWindow(text)
 export function destroyedFingerprints(record) {
 const prints = new Set()
@@ -84,40 +78,7 @@ for (let i = 0; i + 10 <= text.length; i++) prints.add(hashWindow(text.slice(i, 
 }
 return [...prints].slice(0, 8000)
 }
-// 指纹集里登记过的窗口长度（按 Set 缓存，逐片段匹配不反复扫全集）。
-const printLengthsCache = new WeakMap()
-function printLengths(fingerprints) {
-let cached = printLengthsCache.get(fingerprints)
-if (cached) return cached
-const tagged = new Set()
-let legacy = false
-for (const print of fingerprints) {
-const match = /^s(\d+)\./.exec(print)
-if (match) tagged.add(Number(match[1]))
-else if(!print.startsWith('src.')) legacy = true
-}
-cached = { tagged: [...tagged].filter(len => len >= 2 && len <= 64), legacy }
-printLengthsCache.set(fingerprints, cached)
-return cached
-}
-export function textMatchesFingerprints(text, fingerprints) {
-if (!fingerprints?.size) return false
-const normalized = normalize(text)
-if (normalized.length < 2) return false
-const { tagged, legacy } = printLengths(fingerprints)
-for (const len of tagged) {
-if (len > normalized.length) continue
-for (let i = 0; i + len <= normalized.length; i++)
-if (fingerprints.has('s' + len + '.' + hashWindow(normalized.slice(i, i + len)))) return true
-}
-// 旧存量无标记：10 字滑窗，或 6–9 字整段短语在长句里作子串。
-if (legacy) {
-for (let len = 6; len <= 10 && len <= normalized.length; len++)
-for (let i = 0; i + len <= normalized.length; i++)
-if (fingerprints.has(hashWindow(normalized.slice(i, i + len)))) return true
-}
-return false
-}
+export const textMatchesFingerprints = textMatchesDestroyedPrints
 function defaultStorage() { try { return globalThis.localStorage} catch { return null}}
 export function readDestroyedIntercept(person, storage = defaultStorage()) {
 try {
@@ -225,11 +186,15 @@ export async function propagateDestroy(person, record, { storage = defaultStorag
         (record?.text && row.text === record.text) ||
         textMatchesDestroyed(row.text, phrases))
       for (const hit of hits) state = cleanupRecord(state, hit.id, { destroy: true }).state
-      // 墓碑指纹并入（导入/旧备份拦截用），不存原文。
+      // 墓碑指纹并入（导入/旧备份拦截用），不存原文；scrub 按
+      // prints 清改述副本/便条/未解决/线索。
       if (prints.length) {
-        state = { ...state, tombstones: [...state.tombstones, { prints, at: new Date().toISOString() }] }
+        state = { ...state, tombstones: mergeTombstones([...state.tombstones, { prints, at: new Date().toISOString() }]) }
       }
       saveCoreState(target, scrubDestroyed(state), storage)
+      // Latent harvest 拦截指纹同步登记，云端活副本取回时先拦
+      try { rememberDestroyedIntercept(target, record, storage) }
+      catch (error) { failures.push(target + ' intercept: ' + (error instanceof Error ? error.message : String(error))) }
     } catch (error) { failures.push(target + ' core: ' + (error instanceof Error ? error.message : String(error))) }
     try {
       await dreamTransaction(target, ['dreamNotes'], (rows, tables) => {

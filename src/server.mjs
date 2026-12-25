@@ -433,20 +433,24 @@ initToolPolicies(db)
 initWorkspace(db)
 initWidgets(db)
 // 旧服务器记忆轨退役：memory_records 一次性迁入快照 memoryCore 后删表，
-// 不静默丢；迁移失败保留旧表并告警，下次启动重试。
+// 不静默丢；蛇形字段/锚点链由 migrateLegacyToCore 映射，归属不明进
+// assistant-unknown 保留，无正文行/迁移/回读任一失败保留旧表告警重试。
 try {
   const hasLegacy = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='memory_records'").get()
   if (hasLegacy) {
     const rows = db.prepare('SELECT * FROM memory_records').all()
+    const textless = rows.filter(row => !String(row.text || row.content || row.summary || row.statement || row.title || '').trim())
+    if (textless.length) throw new Error('旧服务器记忆有 ' + textless.length + ' 行无正文无法映射，旧表保留')
     if (rows.length) {
       const stateRow = db.prepare('SELECT payload, updated_at FROM app_state WHERE id=1').get()
       const state = stateRow ? JSON.parse(stateRow.payload || '{}') : {}
+      if (!isPlainObj(state)) throw new Error('服务器快照形状损坏，旧表保留')
       state.memoryCore = isPlainObj(state.memoryCore) ? state.memoryCore : {}
       const byPerson = new Map()
       for (const row of rows) {
-        const person = row.person || 'assistant-yanweixi'
+        const person = row.person || row.assistant_id || row.assistantId || 'assistant-unknown'
         if (!byPerson.has(person)) byPerson.set(person, [])
-        byPerson.get(person).push({ ...row, privacyLevel: row.privacy_level, occurredAt: row.occurred_at, createdAt: row.created_at, updatedAt: row.updated_at })
+        byPerson.get(person).push(row)
       }
       for (const [person, entries] of byPerson) {
         const migrated = migrateLegacyToCore({ entries, existing: state.memoryCore[person] || null })
@@ -456,6 +460,12 @@ try {
       const now = new Date().toISOString()
       db.prepare('INSERT INTO app_state (id,payload,updated_at) VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at')
         .run(JSON.stringify(state), now)
+      // 回读校验：快照里每个人的 core 记录数与迁移结果一致才删表
+      const back = JSON.parse(db.prepare('SELECT payload FROM app_state WHERE id=1').get()?.payload || '{}')
+      for (const person of byPerson.keys())
+        if (!Array.isArray(back.memoryCore?.[person]?.records) ||
+            back.memoryCore[person].records.length !== state.memoryCore[person].records.length)
+          throw new Error('旧服务器记忆迁移回读校验失败（' + person + '），旧表保留')
     }
     db.exec('DROP TABLE IF EXISTS memory_records; DROP TABLE IF EXISTS recall_ledger; DROP TABLE IF EXISTS memory_auto_config; DROP TABLE IF EXISTS memory_embed_config;')
   }

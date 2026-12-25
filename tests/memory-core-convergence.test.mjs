@@ -102,8 +102,9 @@ test('存储损坏守卫：读坏保留原文+诊断，不静默当空覆盖',()
   const state=readCoreState('a',storage)
   assert.equal(state.records.length,0)
   assert.ok(storage.getItem(coreKey('a')+'.corrupt-backup'),'原文保留')
-  saveCoreState('a',C.blankMemoryState(),storage)
-  assert.equal(storage.getItem(coreKey('a')+'.corrupt-backup'),'{损坏的json','空写后损坏原文仍保留可恢复')
+  assert.throws(()=>saveCoreState('a',C.blankMemoryState(),storage),/拒绝覆盖/,'首写不覆盖损坏原文')
+  assert.equal(storage.getItem(coreKey('a')),'{损坏的json','损坏原文原样保留')
+  assert.equal(storage.getItem(coreKey('a')+'.corrupt-backup'),'{损坏的json')
 })
 
 test('旧散键全量迁移进 core 后清旧键，幂等',async()=>{

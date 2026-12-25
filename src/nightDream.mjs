@@ -35,14 +35,14 @@ export function dreamMaterialPool(conversations, memories, now) {
       pool.push({ kind: 'chat', sessionId: String(session.id), id: String(row.id), role: row.role, at, text })
     }
   }
-  for (const row of memories || []) {
-    if (!row?.id || row.deletedAt || row.nonFactual || isPrivateMemory(row) || row.level==='L3') continue
+  for (const [index, row] of (memories || []).entries()) {
+    if (!row || row.deletedAt || row.nonFactual || isPrivateMemory(row) || row.level==='L3') continue
     if (row.state && row.state !== 'current') continue
     if (row.lifecycle && row.lifecycle !== 'active') continue
     const text = clip([row.title, row.summary || row.content || row.text].filter(Boolean).join('：'), 240)
     if (!text || sensitive.test(text)) continue
-    const at = Date.parse(row.occurredAt || row.updatedAt || row.createdAt || '') || Number(row.createdAt)||NaN
-    pool.push({ kind: 'memory', id: String(row.id), at: Number.isFinite(at) ? at : now - 90 * DAY, text })
+    const at = Date.parse(row.occurredAt || row.updatedAt || row.createdAt || '') || Number(row.createdAtMs) || Number(row.createdAt) || NaN
+    pool.push({ kind: 'memory', id: String(row.id || row.legacyId || ('memory-' + index)), at: Number.isFinite(at) ? at : now - 90 * DAY, text })
   }
   return pool.sort((a, b) => a.at - b.at)
 }
