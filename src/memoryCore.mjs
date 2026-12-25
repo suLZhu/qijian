@@ -158,41 +158,48 @@ const firstBodyText=e=>str(BODY_FIELDS.map(f=>e?.[f]).find(v=>typeof v==='string
 // 因只看整条开头降 L1 泄漏。能拆行的面拆行（普通行不整批
 // 染 L3），不能拆的整条升 L3。
 const LIST_PREFIX_SRC='(?:[-•*·]\\s+|\\d{1,3}\\s*[.、)]\\s*|[（(]\\d{1,3}[）)]\\s*|[①-⑳]\\s*)'
-// bullet 无空格粘连（-[私密]/•[私密]/*[私密]/·[私密]）同样是
-// 显式标记：只要求 bullet 后空格会整行降 L1 泄漏，快照/harvest/
-// 摘要同源此处放宽，标记后正文可粘连可带冒号。markdown 的
-// + 列表、> 引用（含嵌套 >>、引用内列表 > -）与任务列表
-// - [ ]/- [x] 同理：前缀序列后跟 [私密] 即显式标记，任一
-// 组合（+[私密]/>[私密]/> - [ ] [私密]）都升 L3 不降 L1。
-// 只放宽私密前缀，普通列表口径 LIST_PREFIX 不动（见下）。
-const TASK_BOX_SRC='\\[\\s*[xX]?\\s*\\]'
-const PRIVATE_PREFIX_SRC='(?:(?:>\\s*|[-•*·+]\\s*|\\d{1,3}\\s*[.、)]\\s*|[（(]\\d{1,3}[）)]\\s*|[①-⑳]\\s*|'+TASK_BOX_SRC+'\\s*)+)'
-const PRIVATE_MARKER=new RegExp('^\\s*(?:'+PRIVATE_PREFIX_SRC+')?\\[私密\\]\\s*[:：]?\\s*')
+// 判据是原则式不是字形白名单：[私密] 出现在行首近距离内、
+// 且前方只有结构性前缀（标点/符号/空白、括号/冒号标签、编号
+// token，无正文句）即显式标记——bullet 粘连、+ 列表、> 引用、# 标题、
+// 任务框变体（[-]/[/]/[!]/[✓]/☐/☑）、字母/中文/多级编号、
+// 表格/脚注/强调/引号包裹同理，任一组合都升 L3 不降 L1。
+// 正文里提及 [私密]（前方有正文词，如「他提到[私密]这个词」）
+// 不是标记，不升不剥。只放宽私密前缀，普通列表口径
+// LIST_PREFIX 不动（见下）。
+const CN_ORDINAL_SRC=String.raw`[一二三四五六七八九十百千万亿零〇两甲乙丙丁戊己庚辛壬癸]`
+const STRUCT_LABEL_SRC=String.raw`(?:\[(?!私密\])[^\]\n]{0,30}\]|【[^】\n]{1,30}】|\{[^}\n]{1,30}\}|[（(][^）)\n]{1,30}[）)]|「[^」\n]{1,30}」|『[^』\n]{1,30}』|[\p{L}]{1,12}\s*[:：])\s*[:：]?\s*`
+const STRUCT_NUMBER_SRC=String.raw`(?:\d{4}年\d{1,2}月\d{1,2}日\s*|\d{1,2}月\d{1,2}日\s*|${CN_ORDINAL_SRC}+月${CN_ORDINAL_SRC}+日\s*|(?:周|星期)[一二三四五六日天]\s*|\d{1,2}点\d{1,2}分\s*|第(?:\d{1,4}|${CN_ORDINAL_SRC}+)(?:条|项|点|章|节|部分)?\s*[.、．):：]?\s*|(?:\d{1,4}|[A-Za-z]{1,4}|${CN_ORDINAL_SRC}+)\s*[.、．):：]\s*|(?=[A-Za-z0-9._-]*\d)[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*\s*)`
+const STRUCT_SYMBOL_SRC=String.raw`[\p{P}\p{S}\p{M}\p{Cf}]+\s*`
+const PRIVATE_PREFIX_SRC=String.raw`(?:${STRUCT_LABEL_SRC}|${STRUCT_NUMBER_SRC}|${STRUCT_SYMBOL_SRC})+`
+const PRIVATE_MARKER=new RegExp(String.raw`^\s*(?:${PRIVATE_PREFIX_SRC})?\[私密\]\s*[:：]?\s*`,'u')
 const LIST_LINE=new RegExp('^\\s*'+LIST_PREFIX_SRC)
-// 私密上下文里的普通列表项同样认 bullet 粘连（-普通乙事结束
-// 私密段、不整段染 L3），+ 列表/> 引用/任务列表普通项同口径
-// （+普通/>普通/- [ ] 普通结束私密段并剥前缀）；但 -5度/+5度/
-// >5 比较行、--/** /++ 分隔强调行不是列表项，不把私密续行
+// 私密上下文里的普通结构行同样结束私密段（标题/任务变体/
+// 字母中文多级编号/bullet 粘连/+ 列表/> 引用/表格/脚注），
+// 并剥前缀；但 -5度/+5度/>5 比较行、--/** /++ 分隔强调行、
+// 小数行（1.5度）、组合比较续行（> >5度/> +5度/+ >5度）、
+// 数字括号粘连续行（- [5]续行）不是结构行，不把私密续行
 // 误切成 L1 泄漏。无私密标记的普通文本不走此口径，行首
-// +/>/-/* 原样保留不剥不误杀。
-const LOOSE_ITEM_SRC='(?:[-•*·+](?:\\s*'+TASK_BOX_SRC+')?(?:\\s+|(?=[^\\s\\d\\-•*·+>]))'
-  +'|\\d{1,3}\\s*[.、)](?:\\s*'+TASK_BOX_SRC+')?\\s*'
-  +'|[（(]\\d{1,3}[）)]\\s*(?:'+TASK_BOX_SRC+'\\s*)?'
-  +'|[①-⑳]\\s*(?:'+TASK_BOX_SRC+'\\s*)?'
-  +'|'+TASK_BOX_SRC+'(?:\\s+|(?=[^\\s\\d])))'
-const LIST_LINE_LOOSE=new RegExp('^\\s*(?:(?:>\\s*)+'+LOOSE_ITEM_SRC
-  +'|'+LOOSE_ITEM_SRC+'(?:>\\s*)+'
-  +'|(?:>\\s*)*>(?:\\s+|(?=[^\\s\\d>]))'
-  +'|'+LOOSE_ITEM_SRC+')')
-const hasPrivateMarker=t=>PRIVATE_MARKER.test(str(t))
-const stripPrivateMarker=t=>str(t).replace(PRIVATE_MARKER,'')
-const hasPrivateLineMarker=t=>str(t).split('\n').some(line=>PRIVATE_MARKER.test(line))
-// 整条升 L3 时剥掉每行行首标记（保留带空格列表/引用/任务
-// 前缀与行结构；纯符号粘连前缀连符号一并剥，不留 -私密摘要/
-// +私密摘要/>私密摘要 残形）
-const stripPrivateMarkersInText=t=>str(t).split('\n')
-  .map(line=>line.replace(new RegExp('^(\\s*(?:'+PRIVATE_PREFIX_SRC+')?)\\[私密\\]\\s*[:：]?\\s*'),
-    (m,prefix)=>/^\s*[-•*·+>]+$/.test(prefix)?prefix.replace(/[-•*·+>]+$/,''):prefix)).join('\n')
+// 结构符号原样保留不剥不误杀。
+const LOOSE_QUOTE_SRC=String.raw`>(?:\s+|(?=>)|(?=[^\s\d>]))`
+const LOOSE_HEADING_SRC=String.raw`#{1,6}\s+`
+const LOOSE_BULLET_SRC=String.raw`[-•*·+–—→»▪●○◦‣|](?:\s+|(?=[^\s\d\-•*·+>–—→»▪●○◦‣|]))`
+const LOOSE_TASK_SRC=String.raw`(?:\[\s*[^\]\s\d]?\s*\]|☐|☑|☒)(?:\s+|(?=[^\s\d\]]))`
+const LOOSE_FOOTNOTE_SRC=String.raw`\[\^[^\]\s]+\]\s*[:：]?\s*`
+const LOOSE_NUMBER_SRC=String.raw`(?:\d{1,4}(?:\.\d{1,4})+(?:[.、．)]\s*|\s+)|\d{1,4}(?:[.．](?!\d)|[、)])\s*|[A-Za-z]{1,4}\s*[.、．)]\s*|${CN_ORDINAL_SRC}+\s*[、.．)]\s*|第(?:\d{1,4}|${CN_ORDINAL_SRC}+)(?:条|项|点|章|节|部分)?\s*[.、．):：]?\s*)`
+const LOOSE_PAREN_SRC=String.raw`[（(](?:\d{1,4}|[A-Za-z]{1,4}|${CN_ORDINAL_SRC}+)[）)]\s*`
+const LOOSE_CIRCLED_SRC=String.raw`[①-⑳㊀-㊉]\s*`
+const LIST_LINE_LOOSE=new RegExp(String.raw`^\s*(?:${LOOSE_QUOTE_SRC}|${LOOSE_HEADING_SRC}|${LOOSE_BULLET_SRC}|${LOOSE_TASK_SRC}|${LOOSE_FOOTNOTE_SRC}|${LOOSE_NUMBER_SRC}|${LOOSE_PAREN_SRC}|${LOOSE_CIRCLED_SRC})+(?![-+>]\d)(?!\[\d+\](?=[^\s]))`,'u')
+const hasPrivateMarker=t=>{const s=str(t);return s.includes('[私密]')&&PRIVATE_MARKER.test(s)}
+const stripPrivateMarker=t=>{const s=str(t);return s.includes('[私密]')?s.replace(PRIVATE_MARKER,''):s}
+const hasPrivateLineMarker=t=>{const s=str(t);return s.includes('[私密]')&&s.split('\n').some(line=>PRIVATE_MARKER.test(line))}
+// 整条升 L3 时剥掉每行行首标记（保留带空格结构前缀与行结构；
+// 纯符号粘连前缀连符号一并剥，不留 -私密摘要/#私密摘要 残形）
+const stripPrivateMarkersInText=t=>{
+  const s=str(t);if(!s.includes('[私密]'))return s
+  return s.split('\n')
+    .map(line=>line.replace(new RegExp(String.raw`^(\s*(?:${PRIVATE_PREFIX_SRC})?)\[私密\]\s*[:：]?\s*`,'u'),
+      (m,prefix)=>/^\s*[\p{P}\p{S}\p{M}\p{Cf}]+$/u.test(prefix)?prefix.replace(/[\p{P}\p{S}\p{M}\p{Cf}]+$/u,''):prefix)).join('\n')
+}
 // 拆行：私密行起新段，后续无列表前缀的行是该段续行（继承
 // 等级）；普通列表项起新 L1 段。无私密行返回 null，调用方
 // 保持原整段形态不拆碎普通多行文本。
@@ -1316,6 +1323,10 @@ const LATENT_NOISE=[
   /^\[已销毁内容拦截/,
 ]
 export function isLatentNoiseLine(text){
+  // 带显式 [私密] 标记的行是记录不是噪声：标题私密行（# [私密] …）
+  // 不能按 markdown 标题整行丢弃丢数据，调用方拆行升 L3。
+  if(hasPrivateMarker(text))return false
+  if(str(text).includes('\n'))return false // 多行整条不是噪声行，首行标题不吞整条
   let t=str(text).replace(/^#{1,6}\s*/,'').replace(/^[-•*]\s*/,'').replace(/^\d+[.、)]\s*/,'').trim()
   // 成对括号才剥：Memories (0) 的尾括号不是包裹，剥掉会让计数行漏网
   if(/^[（([【]/.test(t)&&/[）)\]】][。.]?$/.test(t))
@@ -1880,7 +1891,13 @@ export function parseLatentHarvest(results){
     // 普通文本不剥不误杀。
     const privateContext=hasPrivateLineMarker(trimmed)
     for(const line of trimmed.split(/\n+/)){
-      if(isLatentNoiseLine(line))continue
+      if(isLatentNoiseLine(line)){
+        // 标题/小节噪声行虽不落库，仍是段落边界：私密段后的
+        // 普通标题结束私密续行，后续普通行不整段染 L3。
+        if(privateContext&&(LIST_LINE_LOOSE.test(line)||/^#{1,6}\s/.test(line.trim())
+          ||/^【[^】]{1,30}】/.test(line.trim())))privateContinuation=false
+        continue
+      }
       const t=privateContext?line.replace(LIST_LINE_LOOSE,'').trim():stripBullet(line)
       if(t.length<2||/^```/.test(t)||isLatentNoiseLine(t))continue
       // JSON 碎片行（pretty 残段/键值行）不当记忆；只认真 JSON
