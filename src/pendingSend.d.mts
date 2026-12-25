@@ -1,6 +1,7 @@
 export const PENDING_STORAGE_KEY: string
 export const PENDING_VERSION: number
 
+import type { ChatQuote } from './chatQuote.mjs'
 export type PendingStatus = 'pending' | 'needs_review'
 
 export type PendingItem = {
@@ -10,6 +11,7 @@ export type PendingItem = {
   conversationId: string
   text: string
   attachments: Array<{ name?: string; type?: string; size?: number; dataUrl?: string; textContent?: string; preview?: string; assetId?: string }>
+  quote?: ChatQuote
   status: PendingStatus
   createdAt: number
   updatedAt: number
@@ -19,7 +21,7 @@ export function pendingScopeKey(assistantId: string, conversationId: string): st
 export function makePending(
   text: string,
   attachments?: Array<any>,
-  opts?: { assistantId?: string; conversationId?: string; id?: string | null; now?: number },
+  opts?: { assistantId?: string; conversationId?: string; id?: string | null; now?: number; quote?: ChatQuote | null },
 ): PendingItem
 export function setPending(store: Record<string, PendingItem> | null | undefined, item: PendingItem): Record<string, PendingItem>
 export function clearPending(store: Record<string, PendingItem> | null | undefined, assistantId: string, conversationId: string): Record<string, PendingItem>

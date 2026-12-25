@@ -6,8 +6,9 @@ import { ExpandableTextarea } from './ExpandableTextarea'
 import { ChatNotebookButton, type InsertChatNote } from './ChatNotebook'
 import { ChatQuickToolTile } from './ChatQuickToolTile'
 import { PaperFooterPrint } from './PaperHeaderPrint'
-import { IconCamera, IconChart, IconClose, IconEdit, IconEmoji, IconFile, IconGrid, IconMic, IconPhoto, IconPlug, IconPlus, IconSend, IconStop } from './icons'
+import { IconCamera, IconChart, IconClose, IconEdit, IconEmoji, IconFile, IconGrid, IconMic, IconPhoto, IconPlug, IconPlus, IconSearch, IconSend, IconStop } from './icons'
 import type { VoiceRecognitionFailure } from './voiceRecognitionFallback.mjs'
+import type { ChatQuote } from './chatQuote.mjs'
 
 // The composer owns the draft subscription: typing re-renders only this
 // component, never the message list, sidebar or top bar. In the real app
@@ -61,6 +62,9 @@ export type ChatComposerProps = {
   onOpenBinding: () => void
   onOpenTokens: () => void
   onOpenModel: () => void
+  onOpenSearch?: () => void
+  quote?: ChatQuote | null
+  onClearQuote?: () => void
   onSend?: (text: string, attachments: ComposerAttachment[], onUserAccepted?: () => void, preserveDraft?: boolean) => void | Promise<unknown>
   onStop?: () => void
   submitLockRef: RefObject<symbol | null>
@@ -115,7 +119,12 @@ export function ChatComposer(props: ChatComposerProps) {
       if (result === 'ok') onAccepted()
     } finally { unlock() }
   }
-  return <div className="qj-composer assistant-theme-scope" style={props.style}><PaperFooterPrint slot="chat"/><div className="qj-compose-box qj-compact-compose-box">
+  return <div className="qj-composer assistant-theme-scope" style={props.style}><PaperFooterPrint slot="chat"/>
+      {props.quote && <div className="qj-quote-bar" role="note" aria-label="正在引用">
+        <span><b>{props.quote.authorName}</b><i>{props.quote.text}</i></span>
+        <button type="button" className="qj-icon" aria-label="取消引用" onClick={props.onClearQuote}><IconClose size={15}/></button>
+      </div>}
+      <div className="qj-compose-box qj-compact-compose-box">
       {props.voiceMode && props.voiceReady
         ? <button type="button" className="qj-hold-talk" aria-label="按住说话" aria-pressed={props.voiceScopeActive}
           onPointerDown={e => { e.preventDefault(); props.onVoicePressStart() }}
@@ -135,8 +144,8 @@ export function ChatComposer(props: ChatComposerProps) {
         <button ref={props.emojiButtonRef} type="button" className="qj-icon" aria-label="表情" aria-expanded={props.emojiOpen} onClick={props.onToggleEmoji}><IconEmoji size={19}/></button>
         {props.voiceMode && props.voiceReady ? <button type="button" className="qj-icon" aria-label="切换键盘" onClick={props.onShowKeyboard}><IconEdit size={19}/></button>
         : props.voiceReady && <button type="button" className="qj-icon" aria-label="语音输入" onClick={props.onShowVoice}><IconMic size={19}/></button>}
-        {props.sending && !draft.trim() && !attachments.length && !ime.active ? <button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>
-        : (!!draft.trim() || attachments.length > 0 || ime.active || !props.voiceReady) && <button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim() && !attachments.length && !ime.active) || readingFiles} onPointerDown={ime.preserveFocus} onClick={() => void submit()}><IconSend size={17}/></button>}
+        {props.sending && <button type="button" className="qj-send qj-stop" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>}
+        {(!!draft.trim() || attachments.length > 0 || ime.active || !props.voiceReady) && <button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim() && !attachments.length && !ime.active) || readingFiles} onPointerDown={ime.preserveFocus} onClick={() => void submit()}><IconSend size={17}/></button>}
       </div></div>
       {props.toolsOpen && <div ref={props.attachmentActionsRef} className="qj-tool-tray qj-tools-panel assistant-theme-scope" style={props.style} role="dialog" aria-label="聊天工具">
         <div className="qj-attachment-actions">
@@ -145,6 +154,7 @@ export function ChatComposer(props: ChatComposerProps) {
           <ChatQuickToolTile kind="file" label="文件" onClick={props.onPickFile}><IconFile size={21}/></ChatQuickToolTile>
           {props.hasBinding && <ChatQuickToolTile kind="tools" label="工具" onClick={props.onOpenBinding}><IconPlug size={21}/></ChatQuickToolTile>}
           <ChatQuickToolTile kind="token" label="用量" accessibleLabel="Token 明细" onClick={props.onOpenTokens}><IconChart size={21}/></ChatQuickToolTile>
+          {props.onOpenSearch && <ChatQuickToolTile kind="search" label="搜历史" onClick={props.onOpenSearch}><IconSearch size={21}/></ChatQuickToolTile>}
         </div>
         {props.hasModelPicker && <div className="qj-compose-secondary">
           <button type="button" className="qj-compose-model qj-compose-model-in-tools" aria-label={'选择模型' + (props.modelLabel ? '：' + props.modelLabel : '')} title={props.modelLabel || '选择模型'} onClick={props.onOpenModel}><IconGrid size={17}/><span>{props.modelLabel || '选择模型'}</span></button>

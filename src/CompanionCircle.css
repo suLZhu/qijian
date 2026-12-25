@@ -215,8 +215,6 @@ body.base-ui [data-default-flower].qj-preview-circle-chat{--qj-circle-radius:var
 
 .qj-circle-message.selecting{position:relative;inline-size:100%;align-self:stretch;padding-inline:var(--space-6);cursor:pointer}
 .qj-circle-select{position:absolute;inset-inline-start:0;inset-block-start:var(--space-2);accent-color:var(--accent-color)}
-.qj-circle-message.is-mine .qj-message-icon-actions{justify-content:flex-end}
-.qj-circle-message .qj-message-icon-actions{display:flex;flex-wrap:wrap;margin-block-start:var(--space-half)}
 .qj-circle-compose[hidden]{display:none}
 
 /* 212 小手机公共页：日历入口卡去灰阴影细断角；小游戏卡高 46、图标 18 */

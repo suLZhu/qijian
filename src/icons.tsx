@@ -152,3 +152,4 @@ export const IconMoodTucked: IconComponent = props => <IconImage name="mood-tuck
 export const IconMoodTired: IconComponent = props => <IconImage name="mood-tired" {...props}/>
 export const IconMoodSharp: IconComponent = props => <IconImage name="mood-sharp" {...props}/>
 export const IconMoodThinking: IconComponent = props => <IconImage name="mood-thinking" {...props}/>
+export const IconQuote: IconComponent = props => <IconImage name="quote" {...props}/>

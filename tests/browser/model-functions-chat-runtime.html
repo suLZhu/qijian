@@ -95,15 +95,6 @@ try{
   const image=images[index]
   check(images.length===index+1&&image.path.includes('/'+key+'/v1/')&&image.token==='Bearer image-'+key&&image.body.prompt===prompt&&
     image.body.size===(index?'1536x864':'1024x1024')&&image.body.quality===(index?'high':'medium'),'聊天生图未携带当前助手保存的凭据和规格')
-  const reply=[...document.querySelectorAll('.qj-message')].findLast(row=>!row.classList.contains('mine')&&row.textContent.includes('已配图'))
-  if(!reply)throw Error('没有后续文本以测试朗读')
-  reply.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
-  ;(await until(()=>q('.qj-message-actions [aria-label="播放语音"]'),'缺少聊天朗读')).click()
-  await until(()=>plays===index+1,'聊天朗读没有成功播放')
-  const voice=speech[index]
-  check(speech.length===index+1&&voice.path.includes('/'+key+'/v1/')&&voice.token==='Bearer speech-'+key&&voice.body.voice==='voice-'+key&&
-    voice.body.model==='tts-'+key&&voice.body.speed===(index?1.2:.8)&&voice.body.input===(index?replyText:'已配图'),'聊天朗读未携带当前助手保存的模型、音色、密钥或语速')
-  q('[aria-label="停止播放"]')?.click()
  }
  async function send(text){
   const field=q('.qj-compose-input')

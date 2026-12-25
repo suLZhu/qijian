@@ -39,3 +39,6 @@
 .qj-sugar-empty{padding:22px 15px;background:var(--jar-paper);border:1px dashed var(--jar-edge);border-radius:11px;text-align:center;line-height:1.7}
 .qj-sugar-form,.qj-sugar-card{background:var(--jar-paper);padding:12px;border:1px solid var(--jar-edge);border-radius:5px 15px 8px 12px}
 .phone-space .qj-sugar-form :is(input,select,textarea){border:1px solid var(--jar-edge);background:var(--bg-surface);border-radius:7px}
+.qj-sugar-sections{display:flex;gap:8px}
+.qj-sugar-meta{margin:0 0 8px;color:var(--text-secondary);font-size:var(--type-caption)}
+.qj-sugar-text{margin:0;line-height:1.7;overflow-wrap:anywhere;white-space:pre-wrap}

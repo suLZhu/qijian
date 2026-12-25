@@ -81,5 +81,6 @@
   "mood-tucked": "project:mood-tucked",
   "mood-tired": "project:mood-tired",
   "mood-sharp": "project:mood-sharp",
-  "mood-thinking": "project:mood-thinking"
+  "mood-thinking": "project:mood-thinking",
+  "quote": "quote"
 }

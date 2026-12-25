@@ -44,7 +44,7 @@ export function categoryOfLocalKey(key) {
   const text = String(key || '')
   if (inKind(text, CHAT) || text.startsWith('ai-home.companionCircle.') || text === 'ai-home.chatNotebook.v1'
     || text === 'ai-home.drawer.conversationPins' || text === 'ai-home.chatDrafts'
-    || text === 'ai-home.candy.v1'
+    || text === 'ai-home.candy.v1' || text.startsWith('ai-home.sugarJar.v1.')
     || ['ai-home.fishpond.v1','ai-home.gameTravel.v1','ai-home.gameQuestions.v1','ai-home.gameSnacks.v1'].includes(text)) return 'chat'
   if (inKind(text, MEMORY) || text === 'ai-home.local.memoryRecords' || text.startsWith('ai-home.memory')
     || text.startsWith('ai-home.midTermMemory.')

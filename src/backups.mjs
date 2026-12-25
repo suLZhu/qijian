@@ -85,7 +85,7 @@ export const BACKUP_KINDS = [
   // 记忆分类带旧键：未迁移完的旧中期/画像/条目/销毁指纹不能因只备
   // core 而丢；恢复侧 transformLegacyRestore 改道 core，旧键不落回。
   { id: 'memory', label: '记忆', prefix: '记忆', desc: '所选助手的记忆（core 唯一源，含候选与归档）与身份卡', keys: ['ai-home.identityCard', 'ai-home.identityMigrated', 'ai-home.local.memoryRecords', 'ai-home.memoryEntries', 'ai-home.memory'], keyPrefixes: ['ai-home.memoryCore.', 'ai-home.memoryCoreMigrated.v2.', 'ai-home.nightDream.', 'ai-home.midTermMemory.', 'ai-home.profileTraits.', 'ai-home.destroyedIntercept.'], serverMemory: true },
-  { id: 'chat', label: '聊天记录', prefix: '聊天', desc: '所选助手的会话、消息与附件，含三人群聊与游戏存档', keys: ['ai-home.conversations', 'ai-home.messages', 'ai-home.activeConversationIds', 'ai-home.candy.v1', FISH_KEY, FISH_PENDING_KEY, TRAVEL_KEY, QUESTIONS_KEY, SNACKS_KEY], keyPrefixes: ['ai-home.companionCircle.chat.v1.', 'ai-home.companionCircle.reply.v1.'] },
+  { id: 'chat', label: '聊天记录', prefix: '聊天', desc: '所选助手的会话、消息与附件，含三人群聊与游戏存档', keys: ['ai-home.conversations', 'ai-home.messages', 'ai-home.activeConversationIds', 'ai-home.candy.v1', FISH_KEY, FISH_PENDING_KEY, TRAVEL_KEY, QUESTIONS_KEY, SNACKS_KEY], keyPrefixes: ['ai-home.companionCircle.chat.v1.', 'ai-home.companionCircle.reply.v1.', 'ai-home.sugarJar.v1.'] },
   { id: 'world', label: '世界书', prefix: '世界书', desc: '世界书条目 / 助手世界书内容', keys: ['ai-home.worldEntries', 'ai-home.worldbook'] },
   { id: 'mcp', label: 'MCP', prefix: 'MCP', desc: 'MCP 连接 / 本地服务配置', keys: ['ai-home.mcpConnections', 'ai-home.local.mcp', 'ai-home.local.mcpBindings'], serverMcp: true },
   { id: 'full', label: '整体数据', prefix: '整体', desc: '以上全部 + 世界书 / 主题 / 偏好', all: true, serverKeys: true, serverMemory: true, serverMcp: true },

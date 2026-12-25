@@ -1,5 +1,6 @@
 import { readStoredJsonGuarded } from './corruptBackup.mjs'
 import {centralSet} from './centralWriteGate.mjs'
+import {normalizeQuote} from './chatQuote.mjs'
 // Pure, serializable "pending send" state machine — a conversation queue, NOT a
 // timed defer. A pending item is created while the assistant is still generating:
 // the user's typed message is parked (not yet sent to the model) and auto-sent the
@@ -46,7 +47,7 @@ export function pendingScopeKey(assistantId, conversationId) {
 // Build a fresh pending item. `attachments` keep their dataUrl (so an image queued
 // mid-generation is not lost); callers pass a stable `id` in tests.
 export function makePending(text, attachments = [], opts = {}) {
-  const { assistantId, conversationId, id = null, now = Date.now() } = opts
+  const { assistantId, conversationId, id = null, now = Date.now(), quote = null } = opts
   if (!assistantId || !conversationId) throw new Error('Pending requires assistantId + conversationId')
   return {
     version: PENDING_VERSION,
@@ -63,6 +64,7 @@ export function makePending(text, attachments = [], opts = {}) {
       preview: a.preview,
       assetId: a.assetId,
     })),
+    ...(normalizeQuote(quote) ? { quote: normalizeQuote(quote) } : {}),
     status: 'pending',
     createdAt: now,
     updatedAt: now,
@@ -128,6 +130,7 @@ export function recoverPending(raw) {
       preview: a && a.preview,
       assetId: a && a.assetId,
     })),
+    ...(normalizeQuote(raw.quote) ? { quote: normalizeQuote(raw.quote) } : {}),
     status: raw.status,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,

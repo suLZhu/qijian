@@ -55,19 +55,51 @@ export function normalizeRichText(text) {
     .replace(/<\/font\s*>/gi, '</span>')
 }
 
-/** Markdown → HTML（不消毒；消毒在浏览器端交给 DOMPurify）。 */
-export function markdownToHtml(text, { softWrap = false } = {}) {
-  const source = normalizeRichText(text)
-  if (!source.trim()) return ''
+// 公式抽取：$$..$$ / \\[..\\] 块级，$..$ / \\(..\\) 行内。代码围栏与
+// 行内代码里的 $ 不动；$5 和 $10 这种金额不误判（开 $ 后不跟空格、
+// 闭 $ 前不跟空格、闭 $ 后不跟数字）。占位 span 由 RichText.tsx 用
+// KaTeX 渲染填充（trust:false），消毒层只放行占位本身。
+export function extractMath(text) {
+  const maths = []
+  const stash = (tex, display) => {
+    const index = maths.length
+    maths.push({ tex: tex.trim(), display })
+    return '<span data-qj-math="' + index + '"></span>'
+  }
+  const segments = String(text || '').split(/(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/g)
+  const out = segments.map((segment, i) => {
+    if (i % 2 === 1) return segment
+    return segment
+      .replace(/\$\$([\s\S]+?)\$\$/g, (_m, tex) => stash(tex, true))
+      .replace(/\\\[([\s\S]+?)\\\]/g, (_m, tex) => stash(tex, true))
+      .replace(/\\\(([^\n]+?)\\\)/g, (_m, tex) => stash(tex, false))
+      .replace(/\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<![\s\\])\$(?!\d)/g,
+        (m, tex) => /[\\^_{}]|[a-zA-Z]/.test(tex) ? stash(tex, false) : m)
+  }).join('')
+  return { text: out, maths }
+}
+
+export function markdownWithMath(text, { softWrap = false } = {}) {
+  const { text: withMath, maths } = extractMath(normalizeRichText(text))
+  const source = withMath
+  if (!source.trim()) return { html: '', maths }
   const renderer=new marked.Renderer()
-  renderer.code=({text,lang})=>'<pre><code>'+highlightedCode(text,lang)+'\n</code></pre>\n'
+  renderer.code=({text,lang})=>{
+    const label=String(lang||'').trim().split(/\s+/)[0].slice(0,32)
+    return '<pre'+(label?' data-lang="'+label.replace(/[^A-Za-z0-9#+._-]/g,'')+'"':'')+'><code>'+highlightedCode(text,lang)+'\n</code></pre>\n'
+  }
   const renderImage=renderer.image
   renderer.image=function(token){
     const href=resolveChatStickerUrl(token.href,token.text)
     return renderImage.call(this,href?{...token,href}:token)
   }
   const html = marked.parse(source, { async: false, gfm: true, breaks: !softWrap, renderer })
-  return typeof html === 'string' ? html : ''
+  return { html: typeof html === 'string' ? html : '', maths }
+}
+
+/** Markdown → HTML（不消毒；消毒在浏览器端交给 DOMPurify）。 */
+export function markdownToHtml(text, options = {}) {
+  return markdownWithMath(text, options).html
 }
 
 const ESCAPE={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}
@@ -86,7 +118,9 @@ export function highlightedCode(text,language){
   let last=0,out=''
   for(const match of source.matchAll(pattern)){
     const raw=match[0],start=match.index
-    const kind=/^(?:<!--|\/\/|\/\*|#)/.test(raw)?'comment':raw.startsWith('<')?'tag':/^["'\x60]/.test(raw)?'string':/^\d/.test(raw)?'number':keywords.test(raw)?'keyword':''
+    const after=source.slice(start+raw.length)
+    const kind=/^(?:<!--|\/\/|\/\*|#)/.test(raw)?'comment':raw.startsWith('<')?'tag':/^["'\x60]/.test(raw)?'string':/^\d/.test(raw)?'number':keywords.test(raw)?'keyword'
+      :/^[A-Z]/.test(raw)?'type':/^\s*\(/.test(after)?'function':''
     out+=escapeCode(source.slice(last,start))
     out+=kind?'<span class="qj-syntax-'+kind+'">'+escapeCode(raw)+'</span>':escapeCode(raw)
     last=start+raw.length

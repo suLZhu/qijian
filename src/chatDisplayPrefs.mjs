@@ -20,10 +20,7 @@ export const DEFAULT_CHAT_DISPLAY = {
   locationLabel: '',
   assistantAvatar: true,
   userAvatar: true,
-  assistantName: true,
-  userName: true,
   time: true,
-  timePos: 'above',
   token: true,
   showReasoning: true,
   autoTranslateReasoning: false,
@@ -35,7 +32,7 @@ export const DEFAULT_CHAT_DISPLAY = {
 export function normalizeChatDisplay(raw) {
   const d = { ...DEFAULT_CHAT_DISPLAY }
   if (!raw || typeof raw !== 'object') return d
-  for (const k of ['toolsEnabled', 'streamOutput', 'timeEnabled', 'lastChatEnabled', 'locationEnabled', 'assistantAvatar', 'userAvatar', 'assistantName', 'userName', 'time', 'token', 'showReasoning', 'autoTranslateReasoning', 'showReasoningDuration']) {
+  for (const k of ['toolsEnabled', 'streamOutput', 'timeEnabled', 'lastChatEnabled', 'locationEnabled', 'assistantAvatar', 'userAvatar', 'time', 'token', 'showReasoning', 'autoTranslateReasoning', 'showReasoningDuration']) {
     if (typeof raw[k] === 'boolean') d[k] = raw[k]
   }
   if (raw.toolMountMode === 'full') d.toolMountMode = 'full'
@@ -46,7 +43,6 @@ export function normalizeChatDisplay(raw) {
   if (raw.avatarShape === 'square') d.avatarShape = 'square'
   if (typeof raw.weatherCity === 'string') d.weatherCity = raw.weatherCity.trim().slice(0, 80)
   if (typeof raw.locationLabel === 'string') d.locationLabel = raw.locationLabel.replace(/[\s\p{Cc}\p{Cf}]+/gu,' ').trim().slice(0, 48)
-  if (raw.timePos === 'above' || raw.timePos === 'below') d.timePos = raw.timePos
   d.showToolCalls = true // 回复内工具调用默认显示，不再提供开关
   d.time = true // 聊天间隔时间提示常显，不再提供开关
   return d

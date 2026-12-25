@@ -21,7 +21,7 @@ try{
  ;(await until(()=>q('.qj-home-chat-entry'),'无法进入聊天')).click()
  async function open(selector='.qj-message.mine'){
    ;(await until(()=>q(selector),'没有待编辑气泡')).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
-   ;(await until(()=>q('.qj-message-actions [aria-label="编辑消息"]'),'没有长按编辑入口')).click()
+   ;(await until(()=>q('.qj-bubble-menu [aria-label="编辑"]'),'没有长按编辑入口')).click()
    return until(()=>dialog()?.querySelector('textarea'),'没有编辑弹窗')
  }
  let field=await open()

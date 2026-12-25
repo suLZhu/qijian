@@ -20,3 +20,6 @@
   color:var(--text-primary);background:var(--bg-surface);border:0;border-radius:var(--radius-pill);
 }
 [data-chat-photo-open]{cursor:zoom-in}
+
+.qj-chat-photo-actions{position:absolute;inset-block-end:max(var(--space-3),var(--app-safe-bottom,0px));inset-inline:0;display:flex;justify-content:center;gap:10px}
+.qj-chat-photo-actions>button{border:0;border-radius:12px;padding:9px 18px;font:inherit;font-size:13px;color:var(--text-primary);background:var(--bg-surface);cursor:pointer}

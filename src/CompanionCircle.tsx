@@ -3,7 +3,13 @@ import {fishRoundToken,recordFishMessage} from './fishpond.mjs'
 import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
 import {CIRCLE_CHAT_KEY} from './circleHistory.mjs'
 import {HEAVY_LOCAL_MERGED_EVENT,isHeavyLocalKey,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
-import {MessageActionBar} from './MessageActionBar'
+import {MessageBubbleMenu,type BubbleMenuItem} from './MessageBubbleMenu'
+import {IconCopy,IconEdit,IconList,IconQuote,IconRefresh,IconStar,IconTrash} from './icons'
+import {makeQuote,extractCodeBlocks,type ChatQuote} from './chatQuote.mjs'
+import {saveUserFavorite} from './sugarJar.mjs'
+import {getChatDraft,setChatDraft} from './chatDrafts.mjs'
+import {RichText} from './RichText'
+import {SugarJarScopeContext} from './sugarJarContext'
 import {MessageEditDialog} from './MessageEditDialog'
 import {ChatPoster} from './ChatPoster'
 import {ChatDraftAttachment} from './ChatDraftAttachment'
@@ -19,7 +25,7 @@ import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment,type ReactNode} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconChevronRight,IconGamepad,IconMore,IconPhoto,IconPlus,IconSend,IconShare,IconTrash} from './icons'
+import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconChevronRight,IconGamepad,IconMore,IconPhoto,IconPlus,IconSend,IconShare} from './icons'
 import {ChatNotebookButton} from './ChatNotebook'
 import {EmojiPicker} from './EmojiPicker'
 import {groupStickerParts} from './chatStickerDisplay.mjs'
@@ -50,7 +56,7 @@ const TODOS='ai-home.companionCircle.todos.v1'
 
 type Member={id:string;name:string;avatar?:string}
 type Todo={id:string;day:string;text:string;done:boolean}
-export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;stickerId?:string;imageId?:string;tagletChoices?:TagletResolutions}
+export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;stickerId?:string;imageId?:string;tagletChoices?:TagletResolutions;quote?:ChatQuote}
 export type CircleReply=(target:string,history:CircleMessage[],signal:AbortSignal,binding:{conversationId:string;messageId:string})=>Promise<string>
 const id=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)
 const iso=()=>new Date().toISOString()
@@ -217,11 +223,10 @@ function chatTime(at:string){
   return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
 }
 
-export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=true,userAvatar,userName,reply,showToolCalls=true,chatOpen,onBack,transcribe,libraryStickerSources,worldbookStickerSources,initialDraft,onDraftChange,speak}:{
+export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=true,userAvatar,userName,reply,showToolCalls=true,chatOpen,onBack,transcribe,libraryStickerSources,worldbookStickerSources}:{
   assistants:Member[];avatarFrameTheme?:AvatarFrameTheme;avatarFrameRound?:boolean;userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;chatOpen:boolean;onBack:()=>void
   libraryStickerSources?:ReadonlySet<string>;worldbookStickerSources?:ReadonlyMap<string,ReadonlySet<string>>
-  speak?:(assistantId:string,text:string,signal:AbortSignal)=>Promise<Blob>
-  transcribe?:(file:File,signal:AbortSignal)=>Promise<string>;initialDraft?:string;onDraftChange?:(text:string)=>void
+  transcribe?:(file:File,signal:AbortSignal)=>Promise<string>
 }){
   const [groupError,setGroupError]=useState('')
   const members=assistants.slice(0,2)
@@ -250,8 +255,18 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     try{centralSet(localStorage,prefsKey,JSON.stringify(next))}
     catch{setGroupError('回复设置只在本次使用中生效，设备未能保存。')}
   }
-  const [groupDraft,setGroupDraft]=useState(initialDraft||'')
-  useLayoutEffect(()=>{if(chatOpen)onDraftChange?.(groupDraft)},[chatOpen,groupDraft,onDraftChange])
+  // 群聊草稿落盘（与私聊同一 chatDrafts 存储），刷新/重进不丢。
+  const draftScope='circle:'+groupKey
+  const [groupDraft,setGroupDraftState]=useState(()=>getChatDraft(draftScope))
+  const setGroupDraft=(value:string|((old:string)=>string))=>{
+    setGroupDraftState(old=>{
+      const next=typeof value==='function'?(value as (old:string)=>string)(old):value
+      if(next!==old)setChatDraft(draftScope,next)
+      return next
+    })
+  }
+  const [pendingQuote,setPendingQuote]=useState<ChatQuote|null>(null)
+  const [actionSelectedText,setActionSelectedText]=useState<string|undefined>(undefined)
   const [mentionCaret,setMentionCaret]=useState<number|null>(null)
   const dismissedMention=useRef<number|null>(null)
   const [mentionIndex,setMentionIndex]=useState(0)
@@ -333,16 +348,10 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   const [notice,setNotice]=useState('')
   const deleteBusy=useRef(false)
   const hold=useRef<{timer:ReturnType<typeof setTimeout>;x:number;y:number}|null>(null)
-  const suppressPhoto=useRef(false)
-  const player=useRef<{controller:AbortController;audio?:HTMLAudioElement;url?:string}|null>(null)
   const stopHold=()=>{if(hold.current)clearTimeout(hold.current.timer);hold.current=null}
-  function stopSpeech(){
-    const current=player.current
-    player.current=null
-    current?.controller.abort();current?.audio?.pause()
-    if(current?.url)URL.revokeObjectURL(current.url)
-  }
-  useEffect(()=>()=>{stopHold();stopSpeech()},[chatOpen,groupKey])
+  useEffect(()=>()=>stopHold(),[chatOpen,groupKey])
+  const suppressPhoto=useRef(false)
+  
   useEffect(()=>{
     if(!chatOpen||(!selected&&!messageAction&&!albumImage))return
     return pushBackHandler(()=>{
@@ -387,19 +396,77 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       if(activeChat.current)setNotice('已存入相册')
     }catch(error){if(activeChat.current)setGroupError(error instanceof Error?error.message:'无法存入相册')}
   }
-  async function speakGroup(row:CircleMessage){
-    if(!speak||!row.authorId)return
-    stopSpeech();const current:NonNullable<typeof player.current>={controller:new AbortController()}
-    player.current=current
+  function openGroupMenu(row:CircleMessage,target?:HTMLElement){
+    const selection=window.getSelection()
+    const selectedText=selection&&!selection.isCollapsed&&target?.closest('.qj-circle-message')?.contains(selection.anchorNode)
+      ?selection.toString().trim():undefined
+    setActionSelectedText(selectedText||undefined)
+    setMessageAction(row.id)
+  }
+  function quoteGroup(row:CircleMessage){
+    const quote=makeQuote({conversationId:toolConversationId,messageId:row.id,
+      authorName:row.authorId===null?(userName||'我'):row.authorName,
+      text:row.authorId===null?row.text:stripTagletCards(cleanupMessageText(row.text)),
+      selectedText:actionSelectedText,source:'group',assistantId:row.authorId||undefined})
+    setMessageAction('')
+    if(!quote)return
+    setPendingQuote(quote)
+    requestAnimationFrame(()=>field.current?.focus({preventScroll:true}))
+  }
+  function favoriteGroup(row:CircleMessage){
+    setMessageAction('')
+    const plain=row.authorId===null?row.text:stripTagletCards(cleanupMessageText(row.text))
+    const anchor={conversationId:toolConversationId,messageId:row.id,source:'group' as const,assistantId:row.authorId||undefined}
+    const authorName=row.authorId===null?(userName||'我'):row.authorName
     try{
-      const blob=await speak(row.authorId,stripTagletCards(cleanupMessageText(row.text)),current.controller.signal)
-      if(player.current!==current)return
-      current.url=URL.createObjectURL(blob);current.audio=new Audio(current.url)
-      current.audio.onended=()=>{if(player.current===current)stopSpeech()}
-      await current.audio.play()
-    }catch(error){
-      if(player.current===current){stopSpeech();setGroupError(error instanceof Error?error.message:'语音播放失败')}
+      const blocks=actionSelectedText?[]:extractCodeBlocks(plain)
+      if(blocks.length){
+        for(const block of blocks)
+          saveUserFavorite(localStorage,{kind:block.kind,source:block.code,language:block.language||undefined,authorName,anchor})
+        setNotice(blocks.length>1?'已收藏 '+blocks.length+' 段代码到糖罐':'已收藏代码到糖罐')
+      }else{
+        const text=(actionSelectedText||plain).trim()
+        if(!text)return
+        saveUserFavorite(localStorage,{kind:'text',source:text,authorName,partial:!!actionSelectedText&&actionSelectedText.trim()!==plain.trim(),anchor})
+        setNotice('已收藏到糖罐')
+      }
+    }catch(error){const text=error instanceof Error?error.message:'收藏失败';setGroupError(text);recordUserNotice(text,'短暂提示 · 收藏')}
+  }
+  function jumpToGroupQuote(quote:ChatQuote){
+    const index=messages.findIndex(row=>row.id===quote.messageId)
+    if(index<0){setNotice('原消息已删除，引用快照还留着');return}
+    setHistoryLimit(limit=>Math.max(limit,messages.length-index+5))
+    let tries=0
+    const locate=()=>{
+      const el=document.querySelector('[data-message-id="'+CSS.escape(quote.messageId)+'"]') as HTMLElement|null
+      if(el){el.scrollIntoView({block:'center',behavior:'smooth'})
+        el.style.outline='2px solid var(--accent-color,#c46a5a)';el.style.outlineOffset='2px'
+        window.setTimeout(()=>{el.style.outline='';el.style.outlineOffset=''},2400);return}
+      if(++tries<12)window.setTimeout(locate,150)
     }
+    window.setTimeout(locate,120)
+  }
+  async function saveGroupPhotoToGallery(){
+    if(!chatPhoto)return
+    const src=chatPhoto.sources[0]
+    setChatPhoto(null)
+    try{
+      const response=await fetch(src)
+      if(!response.ok)throw Error('无法读取图片原件')
+      const blob=await response.blob()
+      const native=(globalThis as any).AiHomeSystem
+      if(typeof native?.saveImageToGallery==='function'){
+        const dataUrl=await new Promise<string>((resolve,reject)=>{
+          const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('图片读取失败'));reader.readAsDataURL(blob)})
+        const result=JSON.parse(native.saveImageToGallery('qijian.png',dataUrl.slice(dataUrl.indexOf(',')+1)))
+        if(!result.ok)throw Error(result.error||'保存失败')
+      }else{
+        const url=URL.createObjectURL(blob)
+        const link=document.createElement('a');link.href=url;link.download='qijian.png';link.click()
+        window.setTimeout(()=>URL.revokeObjectURL(url),4000)
+      }
+      setNotice('已保存到手机相册')
+    }catch(error){const text=error instanceof Error?error.message:'无法保存照片';setGroupError(text);recordUserNotice(text,'短暂提示 · 相册')}
   }
   async function regenerateGroup(row:CircleMessage){
     if(!reply||!row.authorId||request.current||sendGesture.current||messages.at(-1)?.id!==row.id)return
@@ -486,12 +553,13 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       return
     }finally{sendGesture.current=false;if(selected)setSavingMedia(false)}
     const {lastSpeaker}=delivery
-    const userMessage:CircleMessage={id:id(),at:iso(),authorId:null,authorName:'用户',text,...(mediaId?(selected?.sticker?{stickerId:mediaId}:{imageId:mediaId}):{})}
+    const userMessage:CircleMessage={id:id(),at:iso(),authorId:null,authorName:'用户',text,...(pendingQuote?{quote:pendingQuote}:{}),...(mediaId?(selected?.sticker?{stickerId:mediaId}:{imageId:mediaId}):{})}
     setGroupError('')
     if(!saveHistory(old=>[...old,userMessage])){
       if(mediaId)void localHandle(chatMediaPath(mediaId),{method:'DELETE'})
       return
     }
+    setPendingQuote(null)
     setGroupDraft(current=>current.trim()===text?'':current)
     setGroupMedia(current=>current===selected?null:current)
     setTray(null);setMentionCaret(null);scrolling.jump()
@@ -585,7 +653,15 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       avatar:assetUrl((row.authorId===null?userAvatar:members.find(member=>member.id===row.authorId)?.avatar)||''),
       attachments:validChatMediaId(row.imageId)?[{name:'图片',src:localAttachmentUrl(chatMediaPath(row.imageId))}]:validChatMediaId(row.stickerId)?[{name:'表情',src:localAttachmentUrl(chatMediaPath(row.stickerId)),sticker:true}]:undefined,
     }))} assistantName="聊天室" userName={userName||'我'} onClose={()=>setPosterOpen(false)}/>}
-    {chatPhoto&&<ChatPhotoViewer photo={chatPhoto} onClose={()=>setChatPhoto(null)}/>}
+    {chatPhoto&&<ChatPhotoViewer photo={chatPhoto} onClose={()=>setChatPhoto(null)} actions={[
+      {label:'存入私人相册',onClick:()=>{
+        const src=chatPhoto.sources[0]
+        const row=messages.find(item=>validChatMediaId(item.imageId)&&src.includes(item.imageId))||messages.at(-1)
+        setChatPhoto(null)
+        if(row)setAlbumImage({src:src.startsWith('blob:')||src.startsWith('data:')?src:chatMediaPath(row.imageId||row.stickerId||''),row})
+      }},
+      {label:'保存到手机相册',onClick:()=>void saveGroupPhotoToGallery()},
+    ]}/> }
     <header className="qj-topbar qj-circle-chat-top">
       <button type="button" className="qj-icon" data-circle-tray-button aria-label="返回" onClick={onBack}><IconBack size={18}/></button>
       <div className="qj-circle-roster" aria-label="聊天室成员">{[me,...members].map(member=><span key={member.id}>
@@ -620,7 +696,11 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
           const tools=showToolCalls&&row.authorId?callsForReply(toolsByMessage.get(row.id)||[],toolConversationId,row.authorId,row.id,row.id):[]
           const stickerSources=row.authorId===null?libraryStickerSources:authorStickerSources.get(row.authorId)
           const parts=groupStickerParts(row.text,stickerSources)
-          const body=parts.map((part,index)=>
+          const rich=row.authorId!==null&&(/```|\$\$|\$[^$\n]+\$/.test(row.text))
+          const body=rich
+            ?<SugarJarScopeContext.Provider value={{assistantId:row.authorId!,conversationId:toolConversationId,messageId:row.id,authorName:row.authorName}}>
+              <RichText text={stripTagletCards(row.text)} previewHtml stickerSources={stickerSources} softWrap/></SugarJarScopeContext.Provider>
+            :parts.map((part,index)=>
             typeof part==='string'?part:<img key={index} className="qj-chat-sticker" src={part.src} alt={part.alt} loading="lazy" referrerPolicy="no-referrer"/>)
           // 助手消息里的互动卡片；用户发言不解析（原文照显）。
           const cardText=row.authorId!==null&&(row.text.includes('<option')||row.text.includes('<action'))
@@ -640,23 +720,24 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
               onPointerDown={event=>{
                 if(event.button!==0||selected||(event.target as Element).closest('button,input,textarea,summary'))return
                 stopHold();suppressPhoto.current=false
-                hold.current={x:event.clientX,y:event.clientY,timer:setTimeout(()=>{hold.current=null;suppressPhoto.current=true;setMessageAction(row.id)},500)}
+                hold.current={x:event.clientX,y:event.clientY,timer:setTimeout(()=>{hold.current=null;suppressPhoto.current=true;openGroupMenu(row,event.target as HTMLElement)},500)}
               }}
               onPointerMove={event=>{const start=hold.current;if(start&&Math.hypot(event.clientX-start.x,event.clientY-start.y)>10){suppressPhoto.current=true;stopHold()}}}
               onPointerUp={stopHold} onPointerCancel={stopHold} onPointerLeave={stopHold}
-              onContextMenu={event=>{if(!selected){event.preventDefault();stopHold();suppressPhoto.current=true;setMessageAction(row.id)}}}
+              onContextMenu={event=>{if(!selected){event.preventDefault();stopHold();suppressPhoto.current=true;openGroupMenu(row,event.target as HTMLElement)}}}
               onClickCapture={event=>{if(selected&&!(event.target as Element).closest('.qj-circle-select')){event.preventDefault();event.stopPropagation();toggleSelected(row.id)}}}
               onClick={event=>{
                 // 点一下气泡切换操作栏；长按刚触发/拖动滚动后的 click 不算点按。
                 if(selected||suppressPhoto.current)return
                 const target=event.target as HTMLElement
-                if(target.closest('.qj-circle-face,button,input,textarea,select,summary,a,[role="button"],[data-chat-photo-open],.qj-message-actions,.reasoning,iframe'))return
-                if(window.getSelection()?.toString())return
-                setMessageAction(messageAction===row.id?'':row.id)
+                if(target.closest('.qj-circle-face,button,input,textarea,select,summary,a,[role="button"],[data-chat-photo-open],.qj-bubble-menu,.reasoning,iframe'))return
+                if(messageAction===row.id&&!window.getSelection()?.toString())setMessageAction('')
+                else openGroupMenu(row,target)
               }}>
               {selected&&<input className="qj-circle-select" type="checkbox" checked={selected.includes(row.id)} aria-label={'选择消息：'+(row.text.slice(0,25)||'图片')}
                 onClick={event=>{event.stopPropagation();toggleSelected(row.id)}} readOnly/>}
               <Face member={member} theme={avatarFrameTheme} round={avatarFrameRound} mine={row.authorId===null}/><div><small>{member.name}</small>
+                {row.quote&&<button type="button" className="qj-quote-block" aria-label={'引用：'+row.quote.text.slice(0,40)+'，点按跳回原处'} onClick={event=>{event.stopPropagation();jumpToGroupQuote(row.quote!)}}><b>{row.quote.authorName}</b><i>{row.quote.text}</i></button>}
                 {tools.length
                   ?<div className="qj-circle-tool-bubble"><MessageToolTrace calls={tools}/>{(row.text||attachedSticker)&&<div className="qj-circle-tool-reply">{cardBody||body}{attachedSticker}</div>}</div>
                   :cardBody?<div className="qj-circle-bubble">{cardBody}{attachedSticker}</div>
@@ -665,20 +746,19 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
                   draggable={false} src={localAttachmentUrl(chatMediaPath(row.imageId))} alt="聊天图片"
                   onClick={event=>{if(suppressPhoto.current&&event.detail!==0){suppressPhoto.current=false;return}event.currentTarget.focus({preventScroll:true});setChatPhoto({alt:'聊天图片',sources:[event.currentTarget.src]})}}
                   onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.currentTarget.click()}}}/>}
-                {messageAction===row.id&&!selected&&<MessageActionBar close={()=>setMessageAction('')}
-                  album={validChatMediaId(row.imageId)||validChatMediaId(row.stickerId)||parts.some(part=>typeof part!=='string')?()=>{
-                    const image=parts.find(part=>typeof part!=='string')
-                    const attached=row.imageId||row.stickerId
-                    const src=validChatMediaId(attached)?chatMediaPath(attached):typeof image==='object'?image.src:''
-                    if(src){setMessageAction('');setAlbumImage({src,row})}
-                  }:undefined}
-                  edit={row.text.trim()?()=>{setMessageAction('');setMessageEdit(row)}:undefined}
-                  copy={row.text.trim()?()=>{setMessageAction('');void writeClipboardText(row.authorId===null?row.text:stripTagletCards(row.text)).then(ok=>{setNotice(ok?'已复制':'没能复制，请重试');if(!ok)recordUserNotice('没能复制，请重试','短暂提示 · 群聊复制')})}:undefined}
-                  select={()=>{setMessageAction('');setSelected([row.id])}}
-                  speak={speak&&row.authorId&&row.text.trim()?()=>{setMessageAction('');void speakGroup(row)}:undefined}
-                  remove={()=>{setMessageAction('');void removeMessages([row.id])}}
-                  regenerate={reply&&row.authorId&&messages.at(-1)?.id===row.id&&messages.some(item=>item.authorId===null)?()=>{setMessageAction('');void regenerateGroup(row)}:undefined}
-                  busy={busy}/>}
+                {messageAction===row.id&&!selected&&(() => {
+                  const plain=row.authorId===null?row.text:stripTagletCards(row.text)
+                  const items:BubbleMenuItem[]=[]
+                  if(plain.trim())items.push({id:'quote',label:'引用',icon:<IconQuote size={20}/>,onClick:()=>quoteGroup(row)})
+                  if(plain.trim())items.push({id:'favorite',label:'收藏',icon:<IconStar size={20}/>,onClick:()=>favoriteGroup(row)})
+                  if(plain.trim())items.push({id:'copy',label:'复制',icon:<IconCopy size={20}/>,onClick:()=>{setMessageAction('');void writeClipboardText(actionSelectedText||plain).then(ok=>{setNotice(ok?'已复制':'没能复制，请重试');if(!ok)recordUserNotice('没能复制，请重试','短暂提示 · 群聊复制')})}})
+                  if(row.text.trim())items.push({id:'edit',label:'编辑',icon:<IconEdit size={20}/>,onClick:()=>{setMessageAction('');setMessageEdit(row)}})
+                  items.push({id:'select',label:'多选',icon:<IconList size={20}/>,onClick:()=>{setMessageAction('');setSelected([row.id])}})
+                  if(reply&&row.authorId&&messages.at(-1)?.id===row.id&&messages.some(item=>item.authorId===null))
+                    items.push({id:'regenerate',label:'重生成',icon:<IconRefresh size={20}/>,disabled:busy,onClick:()=>{setMessageAction('');void regenerateGroup(row)}})
+                  items.push({id:'delete',label:'删除',icon:<IconTrash size={20}/>,danger:true,onClick:()=>{setMessageAction('');void removeMessages([row.id])}})
+                  return <MessageBubbleMenu items={items} mine={row.authorId===null}/>
+                })()}
               </div>
             </article>
           </Fragment>
@@ -710,6 +790,10 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       {groupMedia&&<div className="qj-attachment-list" aria-label={groupMedia.sticker?'待发送表情':'待发送图片'}>
         <ChatDraftAttachment name={groupMedia.sticker?'图片表情':groupMedia.name} src={groupMedia.dataUrl}
           removeLabel={groupMedia.sticker?'移除待发送表情':'移除待发送图片'} disabled={savingMedia} onRemove={()=>setGroupMedia(null)}/>
+      </div>}
+      {pendingQuote&&<div className="qj-quote-bar" role="note" aria-label="正在引用">
+        <span><b>{pendingQuote.authorName}</b><i>{pendingQuote.text}</i></span>
+        <button type="button" className="qj-icon" aria-label="取消引用" onClick={()=>setPendingQuote(null)}><IconClose size={15}/></button>
       </div>}
       {tray==='voice'&&transcribe?<ComposerVoiceRecorder onClose={()=>dismissTray()} onTranscribe={transcribe}
         onUse={text=>insertDraft((groupDraft?'\n':'')+text)}/>:<div className="qj-composer">

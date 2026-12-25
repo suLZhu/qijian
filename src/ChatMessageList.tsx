@@ -9,7 +9,9 @@ import { splitGardenInstructionEcho } from './workflowGarden.mjs'
 import { ChatWidget } from './PhoneDesktop'
 import { VoiceMessage } from './VoiceMessage'
 import type { VoiceRecognitionFailure } from './voiceRecognitionFallback.mjs'
-import { MessageActionBar } from './MessageActionBar'
+import { MessageBubbleMenu, type BubbleMenuItem } from './MessageBubbleMenu'
+import { IconCopy, IconEdit, IconList, IconQuote, IconRefresh, IconStar, IconTrash } from './icons'
+import type { ChatQuote } from './chatQuote.mjs'
 import { MessageReasoning } from './MessageReasoning'
 import { MessageToolTrace } from './MessageToolTrace'
 import { TokenUsageDetails } from './TokenUsageDetails'
@@ -40,19 +42,22 @@ export type ChatAttachment = {
 export type ChatMessageView = TokenMessage & {
   content: string; toolRunId?: string | null; toolTraceAlways?: boolean; reasoning?: string
   contextNote?: string; taskDetails?: string; workflowFolded?: boolean
+  quote?: ChatQuote; incomplete?: boolean
   historyVisionNotice?: string; attachments?: ChatAttachment[]; taskRunId?: string
   // 互动卡片已选状态，按 blockKey 记在消息上，随消息落盘/备份。
   tagletChoices?: TagletResolutions
 }
 
 export type ChatMessageActions = {
-  openMessageAction: (actionId: string, photo?: number) => void
+  openMessageAction: (actionId: string, photo?: number, selectedText?: string) => void
   closeMessageAction: () => void
   toggleSelected: (id: string) => void
-  openChatPhoto: (attachment: ChatAttachment, trigger: HTMLElement) => void
-  saveChatPhoto: (attachment: ChatAttachment, message: ChatMessageView, index: number) => void
+  openChatPhoto: (attachment: ChatAttachment, trigger: HTMLElement, message: ChatMessageView, index: number) => void
   copyMessage: (content: string) => void
-  speakMessage: (content: string) => void
+  quoteMessage: (message: ChatMessageView, selectedText?: string) => void
+  favoriteMessage: (message: ChatMessageView, selectedText?: string) => void
+  jumpToQuote: (quote: ChatQuote) => void
+  continueMessage: (id: string) => void
   confirmDeleteMessage: (id: string) => void
   editMessage: (message: ChatMessageView) => void
   selectMessage: (id: string) => void
@@ -98,8 +103,11 @@ type RowProps = {
   hasEditHandler: boolean
   hasEditAndResend: boolean
   hasDelete: boolean
-  hasSpeak: boolean
   hasRegenerate: boolean
+  hasContinue: boolean
+  continuable: boolean
+  conversationId: string
+  actionSelectedText?: string
   hasTranslate: boolean
   hasPhoneWidgetEvent: boolean
   hasTagletChoose: boolean
@@ -180,9 +188,13 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
     if (selecting || (!m.id && !photos.length)) return
     const index = target.closest<HTMLElement>('[data-chat-photo]')?.dataset.chatPhoto
     const photo = index === undefined ? (photos.length === 1 ? photos[0] : undefined) : Number(index)
-    if (m.id || photo !== undefined) actions.openMessageAction(actionId, photo)
+    // 选中了气泡里的部分文字再轻点/长按：引用/收藏只带选中那句。
+    const selection = window.getSelection()
+    const selectedText = selection && !selection.isCollapsed &&
+      target.closest('.qj-message')?.contains(selection.anchorNode)
+      ? selection.toString().trim() : undefined
+    if (m.id || photo !== undefined) actions.openMessageAction(actionId, photo, selectedText || undefined)
   }
-  const actionPhoto = props.actionPhoto
   const canPreviewPhoto = (attachment: ChatAttachment) => !selecting && !isSticker(attachment)
   // Keep original attachment indexes for the long-press and photo actions.
   const renderAttachment = (a: ChatAttachment, j: number) => <div key={j} className="qj-message-attachment">{a.type === 'application/x-qijian-widget' ? <ChatWidget person={person} id={a.widgetId || a.assetId || ''} onEvent={props.hasPhoneWidgetEvent ? actions.phoneWidgetEvent : undefined} expanded={props.sharedWidgetPersonMatches && props.sharedWidgetId === (a.widgetId || a.assetId)}/> : photoSet.has(j) ? <img loading="lazy" decoding="async" src={assetUrl(a.preview || a.dataUrl || '/api/attachments/' + encodeURIComponent(a.assetId || ''))} alt={a.name}
@@ -190,14 +202,14 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
   role={canPreviewPhoto(a) ? 'button' : undefined} aria-haspopup={canPreviewPhoto(a) ? 'dialog' : undefined}
   data-chat-photo-open={canPreviewPhoto(a) ? '' : undefined}
   onClick={e => {
-    if (canPreviewPhoto(a) && (!press.current.suppress || e.detail === 0)) actions.openChatPhoto(a, e.currentTarget)
+    if (canPreviewPhoto(a) && (!press.current.suppress || e.detail === 0)) actions.openChatPhoto(a, e.currentTarget, m, j)
   }}
   onKeyDown={e => {
     if (selecting) return
     if (e.key === 'ContextMenu' || e.key === 'F10' && e.shiftKey || e.key === 'Enter' && !canPreviewPhoto(a)) {
       e.preventDefault(); openMessageAction(e.currentTarget)
     } else if (canPreviewPhoto(a) && (e.key === 'Enter' || e.key === ' ')) {
-      e.preventDefault(); actions.openChatPhoto(a, e.currentTarget)
+      e.preventDefault(); actions.openChatPhoto(a, e.currentTarget, m, j)
     }
   }}
 /> : <span>{a.name}</span>}</div>
@@ -231,15 +243,14 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
       if (selecting || press.current.suppress || (!m.id && !photos.length)) return
       const target = event.target as HTMLElement
       if (!target.closest('.qj-message-content')) return
-      if (target.closest('button,input,textarea,select,summary,a,[role="button"],[data-chat-photo-open],.qj-message-actions,.qj-message-info,.qj-html-preview,.reasoning,iframe')) return
-      if (window.getSelection()?.toString()) return
+      if (target.closest('button,input,textarea,select,summary,a,[role="button"],[data-chat-photo-open],.qj-bubble-menu,.qj-message-info,.qj-html-preview,.reasoning,iframe')) return
       if (props.actionOpen) actions.closeMessageAction()
       else openMessageAction(target)
     }}>
     {selecting && m.id && <label className="qj-select-rail"><input type="checkbox" checked={props.selected}
       aria-label={'选择第 ' + (props.index + 1) + ' 条消息'} onChange={() => actions.toggleSelected(m.id!)}/></label>}{m.role !== 'user' && display.assistantAvatar && <span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme, props.personName, false, display.avatarShape !== 'square', person)}>{props.assistantAvatarSrc ? <img src={assetUrl(props.assistantAvatarSrc)} alt=""/> : props.personName.slice(0, 1)}</span>}
-{waiting ? <ChatWaitingIndicator label={props.generationLabel}/> : <div className="qj-message-content">{m.role === 'assistant' ? ((text || m.reasoning || calls.length || hasVoice || stickerIndexes.size || !m.attachments?.length) ? <div className={'qj-ai-bubble' + (voiceOnly ? ' qj-voice-only' : '')}>{showReasoning && m.reasoning && <MessageReasoning key={scope + m.id} source={m.reasoning}
-  onTranslate={m.id && props.hasTranslate ? actions.translateReasoning : undefined}/>}<MessageToolTrace calls={calls}/>{text && <SugarJarScopeContext.Provider value={m.id && m.id !== props.generatingMessageId && !isPrivateMemory(m) && !props.privateConversation ? person : null}><TagletMessageText text={text}
+{waiting ? <ChatWaitingIndicator label={props.generationLabel}/> : <div className="qj-message-content">{m.quote && <button type="button" className="qj-quote-block" aria-label={'引用：'+m.quote.text.slice(0,40)+'，点按跳回原处'} onClick={event=>{event.stopPropagation();actions.jumpToQuote(m.quote!)}}><b>{m.quote.authorName}</b><i>{m.quote.text}</i></button>}{m.role === 'assistant' ? ((text || m.reasoning || calls.length || hasVoice || stickerIndexes.size || !m.attachments?.length) ? <div className={'qj-ai-bubble' + (voiceOnly ? ' qj-voice-only' : '')}>{showReasoning && m.reasoning && <MessageReasoning key={scope + m.id} source={m.reasoning}
+  onTranslate={m.id && props.hasTranslate ? actions.translateReasoning : undefined}/>}<MessageToolTrace calls={calls}/>{text && <SugarJarScopeContext.Provider value={m.id && m.id !== props.generatingMessageId && !isPrivateMemory(m) && !props.privateConversation ? {assistantId:person,conversationId:props.conversationId,messageId:m.id,authorName:props.personName} : null}><TagletMessageText text={text}
     streaming={Boolean(props.sending && m.id && m.id === props.generatingMessageId)}
     resolutions={m.tagletChoices} disabled={selecting}
     onChoose={props.hasTagletChoose && m.id ? (blockKey, resolution, sendText) => actions.chooseTaglet?.(m.id!, blockKey, resolution, sendText) : undefined}
@@ -253,15 +264,19 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
   {detailTime && <time dateTime={props.dateIso}>{detailTime}</time>}
   {bubbleUsage && <TokenUsageDetails usage={bubbleUsage}/>}
 </div>}
-{props.actionOpen && !selecting &&
-  <MessageActionBar close={actions.closeMessageAction}
-    album={actionPhoto !== undefined && photos.includes(actionPhoto) ? () => { actions.closeMessageAction(); actions.saveChatPhoto(files[actionPhoto], m, actionPhoto) } : undefined}
-    edit={m.id && (props.hasEditHandler || (m.role === 'user' && props.hasEditAndResend)) ? () => actions.editMessage(m) : undefined}
-    copy={text.trim() ? () => actions.copyMessage(m.role === 'assistant' ? stripTagletCards(text) : m.content) : undefined}
-    select={m.id ? () => actions.selectMessage(m.id!) : undefined}
-    speak={m.role === 'assistant' && props.hasSpeak && m.content.trim() ? () => { actions.closeMessageAction(); actions.speakMessage(stripTagletCards(cleanupMessageText(m.content))) } : undefined}
-    remove={m.id && props.hasDelete ? () => { actions.closeMessageAction(); actions.confirmDeleteMessage(m.id!) } : undefined}
-    regenerate={m.id && props.regeneratable && props.hasRegenerate ? () => actions.regenerateMessage(m.id!) : undefined} busy={props.sending}/>}
+{props.continuable && props.hasContinue && !props.sending && <div className="qj-continue-row"><button type="button" className="qj-continue-button" onClick={event=>{event.stopPropagation();if(m.id)actions.continueMessage(m.id)}}>继续生成</button></div>}
+{props.actionOpen && !selecting && (() => {
+  const plain = m.role === 'assistant' ? stripTagletCards(text) : m.content
+  const items: BubbleMenuItem[] = []
+  if (m.id && plain.trim()) items.push({id:'quote',label:'引用',icon:<IconQuote size={20}/>,onClick:()=>actions.quoteMessage(m,props.actionSelectedText)})
+  if (m.id && plain.trim()) items.push({id:'favorite',label:'收藏',icon:<IconStar size={20}/>,onClick:()=>actions.favoriteMessage(m,props.actionSelectedText)})
+  if (plain.trim()) items.push({id:'copy',label:'复制',icon:<IconCopy size={20}/>,onClick:()=>actions.copyMessage(props.actionSelectedText||plain)})
+  if (m.id && (props.hasEditHandler || (m.role === 'user' && props.hasEditAndResend))) items.push({id:'edit',label:'编辑',icon:<IconEdit size={20}/>,onClick:()=>actions.editMessage(m)})
+  if (m.id) items.push({id:'select',label:'多选',icon:<IconList size={20}/>,onClick:()=>actions.selectMessage(m.id!)})
+  if (m.id && props.regeneratable && props.hasRegenerate) items.push({id:'regenerate',label:'重生成',icon:<IconRefresh size={20}/>,disabled:props.sending,onClick:()=>actions.regenerateMessage(m.id!)})
+  if (m.id && props.hasDelete) items.push({id:'delete',label:'删除',icon:<IconTrash size={20}/>,danger:true,onClick:()=>{actions.closeMessageAction();actions.confirmDeleteMessage(m.id!)}})
+  return <MessageBubbleMenu items={items} mine={m.role==='user'}/>
+})()}
 </div>}{m.role === 'user' && display.userAvatar && <span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme, '', true, display.avatarShape !== 'square')}>{props.userAvatar ? <img src={assetUrl(props.userAvatar)} alt=""/> : (props.userName || '我').slice(0, 1)}</span>}</div>}</Fragment>
 }, rowPropsEqual)
 
@@ -285,7 +300,7 @@ export type ChatMessageListProps = {
   generatingMessageId?: string
   selecting: boolean
   selectedIds: string[]
-  messageAction: { scope: string; id: string; photo?: number } | null
+  messageAction: { scope: string; id: string; photo?: number; selectedText?: string } | null
   shownMessageInfoId?: string | null
   regeneratableMessageId?: string | null
   privateConversation: boolean
@@ -293,8 +308,8 @@ export type ChatMessageListProps = {
   hasEditHandler: boolean
   hasEditAndResend: boolean
   hasDelete: boolean
-  hasSpeak: boolean
   hasRegenerate: boolean
+  hasContinue: boolean
   hasTranslate: boolean
   hasPhoneWidgetEvent: boolean
   hasTagletChoose: boolean
@@ -357,7 +372,10 @@ export function ChatMessageList(props: ChatMessageListProps) {
         sharedWidgetId={props.sharedWidget?.id ?? null}
         sharedWidgetPersonMatches={props.sharedWidget?.person === props.person}
         hasEditHandler={props.hasEditHandler} hasEditAndResend={props.hasEditAndResend}
-        hasDelete={props.hasDelete} hasSpeak={props.hasSpeak} hasRegenerate={props.hasRegenerate}
+        hasDelete={props.hasDelete} hasRegenerate={props.hasRegenerate} hasContinue={props.hasContinue}
+        continuable={Boolean(m.id && m.incomplete && props.messages.at(-1)?.id === m.id)}
+        conversationId={props.conversationId}
+        actionSelectedText={props.messageAction?.scope === props.scope && props.messageAction.id === actionId ? props.messageAction.selectedText : undefined}
         hasTranslate={props.hasTranslate} hasPhoneWidgetEvent={props.hasPhoneWidgetEvent} hasTagletChoose={props.hasTagletChoose} attachmentTick={props.attachmentTick}
         press={press} actions={props.actions}/>
     })}

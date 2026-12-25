@@ -43,6 +43,7 @@ import './McpSettings.css'
 import {SoftSelect} from './SoftSelect'
 import {annotateHistoryMessage,buildOptionalChatContext,historicalTimestamp,historyDayMarkers,CHAT_FACT_GROUNDING,recalledHistoryMarker} from './chatInjectionContext.mjs'
 import {blocksChatImage} from './chatImageIntent.mjs'
+import {normalizeQuote,withQuoteContext,type ChatQuote} from './chatQuote.mjs'
 import {assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
 import {generateConfiguredImage, hasConfiguredImage, loadImageConfig, saveGeneratedImage} from './chatImage'
 import {mountPhoneWidgetToDesktop,readPhoneLayout,resolveDesktopSlot,runMiniPhoneDesktopTool} from './PhoneDesktop'
@@ -250,7 +251,7 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
 type Tool = '人物设置' | '世界书' | '记忆面板' | '工作流' | '自主生活' | 'MCP' | '模型设置' | 'SKILL 技能库' | '工具调用看板' | '助手档案'
 type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure }
 type TokenUsage = { rounds?: LedgerRound[]; ledgerId?: string; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; reasoningTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
-type ChatMessage = { toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number;cachedTokens?:number;reasoningTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string; tagletChoices?: TagletResolutions }
+type ChatMessage = { toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number;cachedTokens?:number;reasoningTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string; tagletChoices?: TagletResolutions; quote?: ChatQuote; incomplete?: boolean }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
 // 糖果柜收藏的真实消息解析：只在当前助手自己的私聊 + 三人群聊里找
 // （工具层隔离，另一位的私聊不进他的柜子）。按 messageId 精确找，
@@ -2184,7 +2185,7 @@ export default function App() {
     }
   }
 
-  async function sendTurn(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[] }; pendingId?: string; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string } } = {}): Promise<'ok'|'fail'|'noop'> {
+  async function sendTurn(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[]; continuePrefix?: string }; quote?: ChatQuote | null; pendingId?: string; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string } } = {}): Promise<'ok'|'fail'|'noop'> {
     const text = textInput.trim()
     const target = options.assistantId ?? person
     // agent 回合默认不写对话（结果由调用方另行投递）；定时任务/试运行显式
@@ -2267,7 +2268,8 @@ export default function App() {
     // 气泡里只显示用户输入的文字；动态时间上下文由服务端在每次模型请求前
     // 实时生成并作为独立 system 消息注入，前端不再附带任何本地上下文。
     const asksForDream = isLocalMode() && !options.agent && isDreamQuery(text)
-    const userMessage: ChatMessage = {...privateMark,nonFactual:asksForDream || undefined,id:pendingUserId || crypto.randomUUID(),at:new Date().toISOString(),role:'user',content:options.userDisplayText??text,attachments:attachments.map(a=>({...a,preview:a.preview||a.dataUrl,dataUrl:undefined}))}
+    const userQuote=normalizeQuote(options.quote)
+    const userMessage: ChatMessage = {...privateMark,nonFactual:asksForDream || undefined,id:pendingUserId || crypto.randomUUID(),at:new Date().toISOString(),role:'user',content:options.userDisplayText??text,...(userQuote?{quote:userQuote}:{}),attachments:attachments.map(a=>({...a,preview:a.preview||a.dataUrl,dataUrl:undefined}))}
     // 工具调用事件绑定：一次 send() = 一个 runId；助手消息带 id，调用记录按 messageId 和 runId 显示在回复内。
     // 重新生成复用原回复的 id：流式回写天然落在同一条消息上（= 覆盖旧回复，不新增第二版）。
     const regen = options.regenerate || null
@@ -2309,7 +2311,7 @@ export default function App() {
     const flushStreamPaint = () => {
       if (streamPaintTimer !== undefined) { clearTimeout(streamPaintTimer); streamPaintTimer = undefined }
       lastStreamPaint = Date.now()
-      const content = visibleReply(latestStreamContent)
+      const content = (regen?.continuePrefix||'') + visibleReply(latestStreamContent)
       const reasoning = latestStreamReasoning
       updateMessages(target, prev => prev.map(m => m.id === assistantMessageId ? {...m, content, reasoning} : m), sendConversationId)
     }
@@ -2323,14 +2325,14 @@ export default function App() {
     // 重新生成失败/空白时恢复原有有效回复；消息若已被用户删除，map 匹配不到、天然无副作用。
     const restoreRegenerate = () => {
       if (!regen) return
-      updateMessages(target, prev => prev.map(m => m.id === assistantMessageId ? { ...m, content: regen.originalContent, toolRunId:oldToolRunId, usage: regen.originalUsage, attachments: regen.originalAttachments, historyVisionNotice: convHistory.find(row=>row.id===assistantMessageId)?.historyVisionNotice } : m), sendConversationId)
+      updateMessages(target, prev => prev.map(m => m.id === assistantMessageId ? { ...m, content: regen.originalContent, incomplete: regen.continuePrefix?true:undefined, toolRunId:oldToolRunId, usage: regen.originalUsage, attachments: regen.originalAttachments, historyVisionNotice: convHistory.find(row=>row.id===assistantMessageId)?.historyVisionNotice } : m), sendConversationId)
     }
     // 整条流的回写目标固定为 sendConversationId（即时=发送时所在会话；缓发 flush=队列所在会话）；
     // 用户随后切换会话不会改写别的会话。flush 路径用户气泡已显示过，只补助手占位；
     // 重新生成不插用户气泡，只把旧回复清空成「正在思考……」占位再原位重写。
     const assistantDraft:ChatMessage={...privateMark,role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId,toolRunId,toolTraceAlways:options.agent?.showToolTrace||undefined,...(options.agent?.deliverToChat?{taskRunId:options.agent.id,taskDetails:options.agent.taskDetails,contextNote:options.agent.contextNote||'定时任务'}:{})}
     updateMessages(target,prev=>regen
-      ? prev.map(m=>m.id===assistantMessageId?{...m,...privateMark,content:'',toolRunId,usage:undefined,attachments:undefined,historyVisionNotice:undefined}:m)
+      ? prev.map(m=>m.id===assistantMessageId?{...m,...privateMark,content:regen.continuePrefix||'',incomplete:undefined,toolRunId,usage:undefined,attachments:undefined,historyVisionNotice:undefined}:m)
       : options.existingUserMessageId
         ? prev.flatMap(m=>m.id===options.existingUserMessageId?[m,assistantDraft]:[m])
         : options.insertUser===false
@@ -2574,7 +2576,7 @@ export default function App() {
       // 当前用户本轮新发的图片仍完整发送，不受影响。
       const historyVisionIndexes=historyVisionMessageIndexes(visibleHistory,1)
       const previous=await Promise.all(visibleHistory.map(async (m,index)=>{
-        if(m.role!=='user'||!m.attachments?.length)return {role:m.role,content:conversationTextWithVoice(m)}
+        if(m.role!=='user'||!m.attachments?.length)return {role:m.role,content:withQuoteContext(conversationTextWithVoice(m),m.quote)}
         const readable={...m,content:conversationTextWithVoice(m)}
         if(!historyVisionIndexes.has(index))return historicalMessageWithoutVision(readable)
         const result=await historicalMessageWithVision(readable,{
@@ -2586,7 +2588,7 @@ export default function App() {
         return result.message
       }))
       const files=attachments.filter(a=>!a.type.startsWith('image/')&&!a.type.startsWith('audio/'))
-      const inputText=conversationTextWithVoice({role:'user',content:text,attachments})+files.map(a=>a.textContent?'\n\n【文件 '+a.name+' 内容】\n'+a.textContent:'\n[附带文件：'+a.name+'；当前未提取该文件内容]').join('')
+      const inputText=withQuoteContext(conversationTextWithVoice({role:'user',content:text,attachments}),userQuote)+files.map(a=>a.textContent?'\n\n【文件 '+a.name+' 内容】\n'+a.textContent:'\n[附带文件：'+a.name+'；当前未提取该文件内容]').join('')
       const resolved=await messageWithVision('user',inputText,attachments.filter(a=>a.type.startsWith('image/')),fetchVisionImage)
       let currentContent=resolved.content
       const inputBeforeWorld=currentContent
@@ -3561,7 +3563,7 @@ export default function App() {
         // 下一轮不进历史重放、不入历史索引（小组件真实回执不在此列）。
         updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'（接口已响应，但没有收到文本内容。请检查模型名称、工具调用兼容性或接口的流式支持。）',usage:finalUsage,nonFactual:true,contextNote:'接口提示'}:m),sendConversationId)
       }
-      else if(finalUsage || turnTokens || asksForDream || voiceSent || widgetSent || imageSent || widgetReceipt || voiceTextFallback) updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:voiceSent||widgetSent||imageSent||widgetReceipt||voiceTextFallback?answer:m.content,usage:finalUsage,turnTokens,reportedTurnTokens,nonFactual:asksForDream || undefined}:m),sendConversationId)
+      else if(finalUsage || turnTokens || asksForDream || voiceSent || widgetSent || imageSent || widgetReceipt || voiceTextFallback || agentFinishReason==='length') updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:voiceSent||widgetSent||imageSent||widgetReceipt||voiceTextFallback?(regen?.continuePrefix||'')+answer:m.content,incomplete:agentFinishReason==='length'?true:undefined,usage:finalUsage,turnTokens,reportedTurnTokens,nonFactual:asksForDream || undefined}:m),sendConversationId)
       // Ordinary replies now use the same deduplicated native notification path as
       // proactive/task messages. The decision layer suppresses it only while the
       // exact conversation is visibly open; background/lock-screen/other-chat gets it.
@@ -3635,6 +3637,8 @@ export default function App() {
       diagnosticError||=status?routeInfoFromError(Number(status),''):err instanceof TypeError?'网络或响应读取失败，未收到可用的 HTTP 状态。':'模型请求或工具执行失败'
       // 用户删除「正在生成」的回复会触发中止：消息已不在，不写错误文案、也不弹错误提示。
       if(abortController.signal.aborted&&regen)restoreRegenerate()
+      else if(abortController.signal.aborted&&answer.trim()&&!options.agent)
+        updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId&&m.role==='assistant'?{...m,incomplete:true}:m),sendConversationId)
       if(!abortController.signal.aborted){
         if(regen){
           // 重新生成失败 → 恢复原有有效回复，绝不把旧回复换成失败占位。
@@ -3644,7 +3648,7 @@ export default function App() {
           showSendError(msg.includes('Failed to fetch')?(isLocalMode()?'连接模型接口失败：请检查模型设置里的 API 地址、API Key 与网络后重试。':'连接失败：后端未响应，请确认后端服务（'+(getApiBase()||'本机后端 127.0.0.1:4180')+'）正在运行，或检查网络后重试。'):msg)
           // 失败时保留已经流式到达的文本，只追加一行失败说明，不把已生成内容整段抹掉。
           const fallback=answer.trim()?answer:voiceFallback
-          updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId&&m.role==='assistant'?{...m,content:(fallback?fallback+'\n\n':'')+'（回复未完成，可长按重新生成。）'}:m),sendConversationId)
+          updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId&&m.role==='assistant'?{...m,content:(fallback?fallback+'\n\n':'')+'（回复未完成，可点继续生成或重新生成。）',incomplete:fallback?true:undefined}:m),sendConversationId)
         }
       }
       genOutcome='fail'
@@ -3816,12 +3820,12 @@ export default function App() {
 
   // 入队：生成态下用户点了「发送」→ 把当前输入存为 pending（不立即请求模型），
   // 输入立即清空、显示待发送卡片。一个 scope 仅 1 条：新内容覆盖旧内容。
-  function enqueuePending(text: string, attachments: MessageAttachment[]): boolean {
+  function enqueuePending(text: string, attachments: MessageAttachment[], quote?: ChatQuote | null): boolean {
     const target = person
     const convId = activeConversationIdsRef.current[target] || ''
     if (!target || !convId) return false
     if (pendingSendsRef.current[pendingScopeKey(target, convId)]) return false
-    const item = makePending(text, attachments, { assistantId: target, conversationId: convId })
+    const item = makePending(text, attachments, { assistantId: target, conversationId: convId, quote })
     // 缓发入队即登记晚安/别查（P2）：不等 flush 才进哨兵状态机；
     // flush 时 send 再登记有查岗进行中幂等，不重置检查时钟。
     sentinelEventFromUserText(target,text)
@@ -3873,7 +3877,7 @@ export default function App() {
     commitPending(markNeedsReview(pendingSendsRef.current, assistantId, conversationId))
     try {
       const outcome = await sendRef.current(item.text, item.attachments as MessageAttachment[], {
-        assistantId, conversationId, preserveDraft: true, pendingId: item.id,
+        assistantId, conversationId, preserveDraft: true, pendingId: item.id, quote: item.quote || null,
       })
       const current = pendingSendsRef.current[key]
       if (current?.id === item.id) {
@@ -4757,7 +4761,7 @@ export default function App() {
       const latestUser=recent.findLastIndex(row=>row.authorId===null)
       const transcript=recent.map((row)=>({
         speaker:row.authorId===null?'用户':row.authorId===target?'你':row.authorName,
-        text:[row.text,row.stickerId?'［图片表情］':row.imageId?'［聊天图片］':''].filter(Boolean).join(' ').slice(0,row.authorId===null?4100:leanHistory?800:1800),
+        text:withQuoteContext([row.text,row.stickerId?'［图片表情］':row.imageId?'［聊天图片］':''].filter(Boolean).join(' '),row.quote).slice(0,row.authorId===null?4100:leanHistory?800:1800),
       }))
       const [mcp,circlePolicies]=prefs.toolsEnabled&&prefs.toolRoundLimit>1?await Promise.all([
         loadChatMcpMount(apiFetch,target,timed,{context:'group'}),
@@ -5265,6 +5269,30 @@ export default function App() {
   }
 
 
+  // 继续生成：停止/截断的最新回复原位续写，旧文作前缀保留，失败恢复原样。
+  async function continueMessage(messageId: string): Promise<'ok'|'fail'|'noop'> {
+    if (sending || regenLockRef.current) return 'noop'
+    const target = person
+    const convId = activeConversationIds[target] || ''
+    const list = (conversations[target]||[]).find(c=>c.id===convId)?.messages || []
+    const index = list.findIndex(m=>m.id===messageId&&m.role==='assistant')
+    if (index<0 || index!==list.length-1 || !list[index].content.trim()) return 'fail'
+    const original = list[index]
+    regenLockRef.current = true
+    try {
+      return await send('请从你上一条回复中断的地方继续写下去，不要重复已经写过的内容，也不要道歉或解释中断。', [], {
+        conversationId: convId,
+        historyEndIndex: index+1,
+        insertUser: false,
+        preserveDraft: true,
+        regenerate: { replaceId: messageId, originalContent: original.content,
+          originalUsage: original.usage as TokenUsage|undefined,
+          originalAttachments: original.attachments as MessageAttachment[]|undefined,
+          continuePrefix: original.content },
+      })
+    } finally { regenLockRef.current = false }
+  }
+
   const onLayoutViewChange=useCallback((view:string)=>{setChatOpen(view==='chat');setPage(view==='home'?'home':view==='settings'||view==='theme'?'settings':'phone')},[])
   // Match the launch artwork's backdrop while resolving the session. A
   // separate loading card flashes before the intro, especially with cloud data.
@@ -5382,7 +5410,7 @@ export default function App() {
     }
     return true
   }
-  function sendChatMessage(text:string,attachments:MessageAttachment[],onUserAccepted?:()=>void,preserveDraft=false,queueIfSending=false){
+  function sendChatMessage(text:string,attachments:MessageAttachment[],onUserAccepted?:()=>void,preserveDraft=false,queueIfSending=false,quote?:ChatQuote|null){
     const conversationId=activeConversationIdsRef.current[person]
     if(!conversationId)return Promise.resolve('fail' as const)
     const scope=pendingScopeKey(person,conversationId)
@@ -5393,14 +5421,14 @@ export default function App() {
         setChatError('已有待发送消息，请先编辑或撤回，当前输入已保留。',scope)
         return Promise.resolve('fail' as const)
       }
-      if(!enqueuePending(text,attachments))return Promise.resolve('fail' as const)
+      if(!enqueuePending(text,attachments,quote))return Promise.resolve('fail' as const)
       onUserAccepted?.()
       return Promise.resolve('ok' as const)
     }
     // send() owns the draft after it inserts the user bubble. A failed model
     // response must not restore that already-visible message into the composer.
     // A preflight rejection never inserts a bubble and leaves the draft intact.
-    return send(text,attachments,{conversationId,onUserAccepted,preserveDraft})
+    return send(text,attachments,{conversationId,onUserAccepted,preserveDraft,quote})
   }
   // 互动卡片点选：已选状态先记到消息上（随消息落盘/备份、防重复点），
   // 再走现有发送通道以用户消息发出；发送没被接受就撤回已选态恢复可点。
@@ -5506,7 +5534,7 @@ export default function App() {
     onCreateConversation={drawerCreate}
     onArchiveConversation={drawerArchive}
     onDeleteConversation={drawerDelete}
-    onSend={sendChatMessage}
+    onSend={(text,attachments,onAccepted,preserveDraft,quote)=>sendChatMessage(text,attachments,onAccepted,preserveDraft,false,quote)}
     onTagletChoose={chooseTagletCard}
     onSharePhoneWidget={sharePhoneWidget}
     onPhoneWidgetEvent={respondToPhoneWidget}
@@ -5565,11 +5593,6 @@ export default function App() {
       const finalTtsError=ttsError as {message:string}|null
       if(finalTtsError)throw Error('助手已回复，但语音合成失败：'+finalTtsError.message)
       return null
-    }}
-    onSpeak={async(target,text,signal)=>{
-      const {audio,model,vendorId,vendor}=await synthesizeForAssistant(target,text,signal)
-      recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model,vendorId,vendor,subscription:false})
-      return audio
     }}
     onSendVoice={async(target,conversationId,file,text)=>{
       const id=conversationId||resolveConversation(target)?.id
@@ -5728,7 +5751,7 @@ export default function App() {
     onEditMessage={editMessage}
     onEditAndResend={editAndResend}
     onDeleteMessages={deleteMessages}
-    onRegenerateMessage={regenerateMessage}
+    onRegenerateMessage={regenerateMessage} onContinueMessage={continueMessage}
     onConfirmPending={()=>void flushPending(person,activeConversationIds[person]||'',true)}
     renderBinding={()=><WorldMcpMatrix key={person} mode="bind" person={person} people={assistants.map(a=>a.id)} personLabel={displayName} worldEntries={worldEntries} setWorldEntries={setWorldEntries}/>}
   />

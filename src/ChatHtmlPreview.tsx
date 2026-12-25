@@ -1,7 +1,7 @@
 import {useContext,useMemo,useState} from 'react'
 import {highlightedCode} from './richText.mjs'
 import {SugarJarScopeContext} from './sugarJarContext'
-import {saveSugarCard} from './sugarJar.mjs'
+import {saveUserFavorite} from './sugarJar.mjs'
 import {sandboxStateKey} from './sandboxCard.mjs'
 import {handleWidgetRequest,widgetStorageKey} from './widgetContext.mjs'
 import {SandboxCard} from './SandboxCard'
@@ -20,7 +20,8 @@ function readInitialState(person:string,id:string):Record<string,unknown>{
 }
 
 export function ChatHtmlPreview({source}:{source:string}){
-  const owner=useContext(SugarJarScopeContext)
+  const scope=useContext(SugarJarScopeContext)
+  const owner=scope?.assistantId||null
   const [saved,setSaved]=useState<{source:string;message:string}|null>(null)
   const person=owner||'shared-preview'
   const id=useMemo(()=>sandboxStateKey(owner,source),[owner,source])
@@ -31,9 +32,10 @@ export function ChatHtmlPreview({source}:{source:string}){
       onRequest={(op,key,value)=>handleWidgetRequest({op,key,value},{person,id,approved:false})}/>
     <div className="qj-html-preview-foot">
       {owner&&<button type="button" onClick={()=>{
-        try{saveSugarCard(localStorage,owner,{kind:'html',source});setSaved({source,message:'已存进糖罐'})}
+        try{saveUserFavorite(localStorage,{kind:'html',source,language:'html',authorName:scope?.authorName,
+          anchor:scope?.conversationId&&scope?.messageId?{conversationId:scope.conversationId,messageId:scope.messageId,assistantId:owner}:undefined});setSaved({source,message:'已收藏到糖罐'})}
         catch(error){setSaved({source,message:error instanceof Error?error.message:'保存失败'})}
-      }}>存进糖罐</button>}
+      }}>收藏到糖罐</button>}
       {saved?.source===source&&<span role="status" className="qj-sugar-save-feedback">{saved.message}</span>}
       <details><summary><span className="qj-disclosure-label">查看源码</span><QjChevron/></summary>
         <pre><code dangerouslySetInnerHTML={{__html:code}}/></pre></details>

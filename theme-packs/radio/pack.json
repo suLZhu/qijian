@@ -223,7 +223,8 @@
   "expand": "icons/expand.webp",
   "circle-chat": "icons/circle-chat.webp",
   "moments": "icons/moments.webp",
-  "workflow": "icons/workflow.webp"
+  "workflow": "icons/workflow.webp",
+  "quote": "icons/quote.webp"
  },
  "avatarFrames": {
   "guwei": "assets/avatar-frames/radio-guwei.svg",

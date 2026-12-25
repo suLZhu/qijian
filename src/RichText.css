@@ -88,3 +88,9 @@ body :is(.shell,.qj-preview,.qj-dialog-card) .rich-text details:not(:has(>summar
   transform:rotate(45deg);transition:transform .16s ease}
 .rich-text details[open]:not(:has(>summary>.qj-chevron))>summary::after,
 body :is(.shell,.qj-preview,.qj-dialog-card) .rich-text details[open]:not(:has(>summary>.qj-chevron))>summary::after{transform:rotate(225deg)}
+.rich-text .qj-syntax-type{color:var(--accent-color)}
+.rich-text .qj-syntax-function{color:var(--qj-mood-warning,var(--warning))}
+.qj-rich-copy-toolbar .qj-code-lang{margin-inline-end:auto;padding:.3em .2em;color:var(--text-secondary);font-size:.78em;letter-spacing:.04em;text-transform:uppercase}
+.rich-text .qj-math{overflow-wrap:normal}
+.rich-text .qj-math-display{display:block;overflow-x:auto;padding:.3em 0;text-align:center}
+.rich-text .katex{font-size:1.04em}

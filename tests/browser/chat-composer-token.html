@@ -122,7 +122,7 @@ try{
  q('[aria-label="关闭 Token 明细"]').click()
  fill(compose,'旧主草稿');await wait()
  q('.qj-message.mine').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
- ;(await until(()=>q('.qj-message.mine [aria-label="编辑消息"]'),'缺少编辑')).click()
+ ;(await until(()=>q('.qj-message.mine [aria-label="编辑"]'),'缺少编辑')).click()
  const editor=await until(()=>q('.qj-message-edit-dialog [aria-label="编辑消息正文"]'),'没有居中编辑弹窗')
  check(q('.qj-message.mine .qj-message-content>p')?.textContent==='第一条消息'&&!q('.qj-message .qj-inline-edit'),'打开弹窗前后原气泡不应变化')
  fill(editor,'修改的文本')
@@ -138,7 +138,7 @@ try{
  const assistantRows=()=>[...document.querySelectorAll('.qj-message.from')]
  const openActions=row=>row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
  openActions(assistantRows().at(-1))
- await until(()=>assistantRows().at(-1).querySelector('.qj-message-actions'),'工作流消息菜单未打开')
+ await until(()=>assistantRows().at(-1).querySelector('.qj-bubble-menu'),'工作流消息菜单未打开')
  check(!assistantRows().at(-1).querySelector('[aria-label="重新生成"]'),'工作流消息被当成聊天重新生成')
  fill(compose,'重生前旧草稿');await wait()
  openActions(assistantRows().at(-2))

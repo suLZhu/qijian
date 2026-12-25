@@ -65,7 +65,12 @@ import { ComposerVoiceRecorder } from './ComposerVoiceRecorder'
 import { ChatPoster } from './ChatPoster'
 import { ChatDraftAttachment } from './ChatDraftAttachment'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
-import {readCircleConversation} from './circleHistory.mjs'
+import {readCircleConversation,CIRCLE_CHAT_KEY,circleGroupKey} from './circleHistory.mjs'
+import {readHeavyLocal} from './idbStateStore.mjs'
+import {makeQuote,extractCodeBlocks,type ChatQuote} from './chatQuote.mjs'
+import {saveUserFavorite,readUserFavorites} from './sugarJar.mjs'
+import {searchChatHistory,type ChatSearchHit} from './chatSearch.mjs'
+import {stripTagletCards} from './tagletCards.mjs'
 
 // The two swipe surfaces are Home and the assistant's phone desktop.
 const rootPages=[['home','主页'],['phone','小手机']] as const
@@ -120,7 +125,6 @@ type AppLayoutProps = {
   onPhoneWidgetEvent?:WidgetBridge
   onCircleReply?:CircleReply
   onGameReply?:GameReply
-  onSpeak?: (person:string,text:string,signal:AbortSignal)=>Promise<Blob>
   onVoiceTurn?: (person:string,conversationId:string,file:File,signal:AbortSignal,hooks?:any)=>Promise<Blob|null>
   voiceRealtimeAsr?: (person:string)=>any
   onResolveCallConversation?: (assistantId:string,preferredId?:string)=>string|null
@@ -148,6 +152,7 @@ type AppLayoutProps = {
   onEditAndResend?:(id:string,text:string)=>Promise<unknown>
   onDeleteMessages?:(ids:string[])=>void
   onRegenerateMessage?:(id:string)=>Promise<unknown>
+  onContinueMessage?:(id:string)=>Promise<unknown>
   onConfirmPending?:()=>void
   chatError?: string
   onDismissChatError?:()=>void
@@ -157,7 +162,7 @@ type AppLayoutProps = {
   onArchiveConversation?: (id: string, archived: boolean, assistantId?:string) => void
   onDeleteConversation?: (id:string,assistantId?:string)=>void|Promise<void>
   onDraftChange?: (value:string)=>void
-  onSend?: (text:string,attachments:Attachment[],onUserAccepted?:()=>void,preserveDraft?:boolean)=>void|Promise<unknown>
+  onSend?: (text:string,attachments:Attachment[],onUserAccepted?:()=>void,preserveDraft?:boolean,quote?:ChatQuote|null)=>void|Promise<unknown>
   onTagletChoose?: (messageId:string,blockKey:string,resolution:{choice:string;outcome?:'confirmed'|'cancelled';at?:string},sendText:string)=>void
 }
 function stored<T>(key:string, fallback:T):T { try { return JSON.parse(localStorage.getItem(key) || '') as T } catch { return fallback } }
@@ -232,7 +237,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [shadeOpen,setShadeOpen]=useState(false)
   const settingsReturn=useRef<View>('home')
   const socialReturn=useRef<View>('home')
-  const circleDrafts=useRef(new Map<string,string>())
   const quickWorkflowReturn=useRef<View>('home')
   const [shadePosition,setShadePosition]=useState(readShadePosition)
   const shadeEdge=shadePosition.x<50?'left':'right'
@@ -378,12 +382,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const scope=JSON.stringify([person,activeConversation?.id||''])
   const toolCalls=useToolCalls(view==='chat'?activeConversation?.id||'':'')
   useEffect(()=>{setVoiceScope(null);setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)},[scope,view])
-  const speechAbort=useRef<AbortController|null>(null)
-  const speechPlayer=useRef<HTMLAudioElement|null>(null)
-  const speechUrl=useRef('')
-  const [speechStatus,setSpeechStatus]=useState('')
-  const stopSpeech=()=>{speechAbort.current?.abort();speechAbort.current=null;speechPlayer.current?.pause();speechPlayer.current=null;if(speechUrl.current)URL.revokeObjectURL(speechUrl.current);speechUrl.current=''}
-  useEffect(()=>{setSpeechStatus('');return stopSpeech},[person,view,data.activeIds[person]])
   const phoneCalls=usePhoneCalls({
     canCall:!!props.onVoiceTurn,
     hasAssistant:id=>people.includes(id),
@@ -392,19 +390,16 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       const available=(data.conversations[id]||[]).filter(item=>!item.archived)
       return available.find(item=>item.id===preferred)?.id||available.find(item=>item.id===data.activeIds[id])?.id||available[0]?.id||null
     },
-    onOpening:()=>{setShadeOpen(false);setToolsOpen(false);setVoiceScope(null);setEmojiOpen(false);setModelOpen(false);stopSpeech();setSpeechStatus('')},
+    onOpening:()=>{setShadeOpen(false);setToolsOpen(false);setVoiceScope(null);setEmojiOpen(false);setModelOpen(false)},
   })
-  async function speak(text:string){
-    if(!props.onSpeak||!text.trim())return
-    stopSpeech();const controller=new AbortController();speechAbort.current=controller;setSpeechStatus('正在生成语音…')
-    try{const blob=await props.onSpeak(person,text,controller.signal);if(controller.signal.aborted)return;const url=URL.createObjectURL(blob);speechUrl.current=url;const player=new Audio(url);speechPlayer.current=player;player.onended=()=>{if(speechPlayer.current===player){stopSpeech();setSpeechStatus('')}};await player.play();if(!controller.signal.aborted)setSpeechStatus('正在播放语音')}
-    catch(error){if(!controller.signal.aborted){stopSpeech();setSpeechStatus(error instanceof Error?error.message:'语音播放失败')}}
-  }
   const [attachmentDrafts,setAttachmentDrafts]=useState<Record<string,Attachment[]>>({})
   const attachments=attachmentDrafts[scope]||[]
-  const [messageAction,setMessageAction]=useState<{scope:string;id:string;photo?:number}|null>(null)
+  const [messageAction,setMessageAction]=useState<{scope:string;id:string;photo?:number;selectedText?:string}|null>(null)
+  const [pendingQuote,setPendingQuote]=useState<{scope:string;quote:ChatQuote}|null>(null)
+  const [searchOpen,setSearchOpen]=useState(false)
+  const [searchQuery,setSearchQuery]=useState('')
   const [messageEdit,setMessageEdit]=useState<{scope:string;id:string;text:string;canResend:boolean}|null>(null)
-  const [chatPhoto,setChatPhoto]=useState<(ChatPhotoView&{scope:string})|null>(null)
+  const [chatPhoto,setChatPhoto]=useState<(ChatPhotoView&{scope:string;attachment:Attachment;message:MessageView;index:number})|null>(null)
   const [shownMessageInfo,setShownMessageInfo]=useState<{scope:string;id:string}|null>(null)
   useEffect(()=>{setMessageEdit(null);setMessageAction(null);setChatPhoto(null);setShownMessageInfo(null)},[scope,view])
   useEffect(()=>{
@@ -472,7 +467,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     const timer=window.setTimeout(()=>setAlbumNotice(current=>current===albumNotice?undefined:current),2300)
     return ()=>window.clearTimeout(timer)
   },[albumNotice])
-  function openChatPhoto(attachment:Attachment,trigger:HTMLElement){
+  function openChatPhoto(attachment:Attachment,trigger:HTMLElement,message?:MessageView,index=0){
     const sources=Array.from(new Set([
       attachment.assetId?'/api/attachments/'+encodeURIComponent(attachment.assetId):'',
       attachment.dataUrl,attachment.preview,
@@ -480,7 +475,30 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(!sources.length)return
     trigger.focus({preventScroll:true})
     setMessageAction(null)
-    setChatPhoto({scope,alt:attachment.name||'聊天图片',sources})
+    setChatPhoto({scope,alt:attachment.name||'聊天图片',sources,attachment,
+      message:message||{role:'assistant',content:''},index})
+  }
+  // 点图片本身保存：私人相册（这位助手的）或手机相册（原生图库/下载）。
+  async function saveChatPhotoToGallery(attachment:Attachment){
+    try{
+      const raw=attachment.assetId?'/api/attachments/'+encodeURIComponent(attachment.assetId):attachment.dataUrl||attachment.preview||''
+      if(!raw)throw Error('聊天图片原件不可用')
+      const response=raw.startsWith('/api/')?await apiFetch(raw,{credentials:'include'}):await fetch(assetUrl(raw))
+      if(!response.ok)throw Error('无法读取图片原件')
+      const blob=await response.blob()
+      const native=(globalThis as any).AiHomeSystem
+      if(typeof native?.saveImageToGallery==='function'){
+        const dataUrl=await new Promise<string>((resolve,reject)=>{
+          const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('图片读取失败'));reader.readAsDataURL(blob)})
+        const result=JSON.parse(native.saveImageToGallery(attachment.name||'qijian.png',dataUrl.slice(dataUrl.indexOf(',')+1)))
+        if(!result.ok)throw Error(result.error||'保存失败')
+      }else{
+        const url=URL.createObjectURL(blob)
+        const link=document.createElement('a');link.href=url;link.download=attachment.name||'qijian.png';link.click()
+        window.setTimeout(()=>URL.revokeObjectURL(url),4000)
+      }
+      setAlbumNotice({scope,text:'已保存到手机相册'})
+    }catch(error){const text=error instanceof Error?error.message:'无法保存照片';setAlbumNotice({scope,text,failed:true});recordUserNotice(text,'短暂提示 · 相册')}
   }
   const savingAlbum=useRef(new Set<string>())
   async function saveChatPhoto(attachment:Attachment,message:MessageView,index:number){
@@ -749,6 +767,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(phoneCalls.dismiss())return true
     if(modelOpen){setModelOpen(false);return true}
     if(messageEdit){setMessageEdit(null);return true}
+    if(searchOpen){setSearchOpen(false);return true}
     if(messageAction){setMessageAction(null);return true}
     if(selection){setSelection(null);return true}
     if(pendingEdit){setPendingEdit(null);return true}
@@ -854,16 +873,79 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   // Stable message-row actions: memoised history rows must never hold a
   // stale closure, so every callback delegates to the latest render's
   // state through this ref instead of capturing it directly.
+  // 引用/收藏/跳回：锚点 conversationId+messageId 与糖果柜同一契约。
+  function quoteMessage(message:MessageView,selectedText?:string){
+    const quote=makeQuote({conversationId:activeConversation?.id||'',messageId:message.id||'',
+      authorName:message.role==='user'?(props.userName||'我'):displayName(person),
+      text:message.role==='assistant'?stripTagletCards(cleanupMessageText(message.content)):message.content,
+      selectedText,assistantId:person})
+    setMessageAction(null)
+    if(!quote)return
+    setPendingQuote({scope,quote})
+    setVoiceMode(false)
+    requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))
+  }
+  function favoriteMessage(message:MessageView,selectedText?:string){
+    setMessageAction(null)
+    const plain=message.role==='assistant'?stripTagletCards(cleanupMessageText(message.content)):message.content
+    const anchor=activeConversation?.id&&message.id
+      ?{conversationId:activeConversation.id,messageId:message.id,assistantId:person}:undefined
+    const authorName=message.role==='user'?(props.userName||'我'):displayName(person)
+    try{
+      const blocks=selectedText?[]:extractCodeBlocks(plain)
+      if(blocks.length){
+        for(const block of blocks)
+          saveUserFavorite(localStorage,{kind:block.kind,source:block.code,language:block.language||undefined,authorName,anchor})
+        setAlbumNotice({scope,text:blocks.length>1?'已收藏 '+blocks.length+' 段代码到糖罐':'已收藏代码到糖罐'})
+      }else{
+        const text=(selectedText||plain).trim()
+        if(!text)return
+        saveUserFavorite(localStorage,{kind:'text',source:text,authorName,partial:!!selectedText&&selectedText.trim()!==plain.trim(),anchor})
+        setAlbumNotice({scope,text:'已收藏到糖罐'})
+      }
+    }catch(error){const text=error instanceof Error?error.message:'收藏失败';setAlbumNotice({scope,text,failed:true});recordUserNotice(text,'短暂提示 · 收藏')}
+  }
+  function jumpToAnchor(target:{assistantId?:string;conversationId:string;messageId:string;source?:string}){
+    if(target.source==='group'){
+      window.dispatchEvent(new CustomEvent('qijian:open-circle',{detail:{messageId:target.messageId,returnView:view}}))
+      return
+    }
+    const owner=target.assistantId||person
+    const exists=(data.conversations[owner]||[]).some(c=>c.id===target.conversationId&&c.messages.some(m=>m.id===target.messageId))
+    if(!exists){setAlbumNotice({scope,text:'原消息已删除，引用快照还留着',failed:true});return}
+    if(owner!==person||target.conversationId!==activeConversation?.id)openAssistantChat(owner,target.conversationId)
+    window.setTimeout(()=>window.dispatchEvent(new CustomEvent('qijian:jump-message',
+      {detail:{person:owner,conversationId:target.conversationId,messageId:target.messageId}})),350)
+  }
+  function openSearchHit(hit:ChatSearchHit){
+    setSearchOpen(false)
+    if(hit.kind==='group'){jumpToAnchor({conversationId:hit.conversationId,messageId:hit.messageId,source:'group'});return}
+    if(hit.conversationId&&hit.messageId){
+      jumpToAnchor({assistantId:hit.assistantId||undefined,conversationId:hit.conversationId,messageId:hit.messageId,source:hit.source})
+      return
+    }
+    // 无锚点的收藏：去糖罐看它（小手机公共区糖罐入口同一页）。
+    go('phone');setPhoneApp({owner:person,id:'sugar-jar',title:'糖罐',builtin:'sugar-jar'})
+  }
+  const searchResult=searchOpen?searchChatHistory({
+    conversationsByAssistant:data.conversations,assistants:data.assistants,
+    groupMessages:(()=>{try{return JSON.parse(readHeavyLocal(CIRCLE_CHAT_KEY+'.'+circleGroupKey(data.assistants))||'[]')}catch{return []}})(),
+    groupConversationId:'circle:'+circleGroupKey(data.assistants),
+    favorites:(()=>{try{return readUserFavorites(localStorage)}catch{return []}})(),
+    query:searchQuery,
+  }):null
   const messageLatest=useRef<any>(null)
-  messageLatest.current={props,scope,person,copyMessage,saveChatPhoto,openChatPhoto,speak,confirmDeleteMessages,toggleSelected,openHearingSetup}
+  messageLatest.current={props,scope,person,copyMessage,openChatPhoto,confirmDeleteMessages,toggleSelected,openHearingSetup,quoteMessage,favoriteMessage,jumpToAnchor}
   const messageActions=useMemo<ChatMessageActions>(()=>({
-    openMessageAction:(id,photo)=>setMessageAction({scope:messageLatest.current.scope,id,photo}),
+    openMessageAction:(id,photo,selectedText)=>setMessageAction({scope:messageLatest.current.scope,id,photo,selectedText}),
     closeMessageAction:()=>setMessageAction(null),
     toggleSelected:id=>messageLatest.current.toggleSelected(id),
-    openChatPhoto:(attachment,trigger)=>messageLatest.current.openChatPhoto(attachment,trigger),
-    saveChatPhoto:(attachment,message,index)=>{void messageLatest.current.saveChatPhoto(attachment,message,index)},
+    openChatPhoto:(attachment,trigger,message,index)=>messageLatest.current.openChatPhoto(attachment,trigger,message,index),
     copyMessage:content=>{void messageLatest.current.copyMessage(content)},
-    speakMessage:content=>{void messageLatest.current.speak(content)},
+    quoteMessage:(message,selectedText)=>messageLatest.current.quoteMessage(message,selectedText),
+    favoriteMessage:(message,selectedText)=>messageLatest.current.favoriteMessage(message,selectedText),
+    jumpToQuote:quote=>messageLatest.current.jumpToAnchor(quote),
+    continueMessage:id=>{void messageLatest.current.props.onContinueMessage?.(id)},
     confirmDeleteMessage:id=>{void messageLatest.current.confirmDeleteMessages([id])},
     editMessage:message=>{
       setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
@@ -969,8 +1051,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <main data-dream-reader={view==='memory-space'&&memoryTab==='dream'||undefined} aria-label={settingsDetail?title:undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} {...scrolling.events}>
       {view==='circle-chat'&&<CompanionCircle key={view+circleKey}
         assistants={data.assistants} avatarFrameTheme={props.avatarFrameTheme} avatarFrameRound={display.avatarShape!=='square'} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} showToolCalls={display.showToolCalls}
-        libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources} speak={props.onSpeak}
-        initialDraft={circleDrafts.current.get(circleKey)} onDraftChange={text=>circleDrafts.current.set(circleKey,text)}
+        libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources}
         chatOpen onBack={handleBack}
         transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}
       {view==='home'&&<WindowHome
@@ -996,7 +1077,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           regeneratableMessageId={regeneratableMessageId} privateConversation={isPrivateMemory(activeConversation)}
           sharedWidget={sharedWidget}
           hasEditHandler={Boolean(props.onEditMessage)} hasEditAndResend={Boolean(props.onEditAndResend)}
-          hasDelete={Boolean(props.onDeleteMessages)} hasSpeak={Boolean(props.onSpeak)}
+          hasDelete={Boolean(props.onDeleteMessages)} hasContinue={Boolean(props.onContinueMessage)}
           hasRegenerate={Boolean(props.onRegenerateMessage)} hasTranslate={Boolean(props.onTranslateReasoning)}
           hasPhoneWidgetEvent={Boolean(props.onPhoneWidgetEvent)} hasTagletChoose={Boolean(props.onTagletChoose)} attachmentTick={attachmentTick} actions={messageActions}/>
         <FishRoundStatus conversationId={activeConversation?.id||''}/>
@@ -1087,7 +1168,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         {props.renderProfile?.(person)}
       </div>}
     </main>
-    {view==='chat'&&chatPhoto?.scope===scope&&<ChatPhotoViewer photo={chatPhoto} style={activeChatStyle} onClose={()=>setChatPhoto(null)}/>}
+    {view==='chat'&&chatPhoto?.scope===scope&&<ChatPhotoViewer photo={chatPhoto} style={activeChatStyle} onClose={()=>setChatPhoto(null)}
+      actions={[
+        {label:'存入私人相册',onClick:()=>{const target=chatPhoto;setChatPhoto(null);void saveChatPhoto(target.attachment,target.message,target.index)}},
+        {label:'保存到手机相册',onClick:()=>{const target=chatPhoto;setChatPhoto(null);void saveChatPhotoToGallery(target.attachment)}},
+      ]}/>}
     {view==='chat'&&messageEdit?.scope===scope&&actualMessages.some(message=>message.id===messageEdit.id)&&
       <MessageEditDialog key={messageEdit.id} initialText={messageEdit.text} style={activeChatStyle} busy={props.sending}
         onCancel={()=>setMessageEdit(null)}
@@ -1113,6 +1198,19 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <input ref={imagePicker} hidden type="file" accept="image/*" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={filePicker} hidden type="file" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={cameraPicker} hidden type="file" accept="image/*" capture="environment" onChange={e=>void addFiles(e.target.files)}/>
+    {view==='chat'&&searchOpen&&<div className="qj-chat-search assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="搜历史">
+      <header><strong>搜历史</strong><button type="button" className="qj-icon" aria-label="关闭搜索" onClick={()=>setSearchOpen(false)}><IconClose size={16}/></button></header>
+      <input autoFocus value={searchQuery} onChange={e=>setSearchQuery(e.target.value)}
+        placeholder="搜私聊、群聊和收藏里的话…" aria-label="搜索关键词"/>
+      {searchQuery.trim()&&searchResult&&<>
+        <small role="status">{searchResult.total?('找到 '+searchResult.total+' 条'+(searchResult.truncated?'，先显示最近 '+searchResult.hits.length+' 条':'')):'没有找到'}</small>
+        <ul>{searchResult.hits.map((hit,index)=><li key={hit.kind+hit.conversationId+hit.messageId+index}>
+          <button type="button" onClick={()=>openSearchHit(hit)}>
+            <span><b>{hit.authorName}</b><small>{hit.kind==='group'?'三人群聊':hit.kind==='favorite'?'收藏':hit.assistantName+' · '+hit.conversationTitle}{hit.at?' · '+localDayKey(new Date(hit.at)):''}</small></span>
+            <i>{hit.snippet}</i>
+          </button></li>)}</ul>
+      </>}
+    </div>}
     {view==='chat'&&selection?.scope!==scope&&voiceScope===scope&&activeConversation?.id&&props.onSendVoice&&<ComposerVoiceRecorder key={scope} stopSignal={voiceStopSignal}
       onClose={()=>setVoiceScope(null)} sending={props.sending}
       onSend={file=>props.onSendVoice!(person,activeConversation.id,file,'')}
@@ -1162,12 +1260,17 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onOpenBinding={()=>{setToolsOpen(false);setTokensOpen(false);setBindingPanel('tools')}}
       onOpenTokens={()=>{setToolsOpen(false);setBindingPanel(null);setTokensOpen(true)}}
       onOpenModel={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false);setModelOpen(true)}}
-      onSend={props.onSend} onStop={props.onStop} submitLockRef={submitLock}
+      quote={pendingQuote?.scope===scope?pendingQuote.quote:null}
+      onClearQuote={()=>setPendingQuote(null)}
+      onOpenSearch={()=>{setToolsOpen(false);setSearchOpen(true)}}
+      onSend={(text,attachments,onAccepted,preserveDraft)=>{
+        const quote=pendingQuote?.scope===scope?pendingQuote.quote:null
+        return props.onSend?.(text,attachments,()=>{setPendingQuote(current=>current?.quote===quote?null:current);onAccepted?.()},preserveDraft,quote)
+      }} onStop={props.onStop} submitLockRef={submitLock}
       isVisibleScope={()=>visibleChatScope.current===scope} onJumpLatest={jumpToLatest}
       selectionScope={selection?.scope} voiceScope={voiceScope}
       appearanceStyle={props.appearanceStyle} assistantAppearanceStyle={props.assistantAppearanceStyle}
       notebookHostRef={notebookHost}/>}
-    {view === 'chat' && speechStatus && <div className="qj-chat-speech-status assistant-theme-scope" style={activeChatStyle} role="status">{speechStatus}{speechPlayer.current&&<button type="button" onClick={()=>{stopSpeech();setSpeechStatus('')}}>停止播放</button>}</div>}
     {showBottomNav&&
       <nav className="qj-bottom" aria-label="主要导航">
         {rootPages.map(([destination,label])=><button key={destination} data-destination={destination} type="button" aria-label={label} title={label}

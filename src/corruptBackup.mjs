@@ -187,8 +187,8 @@ const DEFAULT_CHAT_DISPLAY_SHELL = {
   toolMountMode: 'adaptive', historyMode: 'lean', streamOutput: true,
   timeEnabled: true, weatherCity: '', lastChatEnabled: false,
   locationEnabled: false, locationLabel: '', assistantAvatar: true,
-  userAvatar: true, assistantName: true, userName: true, time: true,
-  timePos: 'above', token: true, showReasoning: true,
+  userAvatar: true, time: true,
+  token: true, showReasoning: true,
   autoTranslateReasoning: false, showReasoningDuration: true,
   showToolCalls: true, toolRoundLimit: 10,
 }

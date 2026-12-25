@@ -23,6 +23,7 @@
     "@capgo/capacitor-updater": "^8.54.2",
     "@modelcontextprotocol/sdk": "^1.32.1",
     "dompurify": "^3.4.18",
+    "katex": "^0.19.1",
     "mammoth": "^1.13.0",
     "marked": "^18.2.0",
     "pdfjs-dist": "^6.5.438",
