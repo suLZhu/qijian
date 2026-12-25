@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
+import {readFileSync,readdirSync} from 'node:fs'
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8')
 const java='android/app/src/main/java/com/sulzhu/aihome/'
@@ -13,11 +13,26 @@ test('full-screen notification and app-owned native dialogs consume one persiste
   assert.match(notifier,/setFullScreenIntent\(fullScreen, true\)/)
   assert.match(reminder,/AppLockPalette\.load\(this\)/)
   assert.match(reminder,/setBackgroundColor\(palette\.scrim\)/)
-  for(const owner of [reminder,read(java+'QuickReplyActivity.java'),read(java+'SystemBridge.java').split('private Button updateDialogButton')[1].split('private void prepareUpdateBackup')[0]]){
+  for(const owner of [reminder,read(java+'QuickReplyActivity.java'),read(java+'NativeRecoveryDialog.java'),read(java+'SystemBridge.java').split('private Button updateDialogButton')[1].split('private void prepareUpdateBackup')[0]]){
     assert.match(owner,/panelOutline\(/)
     assert.match(owner,/panelAction\(/)
     assert.match(owner,/AppLockPalette\.readable\(palette\.text, palette\.panel\)/)
     assert.doesNotMatch(owner,/Color\.(?:rgb|parseColor|WHITE|BLACK)\b/)
+  }
+})
+
+test('both native recovery dialogs are themed and no bare AlertDialog remains',()=>{
+  // 启动未加载框与渲染恢复框曾是全仓仅剩的裸 AlertDialog 白框；
+  // 两框共用 NativeRecoveryDialog（色板+qijian_dialog 尺寸）。
+  const dialog=read(java+'NativeRecoveryDialog.java')
+  assert.match(dialog,/AppLockPalette\.load\(host\)/)
+  assert.match(dialog,/R\.dimen\.qijian_dialog_max_width/)
+  assert.match(dialog,/R\.dimen\.qijian_dialog_radius/)
+  assert.match(read(java+'WebStartupRecovery.java'),/NativeRecoveryDialog\.show\(host,\s*"栖间页面未加载"/)
+  assert.match(read(java+'MainActivity.java'),/NativeRecoveryDialog\.show\(this,\s*"栖间页面需要重开"/)
+  for(const name of readdirSync(new URL('../'+java,import.meta.url))){
+    if(name.endsWith('.java'))
+      assert.doesNotMatch(read(java+name),/AlertDialog\.Builder/,name+' 不得残留裸 AlertDialog.Builder')
   }
 })
 

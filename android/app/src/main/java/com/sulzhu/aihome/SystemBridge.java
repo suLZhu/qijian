@@ -736,7 +736,41 @@ final class SystemBridge {
     }
 
     // ── 备份文件：固定写到手机「下载/栖间/」，Android 10+ 走 MediaStore，免存储权限 ──
+    // 分块流式桥（212MB 真机整串过桥 OOM 修复）：JS 按 ≤512K 字符切片，
+    // Java 会话持有 OutputStream/InputStream 增量读写，整份内容永不以
+    // String+byte[] 双份形态进 Java 堆。旧 saveBackup/readBackup 整串
+    // 方法保留兼容旧 JS，但内部同样分块写、读只许小文件。
     private static final String BACKUP_DIR_NAME = "栖间";
+    private static final long BACKUP_SESSION_TTL_MS = 15 * 60 * 1000L;
+    private static final int BACKUP_READ_CHUNK_BYTES = 384 * 1024;
+    private static final int BACKUP_WRITE_CHUNK_MAX_CHARS = 2 * 1024 * 1024;
+    private static final int BACKUP_LEGACY_READ_MAX_CHARS = 8 * 1024 * 1024;
+    private final java.util.concurrent.ConcurrentHashMap<String, BackupWriteSession> backupWriteSessions =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, BackupReadSession> backupReadSessions =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final class BackupWriteSession {
+        final String id;
+        final String name;
+        final long createdAt = System.currentTimeMillis();
+        Uri uri;
+        File file;
+        OutputStream out;
+        long bytes;
+        boolean finished;
+        BackupWriteSession(String id, String name) { this.id = id; this.name = name; }
+    }
+
+    private static final class BackupReadSession {
+        final String id;
+        final String name;
+        final long createdAt = System.currentTimeMillis();
+        InputStream in;
+        long bytes;
+        boolean finished;
+        BackupReadSession(String id, String name) { this.id = id; this.name = name; }
+    }
 
     private Uri findBackup(String name) throws Exception {
         if (Build.VERSION.SDK_INT < 29) return null;
@@ -755,9 +789,47 @@ final class SystemBridge {
         return null;
     }
 
-    private String backupCollision(String name) throws Exception {
-        return new JSONObject().put("ok", false).put("collision", true)
-            .put("error", "备份文件已存在，未覆盖：" + name).toString();
+    // 结构化错误：errorCode 供 JS 分类（capacity 才腾挪，oom/io 不误触发），
+    // error 带真实异常类名与短消息，不再只剩笼统 Java exception。
+    private static String backupErrorCode(Throwable e) {
+        if (e instanceof OutOfMemoryError) return "oom";
+        String message = e.getMessage() == null ? "" : e.getMessage();
+        String lower = message.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("enospc") || lower.contains("no space") || message.contains("空间不足")) return "capacity";
+        if (message.contains("分块读取")) return "too_large";
+        if (e instanceof java.io.FileNotFoundException) return "not_found";
+        return "io";
+    }
+
+    private String backupErrorJson(Throwable e, boolean cleanupHandled) {
+        String code = backupErrorCode(e);
+        try { Log.e("AiHome:backup", "backup bridge error code=" + code, e); } catch (Throwable ignored) { }
+        String message = e.getMessage() == null ? "" : e.getMessage();
+        if (message.length() > 240) message = message.substring(0, 240);
+        try {
+            return new JSONObject().put("ok", false).put("cleanupHandled", cleanupHandled)
+                .put("errorCode", code)
+                .put("error", e.getClass().getSimpleName() + (message.isEmpty() ? "" : "：" + message)).toString();
+        } catch (Throwable ignored) {
+            return "{\"ok\":false,\"cleanupHandled\":" + cleanupHandled + ",\"errorCode\":\"" + code + "\",\"error\":\"保存失败\"}";
+        }
+    }
+
+    private String backupErrorJson(String code, String message, boolean cleanupHandled) {
+        try {
+            return new JSONObject().put("ok", false).put("cleanupHandled", cleanupHandled)
+                .put("errorCode", code).put("error", message).toString();
+        } catch (Throwable ignored) {
+            return "{\"ok\":false,\"cleanupHandled\":" + cleanupHandled + ",\"errorCode\":\"" + code + "\",\"error\":\"保存失败\"}";
+        }
+    }
+
+    private String backupCollision(String name) {
+        try {
+            return new JSONObject().put("ok", false).put("collision", true).put("cleanupHandled", true)
+                .put("errorCode", "collision")
+                .put("error", "备份文件已存在，未覆盖：" + name).toString();
+        } catch (Throwable ignored) { return "{\"ok\":false,\"collision\":true,\"cleanupHandled\":true,\"errorCode\":\"collision\"}"; }
     }
 
     private File backupDir() {
@@ -775,76 +847,229 @@ final class SystemBridge {
         return name;
     }
 
-    @JavascriptInterface
-    public String saveBackup(String filename, String content) {
-        Uri pendingUri = null;
-        File pendingFile = null;
-        try {
-            String name = safeBackupName(filename);
-            if (name.isEmpty()) throw new Exception("文件名无效");
-            byte[] bytes = (content == null ? "" : content).getBytes(StandardCharsets.UTF_8);
-            // 34：先查可用空间，空间不够直接报明数字，不写一半再失败。
+    private static void closeQuietly(OutputStream out) {
+        if (out != null) try { out.close(); } catch (Throwable ignored) { }
+    }
+
+    private static void closeQuietly(InputStream in) {
+        if (in != null) try { in.close(); } catch (Throwable ignored) { }
+    }
+
+    // 关流并删 pending 残文件；删没删掉如实返回，绝不假报 cleanupHandled。
+    private boolean deletePendingBackup(BackupWriteSession session) {
+        closeQuietly(session.out);
+        session.out = null;
+        boolean handled = true;
+        if (session.uri != null) {
             try {
-                android.os.StatFs stat = new android.os.StatFs(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).getPath());
-                long available = stat.getAvailableBytes();
-                if (available < bytes.length) throw new Exception(
-                    "手机存储空间不足：备份约 " + (bytes.length / 1048576) + "MB，可用约 " + (available / 1048576) + "MB");
-            } catch (Exception spaceError) {
-                if (spaceError.getMessage() != null && spaceError.getMessage().startsWith("手机存储空间不足")) throw spaceError;
+                if (ctx().getContentResolver().delete(session.uri, null, null) <= 0) handled = false;
+            } catch (Throwable ignored) { handled = false; }
+            session.uri = null;
+        }
+        if (session.file != null) {
+            try {
+                if (session.file.exists() && !session.file.delete()) handled = false;
+            } catch (Throwable ignored) { handled = false; }
+            session.file = null;
+        }
+        return handled;
+    }
+
+    // 会话泄漏清理：JS 崩掉/页面重载留下的会话超时后关流删残文件，
+    // 不让 pending 文件一直占空间。每次 begin 时顺手扫。
+    private void sweepExpiredBackupSessions() {
+        long now = System.currentTimeMillis();
+        for (java.util.Map.Entry<String, BackupWriteSession> entry : backupWriteSessions.entrySet()) {
+            BackupWriteSession session = entry.getValue();
+            if (now - session.createdAt > BACKUP_SESSION_TTL_MS
+                && backupWriteSessions.remove(entry.getKey(), session)) {
+                synchronized (session) {
+                    if (!session.finished) { session.finished = true; deletePendingBackup(session); }
+                }
             }
+        }
+        for (java.util.Map.Entry<String, BackupReadSession> entry : backupReadSessions.entrySet()) {
+            BackupReadSession session = entry.getValue();
+            if (now - session.createdAt > BACKUP_SESSION_TTL_MS
+                && backupReadSessions.remove(entry.getKey(), session)) {
+                synchronized (session) {
+                    if (!session.finished) { session.finished = true; closeQuietly(session.in); session.in = null; }
+                }
+            }
+        }
+    }
+
+    private void checkBackupSpace(long expectedBytes) throws java.io.IOException {
+        if (expectedBytes <= 0) return;
+        long available = -1;
+        try {
+            android.os.StatFs stat = new android.os.StatFs(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).getPath());
+            available = stat.getAvailableBytes();
+        } catch (Throwable ignored) { /* 查不到可用空间不拦写入，写时 ENOSPC 会结构化报 capacity */ }
+        if (available >= 0 && available < expectedBytes) throw new java.io.IOException(
+            "手机存储空间不足：备份约 " + (expectedBytes / 1048576) + "MB，可用约 " + (available / 1048576) + "MB");
+    }
+
+    @JavascriptInterface
+    public String saveBackupBegin(String filename, long expectedBytes) {
+        BackupWriteSession session = null;
+        try {
+            sweepExpiredBackupSessions();
+            String name = safeBackupName(filename);
+            if (name.isEmpty()) return backupErrorJson("invalid", "文件名无效", true);
+            if (backupWriteSessions.size() >= 4)
+                return backupErrorJson("session", "备份写入会话过多，请稍后重试", true);
+            checkBackupSpace(expectedBytes);
+            session = new BackupWriteSession(java.util.UUID.randomUUID().toString(), name);
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentResolver resolver = ctx().getContentResolver();
-                // Never delete an existing recovery point to make room for a new file.
+                // 异名碰撞检查在 begin：绝不覆盖已有恢复点。
                 if (findBackup(name) != null) return backupCollision(name);
                 ContentValues values = new ContentValues();
                 values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
                 values.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
                 values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME);
                 values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-                Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                pendingUri = uri;
-                if (uri == null) throw new Exception("无法创建备份文件");
-                try (OutputStream out = resolver.openOutputStream(uri)) {
-                    if (out == null) throw new Exception("无法写入备份文件");
-                    out.write(bytes);
-                }
-                ContentValues done = new ContentValues();
-                done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                if (resolver.update(uri, done, null, null) <= 0) throw new Exception("备份文件未能提交");
-                // MediaStore may allocate a suffix in a race. Return the actual
-                // name for JS read-back, not an assumed requested name.
-                try (Cursor cursor = resolver.query(uri, new String[]{MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
-                    if (cursor == null || !cursor.moveToFirst() || cursor.getString(0) == null) throw new Exception("无法确认新备份文件名");
-                    name = cursor.getString(0);
-                }
-                pendingUri = null;
+                session.uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (session.uri == null) throw new java.io.IOException("无法创建备份文件");
+                OutputStream raw = resolver.openOutputStream(session.uri);
+                if (raw == null) throw new java.io.IOException("无法写入备份文件");
+                session.out = new java.io.BufferedOutputStream(raw, 65536);
             } else {
-                File dir = backupDir();
-                File file = new File(dir, name);
+                File file = new File(backupDir(), name);
                 if (!file.createNewFile()) return backupCollision(name);
-                pendingFile = file;
-                try (FileOutputStream out = new FileOutputStream(file)) { out.write(bytes); }
-                pendingFile = null;
+                session.file = file;
+                session.out = new java.io.BufferedOutputStream(new FileOutputStream(file), 65536);
             }
-            Log.i("AiHome:gen", "backup_saved name=" + name + " bytes=" + bytes.length);
-            return new JSONObject().put("ok", true).put("name", name)
-                .put("path", "下载/" + BACKUP_DIR_NAME + "/" + name).toString();
-        } catch (Exception e) {
-            // 34：写失败清掉 IS_PENDING 残文件，不占空间也不冒充备份。
-            // 清理结果必须核实（scan77 P2 假账）：删不掉就如实报
-            // cleanupHandled=false，上层按文件名再尝试删除，不留孤儿
-            // 还假装已清理。
-            boolean cleanupHandled = true;
-            if (pendingUri != null) {
+            backupWriteSessions.put(session.id, session);
+            return new JSONObject().put("ok", true).put("id", session.id).put("name", name).toString();
+        } catch (Throwable e) {
+            boolean cleanupHandled = session == null || deletePendingBackup(session);
+            return backupErrorJson(e, cleanupHandled);
+        }
+    }
+
+    @JavascriptInterface
+    public String saveBackupChunk(String id, String chunk) {
+        BackupWriteSession session = id == null ? null : backupWriteSessions.get(id);
+        if (session == null) return backupErrorJson("session", "备份写入会话已失效", false);
+        synchronized (session) {
+            if (session.finished) return backupErrorJson("session", "备份写入会话已结束", true);
+            try {
+                String text = chunk == null ? "" : chunk;
+                if (text.length() > BACKUP_WRITE_CHUNK_MAX_CHARS)
+                    throw new IllegalArgumentException("备份分块过大：" + text.length());
+                // JS 切片保证不切开代理对，逐块 UTF-8 编码与整串编码逐字一致。
+                byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+                session.out.write(bytes);
+                session.bytes += bytes.length;
+                return new JSONObject().put("ok", true).put("bytes", session.bytes).toString();
+            } catch (Throwable e) {
+                // 块失败（含 OOM Error）立即 abort：关流删 pending 残文件，
+                // 旧恢复点一份不动，清理结果如实回报。
+                session.finished = true;
+                backupWriteSessions.remove(session.id, session);
+                boolean cleanupHandled = deletePendingBackup(session);
+                return backupErrorJson(e, cleanupHandled);
+            }
+        }
+    }
+
+    @JavascriptInterface
+    public String saveBackupCommit(String id) {
+        BackupWriteSession session = id == null ? null : backupWriteSessions.remove(id);
+        if (session == null) return backupErrorJson("session", "备份写入会话已失效", false);
+        synchronized (session) {
+            if (session.finished) return backupErrorJson("session", "备份写入会话已结束", true);
+            session.finished = true;
+            try {
+                session.out.flush();
+                session.out.close();
+                session.out = null;
+                String name = session.name;
+                if (session.uri != null) {
+                    ContentResolver resolver = ctx().getContentResolver();
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    if (resolver.update(session.uri, done, null, null) <= 0)
+                        throw new java.io.IOException("备份文件未能提交");
+                    // MediaStore 竞态下可能加后缀：回读实际文件名给 JS 校验。
+                    try (Cursor cursor = resolver.query(session.uri,
+                        new String[]{MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
+                        if (cursor == null || !cursor.moveToFirst() || cursor.getString(0) == null)
+                            throw new java.io.IOException("无法确认新备份文件名");
+                        name = cursor.getString(0);
+                    }
+                    session.uri = null;
+                } else {
+                    session.file = null;
+                }
+                Log.i("AiHome:gen", "backup_saved name=" + name + " bytes=" + session.bytes);
+                return new JSONObject().put("ok", true).put("name", name).put("bytes", session.bytes)
+                    .put("path", "下载/" + BACKUP_DIR_NAME + "/" + name).toString();
+            } catch (Throwable e) {
+                boolean cleanupHandled = deletePendingBackup(session);
+                return backupErrorJson(e, cleanupHandled);
+            }
+        }
+    }
+
+    @JavascriptInterface
+    public String saveBackupAbort(String id) {
+        BackupWriteSession session = id == null ? null : backupWriteSessions.remove(id);
+        if (session == null) {
+            try {
+                return new JSONObject().put("ok", false).put("cleanupHandled", false)
+                    .put("errorCode", "session").put("alreadyGone", true)
+                    .put("error", "备份写入会话已失效").toString();
+            } catch (Throwable ignored) { return backupErrorJson("session", "备份写入会话已失效", false); }
+        }
+        synchronized (session) {
+            if (session.finished) {
                 try {
-                    if (ctx().getContentResolver().delete(pendingUri, null, null) <= 0) cleanupHandled = false;
-                } catch (Exception ignored) { cleanupHandled = false; }
+                    return new JSONObject().put("ok", true).put("cleanupHandled", true).toString();
+                } catch (Throwable ignored) { return "{\"ok\":true,\"cleanupHandled\":true}"; }
             }
-            if (pendingFile != null && pendingFile.exists() && !pendingFile.delete()) cleanupHandled = false;
-            try { return new JSONObject().put("ok", false).put("cleanupHandled", cleanupHandled).put("error",
-                e.getClass().getSimpleName() + (e.getMessage() == null ? "" : "：" + e.getMessage())).toString(); }
-            catch (Exception ignored) { return "{\"ok\":false,\"cleanupHandled\":false,\"error\":\"保存失败\"}"; }
+            session.finished = true;
+            boolean cleanupHandled = deletePendingBackup(session);
+            try {
+                JSONObject result = new JSONObject().put("ok", cleanupHandled)
+                    .put("cleanupHandled", cleanupHandled);
+                if (!cleanupHandled) result.put("errorCode", "io").put("error", "备份残文件未能删除：" + session.name);
+                return result.toString();
+            } catch (Throwable ignored) {
+                return "{\"ok\":" + cleanupHandled + ",\"cleanupHandled\":" + cleanupHandled + "}";
+            }
+        }
+    }
+
+    // 旧整串写入口保留兼容旧 JS：内容已整串过桥无法避免，但 Java 侧
+    // 不再整份 getBytes，改走分块会话增量写。catch Throwable，OOM 不逃逸。
+    @JavascriptInterface
+    public String saveBackup(String filename, String content) {
+        String text = content == null ? "" : content;
+        String id = null;
+        try {
+            JSONObject begin = new JSONObject(saveBackupBegin(filename, text.length()));
+            if (!begin.optBoolean("ok")) return begin.toString();
+            id = begin.getString("id");
+            int offset = 0;
+            while (offset < text.length()) {
+                int end = Math.min(offset + 512 * 1024, text.length());
+                if (end < text.length() && Character.isHighSurrogate(text.charAt(end - 1))) end--;
+                JSONObject chunk = new JSONObject(saveBackupChunk(id, text.substring(offset, end)));
+                if (!chunk.optBoolean("ok")) return chunk.toString();
+                offset = end;
+            }
+            return saveBackupCommit(id);
+        } catch (Throwable e) {
+            boolean cleanupHandled = id == null;
+            if (id != null) {
+                try { cleanupHandled = new JSONObject(saveBackupAbort(id)).optBoolean("cleanupHandled"); }
+                catch (Throwable ignored) { cleanupHandled = false; }
+            }
+            return backupErrorJson(e, cleanupHandled);
         }
     }
 
@@ -881,32 +1106,116 @@ final class SystemBridge {
                 }
             }
             return new JSONObject().put("ok", true).put("files", files).toString();
-        } catch (Exception e) {
-            try { return new JSONObject().put("ok", false).put("error", e.getMessage() == null ? "读取失败" : e.getMessage()).put("files", files).toString(); }
-            catch (Exception ignored) { return "{\"ok\":false,\"files\":[]}"; }
+        } catch (Throwable e) {
+            try {
+                return new JSONObject().put("ok", false).put("errorCode", backupErrorCode(e))
+                    .put("error", e.getMessage() == null ? "读取失败" : e.getMessage()).put("files", files).toString();
+            } catch (Throwable ignored) { return "{\"ok\":false,\"files\":[]}"; }
+        }
+    }
+
+    private InputStream openBackupInput(String name) throws Exception {
+        if (Build.VERSION.SDK_INT >= 29) {
+            Uri uri = findBackup(name);
+            if (uri == null) throw new java.io.FileNotFoundException("找不到备份文件");
+            InputStream in = ctx().getContentResolver().openInputStream(uri);
+            if (in == null) throw new java.io.IOException("无法读取备份文件");
+            return new java.io.BufferedInputStream(in, 65536);
+        }
+        return new java.io.BufferedInputStream(new FileInputStream(new File(backupDir(), name)), 65536);
+    }
+
+    @JavascriptInterface
+    public String readBackupBegin(String filename) {
+        BackupReadSession session = null;
+        try {
+            sweepExpiredBackupSessions();
+            String name = safeBackupName(filename);
+            if (name.isEmpty()) return backupErrorJson("invalid", "文件名无效", true);
+            if (backupReadSessions.size() >= 4)
+                return backupErrorJson("session", "备份读取会话过多，请稍后重试", true);
+            session = new BackupReadSession(java.util.UUID.randomUUID().toString(), name);
+            session.in = openBackupInput(name);
+            backupReadSessions.put(session.id, session);
+            return new JSONObject().put("ok", true).put("id", session.id).put("name", name).toString();
+        } catch (Throwable e) {
+            if (session != null) { closeQuietly(session.in); session.in = null; }
+            return backupErrorJson(e, true);
+        }
+    }
+
+    // 块以 base64 回传：避免 UTF-8 多字节在块界被切坏，也避免
+    // JSONObject 把整份 content 再复制一份。JS 用 TextDecoder 流式解码。
+    @JavascriptInterface
+    public String readBackupChunk(String id) {
+        BackupReadSession session = id == null ? null : backupReadSessions.get(id);
+        if (session == null) return backupErrorJson("session", "备份读取会话已失效", true);
+        synchronized (session) {
+            if (session.finished) return backupErrorJson("session", "备份读取会话已结束", true);
+            try {
+                byte[] buffer = new byte[BACKUP_READ_CHUNK_BYTES];
+                int total = 0;
+                boolean eof = false;
+                while (total < buffer.length) {
+                    int n = session.in.read(buffer, total, buffer.length - total);
+                    if (n < 0) { eof = true; break; }
+                    total += n;
+                }
+                session.bytes += total;
+                if (eof) {
+                    session.finished = true;
+                    backupReadSessions.remove(session.id, session);
+                    closeQuietly(session.in);
+                    session.in = null;
+                }
+                String data = total == 0 ? ""
+                    : android.util.Base64.encodeToString(buffer, 0, total, android.util.Base64.NO_WRAP);
+                return new JSONObject().put("ok", true).put("data", data)
+                    .put("eof", eof).put("bytes", session.bytes).toString();
+            } catch (Throwable e) {
+                session.finished = true;
+                backupReadSessions.remove(session.id, session);
+                closeQuietly(session.in);
+                session.in = null;
+                return backupErrorJson(e, true);
+            }
         }
     }
 
     @JavascriptInterface
+    public String readBackupEnd(String id) {
+        BackupReadSession session = id == null ? null : backupReadSessions.remove(id);
+        if (session != null) {
+            synchronized (session) {
+                session.finished = true;
+                closeQuietly(session.in);
+                session.in = null;
+            }
+        }
+        try { return new JSONObject().put("ok", true).toString(); }
+        catch (Throwable ignored) { return "{\"ok\":true}"; }
+    }
+
+    // 旧整串读入口保留兼容，仅小文件：整份 String+JSONObject 复制正是
+    // 212MB 读回 OOM 的根源，大文件明确拒绝并指路分块读，不硬塞。
+    @JavascriptInterface
     public String readBackup(String filename) {
         try {
             String name = safeBackupName(filename);
-            String content;
-            if (Build.VERSION.SDK_INT >= 29) {
-                Uri uri = findBackup(name);
-                if (uri == null) throw new Exception("找不到备份文件");
-                try (InputStream in = ctx().getContentResolver().openInputStream(uri)) {
-                    if (in == null) throw new Exception("无法读取备份文件");
-                    content = readAll(in);
+            StringBuilder content = new StringBuilder();
+            try (InputStream in = openBackupInput(name);
+                 java.io.Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+                char[] buffer = new char[8192];
+                int n;
+                while ((n = reader.read(buffer)) > 0) {
+                    if (content.length() + n > BACKUP_LEGACY_READ_MAX_CHARS)
+                        throw new java.io.IOException("旧版整串读取仅支持小文件，大备份请用分块读取");
+                    content.append(buffer, 0, n);
                 }
-            } else {
-                File file = new File(backupDir(), name);
-                try (InputStream in = new FileInputStream(file)) { content = readAll(in); }
             }
-            return new JSONObject().put("ok", true).put("name", name).put("content", content).toString();
-        } catch (Exception e) {
-            try { return new JSONObject().put("ok", false).put("error", e.getMessage() == null ? "读取失败" : e.getMessage()).toString(); }
-            catch (Exception ignored) { return "{\"ok\":false}"; }
+            return new JSONObject().put("ok", true).put("name", name).put("content", content.toString()).toString();
+        } catch (Throwable e) {
+            return backupErrorJson(e, true);
         }
     }
 
@@ -916,21 +1225,20 @@ final class SystemBridge {
             String name = safeBackupName(filename);
             if (Build.VERSION.SDK_INT >= 29) {
                 Uri uri = findBackup(name);
-                if (uri == null) throw new Exception("找不到备份文件");
+                if (uri == null) throw new java.io.FileNotFoundException("找不到备份文件");
                 // 删除行数必须核（scan77 P2）：delete 返回 0 是没删掉，
                 // 不能假报成功让轮换以为旧份已清。
                 if (ctx().getContentResolver().delete(uri, null, null) <= 0)
-                    throw new Exception("删除失败（未删除任何文件）");
-                if (findBackup(name) != null) throw new Exception("删除后文件仍在");
+                    throw new java.io.IOException("删除失败（未删除任何文件）");
+                if (findBackup(name) != null) throw new java.io.IOException("删除后文件仍在");
             } else {
                 File file = new File(backupDir(), name);
-                if (!file.exists()) throw new Exception("找不到备份文件");
-                if (!file.delete() || file.exists()) throw new Exception("删除失败");
+                if (!file.exists()) throw new java.io.FileNotFoundException("找不到备份文件");
+                if (!file.delete() || file.exists()) throw new java.io.IOException("删除失败");
             }
             return new JSONObject().put("ok", true).toString();
-        } catch (Exception e) {
-            try { return new JSONObject().put("ok", false).put("error", e.getMessage() == null ? "删除失败" : e.getMessage()).toString(); }
-            catch (Exception ignored) { return "{\"ok\":false}"; }
+        } catch (Throwable e) {
+            return backupErrorJson(e, true);
         }
     }
 

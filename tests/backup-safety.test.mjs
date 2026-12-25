@@ -147,7 +147,7 @@ test('新备份写入失败（空间不足）：超龄旧恢复点不被先删�
   }
   await assert.rejects(
     () => runBackupPlan({ ...deps, now: t1, save: failingSave, build: async () => payloadFixture('new') }),
-    /空间不足.*旧恢复点已保留/,
+    /空间不足.*旧备份文件已保留/,
   )
   // 旧份还在、残文件被清、状态基线没被失败推进、失败原因已记录。
   assert.deepEqual(await bridge.diskNames(), [oldName])
@@ -171,7 +171,7 @@ test('新备份回读校验失败：残文件清除，旧恢复点仍能真恢�
   const truncatingSave = (name, content) => bridge.save(name, content.slice(0, Math.floor(content.length / 2)))
   await assert.rejects(
     () => runBackupPlan({ ...deps, now: t1, save: truncatingSave, build: async () => payloadFixture('new') }),
-    /读回校验失败.*旧恢复点已保留/,
+    /读回校验失败.*旧备份文件已保留/,
   )
   assert.deepEqual(await bridge.diskNames(), [oldName])
   assert.equal(readBackupPlanState(storage).lastWeeklyAt, t0)
@@ -435,7 +435,7 @@ test('只有损坏全量时失败提醒不冒充能恢复', async t => {
     people: ['a'], storage, ...bridge, now: t0,
     save: () => ({ ok: false, error: '空间不足' }), build: async () => payloadFixture('x'),
   }).catch(e => e)
-  assert.equal(failed.notice, '今天没备份成功，而且现在没有一份确认能恢复的旧备份。')
+  assert.equal(failed.notice, '今天没备份成功。旧完整备份读到了但已损坏或截断、校验不过，现在没有一份确认能恢复的旧备份，旧文件未清理。')
 })
 
 test('列目录失败：手动与自动备份都中止写入，不走同名覆盖，旧文件原样', async t => {
@@ -530,7 +530,7 @@ test('只有无清单旧份时失败提醒不说「有效备份还在」', async
     people: ['a'], storage, ...bridge, now: t0,
     save: () => ({ ok: false, error: '空间不足' }), build: async () => payloadFixture('x'),
   }).catch(e => e)
-  assert.equal(failed.notice, '今天没备份成功，而且现在没有一份确认能恢复的旧备份。')
+  assert.equal(failed.notice, '今天没备份成功。旧备份没有完整性清单、未确认能恢复（可以手动试恢复），现在没有一份确认能恢复的旧备份，旧文件未清理。')
 })
 
 test('无清单旧备份标「未确认」且手动恢复可走（真恢复）', async t => {
@@ -580,7 +580,7 @@ test('34 写入失败只腾过期每日增量重试，完整恢复点不动，�
     people: ['a'], storage, ...bridge, now: t0 + DAY, forceMode: 'weekly',
     save: () => ({ ok: false, error: '空间不足' }), build: async () => payloadFixture('y'),
   }).catch(e => e)
-  assert.match(failed.message, /备份写入失败（新份约 .+，本机备份共 .+ \/ 上限 500\.0MB.*）：空间不足/)
+  assert.match(failed.message, /备份写入失败（新份约 .+，本机备份共 .+，清理目标约 500\.0MB（只作清理目标、不拦写入）。*）：空间不足/)
   assert.ok(bridge.names().includes(weeklyName), '失败也不删完整恢复点')
 })
 

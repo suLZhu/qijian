@@ -10,7 +10,7 @@ import { isAssistantBackupKind, scopeAssistantBackup } from './backupAssistant.m
 import { buildBackupPayload, savePreRestoreBackup } from './backupService.mjs'
 import { attachBackupManifest, verifyBackupManifest } from './backupManifest.mjs'
 import {
-  BACKUP_CATEGORIES, RETENTION, backupTextUnconfirmed, bundleIndexEntry, bundleModeFromName, bundleRestoreLabel, categoryOfLocalKey,
+  BACKUP_CATEGORIES, backupOccupancy, backupTextUnconfirmed, bundleIndexEntry, bundleModeFromName, bundleRestoreLabel, categoryOfLocalKey,
   cropSnapshotToCategory, decodeBundle, decodeBundleCategory, formatBytes, mergeCategoryPayloads, parseBundle,
   readBackupPlanState, readBundleIndex, runBackupPlan, saveVerifiedBackupFile, writeBackupPlanState, writeBundleIndex,
 } from './backupPlan.mjs'
@@ -92,7 +92,9 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     setFiles(sorted)
     // 无完整性清单的旧备份标「未确认」：只查列表里展示的几份非束文件，
     // 空闲帧分片读，不堵页面；入口保留，照常能手动恢复。
-    const shown = sorted.slice(0, 12).filter(file => !bundleModeFromName(file.name))
+    // 只为标「未确认」不读大文件整串进 JS（212MB 级手动整体开页就
+    // 读一遍是二次峰值）；大文件恢复时走分块读照常校验。
+    const shown = sorted.slice(0, 12).filter(file => !bundleModeFromName(file.name) && (Number(file.size) || 0) <= 32 * 1024 * 1024)
     const unconfirmed = new Set<string>()
     let checkCursor = 0
     const checkStep = () => {
@@ -125,9 +127,16 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       const file = missing[cursor++]
       if (file) {
         try {
-          const read = readBackupFile(file.name)
-          const bundle = read?.ok ? parseBundle(String(read.content || '')) : null
-          if (bundle) index.push(bundleIndexEntry(file.name, bundle))
+          if ((Number(file.size) || 0) > 32 * 1024 * 1024) {
+            // 大束不为重建索引整串读+parse（212MB 级开页即峰值）；
+            // 先按文件名合成行，整行恢复照常读文件校验，分类格待恢复时定。
+            const stamp = /(\d{4}-\d{2}-\d{2})/.exec(file.name)
+            index.push({ name: file.name, date: stamp ? stamp[1] : '', mode: bundleModeFromName(file.name), createdAt: '', categories: {}, categoriesUnknown: true })
+          } else {
+            const read = readBackupFile(file.name)
+            const bundle = read?.ok ? parseBundle(String(read.content || '')) : null
+            if (bundle) index.push(bundleIndexEntry(file.name, bundle))
+          }
         } catch { /* 单份坏文件跳过 */ }
       }
       if (cursor < missing.length) {
@@ -172,7 +181,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       const scoped = isAssistantBackupKind(kindId)
       if (scoped && !backupAssistant) throw new Error('请先在「分项备份」里选择助手')
       const payload = await buildBackupPayload(kindId, people, {assistant:scoped ? backupAssistant : undefined})
-      const content = JSON.stringify(payload, null, 2)
+      const content = JSON.stringify(payload) // 紧凑序列化：大备份不 pretty 白涨体积
       const ownerLabel = backupAssistant?.name.replace(/[^\p{L}\p{N}_]/gu,'_').slice(0,28) || backupAssistant?.id
       const name = scoped ? backupFileName(kindId).replace(/\.json$/, () => '-' + ownerLabel + '.json') : backupFileName(kindId)
       if (native) {
@@ -660,7 +669,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     }
   }
 
-  const totalBytes = files.reduce((sum, file) => sum + (Number(file.size) || 0), 0)
+  const occupancy = backupOccupancy(files)
   const modeLabel = (mode: string) => mode === 'weekly' ? '每周完整' : mode === 'manual' ? '手动' : '每日变化'
   const latestAt = Math.max(0, ...files.map(file => Number(file.modifiedAt) || 0),
     ...bundleIndex.map((entry: any) => Date.parse(entry.createdAt || '') || 0))
@@ -730,7 +739,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       <label className="backup-auto-toggle"><input type="checkbox" checked={planEnabled} disabled={!native}
         onChange={event => { const next = event.currentTarget.checked; if (writeBackupPlanState(localStorage, { ...readBackupPlanState(localStorage), enabled: next })) setPlanEnabled(next); else setError('自动备份开关未能保存（恢复未完成期间暂停写入，或存储空间不足）。') }} />
         <span>按计划自动存</span></label>
-      {native && <small className="backup-auto-meta">本机共 {files.length} 份 · 占用 {formatBytes(totalBytes)} / 上限 {formatBytes(RETENTION.maxTotalBytes)}</small>}
+      {native && <small className="backup-auto-meta">本机共 {files.length} 份 · 占用 {formatBytes(occupancy.totalBytes)} / 清理目标约 {formatBytes(occupancy.targetBytes)}（只清理过期自动备份，不拦写入）{occupancy.manualBytes ? ' · 手动 ' + formatBytes(occupancy.manualBytes) : ''}{occupancy.insuranceBytes ? ' · 恢复前保险 ' + formatBytes(occupancy.insuranceBytes) : ''}{(occupancy.manualBytes || occupancy.insuranceBytes) ? '（手动/保险不会自动删）' : ''}</small>}
       {planError && <p className="mcp-error" role="alert">最近一次自动备份失败{planError.at ? '（' + formatDate(planError.at) + '）' : ''}：{planError.message}。下次打开会重试，也可以点上面「备份一份」手动存。</p>}
     </div>
     {native && bundleIndex.length > 0 && <>

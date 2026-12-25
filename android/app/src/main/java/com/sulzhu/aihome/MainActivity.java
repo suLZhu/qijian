@@ -1,6 +1,7 @@
 package com.sulzhu.aihome;
 
 import android.annotation.SuppressLint;
+import android.app.Dialog;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.content.res.Resources;
@@ -9,7 +10,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import androidx.appcompat.app.AlertDialog;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
@@ -73,7 +73,7 @@ public class MainActivity extends BridgeActivity {
     private final Handler rendererRecoveryHandler = new Handler(Looper.getMainLooper());
     private volatile boolean rendererGone = false;
     private boolean rendererRecoveryScheduled = false;
-    private AlertDialog rendererRecoveryDialog;
+    private Dialog rendererRecoveryDialog;
     // P2-4/P1-1：系统回收（didCrash=false）不进崩溃计数窗。连环
     // 回收连击与上次重建时刻同崩溃计数落 SharedPreferences——
     // 旧实现是实例字段，recreate() 建新 Activity 即清零，连环
@@ -160,14 +160,15 @@ public class MainActivity extends BridgeActivity {
             // Repeated failures must give a native, actionable recovery screen
             // rather than leave the user on an irrecoverably blank WebView.
             // 手动重开清计数：之后再连崩仍会重新有界进对话框，不无限循环。
-            rendererRecoveryDialog = new AlertDialog.Builder(this)
-                .setTitle("栖间页面需要重开")
-                .setMessage("页面渲染进程连续停止。可以重新打开界面，不会清除聊天记录、记忆或配置。")
-                .setCancelable(false)
-                .setPositiveButton("重新打开", (d,w) -> { clearRendererDeaths(); persistReclaimState(new long[0], System.currentTimeMillis()); recreate(); })
-                .setNegativeButton("退出栖间", (d,w) -> finish())
-                .create();
-            rendererRecoveryDialog.show();
+            // 主题框与启动未加载框共用 NativeRecoveryDialog，不可取消、
+            // 按钮与计数/recreate/退出语义与旧裸白框一致。
+            rendererRecoveryDialog = NativeRecoveryDialog.show(this,
+                "栖间页面需要重开",
+                "页面渲染进程连续停止。可以重新打开界面，不会清除聊天记录、记忆或配置。",
+                "退出栖间", () -> finish(),
+                "重新打开", () -> { clearRendererDeaths(); persistReclaimState(new long[0], System.currentTimeMillis()); recreate(); },
+                false,
+                dismissed -> { if (dismissed == rendererRecoveryDialog) rendererRecoveryDialog = null; });
         });
     }
 
@@ -283,6 +284,15 @@ public class MainActivity extends BridgeActivity {
         applyFontScaleToWebView();
         if (systemBridge != null) systemBridge.onResume();
         if (oauthBridge != null) oauthBridge.restore();
+    }
+
+    @Override
+    public void onPause() {
+        // 与 onStop 对称停探活表：切后台/系统页拉起即作废待发
+        // 探活与在飞回调，不在后台排队弹「未加载」；回前台
+        // onResume 重新布防，已证明加载/已点稍后则 no-op。
+        if (webStartupRecovery != null) webStartupRecovery.pause();
+        super.onPause();
     }
 
     @Override

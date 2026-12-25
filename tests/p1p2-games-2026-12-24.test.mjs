@@ -253,7 +253,8 @@ test('P1-1 Android 接线：连击/上次重建时刻落盘、健康清零、超
   assert.match(activity,/persistReclaimState\(RendererRecoveryPolicy\.reclaimStreakNext\(/,'回收即落盘连击')
   assert.match(activity,/persistReclaimState\(rendererReclaimStreak\(\), System\.currentTimeMillis\(\)\);\s*recreate\(\)/,'先落盘重建时刻再 recreate')
   assert.match(activity,/scheduleHealthyReclaimClear\(\)/,'健康运行清零')
-  assert.match(activity,/AlertDialog\.Builder/,'超限进恢复对话框')
+  assert.match(activity,/NativeRecoveryDialog\.show\(this,\s*"栖间页面需要重开"/,'超限进主题恢复对话框')
+  assert.doesNotMatch(activity,/AlertDialog\.Builder/,'恢复对话框不得是裸 AlertDialog 白框')
   // 预算函数口径：收缩写豁免、空状态下限
   const s=storage({[TRAVEL_KEY]:filler(4_000_000),[SNACKS_KEY]:'x'.repeat(100)})
   assert.equal(gameWriteBudget(s,SNACKS_KEY,1536*1024,50,false),Infinity,'不增大写豁免总预算')

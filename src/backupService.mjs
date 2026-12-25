@@ -229,22 +229,31 @@ export async function buildBackupPayload(kindId, people, options = {}) {
 // 残文件（不能冒充保险备份），已有备份一份不动。
 async function saveVerifiedFullBackup(people, label, action, options = {}) {
   if (!(options.available || backupFilesAvailable)()) throw new Error('本机备份服务不可用，已取消' + action)
-  const payload = await (options.build || buildBackupPayload)('full', people, options.buildOptions)
+  let payload = await (options.build || buildBackupPayload)('full', people, options.buildOptions)
   if (options.requiredState?.conversations && payload.data?.local?.['ai-home.conversations'] !== JSON.stringify(options.requiredState.conversations)) throw new Error('最新聊天尚未保存到本机，已取消' + action + '，请稍后重试')
   if (options.verify && !options.verify()) throw new Error('备份期间数据发生变化，已取消' + action + '，请重试')
+  // 紧凑序列化（恢复前保险/手动整体不 pretty）：pretty 在 212MB 级
+  // 白白多出三成体积与峰值。旧 pretty 文件照常可恢复，格式同构。
   const content = JSON.stringify(payload)
+  payload = null // 串已成，payload 对象引用放掉再过分块桥
   const unique = globalThis.crypto?.randomUUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2))
   const name = backupFileName('full').replace(/\.json$/, '-' + label + '-' + unique + '.json')
   const removePartial = target => { try { (options.remove || deleteBackupFile)(target) } catch { /* 残文件清理失败不掩盖原错误 */ } }
   const saved = (options.save || saveBackupFile)(name, content)
   if (!saved?.ok) {
-    if (!saved?.collision&&!saved?.cleanupHandled) removePartial(name)
-    throw new Error((saved?.error ? saved.error + '，' : label + '备份写入失败，') + '已取消' + action + '，已有备份未动')
+    if (!saved?.collision&&saved?.errorCode!=='collision'&&!saved?.cleanupHandled) removePartial(name)
+    const failure = new Error((saved?.error ? saved.error + '，' : label + '备份写入失败，') + '已取消' + action + '，已有备份未动')
+    if (saved?.errorCode) failure.errorCode = saved.errorCode
+    throw failure
   }
   const actualName = saved.name || name
   try {
     const read = (options.read || readBackupFile)(actualName)
-    if (!read?.ok || read.content !== content) throw new Error(label + '备份校验失败' + (read?.error ? '：' + read.error : '') + '，已取消' + action + '，已有备份未动')
+    if (!read?.ok || read.content !== content) {
+      const failure = new Error(label + '备份校验失败' + (read?.error ? '：' + read.error : '') + '，已取消' + action + '，已有备份未动')
+      if (read?.errorCode) failure.errorCode = read.errorCode
+      throw failure
+    }
     // 完整性清单再验一遍（真实备份必带清单；无清单的旧形状只做内容一致校验）。
     let parsed = null
     try { parsed = parseBackup(read.content) } catch { parsed = null }

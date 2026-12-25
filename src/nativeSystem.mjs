@@ -227,23 +227,99 @@ export function setAppTextZoom(scalePercent) {
 }
 
 // ── 备份文件：固定写手机「下载/栖间/」（原生 MediaStore / 文件） ─────────────
+// 分块流式桥：整串过桥在 212MB 真机上 Java 侧 String+byte[] 双份 OOM
+// 且 Error 逃逸只剩笼统 Java exception。JS 按 ≤512K 字符切片逐块过桥
+// （不切开代理对），Java 会话持有流增量写；读回 base64 分块 +
+// TextDecoder 流式解码。签名不变，上层无感知。
+export const BACKUP_CHUNK_CHARS = 512 * 1024
+// 旧桥没有分块方法时只许小文件整串回退，大文件明确报错，绝不整串硬塞。
+export const BACKUP_LEGACY_MAX_CHARS = 4 * 1024 * 1024
+
+const chunkWriteBridge = b => !!b && ['saveBackupBegin', 'saveBackupChunk', 'saveBackupCommit', 'saveBackupAbort']
+  .every(method => typeof b[method] === 'function')
+const chunkReadBridge = b => !!b && ['readBackupBegin', 'readBackupChunk', 'readBackupEnd']
+  .every(method => typeof b[method] === 'function')
+
 export function backupFilesAvailable() {
   const b = bridge()
-  return !!b && typeof b.saveBackup === 'function' && typeof b.listBackups === 'function'
+  return !!b && (chunkWriteBridge(b) || typeof b.saveBackup === 'function') && typeof b.listBackups === 'function'
+}
+
+function bridgeError(error, cleanupHandled = false) {
+  const message = error instanceof Error ? error.message : String(error)
+  return {
+    ok: false, cleanupHandled,
+    errorCode: /OutOfMemory/i.test(message) ? 'oom' : 'bridge',
+    error: '原生备份桥异常：' + message,
+  }
+}
+
+function normalizeSaveResult(result, contentLength) {
+  if (!result || typeof result !== 'object')
+    return { ok: false, cleanupHandled: false, errorCode: 'bridge', error: '原生备份桥无响应（文件约 ' + Math.round(contentLength / 1048576 * 10) / 10 + 'MB）' }
+  if (result.ok) return result
+  return {
+    ...result, ok: false,
+    cleanupHandled: result.cleanupHandled === true,
+    errorCode: result.errorCode || (result.collision ? 'collision' : 'io'),
+    error: result.error || '备份写入失败',
+  }
 }
 
 export function saveBackupFile(name, content) {
   const b = bridge()
-  if (!b || typeof b.saveBackup !== 'function') return { ok: false, cleanupHandled: true, error: '本机备份服务不可用' }
-  // 34：失败原因必须透传。旧实现吞异常返回 null，上层只剩一句
-  // 「备份写入失败」，468MB/500MB 时根本看不出是空间、配额还是桥断了。
+  const text = String(content || '')
+  if (!b || (!chunkWriteBridge(b) && typeof b.saveBackup !== 'function'))
+    return { ok: false, cleanupHandled: true, errorCode: 'unavailable', error: '本机备份服务不可用' }
+  if (!chunkWriteBridge(b)) {
+    if (text.length > BACKUP_LEGACY_MAX_CHARS) return {
+      ok: false, cleanupHandled: true, errorCode: 'bridge_outdated',
+      error: '旧版原生桥不支持分块备份，大文件（约 ' + Math.round(text.length / 1048576 * 10) / 10 + 'MB）未写入，请更新 App 后重试',
+    }
+    try {
+      return normalizeSaveResult(parse(b.saveBackup(String(name || ''), text)), text.length)
+    } catch (error) { return bridgeError(error) }
+  }
+  let id = ''
+  const abort = () => {
+    if (!id) return null
+    try { return parse(b.saveBackupAbort(id)) } catch { return null }
+  }
   try {
-    const result = parse(b.saveBackup(String(name || ''), String(content || '')))
-    // 无响应/桥异常时文件是否已落盘未知，不能假报 cleanupHandled
-    // （scan77 P2 假账留孤儿）：报 false，上层按异名尝试删除残文件。
-    return result && typeof result === 'object' ? result : { ok: false, cleanupHandled: false, error: '原生备份桥无响应（文件约 ' + Math.round(String(content || '').length / 1048576 * 10) / 10 + 'MB）' }
+    const begin = parse(b.saveBackupBegin(String(name || ''), text.length))
+    if (!begin?.ok) return normalizeSaveResult(begin, text.length)
+    id = String(begin.id || '')
+    if (!id) return { ok: false, cleanupHandled: false, errorCode: 'bridge', error: '原生备份桥未返回写入会话' }
+    for (let offset = 0; offset < text.length;) {
+      let end = Math.min(offset + BACKUP_CHUNK_CHARS, text.length)
+      // 不切开代理对：块尾落在高代理上就退一字符，逐块 UTF-8 编码
+      // 拼回与整串编码逐字一致（emoji/生僻字不坏）。
+      if (end < text.length) {
+        const code = text.charCodeAt(end - 1)
+        if (code >= 0xd800 && code <= 0xdbff) end--
+      }
+      const chunk = parse(b.saveBackupChunk(id, text.slice(offset, end)))
+      if (!chunk?.ok) {
+        const aborted = abort()
+        const failed = normalizeSaveResult(chunk, text.length)
+        // Java 块失败已自清理时 cleanupHandled 以它为准；abort 补清理
+        // 成功同样算数，两边都说没清掉才报 false 让上层按名删残文件。
+        failed.cleanupHandled = failed.cleanupHandled || aborted?.cleanupHandled === true
+        return failed
+      }
+      offset = end
+    }
+    const committed = parse(b.saveBackupCommit(id))
+    if (!committed?.ok) {
+      const aborted = abort()
+      const failed = normalizeSaveResult(committed, text.length)
+      failed.cleanupHandled = failed.cleanupHandled || aborted?.cleanupHandled === true
+      return failed
+    }
+    return committed
   } catch (error) {
-    return { ok: false, cleanupHandled: false, error: '原生备份桥异常：' + (error instanceof Error ? error.message : String(error)) }
+    const aborted = abort()
+    return bridgeError(error, aborted?.cleanupHandled === true)
   }
 }
 
@@ -267,8 +343,55 @@ export function listBackupFiles() {
 
 export function readBackupFile(name) {
   const b = bridge()
-  if (!b || typeof b.readBackup !== 'function') return null
-  try { return parse(b.readBackup(String(name || ''))) } catch { return null }
+  if (!b || (!chunkReadBridge(b) && typeof b.readBackup !== 'function')) return null
+  if (!chunkReadBridge(b)) {
+    // 旧桥只有整串读：保留兼容（旧 Java 侧已限小文件），失败带
+    // errorCode 供上层区分 unknown，不再吞成 null。
+    try {
+      const result = parse(b.readBackup(String(name || '')))
+      return result && typeof result === 'object' ? result
+        : { ok: false, errorCode: 'bridge', error: '原生备份桥无响应' }
+    } catch (error) { return bridgeError(error, true) }
+  }
+  let id = ''
+  const endSession = () => { if (id) try { b.readBackupEnd(id) } catch { /* 会话可能已结束 */ } }
+  try {
+    const begin = parse(b.readBackupBegin(String(name || '')))
+    if (!begin?.ok) return {
+      ok: false,
+      errorCode: begin?.errorCode || 'io',
+      error: begin?.error || '读取备份失败',
+    }
+    id = String(begin.id || '')
+    if (!id) return { ok: false, errorCode: 'bridge', error: '原生备份桥未返回读取会话' }
+    const decoder = new TextDecoder('utf-8')
+    let content = '' // 绳串累积，避免 parts+join 两份整串并存峰值
+    let emptyChunks = 0
+    for (;;) {
+      const chunk = parse(b.readBackupChunk(id))
+      if (!chunk?.ok) {
+        endSession()
+        return { ok: false, errorCode: chunk?.errorCode || 'io', error: chunk?.error || '读取备份失败' }
+      }
+      const data = String(chunk.data || '')
+      if (data) {
+        emptyChunks = 0
+        const binary = atob(data)
+        const bytes = new Uint8Array(binary.length)
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+        content += decoder.decode(bytes, { stream: true })
+      } else if (!chunk.eof && ++emptyChunks > 3) {
+        endSession()
+        return { ok: false, errorCode: 'bridge', error: '原生备份桥读取无进展' }
+      }
+      if (chunk.eof) break
+    }
+    content += decoder.decode()
+    return { ok: true, name: begin.name || String(name || ''), content }
+  } catch (error) {
+    endSession()
+    return bridgeError(error, true)
+  }
 }
 
 export function deleteBackupFile(name) {

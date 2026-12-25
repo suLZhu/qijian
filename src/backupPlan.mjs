@@ -24,8 +24,10 @@ export const BACKUP_CATEGORIES = [
 export const BACKUP_BUNDLE_FORMAT = 'qijian-backup-bundle'
 export const BACKUP_PLAN_STATE_KEY = 'qijian.backupPlan.v1'
 export const BACKUP_PLAN_INDEX_KEY = 'qijian.backupPlan.index.v1'
-// 保留：每日 7 天、每周 4 周（最多一个月）；文件夹总上限 500MB，
-// 超限只从最旧的自动备份删起，手动/恢复前保险永不自动删。
+// 保留：每日 7 天、每周 4 周（最多一个月）；清理目标动态化（见
+// dynamicBackupTargetBytes）：500MB 固定上限装不下双份 212MB 全量+
+// 增量，只作清理目标、永不拦写入。超目标只从最旧的自动备份删起，
+// 手动/恢复前保险永不自动删。
 export const RETENTION = { dailyKeepDays: 7, weeklyKeepWeeks: 4, maxTotalBytes: 500 * 1024 * 1024 }
 
 const kindKeys = id => {
@@ -188,7 +190,19 @@ export async function gunzipText(bytes) {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
   return await new Response(stream).text()
 }
-export function bytesToBase64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s) }
+export function bytesToBase64(bytes) {
+  // 分段 btoa（段长取 3 的倍数，段界不产生填充）：旧实现先拼整份
+  // 二进制串再 btoa，大附件分类时多一份整类拷贝。
+  const parts = []
+  const STEP = 32766
+  for (let i = 0; i < bytes.length; i += STEP) {
+    const slice = bytes.subarray(i, Math.min(i + STEP, bytes.length))
+    let s = ''
+    for (let j = 0; j < slice.length; j += 8192) s += String.fromCharCode(...slice.subarray(j, j + 8192))
+    parts.push(btoa(s))
+  }
+  return parts.join('')
+}
 export function base64ToBytes(b64) { const s = atob(b64); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out }
 export async function hashText(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
@@ -221,27 +235,32 @@ export function isAutoBackupName(name) {
 
 // 把选中的分类 payload 打成束文件文本（每类 gzip+base64，带哈希与大小）。
 export async function buildBundle({ mode, date = new Date(), categories, onProgress }) {
-  const packed = {}
+  const packedParts = []
   for (const category of BACKUP_CATEGORIES) {
     const payload = categories?.[category.id]
     if (!payload) continue
     await yieldToMain()
     await attachBackupManifest(payload)
-    const text = JSON.stringify(payload)
-    const gz = await gzipText(text)
+    const hash = await categoryHash(payload)
+    let text = JSON.stringify(payload)
+    const rawBytes = new TextEncoder().encode(text).length
+    let gz = await gzipText(text)
+    text = null // 原文串用完即放，峰值只留压缩后形态
     onProgress?.({ stage: 'pack', category: category.id, label: '正在压缩「' + category.label + '」' })
-    packed[category.id] = {
-      hash: await categoryHash(payload),
-      rawBytes: new TextEncoder().encode(text).length,
-      gzBytes: gz.length,
-      data: bytesToBase64(gz),
-    }
+    const gzBytes = gz.length
+    const data = bytesToBase64(gz)
+    gz = null
+    // 手工拼束 JSON：JSON.stringify(整束) 会把每类 base64 再整份复制
+    // 一遍。类 id 固定、hash 为 hex、base64 字母表安全，拼出的文本
+    // 与旧格式逐字段同构，parseBundle/旧恢复路径照常。
+    packedParts.push(JSON.stringify(category.id) + ':{"hash":' + JSON.stringify(hash)
+      + ',"rawBytes":' + rawBytes + ',"gzBytes":' + gzBytes + ',"data":"' + data + '"}')
   }
-  if (!Object.keys(packed).length) throw new Error('没有可备份的分类')
-  return JSON.stringify({
-    app: 'qijian', format: BACKUP_BUNDLE_FORMAT, version: 1,
-    mode, date: backupDateKey(date), createdAt: date.toISOString(), categories: packed,
-  })
+  if (!packedParts.length) throw new Error('没有可备份的分类')
+  return '{"app":"qijian","format":' + JSON.stringify(BACKUP_BUNDLE_FORMAT) + ',"version":1'
+    + ',"mode":' + JSON.stringify(mode) + ',"date":' + JSON.stringify(backupDateKey(date))
+    + ',"createdAt":' + JSON.stringify(date.toISOString())
+    + ',"categories":{' + packedParts.join(',') + '}}'
 }
 
 export function parseBundle(text) {
@@ -297,7 +316,11 @@ export function newestCompleteAutoBackupName(files) {
 // 手动/恢复前保险永不自动删；总大小超上限从最旧自动备份删起。
 // protect 里的文件（刚校验通过的新份、最后一份完整恢复点）永不进清理名单，
 // 哪怕超龄或总量超上限——宁可暂时超上限，也不能删到一份可恢复的都不剩。
-export function retentionPrunePlan(files, { now = Date.now(), maxTotalBytes = RETENTION.maxTotalBytes, protect = [] } = {}) {
+export function retentionPrunePlan(files, { now = Date.now(), maxTotalBytes, protect = [], verifiedNames = [], basisBytes = 0 } = {}) {
+  // 清理目标动态化：没显式给上限就按已验证全量体积算（见
+  // dynamicBackupTargetBytes），只作清理目标、永不拦写入。
+  const targetBytes = Number(maxTotalBytes) > 0 ? Number(maxTotalBytes)
+    : dynamicBackupTargetBytes(files, { verifiedNames, basisBytes })
   const protectedNames = new Set(protect || [])
   const auto = (files || []).filter(f => isAutoBackupName(f.name) && !protectedNames.has(f.name))
   const prune = new Set()
@@ -312,7 +335,7 @@ export function retentionPrunePlan(files, { now = Date.now(), maxTotalBytes = RE
   for (const f of auto) if (prune.has(f.name)) total -= Number(f.size) || 0
   const oldest = [...auto].sort((a, b) => (a.modifiedAt || 0) - (b.modifiedAt || 0))
   for (const f of oldest) {
-    if (total <= maxTotalBytes) break
+    if (total <= targetBytes) break
     if (!prune.has(f.name)) { prune.add(f.name); total -= Number(f.size) || 0 }
   }
   return [...prune]
@@ -447,6 +470,51 @@ export function isCompleteBackupName(name) {
   return isCompleteAutoBackupName(text) || /^栖间-手动备份-手动-/.test(text) || /^栖间-整体-/.test(text)
 }
 
+// 清理目标（动态上限）：max(500MB, 2.2×全量体积 + 增量预算)。
+// 2.2× = 旧已验证全量 + 新全量并存（异名写、回读验证后才轮换，
+// 写新份时旧份必须还在）再加两成余量；增量预算 = max(50MB, 全量
+// 的 1/4)，给一周每日增量留位。basis 优先认已验证全量体积，没验
+// 过时退回目录里最大的完整备份体积作估算。只作清理目标，永不拦
+// 写入——真机 468MB 存量+212MB 新份时旧 500MB 固定上限数学上装
+// 不下，轮换永远追不上。
+export function dynamicBackupTargetBytes(files, { verifiedNames = [], basisBytes = 0 } = {}) {
+  const list = files || []
+  const verified = new Set(verifiedNames || [])
+  let basis = Number(basisBytes) || 0
+  for (const file of list) if (verified.has(file?.name)) basis = Math.max(basis, Number(file.size) || 0)
+  if (!basis) for (const file of list)
+    if (isCompleteBackupName(file?.name)) basis = Math.max(basis, Number(file.size) || 0)
+  if (!basis) return RETENTION.maxTotalBytes
+  const incrementalBudget = Math.max(50 * 1024 * 1024, Math.ceil(basis / 4))
+  return Math.max(RETENTION.maxTotalBytes, Math.ceil(2.2 * basis) + incrementalBudget)
+}
+
+// 占用口径（备份中心显示）：自动/手动/恢复前保险分开报，手动与
+// 保险永不自动删、只占清理目标的额度，明示出来不让用户以为
+// 「超上限」是自动备份没清理。
+export function backupOccupancy(files) {
+  const occupancy = { totalBytes: 0, autoBytes: 0, manualBytes: 0, insuranceBytes: 0, otherBytes: 0 }
+  for (const file of files || []) {
+    const size = Number(file?.size) || 0
+    const name = String(file?.name || '')
+    occupancy.totalBytes += size
+    if (name.includes('恢复前保险') || name.includes('恢复未完成保险')) occupancy.insuranceBytes += size
+    else if (isAutoBackupName(name)) occupancy.autoBytes += size
+    else if (/^栖间-(手动备份|整体|聊天|记忆|模型|世界书|MCP)-/.test(name)) occupancy.manualBytes += size
+    else occupancy.otherBytes += size
+  }
+  occupancy.targetBytes = dynamicBackupTargetBytes(files)
+  return occupancy
+}
+
+// 容量失败分类：认结构化 errorCode（桥 OOM/IO 不再误触发或漏触发
+// 腾挪），文案正则仅作旧桥无 errorCode 时的兜底。
+export function isCapacityFailure(result) {
+  const code = String(result?.errorCode || '').toLowerCase()
+  if (code) return code === 'capacity' || code === 'enospc' || code === 'no_space'
+  return /空间不足|配额|quota|ENOSPC|no space|容量|超过.*上限/i.test(String(result?.error || ''))
+}
+
 // 回读验证一份完整备份：束要四类齐全且逐类解压+哈希通过，整体
 // payload 要可解析、kind 为 full、完整性清单通过。
 // 返回 verified / unconfirmed（无完整性清单的旧备份：能手动恢复，
@@ -487,21 +555,34 @@ export function backupTextUnconfirmed(text) {
   try { return !parseBackup(text)?.manifest } catch { return false }
 }
 
-// 目录里回读验证过的完整备份 + 无法确认/未确认的名单。按新到旧逐份
-// 验，验到第一份验证过的就停（它就是要保护的恢复点，更旧的可以
-// 轮换），不必每次把所有大文件读一遍；一份验证过的都没有时才会
-// 全验完。无清单旧份不算验证过，不能挡住更旧的已验证份被认出来。
-export async function verifiedCompleteBackups(files, read) {
-  const verified = [], unknown = [], unconfirmed = []
+// 目录里回读验证过的完整备份 + 无法确认/未确认/损坏的名单。按新到
+// 旧逐份验，验到第一份验证过的就停（它就是要保护的恢复点，更旧
+// 的可以轮换），不必每次把所有大文件读一遍。无清单旧份不算验证
+// 过，不能挡住更旧的已验证份被认出来。
+// 限份数/限总量：失败收尾等场景不连读全部大候选（212MB 一份连读
+// 几份就是二次 OOM/长卡）；第一份永远验，超限停下并 exhausted=false
+// 明示未验完，调用方按「没确认到」保守处理（不删、文案明说）。
+export const VERIFY_SCAN_LIMITS = { maxCandidates: 3, maxTotalBytes: 768 * 1024 * 1024 }
+export async function verifiedCompleteBackups(files, read, { maxCandidates = Infinity, maxTotalBytes = Infinity } = {}) {
+  const verified = [], unknown = [], unconfirmed = [], corrupt = []
   const candidates = (files || []).filter(file => isCompleteBackupName(file?.name))
     .sort((a, b) => (Number(b.modifiedAt) || 0) - (Number(a.modifiedAt) || 0) || String(b.name).localeCompare(String(a.name)))
+  let checked = 0, checkedBytes = 0, exhausted = true
   for (const file of candidates) {
+    const size = Number(file.size) || 0
+    if (checked > 0 && (checked >= maxCandidates || checkedBytes + size > maxTotalBytes)) {
+      exhausted = false
+      break
+    }
+    checked++
+    checkedBytes += size
     const status = await verifyCompleteBackupFile(file.name, read)
     if (status === 'verified') { verified.push(file.name); break }
     if (status === 'unknown') unknown.push(file.name)
     if (status === 'unconfirmed') unconfirmed.push(file.name)
+    if (status === 'corrupt') corrupt.push(file.name)
   }
-  return { verified, unknown, unconfirmed }
+  return { verified, unknown, unconfirmed, corrupt, checked, exhausted }
 }
 
 // 手动分项/整体备份落盘：先异名写入（避开已有文件，绝不同名覆盖旧份），
@@ -513,10 +594,19 @@ export async function saveVerifiedBackupFile({ name, content, list, save, read, 
   let attempted = target
   try {
     const result = save(target, content)
-    if (!result?.ok) {if(result?.collision||result?.cleanupHandled)attempted='';throw new Error(result?.error || '备份写入失败')}
+    if (!result?.ok) {
+      if (result?.collision || result?.errorCode === 'collision' || result?.cleanupHandled) attempted = ''
+      const failure = new Error(result?.error || '备份写入失败')
+      if (result?.errorCode) failure.errorCode = result.errorCode
+      throw failure
+    }
     attempted = result.name || target
     const back = read(attempted)
-    if (!back?.ok || back.content !== content) throw new Error('备份读回校验失败' + (back?.error ? '：' + back.error : ''))
+    if (!back?.ok || back.content !== content) {
+      const failure = new Error('备份读回校验失败' + (back?.error ? '：' + back.error : ''))
+      if (back?.errorCode) failure.errorCode = back.errorCode
+      throw failure
+    }
     // 读回一致不等于能恢复：核心键形状按恢复口径验（scan77 P1-4），
     // 坏核心键的新份清掉、不冒充恢复点，旧份不动。
     const parsedBack = parseBackup(back.content)
@@ -526,20 +616,34 @@ export async function saveVerifiedBackupFile({ name, content, list, save, read, 
   } catch (error) {
     if (attempted&&!existingNames.has(attempted)) { try { remove(attempted) } catch { /* 残文件清理失败不掩盖原错误 */ } }
     const reason = error instanceof Error ? error.message : String(error)
-    throw new Error(reason + '；旧备份未动', { cause: error })
+    const failure = new Error(reason + '；旧备份未动', { cause: error })
+    if (error?.errorCode) failure.errorCode = error.errorCode
+    throw failure
   }
 }
 
 // 自动备份失败提醒文案（顾惟 2026-12-19 定，咪咪复核后收紧）：当天
 // 最终没成功才提醒一次，重试不逐次报。只有回读验证过能恢复的旧份
-// 才说「还在」；只有坏文件/无法确认时如实说没有确认能恢复的旧备份，
-// 不把「有文件」说成「能恢复」。
-export function backupFailureNotice(files, verifiedNames) {
+// 才说「还在」，不把「有文件」说成「能恢复」。三态分开说，不压成
+// 一句：unknown=文件还在但这次没读回验成；unconfirmed=无清单未确认
+// （可手动试恢复）；corrupt=读到了但确坏/截断。detail 来自
+// verifiedCompleteBackups 的限额扫描，未验完明示。
+export function backupFailureNotice(files, verifiedNames, detail = {}) {
   const verified = new Set(verifiedNames || [])
   const hasVerified = (files || []).some(file => verified.has(file?.name) && isCompleteBackupName(file?.name))
-  return hasVerified
-    ? '今天没备份成功，上一份有效备份还在。'
-    : '今天没备份成功，而且现在没有一份确认能恢复的旧备份。'
+  if (hasVerified) return '今天没备份成功，上一份有效备份还在。'
+  const clauses = []
+  if (detail.unknown?.length)
+    clauses.push('旧备份文件还在，但这次没能读回验成，不能确认它能恢复')
+  if (detail.unconfirmed?.length)
+    clauses.push('旧备份没有完整性清单、未确认能恢复（可以手动试恢复）')
+  if (detail.corrupt?.length)
+    clauses.push('旧完整备份读到了但已损坏或截断、校验不过')
+  if (!clauses.length)
+    return '今天没备份成功，而且现在没有一份确认能恢复的旧备份。'
+  let notice = '今天没备份成功。' + clauses.join('；') + '，现在没有一份确认能恢复的旧备份，旧文件未清理。'
+  if (detail.exhausted === false) notice += '还有更旧的备份这次没验完。'
+  return notice
 }
 
 // 跑一次自动备份：生成 → 写入新文件 → 回读校验（内容一致+束可解析+
@@ -612,7 +716,7 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
     // Incremental backup must have a real, verified complete recovery point.
     // File names/timestamps and old state alone do not establish recoverability.
     if(mode==='daily'){
-      const base=await verifiedCompleteBackups(existing,read)
+      const base=await verifiedCompleteBackups(existing,read,VERIFY_SCAN_LIMITS)
       if(!base.verified.length)mode='weekly'
     }
     // 225：每日增量先用便宜指纹（计数/长度/抽样哈希/已有 manifest 状态）
@@ -634,13 +738,14 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
       }
     }
     onProgress?.({ stage: 'collect', percent: 10, label: '正在整理数据…' })
-    const full = await build('full', people)
+    let full = await build('full', people)
     if (validate) validate(full)
     // 当前数据核心键已损坏时新备份恢复必被拒（scan77 P1-4）：写
     // 文件前就明示失败，旧恢复点一份不动，不产出假 verified 新份
     // 再靠轮换删旧份。lightVerify 同样过此闸。
     validateRestoreCoreKeys(full?.data?.local && typeof full.data.local === 'object' ? full.data.local : {})
-    const split = splitFullPayload(full)
+    let split = splitFullPayload(full)
+    full = null // 切分后整份 payload 引用放掉，打包峰值不叠两份
     const hashes = {}
     for (const [i, c] of BACKUP_CATEGORIES.entries()) {
       onProgress?.({ stage: 'hash', percent: 20 + i * 5, label: '正在核对「' + c.label + '」有没有变化…' })
@@ -662,19 +767,20 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
       selected = Object.fromEntries(changed.map(id => [id, split[id]]))
     }
     const packIds = Object.keys(selected)
-    const content = await buildBundle({ mode, date, categories: selected, onProgress: info => onProgress?.({ ...info, percent: 45 + Math.round(30 * (packIds.indexOf(info.category) + 1) / Math.max(1, packIds.length)) }) })
+    let content = await buildBundle({ mode, date, categories: selected, onProgress: info => onProgress?.({ ...info, percent: 45 + Math.round(30 * (packIds.indexOf(info.category) + 1) / Math.max(1, packIds.length)) }) })
+    selected = null; split = null // 束文本已成，分类 payload 引用放掉再过桥
     const name = uniqueBackupName(bundleFileName(mode, date), existingNames)
     attemptedName = name
     onProgress?.({ stage: 'save', percent: 85, label: '正在写入备份文件…' })
     let result = save(name, content)
     if (!result?.ok) {
       if(result?.cleanupHandled)attemptedName=''
-      if(result?.collision){attemptedName='';throw new Error(result.error||'备份文件同名冲突，未覆盖旧文件')}
+      if(result?.collision||result?.errorCode==='collision'){attemptedName='';const e=new Error(result.error||'备份文件同名冲突，未覆盖旧文件');e.errorCode='collision';throw e}
       // 34：总量贴近 500MB 上限时轮换原本只在写成功后跑，写不进去就
       // 永远轮换不了。失败后只腾已超 7 天保留期的每日增量（不是完整
       // 恢复点，完整/手动/保险一份不动）再重试一次；仍失败把新份大小、
       // 现有总量与原生原因一并报明，不再只剩一句「写入失败」。
-      const capacityFailure=/空间不足|配额|quota|ENOSPC|no space|容量|超过.*上限/i.test(String(result?.error||''))
+      const capacityFailure=isCapacityFailure(result)
       // 验证前腾挪收窄（scan77 P2）：只删已被更新的已验证完整恢复
       // 点取代的过期增量——完整点之后的变化不在被删增量里，删了
       // 不丢恢复能力。没有已验证完整点、或增量比完整点新，一律
@@ -682,7 +788,7 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
       let verifiedCompleteAt = 0
       if (capacityFailure) {
         try {
-          const base = await verifiedCompleteBackups(existing, read)
+          const base = await verifiedCompleteBackups(existing, read, VERIFY_SCAN_LIMITS)
           if (base.verified.length)
             verifiedCompleteAt = Number(existing.find(file => file.name === base.verified[0])?.modifiedAt) || 0
         } catch { verifiedCompleteAt = 0 }
@@ -695,19 +801,28 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
       for (const file of expiredDaily) if (remove(file.name)) {freed += Number(file.size) || 0;freedBeforeVerification++}
       if (freed > 0) { attemptedName=name; result = save(name, content) }
       if (!result?.ok) {
-        if(result?.collision||result?.cleanupHandled)attemptedName=''
+        if(result?.collision||result?.errorCode==='collision'||result?.cleanupHandled)attemptedName=''
         const total = existing.reduce((s, f) => s + (Number(f.size) || 0), 0)
-        throw new Error('备份写入失败（新份约 ' + formatBytes(content.length)
-          + '，本机备份共 ' + formatBytes(total) + ' / 上限 ' + formatBytes(RETENTION.maxTotalBytes)
+        const failure = new Error('备份写入失败（新份约 ' + formatBytes(content.length)
+          + '，本机备份共 ' + formatBytes(total) + '，清理目标约 '
+          + formatBytes(dynamicBackupTargetBytes(existing, { basisBytes: content.length }))
+          + '（只作清理目标、不拦写入）'
           + (freed ? '，已腾过期增量 ' + formatBytes(freed) + ' 后重试仍失败' : '')
           + '）：' + (result?.error || '原生层未给出原因'))
+        if (result?.errorCode) failure.errorCode = result.errorCode
+        throw failure
       }
     }
     const actualName = result.name || name
     attemptedName = actualName
     const back = read(actualName)
-    if (!back?.ok || back.content !== content) throw new Error('备份读回校验失败' + (back?.error ? '：' + back.error : ''))
-    const bundle = parseBundle(back.content)
+    if (!back?.ok || back.content !== content) {
+      const failure = new Error('备份读回校验失败' + (back?.error ? '：' + back.error : ''))
+      if (back?.errorCode) failure.errorCode = back.errorCode
+      throw failure
+    }
+    content = null // 读回一致后原串放掉，校验/轮换只留读回那份
+    let bundle = parseBundle(back.content)
     if (!bundle) throw new Error('备份读回校验失败')
     onProgress?.({ stage: 'verify', percent: 95, label: '正在校验备份…' })
     // 轻校验（更新前）：读回内容一致 + 每类带哈希即可，不逐类解压大库。
@@ -716,7 +831,11 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
     } else {
       for (const id of Object.keys(bundle.categories)) { await yieldToMain(); await decodeBundleCategory(bundle, id) }
     }
-    verifiedNew={mode,saved:[actualName],pruned:[],categories:Object.keys(bundle.categories)}
+    const bundleCategoryIds = Object.keys(bundle.categories)
+    const bundleComplete = isCompleteBundleCategories(bundle.categories)
+    const newIndexEntry = bundleIndexEntry(actualName, bundle)
+    bundle = null; back.content = '' // 校验完放掉束与读回串，轮换扫描旧份时不叠峰值
+    verifiedNew={mode,saved:[actualName],pruned:[],categories:bundleCategoryIds}
     // —— 到这里新份已验证可恢复，才允许记状态与轮换旧份 ——
     // 手动备份不更新增量基线/到期记录：手动文件被删后每日增量不能缺底。
     if (mode === 'weekly') state.lastWeeklyAt = now
@@ -732,7 +851,7 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
       if(!saveRunState())return {...verifiedNew,warning:"新备份已校验，备份状态未能保存，本次不轮换旧份"}
     }
     let index = readBundleIndex(storage).filter(entry => entry.name !== actualName)
-    index.push(bundleIndexEntry(actualName, bundle))
+    index.push(newIndexEntry)
     if(!writeBundleIndex(storage,index))return {...verifiedNew,warning:"新备份已校验，索引未能保存，本次不轮换旧份"}
     const pruned = verifiedNew.pruned
     // 轮换只认回读验证过的完整恢复点：保护刚验证的新份；新份不是
@@ -743,22 +862,24 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
     let after = null
     try { after = requireBackupList(list) } catch { after = null }
     if (after) {
-      const actualComplete = isCompleteBundleCategories(bundle.categories)
+      const actualComplete = bundleComplete
       const protect = [actualName]
+      let verifiedNames = actualComplete ? [actualName] : []
       if (!actualComplete) {
-        const { verified, unknown, unconfirmed } = await verifiedCompleteBackups(after.filter(file => file.name !== actualName), read)
+        const { verified, unknown, unconfirmed } = await verifiedCompleteBackups(after.filter(file => file.name !== actualName), read, VERIFY_SCAN_LIMITS)
+        verifiedNames = verified
         // 无清单旧份保留手动恢复入口、不被轮换删，但不拿它当删其他
         // 全量的依据：已验证份照样保护，提醒也只认已验证份。
         protect.push(...unknown, ...unconfirmed)
         if (verified.length) protect.push(verified[0])
         else protect.push(...after.filter(file => isCompleteAutoBackupName(file.name)).map(file => file.name))
       }
-      for (const pruneName of retentionPrunePlan(after, { now, protect })) if (remove(pruneName)) pruned.push(pruneName)
+      for (const pruneName of retentionPrunePlan(after, { now, protect, verifiedNames })) if (remove(pruneName)) pruned.push(pruneName)
     }
     if (pruned.length) index = index.filter(entry => !pruned.includes(entry.name))
     if(!writeBundleIndex(storage,index))return {...verifiedNew,warning:'备份已校验，索引更新未成功，可从文件重新索引'}
     onProgress?.({ stage: 'done', percent: 100, label: '备份完成' })
-    return { mode, saved: [actualName], pruned, categories: Object.keys(bundle.categories) }
+    return { mode, saved: [actualName], pruned, categories: bundleCategoryIds }
   } catch (error) {
     // Once fully verified, housekeeping must never delete the new recovery point.
     if(verifiedNew)return {...verifiedNew,warning:'备份已写入并校验，后续索引或轮换未完整结束：'+String(error?.message||error)}
@@ -770,7 +891,7 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
       catch { cleanupNote = '；本次未校验通过的文件未能删除：' + attemptedName }
     }
     const reason = error instanceof Error ? error.message : String(error)
-    const message = reason + (freedBeforeVerification?'；旧完整恢复点未清理，但已腾出 '+freedBeforeVerification+' 份已被完整恢复点取代的过期每日增量':'；旧恢复点已保留，未清理任何旧备份') + cleanupNote
+    const message = reason + (freedBeforeVerification?'；旧完整备份未清理，但已腾出 '+freedBeforeVerification+' 份已被完整恢复点取代的过期每日增量':'；旧备份文件已保留，未清理任何旧备份') + cleanupNote
     let notice = ''
     if (mode === 'daily' || mode === 'weekly') {
       state.lastError = { at: now, mode, message }
@@ -781,13 +902,15 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
         // 提醒只认回读验证过的旧份；目录读不到/只有坏文件都如实说。
         try {
           const files = requireBackupList(list)
-          const { verified } = await verifiedCompleteBackups(files, read)
-          notice = backupFailureNotice(files, verified)
+          // 失败收尾限份数/限总量：不连读全部大候选，未验完明示。
+          const scan = await verifiedCompleteBackups(files, read, VERIFY_SCAN_LIMITS)
+          notice = backupFailureNotice(files, scan.verified, scan)
         } catch { notice = backupFailureNotice([], []) }
       }
       saveRunState()
     }
     const failure = new Error(message, { cause: error })
+    if (error?.errorCode) failure.errorCode = error.errorCode
     if (notice) failure.notice = notice
     throw failure
   }

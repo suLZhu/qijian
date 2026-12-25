@@ -75,10 +75,17 @@ test('同长度、原抽样区外的设置修改和等维度向量修改不能�
 })
 test('安卓桥不再删除同名先写，查询不明报错，旧系统独占新建',()=>{
  const s=readFileSync(new URL('../android/app/src/main/java/com/sulzhu/aihome/SystemBridge.java',import.meta.url),'utf8')
- const save=s.slice(s.indexOf('public String saveBackup('),s.indexOf('public String listBackups('))
+ const save=s.slice(s.indexOf('public String saveBackupBegin('),s.indexOf('public String listBackups('))
  assert.match(save,/if \(findBackup\(name\) != null\) return backupCollision\(name\)/)
  assert.match(save,/if \(!file.createNewFile\(\)\) return backupCollision\(name\)/)
  assert.doesNotMatch(save,/deleteBackupUriByName/)
+ // 分块流式新形状：会话四件套 + catch Throwable + 结构化 errorCode，
+ // 整串 getBytes 双份拷贝不再出现。
+ for(const m of ['saveBackupBegin','saveBackupChunk','saveBackupCommit','saveBackupAbort','readBackupBegin','readBackupChunk','readBackupEnd'])
+  assert.match(s,new RegExp('public String '+m+'\\('))
+ assert.match(save,/catch \(Throwable/)
+ assert.match(s,/put\("errorCode", code\)/)
+ assert.doesNotMatch(s,/\(content == null \? "" : content\)\.getBytes/)
  assert.match(s,/if \(cursor == null\) throw new Exception\("备份目录查询无结果/)
  assert.match(s,/put\("collision", true\)/)
 })

@@ -38,7 +38,7 @@ test('备份页结构：分类表格点格恢复、占用与上限、旧快照�
   assert.match(center, /aria-label="分类备份表"/)
   assert.match(center, /restoreBundle\(entry, c\.id\)/)
   assert.match(center, /restoreBundle\(entry, ''\)/)
-  assert.match(center, /RETENTION\.maxTotalBytes/)
+  assert.match(center, /occupancy\.targetBytes/)
   assert.match(center, /本机备份/)
   assert.match(center, /parseBundle/)
   const app = read('src/App.tsx')

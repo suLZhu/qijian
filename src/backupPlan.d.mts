@@ -37,9 +37,13 @@ export function saveVerifiedBackupFile(deps: { name: string; content: string; li
 export function requireBackupList(list: () => any): any[]
 export function isCompleteBackupName(name: string): boolean
 export function verifyCompleteBackupFile(name: string, read: (name: string) => any): Promise<string>
-export function verifiedCompleteBackups(files: any[], read: (name: string) => any): Promise<{ verified: string[]; unknown: string[]; unconfirmed: string[] }>
+export const VERIFY_SCAN_LIMITS: { maxCandidates: number; maxTotalBytes: number }
+export function verifiedCompleteBackups(files: any[], read: (name: string) => any, opts?: { maxCandidates?: number; maxTotalBytes?: number }): Promise<{ verified: string[]; unknown: string[]; unconfirmed: string[]; corrupt: string[]; checked: number; exhausted: boolean }>
 export function backupTextUnconfirmed(text: string): boolean
-export function backupFailureNotice(files: any[], verifiedNames?: string[]): string
+export function backupFailureNotice(files: any[], verifiedNames?: string[], detail?: { unknown?: string[]; unconfirmed?: string[]; corrupt?: string[]; exhausted?: boolean }): string
+export function dynamicBackupTargetBytes(files: any[], opts?: { verifiedNames?: string[]; basisBytes?: number }): number
+export function backupOccupancy(files: any[]): { totalBytes: number; autoBytes: number; manualBytes: number; insuranceBytes: number; otherBytes: number; targetBytes: number }
+export function isCapacityFailure(result: any): boolean
 export function writeBackupPlanState(storage: any, state: any): boolean
 export function dueBackupMode(state: any, now?: number, files?: any[]): string
 export function runBackupPlan(deps: any): Promise<{ skipped?: string; mode?: string; saved: string[]; pruned: string[]; categories?: string[]; warning?: string }>

@@ -84,7 +84,7 @@ export default function SafeModePage() {
     setBusy('export'); setError(''); setMessage('')
     try {
       const payload = await buildBackupPayload('full', peopleIds())
-      const content = JSON.stringify(payload, null, 2)
+      const content = JSON.stringify(payload) // 紧凑序列化：大备份不 pretty 白涨体积
       const name = backupFileName('full')
       if (native) {
         const savedName = await saveVerifiedBackupFile({
