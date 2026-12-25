@@ -151,11 +151,38 @@ const BODY_FIELDS=['text','content','memory','note','body','fact','statement',
 // 正文选取单源：空/空白正文字段跳过取下一正文字段，harvest 与
 // 迁移/core 归一化同口径，空 text 不堵真正文。
 const firstBodyText=e=>str(BODY_FIELDS.map(f=>e?.[f]).find(v=>typeof v==='string'&&v.trim())||e?.title)
-// [私密] 是显式等级标记不是正文提及：开头标记整条升 L3 并剥标记
-// 落库（等级字段承载），快照/harvest/摘要/行对象同口径。
-const PRIVATE_MARKER=/^(?:[-•*]\s*)?\[私密\]\s*[:：]?\s*/
+// [私密] 是显式等级标记不是正文提及：行首标记（可带 bullet/
+// 编号列表前缀）升 L3 并剥标记落库（等级字段承载），快照/
+// harvest/摘要/画像/行对象/normalize 同口径。标记不在第一行
+// （多行正文第二行、summary/currentState 字段）同样算，绝不
+// 因只看整条开头降 L1 泄漏。能拆行的面拆行（普通行不整批
+// 染 L3），不能拆的整条升 L3。
+const LIST_PREFIX_SRC='(?:[-•*·]\\s+|\\d{1,3}\\s*[.、)]\\s*|[（(]\\d{1,3}[）)]\\s*|[①-⑳]\\s*)'
+const PRIVATE_MARKER=new RegExp('^\\s*(?:'+LIST_PREFIX_SRC+')?\\[私密\\]\\s*[:：]?\\s*')
+const LIST_LINE=new RegExp('^\\s*'+LIST_PREFIX_SRC)
 const hasPrivateMarker=t=>PRIVATE_MARKER.test(str(t))
 const stripPrivateMarker=t=>str(t).replace(PRIVATE_MARKER,'')
+const hasPrivateLineMarker=t=>str(t).split('\n').some(line=>PRIVATE_MARKER.test(line))
+// 整条升 L3 时剥掉每行行首标记（保留列表前缀与行结构）
+const stripPrivateMarkersInText=t=>str(t).split('\n')
+  .map(line=>line.replace(new RegExp('^(\\s*(?:'+LIST_PREFIX_SRC+')?)\\[私密\\]\\s*[:：]?\\s*'),'$1')).join('\n')
+// 拆行：私密行起新段，后续无列表前缀的行是该段续行（继承
+// 等级）；普通列表项起新 L1 段。无私密行返回 null，调用方
+// 保持原整段形态不拆碎普通多行文本。
+const splitPrivateLines=t=>{
+  const text=str(t);if(!hasPrivateLineMarker(text))return null
+  const segments=[];let current=null
+  for(const line of text.split('\n')){
+    if(!line.trim())continue
+    if(PRIVATE_MARKER.test(line)){
+      current={text:stripPrivateMarker(line),level:'L3'};segments.push(current)
+    }else if(LIST_LINE.test(line)){
+      current={text:line.replace(LIST_LINE,'').trim(),level:'L1'};segments.push(current)
+    }else if(current)current.text=current.text?current.text+'\n'+line.trim():line.trim()
+    else{current={text:line.trim(),level:'L1'};segments.push(current)}
+  }
+  return segments.filter(s=>s.text)
+}
 // canonical norm：墓碑 norm 与被 scrub 文本同一归一——NFKC、小写、
 // 标点/符号/空格全剥。旧 norm 带句号/空格/大写时 includes 永远不中，
 // scrub 失效而警告还报已抢救，是假报。
@@ -335,6 +362,7 @@ export function levelOfLegacy(e={},depth=0,ctx=null){
     for(const t of str(v).split(/[,，、；;\s/|]+/))consider(t)
   }
   if(typeof e==='string'){
+    if(hasPrivateLineMarker(e))return 'L3'
     const parsed=parseMaybeJson(e)
     if(parsed&&typeof parsed==='object')return levelOfLegacy(parsed,depth+1,ctx)
     // 泛容器（scope 数组/未知数组）里的裸串按容器口径：private
@@ -344,9 +372,12 @@ export function levelOfLegacy(e={},depth=0,ctx=null){
   }
   if(!e||typeof e!=='object')return 'L1'
   if(Array.isArray(e)){for(const v of e)raise(levelOfLegacy(v,depth+1,ctx));return best}
-  // 整条标记只认字面 [私密] 开头；bullet 列表的逐行标记由
-  // harvest 行处理升 L3，不把同批普通行整批染成 L3。
-  if(/^\[私密\]/.test(firstBodyText(e)))best='L3'
+  // 行级标记全字段认：正文多行第二行、编号列表、summary/
+  // currentState 里的 [私密] 行都升 L3——只看正文开头会把
+  // 私密摘要/当下状态按 L1 泄漏。能拆行的调用方先拆行，
+  // 到这里整条判定即整条升 L3。
+  for(const v of Object.values(e))
+    if(typeof v==='string'&&hasPrivateLineMarker(v)){best='L3';break}
   for(const f of LEVEL_FIELDS)considerLevelField(f,e[f])
   // 等级类变体字段（memoryLevel/security_level/accessLevel 等）同权；
   // scope 类变体（storageScope/memory_scope）同样 private 不算，
@@ -415,10 +446,19 @@ export function normalizeMemoryState(rawInput){
   }
   if(!raw||typeof raw!=='object')return s
   const arr=v=>{const p=parseMaybeJson(v);return Array.isArray(p)?p:[]}
-  s.records=arr(raw.records).filter(r=>r&&r.id&&firstBodyText(r)).map(r=>({state:'current',hits:0,...r,level:levelOfRow(r),text:firstBodyText(r)}))
-  s.unresolved=arr(raw.unresolved).filter(u=>u&&u.id&&firstBodyText(u)).map(u=>({...u,text:firstBodyText(u),level:levelOfRow(u)}))
-  s.threads=arr(raw.threads).filter(t=>t&&t.id).map(t=>({...t,...(firstBodyText(t)?{text:firstBodyText(t)}:{}),level:levelOfRow(t)}))
-  s.notes=arr(raw.notes).filter(n=>n&&n.id).map(n=>({...n,...(firstBodyText(n)?{text:firstBodyText(n)}:{}),level:levelOfRow(n)}))
+  // 存量行多行/编号/summary/currentState 带 [私密] 行：整条升
+  // L3（levelOfRow 深扫）且剥标记落库，不留 L1 原文泄漏面。
+  const cleanRow=r=>{
+    const out={...r}
+    for(const f of [...BODY_FIELDS,'title','currentState','current_state','coreQuote','reply'])
+      if(typeof out[f]==='string'&&hasPrivateLineMarker(out[f]))out[f]=stripPrivateMarkersInText(out[f])
+    if(Array.isArray(out.chain))out.chain=out.chain.map(c=>c&&typeof c==='object'&&typeof c.text==='string'&&hasPrivateLineMarker(c.text)?{...c,text:stripPrivateMarkersInText(c.text)}:c)
+    return out
+  }
+  s.records=arr(raw.records).filter(r=>r&&r.id&&firstBodyText(r)).map(r=>({state:'current',hits:0,...cleanRow(r),level:levelOfRow(r),text:stripPrivateMarkersInText(firstBodyText(r))}))
+  s.unresolved=arr(raw.unresolved).filter(u=>u&&u.id&&firstBodyText(u)).map(u=>({...cleanRow(u),text:stripPrivateMarkersInText(firstBodyText(u)),level:levelOfRow(u)}))
+  s.threads=arr(raw.threads).filter(t=>t&&t.id).map(t=>({...cleanRow(t),...(firstBodyText(t)?{text:stripPrivateMarkersInText(firstBodyText(t))}:{}),level:levelOfRow(t)}))
+  s.notes=arr(raw.notes).filter(n=>n&&n.id).map(n=>({...cleanRow(n),...(firstBodyText(n)?{text:stripPrivateMarkersInText(firstBodyText(n))}:{}),level:levelOfRow(n)}))
   // norm-only 墓碑也是墓碑（口径统一）：canonical 全形态认
   s.tombstones=canonicalTombstones(raw.tombstones)
   const surfaced=parseMaybeJson(raw.surfaced)
@@ -495,12 +535,16 @@ export function appendRecord(state,opts={}){
 }
 // 批量迁移快路：s 已归一化时原地追加，避免每条整包 normalize 的 O(n²)
 function appendRecordRaw(s,{text,currentState='',summary='',level='L1',anchor=null,by='',at,id,legacyId,recordState='current',hits=0,chain,supersededBy}={}){
-  const body=str(text);if(!body)throw new Error('记忆正文不能为空')
+  // 正文/summary/currentState 任一带 [私密] 行整条升 L3 并剥
+  // 标记，显式 level=L1 也不降级泄漏。
+  if([text,currentState,summary].some(v=>hasPrivateLineMarker(v)))level='L3'
+  const body=stripPrivateMarkersInText(str(text));if(!body)throw new Error('记忆正文不能为空')
+  currentState=stripPrivateMarkersInText(str(currentState));summary=stripPrivateMarkersInText(str(summary))
   if(isDestroyed(s,body)||(legacyId&&s.tombstones.some(t=>t.legacyId===legacyId)))return{state:s,record:null,rejected:'destroyed'}
   const t=at??Date.now()
   const dup=legacyId?s.records.find(r=>r.legacyId===legacyId):s.records.find(r=>r.state==='current'&&r.text===body&&recordState==='current'&&t-(r.createdAtMs||0)<600000)
   if(dup)return{state:s,record:dup,deduped:true}
-  const record={id:id||newMemoryId(),text:body.slice(0,8000),currentState:str(currentState).slice(0,2000),summary:str(summary).slice(0,1000)||body.slice(0,80),level:['L1','L2','L3'].includes(level)?level:'L1',anchor:anchor||null,by:str(by),state:recordState,hits:hits||0,createdAt:nowIso(t),createdAtMs:t,updatedAtMs:t,chain:Array.isArray(chain)?chain:[],...(legacyId?{legacyId}:{}),...(supersededBy?{supersededBy}:{})}
+  const record={id:id||newMemoryId(),text:body.slice(0,8000),currentState:str(currentState).slice(0,2000),summary:str(summary).slice(0,1000)||body.slice(0,80),level:['L1','L2','L3'].includes(level)?level:'L1',anchor:anchor||null,by:str(by),state:recordState,hits:hits||0,createdAt:nowIso(t),createdAtMs:t,updatedAtMs:t,chain:Array.isArray(chain)?chain.map(c=>c&&typeof c==='object'&&typeof c.text==='string'?{...c,text:stripPrivateMarkersInText(c.text)}:c):[],...(legacyId?{legacyId}:{}),...(supersededBy?{supersededBy}:{})}
   s.records.push(record)
   s.rejected=s.rejected.filter(f=>f!==fingerprint(body))
   return{state:s,record}
@@ -545,9 +589,9 @@ export function restoreRecord(state,id){
 // ---------- 未解决清单：他自己记、自己划 ----------
 export function unresolvedOp(state,{action,text='',id='',by='',at,level='L1'}={}){
   const s=normalizeMemoryState(state)
-  if(action==='add'){const body=str(text);if(!body)throw new Error('未解决事项不能为空')
-    const dup=s.unresolved.find(u=>u.status==='open'&&u.text===body);if(dup)return{state:s,item:dup,deduped:true}
-    const item={id:newMemoryId('open'),text:body,status:'open',by:str(by),level:levelOfLegacy({level}),createdAt:nowIso(at)};s.unresolved.push(item);return{state:s,item}}
+  if(action==='add'){const body=stripPrivateMarkersInText(str(text));if(!body)throw new Error('未解决事项不能为空')
+    const dup=s.unresolved.find(u=>u.status==='open'&&u.text===body);if(dup){if(hasPrivateLineMarker(text))dup.level='L3';return{state:s,item:dup,deduped:true}}
+    const item={id:newMemoryId('open'),text:body,status:'open',by:str(by),level:hasPrivateLineMarker(text)?'L3':levelOfLegacy({level}),createdAt:nowIso(at)};s.unresolved.push(item);return{state:s,item}}
   if(action==='close'){const u=s.unresolved.find(x=>x.id===id||x.text===str(text));if(!u)return{state:s,item:null}
     u.status='closed';u.closedAt=nowIso(at);return{state:s,item:u}}
   return{state:s,items:s.unresolved.filter(u=>u.status==='open')}
@@ -555,20 +599,20 @@ export function unresolvedOp(state,{action,text='',id='',by='',at,level='L1'}={}
 
 // ---------- 会话线索 ----------
 export function threadClose(state,{text,at,level='L1'}={}){
-  const s=normalizeMemoryState(state);const body=str(text);if(!body)throw new Error('线索不能为空')
-  const thread={id:newMemoryId('thread'),text:body,level:levelOfLegacy({level}),at:nowIso(at)};s.threads.push(thread);s.threads=s.threads.slice(-400)
+  const s=normalizeMemoryState(state);const body=stripPrivateMarkersInText(str(text));if(!body)throw new Error('线索不能为空')
+  const thread={id:newMemoryId('thread'),text:body,level:hasPrivateLineMarker(text)?'L3':levelOfLegacy({level}),at:nowIso(at)};s.threads.push(thread);s.threads=s.threads.slice(-400)
   return{state:s,thread}
 }
 
 // ---------- 便条：人写，助手判断回话 ----------
 export function addNote(state,{text,at,level='L1'}={}){
-  const s=normalizeMemoryState(state);const body=str(text);if(!body)throw new Error('便条不能为空')
-  const note={id:newMemoryId('note'),text:body,status:'pending',level:levelOfLegacy({level}),at:nowIso(at)};s.notes.push(note);return{state:s,note}
+  const s=normalizeMemoryState(state);const body=stripPrivateMarkersInText(str(text));if(!body)throw new Error('便条不能为空')
+  const note={id:newMemoryId('note'),text:body,status:'pending',level:hasPrivateLineMarker(text)?'L3':levelOfLegacy({level}),at:nowIso(at)};s.notes.push(note);return{state:s,note}
 }
 export function replyNote(state,id,{reply,applied=false,at}={}){
   const s=normalizeMemoryState(state);const n=s.notes.find(x=>x.id===id)
   if(!n)return{state:s,note:null}
-  n.status='replied';n.reply=str(reply);n.applied=!!applied;n.repliedAt=nowIso(at);return{state:s,note:n}
+  n.status='replied';if(hasPrivateLineMarker(reply))n.level='L3';n.reply=stripPrivateMarkersInText(str(reply));n.applied=!!applied;n.repliedAt=nowIso(at);return{state:s,note:n}
 }
 
 // ---------- 检索：字面+bigram，向量只作辅助且有下限 ----------
@@ -635,47 +679,117 @@ export function sessionStartContext(state,opts={}){
 // 纯文本行（[重要]/[日期]/引号/{备注} 开头）不误杀；[私密] 升 L3。
 const legacyPlainTextRow=row=>{
   if(typeof row!=='string'||!row.trim())return []
-  if(hasPrivateMarker(row)){const text=stripPrivateMarker(row);return text?[{text,level:'L3'}]:[]}
+  const segments=splitPrivateLines(row)
+  if(segments)return segments.map(seg=>seg.level==='L3'?{text:seg.text,level:'L3'}:{text:seg.text})
   return structuredTextLike(row)?[]:[{text:row.trim()}]
 }
+// 摘要/画像行展开：正文多行带 [私密] 行拆行分级；summary/
+// currentState/title 字段带私密行而正文普通时，私密段单独
+// 成条 L3（迁移只取正文，不拆就会丢私密段或整条降 L1）。
+const expandLegacyTextRow=row=>{
+  if(typeof row==='string'){
+    if(!hasPrivateLineMarker(row))return null // 调用方走原解析路
+    return splitPrivateLines(row).flatMap(seg=>{
+      const parsed=parseStructuredJsonText(seg.text)
+      if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)){
+        const rows=expandLegacyTextRow(parsed)
+        return (rows||[parsed]).map(r=>seg.level==='L3'?{...r,level:'L3'}:r)
+      }
+      if(Array.isArray(parsed))return parsed.flatMap(r=>{
+        const rows=r&&typeof r==='object'?expandLegacyTextRow(r):null
+        return (rows||[r]).map(x=>x&&typeof x==='object'&&seg.level==='L3'?{...x,level:'L3'}:x)
+      })
+      if(structuredTextLike(seg.text))return [] // 真 JSON 碎片段不原文落库
+      return [seg.level==='L3'?{text:seg.text,level:'L3'}:{text:seg.text}]
+    })
+  }
+  if(!row||typeof row!=='object'||Array.isArray(row))return null
+  const bodyField=[...BODY_FIELDS,'title'].find(f=>typeof row[f]==='string'&&row[f].trim()&&str(row[f])===firstBodyText(row))
+  const body=bodyField?row[bodyField]:''
+  const extraFields=['summary','currentState','current_state','title']
+    .filter(f=>f!==bodyField&&typeof row[f]==='string'&&hasPrivateLineMarker(row[f]))
+  const bodySegments=body?splitPrivateLines(body):null
+  if(!bodySegments&&!extraFields.length)return null
+  const meta={}
+  for(const f of ['date','at','createdAt','created_at','updatedAt','updated_at','deletedAt','deleted_at','status','privacyLevel','privacy_level'])
+    if(row[f]!==undefined)meta[f]=row[f]
+  const baseLevel=levelOfLegacy(Object.fromEntries(Object.entries(row)
+    .filter(([k])=>!extraFields.includes(k)&&k!==bodyField)))
+  const out=[]
+  if(bodySegments)for(const seg of bodySegments)
+    out.push({...meta,text:seg.text,level:seg.level==='L3'?'L3':baseLevel})
+  else if(body){
+    const clean={...row};for(const f of extraFields)delete clean[f]
+    out.push(clean)
+  }
+  for(const f of extraFields)for(const seg of splitPrivateLines(row[f])||[])
+    if(seg.level==='L3'&&seg.text&&!body.includes(seg.text))
+      out.push({...meta,text:seg.text,level:'L3'})
+  return out
+}
 export function summariesFromLegacyMidTerm(value){
+  if(typeof value==='string'&&hasPrivateLineMarker(value))return expandLegacyTextRow(value)
   const parsed=typeof value==='string'?parseStructuredJsonText(value):value
   if(parsed===undefined&&typeof value==='string')return legacyPlainTextRow(value)
   if(Array.isArray(parsed))return parsed.flatMap(row=>{
     if(Array.isArray(row))return summariesFromLegacyMidTerm(row)
+    if(typeof row==='string'&&hasPrivateLineMarker(row))return expandLegacyTextRow(row)
     const r=typeof row==='string'?parseStructuredJsonText(row):row
     if(Array.isArray(r))return summariesFromLegacyMidTerm(r)
-    if(r&&typeof r==='object')return [r]
+    if(r&&typeof r==='object')return expandLegacyTextRow(r)||[r]
     return legacyPlainTextRow(row)
   })
   if(parsed?.days&&typeof parsed.days==='object'){
     const out=[]
     for(const [date,rawDay] of Object.entries(parsed.days)){
+      if(typeof rawDay==='string'&&hasPrivateLineMarker(rawDay)){
+        for(const r of expandLegacyTextRow(rawDay))out.push({date,...r});continue
+      }
       const day=typeof rawDay==='string'?parseStructuredJsonText(rawDay):rawDay
       if(!day||typeof day!=='object')continue
-      const text=[day?.detail,...(Array.isArray(day?.highlights)?day.highlights:[])].filter(Boolean).join('；')
-      if(text)out.push({date,text,level:day?.level,privacyLevel:day?.privacyLevel||day?.privacy_level})
-      for(const ev of Array.isArray(day?.events)?day.events:[])
+      const dayLevel=levelOfLegacy({level:day?.level,privacyLevel:day?.privacyLevel||day?.privacy_level})
+      const components=[day?.detail,...(Array.isArray(day?.highlights)?day.highlights:[])]
+        .filter(x=>typeof x==='string'&&x.trim())
+      if(components.some(c=>hasPrivateLineMarker(c))){
+        for(const c of components){
+          const segs=splitPrivateLines(c)
+          if(segs)for(const seg of segs)out.push({date,text:seg.text,level:seg.level==='L3'?'L3':dayLevel})
+          else out.push({date,text:c.trim(),level:dayLevel})
+        }
+      }else{
+        const text=components.join('；')
+        if(text)out.push({date,text,level:day?.level,privacyLevel:day?.privacyLevel||day?.privacy_level})
+      }
+      for(const ev of Array.isArray(day?.events)?day.events:[]){
+        if(typeof ev==='string'&&hasPrivateLineMarker(ev)){
+          for(const r of expandLegacyTextRow(ev))out.push({date,...r});continue
+        }
+        if(!ev||typeof ev!=='object')continue
+        const rows=expandLegacyTextRow(ev)
+        if(rows){for(const r of rows)out.push({date,...r});continue}
         if(ev?.text)out.push({date,text:ev.text,level:ev.level,privacyLevel:ev.privacyLevel||ev.privacy_level})
+      }
     }
     return out
   }
   if(Array.isArray(parsed?.summaries))return summariesFromLegacyMidTerm(parsed.summaries)
-  if(parsed&&typeof parsed==='object'&&firstBodyText(parsed))return [parsed]
+  if(parsed&&typeof parsed==='object'&&firstBodyText(parsed))return expandLegacyTextRow(parsed)||[parsed]
   return []
 }
 export function traitsFromLegacyProfile(value){
+  if(typeof value==='string'&&hasPrivateLineMarker(value))return expandLegacyTextRow(value)
   const parsed=typeof value==='string'?parseStructuredJsonText(value):value
   if(parsed===undefined&&typeof value==='string')return legacyPlainTextRow(value)
   if(Array.isArray(parsed))return parsed.flatMap(row=>{
     if(Array.isArray(row))return traitsFromLegacyProfile(row)
+    if(typeof row==='string'&&hasPrivateLineMarker(row))return expandLegacyTextRow(row)
     const r=typeof row==='string'?parseStructuredJsonText(row):row
     if(Array.isArray(r))return traitsFromLegacyProfile(r)
-    if(r&&typeof r==='object')return [r]
+    if(r&&typeof r==='object')return expandLegacyTextRow(r)||[r]
     return legacyPlainTextRow(row)
   })
   if(Array.isArray(parsed?.traits))return traitsFromLegacyProfile(parsed.traits)
-  if(parsed&&typeof parsed==='object'&&firstBodyText(parsed))return [parsed]
+  if(parsed&&typeof parsed==='object'&&firstBodyText(parsed))return expandLegacyTextRow(parsed)||[parsed]
   return []
 }
 // ---------- 全量迁移映射（旧管线 → core 唯一源） ----------
@@ -801,8 +915,8 @@ export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[]
       existingRec.state=pickRecordState(existingRec.state,existingRec.updatedAtMs||existingRec.createdAtMs,recordState,incomingTime)
       if(incomingTime&&(incomingTime>(existingRec.updatedAtMs||0))){
         existingRec.updatedAtMs=incomingTime
-        const csRaw=parseMaybeJson(e.currentState??e.current_state);const cs=str(csRaw?.summary||csRaw||'');if(cs)existingRec.currentState=cs
-        if(str(e.summary))existingRec.summary=str(e.summary)
+        const csRaw=parseMaybeJson(e.currentState??e.current_state);const cs=str(csRaw?.summary||csRaw||'');if(cs)existingRec.currentState=stripPrivateMarkersInText(cs)
+        if(str(e.summary))existingRec.summary=stripPrivateMarkersInText(str(e.summary))
       }
       if((existingRec.text!==body&&existingRec.text!==fullText)||(existingRec.by&&existingRec.by!==source))conflicts.push({text:body,kept:existingRec.id,dropped:source})
       report.skippedDuplicate++;return existingRec
@@ -837,8 +951,8 @@ export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[]
     if(ev.closed||ev.status==='closed'||ev.status==='done')addRecord(ev,'event-closed')
     else if(!isDestroyed(s,body)&&!s.rejected.includes(fingerprint(body))){const u=unresolvedOp(s,{action:'add',text:body.slice(0,300),by:'event',at:timeMs(ev.createdAt||ev.created_at||ev.at)||at,level:levelOfLegacy(ev)});s=u.state;if(!u.deduped)report.unresolved++}
   }
-  for(const sm of summaries||[]){
-    const body=legacyText(sm);if(!body)continue
+  for(const sm of (summaries||[]).flatMap(x=>expandLegacyTextRow(x)||[x])){
+    const body=stripPrivateMarkersInText(legacyText(sm));if(!body)continue
     if(isDestroyed(s,body)||s.rejected.includes(fingerprint(body)))continue
     const label=sm.date?`[历史摘要 ${sm.date}] `:'[历史摘要] '
     const level=levelOfLegacy(sm)
@@ -858,8 +972,8 @@ export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[]
     const r=threadClose(s,{text:body.slice(0,1000),at:timeMs(rel.createdAt||rel.created_at||rel.at)||at,level:levelOfLegacy(rel)});s=r.state;report.relations++;report.threads++
   }
   const traitCandidates=[]
-  for(const t of traits||[]){
-    const body=legacyText(t);if(!body)continue
+  for(const t of (traits||[]).flatMap(x=>expandLegacyTextRow(x)||[x])){
+    const body=stripPrivateMarkersInText(legacyText(t));if(!body)continue
     traitCandidates.push(body)
     const noteText='[画像候选·请判断] '+body
     if(t.deletedAt||t.deleted_at||t.status==='rejected'){
@@ -1256,7 +1370,7 @@ const structuredTextLike=text=>{
   // 外加围栏与 L3 标记。[重要]/[日期]/引号/{备注} 开头是纯文本
   // 不误杀；[私密] 单独认（显式等级标记，调用方升 L3 剥标记，
   // 绝不按 L1 原文落库）。
-  return /```/.test(t)||hasPrivateMarker(t)
+  return /```/.test(t)||hasPrivateLineMarker(t)
     ||/\[\s*[{"]/.test(t)||/\{\s*"[^"\n]+"\s*:/.test(t)
     ||/^\{\s*"/.test(t)||/^"[^"\n]+"\s*:/m.test(t)
     ||/^[{}[\],\s]+$/.test(t)
@@ -1301,39 +1415,103 @@ export function collectLegacyMemoryEntries(value,{person='assistant-unknown',lab
   }
   const isPersonKey=key=>known.has(key)||Object.hasOwn(LEGACY_NAME_TO_ID,key)||/^assistant[-_][A-Za-z0-9_-]+$/.test(key)
   const hasBody=row=>BODY_FIELDS.some(f=>typeof row?.[f]==='string'&&row[f].trim())||str(row?.title||'')
+  // 行内归属全字段扫描：未知 person 不遮蔽有效 assistantId，
+  // 多个有效归属冲突明示警告并按首个可确认者迁入；只认
+  // knownPeople/assistant-*/名字映射，其余不 invent person。
+  const ATTRIBUTION_FIELDS=['person','assistantId','assistant_id','personId','person_id','assistant','ownerId','owner_id','owner']
+  const resolveAttribution=(row,fallback)=>{
+    const candidates=ATTRIBUTION_FIELDS
+      .map(f=>[f,str(row?.[f])]).filter(([,raw])=>raw)
+    if(!candidates.length)return fallback
+    const mappedOf=raw=>(Object.hasOwn(LEGACY_NAME_TO_ID,raw)?LEGACY_NAME_TO_ID[raw]:'')
+      ||(known.has(raw)||/^assistant[-_][A-Za-z0-9_-]+$/.test(raw)?raw:'')
+    const valid=[];const unknown=[]
+    for(const [f,raw] of candidates){
+      const mapped=mappedOf(raw)
+      if(mapped&&safePerson(mapped)){if(!valid.some(v=>v.target===mapped))valid.push({f,raw,target:mapped})}
+      else unknown.push([f,raw])
+    }
+    if(valid.length){
+      const target=valid[0].target
+      if(valid.length>1)warn(label+' 行内归属冲突（'+valid.map(v=>v.f+'='+v.raw).join(', ')+'），已按首个可确认归属 '+target+' 迁入')
+      for(const [f,raw] of unknown)
+        warn(label+' 行内归属 '+f+'='+raw+' 无法确认，已按可确认归属 '+target+' 迁入，未 invent person')
+      return target
+    }
+    if(candidates.length===1&&candidates[0][0]==='person')
+      warn(label+' 行内 person='+candidates[0][1]+' 归属无法确认，已归 '+fallback+' 迁入，未 invent person')
+    else warn(label+' 行内归属（'+candidates.map(([f,raw])=>f+'='+raw).join(', ')+'）无法确认，已归 '+fallback+' 迁入，未 invent person')
+    return fallback
+  }
+  // 抢救条目携带信封/父对象等级：未知正文字段带 L3 不降 L1
+  const carryLevel=(before,level)=>{
+    if(!level||level==='L1')return
+    for(let i=before;i<entries.length;i++){
+      const row=entries[i].row
+      const own=row&&typeof row==='object'?levelOfLegacy(row):'L1'
+      if(LEVEL_RANK[level]>LEVEL_RANK[own])entries[i]={...entries[i],row:{...row,level}}
+    }
+  }
+  const isLevelMetaKey=k=>{
+    const nk=normalizeKeyName(k)
+    return LEVEL_FIELDS.includes(k)||k==='tags'||k==='labels'
+      ||/(^|_)(level|privacy|sensitivity|confidentiality|classification|visibility|category|tier|scope)(_|$)/.test(nk)
+      ||['private','is_private','isPrivate','sensitive','is_sensitive','isSensitive','confidential','is_confidential','intimate','is_intimate'].includes(k)
+  }
+  // 信封自身等级：只看等级字段/tags/summary/currentState 私密
+  // 行，不深扫集合条目把同批普通条目整批染 L3。
+  const ownLevelOf=v=>{
+    const pick={}
+    for(const [k,val] of Object.entries(v))
+      if(isLevelMetaKey(k)||['summary','currentState','current_state','title'].includes(k))pick[k]=val
+    return levelOfLegacy(pick)
+  }
   const addEntry=(owner,row)=>{
     let target=safePerson(owner)||'assistant-unknown'
-    let outRow=row
     if(row&&typeof row==='object'){
-      const rawOwner=str(row.person||row.assistantId||row.assistant_id||'')
-      if(rawOwner){
-        // 行内归属收紧：只认 knownPeople/assistant-*/名字映射，
-        // 其余不 invent person，归当前人（无当前人即 unknown）+警告。
-        const mapped=(Object.hasOwn(LEGACY_NAME_TO_ID,rawOwner)?LEGACY_NAME_TO_ID[rawOwner]:'')
-          ||(known.has(rawOwner)||/^assistant[-_][A-Za-z0-9_-]+$/.test(rawOwner)?rawOwner:'')
-        if(mapped&&safePerson(mapped))target=mapped
-        else warn(label+' 行内 person='+rawOwner+' 归属无法确认，已归 '+target+' 迁入，未 invent person')
-      }
+      target=resolveAttribution(row,target)
       const bodyField=[...BODY_FIELDS,'title']
         .find(f=>typeof row[f]==='string'&&str(row[f])===firstBodyText(row))
-      if(bodyField&&hasPrivateMarker(row[bodyField]))
-        outRow={...row,[bodyField]:stripPrivateMarker(row[bodyField]),level:'L3'}
+      const extraFields=['summary','currentState','current_state','title']
+        .filter(f=>f!==bodyField&&typeof row[f]==='string'&&hasPrivateLineMarker(row[f]))
+      const bodySegments=bodyField?splitPrivateLines(row[bodyField]):null
+      if(bodySegments){
+        // 正文拆行分级；summary/currentState 私密段单独成条，
+        // 不随普通段以 L1 泄漏、也不整批染 L3。
+        const baseLevel=levelOfLegacy(Object.fromEntries(Object.entries(row)
+          .filter(([k])=>k!==bodyField&&!extraFields.includes(k))))
+        for(const seg of bodySegments){
+          const segRow={...row,[bodyField]:seg.text}
+          for(const f of extraFields)delete segRow[f]
+          if(seg.level==='L3'||baseLevel==='L3')segRow.level='L3'
+          else if(baseLevel==='L2')segRow.level='L2'
+          entries.push({person:target,row:segRow})
+        }
+        for(const f of extraFields)for(const seg of splitPrivateLines(row[f])||[])
+          if(seg.level==='L3'&&seg.text)entries.push({person:target,row:{text:seg.text,lifecycle:'active',level:'L3'}})
+        return
+      }
+      if(extraFields.length){
+        // 不能拆的整条升 L3 并剥标记，summary/currentState
+        // 内容保留在记录内受等级门控。
+        const outRow={...row,level:'L3'}
+        for(const f of extraFields)outRow[f]=stripPrivateMarkersInText(row[f])
+        entries.push({person:target,row:outRow});return
+      }
     }
-    entries.push({person:target,row:outRow})
+    entries.push({person:target,row})
   }
   const collectString=(text,owner,isMap,depth)=>{
     const trimmed=str(text);if(!trimmed)return
-    if(hasPrivateMarker(trimmed)){
-      const rest=stripPrivateMarker(trimmed);if(!rest)return
-      if(!structuredTextLike(rest)&&!extractEmbeddedJson(rest).length){
-        addEntry(owner,{text:rest,lifecycle:'active',level:'L3'});return
+    // [私密] 行级标记先拆行：多行/编号/bullet 私密段升 L3，
+    // 普通段照常；标记后 JSON 段抢救出的条目统一携带 L3，
+    // 解析不出整段丢弃+警告，不原文落库。
+    if(hasPrivateLineMarker(trimmed)){
+      for(const seg of splitPrivateLines(trimmed)||[]){
+        const before=entries.length
+        collectString(seg.text,owner,isMap,depth)
+        carryLevel(before,seg.level)
       }
-      // 标记后是 JSON/结构化：走原抢救路，抢救出的条目统一升 L3；
-      // 解析不出由原路整段丢弃+警告，不原文落库。
-      const before=entries.length
-      collectString(rest,owner,isMap,depth)
-      for(let i=before;i<entries.length;i++)
-        entries[i]={...entries[i],row:{...entries[i].row,level:'L3'}}
       return
     }
     const parsed=parseMaybeJson(trimmed)
@@ -1341,24 +1519,42 @@ export function collectLegacyMemoryEntries(value,{person='assistant-unknown',lab
       warn(label+' 字符串化（'+owner+'），已抢救解析并迁入 core')
       collect(parsed,owner,isMap,depth+1);return
     }
-    const segments=extractEmbeddedJson(trimmed)
+    // 嵌入 JSON 段接受面与 harvest 同口径（embeddedSegmentAccepted）：
+    // 纯文本里提到的非记录 JSON（{"foo":"bar"}）不是记忆结构，
+    // 整段按纯文本保留，不拆碎成多条/不把字段值抢救成条目。
+    const allSegments=extractEmbeddedJson(trimmed)
+    // harvest 接受面之外，含记录的 per-person map/嵌套集合段
+    // （NDJSON {"assistant-a":[...]}）也是记录结构照常抢救；
+    // {"foo":"bar"} 这类非记录 JSON 不在此列。
+    const collectSegmentAccepted=(value,depth=0)=>{
+      if(embeddedSegmentAccepted(value))return true
+      if(depth>6||!value||typeof value!=='object')return false
+      if(Array.isArray(value))return value.some(v=>collectSegmentAccepted(v,depth+1))
+      if(Object.keys(value).some(k=>isPersonKey(k)||LEGACY_COLLECTION_KEYS.includes(k)
+        ||LEGACY_WRAPPER_KEYS.includes(k)))return true
+      return Object.values(value).some(v=>collectSegmentAccepted(v,depth+1))
+    }
+    const segments=allSegments.filter(sg=>collectSegmentAccepted(sg.value))
+    if(allSegments.length&&!segments.length){
+      let masked=trimmed
+      for(const sg of [...allSegments].reverse())masked=masked.slice(0,sg.start)+' '+masked.slice(sg.end)
+      if(!structuredTextLike(masked)){addEntry(owner,{text:trimmed,lifecycle:'active'});return}
+    }
     if(segments.length){
       warn(label+' 字符串化（含前缀/围栏/NDJSON，'+owner+'），已抢救解析并迁入 core')
       let cursor=0;let pendingPrivate=false
-      const edge=chunk=>{
+      const edge=(chunk,chunkStart)=>{
         const c=str(chunk);if(!c)return
-        if(hasPrivateMarker(c)){
-          const rest=stripPrivateMarker(c)
-          if(!rest){pendingPrivate=true;return} // 标记作用于后续 JSON 段
-          if(structuredTextLike(rest)){
-            unresolved=true
-            warn(label+'（'+owner+'）字符串含 JSON 结构/L3 标记但无法解析，未抢救到该段记忆，未按原文迁入')
-            return
-          }
-          addEntry(owner,{text:rest,lifecycle:'active',level:'L3'});return
+        // 边缘文本里夹的非记录 JSON 按纯文本保留：结构化判定
+        // 先遮掉未接受段，只看段外是否真结构化/L3 标记。
+        let masked=c
+        for(const sg of [...allSegments].reverse()){
+          if(sg.start>=chunkStart&&sg.end<=chunkStart+chunk.length&&!segments.includes(sg))
+            masked=masked.slice(0,sg.start-chunkStart)+' '+masked.slice(sg.end-chunkStart)
         }
-        if(isJsonEdgeLabel(c))return
-        if(structuredTextLike(c)){
+        if(hasPrivateLineMarker(c)){collectString(c,owner,isMap,depth);return}
+        if(isJsonEdgeLabel(masked))return
+        if(structuredTextLike(masked)){
           unresolved=true
           warn(label+'（'+owner+'）字符串含 JSON 结构/L3 标记但无法解析，未抢救到该段记忆，未按原文迁入')
           return
@@ -1366,17 +1562,13 @@ export function collectLegacyMemoryEntries(value,{person='assistant-unknown',lab
         addEntry(owner,{text:c,lifecycle:'active'})
       }
       for(const segment of segments){
-        edge(trimmed.slice(cursor,segment.start))
+        edge(trimmed.slice(cursor,segment.start),cursor)
         const before=entries.length
         collect(segment.value,owner,isMap,depth+1)
-        if(pendingPrivate){
-          for(let i=before;i<entries.length;i++)
-            entries[i]={...entries[i],row:{...entries[i].row,level:'L3'}}
-          pendingPrivate=false
-        }
+        if(pendingPrivate){carryLevel(before,'L3');pendingPrivate=false}
         cursor=segment.end
       }
-      edge(trimmed.slice(cursor))
+      edge(trimmed.slice(cursor),cursor)
       return
     }
     if(structuredTextLike(trimmed)){
@@ -1386,7 +1578,7 @@ export function collectLegacyMemoryEntries(value,{person='assistant-unknown',lab
     }
     addEntry(owner,{text:trimmed,lifecycle:'active'})
   }
-  const collectMeta=(metaValue,depth)=>{
+  const collectMeta=(metaValue,depth,level='L1')=>{
     // meta/annotations 里藏记录形数据：归属无法确认，归 unknown
     // 并警告，不静默丢；纯元数据标量忽略。
     const deepHasRecord=(v,d)=>{
@@ -1397,7 +1589,9 @@ export function collectLegacyMemoryEntries(value,{person='assistant-unknown',lab
     }
     if(deepHasRecord(metaValue,0)){
       warn(label+' meta 内含记录形数据，归属无法确认，已归 assistant-unknown 迁入')
+      const before=entries.length
       collect(metaValue,'assistant-unknown',false,depth+1)
+      carryLevel(before,level)
     }
   }
   const collect=(v,owner,isMap,depth=0,stack=new Set())=>{
@@ -1431,41 +1625,67 @@ export function collectLegacyMemoryEntries(value,{person='assistant-unknown',lab
         unresolved=true;warn(label+'（'+owner+'）有记录无正文（id='+String(v.id)+'），未迁入')
       }
       let handled=record||collectionKeys.length>0||wrapperKeys.length>0||contentWrapper
-      for(const k of collectionKeys)collect(v[k],owner,false,depth+1,stack)
-      for(const k of wrapperKeys)collect(v[k],owner,isMap&&owner==='assistant-unknown',depth+1,stack)
-      if(contentWrapper)collect(v.content,owner,false,depth+1,stack)
+      // 信封等级/归属：集合与未知字段抢救携带信封 level（未知
+      // 正文字段带 L3 不抢救成 L1 unknown）；信封行内归属全
+      // 字段扫描，可确认者决定集合归属。
+      const ownLevel=ownLevelOf(v)
+      const envelopeOwner=(collectionKeys.length||wrapperKeys.length||contentWrapper)
+        ?resolveAttribution(v,safePerson(owner)||'assistant-unknown'):owner
+      const collectCarried=(val,own,isMapArg)=>{
+        const before=entries.length
+        collect(val,own,isMapArg,depth+1,stack)
+        carryLevel(before,ownLevel)
+      }
+      for(const k of collectionKeys)collectCarried(v[k],envelopeOwner,false)
+      for(const k of wrapperKeys)collectCarried(v[k],envelopeOwner,isMap&&envelopeOwner==='assistant-unknown')
+      if(contentWrapper)collectCarried(v.content,envelopeOwner,false)
+      // 等级/归属/生命周期/时间等元字段不是未知内容，不误派
+      // 成 unknown 条目、不报未抢救（level:'L3' 本身曾被当
+      // 结构化字符串丢弃+警告）。
+      const isMetaKey=k=>{
+        if(isLevelMetaKey(k)||ATTRIBUTION_FIELDS.includes(k))return true
+        if(['lifecycle','state','factState','fact_state','id','memoryId','memory_id','type',
+          'version','exportedAt','exported_at','createdAt','created_at','updatedAt','updated_at',
+          'occurredAt','occurred_at','at','anchor','source','history','chain'].includes(k)
+          &&!(v[k]&&typeof v[k]==='object'))return true
+        if(completenessKeyKind(k)&&!(v[k]&&typeof v[k]==='object'))return true
+        return false
+      }
       for(const k of keys){
         if(collectionKeys.includes(k)||wrapperKeys.includes(k)||(k==='content'&&contentWrapper))continue
-        if(LEGACY_META_KEYS.includes(k)){collectMeta(v[k],depth);continue}
+        if(LEGACY_META_KEYS.includes(k)){collectMeta(v[k],depth,ownLevel);continue}
         if(isMap){
           // 记录对象本身（NDJSON 段/单条记录）在 map 上下文里
           // 字段是记录元数据，不把 content/level 误派成的人；
           // 只有明确人物键才按混合 map 继续分拣。
           if(record&&!isPersonKey(k))continue
+          if(isMetaKey(k))continue
           // 顶层 per-person map：键即归属（集合/包装/meta 已分拣）；
           // 完整性/版本类标量元数据不误派成的人。
           if(completenessKeyKind(k)&&!(v[k]&&typeof v[k]==='object'))continue
           if(['version','exportedAt','exported_at','createdAt','updatedAt'].includes(k)&&!(v[k]&&typeof v[k]==='object'))continue
           const target=safePerson(k)
           if(!target){unresolved=true;warn(label+' 归属键 '+k+' 无效，其中内容已归 assistant-unknown 迁入')}
-          collect(v[k],target||'assistant-unknown',false,depth+1,stack)
+          collectCarried(v[k],target||'assistant-unknown',false)
           handled=true;continue
         }
         if(record)continue // 记录自身字段是元数据，不逐字段警告
-        if(isPersonKey(k)){collect(v[k],safePerson(k),false,depth+1,stack);handled=true;continue}
-        // 未知嵌套字段：不 invent person，内容归 unknown+警告；
-        // 标量元数据明示未迁入，不静默丢。
+        if(isMetaKey(k))continue
+        if(isPersonKey(k)){collectCarried(v[k],safePerson(k),false);handled=true;continue}
+        // 未知嵌套字段：不 invent person，内容归 unknown+警告，
+        // 抢救条目携带父对象等级；标量元数据明示未迁入。
         if(v[k]&&typeof v[k]==='object'){
           warn(label+'（'+owner+'）嵌套字段 '+k+' 归属无法确认，已归 assistant-unknown 迁入，未把字段名当作人物')
-          collect(v[k],'assistant-unknown',false,depth+1,stack);handled=true
+          collectCarried(v[k],'assistant-unknown',false);handled=true
         }else if(typeof v[k]==='string'&&v[k].trim()){
-          if(structuredTextLike(v[k])){
+          if(structuredTextLike(v[k])||hasPrivateLineMarker(v[k])){
             warn(label+'（'+owner+'）嵌套字段 '+k+' 归属无法确认，已归 assistant-unknown 迁入，未把字段名当作人物')
-            collect(v[k],'assistant-unknown',false,depth+1,stack)
+            collectCarried(v[k],'assistant-unknown',false)
           }else if(v[k].trim().length>=4&&!/^\d{4}-\d{2}-\d{2}/.test(v[k].trim())
             &&!['active','archived','candidate','pending','true','false'].includes(v[k].trim().toLowerCase())){
             warn(label+'（'+owner+'）未知字段 '+k+' 归属无法确认，已归 assistant-unknown 迁入')
-            addEntry('assistant-unknown',{text:v[k].trim(),lifecycle:'active'})
+            addEntry('assistant-unknown',{text:v[k].trim(),lifecycle:'active',
+              ...(ownLevel!=='L1'?{level:ownLevel}:{})})
           }else{unresolved=true;warn(label+'（'+owner+'）未知字段 '+k+' 无法识别，未迁入')}
           handled=true
         }else if(v[k]!==null&&v[k]!==undefined&&v[k]!==''){
@@ -1547,18 +1767,18 @@ const embeddedSegmentAccepted=value=>{
   if(levelOfLegacy(value)!=='L1')return true
   return Object.keys(value).some(k=>completenessKeyKind(k))
 }
-const stripBullet=line=>line.replace(/^\s*(?:[-•*]|\d+[.、)])\s*/,'').trim()
+const stripBullet=line=>line.replace(LIST_LINE,'').trim()
 export function parseLatentHarvest(results){
   const records=[];const seen=new Map()
   const pushOne=(row,text,level)=>{
     if(!text||isLatentNoiseLine(text))return
     const key=normText(text);const dup=seen.get(key)
     if(dup){if(LEVEL_RANK[level]>LEVEL_RANK[dup.level])dup.level=level;if(!dup.anchor)dup.anchor=anchorOfLegacy(row);return}
-    const record={id:row.id?String(row.id):undefined,text,title:str(row.title||'')||undefined,level,
+    const record={id:row.id?String(row.id):undefined,text,title:stripPrivateMarkersInText(str(row.title||''))||undefined,level,
       anchor:anchorOfLegacy(row),createdAt:row.createdAt||row.created_at||row.occurredAt||row.occurred_at||row.at,
       updatedAt:row.updatedAt||row.updated_at,
       lifecycle:row.lifecycle||row.state||'active',factState:row.factState||row.fact_state,
-      summary:row.summary&&row.summary!==text?str(row.summary):''}
+      summary:row.summary&&row.summary!==text?stripPrivateMarkersInText(str(row.summary)):''}
     seen.set(key,record);records.push(record)
   }
   const walkText=(raw,inheritedLevel,row={})=>{
@@ -1604,6 +1824,7 @@ export function parseLatentHarvest(results){
       walkEdge(trimmed.slice(cursor))
       return
     }
+    let privateContinuation=false
     for(const line of trimmed.split(/\n+/)){
       if(isLatentNoiseLine(line))continue
       const t=stripBullet(line)
@@ -1616,9 +1837,12 @@ export function parseLatentHarvest(results){
       if(hasPrivateMarker(t)){
         const rest=stripPrivateMarker(t)
         if(rest)pushOne(row,rest,'L3')
+        privateContinuation=true // 后续无列表前缀行是私密段续行
         continue
       }
-      pushOne(row,t,inheritedLevel)
+      // 普通列表项结束私密段；无前缀行继承私密段等级不泄漏
+      if(LIST_LINE.test(line))privateContinuation=false
+      pushOne(row,t,privateContinuation?'L3':inheritedLevel)
     }
   }
   const push=(row,inheritedLevel)=>{
@@ -1629,10 +1853,13 @@ export function parseLatentHarvest(results){
     let level=LEVEL_RANK[own]>=LEVEL_RANK[inheritedLevel||'L1']?own:(inheritedLevel||'L1')
     let text=str(raw)
     if(!text)return
-    // 字面 [私密] 整条 / 单行 bullet 标记升 L3 剥标记；bullet
-    // 多行列表留给 walkText 逐行判定，不整批染 L3。
+    // 字面 [私密] 整条 / 单行列表标记升 L3 剥标记；多行列表
+    // 无 id 留给 walkText 逐行判定不整批染 L3，带 id 整条升
+    // L3 保 id/锚点（第二行/编号私密行不降 L1）。
     if(hasPrivateMarker(text)&&(/^\[私密\]/.test(text)||!text.includes('\n'))){
       level='L3';text=stripPrivateMarker(text);if(!text)return
+    }else if(hasPrivateLineMarker(text)&&row.id){
+      level='L3';text=stripPrivateMarkersInText(text);if(!text)return
     }
     // JSON-in-text（结构化行 text 里嵌整条 JSON）：解析保内嵌 level，
     // 外层行等级作继承下限，不把 JSON 原文当 L1 正文。
@@ -1643,9 +1870,17 @@ export function parseLatentHarvest(results){
     // 多行正文是它自己的一条，不拆碎丢 id/锚点。但正文里嵌带更高
     // 等级/错误标记的 JSON 段时整段提取，不按行等级原文落库。
     const segments=extractEmbeddedJson(text).filter(s=>embeddedSegmentAccepted(s.value))
-    if((!row.id&&(text.includes('\n')||segments.length))
+    if((!row.id&&(text.includes('\n')||segments.length||hasPrivateLineMarker(text)))
       ||segments.some(s=>hasErrorSignal(s.value)||LEVEL_RANK[levelOfLegacy(s.value)]>LEVEL_RANK[level])){
-      walkText(text,level,row);return
+      // 拆行时继承等级不含正文自身的私密行（否则普通行整批
+      // 染 L3）；summary/currentState/title 私密则整条 L3。
+      const bodyField=BODY_FIELDS.find(f=>typeof row[f]==='string'&&str(row[f])===str(raw))
+      const extraPrivate=['summary','currentState','current_state','title']
+        .some(f=>f!==bodyField&&typeof row[f]==='string'&&hasPrivateLineMarker(row[f]))
+      const baseLevel=extraPrivate?'L3':levelOfLegacy(Object.fromEntries(
+        Object.entries(row).filter(([k])=>k!==bodyField)))
+      const inherit=LEVEL_RANK[baseLevel]>=LEVEL_RANK[inheritedLevel||'L1']?baseLevel:(inheritedLevel||'L1')
+      walkText(text,inherit,row);return
     }
     pushOne(row,stripBullet(text),level)
   }
@@ -1688,7 +1923,9 @@ export function parseLatentHarvest(results){
       const strongText=['text','content','memory','note','body','fact','statement','excerpt','snippet','quote']
         .some(f=>typeof value[f]==='string'&&value[f].trim())
       if(hasErrorSignal(value)&&(!strongText||hasCollection))return
-      if(hasText&&!hasCollection)push(value,level)
+      // 记录行只传信封继承等级：自身等级 push 内判定，拆行时
+      // 正文私密行不把普通行整批染 L3。
+      if(hasText&&!hasCollection)push(value,inheritedLevel)
       for(const key of COLLECTION_KEYS_PARSE)
         if(value[key]!==undefined)walk(value[key],level)
       for(const key of WRAPPER_KEYS_PARSE){
