@@ -22,7 +22,8 @@ import { executeToolCall } from '../src/server/agent/ToolExecutor.mjs'
 import { createFakeMcpServer, fakeMcpConnection } from '../src/server/fakeMcp.mjs'
 import { initProactive, isQuietHour, configure as configureProactive, wake as wakeProactive, proactiveTokenUsage } from '../src/proactive.mjs'
 import { initProactiveHeat, dispatchProactiveRun, recoverInterruptedWakes } from '../src/server/agent/ProactiveHeat.mjs'
-import { initMemoryStore, SQLiteMemoryProvider } from '../src/server/agent/MemoryStore.mjs'
+import { blankMemoryState, appendRecord } from '../src/memoryCore.mjs'
+import { initMemoryIndex } from '../src/memoryIndex.mjs'
 import { migrateDatabase, migrateSnapshot } from '../src/server/identity.mjs'
 import { initInbox } from '../src/inbox.mjs'
 
@@ -46,7 +47,8 @@ function makeDb() {
   initAgentRuns(db)
   initToolLogs(db)
   initToolPolicies(db)
-  initMemoryStore(db)
+  initMemoryIndex(db)
+  db.exec('CREATE TABLE IF NOT EXISTS app_state (id INTEGER PRIMARY KEY, payload TEXT, updated_at TEXT)')
   initInbox(db)
   return db
 }
@@ -408,11 +410,14 @@ test('11 助手之间完全隔离', async () => {
   assert.ok(!regA.mcpTools.some(t => t.includes(connB.row.id.slice(0, 8))), 'A 看不到 B 的工具')
   assert.ok(regB.mcpTools.every(t => t.includes(connB.row.id.slice(0, 8))), 'B 的工具都来自 B 的连接')
 
-  // 记忆：A 写入的 active 记忆，B 搜不到
-  const memA = SQLiteMemoryProvider(db)
-  memA.propose({ person: 'assistant-yanweixi', title: 'A 的记忆', content: '只有 A 知道的秘密约定', createdBy: 'user' })
-  assert.equal(memA.search({ person: 'assistant-yanweixi', query: '秘密约定' }).length, 1)
-  assert.equal(memA.search({ person: 'assistant-yanshuo', query: '秘密约定' }).length, 0)
+  // 记忆：core 在快照里按人隔离，B 的 memory_search 搜不到 A 的
+  const coreA = appendRecord(blankMemoryState(), { text: '只有 A 知道的秘密约定', level: 'L1' }).state
+  db.prepare('INSERT INTO app_state (id,payload,updated_at) VALUES (1,?,?)')
+    .run(JSON.stringify({ memoryCore: { 'assistant-yanweixi': coreA } }), new Date().toISOString())
+  const searchA = await regA.invoke('memory_search', { query: '秘密约定' })
+  const searchB = await regB.invoke('memory_search', { query: '秘密约定' })
+  assert.equal(searchA.data.records.length, 1)
+  assert.equal(searchB.data.records.length, 0)
 
   // 运行记录：按 assistantId 隔离
   createAgentRun(db, { assistantId: 'assistant-yanshuo', source: 'manual', prompt: 'B 的任务' })

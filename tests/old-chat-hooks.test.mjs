@@ -15,7 +15,7 @@ test('三个月后普通闲聊在本机找到带日期的旧原话，不把想�
   assert.equal(await findOldChatHook(old,'这个挺可爱',[],{now:march}),'')
   assert.equal(await findOldChatHook(old,query,[],{sessionId:'old',now:march}),'')
 })
-test('保护私密、撤回、助手推演及已进生活线的原话',async()=>{
+test('保护私密、撤回、助手推演及 core 已撤回锚点的原话',async()=>{
  const no=[{id:'old',messages:[
    msg('a','我也想搞小手机挣钱',{privacyLevel:'L3_intimate'}),
    msg('b','我想做小手机挣钱',{role:'assistant'}),
@@ -24,12 +24,12 @@ test('保护私密、撤回、助手推演及已进生活线的原话',async()=>
    msg('e','我想搞小手机挣大钱'),
    msg('f','我想搞小手机养花'),
  ]},{id:'priv',privacyLevel:'L3_intimate',messages:[msg('g','我想做小手机挣钱')]}]
- const ledger=[
-  {factState:'retracted',sourceConversationId:'old',sourceMessageIds:['e'],content:'我想搞小手机挣大钱'},
-  {life:{v:1,points:[{sessionId:'old',messageId:'f'}]}},
- ]
- assert.equal(await findOldChatHook(no,query,ledger,{now:march}),'')
- assert.equal(await findOldChatHook(no,query,null,{now:march}),'')
+ const core={records:[
+  {id:'r-e',state:'retracted',anchor:{conversationId:'old',messageId:'e'},text:'我想搞小手机挣大钱'},
+  {id:'r-f',state:'retracted',anchor:{conversationId:'old',messageId:'f'},text:'我想搞小手机养花'},
+ ],tombstones:[]}
+ assert.equal(await findOldChatHook(no,query,core,{now:march}),'')
+ const noCore=await findOldChatHook(no,query,null,{now:march});assert.match(noCore,/养花/);assert.doesNotMatch(noCore,/密码|L3|挣钱/)
 })
 
 

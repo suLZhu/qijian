@@ -5,7 +5,7 @@ import {collectBackupLocal,localKeysForRestore,makeBackupEnvelope} from '../src/
 import {sentinelEvent,readLife,nextWakeAt,setCheckpoint} from '../src/autonomyLife.mjs'
 import {createHistoryIndex} from '../src/historyIndex.mjs'
 import {readCircleConversation,labelledPrivateConversations} from '../src/circleHistory.mjs'
-import {CIRCLE_CHAT_KEY} from '../src/circleMemory.mjs'
+import {CIRCLE_CHAT_KEY} from '../src/circleHistory.mjs'
 
 const MIN=60_000
 const noon=Date.parse('2026-12-05T12:00:00Z'),env={timeZone:'UTC'}

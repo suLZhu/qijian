@@ -591,7 +591,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       setMessage('新增 ' + result.added + ' ' + kind
         + (result.activated ? '，另有 ' + result.activated + ' 条旧导入记忆已直接生效' : '')
         + '，跳过 ' + result.skipped + ' 项。'
-        + (data.kind === 'memories' && (result.added || result.activated) ? '可在「记忆管理 → 记忆记录」查看；原私密标记保留。' : ''))
+        + (data.kind === 'memories' && (result.added || result.activated) ? '可在「设置 → 记忆」查看；原私密标记保留。' : ''))
     } catch (err) {
       if (mounted.current) setError(err instanceof Error ? err.message : 'Operit 导入失败')
     } finally {

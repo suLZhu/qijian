@@ -139,18 +139,18 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
   // 身份卡：当前 + 恢复包 + userSettings 迁移合并
   const currentCard = parseJson(storage?.getItem('ai-home.identityCard'))
   const incomingCard = parseJson(restored['ai-home.identityCard'])
-  let card = mergeIdentityCards(currentCard?.fields ? currentCard : null, incomingCard?.fields ? incomingCard : null)
+  let card = mergeIdentityCards(currentCard?.fields ? currentCard : null, incomingCard?.fields ? incomingCard : null).card
   const userSettings = parseJson(restored['ai-home.userSettings']) || parseJson(storage?.getItem('ai-home.userSettings'))
   if (userSettings && typeof userSettings === 'object') {
-    const migratedCard = migrateIdentityFromUserSettings(userSettings)
-    if (migratedCard) card = mergeIdentityCards(card, migratedCard)
+    const migratedCard = migrateIdentityFromUserSettings(userSettings).card
+    if (migratedCard) card = mergeIdentityCards(card, migratedCard).card
     // userSettings 冻结头像-only
     const avatarOnly = {}
     for (const [person, v] of Object.entries(userSettings)) if (v && typeof v === 'object' && v.avatar) avatarOnly[person] = { avatar: v.avatar }
     if (restored['ai-home.userSettings']) restored['ai-home.userSettings'] = JSON.stringify(avatarOnly)
   }
   const cardHasContent = card && (Object.values(card.fields || {}).some(v => typeof v === 'string' && v.trim())
-    || (card.bannedNames || []).length || currentCard || incomingCard)
+    || (card.bannedCallNames || []).length || currentCard || incomingCard)
   if (cardHasContent) {
     restored['ai-home.identityCard'] = JSON.stringify(card)
     restored['ai-home.identityMigrated'] = '2'

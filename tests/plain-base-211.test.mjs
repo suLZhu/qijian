@@ -95,7 +95,7 @@ test('214 源码级手术:图标走IconImage/无order/无逐段气泡框', () =>
   assert.doesNotMatch(read('src/ChatQuickPanels.css'), /data-current-assistant\]>h4\{display:none\}/)
 })
 
-test('215 设置16格十字细线+子页单行顶栏+应用锁去重', () => {
+test('215 设置15格十字细线+子页单行顶栏+应用锁去重', () => {
   const sections = read('src/layout/sections.ts')
   const grid = sections.slice(sections.indexOf('settingsGridItems'), sections.indexOf('] as const'))
   assert.deepEqual([...grid.matchAll(/'([^']+)'/g)].map(m => m[1]),
@@ -108,7 +108,7 @@ test('215 设置16格十字细线+子页单行顶栏+应用锁去重', () => {
   const css = read('src/base-layout.css')
   assert.match(css, /\.qj-settings-cell\{[^}]*border-block-end:1px solid var\(--skin-line-divider\)/)
   assert.match(css, /\.qj-settings-cell:nth-child\(odd\)\{[^}]*border-inline-end:1px solid/)
-  assert.match(css, /\.qj-settings-cell:nth-last-child\(-n\+2\)\{[^}]*border-block-end:none/)
+  assert.match(css, /\.qj-settings-cell:last-child\{[^}]*border-block-end:none/)
   assert.match(css, /\.qj-topbar\.qj-settings-aggregate\{border-block-end:none\}/)
   // 应用锁：勾选只在权限页，自主生活只剩轻量开关
   assert.match(read('src/AndroidSystemSettings.tsx'), /<AutonomyAppLockSelection/)

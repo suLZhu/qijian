@@ -366,7 +366,7 @@ db.exec(`
     name TEXT NOT NULL, url TEXT NOT NULL, transport TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
     token_enc TEXT NOT NULL, updated_at TEXT NOT NULL
   );
-  CREATE TABLE IF NOT EXISTS api_keys (  CREATE TABLE IF NOT EXISTS api_keys (
+  CREATE TABLE IF NOT EXISTS api_keys (
     person TEXT PRIMARY KEY,
     key_enc TEXT NOT NULL, updated_at TEXT NOT NULL
   );
@@ -816,6 +816,8 @@ const apiServer = createServer(async (req, res) => {
           state.memoryCore = isPlainObj(state.memoryCore) ? state.memoryCore : {}
           for (const [person, records] of Object.entries(memory)) {
             if (!isValidAssistantId(person) || !Array.isArray(records)) throw new Error('备份记忆格式无效')
+            for (const record of records)
+              if (!isPlainObj(record) || !(record.title || record.content || record.text)) throw new Error('备份包含无效记忆')
             const migrated = migrateLegacyToCore({ entries: records, existing: state.memoryCore[person] || null })
             state.memoryCore[person] = migrated.state
             memoryImported += records.length

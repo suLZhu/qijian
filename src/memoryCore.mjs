@@ -133,11 +133,15 @@ export const fingerprint=text=>{let h=5381;const t=str(text);for(let i=0;i<t.len
 const normText=t=>str(t).replace(/[，。！？、,.!?\s]/g,'')
 const isDestroyed=(s,text)=>s.tombstones.some(t=>t.fingerprint===fingerprint(text)||(t.norm&&normText(text).includes(t.norm)))
 // 助手判断后写回：正文+当下状态；销毁过的永不复活；10分钟内同文去重
-export function appendRecord(state,{text,currentState='',summary='',level='L1',anchor=null,by='',at,id,legacyId,recordState='current',hits=0,chain,supersededBy}={}){
-  const s=normalizeMemoryState(state);const body=str(text);if(!body)throw new Error('记忆正文不能为空')
+export function appendRecord(state,opts={}){
+  return appendRecordRaw(normalizeMemoryState(state),opts)
+}
+// 批量迁移快路：s 已归一化时原地追加，避免每条整包 normalize 的 O(n²)
+function appendRecordRaw(s,{text,currentState='',summary='',level='L1',anchor=null,by='',at,id,legacyId,recordState='current',hits=0,chain,supersededBy}={}){
+  const body=str(text);if(!body)throw new Error('记忆正文不能为空')
   if(isDestroyed(s,body)||(legacyId&&s.tombstones.some(t=>t.legacyId===legacyId)))return{state:s,record:null,rejected:'destroyed'}
   const t=at??Date.now()
-  const dup=s.records.find(r=>r.state==='current'&&r.text===body&&recordState==='current'&&t-(r.createdAtMs||0)<600000&&!legacyId)
+  const dup=legacyId?s.records.find(r=>r.legacyId===legacyId):s.records.find(r=>r.state==='current'&&r.text===body&&recordState==='current'&&t-(r.createdAtMs||0)<600000)
   if(dup)return{state:s,record:dup,deduped:true}
   const record={id:id||newMemoryId(),text:body.slice(0,8000),currentState:str(currentState).slice(0,2000),summary:str(summary).slice(0,1000)||body.slice(0,80),level:['L1','L2','L3'].includes(level)?level:'L1',anchor:anchor||null,by:str(by),state:recordState,hits:hits||0,createdAt:nowIso(t),createdAtMs:t,updatedAtMs:t,chain:Array.isArray(chain)?chain:[],...(legacyId?{legacyId}:{}),...(supersededBy?{supersededBy}:{})}
   s.records.push(record)
@@ -306,6 +310,8 @@ export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[]
       s.tombstones.push({...(row.fingerprint?{fingerprint:row.fingerprint}:{}),...(row.norm?{norm:row.norm}:{}),...(legacyId?{legacyId:String(legacyId)}:{}),at:row.at||row.destroyedAt||nowIso(at)});report.tombstones++
     }
   }
+  for(const id of deadIds)
+    if(!s.tombstones.some(x=>x.legacyId===id)){s.tombstones.push({legacyId:id,at:nowIso(at)});report.tombstones++}
   if(Array.isArray(destroyedPrints)&&destroyedPrints.length){
     const prints=[...new Set(destroyedPrints.filter(x=>typeof x==='string'))].slice(0,20000)
     const old=s.tombstones.find(t=>Array.isArray(t.prints))
@@ -347,7 +353,7 @@ export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[]
     }
     const created=timeMs(e.occurredAt||e.createdAt||e.at)||at||Date.now()
     const title=str(e.title);const text=title&&body!==title&&!body.startsWith(title)?title+'：'+body:body
-    const r=appendRecord(s,{text,currentState:str(e.currentState?.summary||e.currentState||''),summary:str(e.summary||''),level,
+    const r=appendRecordRaw(s,{text,currentState:str(e.currentState?.summary||e.currentState||''),summary:str(e.summary||''),level,
       anchor:anchorOfLegacy(e),by:str(e.by||e.createdBy||source),at:created,legacyId:legacyId||undefined,recordState,
       hits:Number(e.wakeCount||e.recallCount||e.hits)||0,
       chain:Array.isArray(e.history)?e.history.slice(-20).map(h=>({id:String(h.id||''),text:str(h.state?.summary||h.text||''),reason:str(h.reason||''),at:h.changedAt||h.at||''})).filter(h=>h.text):[],

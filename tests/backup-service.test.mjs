@@ -43,9 +43,12 @@ test('服务器附件损坏或服务器过旧时拒绝生成不完整备份',asy
   await assert.rejects(buildBackupPayload('chat',[],{...opts,fetchApi:async()=>new Response('',{status:404})}),/不支持附件备份/)
 })
 
-test('旧服务器未提供已有向量时拒绝生成不完整的记忆备份',async()=>{
-  const fetchApi=async url=>url.startsWith('/api/memory/records?')?Response.json({records:[{id:'x',person:'assistant-first',hasEmbedding:true}]}):Response.json({keys:{}})
-  await assert.rejects(buildBackupPayload('memory',['assistant-first'],{storage:storage({}),localMode:false,fetchApi}),/记忆向量/)
+test('服务器模式记忆备份只带 core 键，不再拉旧 records 向量',async()=>{
+  const requests=[]
+  const fetchApi=async url=>{requests.push(url);return Response.json({keys:{}})}
+  const payload=await buildBackupPayload('memory',['assistant-first'],{storage:storage({'ai-home.memoryCore.assistant-first':'{"records":[]}'}),localMode:false,fetchApi})
+  assert.ok(payload.data.local['ai-home.memoryCore.assistant-first'])
+  assert.ok(!requests.some(url=>url.includes('/api/memory/records')))
 })
 
 

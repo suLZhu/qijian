@@ -16,7 +16,6 @@ import { AgentEventBus } from '../src/server/agent/AgentEventBus.mjs'
 import { AgentRunner } from '../src/server/agent/AgentRunner.mjs'
 import { initToolLogs } from '../src/toolLog.mjs'
 import { initToolPolicies } from '../src/server/agent/ToolPolicy.mjs'
-import { initMemoryStore } from '../src/server/agent/MemoryStore.mjs'
 import { initInbox } from '../src/inbox.mjs'
 
 const realFetch = globalThis.fetch
@@ -144,7 +143,6 @@ function makeDb(timeZonePayload) {
   initAgentRuns(db)
   initToolLogs(db)
   initToolPolicies(db)
-  initMemoryStore(db)
   initInbox(db)
   return db
 }

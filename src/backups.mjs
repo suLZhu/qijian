@@ -121,11 +121,11 @@ export function dropLatentRows(value) {
     return JSON.stringify(rows.filter(row => row?.provider !== 'latent'))
   } catch { return value }
 }
-export function stripLatentFromLocalMap(map) {
+export function stripLatentFromLocalMap(map, originalCatalog) {
   const out = { ...map }
   let latentIds = new Set()
   try {
-    const rows = JSON.parse(out['ai-home.local.mcp'] || '[]')
+    const rows = JSON.parse(originalCatalog ?? out['ai-home.local.mcp'] ?? '[]')
     if (Array.isArray(rows)) latentIds = new Set(rows.filter(r => r?.provider === 'latent').map(r => r.id))
   } catch { /* 目录损坏原样保留给恢复校验明示 */ }
   if (typeof out['ai-home.local.mcp'] === 'string') out['ai-home.local.mcp'] = dropLatentRows(out['ai-home.local.mcp'])
@@ -154,7 +154,7 @@ export function collectBackupLocal(storage, kindId) {
       if (!key || !isWholeBackupKey(key)) continue
       out[key] = backupValue(key, storage.getItem(key) || '')
     }
-    return stripLatentFromLocalMap(out)
+    return stripLatentFromLocalMap(out, storage.getItem('ai-home.local.mcp'))
   }
   for (const key of kind.keys) {
     const value = storage.getItem(key)
@@ -164,7 +164,7 @@ export function collectBackupLocal(storage, kindId) {
     const key = storage.key(i)
     if (key && !isDiagnosticLocalKey(key) && matchesKindKey(kind,key)) out[key] = backupValue(key, storage.getItem(key) || '')
   }
-  return stripLatentFromLocalMap(out)
+  return stripLatentFromLocalMap(out, storage.getItem('ai-home.local.mcp'))
 }
 
 // 恢复核心键校验（P1）：备份文件/恢复入参里的核心数据键只要出现，
@@ -238,7 +238,7 @@ export function validateRestoreCoreKeys(local, { replace = false } = {}) {
 const restoreValue=(key,value)=>key==='ai-home.local.mcp'?dropLatentRows(value)
   :key===RELAY_LEDGER_KEY?sanitizeRelayLedgerBackupValue(value):value
 const sanitizeRestore=out=>{
-  const clean=stripLatentFromLocalMap(Object.fromEntries(Object.entries(out).map(([key,value])=>[key,restoreValue(key,value)])))
+  const clean=stripLatentFromLocalMap(Object.fromEntries(Object.entries(out).map(([key,value])=>[key,restoreValue(key,value)])), out['ai-home.local.mcp'])
   validateRestoreCoreKeys(clean)
   return clean
 }

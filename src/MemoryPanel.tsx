@@ -29,7 +29,6 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
   assistants:{id:string;name:string}[]
   onJumpToSource?:(conversationId:string,messageId?:string)=>void
   onDream?:()=>Promise<unknown>
-  modelOptions?:unknown
 }) {
   const [card,setCard]=useState<any>(()=>readIdentityCard())
   const [state,setState]=useState<any>(()=>readCoreState(person))

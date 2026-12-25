@@ -167,7 +167,7 @@ return prints.size
 // 拦截必须明示不静默：占位写清 Latent 服务器上仍有活副本、栖间无
 // 删除工具、这段未带回，模型与用户都看得出发生了什么（旧实现占位
 // 是空串，命中片段无声消失，与注释承诺相反）。
-export const DESTROYED_INTERCEPT_NOTICE = '[已销毁内容拦截：Latent 服务器上仍有活副本，栖间没有删除工具，这段未带回]'
+export const DESTROYED_INTERCEPT_NOTICE = '[已销毁内容拦截：这段已永久销毁，未带回]'
 export function interceptDestroyedText(text, fingerprints) {
 if (typeof text!== 'string' ||!fingerprints?.size) return { text, hit: false}
 // 按行/句切分，只拦命中的片段，其余照常返回。

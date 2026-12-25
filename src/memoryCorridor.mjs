@@ -14,7 +14,7 @@ export function groupCorridorMemories(records,query=''){
   const windows=new Map()
   for(const record of records){
     if(words.length){
-      const text=normalize([record.title,record.summary,record.content,record.text,record.currentState].filter(Boolean).join(' '))
+      const text=normalize([record.title,record.summary,record.content,record.text,record.currentState,record.keywords,record.emotion?.primaryEmotion].filter(Boolean).join(' '))
       if(!words.every(word=>text.includes(word)))continue
     }
     const date=corridorRecordDate(record)

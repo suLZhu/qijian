@@ -23,7 +23,6 @@ import { saveNotificationPrefs, readNotificationPrefs, NOTIFICATION_PREFS_KEY } 
 import { writeWorldbookAiPermission, WORLDBOOK_AI_PERMISSION_KEY } from '../src/worldbookTools.mjs'
 import { cacheToolPolicies, readCachedToolPolicies } from '../src/chatToolPolicy.mjs'
 import { setSessionToken, clearSessionToken, getSessionToken, SESSION_TOKEN_STORAGE_KEY } from '../src/apiBase.mjs'
-import { clearRecallDebug, recallDebugKey } from '../src/vectorRecall.mjs'
 import { saveAssistantSpeechSettings } from '../src/speechProtocol.mjs'
 import { stashUnlockEvent, takeUnlockEvent, UNLOCK_EVENT_KEY } from '../src/appLockPlay.mjs'
 import { writeAutoSnapshotState, AUTO_SNAPSHOT_STATE_KEY } from '../src/autoSnapshot.mjs'
@@ -251,14 +250,6 @@ test('P1-2 journal：注入/展示/通知/世界书权限/工具策略缓存不�
 })
 
 test('P1-2 journal removeItem 路：调试清除/解锁事件取走/快照状态/梦痕标记全守', () => {
-  const debugKey = recallDebugKey('yan')
-  const s = withJournal({ [debugKey]: '[{"at":1}]' })
-  assert.equal(clearRecallDebug(s, 'yan'), false)
-  assert.equal(s.getItem(debugKey), '[{"at":1}]')
-  const ok = memStorage({ [debugKey]: '[{"at":1}]' })
-  assert.equal(clearRecallDebug(ok, 'yan'), true)
-  assert.equal(ok.getItem(debugKey), null)
-
   const u = withJournal()
   const card = { assistantId: 'assistant-yanshuo', app: '抖音', message: '已解锁' }
   // journal 期间 stash 本就不落盘；手工塞入待注入事件验 take 不删

@@ -79,13 +79,14 @@ test('memory only includes selected records, emotions, dreams and assistant pref
   assert.throws(()=>scopeAssistantBackup(full,'memory',A),/归属/)
 })
 
-test('scoped server memory export does not fetch other assistants',async()=>{
+test('scoped server memory export 只带所选助手 core，不拉旧 records',async()=>{
   const requests=[]
-  const payload=await buildBackupPayload('memory',[A,B],{assistant:{id:B,name:'B'},storage:storage({}),localMode:false,
-    fetchApi:async url=>{requests.push(url);return Response.json({records:[{person:B,id:'one'}]})}})
-  assert.deepEqual(Object.keys(payload.data.server.memory),[B])
-  assert.ok(requests.length===1 && requests[0].includes('person='+B))
-  assert.ok(!JSON.stringify(payload).includes(A))
+  const payload=await buildBackupPayload('memory',[A,B],{assistant:{id:B,name:'B'},
+    storage:storage({['ai-home.memoryCore.'+A]:'{"records":[{"id":"a1","text":"A的"}]}',['ai-home.memoryCore.'+B]:'{"records":[{"id":"b1","text":"B的"}]}'}),
+    localMode:false,fetchApi:async url=>{requests.push(url);return Response.json({keys:{}})}})
+  assert.ok(payload.data.local['ai-home.memoryCore.'+B])
+  assert.ok(!JSON.stringify(payload).includes('A的'))
+  assert.ok(!requests.some(url=>url.includes('/api/memory/records')))
 })
 
 test('scoped storage failure rolls back selected assistant, sync mark, and attachments',async()=>{

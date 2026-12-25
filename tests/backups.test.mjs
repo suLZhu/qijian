@@ -1,9 +1,6 @@
 // 分类备份：文件名、分类键过滤、整体备份恢复子类、格式校验。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DatabaseSync } from 'node:sqlite'
-import { initMemoryStore, SQLiteMemoryProvider, importMemoryRecords } from '../src/server/agent/MemoryStore.mjs'
-import { decodeVector } from '../src/server/agent/memoryVectors.mjs'
 import {
   BACKUP_KINDS, collectBackupLocal, localKeysForRestore, backupFileName, kindFromFileName,
   parseBackup, makeBackupEnvelope, summarizeBackup,
@@ -134,40 +131,32 @@ test('分类恢复拒绝备份文件中夹带的其它类别设置', () => {
   assert.throws(() => localKeysForRestore(malicious,'world'), /类型不匹配/)
 })
 
-test('同一更新时间的多条记忆分页备份仍完整且不重复', () => {
-  const db = new DatabaseSync(':memory:')
-  try {
-    initMemoryStore(db)
-    const insert = db.prepare("INSERT INTO memory_records (id,person,title,content,updated_at,created_at) VALUES (?,?,?,?,?,?)")
-    for (const id of ['a', 'b', 'c']) insert.run(id, 'assistant-yanweixi', id, '正文', '2026-11-27T00:00:00Z', '2026-11-27T00:00:00Z')
-    const provider = SQLiteMemoryProvider(db)
-    const first = provider.list({ person: 'assistant-yanweixi', limit: 2, offset: 0 })
-    const second = provider.list({ person: 'assistant-yanweixi', limit: 2, offset: 2 })
-    assert.deepEqual([...first, ...second].map(x => x.id), ['c', 'b', 'a'])
-  } finally { db.close() }
-})
-
-
-test('记忆分类备份和恢复包含各助手的整理和模型配置', () => {
-  const memoryStorage = fakeStorage({'ai-home.memoryAuto.a':'{\"enabled\":true}', 'ai-home.memoryModels.a':'{}', 'ai-home.memoryModels.b':'{}', 'ai-home.vendors':'[]'})
+test('记忆分类备份只带 core/身份卡/夜梦排程，旧键不进新备份', () => {
+  const core = JSON.stringify({records:[{id:'r1',text:'旧事',state:'current',level:'L1'}],unresolved:[],notes:[],threads:[],tombstones:[],surfaced:{},rejected:[]})
+  const memoryStorage = fakeStorage({
+    'ai-home.memoryCore.assistant-a': core,
+    'ai-home.identityCard': JSON.stringify({fields:{callName:'小顺'},bannedCallNames:[],history:[],proposals:[]}),
+    'ai-home.identityMigrated': '2',
+    'ai-home.nightDream.assistant-a': JSON.stringify({enabled:true,time:'03:00'}),
+    'ai-home.memoryAuto.a':'{"enabled":true}', 'ai-home.memoryModels.a':'{}',
+    'ai-home.local.memoryRecords':'[]', 'ai-home.vendors':'[]',
+  })
   const local = collectBackupLocal(memoryStorage, 'memory')
-  assert.deepEqual(Object.keys(local).sort(), ['ai-home.memoryAuto.a','ai-home.memoryModels.a','ai-home.memoryModels.b'])
+  assert.deepEqual(Object.keys(local).sort(), ['ai-home.identityCard','ai-home.identityMigrated','ai-home.memoryCore.assistant-a','ai-home.nightDream.assistant-a'])
   const payload = makeBackupEnvelope('memory', {...local, 'ai-home.vendors':'[]'})
   assert.deepEqual(localKeysForRestore(payload, 'memory'), local)
-  assert.deepEqual(localKeysForRestore(makeBackupEnvelope('full', {...local,'ai-home.vendors':'[]'}), 'memory'), local)
 })
 
-
-test('记忆备份恢复保留向量和模型，拒绝覆盖其他助手的同编号', () => {
-  const db=new DatabaseSync(':memory:')
-  try {
-    initMemoryStore(db)
-    const row={id:'11111111-1111-4111-8111-111111111111',title:'茶',content:'喜欢喝茶',embedding:[0.25,-0.5],embedModel:'embed-a',lifecycle:'active'}
-    assert.equal(importMemoryRecords(db,'assistant-first',[row]).imported,1)
-    const saved=db.prepare('SELECT embedding,embed_model,person FROM memory_records WHERE id=?').get(row.id)
-    assert.deepEqual(decodeVector(saved.embedding),[0.25,-0.5]);assert.equal(saved.embed_model,'embed-a')
-    assert.throws(()=>importMemoryRecords(db,'assistant-other',[row]),/其他助手/)
-    assert.equal(db.prepare('SELECT person FROM memory_records WHERE id=?').get(row.id).person,'assistant-first')
-    assert.throws(()=>importMemoryRecords(db,'assistant-first',[{...row,embedding:[null]}]),/向量格式/)
-  } finally {db.close()}
+test('备份恢复整行丢弃 latent 连接与绑定，旧备份兼容读入', () => {
+  const catalog = JSON.stringify([
+    {id:'lat1',provider:'latent',name:'Latent',url:'https://example.org/mcp',token:'secret',assistantTokens:{a:'t1'}},
+    {id:'not1',provider:'notion',name:'Notion',url:'https://example.org/mcp',token:'keep'},
+  ])
+  const storage = fakeStorage({'ai-home.local.mcp':catalog,'ai-home.local.mcpBindings':JSON.stringify({a:['lat1','not1']})})
+  const local = collectBackupLocal(storage, 'mcp')
+  assert.deepEqual(JSON.parse(local['ai-home.local.mcp']).map(r=>r.id), ['not1'])
+  assert.deepEqual(JSON.parse(local['ai-home.local.mcpBindings']), {a:['not1']})
+  const restored = localKeysForRestore(makeBackupEnvelope('mcp', {'ai-home.local.mcp':catalog,'ai-home.local.mcpBindings':JSON.stringify({a:['lat1','not1']})}), 'mcp')
+  assert.deepEqual(JSON.parse(restored['ai-home.local.mcp']).map(r=>r.id), ['not1'])
+  assert.deepEqual(JSON.parse(restored['ai-home.local.mcpBindings']), {a:['not1']})
 })

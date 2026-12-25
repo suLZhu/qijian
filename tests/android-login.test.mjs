@@ -1,5 +1,4 @@
 import 'fake-indexeddb/auto'
-import { restoreLocalMemories } from '../src/memoryDatabase.mjs'
 // Android 局域网登录链路验收：
 // A) 客户端（apiBase.mjs）：token 存取、apiFetch 附加 Authorization、assetUrl 跨源拼 ?token=；
 // B) 服务端（真实拉起 src/server.mjs 子进程）：三凭证通道（Cookie/Bearer/查询参数）、
@@ -285,11 +284,11 @@ test('恢复事务遇到无效记忆时撤回已写入的 Key 和记忆', async 
   const record = { id: 'restore-rollback-test', title: '测试恢复', content: '事务测试' }
   assert.equal((await restore([record, {}])).status, 400)
   assert.deepEqual(await readKeys(), before)
-  const readRecords = async () => (await (await fetch(BASE + '/api/memory/records?person=' + person, { headers })).json()).records
-  assert.equal((await readRecords()).some(item => item.id === record.id), false)
+  const readCore = async () => { const state = await (await fetch(BASE + '/api/state', { headers })).json(); return (state.state?.memoryCore?.[person] || state.memoryCore?.[person])?.records || [] }
+  assert.equal((await readCore()).some(item => item.legacyId === record.id), false)
   assert.equal((await restore([record])).status, 200)
   assert.equal((await readKeys())[person], 'restore-test-key')
-  assert.equal((await readRecords()).some(item => item.id === record.id), true)
+  assert.equal((await readCore()).some(item => item.legacyId === record.id), true)
 })
 
 test('服务器附件备份恢复：鉴权、原 ID、字节校验和事务回滚', async () => {
@@ -313,34 +312,40 @@ test('服务器附件备份恢复：鉴权、原 ID、字节校验和事务回�
 })
 
 
-test('服务器备份读取与恢复保留记忆向量',async()=>{
+test('服务器旧 memory 备份恢复迁入快照 core，明示导入数',async()=>{
   const person='assistant-yanweixi',id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
   const headers={Authorization:'Bearer '+(await login()).body.token,'Content-Type':'application/json'}
-  const record={id,title:'向量测试',content:'测试内容',person,lifecycle:'active',embedding:[0.25,-0.5],embedModel:'embed-test'}
+  const record={id,title:'向量测试',content:'测试内容',person,lifecycle:'active',privacyLevel:'L3_intimate'}
   const put=await fetch(BASE+'/api/backups/restore',{method:'POST',headers,body:JSON.stringify({memory:{[person]:[record]}})})
   assert.equal(put.status,200)
-  const list=await (await fetch(BASE+'/api/memory/records?person='+person+'&includeEmbedding=1',{headers})).json()
-  const saved=list.records.find(row=>row.id===id)
-  assert.deepEqual(saved.embedding,[0.25,-0.5]);assert.equal(saved.embedModel,'embed-test')
+  const result=await put.json()
+  assert.equal(result.memoryImported,1)
+  const state=await (await fetch(BASE+'/api/state',{headers})).json()
+  const core=state.state?.memoryCore?.[person]||state.memoryCore?.[person]
+  assert.ok(core,'core 进云快照')
+  const saved=core.records.find(row=>row.legacyId===id)
+  assert.ok(saved);assert.equal(saved.level,'L3')
+  assert.equal((await fetch(BASE+'/api/memory/records?person='+person,{headers})).status,404,'旧服务器记忆路由退役')
 })
 
-test('记忆跨本机与服务器恢复保留助手、生命周期、原 ID 和向量',async t=>{
+test('记忆跨本机与服务器恢复改道 core，销毁不复活',async t=>{
   const {prepareBackupStorage}=await import('../src/backupStorage.mjs')
-  const {localHandle}=await import('../src/localBackend.mjs')
+  const {transformLegacyRestore}=await import('../src/backupRestore.mjs')
   const person='assistant-crosscheck',id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
-  const row={id,person,title:'测试记忆',content:'跨模式恢复',scope:'private',lifecycle:'active',createdBy:'user',embedding:[0.25,-0.5],embedModel:'test-vector',createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'}
+  const row={id,person,title:'测试记忆',content:'跨模式恢复',scope:'private',lifecycle:'active',createdBy:'user',createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'}
   const local={'ai-home.local.memoryRecords':JSON.stringify([row])}
   const toServer=prepareBackupStorage({data:{storageMode:'local',server:{}}},'memory',local,false)
   const headers={Authorization:'Bearer '+(await login()).body.token,'Content-Type':'application/json'}
-  const response=await fetch(BASE+'/api/backups/restore',{method:'POST',headers,body:JSON.stringify({memory:toServer.server.memory})})
+  const response=await fetch(BASE+'/api/backups/restore',{method:'POST',headers,body:JSON.stringify({memory:{[person]:[row]}})})
   assert.equal(response.status,200)
-  const read=await (await fetch(BASE+'/api/memory/records?person='+person+'&includeEmbedding=1',{headers})).json()
-  const saved=read.records.find(x=>x.id===id)
-  assert.deepEqual(saved.embedding,[0.25,-0.5]);assert.equal(saved.lifecycle,'active')
-  const toLocal=prepareBackupStorage({data:{storageMode:'server',server:{memory:{[person]:[saved]}}}},'memory',{},true)
-  t.after(await restoreLocalMemories(toLocal.local['ai-home.local.memoryRecords']))
-  const restored=await (await localHandle('/api/memory/records?person='+person)).json()
-  assert.equal(restored.records[0].id,id);assert.equal(restored.records[0].lifecycle,'active');assert.deepEqual(restored.records[0].embedding,[0.25,-0.5])
+  assert.equal((await response.json()).memoryImported,1)
+  const toLocal=prepareBackupStorage({data:{storageMode:'server',server:{memory:{[person]:[row]}}}},'memory',{},true)
+  const storage={_:{},getItem(k){return this._[k]??null},setItem(k,v){this._[k]=v},key(i){return Object.keys(this._)[i]??null},get length(){return Object.keys(this._).length}}
+  const {restored,report}=transformLegacyRestore(storage,toLocal.local,{})
+  assert.equal(report.migrated,1)
+  const core=JSON.parse(restored['ai-home.memoryCore.'+person])
+  assert.equal(core.records[0].legacyId,id)
+  assert.equal(restored['ai-home.local.memoryRecords'],undefined,'旧键不落回')
 })
 
 test('服务器 MCP 备份恢复保留凭据、请求头和助手绑定并保证事务回滚',async()=>{
@@ -447,27 +452,14 @@ test('服务器 Gemini 原生目录与聊天使用直连请求',async t=>{
  assert.equal(chat.status,200);assert.match(await chat.text(),/Gemini 可用/);assert.ok(requests.every(x=>x.key==='fake'));assert.match(requests[1].url,/streamGenerateContent/);assert.equal(requests[1].body.contents[0].parts[0].text,'你好')
 })
 
-test('真 HTTP：跨源记忆编辑可预检，并按助手拒绝串改', async () => {
-  const preflight=await fetch(BASE+'/api/memory/records/test',{method:'OPTIONS',headers:{Origin:WEBVIEW_ORIGIN,'Access-Control-Request-Method':'PATCH','Access-Control-Request-Headers':'authorization,content-type'}})
+test('真 HTTP：跨源预检放行，旧记忆编辑路由退役 404', async () => {
+  const preflight=await fetch(BASE+'/api/state',{method:'OPTIONS',headers:{Origin:WEBVIEW_ORIGIN,'Access-Control-Request-Method':'PATCH','Access-Control-Request-Headers':'authorization,content-type'}})
   assert.equal(preflight.status,204)
   assert.match(preflight.headers.get('Access-Control-Allow-Methods'),/\bPATCH\b/)
   const authenticated=await fetch(BASE+'/api/login',{method:'POST',headers:{Origin:WEBVIEW_ORIGIN,'Content-Type':'application/json'},body:JSON.stringify({password:PW})})
   const {token}=await authenticated.json()
   assert.ok(token)
   const headers={Origin:WEBVIEW_ORIGIN,Authorization:'Bearer '+token,'Content-Type':'application/json'}
-  const person='assistant-yanweixi'
-  const created=await fetch(BASE+'/api/memory/records',{method:'POST',headers,body:JSON.stringify({person,title:'远程旧记忆标题',content:'编辑前保留',sourceConversationId:'source-7',sourceMessageIds:['message-7']})})
-  assert.equal(created.status,201)
-  const {record}=await created.json()
-  const url=BASE+'/api/memory/records/'+record.id
-  const edit=(owner,title)=>fetch(url,{method:'PATCH',headers,body:JSON.stringify({person:owner,title})})
-  assert.equal((await edit('assistant-yanshuo','不可串改')).status,404)
-  const saved=await edit(person,'远程新记忆标题')
-  assert.equal(saved.status,200)
-  assert.equal(saved.headers.get('Access-Control-Allow-Origin'),WEBVIEW_ORIGIN)
-  const {record:updated}=await saved.json()
-  assert.equal(updated.title,'远程新记忆标题')
-  assert.equal(updated.sourceConversationId,'source-7')
-  assert.equal(updated.sourceMessageIds[0],'message-7')
-  assert.equal(updated.history[0].state.title,'远程旧记忆标题')
+  const created=await fetch(BASE+'/api/memory/records',{method:'POST',headers,body:JSON.stringify({person:'assistant-yanweixi',title:'远程旧记忆标题',content:'编辑前保留'})})
+  assert.equal(created.status,404)
 })

@@ -8,7 +8,7 @@ import { runWorldbookTool, worldbookAccess, worldbookPermissionFor } from '../sr
 import { buildContextDiagnose } from '../src/contextDiagnose.mjs'
 import { appendToolDebug, loadToolDebug } from '../src/toolDebug.mjs'
 
-const latentSchema = {
+const factsSchema = {
   type: 'object',
   properties: {
     text: { type: 'string', description: 'x'.repeat(4000) },
@@ -22,31 +22,30 @@ const latentSchema = {
   },
 }
 
-test('schema 压缩保嵌套结构，latent_append 修复为 facts 必填 minItems1', () => {
-  const out = compactToolSchemaPreserving(repairKnownToolSchema('latent_append', latentSchema), 5000)
+test('schema 压缩保嵌套结构与必填契约', () => {
+  const schema = { ...factsSchema, required: ['facts'] }
+  schema.properties = { ...factsSchema.properties, facts: { ...factsSchema.properties.facts, minItems: 1 } }
+  const out = compactToolSchemaPreserving(repairKnownToolSchema('memory_append', schema), 5000)
   assert.ok(out.required.includes('facts'))
   assert.equal(out.properties.facts.minItems, 1)
   assert.equal(out.properties.facts.items.properties.fact.type, 'string')
   assert.deepEqual(out.properties.facts.items.required, ['fact'])
-  // 即使原始 schema 缺 facts 字段也补齐契约
-  const bare = repairKnownToolSchema('latent_append', { type: 'object', properties: { text: { type: 'string' } } })
-  assert.ok(bare.required.includes('facts') && bare.properties.facts.items.properties.fact)
 })
 
-test('描述去掉引用未挂载工具的句子，保留 facts 契约', () => {
-  const desc = '写入记忆。如果有 latent_fact_backfill 就带上 facts，没有就不用传。facts 每项用 fact 字段。'
-  const out = summarizeToolDescription(desc, { mountedNames: ['latent_append'], toolName: 'latent_append' })
-  assert.ok(!out.includes('latent_fact_backfill'))
+test('描述去掉引用未挂载工具的句子，保留必填契约', () => {
+  const desc = '写入记忆。如果有 memory_fact_backfill 就带上 facts，没有就不用传。facts 必填，每项用 fact 字段。'
+  const out = summarizeToolDescription(desc, { mountedNames: ['memory_append'], toolName: 'memory_append' })
+  assert.ok(!out.includes('memory_fact_backfill'))
   assert.match(out, /facts 必填/)
-  const mounted = summarizeToolDescription(desc, { mountedNames: ['latent_append', 'latent_fact_backfill'], toolName: 'latent_append' })
-  assert.ok(mounted.includes('latent_fact_backfill'))
+  const mounted = summarizeToolDescription(desc, { mountedNames: ['memory_append', 'memory_fact_backfill'], toolName: 'memory_append' })
+  assert.ok(mounted.includes('memory_fact_backfill'))
 })
 
 test('参数规范化去空占位与双填，保留有含义的空数组/false/0', () => {
   const { args, notes } = normalizeToolArguments({
     text: '事实', facts: [{ fact: '喜欢白茶', note: '' }], window: 0, recordId: '',
     episode_id: 'e1', episodeId: 'e1', context_refs: [], keepEmpty: [], flag: false, count: 0,
-  }, repairKnownToolSchema('latent_append', latentSchema))
+  }, repairKnownToolSchema('memory_append', { ...factsSchema, required: ['facts'] }))
   assert.equal(args.window, undefined)
   assert.equal(args.recordId, undefined)
   assert.equal(args.context_refs, undefined)
@@ -58,8 +57,8 @@ test('参数规范化去空占位与双填，保留有含义的空数组/false/0
   assert.deepEqual(args.facts, [{ fact: '喜欢白茶' }])
   assert.ok(notes.length >= 4)
   // 必填空数组被拦，不自动补
-  assert.match(requiredArgumentProblem({ facts: [] }, repairKnownToolSchema('latent_append', latentSchema), 'latent_append'), /facts/)
-  assert.equal(requiredArgumentProblem({ facts: [{ fact: 'x' }] }, repairKnownToolSchema('latent_append', latentSchema)), '')
+  assert.match(requiredArgumentProblem({ facts: [] }, { ...factsSchema, required: ['facts'] }, 'memory_append'), /facts/)
+  assert.equal(requiredArgumentProblem({ facts: [{ fact: 'x' }] }, repairKnownToolSchema('memory_append', { ...factsSchema, required: ['facts'] })), '')
 })
 
 test('失败分类与重试策略', () => {
@@ -69,10 +68,10 @@ test('失败分类与重试策略', () => {
   assert.equal(classifyToolFailure('请求超时'), 'timeout_unknown')
   assert.equal(classifyToolFailure('Failed to fetch'), 'network')
   assert.equal(classifyToolFailure('HTTP 503'), 'server_transient')
-  assert.equal(toolFailurePolicy({ kind: 'validation', toolName: 'latent_append', validationFailures: 1 }).retry, 'corrected_once')
-  assert.equal(toolFailurePolicy({ kind: 'validation', toolName: 'latent_append', validationFailures: 2 }).stopTool, true)
+  assert.equal(toolFailurePolicy({ kind: 'validation', toolName: 'memory_append', validationFailures: 1 }).retry, 'corrected_once')
+  assert.equal(toolFailurePolicy({ kind: 'validation', toolName: 'memory_append', validationFailures: 2 }).stopTool, true)
   assert.equal(toolFailurePolicy({ kind: 'permission', toolName: 'x' }).retry, 'never')
-  assert.equal(toolFailurePolicy({ kind: 'timeout_unknown', toolName: 'latent_append' }).retry, 'check_status_first')
+  assert.equal(toolFailurePolicy({ kind: 'timeout_unknown', toolName: 'memory_append' }).retry, 'check_status_first')
   assert.equal(toolCallSignature('t', { b: 1, a: 2 }), toolCallSignature('t', { a: 2, b: 1 }))
 })
 
@@ -80,19 +79,18 @@ test('MCP 挂载：描述与 schema 修复、原始定义留档', async () => {
   clearChatMcpCatalogCache()
   const fetcher = async path => {
     if (path.startsWith('/api/mcp/bindings')) return Response.json({ connectionIds: ['c1'] })
-    if (path === '/api/mcp') return Response.json({ connections: [{ id: 'c1', name: 'Latent', enabled: true }] })
-    return Response.json({ tools: [{ name: 'latent_append',
-      description: '写入。如果有 latent_fact_backfill 就带 facts，没有不用传。' + '长'.repeat(2000),
-      inputSchema: latentSchema }] })
+    if (path === '/api/mcp') return Response.json({ connections: [{ id: 'c1', name: '记忆站', enabled: true }] })
+    return Response.json({ tools: [{ name: 'memory_append',
+      description: '写入。如果有 memory_fact_backfill 就带 facts，没有不用传。facts 必填。' + '长'.repeat(2000),
+      inputSchema: { ...factsSchema, required: ['facts'] } }] })
   }
   const mount = await loadChatMcpMount(fetcher, 'assistant-yanweixi', undefined)
   assert.equal(mount.tools.length, 1)
   const tool = mount.tools[0]
-  assert.ok(!tool.function.description.includes('latent_fact_backfill'))
+  assert.ok(!tool.function.description.includes('memory_fact_backfill'))
   assert.ok(tool.function.parameters.required.includes('facts'))
-  assert.equal(tool.function.parameters.properties.facts.minItems, 1)
   const route = [...mount.routes.values()][0]
-  assert.ok(route.rawSchema && route.modelSchema && route.rawDescription.includes('latent_fact_backfill'))
+  assert.ok(route.rawSchema && route.modelSchema && route.rawDescription.includes('memory_fact_backfill'))
 })
 
 const entry = (over = {}) => ({
@@ -152,10 +150,10 @@ test('世界书全流程：create/list/read/update/archive/preview（无修改�
   assert.ok(!entries.find(e => e.id === 'e1').archivedAt)
 
   out = runWorldbookTool('worldbook_preview',
-    { title: '表达习惯', keywords: '语气', content: '用 latent_fact_backfill 补。', always: true },
-    { entries, person: 'assistant-yanweixi', permission: perm, mountedToolNames: ['latent_append'] })
+    { title: '表达习惯', keywords: '语气', content: '用 memory_fact_backfill 补。', always: true },
+    { entries, person: 'assistant-yanweixi', permission: perm, mountedToolNames: ['memory_append'] })
   assert.ok(out.result.duplicates.length >= 1)
-  assert.ok(out.result.staleToolReferences.includes('latent_fact_backfill'))
+  assert.ok(out.result.staleToolReferences.includes('memory_fact_backfill'))
   assert.ok(out.result.length.approxTokens > 0)
 })
 
@@ -212,16 +210,16 @@ test('世界书默认可用：不锁定、不设授权范围，旧设置不拦�
 })
 
 test('context_diagnose 结构完整且不暴露正文/密钥', () => {
-  const entries = [entry(), entry({ id: 'e9', title: '表达习惯', content: '说话简短。用 latent_fact_backfill。' })]
+  const entries = [entry(), entry({ id: 'e9', title: '表达习惯', content: '说话简短。用 memory_fact_backfill。' })]
   const out = buildContextDiagnose({
     person: 'assistant-yanweixi', entries, matchedIds: ['e1', 'e9'],
     modules: { system: 'x'.repeat(160), world: 'y'.repeat(80) },
     historyCount: 100, carriedMessages: 14, trimmedChars: 500,
-    tools: [{ function: { name: 'latent_append', parameters: { properties: { facts: {}, text: {} }, required: ['facts'] } } }],
+    tools: [{ function: { name: 'memory_append', parameters: { properties: { facts: {}, text: {} }, required: ['facts'] } } }],
   })
   assert.equal(out.worldbook.matchedCount, 2)
   assert.ok(out.worldbook.duplicates.length >= 1)
-  assert.ok(out.worldbook.staleToolReferences[0].unmountedTools.includes('latent_fact_backfill'))
+  assert.ok(out.worldbook.staleToolReferences[0].unmountedTools.includes('memory_fact_backfill'))
   assert.deepEqual(out.tools[0].required, ['facts'])
   assert.deepEqual(out.tools[0].optional, ['text'])
   assert.ok(!JSON.stringify(out).includes('说话简短'))
@@ -230,7 +228,7 @@ test('context_diagnose 结构完整且不暴露正文/密钥', () => {
 test('工具调试记录脱敏限长', () => {
   const store = new Map()
   const storage = { getItem: k => store.get(k) || null, setItem: (k, v) => store.set(k, v) }
-  appendToolDebug(storage, { toolName: 'latent_append', apiKey: 'sk-secret', rawArguments: '{"facts":[]}',
+  appendToolDebug(storage, { toolName: 'memory_append', apiKey: 'sk-secret', rawArguments: '{"facts":[]}',
     submittedArguments: { facts: [{ fact: 'x' }] }, headers: { Authorization: 'Bearer abc' } })
   const rows = loadToolDebug(storage)
   assert.equal(rows.length, 1)

@@ -1539,7 +1539,7 @@ body.qj-base .qj-preview .life-workflow-result{flex:1 1 55%}
 /* 213 smoke：确认弹窗按钮保持44触控高（等宽同排断言），不随内容行收紧 */
 body.qj-base .qj-preview :is(.qj-dialog-actions,.confirm-actions) button{min-height:44px!important;min-block-size:44px!important}
 
-/* ================= 215 设置页架构：16 格十字细线 + 子页单行顶栏 =================
+/* ================= 215 设置页架构：15 格十字细线 + 子页单行顶栏 =================
    设置首页开放式无外框网格：仅内部十字细线（行横线 + 中竖线），
    左右开放留白、底行无封闭底框；独立子页单行顶栏，聚合页顶栏与
    页签间无分割线、页签底 1px 收口。 */
@@ -1558,7 +1558,7 @@ body.qj-base .qj-preview .qj-settings-cell{
 body.qj-base .qj-preview .qj-settings-cell:nth-child(odd){
   border-inline-end:1px solid var(--skin-line-divider);
 }
-body.qj-base .qj-preview .qj-settings-cell:nth-last-child(-n+2){
+body.qj-base .qj-preview .qj-settings-cell:last-child{
   border-block-end:none;
 }
 body.qj-base .qj-preview .qj-settings-cell>span{

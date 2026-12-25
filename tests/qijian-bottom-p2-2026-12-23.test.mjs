@@ -66,7 +66,7 @@ test('孤儿死代码已删，写死名字只剩注释',()=>{
   for(const path of ['src/SettingsControls.tsx','src/workflowBuiltinTools.mjs','src/workflowBuiltinTools.d.mts'])
     assert.equal(existsSync(new URL('../'+path,import.meta.url)),false,path)
   assert.doesNotMatch(read('src/emotionState.mjs'),/classifyTurnEmotion|buildEmotionRequest/)
-  assert.doesNotMatch(read('src/injectionCooldown.mjs'),/export function groupCooldownMap/)
+  assert.equal(existsSync(new URL('../src/injectionCooldown.mjs',import.meta.url)),false,'injectionCooldown 整删')
   assert.doesNotMatch(read('src/UiControls.tsx'),/UiSwitch|UiTag|UiFilterRow|UiEmpty/)
   for(const path of ['src/StudyRoom.tsx','src/CandyCabinet.tsx','src/studyRoom.mjs','src/capabilities.mjs'])
     assert.doesNotMatch(read(path).split('\n').filter(line=>!line.trim().startsWith('//')).join('\n'),/顾惟/,path)

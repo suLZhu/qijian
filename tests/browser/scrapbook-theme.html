@@ -100,7 +100,7 @@ try{
  const paper=()=>getComputedStyle(q('.qj-preview')).backgroundImage
  if(zipParam){
    const distinct=new Set([paper()])
-   for(const name of ['模型管理','生活日常','记忆记录']){
+   for(const name of ['模型管理','生活日常','记忆']){
      q('[data-settings-entry="'+name+'"]').click()
      await until(()=>q('[data-settings-surface=detail]'),'设置子页未打开')
      distinct.add(paper())

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {circleConversationFor,conversationsWithCircle,conversationsForCircle,labelledPrivateConversations} from '../src/circleHistory.mjs'
 import {createHistoryIndex,historyPreflight} from '../src/historyIndex.mjs'
-import {circleMemoryContext} from '../src/circleMemory.mjs'
+import {blankMemoryState,appendRecord,surfaceRecords} from '../src/memoryCore.mjs'
 
 const rows=[
  {id:'g1',at:'2026-12-01T10:00:00Z',authorId:null,authorName:'顾惟',text:'周六去江边看冰灯，热可可我请'},
@@ -56,15 +56,17 @@ test('私聊群聊相通：群聊侧共享池可召回两位私聊原文且分�
  index.sync(conversationsForCircle(byAssistant,[{id:'yan',name:'晏未晞'},{id:'shuo',name:'言朔'}],storage))
  assert.equal(index.search('藏在书里').length,0)
 })
-test('群聊记忆上下文：两位成员普通记录相通，私密等级仍排除',()=>{
- const records=[
-  {assistantId:'yan',person:'yan',scope:'private',lifecycle:'active',title:'冰灯',keywords:'冰灯',summary:'普通约定：周六江边冰灯',content:'普通约定：周六江边冰灯',currentState:{summary:'普通约定：周六江边冰灯'}},
-  {assistantId:'yan',person:'yan',scope:'private',lifecycle:'active',title:'冰灯',keywords:'冰灯',privacyLevel:'L3_intimate',summary:'私密标记冰灯',content:'私密标记冰灯',currentState:{summary:'私密标记冰灯'}},
-  {assistantId:'shuo',person:'shuo',scope:'private',lifecycle:'active',title:'冰灯',keywords:'冰灯',summary:'他人标记冰灯',content:'他人标记冰灯',currentState:{summary:'他人标记冰灯'}},
- ]
- const ctx=circleMemoryContext(records,'yan','冰灯')
- assert.match(ctx,/普通约定/)
- assert.doesNotMatch(ctx,/私密标记|他人标记/)
+test('群聊 core 相通：两位成员普通记录可浮现，L3 排除',()=>{
+ let yan=blankMemoryState(), shuo=blankMemoryState()
+ yan=appendRecord(yan,{text:'普通约定：周六江边冰灯',level:'L1'}).state
+ yan=appendRecord(yan,{text:'私密标记冰灯',level:'L3'}).state
+ shuo=appendRecord(shuo,{text:'言朔的冰灯约定',level:'L1'}).state
+ const later=Date.now()+3*3600000
+ const hits=[...surfaceRecords(yan,{query:'冰灯',allowL3:false,at:later}).surfaced,...surfaceRecords(shuo,{query:'冰灯',allowL3:false,at:later}).surfaced]
+ const texts=hits.map(h=>h.text).join(' ')
+ assert.match(texts,/普通约定/)
+ assert.match(texts,/言朔的冰灯/)
+ assert.doesNotMatch(texts,/私密标记/)
 })
 
 test('私聊标记副本保留原 id、原文与私密字段，销毁校验对得上',()=>{

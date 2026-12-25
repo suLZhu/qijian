@@ -1,5 +1,4 @@
 import { indexedDB } from 'fake-indexeddb'
-import { restoreLocalMemories } from '../src/memoryDatabase.mjs'
 // 本地模式后端垫片（LocalBackend）单元测试：
 //   会话恒登录 / 状态快照读写与配额 / 直连聊天（URL 拼接·时间注入·错误映射·流式透传）/
 //   模型列表 / 本机记忆检索 / 服务端专属能力的明确降级 / SSE 心跳 / 附件与未匹配路由收敛。
@@ -7,7 +6,6 @@ import { restoreLocalMemories } from '../src/memoryDatabase.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { localHandle, localAttachmentUrl, warmupLocalAttachments } from '../src/localBackend.mjs'
-import { fetchMemoryRecordsWithin } from '../src/memoryPages.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from '../src/backupRestore.mjs'
 import { syncRestoredSnapshot } from '../src/cloudRecovery.mjs'
 import { clearRestoreCommittedForTests } from '../src/restoreWriteGate.mjs'
@@ -316,33 +314,13 @@ test('旧 MCP 升级按凭据及启用状态保留服务，同名服务可以独
 })
 
 
-test('本机记忆列表按状态分页，更新时间相同时顺序稳定', async t => {
-  const key = 'ai-home.local.memoryRecords', previous = localStorage.getItem(key)
-  globalThis.indexedDB = indexedDB
-  t.after(()=>{ if(previous===null)localStorage.removeItem(key);else localStorage.setItem(key,previous) })
-  const person='assistant-memory-page'
-  const records=Array.from({length:125},(_,i)=>({id:String(i).padStart(3,'0'),person,lifecycle:'active',title:String(i),content:'内容',updatedAt:'2026-01-01T00:00:00Z'}))
-  localStorage.setItem(key,JSON.stringify(records))
-  const first=await getJSON('/api/memory/records?person='+person+'&limit=100&offset=0')
-  const second=await getJSON('/api/memory/records?person='+person+'&limit=100&offset=100')
-  assert.equal(first.data.records.length,100);assert.equal(second.data.records.length,25)
-  assert.equal(new Set([...first.data.records,...second.data.records].map(x=>x.id)).size,125)
-  const recalled = await fetchMemoryRecordsWithin(person,'active',{fetchApi:localHandle,timeoutMs:900})
-  assert.equal(recalled.length,125);assert.ok(recalled.some(row=>row.id==='000'))
-  assert.equal((await getJSON('/api/memory/records?person='+person+'&lifecycle=invalid')).status,400)
-})
-
-
-test('独立记忆库可超过旧条数上限，保留已有记忆', async () => {
-  const person = 'assistant-memory-capacity'
-  const all = Array.from({length:2000}, (_, i) => ({id:String(i),person,title:'旧'+i,content:'原内容'}))
-  const rollback = await restoreLocalMemories(JSON.stringify(all))
-  try {
-    const result = await body('/api/memory/records',{method:'POST',body:JSON.stringify({person,title:'新增',content:'新内容'})})
-    assert.equal(result.status,201)
-    const listed = await fetchMemoryRecordsWithin(person,undefined,{fetchApi:localHandle,timeoutMs:5000})
-    assert.equal(listed.length,2001)
-  } finally { await rollback() }
+test('旧记忆治理路由退役：records CRUD 404，Latent 连接端点退役', async () => {
+  const person='assistant-yanweixi'
+  assert.equal((await getJSON('/api/memory/records?person='+person)).status,404)
+  assert.equal((await body('/api/memory/records',{method:'POST',body:JSON.stringify({person,title:'新增',content:'新内容'})})).status,404)
+  assert.equal((await body('/api/mcp/latent',{method:'POST',body:JSON.stringify({})})).status,404)
+  const harvest = await body('/api/memory/latent-import',{method:'POST',body:JSON.stringify({})})
+  assert.ok([400,404,502].includes(harvest.status), '无连接时导入明示失败不假成功')
 })
 
 test('本机聊天分类恢复先更新后端快照，旧快照不会盖回',async t=>{

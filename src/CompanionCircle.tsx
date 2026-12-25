@@ -1,7 +1,7 @@
 import {FishRoundStatus} from './GameHouse'
 import {fishRoundToken,recordFishMessage} from './fishpond.mjs'
 import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
-import {CIRCLE_CHAT_KEY} from './circleMemory.mjs'
+import {CIRCLE_CHAT_KEY} from './circleHistory.mjs'
 import {HEAVY_LOCAL_MERGED_EVENT,isHeavyLocalKey,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
 import {MessageActionBar} from './MessageActionBar'
 import {MessageEditDialog} from './MessageEditDialog'

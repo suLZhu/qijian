@@ -194,7 +194,7 @@ export function RequestDiagnostics({person,lastRouteInfo}:{person:string;lastRou
       </DiagnosticGroup>)}
     <ErrorLogSection/>
     <ToolDebugSection/>
-    {local&&<DiagnosticGroup id="maintenance" title="本机记忆维护">
+    {local&&<DiagnosticGroup id="maintenance" title="本机记忆">
       <DreamPanel key={person} person={person} diagnostic/>
       {audit&&<details className="request-diagnostic-row"><summary>
         <span className="request-diagnostic-title">记忆迁移对账</span>

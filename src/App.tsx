@@ -4836,7 +4836,7 @@ export default function App() {
           }
         }
         if(MEMORY_TOOLS.some(t=>t.name===name)){
-          // 群聊同样按发言者隔离记忆维护；群聊上下文不读 L3 私密记忆。
+          // 群聊双人 core 相通；群聊上下文不读 L3 私密记忆。
           const callKey=reportToolCallStart({...binding,person:target,runId:binding.messageId,
             source:'memory',toolName:name,serverName:'',arguments:null})
           try{
@@ -5609,7 +5609,6 @@ export default function App() {
           if(messageId&&!(conv.messages||[]).some(m=>m.id===messageId))setChatError('已打开来源会话，但那句原话已不在记录里')
           else if(messageId)window.setTimeout(()=>window.dispatchEvent(new CustomEvent('qijian:jump-message',{detail:{person:target,conversationId:conv.id,messageId}})),350)
         }}
-        modelOptions={memoryModelOptions(vendors.filter(v=>!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel))}
         onDream={()=>runAssistantDream(target)}/>
       if(section==='信息注入') return <SettingsInjection key={target} assistantId={target} legacyZone={timeZone} drafts={injectionDrafts.current} slots={slots}/>
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>

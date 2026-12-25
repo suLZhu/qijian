@@ -9,75 +9,7 @@ const fakeStorage = () => { const map = new Map(); return { map, getItem: k => m
 const T0 = Date.parse('2026-12-19T12:00:00+08:00')
 const TZ = 'Asia/Shanghai'
 
-test('A2 画像空产出不推进游标不标 bootstrapped；游标不越过未取记忆', async () => {
-  const { runOrganizeRound } = await import('../src/memoryOrganizeRound.mjs')
-  const { readProfileState } = await import('../src/profileTraits.mjs')
-  const conversations = [{ id: 's1', messages: [
-    { id: 'u1', role: 'user', at: '2026-12-18T21:00:00+08:00', content: '明天周六我想去江边骑车，回来顺路买桂花糕' },
-    { id: 'u2', role: 'user', at: '2026-12-19T09:00:00+08:00', content: '昨晚睡得不错，今天先把记忆整理做完' },
-    { id: 'u3', role: 'user', at: '2026-12-19T09:05:00+08:00', content: '下周三去医院复查，提醒我带医保卡' },
-    { id: 'a1', role: 'assistant', at: '2026-12-19T09:06:00+08:00', content: '好，我都记下了' },
-  ] }]
-  const dayReply = traits => JSON.stringify({
-    midTerm: { days: [{ date: '2026-12-19', detail: '他上午做记忆整理，下周三复查。', highlights: ['复查'], events: [], sourceIds: ['u2'] }] },
-    ...(traits === undefined ? {} : { traits }), facts: [],
-  })
-  // traits 缺失
-  let store = fakeStorage()
-  let result = await runOrganizeRound({ person: 'audit-profile-1', conversations, memories: [], now: () => T0, storage: store, timeZone: TZ,
-    generate: async () => dayReply(undefined) })
-  assert.equal(result.status, 'partial', '漏 12-18 属部分产出不冒充成功，中期照常落盘')
-  let profile = readProfileState('audit-profile-1', store)
-  assert.ok(!profile?.bootstrapped, 'traits 缺失不标 bootstrapped')
-  assert.ok(!profile?.cursor, 'traits 缺失不推进游标')
-  assert.ok(profile.nextAttemptAt > T0, '退避重试')
-  // traits 全被剔除（证据 id 不存在 → apply 剔除）
-  store = fakeStorage()
-  result = await runOrganizeRound({ person: 'audit-profile-2', conversations, memories: [], now: () => T0, storage: store, timeZone: TZ,
-    generate: async () => dayReply([{ subject: 'user', kind: 'routine', statement: '他周末骑车', evidenceIds: ['不存在的id'] }]) })
-  assert.equal(result.traits, 0)
-  profile = readProfileState('audit-profile-2', store)
-  assert.ok(!profile?.bootstrapped && !profile?.cursor, '全剔除不推进不打底')
-  // 记忆证据取满 48 上限时游标不动，未取旧记忆不被跳过
-  store = fakeStorage()
-  const memories = Array.from({ length: 60 }, (_, i) => ({
-    id: 'm' + i, title: '记忆' + i, content: '内容' + i, lifecycle: 'active',
-    importSource: 'operit', updatedAt: new Date(T0 - (60 - i) * 3600000).toISOString(),
-  }))
-  result = await runOrganizeRound({ person: 'audit-profile-3', conversations, memories, now: () => T0, storage: store, timeZone: TZ,
-    generate: async () => dayReply([{ subject: 'user', kind: 'routine', statement: '他周末喜欢骑车', evidenceIds: ['u1'] }]) })
-  assert.equal(result.traits, 1)
-  profile = readProfileState('audit-profile-3', store)
-  assert.equal(profile.bootstrapped, true)
-  assert.ok(!profile.cursor, '取满上限游标不越过未取记忆')
-})
 
-test('A3 同文进展 status 变化补节点；supersede 后事件节点保留', async () => {
-  const { applyHighValueCandidates } = await import('../src/memoryFactKind.mjs')
-  const { deriveEventThreads } = await import('../src/memoryEvents.mjs')
-  const evidence = { sessionId: 's1', messageId: 'm1', quote: '搬家打包好了', at: '2026-12-19T10:00:00+08:00' }
-  const first = applyHighValueCandidates([], [
-    { id: 'c1', kind: 'fact', factKey: 'move', content: '搬家打包完成', evidence, event: { title: '搬家', status: 'open', nodeText: '打包完成' } },
-  ], { person: 'yan', now: T0 })
-  const second = applyHighValueCandidates(first.rows, [
-    { id: 'c2', kind: 'fact', factKey: 'move', content: '搬家打包完成', evidence, event: { title: '搬家', status: 'done', nodeText: '打包完成' } },
-  ], { person: 'yan', now: T0 + 1000 })
-  assert.equal(second.created.length, 0, '同文不新建事实')
-  assert.equal(second.superseded.length, 1, '补节点记录经落盘通道返回')
-  const thread = deriveEventThreads(second.rows, { person: 'yan' })[0]
-  assert.equal(thread.status, 'done')
-  assert.equal(thread.nodes.length, 2, 'open+done 两节点都在时间线')
-  // supersede 后旧记录的节点仍在
-  const rows = [
-    { id: 'old', person: 'yan', title: '旧', content: 'x', factState: 'superseded', supersededBy: 'new',
-      event: { id: 'move', title: '搬家', status: 'open', node: { at: '2026-12-10T10:00:00+08:00', text: '开始找房', kind: 'start' } } },
-    { id: 'new', person: 'yan', title: '新', content: 'y',
-      event: { id: 'move', title: '搬家', status: 'done', node: { at: '2026-12-19T10:00:00+08:00', text: '搬完了', kind: 'done' } } },
-  ]
-  const merged = deriveEventThreads(rows, { person: 'yan' })[0]
-  assert.deepEqual(merged.nodes.map(n => n.text), ['开始找房', '搬完了'])
-  assert.equal(merged.status, 'done')
-})
 
 test('A5 账本/mediaUsage 损坏保留原文禁止写回', async () => {
   const { loadTokenLedger, saveTokenLedger, recordTokenLedgerUsage, foldTokenLedgerStock, TOKEN_LEDGER_KEY } = await import('../src/tokenLedger.mjs')

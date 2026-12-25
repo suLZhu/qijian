@@ -26,12 +26,14 @@ import { hashTextChunked } from './fingerprintHash.mjs'
 //   - 模型列表 /api/models       → 直连上游 /models
 //   - 记忆检索 /api/memory/search → 本机会话关键词检索（镜像服务端 FTS 语义）
 //   - 附件 /api/attachments      → IndexedDB 存字节 + objectURL 注册表（<img> 直接可用）
-//   - 记忆治理 → 独立 IndexedDB
+//   - 记忆 core → localStorage 唯一源（memoryCoreStore）
 //   - 工具日志/收件箱/MCP 配置/定时任务 → localStorage CRUD
 //   - 本地 Agent 在注册真实执行器前拒绝启动，不伪装成功。
 //
 // 纯 ESM、无框架依赖；apiBase.mjs 在 local 模式下把 apiFetch 路由到这里。
 import { mcpMigrationKey } from './mcpMigration.mjs'
+import { isPrivateMemory } from './memoryPrivacy.mjs'
+import { inMemoryPartition } from './memorySchema.mjs'
 import { injectTimeContext, buildTimeContext } from './timeContext.mjs'
 import { decideProactiveWake, isQuietHour } from './proactiveRules.mjs'
 import { autonomyDeliveryGate } from './autonomyPulse.mjs'
@@ -1234,7 +1236,7 @@ export async function localHandle(path, init) {
       } catch (e) { return json(502, { ok: false, error: e.message || '连接失败' }) }
     }
     // Migrate legacy per-person copies into a shared service catalog once.
-    const readMcpCatalog = () => {
+    function readMcpCatalog() {
       const rows = readJSON(K.mcp, [])
       if (!rows.some(c => c && c.person)) return rows
       const bindings = readJSON(K.mcpBindings, {})
@@ -1399,6 +1401,9 @@ export async function localHandle(path, init) {
         // Latent 已退役：generic tools/call fail-closed，只留一次性导入路。
         if (row.provider === 'latent')
           return json(403, { error: 'Latent 已退役，请到设置→记忆一次性导入后删除连接' })
+        const accessToken = row.token || ''
+        const accessHeaders = normalizeMcpHeaders(row.headers)
+        const poolId = row.id
         const tools = await mcpTools(row.url, accessToken, poolId, accessHeaders, init?.signal, row.provider)
         if (mcpMatch[2] === 'tools') {
           return json(200, { tools: tools.map((t) => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema })) })

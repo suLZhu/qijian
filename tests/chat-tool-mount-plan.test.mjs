@@ -56,16 +56,6 @@ test('note intent mounts bound Notion read tools without naming the service',()=
  assert(!names(idle.schemas()).some(name=>name.includes('notion')))
 })
 
-test('one-time Latent recall stays available on opening and drops after success without blocking recall later',()=>{
- let complete=false
- const plan=createChatToolMountPlan(all,{text:'早',routes,allowOpening:true,isCompleted:n=>complete&&n.endsWith('latent_session_start')})
- assert.deepEqual(names(plan.schemas()),['mcp_a_latent_session_start',TOOL_LOOKUP])
- complete=true
- assert.deepEqual(names(plan.schemas()),[TOOL_LOOKUP])
- assert(plan.lookup('记忆').loaded.some(row=>row.name==='mcp_a_latent_search'))
- assert(!names(plan.schemas()).includes('mcp_a_latent_session_start'))
-})
-
 test('caps total serialized schema bytes even when a service has many large tools',()=>{
  const entries=Array.from({length:40},(_,i)=>['mcp_a_forum_'+i,{name:'forum_'+i,connectionName:'论坛'}])
  const plan=createChatToolMountPlan(entries.map(([n])=>def(n,6000)),{text:'论坛',routes:new Map(entries)})

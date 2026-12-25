@@ -29,7 +29,7 @@ export const estimateTokens = text => Math.ceil(encoder.encode(String(text || ''
 
 // ── 配置（按助手存 localStorage；单独 Key 只存本机，不进云端快照） ──
 export const canVectorizeQuery = text => canExternalizeText(text)
-export function validVector(value){return Array.isArray(value)&&value.length>=8&&value.length<=8192&&value.every(n=>Number.isFinite(n))}
+export function validVector(value){return Array.isArray(value)&&value.length>=2&&value.length<=8192&&value.every(n=>Number.isFinite(n))}
 export function cosine(a,b){if(!validVector(a)||!validVector(b)||a.length!==b.length)return 0;let dot=0,na=0,nb=0;for(let i=0;i<a.length;i++){dot+=a[i]*b[i];na+=a[i]*a[i];nb+=b[i]*b[i]}return na&&nb?dot/Math.sqrt(na*nb):0}
 export const vectorConfigKey = person => 'ai-home.vectorRecall.' + encodeURIComponent(person || '')
 export function normalizeVectorConfig(raw) {

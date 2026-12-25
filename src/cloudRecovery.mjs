@@ -397,7 +397,7 @@ export function mergeCloudSnapshot({ base, local, cloud, cloudWins = false } = {
   for (const person of new Set([...Object.keys(objOr(l.memoryCore)), ...Object.keys(objOr(c.memoryCore))]))
     state.memoryCore[person] = mergeCoreStates(objOr(l.memoryCore)[person], objOr(c.memoryCore)[person])
   if (plainObject(l.identityCard) || plainObject(c.identityCard))
-    state.identityCard = mergeIdentityCards(plainObject(l.identityCard) ? l.identityCard : null, plainObject(c.identityCard) ? c.identityCard : null)
+    state.identityCard = mergeIdentityCards(plainObject(l.identityCard) ? l.identityCard : null, plainObject(c.identityCard) ? c.identityCard : null).card
   for (const field of ['timeZone', 'version']) {
     const picked = pick3(
       Object.hasOwn(b, field) ? b[field] : MISSING,

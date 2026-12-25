@@ -9,7 +9,9 @@ import {
   writeHeavyLocal, writeLocalState, __resetIdbStateForTests,
 } from '../src/idbStateStore.mjs'
 import { readWorkflows, saveWorkflow, WORKFLOW_STORAGE_KEY } from '../src/workflows.mjs'
-import { scrubDeadMemoryState } from '../src/destroyPropagation.mjs'
+import { propagateDestroy } from '../src/destroyPropagation.mjs'
+import { blankMemoryState, appendRecord } from '../src/memoryCore.mjs'
+import { saveCoreState, readCoreState } from '../src/memoryCoreStore.mjs'
 
 // R1 合成实验：预热闸扩到全部重键。冷启动（真值只在 IDB、缓存空、
 // 未预热）读-改-写不丢旧数据也不丢新改动；首次创建不误拦；
@@ -178,19 +180,17 @@ test('R1 预热/IDB 失败：合并类改动先落本机打标记，恢复预热
   assert.equal(storage.getItem(CIRCLE), null) // 已合并落回 IDB
 })
 
-test('R1 销毁清理冷启动先等预热：已销毁条目不被冷合并复活', async () => {
-  const key = 'ai-home.memoryEntries'
-  await seedIdb({ [key]: JSON.stringify({ yan: [
-    { id: 'm-del', title: '他怕猫', content: '他怕猫' },
-    { id: 'm-keep', title: '喜欢茶', content: '他喜欢喝茶' },
-  ] }) })
-  const changed = await scrubDeadMemoryState('yan',
-    { id: 'm-del', title: '他怕猫', content: '他怕猫' }, globalThis.localStorage)
-  assert.equal(changed, 1)
-  assert.deepEqual(JSON.parse(readHeavyLocal(key)).yan.map(r => r.id), ['m-keep'])
-  // 清理后小值回 localStorage 权威、IDB 旧副本已删，不会预热复活。
-  const idbCopy = await idbGet('local:' + key)
-  assert.ok(idbCopy === undefined || !String(idbCopy.text ?? idbCopy).includes('m-del'))
+test('R1 销毁清理 core：已销毁条目 scrub 且墓碑留存不复活', async () => {
+  const storage = globalThis.localStorage
+  let state = blankMemoryState()
+  state = appendRecord(state, { text: '他怕猫', level: 'L1', legacyId: 'm-del' }).state
+  state = appendRecord(state, { text: '他喜欢喝茶', level: 'L1', legacyId: 'm-keep' }).state
+  saveCoreState('yan', state, storage)
+  const result = await propagateDestroy('yan', { id: 'm-del', legacyId: 'm-del', text: '他怕猫' }, { storage, people: ['yan'] })
+  assert.ok(result)
+  const after = readCoreState('yan', storage)
+  assert.deepEqual(after.records.map(r => r.legacyId), ['m-keep'])
+  assert.ok(after.tombstones.length >= 1)
 })
 
 test('R1 合并原语：文本冲突保留两边、空值不盖真值、非 JSON 冲突拒绝合并', () => {
