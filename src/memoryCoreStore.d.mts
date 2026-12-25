@@ -1,0 +1,18 @@
+export const IDENTITY_KEY:string
+export const IDENTITY_MIGRATED_KEY:string
+export const CORE_MIGRATED_PREFIX:string
+export const CORE_EVENT:string
+export declare function coreKey(person:string):string
+export declare function validCoreShape(value:unknown):boolean
+export declare function validIdentityShape(value:unknown):boolean
+export declare function readIdentityCard(storage?:any):any
+export declare function saveIdentityCard(card:any,storage?:any):any
+export declare function readCoreState(person:string,storage?:any):any
+export declare function saveCoreState(person:string,state:any,storage?:any):any
+export declare function coreCorruptNotice(person:string,storage?:any):string
+export declare function ensureIdentityMigrated(userSettings:any,roomName?:string,storage?:any):any
+export declare function dreamScheduleKey(person:string):string
+export declare function normalizeDreamSchedule(raw:any):any
+export declare function readDreamSchedule(person:string,storage?:any):any
+export declare function writeDreamSchedule(person:string,patch:any,storage?:any):any
+export declare function migrateLegacyMemoryOnce(people:string[],opts?:any):Promise<any>

@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict'
+import {test} from 'node:test'
+import * as C from '../src/memoryCore.mjs'
+import {readCoreState,saveCoreState,ensureIdentityMigrated,migrateLegacyMemoryOnce,coreKey} from '../src/memoryCoreStore.mjs'
+
+const fakeStorage=(init={})=>{
+  const map=new Map(Object.entries(init))
+  return {get length(){return map.size},key:i=>[...map.keys()][i]??null,
+    getItem:k=>map.has(k)?map.get(k):null,setItem:(k,v)=>map.set(k,String(v)),removeItem:k=>map.delete(k),map}
+}
+
+test('全量迁移大库：lifecycle映射/L3不降级/锚点时间保留/rejected不复活',()=>{
+  const entries=[]
+  for(let i=0;i<3000;i++)entries.push({id:'e'+i,person:'a',title:'事'+i,content:'第'+i+'件日常',lifecycle:'active',createdAt:'2026-01-01T00:00:00Z',sourceConversationId:'c1',sourceMessageIds:['m'+i]})
+  entries.push({id:'l3',content:'亲密边界事项',privacyLevel:'L3_intimate',lifecycle:'active',occurredAt:'2026-02-02T00:00:00Z',source:{sessionId:'c9',startMessageId:'m9',coreQuote:'原话九'}})
+  entries.push({id:'cand',content:'候选事实',lifecycle:'candidate'})
+  entries.push({id:'arch',content:'归档事实',lifecycle:'archived'})
+  entries.push({id:'rej',content:'被拒候选',lifecycle:'rejected'})
+  entries.push({id:'sup',content:'工资三千八',factState:'superseded',nextFactId:'e0'})
+  entries.push({id:'ret',content:'记错的事实',factState:'retracted',sourceConversationId:'c1',sourceMessageIds:['mx']})
+  entries.push({id:'open1',content:'答应的电影还没看',lifecycle:'active',ledgerWorkState:'open'})
+  entries.push({id:'dead',content:'已销毁事实',lifecycle:'active'})
+  const t0=Date.now()
+  const {state,report}=C.migrateLegacyToCore({entries,
+    summaries:[{date:'2026-12-24',text:'昨天聊了工资'}],
+    traits:[{statement:'喜欢安静',status:'confirmed',subject:'user'}],
+    tombstones:[{legacyId:'dead'}]})
+  assert.ok(Date.now()-t0<3000,'大库迁移不超时')
+  assert.equal(state.records.filter(r=>r.state==='current').length,3002)
+  const l3=state.records.find(r=>r.legacyId==='l3')
+  assert.equal(l3.level,'L3');assert.equal(l3.anchor.conversationId,'c9');assert.equal(l3.anchor.messageId,'m9');assert.equal(l3.anchor.quote,'原话九')
+  assert.equal(state.records.find(r=>r.legacyId==='e7').anchor.messageId,'m7')
+  assert.equal(state.records.find(r=>r.legacyId==='cand').state,'candidate')
+  assert.equal(state.records.find(r=>r.legacyId==='arch').state,'archived')
+  assert.equal(state.records.find(r=>r.legacyId==='sup').state,'superseded')
+  assert.equal(state.records.find(r=>r.legacyId==='ret').state,'retracted')
+  assert.ok(!state.records.some(r=>r.text.includes('被拒候选')))
+  assert.ok(!state.records.some(r=>r.text.includes('已销毁事实')))
+  assert.ok(state.unresolved.some(u=>u.text.includes('电影')))
+  assert.ok(state.threads.some(t=>t.text.includes('昨天聊了工资')))
+  assert.ok(state.notes.some(n=>n.text.includes('喜欢安静')))
+  assert.ok(report.records>=3000)
+  // 再迁一遍 rejected/销毁不复活、记录不翻倍
+  const again=C.migrateLegacyToCore({entries,existing:state,tombstones:[{legacyId:'dead'}]})
+  assert.equal(again.state.records.length,state.records.length)
+  assert.ok(!again.state.records.some(r=>r.text.includes('被拒候选')||r.text.includes('已销毁事实')))
+  // L3 群聊不浮现、搜索 allowL3=false 不返
+  assert.equal(C.searchRecords(state,{query:'亲密边界',allowL3:false}).length,0)
+  assert.ok(C.searchRecords(state,{query:'亲密边界',allowL3:true}).length>=1)
+  // 历史抑制读 core：撤回锚点消息不进历史
+  assert.equal(C.coreHistoryAllowed(state,{id:'mx',content:'记错的事实'}),false)
+  assert.equal(C.coreHistoryAllowed(state,{id:'m7',content:'第7件日常'}),true)
+})
+
+test('销毁 scrub core 全域且跨备份合并不复活',()=>{
+  let s=C.blankMemoryState()
+  let r=C.appendRecord(s,{text:'秘密事项甲的细节',at:Date.now()-86400000});s=r.state
+  s=C.addNote(s,{text:'便条里提到秘密事项甲的细节'}).state
+  s=C.unresolvedOp(s,{action:'add',text:'秘密事项甲的细节还没完'}).state
+  const backupBefore=JSON.parse(JSON.stringify(s))
+  s=C.cleanupRecord(s,r.record.id,{destroy:true}).state
+  assert.equal(s.records.length,0);assert.equal(s.notes.length,0);assert.equal(s.unresolved.length,0)
+  const merged=C.mergeCoreStates(s,backupBefore)
+  assert.equal(merged.records.length,0,'旧备份合并不能复活已销毁')
+  assert.equal(C.appendRecord(merged,{text:'秘密事项甲的细节'}).rejected,'destroyed')
+})
+
+test('core 合并：并集/L3不降级/终局状态优先/未解决闭合胜',()=>{
+  const a=C.migrateLegacyToCore({entries:[{id:'1',content:'共同事实',privacyLevel:'L3_intimate'}]}).state
+  const b=C.migrateLegacyToCore({entries:[{id:'1',content:'共同事实'},{id:'2',content:'另一件'}]}).state
+  const m=C.mergeCoreStates(a,b)
+  assert.equal(m.records.length,2)
+  assert.equal(m.records.find(r=>r.legacyId==='1').level,'L3')
+  let x=C.unresolvedOp(C.blankMemoryState(),{action:'add',text:'悬着的事'}).state
+  const y=C.unresolvedOp(x,{action:'close',text:'悬着的事'}).state
+  assert.equal(C.mergeCoreStates(x,y).unresolved[0].status,'closed')
+})
+
+test('容量上限：超限归档不丢、冷却账有界',()=>{
+  let s=C.blankMemoryState()
+  for(let i=0;i<C.CORE_CAPS.current+50;i++)s.records.push({id:'r'+i,text:'记录'+i,state:'current',level:'L1',createdAtMs:i,chain:[]})
+  s.surfaced=Object.fromEntries(Array.from({length:3000},(_,i)=>['r'+i,i]))
+  const capped=C.enforceCoreCaps(s)
+  assert.equal(capped.records.filter(r=>r.state==='current').length,C.CORE_CAPS.current)
+  assert.equal(capped.records.length,C.CORE_CAPS.current+50)
+  assert.ok(Object.keys(capped.surfaced).length<=C.CORE_CAPS.surfaced)
+})
+
+test('身份迁移：已有卡补齐其他字段、冲突留清单',()=>{
+  const storage=fakeStorage({'ai-home.identityCard':JSON.stringify({fields:{callName:'阿懒'},bannedCallNames:['先生'],history:[],proposals:[]})})
+  const card=ensureIdentityMigrated({a:{callName:'先生',userName:'顾惟',pronoun:'她',preferences:'安静'},b:{callName:'小顾',userName:'顾惟'}},'',storage)
+  assert.equal(card.fields.callName,'阿懒')
+  assert.equal(card.fields.name,'顾惟')
+  assert.equal(card.fields.pronoun,'她')
+  assert.equal(card.fields.preferences,'安静')
+  assert.ok(card.migrationConflicts.length>=1)
+  assert.equal(storage.getItem('ai-home.identityMigrated'),'2')
+})
+
+test('存储损坏守卫：读坏保留原文+诊断，不静默当空覆盖',()=>{
+  const storage=fakeStorage({[coreKey('a')]:'{损坏的json'})
+  const state=readCoreState('a',storage)
+  assert.equal(state.records.length,0)
+  assert.ok(storage.getItem(coreKey('a')+'.corrupt-backup'),'原文保留')
+  saveCoreState('a',C.blankMemoryState(),storage)
+  assert.equal(storage.getItem(coreKey('a')+'.corrupt-backup'),'{损坏的json','空写后损坏原文仍保留可恢复')
+})
+
+test('旧散键全量迁移进 core 后清旧键，幂等',async()=>{
+  const storage=fakeStorage({
+    'ai-home.local.memoryRecords':JSON.stringify([{id:'x1',person:'a',content:'旧库事实',lifecycle:'active',privacyLevel:'L3_intimate'}]),
+    'ai-home.midTermMemory.a':JSON.stringify({days:{'2026-12-24':{detail:'昨天摘要',highlights:[],events:[]}}}),
+    'ai-home.memoryAuto.a':JSON.stringify({enabled:true,dreamEnabled:true,dreamTime:'02:30'}),
+    'ai-home.destroyedIntercept.v1.a':JSON.stringify(['s5.abc.def']),
+  })
+  const first=await migrateLegacyMemoryOnce(['a'],{storage,db:null})
+  assert.equal(first.migrated,true)
+  const state=readCoreState('a',storage)
+  assert.ok(state.records.some(r=>r.text.includes('旧库事实')&&r.level==='L3'))
+  assert.ok(state.threads.some(t=>t.text.includes('昨天摘要')))
+  assert.equal(storage.getItem('ai-home.local.memoryRecords'),null)
+  assert.equal(storage.getItem('ai-home.midTermMemory.a'),null)
+  assert.ok(storage.getItem('ai-home.memoryCoreMigrated.v2.a'))
+  const second=await migrateLegacyMemoryOnce(['a'],{storage,db:null})
+  assert.equal(readCoreState('a',storage).records.length,state.records.length)
+})
+
+test('Latent harvest 解析保 L3/锚点',()=>{
+  const records=C.parseLatentHarvest([
+    JSON.stringify({records:[{id:'l1',text:'云端事实',privacyLevel:'L3_intimate',source:{sessionId:'c1',startMessageId:'m1'}}]}),
+    {content:[{type:'text',text:'- 另一条云端记忆\n- 第三条'}]},
+  ])
+  assert.ok(records.some(r=>r.text==='云端事实'&&r.level==='L3'&&r.anchor.messageId==='m1'))
+  assert.ok(records.some(r=>r.text.includes('另一条')))
+})

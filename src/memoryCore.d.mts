@@ -31,3 +31,14 @@ export declare function migrateLegacyToCore(opts?:any):any
 export const MEMORY_TOOLS:any[]
 export declare function runMemoryTool(state:any,name:string,args?:any,ctx?:any):any
 export const IDENTITY_FIELDS:string[]
+export declare function levelOfLegacy(e?:any):string
+export declare function anchorOfLegacy(e?:any):any
+export declare function scrubDestroyed(state:any):any
+export declare function enforceCoreCaps(state:any):any
+export declare function mergeCoreStates(a:any,b:any):any
+export declare function mergeIdentityCards(a:any,b:any):any
+export declare function coreHistoryAllowed(state:any,message:any,opts?:any):boolean
+export declare function coreHistoryEpoch(state:any):string
+export declare function parseLatentHarvest(results:any):any[]
+export declare function fingerprint(text:string):string
+export const CORE_CAPS:any

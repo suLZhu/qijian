@@ -287,6 +287,9 @@ export function knownStoredShapeOk(key, value) {
   if (key.startsWith('ai-home.phoneCalls.v1.')) return Array.isArray(value)
   if (key.startsWith('ai-home.companionCircle.chat.v1.')) return Array.isArray(value)
   if (key.startsWith('ai-home.phoneLayout.')) return Array.isArray(value) || plainObject(value)
+  if (key === 'ai-home.identityCard') return plainObject(value) && (value.fields === undefined || plainObject(value.fields))
+  if (key.startsWith('ai-home.memoryCore.')) return plainObject(value) && ['records','unresolved','threads','notes','tombstones'].every(k => value[k] === undefined || Array.isArray(value[k]))
+  if (key.startsWith('ai-home.nightDream.')) return plainObject(value)
   return undefined
 }
 // 表外键按样本类型推断形状：incoming 是数组则旧值也该是数组，
@@ -302,7 +305,7 @@ export function inferShapeValidator(sample) {
 }
 export function storedShapeValidator(key, sample) {
   const isKnownKey = !!KNOWN_KEY_SHAPES[key] ||
-    (typeof key === 'string' && /^(ai-home\.hearing\.|ai-home\.skills\.|ai-home\.phoneCalls\.v1\.|ai-home\.companionCircle\.chat\.v1\.|ai-home\.phoneLayout\.)/.test(key))
+    (typeof key === 'string' && (/^(ai-home\.hearing\.|ai-home\.skills\.|ai-home\.phoneCalls\.v1\.|ai-home\.companionCircle\.chat\.v1\.|ai-home\.phoneLayout\.|ai-home\.memoryCore\.|ai-home\.nightDream\.)/.test(key) || key === 'ai-home.identityCard'))
   if (isKnownKey) return value => knownStoredShapeOk(key, value) !== false
   return inferShapeValidator(sample)
 }
