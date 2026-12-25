@@ -174,8 +174,8 @@ const LIST_PREFIX_SRC='(?:[-•*·]\\s+|\\d{1,3}\\s*[.、)]\\s*|[（(]\\d{1,3}[�
 // 上下文，结束私密段但原文保留，纯结构符号才剥。正文里
 // 提及标记（前方有正文句）不是标记，不升不剥不丢。
 const CN_ORDINAL_SRC=String.raw`[一二三四五六七八九十百千万亿零〇两甲乙丙丁戊己庚辛壬癸廿卅壹贰叁肆伍陆柒捌玖拾佰仟萬億]`
-const TEMPORAL_RE=new RegExp(String.raw`^(?:(?:昨天|今天|明天|前天|后天|今晚|昨晚|明晚)(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜)?|(?:上|下|本)(?:周|星期)(?:[一二三四五六日天])?(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|周末|礼拜[一二三四五六日天]|(?:\p{N}+|${CN_ORDINAL_SRC}+)(?:天|周|星期|个月|月|年)(?:前|后)|(?:月底|月初|月末|年底|年初|年末)|(?:明年|去年|今年)(?:\p{N}{1,2}月(?:\p{N}{1,2}[日号])?)?|(?:上|下|本)个月(?:\p{N}{1,2}[日号])?|(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜)(?:(?:\p{N}+|${CN_ORDINAL_SRC}+)[点时](?:半|(?:\p{N}+|${CN_ORDINAL_SRC}+)分)?)?|(?:\p{N}+|${CN_ORDINAL_SRC}+)[点时](?:半|(?:\p{N}+|${CN_ORDINAL_SRC}+)分)?|\p{N}{1,2}:\p{N}{2}(?:\s*(?:am|pm|AM|PM)|分)?|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|January|February|March|April|June|July|August|September|October|November|December)\s+\p{N}{1,2}(?:st|nd|rd|th)?(?:,\s*\p{N}{4})?|\p{N}{4}[-/.]\p{N}{1,2}[-/.]\p{N}{1,2}|\p{N}{1,2}/\p{N}{1,2}|(?:\p{N}{4}年)?\p{N}{1,2}月(?:\p{N}{1,2}[日号])?(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|\p{N}{4}年|\p{N}{1,2}号|${CN_ORDINAL_SRC}+月${CN_ORDINAL_SRC}+[日号](?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|(?:农历)?(?:正月|腊月|冬月|${CN_ORDINAL_SRC}+月)(?:初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅|${CN_ORDINAL_SRC}+[日号]?)?|(?:周|星期)[一二三四五六日天](?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅)`,'u')
-const NUMBER_RE=new RegExp(String.raw`^(?:第\s*(?:\p{N}+(?:\.\p{N}+)?|${CN_ORDINAL_SRC}+)\s*(?:[\p{Script=Han}]{1,3})?\s*[.、．):：]?|(?:卷|篇|章|节|部|集|回|附录)\s*(?:\p{N}+|${CN_ORDINAL_SRC}+|[A-Za-zＡ-Ｚａ-ｚ])|(?:上|中|下)(?:篇|卷|部|集)|(?:序章|番外篇|番外|前言|后记|尾声|外传|序言|引言|结语|附录)|(?:其[一二三四五六七八九十]|首先|其次|再次|最后)\s*[、.．:：]?|(?:[Nn][Oo]|[Ii]tem|[Pp]art|[Cc]hapter|[Ss]ection|[Pp]age|[Vv]olume|[Ee]pisode|[Vv]ol|[Ee]p|[Cc]h)\s*\.?\s*\p{N}+|[A-Za-zＡ-Ｚａ-ｚ]{1,3}\p{N}+(?=\s|[:：])|§\s*\p{N}+(?:\.\p{N}+)?|[A-Za-zＡ-Ｚａ-ｚ]\s*[-.]\s*\p{N}+|\p{N}+\s*-\s*\p{N}+|\p{N}+(?:[.．]\p{N}+)+(?:[.、．)]|(?=\s))|\p{N}+(?:[.．](?!\p{N})|[、)])|\p{No}+|[A-Za-zＡ-Ｚａ-ｚ]{1,4}\s*[.、．)]|${CN_ORDINAL_SRC}+\s*[、.．)])`,'u')
+const TEMPORAL_RE=new RegExp(String.raw`^(?:(?:昨天|今天|明天|前天|后天|今晚|昨晚|明晚|那天|这天|某天|当天|前一晚)(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|(?:最近|刚才|刚刚|上次|这次|次日|翌日|前几天|过几天|清晨|午后)|(?:上|这|本)(?:周末|月底|月初)|(?:上|下|本)(?:周|星期)(?:[一二三四五六日天])?(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|周末|礼拜[一二三四五六日天]|(?:\p{N}+|${CN_ORDINAL_SRC}+|半个?)(?:天|周|星期|个月|月|年)(?:之)?(?:前|后)|(?:月底|月初|月末|年底|年初|年末)(?:前|后)?|(?:明年|去年|今年)(?:初|底|末)?(?:\p{N}{1,2}月(?:\p{N}{1,2}[日号])?)?|(?:上|下|本)个月(?:\p{N}{1,2}[日号])?|(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜)(?:(?:\p{N}+|${CN_ORDINAL_SRC}+)[点时](?:半|(?:\p{N}+|${CN_ORDINAL_SRC}+)分)?)?|(?:\p{N}+|${CN_ORDINAL_SRC}+)[点时](?:半|(?:\p{N}+|${CN_ORDINAL_SRC}+)分)?|\p{N}{1,2}:\p{N}{2}(?:\s*(?:am|pm|AM|PM)|分)?|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|January|February|March|April|June|July|August|September|October|November|December)\s+\p{N}{1,2}(?:st|nd|rd|th)?(?:,\s*\p{N}{4})?|\p{N}{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|January|February|March|April|June|July|August|September|October|November|December)(?:\s+\p{N}{4})?|\p{N}{4}[-/.]\p{N}{1,2}[-/.]\p{N}{1,2}|\p{N}{1,2}/\p{N}{1,2}|(?:\p{N}{4}年)?\p{N}{1,2}月(?:\p{N}{1,2}[日号])?(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|\p{N}{4}年|\p{N}{1,2}号|${CN_ORDINAL_SRC}+月${CN_ORDINAL_SRC}+[日号](?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|(?:农历)?(?:正月|腊月|冬月|${CN_ORDINAL_SRC}+月)(?:初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅|${CN_ORDINAL_SRC}+[日号]?)?|(?:周|星期)[一二三四五六日天](?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅)`,'u')
+const NUMBER_RE=new RegExp(String.raw`^(?:第\s*(?:\p{N}+(?:\.\p{N}+)?|${CN_ORDINAL_SRC}+)\s*(?:[\p{Script=Han}]{1,3})?\s*[.、．):：]?|(?:卷|篇|章|节|部|集|回|附录)\s*(?:\p{N}+|${CN_ORDINAL_SRC}+|[A-Za-zＡ-Ｚａ-ｚ])|(?:上|中|下)(?:篇|卷|部|集)|(?:序章|番外篇|番外|前言|后记|尾声|外传|序言|引言|结语|附录|楔子|引子|终章|结尾|开篇|正文|大结局)|(?:其[一二三四五六七八九十]|首先|其次|再次|最后)\s*[、.．:：]?|(?:[Nn][Oo]|[Ii]tem|[Pp]art|[Cc]hapter|[Ss]ection|[Pp]age|[Vv]olume|[Ee]pisode|[Vv]ol|[Ee]p|[Cc]h|[Ss]eason|[Bb]ook|[Aa]ct|[Ss]cene)\s*\.?\s*\p{N}+|(?:[Cc]hapter|[Pp]art|[Bb]ook|[Ss]eason)\s+(?:One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve)|[A-Za-z]\p{N}{1,2}[A-Za-z]\p{N}{1,2}(?=\s|[:：]|$)|[A-Za-zＡ-Ｚａ-ｚ]{1,3}\p{N}+(?=\s|[:：])|§\s*\p{N}+(?:\.\p{N}+)?|[A-Za-zＡ-Ｚａ-ｚ]\s*[-.]\s*\p{N}+|\p{N}+\s*-\s*\p{N}+|\p{N}+(?:[.．]\p{N}+)+(?:[.、．)]|(?=\s))|\p{N}+(?:[.．](?!\p{N})|[、)])|\p{No}+|[A-Za-zＡ-Ｚａ-ｚ]{1,4}\s*[.、．)]|${CN_ORDINAL_SRC}+\s*[、.．)])`,'u')
 const BARE_NUMBER_RE=/^\p{N}+/u
 const CODE_TOKEN_RE=/^(?=[A-Za-z0-9._-]*\d)[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*/
 const BRACKET_PAIRS={'[':']','［':'］','【':'】','{':'}','（':'）','(':')','「':'」','『':'』','《':'》','〈':'〉','〔':'〕','〖':'〗','«':'»','‹':'›','“':'”','‘':'’','<':'>'}
@@ -207,10 +207,11 @@ const j=s.indexOf(delim,i+delim.length)
 if(j>i&&j-i<=40&&isMarkerContent(s.slice(i+delim.length,j)))return{index:i,end:j+delim.length}
 }
 }
-const bare=s.slice(i,i+24).match(/^(?:私密|高度私密|仅自己可见|仅本人可见|L3|l3_intimate)(?:\s*[:：]|\s+(?=[\p{L}\p{N}]))/u)
-// 字段提及 level: L3 是等级 不是标记（等级：L3 私密事仍升）
-if(bare&&!/(?:privacyLevel|privacy_level|level)\s*[:=]\s*$/.test(s.slice(0,i))
-&&(i===0||/[\s\-•*·+>【\[（(「『《〈#:]/.test(s[i-1])))return{index:i,end:i+bare[0].length}
+const bare=s.slice(i,i+32).match(/^(?:(?:私密|高度私密|亲密边界|私密边界|亲密偏好|私密偏好|仅自己可见|仅本人可见)(?:记录|事项|内容|偏好)?|[Ll]3(?:_intimate)?(?:记录|事项|内容)?)(?:\s*[（(【\[][^）)】\]]{1,12}[）)】\]])?(?:\s*[:：\-—|/、]|\s+(?=[\p{L}\p{N}]))/u)
+// 字段提及 level: L3 是等级 不是标记（等级：L3 私密事仍升；
+// 大小写/全角冒号同口径）
+if(bare&&!/(?:privacyLevel|privacy_level|level)\s*[:：=]\s*$/i.test(s.slice(0,i))
+&&(i===0||/[\s\-•*·+>【[（(「『《〈#:：；，]/.test(s[i-1])))return{index:i,end:i+bare[0].length}
 }
 return null
 }
@@ -220,10 +221,15 @@ return null
 const ordinaryLabelOk=(phrase,mode)=>{
 if(mode!=='ordinary')return true
 const p=String(phrase??'').trim()
-if(/(?:说|问|道|喊|答|告诉|提到|said|asked)$/i.test(p)&&p.length>1)return false
-if(/(?:备注|重要|记录|说明|摘要|总结|便条|线索|未解决|记忆|画像|日期|时间|地点|人物|事件|状态|等级|分类|标签|标题|内容|正文|note|important|record|summary|date|time|title|status|level)/i.test(p))return true
+// 话语续行不切：他说：/晏未晞说：/他说工作：/接着：/于是：
+if(/(?:说|问|道|喊|告诉|提到)/.test(p)&&!/^(?:备注|记录|说明|摘要|总结|说话|问答)/.test(p))return false
+if(/^(?:接着|于是|结果|其实|比如|例如|然后|所以|但是|不过|另外|总之|换言之|也就是说|话说|对了|还有|再说|其次|首先|最后)$/.test(p))return false
 if(/^(?:他|她|它|我|你|您|咱|谁)$/.test(p))return false
-if(/^[\p{L}\p{N}]{1,2}$/u.test(p))return true
+// 元标签+画像/生活类别标签（中英文）是普通类别行，结束私密段
+if(/(?:备注|重要|记录|说明|摘要|总结|便条|线索|未解决|记忆|画像|日期|时间|地点|人物|事件|状态|等级|分类|标签|标题|内容|正文|偏好|习惯|计划|健康|睡眠|家庭|联系|喜好|状况|质量|成员|饮食|日常|工作|生活|个人|天气|心情|目标|宠物|住址|生日|爱好|学习|运动|旅行|财务|关系|朋友|家人|职业|性格|忌口|过敏|note|important|record|summary|date|time|title|status|level|favorite|preference|health|family|routine|daily|work|lifestyle|contact|hobby|habit|sleep|diet|mood|goal|plan)/i.test(p))return true
+// 1 字编号/标签放行；2 字只认类别词（上表）——2 字人名
+// （言朔：/妈妈：）与连接词不放行，防说话人续行泄漏
+if(/^[\p{L}\p{N}]$/u.test(p))return true
 if(/[/\u3010\u3011《》[\]（）()，、+#]/.test(p)&&p.length<=24)return true
 return false
 }
@@ -358,6 +364,10 @@ return found.text.slice(found.end).replace(/^\s*[:：]?\s*/,'')
 const hasPrivateLineMarker=t=>{
 const s=str(t);return PRIVATE_MARKER_HINT.test(s)&&s.split('\n').some(line=>hasPrivateMarker(line))
 }
+// 文本内嵌对象等级（标准/单引号/无引号键形）：{level:'L3',...}
+// 整条判 L3，不因只认行首标记而按 L1 泄漏。字段提及
+// level: L3 普通事无花括号，不在此列。
+const hasEmbeddedObjectLevel=t=>/\{[^{}]*?(?:privacyLevel|privacy_level|level|privacy|visibility|category)["']?\s*[:=]\s*["']?(?:L3|l3_intimate|private|intimate|私密|3\b)/i.test(str(t))
 // 整条升 L3 时剥掉每行行首标记（保留结构前缀与行结构；
 // 纯符号粘连前缀连符号一并剥，不留 -私密摘要/#私密摘要 残形）
 const stripPrivateMarkersInText=t=>{
@@ -377,6 +387,11 @@ const stripTrailingHtmlTags=t=>str(t).replace(/(?:\s*<\/[^>\n]{1,80}>)+$/,'')
 // （语义标签/日期/话题保留原文）或 null。
 const ordinaryStructuralText=line=>{
 const s=String(line??'')
+// 纯引号/括号整行是私密段续行（“续行细节”），不切成普通行
+const trimmedLine=s.trim()
+const wholeClose=BRACKET_PAIRS[trimmedLine[0]]
+if(wholeClose&&trimmedLine.length>2&&trimmedLine.endsWith(wholeClose)
+&&trimmedLine.indexOf(wholeClose,1)===trimmedLine.length-1)return null
 const scanned=scanStructuralPrefix(s,'ordinary')
 if(!scanned.tokens.length)return null
 const rest=s.slice(scanned.end)
@@ -594,7 +609,7 @@ export function levelOfLegacy(e={},depth=0,ctx=null){
     for(const t of str(v).split(/[,，、；;\s/|]+/))consider(t)
   }
   if(typeof e==='string'){
-    if(hasPrivateLineMarker(e))return 'L3'
+    if(hasPrivateLineMarker(e)||hasEmbeddedObjectLevel(e))return 'L3'
     const parsed=parseMaybeJson(e)
     if(parsed&&typeof parsed==='object')return levelOfLegacy(parsed,depth+1,ctx)
     // 泛容器（scope 数组/未知数组）里的裸串按容器口径：private
@@ -609,7 +624,7 @@ export function levelOfLegacy(e={},depth=0,ctx=null){
   // 私密摘要/当下状态按 L1 泄漏。能拆行的调用方先拆行，
   // 到这里整条判定即整条升 L3。
   for(const v of Object.values(e))
-    if(typeof v==='string'&&hasPrivateLineMarker(v)){best='L3';break}
+    if(typeof v==='string'&&(hasPrivateLineMarker(v)||hasEmbeddedObjectLevel(v))){best='L3';break}
   for(const f of LEVEL_FIELDS)considerLevelField(f,e[f])
   // 等级类变体字段（memoryLevel/security_level/accessLevel 等）同权；
   // scope 类变体（storageScope/memory_scope）同样 private 不算，
@@ -769,7 +784,7 @@ export function appendRecord(state,opts={}){
 function appendRecordRaw(s,{text,currentState='',summary='',level='L1',anchor=null,by='',at,id,legacyId,recordState='current',hits=0,chain,supersededBy}={}){
   // 正文/summary/currentState 任一带 [私密] 行整条升 L3 并剥
   // 标记，显式 level=L1 也不降级泄漏。
-  if([text,currentState,summary].some(v=>hasPrivateLineMarker(v)))level='L3'
+  if([text,currentState,summary].some(v=>hasPrivateLineMarker(v)||hasEmbeddedObjectLevel(v)))level='L3'
   const body=stripPrivateMarkersInText(str(text));if(!body)throw new Error('记忆正文不能为空')
   currentState=stripPrivateMarkersInText(str(currentState));summary=stripPrivateMarkersInText(str(summary))
   if(isDestroyed(s,body)||(legacyId&&s.tombstones.some(t=>t.legacyId===legacyId)))return{state:s,record:null,rejected:'destroyed'}
@@ -823,7 +838,7 @@ export function unresolvedOp(state,{action,text='',id='',by='',at,level='L1'}={}
   const s=normalizeMemoryState(state)
   if(action==='add'){const body=stripPrivateMarkersInText(str(text));if(!body)throw new Error('未解决事项不能为空')
     const dup=s.unresolved.find(u=>u.status==='open'&&u.text===body);if(dup){if(hasPrivateLineMarker(text))dup.level='L3';return{state:s,item:dup,deduped:true}}
-    const item={id:newMemoryId('open'),text:body,status:'open',by:str(by),level:hasPrivateLineMarker(text)?'L3':levelOfLegacy({level}),createdAt:nowIso(at)};s.unresolved.push(item);return{state:s,item}}
+    const item={id:newMemoryId('open'),text:body,status:'open',by:str(by),level:(hasPrivateLineMarker(text)||hasEmbeddedObjectLevel(text))?'L3':levelOfLegacy({level}),createdAt:nowIso(at)};s.unresolved.push(item);return{state:s,item}}
   if(action==='close'){const u=s.unresolved.find(x=>x.id===id||x.text===str(text));if(!u)return{state:s,item:null}
     u.status='closed';u.closedAt=nowIso(at);return{state:s,item:u}}
   return{state:s,items:s.unresolved.filter(u=>u.status==='open')}
@@ -832,19 +847,19 @@ export function unresolvedOp(state,{action,text='',id='',by='',at,level='L1'}={}
 // ---------- 会话线索 ----------
 export function threadClose(state,{text,at,level='L1'}={}){
   const s=normalizeMemoryState(state);const body=stripPrivateMarkersInText(str(text));if(!body)throw new Error('线索不能为空')
-  const thread={id:newMemoryId('thread'),text:body,level:hasPrivateLineMarker(text)?'L3':levelOfLegacy({level}),at:nowIso(at)};s.threads.push(thread);s.threads=s.threads.slice(-400)
+  const thread={id:newMemoryId('thread'),text:body,level:(hasPrivateLineMarker(text)||hasEmbeddedObjectLevel(text))?'L3':levelOfLegacy({level}),at:nowIso(at)};s.threads.push(thread);s.threads=s.threads.slice(-400)
   return{state:s,thread}
 }
 
 // ---------- 便条：人写，助手判断回话 ----------
 export function addNote(state,{text,at,level='L1'}={}){
   const s=normalizeMemoryState(state);const body=stripPrivateMarkersInText(str(text));if(!body)throw new Error('便条不能为空')
-  const note={id:newMemoryId('note'),text:body,status:'pending',level:hasPrivateLineMarker(text)?'L3':levelOfLegacy({level}),at:nowIso(at)};s.notes.push(note);return{state:s,note}
+  const note={id:newMemoryId('note'),text:body,status:'pending',level:(hasPrivateLineMarker(text)||hasEmbeddedObjectLevel(text))?'L3':levelOfLegacy({level}),at:nowIso(at)};s.notes.push(note);return{state:s,note}
 }
 export function replyNote(state,id,{reply,applied=false,at}={}){
   const s=normalizeMemoryState(state);const n=s.notes.find(x=>x.id===id)
   if(!n)return{state:s,note:null}
-  n.status='replied';if(hasPrivateLineMarker(reply))n.level='L3';n.reply=stripPrivateMarkersInText(str(reply));n.applied=!!applied;n.repliedAt=nowIso(at);return{state:s,note:n}
+  n.status='replied';if(hasPrivateLineMarker(reply)||hasEmbeddedObjectLevel(reply))n.level='L3';n.reply=stripPrivateMarkersInText(str(reply));n.applied=!!applied;n.repliedAt=nowIso(at);return{state:s,note:n}
 }
 
 // ---------- 检索：字面+bigram，向量只作辅助且有下限 ----------
@@ -909,10 +924,48 @@ export function sessionStartContext(state,opts={}){
 // 旧中期/画像真实形状：midTerm 是 {days:{date:{detail,highlights,events}}}
 // 或数组；profileTraits 是 {traits:[...]} 或数组。备份/迁移共用一处解析。
 // 纯文本行（[重要]/[日期]/引号/{备注} 开头）不误杀；[私密] 升 L3。
+// 宽松对象段（单引号/无引号键形，Python dict repr/旧导出）与
+// 字段碎片（"level": "L3" 普通尾）：提取等级+正文，段外普通
+// 正文保留，不泄漏、不整丢。
+const looseEmbeddedRows=(text,plainRow)=>{
+  const s=str(text);const rows=[];let cursor=0,found=false,invalid=false
+  const pushPlain=chunk=>{
+    const c=str(chunk).trim();if(!c)return
+    // 段外仍是结构碎片（截断对象的 {"content":"私密坏事",）：
+    // 整段不抢救，交调用方丢弃+警告，绝不把碎片按 L1 落库
+    if(/[{[]\s*["']?\w+["']?\s*[:=]/.test(c)
+      ||/["'](?:text|content|summary|body|note|memory)["']\s*[:=]/i.test(c)){invalid=true;return}
+    if(plainRow)rows.push(...plainRow(c))
+    else for(const line of c.split(/\n+/))if(line.trim())rows.push({text:line.trim()})
+  }
+  const segRe=/\{[^{}]*\}|["'](?:privacyLevel|privacy_level|level)["']\s*[:=]\s*["'](?:L3|l3_intimate)["']/gi
+  let m
+  while((m=segRe.exec(s))){
+    const seg=m[0]
+    const levelM=seg.match(/(?:privacyLevel|privacy_level|level|privacy|visibility|category)["']?\s*[:=]\s*["']?(L3|l3_intimate|private|intimate|私密|3\b)/i)
+    const bodyM=seg.match(/(?:text|content|summary|body|note|memory)["']?\s*[:=]\s*(["'])([\s\S]*?)\1/i)
+    if(!levelM&&!bodyM)continue
+    // 正文键在但值未引号/已损坏（{content:私密坏事,level:L3}）：
+    // 不抢救，整段丢弃+警告的旧口径不变
+    if(seg.startsWith('{')&&/(?:text|content|summary|body|note|memory)["']?\s*[:=]/i.test(seg)&&!bodyM)return null
+    found=true
+    pushPlain(s.slice(cursor,m.index))
+    if(invalid)return null
+    const level=levelM?'L3':'L1'
+    const body=bodyM?bodyM[2].trim():''
+    if(body)rows.push(level==='L3'?{text:body,level:'L3'}:{text:body})
+    cursor=m.index+seg.length
+  }
+  if(!found)return null
+  pushPlain(s.slice(cursor))
+  return invalid?null:rows
+}
 const legacyPlainTextRow=row=>{
   if(typeof row!=='string'||!row.trim())return []
   const segments=splitPrivateLines(row)
   if(segments)return segments.map(seg=>seg.level==='L3'?{text:seg.text,level:'L3'}:{text:seg.text})
+  const loose=looseEmbeddedRows(row,null)
+  if(loose)return loose
   return structuredTextLike(row)?[]:[{text:row.trim()}]
 }
 // 内嵌 JSON 对象段 + 段外正文：段外普通正文必须保留，不能
@@ -1876,6 +1929,12 @@ export function collectLegacyMemoryEntries(value,{person='assistant-unknown',lab
       edge(trimmed.slice(cursor),cursor)
       return
     }
+    const loose=looseEmbeddedRows(trimmed,null)
+    if(loose){
+      warn(label+' 字符串含宽松对象/字段碎片（'+owner+'），已抢救解析并迁入 core')
+      for(const r of loose)addEntry(owner,{text:r.text,lifecycle:'active',...(r.level?{level:r.level}:{})})
+      return
+    }
     if(structuredTextLike(trimmed)){
       unresolved=true
       warn(label+'（'+owner+'）字符串含 JSON 结构/L3 标记但无法解析，未抢救到其中记忆，未按原文迁入')
@@ -2149,6 +2208,14 @@ export function parseLatentHarvest(results){
         cursor=segment.end
       }
       walkEdge(trimmed.slice(cursor))
+      return
+    }
+    const looseRows=looseEmbeddedRows(trimmed,null)
+    if(looseRows){
+      for(const r of looseRows){
+        const level=LEVEL_RANK[r.level||'L1']>=LEVEL_RANK[inheritedLevel||'L1']?(r.level||'L1'):(inheritedLevel||'L1')
+        pushOne(row,r.text,level)
+      }
       return
     }
     let privateContinuation=false
