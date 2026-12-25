@@ -304,7 +304,7 @@ test('自主生活只剩工作流，助手自定与用户同卡', () => {
   assert.match(read('src/AndroidSystemSettings.tsx'), /<AppLockSettings\/>/)
   assert.match(layout, /aggregateSettingTabs\[section\]/)
   assert.match(app, /if\(section==='自主生活'\) return <div[^]*?<AutonomyAppLockSettings[^]*?<MoodPulseControls/)
-  assert.match(sections, /'记忆记录','记忆维护',/)
+  assert.match(sections, /'记忆',/)
   assert.match(app, /renderWorkflow=\{\(scope,defaultAssistant\)=><WorkflowPanel/) // 202 lazy 分包
   assert.doesNotMatch(app, /LegacyWorkflowPanel|renderLegacy=/)
   assert.doesNotMatch(app, /scheduled_task_(?:list|create|manage)|\/api\/tasks\/run/)

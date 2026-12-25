@@ -99,7 +99,7 @@ test('215 设置16格十字细线+子页单行顶栏+应用锁去重', () => {
   const sections = read('src/layout/sections.ts')
   const grid = sections.slice(sections.indexOf('settingsGridItems'), sections.indexOf('] as const'))
   assert.deepEqual([...grid.matchAll(/'([^']+)'/g)].map(m => m[1]),
-    ['全局主题','聊天展示','表情包','Token量','模型管理','世界书','MCP','SKILL','记忆记录','记忆维护','生活日常','权限','备份','诊断','工具看板','说明'])
+    ['全局主题','聊天展示','表情包','Token量','模型管理','世界书','MCP','SKILL','记忆','生活日常','权限','备份','诊断','工具看板','说明'])
   assert.match(sections, /'模型管理':\['供应商','生图','语音','听觉'\]/)
   assert.match(sections, /'生活日常':\['工作流','自主生活'\]/)
   const layout = read('src/AppLayout.tsx')

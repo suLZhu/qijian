@@ -61,14 +61,6 @@ export function buildUserContext(settings, extras = {}) {
   return '【用户设定（请始终遵守）】\n' + lines.join('\n')
 }
 
-// 助手只可设置自己的称呼，保留用户已保存的称呼与其他助手数据。
-export function chooseAssistantCallName(settings, assistantId, name) {
-  const value = typeof name === 'string' ? name.trim() : ''
-  if (!assistantId || !value || value.length > 40 || /[\r\n]/.test(value)) throw new Error('称呼需为 1 至 40 个字符的单行文字')
-  const current = settings?.[assistantId] || blankUserSettings()
-  if (str(current.callName)) return { settings, saved: false, name: str(current.callName) }
-  return { settings: { ...(settings || {}), [assistantId]: { ...current, callName: value } }, saved: true, name: value }
-}
 
 // 记忆生成身份规则（整理/画像共用）：不默认性别，摘要用人名。
 export const MEMORY_IDENTITY_RULES = '【身份与代词】不默认任何人的性别：结构化资料确认了代词才用代词，没确认就用人名或「用户」「助手」，不要用他/她猜。摘要与事实里用人名指人。分清发送者（谁说的）、执行者（谁做的）、对象（说的是谁），不要把助手说的话记成用户做的事，也不要反过来。分清原话、已确认事实、推测、计划、玩笑、虚构：推测/计划/玩笑/虚构不当已发生事实写，计划写成计划、玩笑标玩笑。证据冲突时高可信优先：用户亲口确认与手动纠正 > 新证据 > 旧摘要；已有摘要里被纠正过的内容不要被重新生成覆盖回去。代词或称呼写错只逐条核对原话改当前条，不要全局替换（引用原话、第三人称转述里的代词可能本来就对）。'

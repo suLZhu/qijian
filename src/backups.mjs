@@ -83,7 +83,7 @@ export const isWholeBackupKey=key=>!excludedLocalKey(key)&&(key.startsWith('ai-h
 
 export const BACKUP_KINDS = [
   { id: 'models', label: '模型配置', prefix: '模型', desc: '供应商 / 模型 / 绑定 / API Key', keys: ['ai-home.vendors', 'ai-home.modelProfiles', 'ai-home.bindings', 'ai-home.modelConfig', 'ai-home.subscriptions', 'ai-home.apiKey', 'ai-home.routeState', 'ai-home.defaultModel'], serverKeys: true },
-  { id: 'memory', label: '记忆', prefix: '记忆', desc: '所选助手的记忆，含候选与归档', keys: ['ai-home.local.memoryRecords', 'ai-home.memoryAuto', 'ai-home.memoryModels'], keyPrefixes: ['ai-home.memoryAuto.', 'ai-home.memoryModels.', 'ai-home.midTermMemory.', 'ai-home.destroyedIntercept.'], serverMemory: true },
+  { id: 'memory', label: '记忆', prefix: '记忆', desc: '所选助手的记忆，含候选与归档', keys: ['ai-home.local.memoryRecords', 'ai-home.memoryAuto', 'ai-home.memoryModels', 'ai-home.identityCard'], keyPrefixes: ['ai-home.memoryAuto.', 'ai-home.memoryModels.', 'ai-home.midTermMemory.', 'ai-home.destroyedIntercept.', 'ai-home.memoryCore.'], serverMemory: true },
   { id: 'chat', label: '聊天记录', prefix: '聊天', desc: '所选助手的会话、消息与附件，含三人群聊与游戏存档', keys: ['ai-home.conversations', 'ai-home.messages', 'ai-home.activeConversationIds', 'ai-home.candy.v1', FISH_KEY, FISH_PENDING_KEY, TRAVEL_KEY, QUESTIONS_KEY, SNACKS_KEY], keyPrefixes: ['ai-home.companionCircle.chat.v1.', 'ai-home.companionCircle.reply.v1.'] },
   { id: 'world', label: '世界书', prefix: '世界书', desc: '世界书条目 / 助手世界书内容', keys: ['ai-home.worldEntries', 'ai-home.worldbook'] },
   { id: 'mcp', label: 'MCP', prefix: 'MCP', desc: 'MCP 连接 / 本地服务配置', keys: ['ai-home.mcpConnections', 'ai-home.local.mcp', 'ai-home.local.mcpBindings'], serverMcp: true },

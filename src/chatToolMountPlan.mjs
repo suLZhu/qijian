@@ -41,7 +41,7 @@ const groups=[
 ]
 const hints=raw=>String(raw??'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').slice(0,5000)
 function builtin(name){
-  if(['conversation_search','search_history','read_context','search_by_time'].includes(name)||name.startsWith('memory_'))return 'memory'
+  if(name.startsWith('memory_'))return 'memory'
   if(name==='set_alarm')return 'workflow'
   if(name==='get_weather')return 'weather'
   if(name==='web_search'||name==='web_read'||name==='open_web_page')return 'web'
@@ -57,7 +57,6 @@ function builtin(name){
   if(name==='sugar_jar')return 'sugar'
   if(name.startsWith('candy_'))return 'candy'
   if(name==='private_album')return 'album'
-  if(name==='user_choose_call_name')return 'profile'
   return ''
 }
 // 记忆自主维护工具（dbeadd7）是维护面、不是召回面：普通「记得/上次」
@@ -65,15 +64,9 @@ function builtin(name){
 // 它们占满，用户绑定的 Latent 检索与 search_history 反而挤不进来
 // （latent-window-recall 夹具实测）。维护工具只在维护意图或 lookup 时
 // 挂载；memory_search/read 是召回读工具，照常按记忆意图挂。
-const MEMORY_MAINTAIN_TOOLS=new Set(['memory_list','memory_correct','memory_supersede','memory_merge','memory_archive','memory_restore','memory_summary_edit','memory_conflict_scan','memory_reindex','memory_batch_edit','memory_recall_debug'])
+const MEMORY_MAINTAIN_TOOLS=new Set(['memory_supersede','memory_correct','memory_cleanup'])
 const memoryMaintainIntent=/纠正|记错|归档|合并|冲突|召回调试|重建索引|批量|回滚|取代|整理.{0,4}记忆|维护.{0,4}记忆|改.{0,4}记忆|记忆.{0,4}(列表|清单|维护|整理|摘要)|列.{0,4}记忆|记得什么|memory (list|correct|supersede|merge|archive|restore|summary|conflict|reindex|batch|recall)/
-const MEMORY_MAINTAIN_KEYWORDS={
-  memory_list:/列表|清单|列出|记得什么/,memory_correct:/纠正|记错|改错/,
-  memory_supersede:/取代|更新|新值/,memory_merge:/合并|重复/,
-  memory_archive:/归档|收起/,memory_restore:/恢复|回滚|还原/,
-  memory_summary_edit:/摘要/,memory_conflict_scan:/冲突/,
-  memory_reindex:/索引/,memory_batch_edit:/批量/,memory_recall_debug:/召回调试|为什么没召回|没想起来/,
-}
+const MEMORY_MAINTAIN_KEYWORDS={memory_supersede:/取代|更新/,memory_correct:/纠正|记错/,memory_cleanup:/清理|删除|销毁/}
 const readName=/\b(list|search|read|get|find|fetch|query|recall|status|view|preview)\b|查|读|列表/
 const writeName=/\b(create|send|write|add|delete|update|remove|move|save|publish|apply|start|exec|reply|post)\b|写|删|发帖|回帖/
 const taskIntent=/糖果柜|糖罐|代码收藏|GitHub|Git\s*仓库|书房|共读|闹钟|每天|新闻|最新消息|天气怎么样|联网|上网|网上|记得|以前|上次|长期记忆|记下来|查|搜|找|列出|读取|查看|看一下|看一看|打开|回忆|记得|上次.{0,12}说|记不记得|核对|提醒|定时|换|玩|开一局|发帖|回帖|发.{0,5}语音|读给我|创建|新增|新建|挂载|放进|放到|添加到|装到|改|删除|保存|发布|写入|解锁|锁.{0,5}应用|少刷|先别刷|帮我|能不能|给我.{0,6}(?:发|画|做)|\b(?:search|open|create|fetch|read|write|find|list|start|play|set|show)\b/i

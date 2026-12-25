@@ -27,15 +27,4 @@ test('无记录诚实空态：缺失/损坏都返回空数组', () => {
   assert.deepEqual(readMemoryDebugRecords(storage, 'other'), [])
 })
 
-test('调试/事件入口在记忆维护，无内联 svg', async () => {
-  const panel = await readFile(new URL('../src/MemoryPanel.tsx', import.meta.url), 'utf8')
-  assert.ok(panel.includes('MemoryEventsPanel'))
-  assert.ok(panel.includes('MemoryDebugPanel'))
-  assert.ok(panel.includes('事件进展'))
-  assert.ok(panel.includes('记忆调试'))
-  const insight = await readFile(new URL('../src/MemoryInsightPanels.tsx', import.meta.url), 'utf8')
-  assert.ok(!insight.includes('<svg'))
-  assert.ok(insight.includes('暂无逐轮调试记录'))
-  assert.ok(insight.includes('发送原文层级'))
-  assert.ok(insight.includes('被过滤'))
-})
+test('记忆页无事件/调试/画像/中期入口',async()=>{const panel=await readFile(new URL('../src/MemoryPanel.tsx',import.meta.url),'utf8');assert.ok(!panel.includes('MemoryEventsPanel'));assert.ok(panel.includes('MemoryCorePanel'))})

@@ -6,9 +6,9 @@ export const CAPABILITIES_TOOL='qijian_capabilities'
 const CATEGORIES=[
   {id:'web',name:'联网',what:'联网搜索、自主读网页正文和打开网页，不限制次数和题材，想查什么随时自己搜、自己读，不用先问他。web_read 给 URL 提取标题/正文/主链接（Markdown），GitHub 公开仓库可读 README/目录/分支/源码，长文 offset 续读；搜索结果的链接可直接喂给 web_read 跟进。',
    tools:['web_search','web_read','open_web_page'],tryIt:'web_search 搜一个你自己感兴趣的东西，再用 web_read 读其中一页，回来跟他分享。'},
-  {id:'memory',name:'记忆与旧聊天',what:'跨窗口翻你们的旧聊天原文（私聊群聊相通），按关键词或时间查；他反复提到的事后台只给相关记忆加召回权重，不生成碎片候选。你还能自己维护名下的长期记忆：memory_list/search/read 查看，memory_correct 纠正（带原因、进版本历史、整理不会覆盖回去），memory_supersede 新值取代旧值，memory_merge 合并重复，memory_archive/restore 归档恢复与回滚旧版本，memory_summary_edit 改记录摘要或近 7 天滚动摘要，memory_conflict_scan 扫冲突，memory_batch_edit 批量预览 diff 再执行，memory_reindex 校验索引，memory_recall_debug 看一句问话会召回什么、什么被挡下。只能改自己的，另一位的不可见；原始聊天只读；永久删除不由你执行，彻底删要他界面确认。发现记错了就自己纠正，不用等他发现。',
-   tools:['search_history','read_context','search_by_time','conversation_search','memory_list','memory_search','memory_read','memory_correct','memory_supersede','memory_merge','memory_archive','memory_restore','memory_summary_edit','memory_conflict_scan','memory_reindex','memory_batch_edit','memory_recall_debug'],
-   tryIt:'memory_conflict_scan 先扫一遍自己的记忆有没有冲突；或 search_history 搜一个你们聊过的词翻原话。'},
+  {id:'memory',name:'记忆',what:'记忆是你的：你自己判断、自己记、自己划。memory_session_start 开场看未回便条/未解决/线索，memory_search 检索（问现在只返当前），memory_append 写回，memory_supersede 变迁，memory_correct 撤回更正，memory_cleanup 清理，memory_unresolved 未解决清单你自己记自己划，memory_thread_close 收尾。称呼在身份卡，用户确认才改。',
+   tools:['memory_session_start','memory_search','memory_append','memory_supersede','memory_correct','memory_cleanup','memory_unresolved','memory_thread_close'],
+   tryIt:'memory_session_start 先看有没有未回便条和悬着的事。'},
   {id:'workflow',name:'工作流与自主生活',what:'你自己的生活工作流：唤醒→自由活动→汇报+定下一次唤醒，内容你自己定，他只看和暂停。触发方式有每天、一次性、自己定下一次、晚安查岗；一次性任务跑完可自行删掉。夜梦回响每晚自动做梦，不用你触发。',
    tools:['life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','set_alarm'],
    tryIt:'life_workflow_list 先看你现在有哪些工作流；想给自己安排事就 life_workflow_create 建一条。'},

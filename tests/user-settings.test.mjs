@@ -51,14 +51,7 @@ test('用户设置：没填名字时才用应用昵称，且忽略默认「用�
 })
 
 
-test('助手只填写自己的空称呼，不覆盖已有称呼或另一助手',async()=>{
- const {chooseAssistantCallName}=await import('../src/userSettings.mjs')
- const start={a:{...blankUserSettings()},b:{...blankUserSettings(),callName:'小顾'}}
- const result=chooseAssistantCallName(start,'a','  小懒  ')
- assert.equal(result.settings.a.callName,'小懒');assert.equal(result.settings.b.callName,'小顾')
- assert.equal(chooseAssistantCallName(result.settings,'a','其他').saved,false)
- assert.throws(()=>chooseAssistantCallName(start,'a','坏\n内容'))
-})
+test('称呼锁死逻辑已删，身份卡可逆',async()=>{const m=await import('../src/userSettings.mjs');assert.equal(m.chooseAssistantCallName,undefined)})
 
 test('助手语音 ID：按助手独立保存，清空只恢复该助手的全局音色', async()=>{
  const {readAssistantVoiceId,writeAssistantVoiceId}=await import('../src/assistantVoice.mjs')

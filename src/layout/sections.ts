@@ -11,7 +11,7 @@ export const settingsGridItems = [
   '表情包','Token量',
   '模型管理','世界书',
   'MCP','SKILL',
-  '记忆记录','记忆维护',
+  '记忆',
   '生活日常','权限',
   '备份','诊断',
   '工具看板','说明',
@@ -27,6 +27,6 @@ export const aggregateSettingTabs: Record<string, readonly string[]> = {
 
 /** 内容按助手区分、顶栏右侧保留 ⇄ 助手名的页面/页签。 */
 export const assistantSettingTabs = new Set([
-  '聊天展示','世界书','SKILL','记忆记录','记忆维护','权限','工具看板','Token量',
+  '聊天展示','世界书','SKILL','记忆','权限','工具看板','Token量',
   '生图','语音','听觉','自主生活',
 ])

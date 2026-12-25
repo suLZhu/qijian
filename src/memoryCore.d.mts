@@ -1,0 +1,33 @@
+export type IdentityCard={fields:Record<string,string>,bannedCallNames:string[],history:any[],proposals:any[]}
+export type MemoryState={records:any[],unresolved:any[],threads:any[],notes:any[],tombstones:any[],surfaced:Record<string,number>}
+export declare function blankIdentityCard():IdentityCard
+export declare function normalizeIdentityCard(raw:unknown):IdentityCard
+export declare function migrateIdentityFromUserSettings(perAssistant:any,roomName?:string):{card:IdentityCard,conflicts:any[]}
+export declare function setIdentityField(card:any,field:string,value:string,opts?:any):any
+export declare function banCallName(card:any,name:string,opts?:any):any
+export declare function revertIdentityField(card:any,field:string):any
+export declare function proposeIdentity(card:any,field:string,value:string,opts?:any):any
+export declare function decideProposal(card:any,id:string,accept:boolean):any
+export declare function identityContext(card:any):string
+export declare function parseIdentityCorrection(text:string):any
+export declare function applyIdentityCorrection(card:any,text:string,opts?:any):any
+export declare function scanCorrectionSources(opts:any):any[]
+export declare function blankMemoryState():MemoryState
+export declare function normalizeMemoryState(raw:unknown):MemoryState
+export declare function appendRecord(state:any,opts:any):any
+export declare function supersedeRecord(state:any,id:string,opts:any):any
+export declare function correctRecord(state:any,id:string,opts:any):any
+export declare function cleanupRecord(state:any,id:string,opts?:any):any
+export declare function restoreRecord(state:any,id:string):any
+export declare function unresolvedOp(state:any,opts:any):any
+export declare function threadClose(state:any,opts:any):any
+export declare function addNote(state:any,opts:any):any
+export declare function replyNote(state:any,id:string,opts:any):any
+export declare function searchRecords(state:any,opts?:any):any[]
+export declare function surfaceRecords(state:any,opts?:any):any
+export declare function sessionStart(state:any,opts?:any):any
+export declare function sessionStartContext(state:any,opts?:any):string
+export declare function migrateLegacyToCore(opts?:any):any
+export const MEMORY_TOOLS:any[]
+export declare function runMemoryTool(state:any,name:string,args?:any,ctx?:any):any
+export const IDENTITY_FIELDS:string[]

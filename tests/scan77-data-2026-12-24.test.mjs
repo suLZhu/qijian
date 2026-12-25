@@ -28,7 +28,6 @@ import {
 import { makeBackupEnvelope } from '../src/backups.mjs'
 import { FISH_KEY } from '../src/fishpond.mjs'
 import { readLocalState, warmupIdbState, __resetIdbStateForTests } from '../src/idbStateStore.mjs'
-import { runMemorySelfTool } from '../src/memorySelfTools.mjs'
 import { takeDreamTrace } from '../src/nightDream.mjs'
 import { saveBackupFile } from '../src/nativeSystem.mjs'
 import { saveCustomAssets, __resetAssetStoreForTests, CUSTOM_ASSETS_FINGERPRINT_KEY } from '../src/assetStore.mjs'
@@ -378,28 +377,6 @@ test('P2 工具策略损坏：GET/PUT 明示 code，确认修复保留原文后�
 })
 
 // ── P2 恢复闸假成功/重复注入 ──
-test('P2 reindex 状态落盘失败如实报 persisted:false，写闸期间不启动不假成功', async () => {
-  const store = { read: async () => [], write: async () => {} }
-  const quotaStorage = memStorage({}, { failKeys: () => true })
-  const started = await runMemorySelfTool('memory_reindex', { operation: 'start' },
-    { assistantId: 'scan77-reindex-a', store, storage: quotaStorage, awaitReindex: true })
-  assert.equal(started.ok, true)
-  assert.equal(started.job.status, 'done')
-  assert.equal(started.job.persisted, false, '状态没落盘必须明示')
-  assert.match(started.note, /未能落盘/)
-  const status = await runMemorySelfTool('memory_reindex', { operation: 'status' },
-    { assistantId: 'scan77-reindex-a', store, storage: quotaStorage })
-  assert.equal(status.job.status, 'done', '本会话 status 查得到，不报无任务')
-  assert.equal(status.job.persisted, false)
-
-  const release = acquireRestoreWriteGate('备份恢复')
-  try {
-    const gated = await runMemorySelfTool('memory_reindex', { operation: 'start' },
-      { assistantId: 'scan77-reindex-b', store, storage: memStorage() })
-    assert.equal(gated.ok, false)
-    assert.equal(gated.job.status, 'not-started')
-  } finally { release() }
-})
 
 test('P2 梦痕消耗标记写不进就不注入，不重复注入；能写时只注入一次', () => {
   const now = Date.now()

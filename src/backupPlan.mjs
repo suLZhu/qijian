@@ -49,7 +49,7 @@ export function categoryOfLocalKey(key) {
   if (inKind(text, MEMORY) || text.startsWith('ai-home.memory')
     || text.startsWith('ai-home.profileTraits.')
     || text.startsWith('ai-home.destroyedIntercept.')
-    || text.startsWith('ai-home.fixedMemory')) return 'memory'
+    || text==='ai-home.identityCard' || text.startsWith('ai-home.memoryCore.')) return 'memory'
   if (inKind(text, WORLD) || inKind(text, MCP) || text.startsWith('ai-home.skills.')
     || text.startsWith('ai-home.toolPolicies.') || text.startsWith('ai-home.toolMount.')
     || text === 'ai-home.chatPool' || text === 'ai-home.toolCalls.v1') return 'world'

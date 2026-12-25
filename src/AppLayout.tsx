@@ -72,7 +72,7 @@ const rootPages=[['home','主页'],['phone','小手机']] as const
 const settingsIcons:Record<SettingsSection,ComponentType<IconProps>>={
   '全局主题':IconPalette,'聊天展示':IconChat,'表情包':IconEmoji,'Token量':IconChart,
   '模型管理':IconDatabase,'世界书':IconBook,'MCP':IconPlug,'SKILL':IconSparkles,
-  '记忆记录':IconMemory,'记忆维护':IconGear,'生活日常':IconWorkflow,'权限':IconShield,
+  '记忆':IconMemory,'生活日常':IconWorkflow,'权限':IconShield,
   '备份':IconArchive,'诊断':IconActivity,'工具看板':IconGrid,'说明':IconInfo,
 }
 const MAIN_WINDOW_KEY='ai-home.home.mainWindow.v1'
@@ -807,7 +807,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const paperSlot=view==='settings'?(reliefPosition?'settings-'+reliefPosition:'settings'):
     view==='memory-space'?(memoryTab==='dream'?'dream':'memory'):view==='phone'&&phoneApp?'phone-app':view
   // 冻结主题的纸面槽仍按旧分组名登记（皮肤回来时映射，不删主题数据）。
-  const legacyArtSection:Record<string,string>={'全局主题':'外观与主题','聊天展示':'外观与主题','表情包':'外观与主题','Token量':'外观与主题','模型管理':'供应商与订阅','世界书':'世界书与 MCP','MCP':'世界书与 MCP','SKILL':'世界书与 MCP','记忆记录':'记忆管理','记忆维护':'记忆管理','生活日常':'工作流','权限':'工具箱','备份':'工具箱','诊断':'工具箱','工具看板':'工具箱','说明':'工具箱'}
+  const legacyArtSection:Record<string,string>={'全局主题':'外观与主题','聊天展示':'外观与主题','表情包':'外观与主题','Token量':'外观与主题','模型管理':'供应商与订阅','世界书':'世界书与 MCP','MCP':'世界书与 MCP','SKILL':'世界书与 MCP','记忆':'记忆管理','生活日常':'工作流','权限':'工具箱','备份':'工具箱','诊断':'工具箱','工具看板':'工具箱','说明':'工具箱'}
   const settingsArt=section?SETTINGS_THEME_PAPER_SLOTS[legacyArtSection[section]||section]:undefined
   const tabArt=SETTINGS_THEME_TAB_PAPER_SLOTS[props.vendorPageTitle&&section==='模型管理'?props.vendorPageTitle:currentSettingsTab==='表情包'?'表情包管理':currentSettingsTab==='工具看板'?'工具':currentSettingsTab]
   const settingsPaper=ENABLE_THEME_SKINS&&settingsArt?(tabArt?`var(--paper-${tabArt},var(--paper-${settingsArt}))`:`var(--paper-${settingsArt})`):undefined
