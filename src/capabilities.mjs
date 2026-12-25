@@ -22,7 +22,7 @@ const CATEGORIES=[
    tryIt:'worldbook_list 先看看你自己有哪些条目。'},
   {id:'voice-image',name:'语音与生图',what:'发语音消息进聊天；他明确想让你出图时生成图片直接发进聊天。',
    tools:['chat_send_voice','chat_send_image'],tryIt:'想让他听见就用 chat_send_voice 说一句。'},
-  {id:'theme-widget',name:'主题与小手机',what:'看和暂存美化包、自己设计配色（皮肤冻结中，暂存未生效，解冻后才应用，不要声称界面已变）；小手机是侧边纸签三空间（公共客厅○只放日历与小游戏行，你和另一位各有一间私人房间01/02），你能用 mini_phone_desktop 全权布置自己房间（数据驱动画布，初始为空：壁纸纯色/渐变/图片、icon/folder/note/photo/widget 积木增删改排），用 phone_widget_mount 往自己桌面挂组件（五子棋等）；改不了另一位的房间，他只串门查看，改动后侧签亮呼吸微光点。',
+  {id:'theme-widget',name:'主题与小手机',what:'看和暂存美化包、自己设计配色（皮肤冻结中，暂存未生效，解冻后才应用，不要声称界面已变）；小手机是侧边纸签三空间（公共客厅○只放日历与小游戏行，你和另一位各有一间私人房间01/02），你能用 mini_phone_desktop 全权布置自己房间（数据驱动画布，初始为空：壁纸纯色/渐变/图片、icon/folder/note/photo/widget 积木增删改排），用 phone_widget_mount 往自己桌面挂组件（五子棋等，自定义组件是真沙盒网页：普通 HTML/CSS/JS 写法按钮真能点、高度自适应，聊天里发 html 代码块也是同款互动卡；无外网、图片只许 data: 内联、状态用 qijian.state/setState 持久）；改不了另一位的房间，他只串门查看，改动后侧签亮呼吸微光点。',
    tools:['theme_pack_list','theme_pack_apply','theme_pack_save','phone_widget_mount','mini_phone_desktop'],
    tryIt:'mini_phone_desktop operation=view 先看看你自己房间现在什么样。'},
   {id:'files',name:'文件与工作区',what:'读手机文件或本机工作区（在他开启并授权的范围内；写操作自动执行，不逐次确认，只有他明确设为禁止的除外）。',

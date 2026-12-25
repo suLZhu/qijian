@@ -27,7 +27,7 @@
 .qj-preview .chat-widget{
   position:relative;box-sizing:border-box;inline-size:min(100%,19rem);min-inline-size:0;max-inline-size:100%;
   color:var(--play-ink);background:var(--play-paper);border:1px solid var(--play-line);
-  border-radius:12px 4px 11px 5px;box-shadow:var(--play-shadow);
+  border-radius:16px;box-shadow:none;
   overflow:hidden;
 }
 .qj-preview .chat-widget[open]{inline-size:min(100%,25rem)}
@@ -35,7 +35,7 @@
 body.qj-base .qj-preview .chat-widget>summary,.qj-preview .chat-widget>summary{
   display:flex;align-items:center;gap:8px;min-block-size:48px;box-sizing:border-box;cursor:pointer;
   padding:8px 12px;list-style:none;color:var(--play-ink);
-  background:linear-gradient(117deg,var(--play-note),var(--play-paper) 75%);
+  background:transparent;
   font-size:var(--type-item);font-weight:650;line-height:1.4;text-align:start;
 }
 .qj-preview .chat-widget>summary::-webkit-details-marker{display:none}
@@ -47,11 +47,12 @@ body.qj-base .qj-preview .chat-widget>summary,.qj-preview .chat-widget>summary{
   mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 4.5 Q10 1.5 19.5 4.5 L20 19.5 Q14 21 4 19.5Z M4 9l16 .4 M4 15l16 .4 M10 4l-.4 16 M15 4l-.4 16'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 .qj-preview .chat-widget>summary:focus-visible{outline:2px solid var(--play-accent);outline-offset:-3px}
-.qj-preview .chat-widget[open]>summary{border-bottom:1px dashed var(--play-line)}
+.qj-preview .chat-widget[open]>summary{border-bottom:1px solid var(--play-line)}
 /* Generic custom widget iframe gets its original dimensions/format. Only
    native boards and the recovery card receive an inset paper margin. */
 .qj-preview .chat-widget>.chat-widget-body:has(.qj-gomoku,.qj-widget-broken){box-sizing:border-box;min-inline-size:0;padding:8px}
-.qj-preview .chat-widget>.chat-widget-body .phone-custom-widget{min-inline-size:0;max-inline-size:100%}
+.qj-preview .chat-widget>.chat-widget-body .phone-custom-widget{min-inline-size:0;max-inline-size:100%;height:auto;border-bottom:0}
+.qj-preview .chat-widget .qj-sandbox-card{border:0;border-radius:0;background:transparent}
 
 /* Native board shared by the small phone and chat: realistic dark/light stones
    on every skin, an indicated last move, and no extra layer over hit targets. */
@@ -64,12 +65,12 @@ body.qj-base .qj-preview .chat-widget>summary,.qj-preview .chat-widget>summary{
 }
 body.qj-base .qj-preview .qj-gomoku-bar>button,.qj-preview .qj-gomoku-bar>button{
   min-block-size:38px;padding:4px 9px;box-sizing:border-box;border:1px solid var(--play-line)!important;
-  border-radius:7px 3px 7px 4px!important;background:var(--play-note);background-image:none;color:var(--play-ink);
+  border-radius:10px!important;background:var(--play-note);background-image:none;color:var(--play-ink);
   font-size:var(--type-caption);line-height:1.35;max-inline-size:100%;white-space:normal;
 }
 .qj-preview .qj-gomoku-board{
   inline-size:100%;box-sizing:border-box;aspect-ratio:1;border:1px solid var(--play-line);
-  border-radius:4px 8px 5px 6px;background:
+  border-radius:12px;background:
     repeating-linear-gradient(8deg,transparent 0 9px,color-mix(in srgb,var(--play-grid) 6%,transparent) 9px 10px),
     linear-gradient(130deg,var(--play-note),var(--play-paper) 78%);
   box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--play-grid) 16%,transparent);
@@ -95,7 +96,7 @@ body.qj-base .qj-preview .qj-gomoku-bar>button,.qj-preview .qj-gomoku-bar>button
 }
 .qj-preview .qj-gomoku-comment{
   position:relative;margin:0 0 8px;padding:7px 9px;border-inline-start:2px solid var(--play-accent);
-  background:var(--play-note);color:var(--play-ink);border-radius:0 7px 3px 0;line-height:1.55;
+  background:var(--play-note);color:var(--play-ink);border-radius:10px;line-height:1.55;
 }
 .qj-preview .qj-gomoku>[role=alert]{font-size:var(--type-caption);overflow-wrap:anywhere;margin:6px 0}
 .qj-preview .qj-gomoku-board .qj-gomoku-cell:focus-visible{outline:2px solid var(--focus-ring,var(--play-accent));outline-offset:-2px;z-index:2}
@@ -104,23 +105,16 @@ body.qj-base .qj-preview .qj-gomoku-bar>button,.qj-preview .qj-gomoku-bar>button
    paper slips, preserve exactly the original disabled/pressed semantics. */
 .qj-preview .qj-taglet-card{
   position:relative;min-inline-size:0;max-inline-size:100%;
-  padding:15px 11px 12px;border:1px solid var(--play-line);
-  border-radius:4px 14px 6px 11px;background:
-    linear-gradient(135deg,var(--play-note),var(--play-paper) 48%);
-  color:var(--play-ink);box-shadow:var(--play-shadow);
+  padding:14px 12px 12px;border:1px solid var(--play-line);
+  border-radius:16px;background:var(--play-paper);
+  color:var(--play-ink);box-shadow:none;
 }
-.qj-preview .qj-taglet-card::before{
-  content:"";position:absolute;inline-size:28px;block-size:7px;inset-block-start:-3px;inset-inline-start:16px;
-  transform:rotate(-3deg);border-radius:1px;background:color-mix(in srgb,var(--play-accent) 47%,var(--play-paper));
-  opacity:.85;pointer-events:none;
-}
-.qj-preview .qj-taglet-card:is(.qj-taglet-confirm)::before{inset-inline-start:auto;inset-inline-end:20px;transform:rotate(4deg)}
 .qj-preview :is(.qj-taglet-question,.qj-taglet-confirm-title){color:var(--play-ink);margin-block-end:9px}
 .qj-preview .qj-taglet-card :is(.qj-taglet-confirm-note,.qj-taglet-confirm-meta,.qj-taglet-resolved-note){color:var(--play-soft)}
 .qj-preview .qj-taglet-choices{gap:7px;counter-reset:play-choices}
 body.qj-base .qj-preview .qj-taglet-choice,.qj-preview .qj-taglet-choice{
   counter-increment:play-choices;justify-content:flex-start;gap:8px;box-sizing:border-box;min-block-size:44px;min-inline-size:0;
-  border:1px solid var(--play-line);border-radius:7px 4px 8px 4px!important;
+  border:1px solid var(--play-line);border-radius:12px!important;
   background:var(--play-paper);color:var(--play-ink);padding:7px 8px;
 }
 .qj-preview .qj-taglet-choice::before{
@@ -134,7 +128,7 @@ body.qj-base .qj-preview .qj-taglet-choice,.qj-preview .qj-taglet-choice{
 .qj-preview .qj-taglet-card.is-resolved .qj-taglet-choice:not(.is-picked){opacity:.72}
 body.qj-base .qj-preview .qj-taglet-pill,.qj-preview .qj-taglet-pill{
   min-block-size:40px;min-inline-size:0;border:1px solid var(--play-line);
-  border-radius:2px 10px 5px 10px!important;
+  border-radius:12px!important;
   color:var(--play-ink);background:var(--play-paper);box-shadow:none;padding:7px 11px;
 }
 .qj-preview .qj-taglet-pill:not(:disabled)::after{
@@ -146,7 +140,7 @@ body.qj-base .qj-preview .qj-taglet-pill,.qj-preview .qj-taglet-pill{
 body.qj-base .qj-preview .qj-taglet-confirm-actions>button,.qj-preview .qj-taglet-confirm-actions>button{
   min-inline-size:min(96px,100%);min-block-size:44px;max-inline-size:100%;padding:7px 8px;
   border:1px solid var(--play-line);background:var(--play-paper);color:var(--play-ink);
-  border-radius:8px 4px 8px 4px!important;
+  border-radius:12px!important;
 }
 body.qj-base .qj-preview .qj-taglet-confirm-actions>.qj-taglet-confirm-yes,.qj-preview .qj-taglet-confirm-actions>.qj-taglet-confirm-yes{
   background:var(--play-note);border-color:var(--play-accent);font-weight:650;
@@ -158,7 +152,7 @@ body.qj-base .qj-preview .qj-taglet-confirm-actions>.qj-taglet-confirm-yes,.qj-p
    or game result is duplicated into model-visible text. */
 .qj-preview .fish-chat-notice{
   color:var(--play-ink);opacity:1;background:var(--play-paper);
-  border:1px dashed var(--play-line);border-radius:12px 4px 12px 6px;
+  border:1px solid var(--play-line);border-radius:16px;
   padding:5px 13px;line-height:1.5;max-inline-size:calc(100% - 16px);
   overflow-wrap:anywhere;font-size:var(--type-meta);letter-spacing:.2px;box-shadow:var(--play-shadow);
 }

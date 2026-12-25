@@ -2,6 +2,7 @@ import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {setTimeout as delay} from 'node:timers/promises'
 import puppeteer from 'puppeteer-core'
+import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'
 const port=4198
 const origin='http://127.0.0.1:'+port
 const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:'inherit'})
@@ -12,8 +13,10 @@ try{
     assert(attempt<60&&server.exitCode===null,'Verification server did not start')
     await delay(200)
   }
-  browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']})
+  const executablePath=process.env.CHROME_BIN||'/usr/bin/google-chrome'
+  browser=await puppeteer.launch({executablePath,pipe:isSandboxChrome(executablePath),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']})
   const page=await browser.newPage()
+  await installSandboxProxy(page,executablePath)
   await page.setViewport({width:393,height:852})
   page.setDefaultTimeout(12000)
   const errors=[]
@@ -105,7 +108,7 @@ try{
   assert.equal((await events()).filter(row=>row.game==='custom').length,1,'Synthetic clicks cannot spend model access')
   await sandbox.click('[data-action=tap]')
   await sandbox.waitForFunction(()=>document.querySelector('[data-output=result]')?.textContent==='已结束')
-  assert.equal(await sandbox.$eval('[data-output=status]',el=>el.textContent),'<b>按严格文本下发</b>')
+  await sandbox.waitForFunction(()=>document.querySelector('[data-output=status]')?.textContent==='<b>按严格文本下发</b>',{timeout:5000})
   assert.equal(await sandbox.$('[data-output=status] b'),null,'A model command must not create markup')
   assert.deepEqual((await events()).filter(row=>row.game==='custom').map(row=>row.kind),['app_opened','user_action','game_finished'])
   await page.evaluate(()=>window.widgetFixture.mount(true,false))

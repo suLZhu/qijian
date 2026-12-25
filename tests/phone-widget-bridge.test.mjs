@@ -5,7 +5,7 @@ import {chooseOfflineWhiteMove,gomokuBridgeState,gomokuWhiteCell,readGomokuBridg
 
 test('sandbox 互动只接受当前 iframe、空源与本轮 capability，限制事件及纯数据',()=>{
   const source={},token='frame-token'
-  const payload={channel:'qijian-widget-realtime-v1',token,kind:'user_action',action:'落子',clickId:1,id:1,state:{cell:[4,6]}}
+  const payload={channel:'qijian-sandbox-v2',token,kind:'realtime',event:'user_action',action:'落子',clickId:1,id:1,state:{cell:[4,6]}}
   assert.deepEqual(parseWidgetRealtimeMessage({data:payload,origin:'null',source},source,token),{kind:'user_action',action:'落子',clickId:1,id:1,state:{cell:[4,6]}})
   assert.equal(parseWidgetRealtimeMessage({data:payload,origin:'https://else.invalid',source},source,token),null)
   assert.equal(parseWidgetRealtimeMessage({data:payload,origin:'null',source:{}},source,token),null)

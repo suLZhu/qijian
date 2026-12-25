@@ -1,15 +1,13 @@
-import {useLayoutEffect,useMemo,useRef,useState} from 'react'
-import {openExternalUrl,openWidgetBrowser} from '../nativeSystem.mjs'
-import {confirmDialog,alertDialog} from '../uiDialog'
-import createDOMPurify from 'dompurify'
-import {handleWidgetRequest,widgetMessage,widgetStorageKey} from '../widgetContext.mjs'
-import {normalizeSandboxConfig,prepareSandboxMarkup,sandboxDocument,widgetLinkMessage} from '../sandboxWidget.mjs'
-import {normalizeWidgetCommand,parseWidgetRealtimeMessage,runWidgetJob,type WidgetBridge,type WidgetEventKind,type WidgetJson,type WidgetUpdateCommand} from '../phoneWidgetBridge.mjs'
+import {useEffect,useMemo,useRef,useState} from 'react'
+import {handleWidgetRequest,widgetStorageKey} from '../widgetContext.mjs'
+import {normalizeSandboxConfig} from '../sandboxCard.mjs'
+import {normalizeWidgetCommand,normalizeWidgetState,runWidgetJob,type WidgetBridge,type WidgetEventKind,type WidgetJson,type WidgetUpdateCommand} from '../phoneWidgetBridge.mjs'
 import {centralSet} from '../centralWriteGate.mjs'
+import {SandboxCard} from '../SandboxCard'
 
-// RichText has its own stricter policy and global hooks. Do not share their purifier.
-const widgetPurifier=createDOMPurify(window)
-const realtimeChannel='qijian-widget-realtime-v1'
+// 自定义微件与聊天 HTML 卡共用真沙盒（SandboxCard）：JS 在卡内 DOM 里跑，
+// 普通网页写法与旧 data-action 协议都通。本文件只留微件特有部分：
+// 存档范围、realtime 授权与回传、助手指令下发。
 const commandChanged='qijian:widget-command'
 const requests=new Map<string,Set<AbortController>>()
 let requestClock=0
@@ -22,16 +20,22 @@ function readInteraction(key:string,config:string):CachedInteraction|null{
     return {config,opened:true,at:value.at,command:normalizeWidgetCommand(value.command,'custom')||undefined}
   }catch{return null}
 }
+function readInitialState(person:string,id:string):Record<string,unknown>{
+  try{
+    const saved=JSON.parse(localStorage.getItem(widgetStorageKey(person,id))||'{}')
+    if(!saved||typeof saved!=='object'||Array.isArray(saved))return {}
+    const snapshot=saved.qijianState&&typeof saved.qijianState==='object'&&!Array.isArray(saved.qijianState)?saved.qijianState:{}
+    return {...saved,...snapshot}
+  }catch{return {}}
+}
 
 type WidgetProps={person:string;id:string;state:Record<string,unknown>;onEvent?:WidgetBridge}
 export function CustomSandboxWidget(props:WidgetProps){
   // Two assistants may have identical component IDs and config. Never reuse
-  // the same Worker (with its old context) across either scope boundary.
+  // the same card (with its old context) across either scope boundary.
   return <WidgetFrame key={JSON.stringify([props.person,props.id])} {...props}/>
 }
-function WidgetFrame({person,id,state,onEvent}:WidgetProps) {
-  const container=useRef<HTMLDivElement>(null)
-  const frame=useRef<HTMLIFrameElement>(null)
+function WidgetFrame({person,id,state,onEvent}:WidgetProps){
   const callback=useRef(onEvent)
   callback.current=onEvent
   const key=widgetStorageKey(person,id)
@@ -41,136 +45,102 @@ function WidgetFrame({person,id,state,onEvent}:WidgetProps) {
   const [interactiveGrant,setInteractiveGrant]=useState(()=>readGrant(interactiveGrantKey))
   const canInteract=config.realtime===true&&!!onEvent
   const interactive=canInteract&&interactiveGrant===configKey
-  const [theme,setTheme]=useState<Record<string,string>|null>(null)
-  const themeKey=JSON.stringify(theme)
-  const token=useMemo(()=>crypto.randomUUID(),[configKey,themeKey])
   const sessionId=useMemo(()=>crypto.randomUUID(),[configKey])
+  const initialState=useMemo(()=>readInitialState(person,id),[person,id,configKey])
+  const [commands,setCommands]=useState<WidgetUpdateCommand[]>([])
+  const seenCommandAtRef=useRef(0)
+  const seenRef=useRef(new Set<string>())
+  const receivedRef=useRef(0)
+  const lastUserActionRef=useRef(0)
+  const inFlightRef=useRef(0)
+  const sharedContextRef=useRef<ReturnType<typeof handleWidgetRequest>|undefined>(undefined)
   const nextTime=()=>requestClock=Math.max(Date.now(),requestClock+1)
-  useLayoutEffect(()=>{
-    const shell=container.current?.closest('.qj-preview') || document.documentElement
-    const root=container.current?.closest('.assistant-theme-scope') || shell
-    const standalone=!!container.current?.closest('.phone-open-widget')
-    const themeTokens={ink:'text-primary',surface:'bg-surface',panel:'surface-elevated',accent:'accent-color',line:'border-color',field:'bg-subtle',muted:'text-secondary',radius:'radius-control'}
-    const refresh=()=>{
-      const css=getComputedStyle(root)
-      const next=Object.fromEntries(Object.entries(themeTokens).map(([key,alias])=>
-        ['--'+key,(css.getPropertyValue('--'+alias)||css.getPropertyValue('--'+key)).trim()]).filter(([,value])=>value&&value!=='transparent'))
-      next['--font-family']=css.fontFamily
-      if(standalone) next['--widget-page-background']='transparent'
-      setTheme(old=>JSON.stringify(old)===JSON.stringify(next)?old:next)
-    }
-    refresh()
-    const observer=new MutationObserver(refresh)
-    for(const element of new Set([root,shell,document.documentElement])){
-      observer.observe(element,{attributes:true,attributeFilter:['style','class','data-theme']})
-    }
-    return ()=>observer.disconnect()
-  },[])
-  const markup=useMemo(()=>prepareSandboxMarkup(config.html,(markup,options)=>widgetPurifier.sanitize(markup,options)),[config.html])
-  const srcDoc=useMemo(()=>theme?sandboxDocument({...config,token,theme,...markup}):null,[config,token,theme,markup])
 
-  const restoreCommand=()=>{
-    if(!interactive||readGrant(interactiveGrantKey)!==configKey)return
-    const saved=readInteraction(runtimeKey,configKey)
-    if(saved?.command)frame.current?.contentWindow?.postMessage({channel:realtimeChannel,token,kind:'command',command:saved.command},'*')
+  const relay=(kind:WidgetEventKind,action:string|undefined,value:WidgetJson,sequence:string)=>{
+    const bridge=callback.current
+    if(!bridge||!interactive||readGrant(interactiveGrantKey)!==configKey)return
+    const at=nextTime()
+    void runWidgetJob(runtimeKey+':'+kind,async()=>{
+      if(readGrant(interactiveGrantKey)!==configKey)return
+      const controller=new AbortController()
+      const current=requests.get(runtimeKey)??new Set()
+      current.add(controller)
+      requests.set(runtimeKey,current)
+      let timeout:ReturnType<typeof setTimeout>|undefined
+      try{
+        const expires=new Promise<never>((_,reject)=>{
+          timeout=setTimeout(()=>controller.abort(Error('微件互动等待超时')),12000)
+          controller.signal.addEventListener('abort',()=>reject(controller.signal.reason),{once:true})
+        })
+        const response=await Promise.race([bridge({kind,game:'custom',person,widgetId:id,sessionId,eventId:sessionId+':'+sequence,action,state:value},controller.signal),expires])
+        if(readGrant(interactiveGrantKey)!==configKey||controller.signal.aborted)return
+        const next=normalizeWidgetCommand(response,'custom')
+        const previous=readInteraction(runtimeKey,configKey)
+        if(previous&&previous.at>at)return
+        centralSet(localStorage,runtimeKey,JSON.stringify({config:configKey,opened:true,at,command:next||previous?.command}))
+        if(next){
+          seenCommandAtRef.current=Math.max(seenCommandAtRef.current,at)
+          setCommands(old=>[...old,next])
+          window.dispatchEvent(new CustomEvent(commandChanged,{detail:runtimeKey}))
+        }
+      }finally{
+        clearTimeout(timeout)
+        current.delete(controller)
+        if(!current.size)requests.delete(runtimeKey)
+      }
+    }).catch(()=>{})
   }
-  useLayoutEffect(()=>{
-    if(!srcDoc)return
-    let active=true, inFlight=0,lastUserAction=0,received=0
-    const seen=new Set<string>()
-    const linkPrompt=new AbortController()
-    let askingLink=false
-    function relay(kind:WidgetEventKind,action:string|undefined,value:WidgetJson,sequence:string){
-      const bridge=callback.current
-      if(!bridge||!interactive||readGrant(interactiveGrantKey)!==configKey)return
-      const at=nextTime()
-      void runWidgetJob(runtimeKey+':'+kind,async()=>{
-        if(readGrant(interactiveGrantKey)!==configKey)return
-        const controller=new AbortController()
-        const current=requests.get(runtimeKey)??new Set()
-        current.add(controller)
-        requests.set(runtimeKey,current)
-        let timeout:ReturnType<typeof setTimeout>|undefined
-        try{
-          const expires=new Promise<never>((_,reject)=>{
-            timeout=setTimeout(()=>controller.abort(Error('微件互动等待超时')),12000)
-            controller.signal.addEventListener('abort',()=>reject(controller.signal.reason),{once:true})
-          })
-          const response=await Promise.race([bridge({kind,game:'custom',person,widgetId:id,sessionId,eventId:sessionId+':'+sequence,action,state:value},controller.signal),expires])
-          if(readGrant(interactiveGrantKey)!==configKey||controller.signal.aborted)return
-          const command=normalizeWidgetCommand(response,'custom')
-          const previous=readInteraction(runtimeKey,configKey)
-          if(previous&&previous.at>at)return
-          centralSet(localStorage,runtimeKey,JSON.stringify({config:configKey,opened:true,at,command:command||previous?.command}))
-          if(command)window.dispatchEvent(new CustomEvent(commandChanged,{detail:runtimeKey}))
-        }finally{
-          clearTimeout(timeout)
-          current.delete(controller)
-          if(!current.size)requests.delete(runtimeKey)
-        }
-      }).catch(()=>{})
-    }
+  const relayRef=useRef(relay)
+  relayRef.current=relay
+
+  useEffect(()=>{
+    if(!interactive)return
     const publishSaved=(event?:CustomEvent<string>)=>{
-      if(!active||(event&&event.detail!==runtimeKey)||readGrant(interactiveGrantKey)!==configKey)return
-      restoreCommand()
-    }
-    let sharedContext:ReturnType<typeof handleWidgetRequest>|undefined
-    const listen=(event:MessageEvent)=>{
-      const target=frame.current?.contentWindow
-      if(!target)return
-      const url=widgetLinkMessage(event,target,token,markup.links)
-      if(url){
-        if(askingLink)return
-        askingLink=true
-        void confirmDialog({title:'打开外部网页',message:url,confirmLabel:'在浏览器打开'},linkPrompt.signal).then(confirmed=>{
-          if(!active||!confirmed)return
-          if(openWidgetBrowser(url)||openExternalUrl(url))return
-          const link=document.createElement('a')
-          link.href=url
-          link.target='_blank'
-          link.rel='noopener noreferrer'
-          link.click()
-        }).catch(()=>{if(active)void alertDialog('无法打开外部网页，请在浏览器手动打开。')}).finally(()=>{askingLink=false})
-        return
+      if(event&&event.detail!==runtimeKey)return
+      if(readGrant(interactiveGrantKey)!==configKey)return
+      const saved=readInteraction(runtimeKey,configKey)
+      if(saved?.command&&saved.at>seenCommandAtRef.current){
+        seenCommandAtRef.current=saved.at
+        setCommands(old=>[...old,saved.command!])
       }
-      const request=widgetMessage(event,target,token)
-      if(request){
-        if(inFlight>=8){
-          target.postMessage({channel:'qijian-widget-v1',token,id:request.id,ok:false,error:'微件请求太多，请稍后重试'},'*')
-          return
-        }
-        inFlight++
-        const respond=(ok:boolean,value:unknown)=>{if(active)target.postMessage({channel:'qijian-widget-v1',token,id:request.id,ok,...(ok?{value}:{error:String(value)})},'*')}
-        const resolve=()=>handleWidgetRequest(request,{person,id,approved:true})
-        const work=request.op==='context'
-          ? (sharedContext??=resolve().finally(()=>{sharedContext=undefined}))
-          : resolve()
-        void work.then(value=>respond(true,value),error=>respond(false,error instanceof Error?error.message:'微件请求失败')).finally(()=>inFlight--)
-        return
-      }
-      if(!interactive)return
-      const incoming=parseWidgetRealtimeMessage(event,target,token)
-      if(!incoming)return
-      const click=incoming.clickId+':'+incoming.kind
-      if(seen.has(click)||received>=80)return
-      received++
-      seen.add(click)
-      const now=Date.now()
-      if(incoming.kind==='user_action'&&now-lastUserAction<600)return
-      if(incoming.kind==='user_action')lastUserAction=now
-      relay(incoming.kind,incoming.action,incoming.state,token+':'+click)
     }
-    const receiveCommand=(event:Event)=>publishSaved(event as CustomEvent<string>)
-    window.addEventListener('message',listen)
-    window.addEventListener(commandChanged,receiveCommand)
-    if(interactive){
-      if(!readInteraction(runtimeKey,configKey))relay('app_opened',undefined,null,'open')
-      else publishSaved()
-    }
-    return()=>{active=false;linkPrompt.abort();window.removeEventListener('message',listen);window.removeEventListener(commandChanged,receiveCommand)}
-  },[person,id,token,interactive,configKey,sessionId,interactiveGrantKey,runtimeKey,srcDoc,markup])
-  return <div ref={container} className="phone-custom-widget">
-    {srcDoc&&<iframe title="自定义微件" sandbox="allow-scripts" referrerPolicy="no-referrer" ref={frame} srcDoc={srcDoc} onLoad={restoreCommand}/>}
+    const receive=(event:Event)=>publishSaved(event as CustomEvent<string>)
+    window.addEventListener(commandChanged,receive)
+    if(!readInteraction(runtimeKey,configKey))relayRef.current('app_opened',undefined,null,'open')
+    else publishSaved()
+    return ()=>window.removeEventListener(commandChanged,receive)
+  },[interactive,configKey,interactiveGrantKey,runtimeKey])
+
+  return <div className="phone-custom-widget">
+    <SandboxCard title={typeof state.title==='string'?state.title:undefined}
+      html={config.html} css={config.css} js={config.js} realtime={config.realtime===true}
+      initialState={initialState} commands={commands}
+      onRequest={(op,requestKey,value)=>{
+        if(inFlightRef.current>=8)return Promise.reject(Error('微件请求太多，请稍后重试'))
+        inFlightRef.current++
+        const work=op==='context'
+          ?(sharedContextRef.current??=handleWidgetRequest({op,key:requestKey,value},{person,id,approved:true})
+              .finally(()=>{sharedContextRef.current=undefined}))
+          :handleWidgetRequest({op,key:requestKey,value},{person,id,approved:true})
+        return work.finally(()=>{inFlightRef.current--})
+      }}
+      onRealtime={message=>{
+        if(!interactive)return
+        // 桥已验 source/token；这里再验字段形状与频次，防卡内脚本刷回传。
+        if(!['user_action','game_finished'].includes(message.event))return
+        if(typeof message.action!=='string'||!/^[\p{L}\p{N}_:-]{1,48}$/u.test(message.action))return
+        if(!Number.isSafeInteger(message.clickId)||message.clickId<1)return
+        let value:WidgetJson
+        try{value=normalizeWidgetState(message.state)}catch{return}
+        const click=message.clickId+':'+message.event
+        if(seenRef.current.has(click)||receivedRef.current>=80)return
+        receivedRef.current++
+        seenRef.current.add(click)
+        const now=Date.now()
+        if(message.event==='user_action'&&now-lastUserActionRef.current<600)return
+        if(message.event==='user_action')lastUserActionRef.current=now
+        relay(message.event as WidgetEventKind,message.action,value,'click:'+click)
+      }}/>
     {canInteract&&<label><input type="checkbox" checked={interactive} onChange={event=>{
       try{
         const enabled=event.target.checked

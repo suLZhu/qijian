@@ -12,7 +12,6 @@
 .qj-sugar-card{min-inline-size:0}
 .qj-sugar-card h2{font-size:var(--type-item);overflow-wrap:anywhere}
 .qj-sugar-card pre{overflow:auto;max-block-size:48dvh;padding:var(--space-2);background-color:transparent}
-.qj-sugar-card .qj-html-preview iframe{block-size:min(50dvh,26rem)}
 .qj-sugar-save-feedback{font-size:var(--type-caption);color:var(--text-secondary)}
 
 /* 212 糖罐内页：按钮/卡无灰底断角 */

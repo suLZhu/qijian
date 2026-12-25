@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
 import {addAlbumPhoto,editAlbumPhoto,listAlbum,albumAsset,albumPath,fetchAlbumOriginal,publishAlbumOriginals} from '../src/albumStore.mjs'
 import {albumChatContext,handleWidgetRequest,widgetMessage,widgetStorageKey} from '../src/widgetContext.mjs'
-import {normalizeSandboxConfig,sandboxDocument,sampleWidget} from '../src/sandboxWidget.mjs'
+import {buildSandboxDocument,normalizeSandboxConfig,sampleWidget} from '../src/sandboxCard.mjs'
 import {warmupLocalMemory} from '../src/memoryDatabase.mjs'
 import {OUTBOX,DIRECTORY_STATE_KEY} from '../src/memoryJournal.mjs'
 const values=new Map()
@@ -49,7 +49,7 @@ test('SAF 写入图片原件并校验回读，增量只写元数据',async()=>{
 
 test('微件消息来源和授权必须匹配，KV 按实例与助手隔离并限额',async()=>{
   const frame={},other={}
-  const data={channel:'qijian-widget-v1',token:'token',id:1,op:'context'}
+  const data={channel:'qijian-sandbox-v2',kind:'request',token:'token',id:1,op:'context'}
   assert.equal(widgetMessage({source:frame,origin:'null',data},frame,'token'),data)
   assert.equal(widgetMessage({source:other,origin:'null',data},frame,'token'),null)
   assert.equal(widgetMessage({source:frame,origin:'https://other.test',data},frame,'token'),null)
@@ -82,24 +82,26 @@ test('账本沿用旧存档键，可写大于旧上限的记录，超限或存�
   await assert.rejects(handleWidgetRequest({op:'set',key:'balance',value:50},{...options,storage:{...storage,setItem(){throw Error('storage full')}}}),/原存档未改动/)
   assert.equal(store.get(key),record)
 })
-test('沙盒文档限制联网及子框架，用户脚本作为 Worker 源数据编码',()=>{
-  const document=sandboxDocument({...sampleWidget,js:'// </script> literal',token:'test',theme:{'--ink':'#111','--evil':'bad'}})
+test('真沙盒文档禁联网/子框架/Worker，用户脚本在卡内 DOM 跑且闭合标签被转义',()=>{
+  const document=buildSandboxDocument({prepared:{html:sampleWidget.html,styles:[],scripts:[],links:[]},
+    css:sampleWidget.css,js:'// </script> literal',token:'test',theme:{'--ink':'#111','--evil':'bad'}})
   assert.match(document,/connect-src 'none'/)
   assert.match(document,/frame-src 'none'/)
-  assert.match(document,/new Worker/)
-  assert.match(document,/\\u003c\/script>/)
+  assert.match(document,/worker-src 'none'/)
+  assert.match(document,/img-src data: blob:/)
+  assert.doesNotMatch(document,/new Worker/)
+  assert.match(document,/<\\\/script> literal/)
   assert.ok(!document.includes('--evil'))
   assert.throws(()=>normalizeSandboxConfig({html:''}))
 })
 
 test('沙盒 CSS 文本保留子级选择器、范围查询及嵌入样式的媒体属性',()=>{
   const css='.tile > span {color:blue} @media (width > 250px) {.tile {gap:8px}}'
-  const embeddedStyles=[{css:'.tile {display:grid}',media:'(min-width:200px)'}]
-  const html=sandboxDocument({...sampleWidget,css,embeddedStyles,token:'test',theme:{}})
+  const styles=[{css:'.tile {display:grid}',media:'(min-width:200px)'}]
+  const html=buildSandboxDocument({prepared:{html:sampleWidget.html,styles,scripts:[],links:[]},css,js:sampleWidget.js,token:'test',theme:{}})
   assert.ok(html.includes(css))
-  assert.ok(html.includes(JSON.stringify(embeddedStyles[0])))
-  assert.match(html,/style\.textContent=block\.css/)
-  assert.match(html,/style-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; img-src 'none'/)
+  assert.ok(html.includes('<style media="(min-width:200px)">.tile {display:grid}</style>'))
+  assert.match(html,/style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'/)
 })
 
 test('微件授权不会随普通整机备份导出或恢复，数据键仍可备份',async()=>{

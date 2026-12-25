@@ -124,7 +124,7 @@ test('A7 小手机损坏区分无数据/读坏；widget config 损坏走 broken'
   assert.equal(broken.broken, true)
   assert.equal(broken.brokenRaw, '{坏了')
   assert.throws(() => applyMiniPhoneOperation(broken, 'a', { operation: 'view' }), /损坏/)
-  const { normalizeSandboxConfig } = await import('../src/sandboxWidget.mjs')
+  const { normalizeSandboxConfig } = await import('../src/sandboxCard.mjs')
   assert.throws(() => normalizeSandboxConfig(null), /损坏/)
   assert.throws(() => normalizeSandboxConfig('便利贴'), /损坏/)
   const { widgetRenderKind } = await import('../src/phoneWidgets/gomoku.mjs')

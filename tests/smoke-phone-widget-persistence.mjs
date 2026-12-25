@@ -1,8 +1,9 @@
-// Mock model transport, real application/tool confirmation, opaque Worker and an actual page reload.
+// Mock model transport, real application/tool confirmation, opaque sandbox card and an actual page reload.
 import {strict as assert} from 'node:assert'
 import {spawn} from 'node:child_process'
 import {setTimeout as delay} from 'node:timers/promises'
 import puppeteer from 'puppeteer-core'
+import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'
 
 const origin='http://127.0.0.1:5211'
 const vite=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5211','--strictPort'],{stdio:'inherit'})
@@ -13,8 +14,10 @@ try{
     assert(i<60&&vite.exitCode===null,'Vite failed')
     await delay(150)
   }
-  browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']})
+  const executablePath=process.env.CHROME_BIN||'/usr/bin/google-chrome'
+  browser=await puppeteer.launch({executablePath,pipe:isSandboxChrome(executablePath),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']})
   const page=await browser.newPage()
+  await installSandboxProxy(page,executablePath)
   await page.setViewport({width:320,height:820})
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))

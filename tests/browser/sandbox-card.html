@@ -1,0 +1,86 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {RichText} from '/src/RichText'
+import {ChatHtmlPreview} from '/src/ChatHtmlPreview'
+import {CustomSandboxWidget} from '/src/phoneWidgets/custom'
+import {SugarJarScopeContext} from '/src/sugarJarContext'
+import {UiDialogHost} from '/src/UiDialogHost'
+import '/src/index.css'
+import '/src/ChatInteractiveCards.css'
+
+const params=new URLSearchParams(location.search)
+const night=params.get('theme')==='night'
+const aliases={'--bg-surface':'var(--surface)','--bg-subtle':'var(--field)','--border-color':'var(--line)','--divider-color':'var(--divider)','--accent-color':'var(--accent)'}
+const vars=Object.assign({},aliases,night
+  ?{'--page-bg':'#0c0d10','--surface':'#111316','--surface-elevated':'#202328','--field':'#1a1d21','--ink':'#f4f3ee','--muted':'#c3c6ca','--text-primary':'#f4f3ee','--text-secondary':'#c3c6ca','--line':'#3a3f47','--divider':'#2c3037','--accent':'#f4f3ee','--bubble-user':'#26292f','--bubble-assistant':'transparent'}
+  :{'--page-bg':'#f7f1e5','--surface':'#fffaf0','--surface-elevated':'#fffdf7','--field':'#f3ead9','--ink':'#52463d','--muted':'#776657','--text-primary':'#52463d','--text-secondary':'#776657','--line':'#d8c6ac','--divider':'#e3d5bd','--accent':'#986d65','--bubble-user':'#efe3cd','--bubble-assistant':'transparent'})
+
+// 普通网页写法：onclick + addEventListener + 定时器 + 输入 + 状态持久。
+const ordinary=[
+'```html',
+'<title>小狐狸值班室</title>',
+'<style>body{font-family:inherit}h3{margin:2px 0 6px;font-size:16px}.row{display:flex;gap:8px;align-items:center;margin:8px 0}.big{font-size:28px;font-weight:700}input{flex:1;min-width:0}</style>',
+'<h3>🦊 小狐狸值班室</h3>',
+'<p id="status">值班中 · 已巡逻 <span class="big" id="count">0</span> 次</p>',
+'<div class="row"><button id="patrol" onclick="patrol()">去巡逻</button><button id="rest">休息一下</button></div>',
+'<div class="row"><input id="note" placeholder="给值班狐留句话"><button id="save-note">记下</button></div>',
+'<p id="saved"></p><p id="clock"></p>',
+'<script>',
+'let count=qijian.state.count||0;',
+'const show=()=>{document.getElementById("count").textContent=count;};',
+'function patrol(){count++;show();qijian.setState({count});document.getElementById("status").firstChild.textContent="刚巡逻回来 · 已巡逻 ";}',
+'document.getElementById("rest").addEventListener("click",()=>{document.getElementById("saved").textContent="小狐狸眯了一会儿。";});',
+'document.getElementById("save-note").addEventListener("click",()=>{const v=document.getElementById("note").value;qijian.setState({note:v});document.getElementById("saved").textContent="记下了："+v;});',
+'if(qijian.state.note){document.getElementById("note").value=qijian.state.note;document.getElementById("saved").textContent="记下了："+qijian.state.note;}',
+'show();',
+'setInterval(()=>{document.getElementById("clock").textContent="值班时钟 "+new Date().toLocaleTimeString();},1000);',
+'<\/script>',
+'```'].join('\n')
+
+// 存量双按钮卡形态：旧 data-action + qijian.onAction/render/get/set。
+const legacy={config:{
+  html:'<p>🦊 值班签到</p><p data-output="line">还没签到</p><button data-action="in">上班签到</button> <button data-action="out">下班签到</button>',
+  css:'p{margin:4px 0}button{margin-right:6px}',
+  js:'qijian.get("line").then(v=>{if(v)qijian.render("line",v)});qijian.onAction(async(action)=>{const line=action==="in"?"已上班，狐狸到岗":"已下班，狐狸回家";await qijian.set("line",line);qijian.render("line",line);});',
+}}
+
+const broken='<title>坏卡样本</title><p>这张卡会抛错、试图联网和读父页面。</p><p id="probe">探测中…</p><script>'
+  +'try{parent.document.title}catch(e){document.getElementById("probe").textContent="父 DOM 读取失败（预期）"}'
+  +'fetch("https://example.test/steal").catch(()=>{});'
+  +'setTimeout(()=>{throw new Error("样本脚本抛错")},50);'
+  +'<\/script>'
+
+const loop='<title>死循环样本</title><p>这张卡会卡死，应被熔断。</p><script>setTimeout(()=>{while(true){}},400);<\/script>'
+
+const tall='<title>长卡样本</title><p>长内容整体展开，不在框内滚动。</p>'
+  +Array.from({length:30},(_,i)=>'<p>第 '+(i+1)+' 行巡逻记录，狐狸路过花园、厨房和窗台，一切安好。</p>').join('')
+
+function App(){
+  if(params.get('loop'))return React.createElement('div',{className:'qj-preview',style:{...vars,padding:12,background:'var(--page-bg)',minHeight:'100dvh'}},
+    React.createElement(UiDialogHost),
+    React.createElement('div',{id:'loop-card'},React.createElement(ChatHtmlPreview,{source:loop})))
+  return React.createElement('div',{
+      className:'qj-preview',...(night?{'data-home-scene-theme':'night-white'}:{'data-default-flower':''}),
+      style:{...vars,background:'var(--page-bg)',color:'var(--text-primary)',minHeight:'100dvh',fontFamily:'system-ui,"Noto Sans SC",sans-serif'}},
+    React.createElement(UiDialogHost),
+    React.createElement('header',{style:{display:'flex',alignItems:'center',gap:10,padding:'12px 16px',borderBottom:'1px solid var(--divider)'}},
+      React.createElement('b',{style:{fontSize:16}},'晏未晞'),
+      React.createElement('span',{style:{color:'var(--text-secondary)',fontSize:12}},'值班中')),
+    React.createElement('main',{style:{padding:'14px 14px 90px',display:'grid',gap:14,maxWidth:560,margin:'0 auto'}},
+      React.createElement('div',{style:{justifySelf:'end',background:'var(--bubble-user)',borderRadius:20,padding:'9px 14px',maxWidth:'80%'}},'给我弄个能点的值班室'),
+      React.createElement('div',null,'好，这次按钮是真的能点的，状态也会记着。'),
+      React.createElement(SugarJarScopeContext.Provider,{value:'fox-owner'},
+        React.createElement('div',{id:'ordinary-card'},React.createElement(RichText,{text:ordinary,previewHtml:true}))),
+      React.createElement('div',null,'旧的那张双按钮签到卡也不用改，照样活：'),
+      React.createElement('div',{id:'legacy-card',className:'chat-widget',open:true,style:{inlineSize:'100%'}},
+        React.createElement(CustomSandboxWidget,{person:'fox-owner',id:'duty-legacy',state:{title:'值班签到',...legacy}})),
+      React.createElement('div',{id:'broken-card'},React.createElement(ChatHtmlPreview,{source:broken})),
+      React.createElement('div',{id:'tall-card'},React.createElement(ChatHtmlPreview,{source:tall})),
+    ),
+    React.createElement('footer',{style:{position:'fixed',left:0,right:0,bottom:0,padding:'10px 14px calc(10px + env(safe-area-inset-bottom))',background:'var(--page-bg)'}},
+      React.createElement('div',{style:{maxWidth:560,margin:'0 auto',border:'1px solid var(--line)',borderRadius:24,padding:'10px 16px',color:'var(--text-secondary)',background:'var(--surface)'}},'说点什么…')))
+}
+createRoot(document.querySelector('#app')).render(React.createElement(App))
+</script></body></html>

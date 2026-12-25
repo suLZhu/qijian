@@ -46,10 +46,11 @@
 .rich-text .qj-syntax-tag,.rich-text .qj-syntax-keyword{color:var(--qj-mood-danger,var(--accent-color));font-weight:650}
 .rich-text .qj-syntax-string{color:var(--qj-mood-ok,var(--ok))}
 .rich-text .qj-syntax-number{color:var(--qj-mood-warning,var(--warning))}
-.qj-html-preview{margin-block:var(--space-2);min-inline-size:0;color:var(--text-primary);background:var(--bg-surface)}
-.qj-html-preview iframe{display:block;inline-size:100%;min-block-size:calc(var(--space-6)*9);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-none);background:var(--bg-surface)}
+.qj-html-preview{margin-block:var(--space-2);min-inline-size:0;color:var(--text-primary)}
+.qj-html-preview-foot{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;margin-block-start:2px}
+.qj-html-preview-foot>button{border:0;background:transparent;color:var(--text-secondary);font:inherit;font-size:var(--type-caption);cursor:pointer;padding:4px 2px}
 .rich-text .qj-html-preview details{padding:0;margin:0;background-color:var(--transparent);border:0;border-radius:var(--radius-none)}
-.rich-text .qj-html-preview summary{padding:var(--space-2) 0;color:var(--text-secondary);font-size:var(--type-caption)}
+.rich-text .qj-html-preview summary{padding:4px 2px;color:var(--text-secondary);font-size:var(--type-caption)}
 .qj-chat .qj-message:has(.qj-html-preview){inline-size:100%}
 .qj-chat .qj-message-content:has(.qj-html-preview){flex:1 1 0}
 
@@ -63,8 +64,9 @@
 
 .qj-rich-copy-block { min-inline-size:0;max-inline-size:100%;margin-block:.45em }
 .qj-rich-copy-block>table,.qj-rich-copy-block>pre,.qj-rich-copy-block>blockquote { margin-block:0 }
-.qj-rich-copy-toolbar { display:flex;justify-content:flex-end;margin-block-end:.15em }
-.qj-rich-copy-toolbar button { color:var(--text-secondary);font-size:.85em;cursor:pointer;background-color:transparent;border:0;padding:.25em .45em }
+.qj-rich-copy-toolbar { display:flex;justify-content:flex-end;gap:2px;margin-block-end:.15em }
+.qj-rich-copy-toolbar button { color:var(--text-secondary);font-size:.82em;cursor:pointer;background-color:transparent;border:0;border-radius:8px;padding:.3em .55em }
+.qj-rich-copy-toolbar button:hover{background:var(--bg-subtle);color:var(--text-primary)}
 
 /* 212 富文本折叠箭头只留核心层 ::after，去页内 ::before 双箭头；折叠块无灰底 */
 .rich-text details{background-color:transparent;border:none;border-radius:2px}

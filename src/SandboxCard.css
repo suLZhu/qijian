@@ -1,0 +1,68 @@
+/* 真沙盒卡壳：对标 GPT inline widget 的克制收拾——一圈细边、统一圆角、
+   一条小操作条，不堆装饰；颜色全走主题变量，花笺/夜白身份不变。 */
+.qj-sandbox-card{
+  display:flex;flex-direction:column;min-inline-size:0;max-inline-size:100%;
+  border:1px solid var(--divider-color,var(--border-color));
+  border-radius:16px;overflow:hidden;background:var(--bg-surface);
+  color:var(--text-primary);
+}
+.qj-sandbox-bar{
+  display:flex;align-items:center;gap:8px;min-block-size:32px;
+  padding:2px 6px 2px 12px;border-block-end:1px solid var(--divider-color,var(--border-color));
+}
+.qj-sandbox-title{
+  flex:1 1 auto;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:var(--type-caption,12px);color:var(--text-secondary);line-height:1.4;
+}
+.qj-sandbox-actions{display:flex;gap:2px;flex:none}
+.qj-sandbox-actions button,.qj-sandbox-actions .qj-icon{
+  display:grid;place-items:center;inline-size:28px;block-size:28px;padding:0;
+  border:0;border-radius:8px;background:transparent;color:var(--text-secondary);cursor:pointer;
+}
+.qj-sandbox-actions button:hover,.qj-sandbox-actions button:focus-visible{
+  background:var(--bg-subtle);color:var(--text-primary);
+}
+.qj-sandbox-card iframe{
+  display:block;inline-size:100%;border:0;background:transparent;
+  /* 高度由宿主按内容上报撑开，整体展开；框内不滚动（桥内 overflow hidden）。 */
+  transition:height .18s ease;
+}
+.qj-sandbox-card.is-fill{block-size:100%;min-block-size:0}
+.qj-sandbox-card.is-fill iframe{flex:1 1 auto;min-block-size:0;block-size:100%}
+.qj-sandbox-card.is-fullscreen{
+  position:fixed;inset:0;z-index:1200;border:0;border-radius:0;
+  block-size:100dvh;background:var(--bg-surface);
+  padding-block-end:env(safe-area-inset-bottom,0px);
+}
+.qj-sandbox-card.is-fullscreen iframe{flex:1 1 auto;min-block-size:0;block-size:100%}
+.qj-sandbox-error,.qj-sandbox-blocked{
+  display:flex;align-items:flex-start;gap:8px;padding:7px 12px;
+  font-size:var(--type-caption,12px);line-height:1.45;overflow-wrap:anywhere;
+}
+.qj-sandbox-error{
+  color:var(--text-primary);
+  background:color-mix(in srgb,var(--danger,#c0392b) 12%,var(--bg-surface));
+  border-block-end:1px solid color-mix(in srgb,var(--danger,#c0392b) 35%,transparent);
+}
+.qj-sandbox-blocked{color:var(--text-secondary);background:var(--bg-subtle);
+  border-block-end:1px solid var(--divider-color,var(--border-color))}
+.qj-sandbox-error span,.qj-sandbox-blocked span{flex:1 1 auto;min-inline-size:0}
+.qj-sandbox-error button,.qj-sandbox-blocked button{
+  flex:none;border:0;background:transparent;color:inherit;cursor:pointer;
+  font:inherit;text-decoration:underline;text-underline-offset:2px;padding:0;
+}
+.qj-sandbox-dead{
+  display:grid;place-items:center;align-content:center;gap:10px;padding:20px 16px;
+  color:var(--text-secondary);font-size:var(--type-caption,12px);text-align:center;
+}
+.qj-sandbox-dead p{margin:0;line-height:1.55}
+.qj-sandbox-dead button{
+  border:1px solid var(--divider-color,var(--border-color));border-radius:10px;
+  background:var(--bg-subtle);color:var(--text-primary);padding:7px 14px;cursor:pointer;font:inherit;
+}
+.qj-sandbox-expand{
+  border:0;border-block-start:1px solid var(--divider-color,var(--border-color));
+  background:var(--bg-subtle);color:var(--text-primary);cursor:pointer;font:inherit;
+  font-size:var(--type-caption,12px);padding:9px 12px;
+}
+@media (prefers-reduced-motion:reduce){.qj-sandbox-card iframe{transition:none}}

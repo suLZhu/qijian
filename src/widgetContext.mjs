@@ -39,7 +39,7 @@ const bytes=text=>encoder.encode(text).byteLength
 const VALUE_BYTES=64*1024, WIDGET_BYTES=160*1024
 export function widgetMessage(event,source,token){
   const data=event.data
-  return source&&event.source===source&&event.origin==='null'&&data?.channel==='qijian-widget-v1'&&data.token===token &&
+  return source&&event.source===source&&event.origin==='null'&&data?.channel==='qijian-sandbox-v2'&&data.kind==='request'&&data.token===token &&
     typeof data.id==='number'&&Number.isSafeInteger(data.id)&&['context','get','set'].includes(data.op) ? data : null
 }
 export async function handleWidgetRequest(message,{person,id,storage=localStorage,read=readWidgetContext,approved=false,partition}){

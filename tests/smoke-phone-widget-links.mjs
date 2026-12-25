@@ -1,13 +1,16 @@
 import {strict as assert} from 'node:assert'
 import puppeteer from 'puppeteer-core'
+import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'
 import {createServer} from 'vite'
 
 const vite=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0}})
 let browser
 try{
   await vite.listen()
-  browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']})
+  const executablePath=process.env.CHROME_BIN||'/usr/bin/google-chrome'
+  browser=await puppeteer.launch({executablePath,pipe:isSandboxChrome(executablePath),headless:true,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']})
   const page=await browser.newPage()
+  await installSandboxProxy(page,executablePath)
   await page.goto('http://127.0.0.1:'+vite.httpServer.address().port+'/tests/browser/phone-widget-links.html')
   const iframe=await page.waitForSelector('iframe[sandbox="allow-scripts"]')
   const frame=await iframe.contentFrame()

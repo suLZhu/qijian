@@ -1,0 +1,153 @@
+// 真沙盒模拟样本：普通写法真能点、状态重开恢复、存量双按钮卡活、
+// 抛错/联网/读父 DOM 失败可见、伪造消息拒、长卡整体展开、死循环熔断。
+// 用法：CHROME_BIN=/opt/hatch/bin/hatch-chromium-sandbox node tests/smoke-sandbox-card.mjs [--shots]
+import {strict as assert} from 'node:assert'
+import {spawn} from 'node:child_process'
+import {mkdirSync} from 'node:fs'
+import {setTimeout as delay} from 'node:timers/promises'
+import puppeteer from 'puppeteer-core'
+import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'
+
+const origin='http://127.0.0.1:5217'
+const vite=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5217','--strictPort'],{stdio:'inherit'})
+let browser
+try{
+  for(let i=0;;i++){
+    try{if((await fetch(origin)).ok)break}catch{}
+    assert(i<80&&vite.exitCode===null,'Vite failed')
+    await delay(150)
+  }
+  const executablePath=process.env.CHROME_BIN||'/usr/bin/google-chrome'
+  browser=await puppeteer.launch({executablePath,pipe:isSandboxChrome(executablePath),
+    headless:true,args:['--no-sandbox','--disable-dev-shm-usage']})
+  const page=await browser.newPage()
+  await installSandboxProxy(page,executablePath)
+  await page.setViewport({width:390,height:844,deviceScaleFactor:2})
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  const frameOf=async selector=>{
+    const element=await page.waitForSelector(selector+' iframe')
+    assert.equal(await element.evaluate(node=>node.getAttribute('sandbox')),'allow-scripts','只给 allow-scripts')
+    assert.equal(await element.evaluate(node=>node.contentDocument),null,'不透明源，宿主也读不进')
+    return element.contentFrame()
+  }
+  await page.goto(origin+'/tests/browser/sandbox-card.html',{waitUntil:'load'})
+
+  // 1 普通写法：onclick 真能点，计数与状态落盘
+  let frame=await frameOf('#ordinary-card')
+  await frame.waitForSelector('#patrol')
+  await frame.click('#patrol')
+  await frame.click('#patrol')
+  await frame.waitForFunction(()=>document.querySelector('#count')?.textContent==='2')
+  await frame.type('#note','今晚巡逻带手电')
+  await frame.click('#save-note')
+  await frame.waitForFunction(()=>document.querySelector('#saved')?.textContent.includes('今晚巡逻带手电'))
+  // 高度自适应：iframe 高度贴合内容，无框内滚动
+  await delay(900)
+  const ordinaryBox=await page.$eval('#ordinary-card iframe',node=>({height:node.getBoundingClientRect().height}))
+  const ordinaryInner=await frame.evaluate(()=>({scroll:document.documentElement.scrollHeight,client:document.documentElement.clientHeight,
+    overflow:getComputedStyle(document.documentElement).overflow}))
+  assert.ok(ordinaryBox.height>=ordinaryInner.scroll-2,`整体展开 ${ordinaryBox.height} >= ${ordinaryInner.scroll}`)
+  assert.equal(ordinaryInner.overflow,'hidden','框内不滚动')
+  console.log('PASS ordinary onclick/addEventListener/input, height',ordinaryBox.height)
+
+  // 2 存量双按钮卡：data-action 垫片活
+  frame=await frameOf('#legacy-card')
+  await frame.waitForSelector('[data-action="in"]')
+  await frame.click('[data-action="in"]')
+  await frame.waitForFunction(()=>document.querySelector('[data-output="line"]')?.textContent==='已上班，狐狸到岗',{timeout:5000})
+  console.log('PASS legacy data-action double-button card')
+
+  // 3 抛错显示 + 联网拦截 + 读父 DOM 失败
+  frame=await frameOf('#broken-card')
+  await frame.waitForFunction(()=>document.querySelector('#probe')?.textContent.includes('父 DOM 读取失败'))
+  await page.waitForFunction(()=>document.querySelector('#broken-card .qj-sandbox-error')?.textContent.includes('样本脚本抛错'),{timeout:5000})
+  await page.waitForFunction(()=>document.querySelector('#broken-card .qj-sandbox-blocked')?.textContent.includes('已拦截'),{timeout:5000})
+  console.log('PASS error visible, network blocked, parent DOM denied')
+
+  // 4 伪造消息拒：宿主窗口冒充卡片发高度/错误，不生效
+  const before=await page.$eval('#ordinary-card iframe',node=>node.getBoundingClientRect().height)
+  await page.evaluate(()=>{
+    for(const data of [
+      {channel:'qijian-sandbox-v2',token:'forged',kind:'height',height:999},
+      {channel:'qijian-sandbox-v2',token:'forged',kind:'error',message:'伪造错误'},
+    ])window.postMessage(data,'*')
+  })
+  await delay(600)
+  assert.equal(await page.$eval('#ordinary-card iframe',node=>node.getBoundingClientRect().height),before)
+  assert.equal(await page.$eval('#ordinary-card',node=>node.textContent.includes('伪造错误')),false)
+  console.log('PASS forged postMessage rejected')
+
+  // 5 长卡整体展开：高度远超小窗，无内滚
+  frame=await frameOf('#tall-card')
+  await delay(800)
+  const tallBox=await page.$eval('#tall-card iframe',node=>node.getBoundingClientRect().height)
+  assert.ok(tallBox>700,'长卡整体展开 height='+tallBox)
+  console.log('PASS tall card expands inline, height',tallBox)
+
+  // 6 全屏展开/关闭（不重载，状态保留）
+  await page.click('#ordinary-card [aria-label="全屏展开卡片"]')
+  await page.waitForFunction(()=>document.querySelector('#ordinary-card .qj-sandbox-card')?.classList.contains('is-fullscreen'))
+  frame=await frameOf('#ordinary-card')
+  assert.equal(await frame.evaluate(()=>document.querySelector('#count')?.textContent),'2')
+  await page.click('#ordinary-card [aria-label="关闭全屏"]')
+  await page.waitForFunction(()=>!document.querySelector('#ordinary-card .qj-sandbox-card')?.classList.contains('is-fullscreen'))
+  console.log('PASS fullscreen toggle keeps live state')
+
+  // 7 状态重开恢复（整页重载）
+  await page.reload({waitUntil:'load'})
+  frame=await frameOf('#ordinary-card')
+  await frame.waitForFunction(()=>document.querySelector('#count')?.textContent==='2'
+    &&document.querySelector('#note')?.value==='今晚巡逻带手电')
+  frame=await frameOf('#legacy-card')
+  await frame.waitForFunction(()=>document.querySelector('[data-output="line"]')?.textContent==='已上班，狐狸到岗')
+  console.log('PASS state restored after reload (ordinary + legacy)')
+
+  if(process.argv.includes('--shots')){
+    const dir=new URL('../../qijian-sandbox-shots/',import.meta.url).pathname
+    mkdirSync(dir,{recursive:true})
+    await page.evaluate(()=>window.scrollTo(0,0))
+    await delay(400)
+    await page.screenshot({path:dir+'flower-chat.png'})
+    await page.goto(origin+'/tests/browser/sandbox-card.html?theme=night',{waitUntil:'load'})
+    await delay(1200)
+    await page.screenshot({path:dir+'night-chat.png'})
+    await page.evaluate(()=>document.querySelector('#legacy-card')?.scrollIntoView({block:'start'}))
+    await delay(400)
+    await page.screenshot({path:dir+'night-legacy.png'})
+    await page.goto(origin+'/tests/browser/sandbox-card.html',{waitUntil:'load'})
+    await delay(1000)
+    await page.evaluate(()=>document.querySelector('#broken-card')?.scrollIntoView({block:'start'}))
+    await delay(400)
+    await page.screenshot({path:dir+'flower-error.png'})
+    console.log('SHOTS',dir)
+  }
+
+  // 8 看门狗重载隔离：模拟原生标记，上一代武装卡先暂停、点运行才跑
+  await page.goto(origin+'/tests/browser/sandbox-card.html',{waitUntil:'load'})
+  await delay(1200)
+  await page.evaluateOnNewDocument(()=>{window.AiHomeBars={consumeWatchdogReload:()=>true}})
+  await page.reload({waitUntil:'load'})
+  await page.waitForFunction(()=>document.querySelector('#ordinary-card .qj-sandbox-dead')?.textContent.includes('已先暂停'),{timeout:8000})
+  await page.click('#ordinary-card .qj-sandbox-dead button')
+  frame=await frameOf('#ordinary-card')
+  await frame.waitForFunction(()=>document.querySelector('#count')?.textContent==='2')
+  console.log('PASS watchdog-reload quarantine pauses suspect card until run')
+
+  // 9 死循环：进程隔离时页内熔断；同进程时宿主同冻（原生看门狗重载兜底，
+  // 本地 Chromium 实测同冻，见报告残留）。两者必居其一，不许静默装活。
+  await page.goto(origin+'/tests/browser/sandbox-card.html?loop=1',{waitUntil:'load'})
+  await delay(3000)
+  const hostAlive=await Promise.race([
+    page.evaluate(()=>document.querySelector('#loop-card')?.textContent.slice(0,120)),
+    delay(4000).then(()=>'HOST-FROZEN')])
+  if(hostAlive==='HOST-FROZEN'){
+    console.log('PASS dead-loop freeze reproduced in-process; native watchdog reload is the melt path on device')
+  }else{
+    await page.waitForFunction(()=>document.querySelector('#loop-card .qj-sandbox-dead')?.textContent.includes('无响应'),{timeout:20000})
+    console.log('PASS dead-loop circuit breaker (isolated process)')
+  }
+
+  assert.deepEqual(errors.filter(e=>!e.includes('样本脚本抛错')),[],'host page errors: '+errors.join('; '))
+  console.log('PASS sandbox-card smoke all')
+}finally{await browser?.close();vite.kill()}

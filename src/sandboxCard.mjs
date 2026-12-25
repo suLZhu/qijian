@@ -1,0 +1,303 @@
+// 真沙盒核心（2026-12-25 收敛）：聊天 HTML 预览与自定义微件共用一套。
+// 助手按普通网页写法写（onclick / addEventListener / 定时器 / 表单），
+// 脚本在 sandbox="allow-scripts"（永不给 allow-same-origin）的不透明源
+// iframe 里真跑；CSP 禁外网/表单提交/嵌套框架。宿主桥只通 postMessage：
+// 高度、状态、错误、全屏、主题、心跳。旧 data-action/qijian.onAction
+// 协议由桥内兼容垫片兜底（见 bridge 末段），存量卡清零后删垫片。
+import {pickerBootstrap,pickerStyle} from './widgetPicker.mjs'
+
+export const SANDBOX_CHANNEL='qijian-sandbox-v2'
+// 内联整体展开的上限：超过不框内滚动，宿主裁切并给出全屏展开入口。
+export const SANDBOX_MAX_INLINE_HEIGHT=3200
+export const SANDBOX_MIN_HEIGHT=48
+
+export const sampleWidget=Object.freeze({
+  html:'<p>便利贴</p><textarea data-input="note" aria-label="便签"></textarea><button data-action="save">保存</button><small data-output="status"></small>',
+  css:'textarea{box-sizing:border-box;width:100%;resize:vertical;background:var(--field);color:var(--ink);border:1px solid var(--line)} p{margin:0 0 4px}',
+  js:`qijian.get("note").then(value=>qijian.render("note",value||"")); qijian.onAction(async (action, fields)=>{if(action==="save"){await qijian.set("note",fields.note||""); qijian.render("status","已保存");}});`,
+})
+
+export function normalizeSandboxConfig(input){
+  // config 缺失/损坏绝不拿便利贴样本冒充原组件：抛错由上层走 broken 恢复。
+  if(!input || typeof input!=='object' || Array.isArray(input))throw Error('微件配置损坏或缺失')
+  const out={}
+  for(const [key,limit] of [['html',16000],['css',10000],['js',20000]]){
+    if(input[key]!==undefined&&(typeof input[key]!=='string'||input[key].length>limit))throw Error('微件 '+key+' 格式或长度无效')
+    out[key]=input[key] || ''
+  }
+  if(!out.html)throw Error('缺少微件 HTML')
+  if(input.realtime===true)out.realtime=true
+  return out
+}
+
+export function widgetHttpsUrl(raw){
+  if(typeof raw!=='string'||raw.length>2048||/[\u0000-\u0020\u007f\\]/.test(raw)||!/^https:\/\//i.test(raw))return null
+  try{
+    const url=new URL(raw)
+    return url.protocol==='https:'&&url.hostname&&!url.username&&!url.password&&!url.port?url.href:null
+  }catch{return null}
+}
+
+// 宿主侧消息验真：必须来自本卡 iframe（event.source 身份）、不透明源
+// （origin 'null'）、token 与本代一致；消息只当数据，绝不进宿主 DOM。
+// 伪造来源/旧代/畸形字段一律返回 null。
+const KINDS=new Set(['ready','height','error','blocked','heartbeat','request','link','dialog','realtime','fullscreen'])
+export function parseSandboxMessage(event,source,token){
+  const data=event?.data
+  if(!source||event.source!==source||event.origin!=='null'||!data||typeof data!=='object')return null
+  if(data.channel!==SANDBOX_CHANNEL||data.token!==token||!KINDS.has(data.kind))return null
+  switch(data.kind){
+    case 'ready': case 'heartbeat': case 'fullscreen': return {kind:data.kind}
+    case 'height': return Number.isFinite(data.height)&&data.height>=0?{kind:'height',height:Math.min(Math.ceil(data.height),20000)}:null
+    case 'error': case 'blocked':
+      return typeof data.message==='string'&&data.message?{kind:data.kind,message:data.message.slice(0,500)}:null
+    case 'request':
+      return Number.isSafeInteger(data.id)&&['context','get','set'].includes(data.op)?data:null
+    case 'link':
+      return Number.isInteger(data.index)&&data.index>=0&&data.index<24?{kind:'link',index:data.index}:null
+    case 'dialog':
+      return Number.isSafeInteger(data.id)&&['alert','confirm','prompt'].includes(data.dialog)
+        ?{kind:'dialog',id:data.id,dialog:data.dialog,message:String(data.message??'').slice(0,2000),initial:String(data.initial??'').slice(0,500)}:null
+    case 'realtime': return data
+    default: return null
+  }
+}
+
+// 链接消息只带序号，微件运行时永远拿不到/给不出 URL；打开前宿主确认。
+export function widgetLinkMessage(event,source,token,links){
+  const message=parseSandboxMessage(event,source,token)
+  if(!message||message.kind!=='link'||message.index>=links.length)return null
+  return links[message.index]
+}
+
+export function clampInlineHeight(height){
+  if(!Number.isFinite(height))return SANDBOX_MIN_HEIGHT
+  return Math.max(SANDBOX_MIN_HEIGHT,Math.min(Math.ceil(height),SANDBOX_MAX_INLINE_HEIGHT))
+}
+
+// 状态键：内容哈希（FNV-1a 双路）——同一张卡重开/重渲染认同一份状态，
+// 内容改了就是新卡。只作本地存储键，不作安全用途。
+export function sandboxStateKey(owner,source){
+  let a=0x811c9dc5,b=0x01000193
+  const text=String(source||'')
+  for(let i=0;i<text.length;i++){
+    const code=text.charCodeAt(i)
+    a=Math.imul(a^code,0x01000193)>>>0
+    b=Math.imul(b+code,0x85ebca6b)>>>0
+  }
+  return 'ai-home.sandboxCard.'+encodeURIComponent(String(owner||'shared'))+'.'+a.toString(16)+'-'+b.toString(16)+'-'+text.length
+}
+
+const encode=value=>JSON.stringify(value).replace(/</g,'\\u003c')
+const escapeAttr=value=>String(value||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')
+const THEME_VAR=/^--(ink|surface|panel|accent|line|field|muted|font-family|radius|widget-page-background|text-primary|text-secondary|bg-surface|bg-subtle|surface-elevated|accent-color|border-color|divider-color|scheme)$/
+export function themeVariables(theme){
+  return Object.entries(theme||{})
+    .filter(([key,value])=>THEME_VAR.test(key)&&typeof value==='string'&&value.length<=200&&!/[{};<>&]/.test(value))
+    .map(([key,value])=>key+':'+value).join(';')
+}
+
+const CSP="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'"
+
+// 桥脚本：先于作者内容注入。无模板字面量/反引号，可直接拼进文档。
+// 职责：错误上报、高度上报、心跳、qijian API、主题/模式接收、
+// 表单与链接拦截、旧 data-action 兼容垫片（末段，存量清零后删）。
+function bridgeScript(token,initialState,realtime){
+  return `(function(){
+var TOKEN=${encode(token)},CHANNEL=${encode(SANDBOX_CHANNEL)},REALTIME=${realtime===true};
+var post=function(kind,extra){var m={channel:CHANNEL,token:TOKEN,kind:kind};if(extra)for(var k in extra)m[k]=extra[k];parent.postMessage(m,'*');};
+// 错误可见：抛错/未处理拒绝/CSP 拦截都回宿主显示，不再装活。
+var errorCount=0,blockedCount=0;
+var reportError=function(message){if(errorCount>=8)return;errorCount++;post('error',{message:String(message||'脚本出错').slice(0,500)});};
+window.addEventListener('error',function(e){reportError(e.message||(e.error&&e.error.message)||'脚本出错');});
+window.addEventListener('unhandledrejection',function(e){var r=e.reason;reportError((r&&r.message)||String(r||'未处理的异步错误'));});
+document.addEventListener('securitypolicyviolation',function(e){
+  if(blockedCount>=4)return;blockedCount++;
+  post('blocked',{message:'已拦截外部资源/联网（'+(e.violatedDirective||'csp')+'），卡片只能用内联内容与 data: 图片'});
+});
+// 高度：整体展开、无框内滚动；宿主按上报高度撑开 iframe。
+var lastHeight=0;
+var measure=function(){
+  var body=document.body;if(!body)return;
+  var cs=getComputedStyle(body);
+  var h=body.getBoundingClientRect().height+(parseFloat(cs.marginTop)||0)+(parseFloat(cs.marginBottom)||0);
+  if(h&&Math.abs(h-lastHeight)>1){lastHeight=h;post('height',{height:h});}
+};
+var schedule=function(){requestAnimationFrame(measure);};
+if(window.ResizeObserver){var ro=new ResizeObserver(schedule);ro.observe(document.documentElement);}
+document.addEventListener('DOMContentLoaded',function(){
+  if(document.body&&window.ResizeObserver)ro.observe(document.body);
+  if(window.MutationObserver)new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true});
+  schedule();
+});
+window.addEventListener('load',schedule);
+window.addEventListener('resize',schedule);
+// 心跳：宿主据此熔断死循环（同步阻塞时心跳停，宿主卸载本卡）。
+setInterval(function(){post('heartbeat');measure();},1000);
+// 请求/响应（get/set/context、对话框）
+var pending=new Map(),sequence=0,dialogs=new Map(),dialogSequence=0;
+var request=function(op,key,value){return new Promise(function(resolve,reject){
+  var id=++sequence;pending.set(id,{resolve:resolve,reject:reject});
+  post('request',{id:id,op:op,key:key,value:value});
+});};
+var dialog=function(kind,message,initial){return new Promise(function(resolve){
+  if(window.__qijianPicker&&window.__qijianPicker.dialog){
+    window.__qijianPicker.dialog(kind,String(message==null?'':message).slice(0,2000),String(initial==null?'':initial).slice(0,500),resolve);
+    return;
+  }
+  var id=++dialogSequence;dialogs.set(id,resolve);
+  post('dialog',{id:id,dialog:kind,message:String(message==null?'':message),initial:String(initial==null?'':initial)});
+});};
+// 状态快照：宿主注入初值，setState 合并后防抖回存，重开恢复。
+var state=${encode(initialState&&typeof initialState==='object'?initialState:{})};
+var stateTimer=0;
+var persistState=function(){clearTimeout(stateTimer);stateTimer=setTimeout(function(){
+  request('set','qijianState',state).catch(function(){});
+},250);};
+var actionHandler=null,commandHandler=null,activeClick=null,clickSequence=0,eventSequence=0;
+var emit=function(kind,stateValue){
+  if(!REALTIME||!activeClick||(kind!=='user_action'&&kind!=='game_finished'))return false;
+  try{if((JSON.stringify(stateValue)||'').length>4096)return false;}catch(e){return false;}
+  post('realtime',{event:kind,clickId:activeClick.id,id:++eventSequence,action:activeClick.action,state:stateValue});
+  return true;
+};
+var render=function(key,value){
+  var text=String(value==null?'':value).slice(0,2048);
+  var nodes=document.querySelectorAll('[data-output],[data-input]');
+  for(var i=0;i<nodes.length;i++){
+    if(nodes[i].dataset.output===key)nodes[i].textContent=text;
+    if(nodes[i].dataset.input===key&&'value' in nodes[i])nodes[i].value=text;
+  }
+};
+var themeVars={};
+window.qijian=Object.freeze({
+  get theme(){return themeVars;},
+  state:state,
+  setState:function(patch){if(patch&&typeof patch==='object')for(var k in patch)state[k]=patch[k];persistState();schedule();},
+  get:function(key){return request('get',key);},
+  set:function(key,value){return request('set',key,value);},
+  context:function(){return request('context');},
+  alert:function(message){return dialog('alert',message);},
+  confirm:function(message){return dialog('confirm',message);},
+  prompt:function(message,initial){return dialog('prompt',message,initial);},
+  render:render,
+  onAction:function(callback){actionHandler=callback;},
+  onCommand:function(callback){commandHandler=callback;},
+  emit:emit,
+  requestFullscreen:function(){post('fullscreen');}
+});
+// 同步 alert 走主题对话框（不阻塞）；confirm/prompt 同步版无法等结果，
+// 返回取消值——需要结果请用 await qijian.confirm/prompt（工具说明已写明）。
+window.alert=function(message){void dialog('alert',message);};
+window.confirm=function(){return false;};
+window.prompt=function(){return null;};
+// 宿主下发：主题变量（不重载）、全屏/内联模式、请求响应、组件指令。
+window.addEventListener('message',function(event){
+  if(event.source!==parent)return;
+  var m=event.data;if(!m||m.channel!==CHANNEL||m.token!==TOKEN)return;
+  if(m.kind==='theme'&&m.vars&&typeof m.vars==='object'){
+    for(var k in m.vars){if(/^--[a-z-]+$/.test(k)&&typeof m.vars[k]==='string'&&!/[{};<>&]/.test(m.vars[k]))document.documentElement.style.setProperty(k,m.vars[k]);}
+    if(m.vars['--scheme']==='dark'||m.vars['--scheme']==='light')document.documentElement.style.colorScheme=m.vars['--scheme'];
+    themeVars=m.vars;schedule();return;
+  }
+  if(m.kind==='mode'){document.documentElement.classList.toggle('qj-full',m.mode==='fullscreen');schedule();return;}
+  if(m.kind==='response'){
+    var item=pending.get(m.id);if(!item)return;pending.delete(m.id);
+    if(m.ok)item.resolve(m.value);else item.reject(Error(m.error||'请求失败'));
+    return;
+  }
+  if(m.kind==='dialog-result'){
+    var resolve=dialogs.get(m.id);if(resolve){dialogs.delete(m.id);resolve(m.value);}
+    return;
+  }
+  if(m.kind==='command'&&m.command&&m.command.type==='widget_update'&&typeof m.command.key==='string'&&typeof m.command.value==='string'){
+    render(m.command.key,m.command.value.slice(0,800));
+    if(commandHandler){try{Promise.resolve(commandHandler(m.command)).catch(reportError);}catch(e){reportError(e&&e.message);}}
+  }
+});
+// 链接与表单：不许卡片自己导航/提交；外链经宿主确认打开。
+document.addEventListener('click',function(event){
+  var link=event.target.closest?event.target.closest('button[data-widget-link]'):null;
+  if(link){if(event.isTrusted&&!link.disabled)post('link',{index:Number(link.dataset.widgetLink)});return;}
+  var anchor=event.target.closest?event.target.closest('a[href]'):null;
+  if(anchor&&!/^#/.test(anchor.getAttribute('href')||''))event.preventDefault();
+},true);
+document.addEventListener('submit',function(event){event.preventDefault();schedule();},true);
+// 旧协议兼容垫片（删除条件：存量 data-action 卡清零且工具说明不再提旧协议）：
+// data-action 点击 -> onAction(action, fields, emit)；data-input/output 由 render 回写；
+// 初值按状态键预填 data-input/data-output，存量双按钮卡不改内容直接活。
+var collectFields=function(){
+  var fields=Object.create(null);
+  var nodes=[].slice.call(document.querySelectorAll('[data-input]')).slice(0,30);
+  for(var i=0;i<nodes.length;i++)fields[nodes[i].dataset.input]=String(nodes[i].value||'').slice(0,2048);
+  return fields;
+};
+document.addEventListener('click',function(event){
+  var target=event.target.closest?event.target.closest('[data-action]'):null;
+  if(REALTIME&&event.isTrusted){
+    var action=target?target.dataset.action:((event.target.closest&&event.target.closest('button'))?(event.target.closest('button').id||'button'):'click');
+    activeClick={id:++clickSequence,action:String(action||'click').slice(0,80)};
+    var mine=activeClick;setTimeout(function(){if(activeClick===mine)activeClick=null;},0);
+  }
+  if(!target||!actionHandler)return;
+  var click=activeClick;
+  try{
+    Promise.resolve(actionHandler(target.dataset.action,collectFields(),function(kind,s){
+      var keep=activeClick;activeClick=click;var ok=emit(kind,s);activeClick=keep;return ok;
+    })).catch(reportError).finally(schedule);
+  }catch(e){reportError(e&&e.message);}
+});
+document.addEventListener('DOMContentLoaded',function(){
+  for(var key in state){
+    if(key==='qijianState')continue;
+    var nodes=document.querySelectorAll('[data-output],[data-input]');
+    for(var i=0;i<nodes.length;i++){
+      if(nodes[i].dataset.output===key&&!nodes[i].textContent)nodes[i].textContent=String(state[key]==null?'':state[key]).slice(0,2048);
+      if(nodes[i].dataset.input===key&&'value' in nodes[i]&&!nodes[i].value)nodes[i].value=String(state[key]==null?'':state[key]).slice(0,2048);
+    }
+  }
+  post('ready');measure();
+});
+})();`
+}
+
+const BASE_STYLE=`
+html{overflow:hidden;overflow-wrap:anywhere}
+html.qj-full{overflow:auto}
+body{margin:0;padding:12px;background:var(--widget-page-background,transparent);color:var(--ink,#222);
+  font:14px/1.55 var(--font-family,system-ui,sans-serif)}
+*,*::before,*::after{box-sizing:border-box}
+img,svg,video{max-width:100%;height:auto}
+button,input,textarea,select{font:inherit;color:inherit}
+button{appearance:none;border:1px solid var(--line,#ccc);background:var(--field,transparent);
+  border-radius:var(--radius,10px);padding:7px 12px;cursor:pointer;min-height:36px}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.5;cursor:default}
+input,textarea,select{border:1px solid var(--line,#ccc);background:var(--field,transparent);
+  border-radius:var(--radius,10px);padding:7px 10px}
+a{color:var(--accent,inherit)}
+`
+
+// 组装沙盒文档。prepared 由宿主 DOM 清洗得到 {html,styles,scripts,links,
+// bodyClass,bodyStyle}；作者脚本原样进文档（普通网页写法），只剥导航/
+// 嵌套/外链资源。js 为微件独立 JS 字段，排在作者内联脚本之后执行。
+export function buildSandboxDocument({prepared,css='',js='',token,theme={},initialState={},realtime=false}){
+  const styles=(prepared?.styles||[]).map(block=>
+    '<style'+(block.media?' media="'+escapeAttr(block.media)+'"':'')+'>'+String(block.css||'').replace(/<\/style/gi,'<\\/style')+'</style>').join('')
+  const authorCss=css?'<style>'+String(css).replace(/<\/style/gi,'<\\/style')+'</style>':''
+  const scripts=(prepared?.scripts||[]).map(script=>
+    '<script'+(script.type?' type="'+escapeAttr(script.type)+'"':'')+'>'+String(script.code||'').replace(/<\/script/gi,'<\\/script')+'</script>').join('\n')
+  const widgetJs=js?'<script>'+String(js).replace(/<\/script/gi,'<\\/script')+'</script>':''
+  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+    +'<meta name="viewport" content="width=device-width,initial-scale=1">'
+    +'<meta http-equiv="Content-Security-Policy" content="'+CSP+'">'
+    +'<style>:root{'+themeVariables(theme)+'}'+BASE_STYLE+pickerStyle+'</style>'
+    +styles+authorCss+'</head>'
+    +'<body'+(prepared?.bodyClass?' class="'+escapeAttr(prepared.bodyClass)+'"':'')
+    +(prepared?.bodyStyle?' style="'+escapeAttr(prepared.bodyStyle)+'"':'')+'>'
+    +'<script>'+bridgeScript(token,initialState,realtime)+'</script>'
+    +'<script>'+pickerBootstrap+'</script>'
+    +(prepared?.html||'')
+    +scripts+widgetJs
+    +'</body></html>'
+}

@@ -75,7 +75,7 @@
 .qj-pending-edit textarea{min-width:0;resize:vertical;max-block-size:calc(var(--ui-control-height) * 3);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);padding:var(--space-1);background:var(--bg-surface);color:var(--text-primary);font:inherit}
 .qj-pending-edit>button{min-block-size:var(--ui-control-height);border:0;border-radius:var(--radius-control);background:var(--qj-soft);padding:var(--space-1) var(--space-2);white-space:nowrap}
 
-.qj-message-actions{display:flex;flex-wrap:wrap;gap:var(--space-1);margin-block-start:var(--space-1)}
+.qj-message-actions{display:flex;flex-wrap:wrap;gap:2px;margin-block-start:2px;color:var(--text-secondary)}
 
 
 
@@ -111,3 +111,5 @@
 
 /* 213 素胚回底按钮：纯白底+1px断角细框，浮在消息上不透底 */
 body.plain-base .qj-latest-row>button{border:none;border-radius:2px;background-color:var(--skin-canvas-bg,#FFFFFF);box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+
+.qj-message-content:has(.chat-widget)>.qj-ai-bubble{inline-size:100%}

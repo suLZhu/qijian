@@ -71,6 +71,17 @@ public class MainActivity extends BridgeActivity {
     private static final String RENDERER_RECLAIM_STREAK_KEY = "reclaimStreak";
     private static final String RENDERER_LAST_RECOVERY_KEY = "lastRecoveryAt";
     private final Handler rendererRecoveryHandler = new Handler(Looper.getMainLooper());
+    // 真沙盒死循环看门狗：卡片脚本与宿主同渲染进程时，同步死循环会冻住
+    // 宿主 JS，页面内熔断永远轮不到执行。原生主线程独立 ping 渲染进程，
+    // 长时间无回执判定冻死并重载页面；重载次数走同一有界计数窗，超限弹
+    // 原生恢复框。重载前落标记，JS 重启后把嫌疑卡先暂停防再次冻死。
+    private static final String WATCHDOG_RELOADS_KEY = "watchdogReloads";
+    private static final String WATCHDOG_RELOADED_AT_KEY = "watchdogReloadedAt";
+    private final Handler watchdogHandler = new Handler(Looper.getMainLooper());
+    private volatile long watchdogLastPongAt = 0L;
+    private volatile long watchdogPageLoadedAt = 0L;
+    private boolean watchdogRunning = false;
+    private Dialog watchdogDialog;
     private volatile boolean rendererGone = false;
     private boolean rendererRecoveryScheduled = false;
     private Dialog rendererRecoveryDialog;
@@ -170,6 +181,73 @@ public class MainActivity extends BridgeActivity {
                 false,
                 dismissed -> { if (dismissed == rendererRecoveryDialog) rendererRecoveryDialog = null; });
         });
+    }
+
+    private void startWatchdog() {
+        if (watchdogRunning || rendererGone) return;
+        watchdogRunning = true;
+        watchdogLastPongAt = System.currentTimeMillis();
+        watchdogHandler.postDelayed(this::watchdogTick, 5000L);
+    }
+    private void stopWatchdog() {
+        watchdogRunning = false;
+        watchdogHandler.removeCallbacksAndMessages(null);
+    }
+    private void watchdogTick() {
+        if (!watchdogRunning || rendererGone || isFinishing() || isDestroyed()) return;
+        long now = System.currentTimeMillis();
+        // 页面刚加载/重载的宽限期不判冻死（大库冷启动合法繁忙）。
+        boolean grace = watchdogPageLoadedAt == 0L || now - watchdogPageLoadedAt < 25000L;
+        if (!grace && now - watchdogLastPongAt > 20000L) {
+            onPageFrozen(now);
+            return;
+        }
+        WebView webView = (getBridge() != null) ? getBridge().getWebView() : null;
+        if (webView != null) {
+            webView.evaluateJavascript("1", value -> watchdogLastPongAt = System.currentTimeMillis());
+        }
+        watchdogHandler.postDelayed(this::watchdogTick, 5000L);
+    }
+    private void onPageFrozen(long now) {
+        stopWatchdog();
+        long[] reloads = RendererRecoveryPolicy.record(
+            RendererRecoveryPolicy.decode(getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE)
+                .getString(WATCHDOG_RELOADS_KEY, "")), now);
+        // 先落标记再重载：JS 重启后据此暂停嫌疑沙盒卡，防重载即再冻死。
+        getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).edit()
+            .putString(WATCHDOG_RELOADS_KEY, RendererRecoveryPolicy.encode(reloads))
+            .putLong(WATCHDOG_RELOADED_AT_KEY, now).commit();
+        WebView webView = (getBridge() != null) ? getBridge().getWebView() : null;
+        if (webView == null || rendererGone) return;
+        if (RendererRecoveryPolicy.shouldAutoRecreate(reloads, now)) {
+            watchdogPageLoadedAt = 0L;
+            webView.reload();
+            startWatchdog();
+            return;
+        }
+        if (watchdogDialog != null && watchdogDialog.isShowing()) return;
+        watchdogDialog = NativeRecoveryDialog.show(this,
+            "栖间页面无响应",
+            "页面长时间没有响应（可能是互动卡片脚本卡死）。重新打开不会清除聊天记录、记忆或配置。",
+            "退出栖间", () -> finish(),
+            "重新打开", () -> {
+                getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).edit()
+                    .remove(WATCHDOG_RELOADS_KEY).commit();
+                watchdogPageLoadedAt = 0L;
+                webView.reload();
+                startWatchdog();
+            },
+            false,
+            dismissed -> { if (dismissed == watchdogDialog) watchdogDialog = null; });
+    }
+    /** JS 启动时消费看门狗重载标记：2 分钟内重载过才算，消费即清。 */
+    boolean consumeWatchdogReload() {
+        long at = getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE)
+            .getLong(WATCHDOG_RELOADED_AT_KEY, 0L);
+        if (at <= 0L) return false;
+        getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).edit()
+            .remove(WATCHDOG_RELOADED_AT_KEY).commit();
+        return System.currentTimeMillis() - at < 120000L;
     }
 
     private float appFontFactor() {
@@ -279,6 +357,7 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         if (webStartupRecovery != null) webStartupRecovery.start();
+        startWatchdog();
         // 从后台回来 / 切主题后重新灌一次，防止页面重建丢失内联变量。
         injectSafeArea();
         applyFontScaleToWebView();
@@ -292,6 +371,7 @@ public class MainActivity extends BridgeActivity {
         // 探活与在飞回调，不在后台排队弹「未加载」；回前台
         // onResume 重新布防，已证明加载/已点稍后则 no-op。
         if (webStartupRecovery != null) webStartupRecovery.pause();
+        stopWatchdog();
         super.onPause();
     }
 
@@ -306,6 +386,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         rendererRecoveryHandler.removeCallbacksAndMessages(null);
+        stopWatchdog();
+        if (watchdogDialog != null) watchdogDialog.dismiss();
         if (rendererRecoveryDialog != null) rendererRecoveryDialog.dismiss();
         if (webStartupRecovery != null) webStartupRecovery.stop();
         super.onDestroy();
@@ -396,6 +478,8 @@ public class MainActivity extends BridgeActivity {
         getBridge().addWebViewListener(new WebViewListener() {
             @Override
             public void onPageLoaded(WebView view) {
+                watchdogPageLoadedAt = System.currentTimeMillis();
+                watchdogLastPongAt = watchdogPageLoadedAt;
                 view.post(() -> { injectSafeArea(); applyFontScaleToWebView(); });
             }
 
@@ -410,6 +494,7 @@ public class MainActivity extends BridgeActivity {
                 // 不计数、无感重建；detail 缺失按真崩溃保守计数。
                 recordRendererDeath(detail == null || detail.didCrash());
                 if (webStartupRecovery != null) webStartupRecovery.stop();
+                stopWatchdog();
                 // The renderer can be killed while the user briefly switches
                 // apps. Defer recovery until resumed; do not wake the screen.
                 scheduleRendererRecovery();
@@ -464,6 +549,10 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void ackAutonomyWake(long token) {
             if (token == wakeNudgeToken) wakeAckToken = token;
+        }
+        @JavascriptInterface
+        public boolean consumeWatchdogReload() {
+            return MainActivity.this.consumeWatchdogReload();
         }
     }
 
