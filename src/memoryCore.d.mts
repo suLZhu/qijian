@@ -48,7 +48,9 @@ export declare function fingerprint(text:string):string
 export const CORE_CAPS:any
 export declare function summariesFromLegacyMidTerm(value:any):any[]
 export declare function traitsFromLegacyProfile(value:any):any[]
-export declare function mergeTombstones(list:any[]):any[]
+export declare function mergeTombstones(list:any):any[]
+export declare function canonicalTombstones(value:any):any[]
+export declare function canonicalStringList(value:any):string[]
 export declare function pickRecordState(aState:string,aTime:number,bState:string,bTime:number):string
 export declare function textMatchesDestroyedPrints(text:string,prints:Set<string>):boolean
 export declare function destroyedPrintsForTexts(texts:string[]):string[]
