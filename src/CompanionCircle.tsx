@@ -27,7 +27,7 @@ import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment,type ReactNode} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconChevronRight,IconGamepad,IconMore,IconPhoto,IconPlus,IconSend,IconShare} from './icons'
+import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconChevronRight,IconGamepad,IconMore,IconSearch,IconPhoto,IconPlus,IconSend,IconShare} from './icons'
 import {ChatNotebookButton} from './ChatNotebook'
 import {EmojiPicker} from './EmojiPicker'
 import {groupStickerParts} from './chatStickerDisplay.mjs'
@@ -233,8 +233,8 @@ function chatTime(at:string){
   return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
 }
 
-export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=true,userAvatar,userName,reply,showToolCalls=true,showReasoning=true,streamOutput=true,chatOpen,onBack,transcribe,libraryStickerSources,worldbookStickerSources}:{
-  assistants:Member[];avatarFrameTheme?:AvatarFrameTheme;avatarFrameRound?:boolean;userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;showReasoning?:boolean;streamOutput?:boolean;chatOpen:boolean;onBack:()=>void
+export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=true,userAvatar,userName,reply,showToolCalls=true,showReasoning=true,streamOutput=true,chatOpen,onBack,onOpenSearch,transcribe,libraryStickerSources,worldbookStickerSources}:{
+  assistants:Member[];avatarFrameTheme?:AvatarFrameTheme;avatarFrameRound?:boolean;userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;showReasoning?:boolean;streamOutput?:boolean;chatOpen:boolean;onBack:()=>void;onOpenSearch?:()=>void
   libraryStickerSources?:ReadonlySet<string>;worldbookStickerSources?:ReadonlyMap<string,ReadonlySet<string>>
   transcribe?:(file:File,signal:AbortSignal)=>Promise<string>
 }){
@@ -1076,9 +1076,10 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
           </div>}
           <div className="qj-compose-actions">
             <div className="qj-compose-spacer"/>
+            {onOpenSearch&&<button type="button" className="qj-icon" data-circle-tray-button aria-label="搜历史" title="搜历史" onClick={onOpenSearch}><IconSearch size={18}/></button>}
             <ChatNotebookButton panelHost={()=>notebookHost.current}
               beforeOpen={()=>{setTray(null);setMentionCaret(null)}}
-              insert={text=>{setGroupDraft(current=>[current,text].filter(Boolean).join('\n').slice(0,4000));requestAnimationFrame(()=>field.current?.focus({preventScroll:true}))}}/>
+              insert={(text,inline)=>{setGroupDraft(current=>(inline?current+text:[current,text].filter(Boolean).join('\n')).slice(0,4000));requestAnimationFrame(()=>field.current?.focus({preventScroll:true}))}}/>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="表情" aria-expanded={tray==='emoji'} onClick={()=>toggleTray('emoji')}><IconEmoji size={19}/></button>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="语音条" onClick={()=>toggleTray('voice')}><IconMic size={19}/></button>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="添加图片或动图" disabled={readingMedia||groupAttachments.length>=8} onClick={()=>{setTray(null);imagePicker.current?.click()}}><IconPhoto size={18}/></button>

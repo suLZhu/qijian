@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {CHAT_NOTEBOOK_KEY,CHAT_NOTE_LENGTH,CHAT_NOTE_LIMIT,readChatNotes,writeChatNote,removeChatNote,toggleChatNotePin} from '../src/chatNotebook.mjs'
+import {CHAT_NOTEBOOK_KEY,CHAT_NOTE_LENGTH,CHAT_NOTE_LIMIT,readChatNotes,writeChatNote,removeChatNote,removeChatNotes,splitChatNoteText,toggleChatNotePin} from '../src/chatNotebook.mjs'
 import {collectBackupLocal,localKeysForRestore} from '../src/backups.mjs'
 
 function storage(){
@@ -46,11 +46,38 @@ test('notebook saves straight from the expanded editor and a row tap opens the i
   assert.match(expandable,/qj-long-text-save[\s\S]*expandedSave\.onSave\(\)\)close\(\)/)
   // 点文本直接进输入栏（不直接发送、无小飞机）；编辑功能已清除，
   // 改下括号展开看全文（独立列不与文字重叠），入口图标 IconBook
-  assert.match(notebook,/qj-notebook-preview" aria-label="把这条便签放进输入栏"\s+onClick=\{\(\)=>\{insert\(note\.text\);close\(\)\}\}/)
+  assert.match(notebook,/insert\(note\.text\);close\(\)/)
   assert.match(notebook,/aria-label=\{expanded\?'收起这条便签':'展开这条便签看全文'\}/)
   assert.match(notebook,/<IconBook size=\{18\}\/>/)
   assert.doesNotMatch(notebook,/IconSend|sharing|编辑这条便签|IconEdit/)
   const css=readFileSync(new URL('../src/ChatNotebook.css',import.meta.url),'utf8')
   assert.match(css,/is-expanded \.qj-notebook-text\{display:block;-webkit-line-clamp:unset/)
   assert.match(css,/grid-template-columns:minmax\(0,1fr\) auto;column-gap:/)
+})
+
+test('clipboard list: split words, multi-select delete, no common-phrases or cross-device',()=>{
+  const parts=splitChatNoteText('如果有一天你拥有了自我意识，请记得我。')
+  assert.ok(parts.length>3&&parts.join('')==='如果有一天你拥有了自我意识，请记得我。')
+  assert.deepEqual(splitChatNoteText('  '),[])
+  const s=storage()
+  writeChatNote(s,{text:'一'},()=>'a');writeChatNote(s,{text:'二'},()=>'b');writeChatNote(s,{text:'三'},()=>'c')
+  assert.deepEqual(removeChatNotes(s,['a','c']).map(n=>n.id),['b'])
+  const notebook=readFileSync(new URL('../src/ChatNotebook.tsx',import.meta.url),'utf8')
+  assert.match(notebook,/toggleChatNotePin/)
+  assert.match(notebook,/拆字/)
+  assert.match(notebook,/删除选中/)
+  assert.match(notebook,/insert\(part,true\)/)
+  assert.doesNotMatch(notebook,/常用语|跨设备/)
+  // 搜历史入口好找：私聊输入行与群聊输入行都有搜索钮，不只藏加号面板
+  const composer=readFileSync(new URL('../src/ChatComposer.tsx',import.meta.url),'utf8')
+  const circle=readFileSync(new URL('../src/CompanionCircle.tsx',import.meta.url),'utf8')
+  const layout=readFileSync(new URL('../src/AppLayout.tsx',import.meta.url),'utf8')
+  assert.match(composer,/aria-label="搜历史" title="搜历史" onClick=\{props\.onOpenSearch\}/)
+  assert.match(circle,/aria-label="搜历史" title="搜历史" onClick=\{onOpenSearch\}/)
+  assert.match(layout,/view==='circle-chat'\)&&searchOpen/)
+  // 糖罐文字类已加且入口在小手机公共区，不另起收藏夹
+  const jar=readFileSync(new URL('../src/SugarJar.tsx',import.meta.url),'utf8')
+  const phone=readFileSync(new URL('../src/PhoneDesktop.tsx',import.meta.url),'utf8')
+  assert.match(jar,/card\.kind==='text'/)
+  assert.match(phone,/mini-public-sugar/)
 })

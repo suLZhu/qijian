@@ -30,3 +30,17 @@
 .qj-notebook-body .qj-dialog-body{margin:var(--space-2) 0}
 .qj-notebook .ui-dialog-input textarea{background-color:transparent;border-color:var(--border-color);border-radius:var(--radius-control)}
 .qj-notebook .qj-dialog-actions>button{--dialog-surface:var(--bg-surface);--dialog-outline:var(--border-color)}
+/* 补拆字与多选删除（顾惟 2026-12-25 收窄：置顶/删除已有，版式不大改）。 */
+.qj-notebook-list>li:has(.qj-notebook-check){grid-template-columns:auto minmax(0,1fr) auto}
+.qj-notebook-list>li.is-checked{outline:var(--border-width) var(--border-style) var(--accent-color,var(--border-color))}
+.qj-notebook-check{flex:none;inline-size:1.25rem;block-size:1.25rem;margin-block-start:.35rem;display:grid;place-items:center;border-radius:50%;border:var(--border-width) var(--border-style) var(--border-color);background:transparent;color:var(--text-primary);cursor:pointer}
+.qj-notebook-expanded-actions{grid-column:1/-1;display:flex;gap:var(--space-4);padding:var(--space-1) var(--space-2) 0}
+.qj-notebook-expanded-actions>button{display:inline-flex;align-items:center;gap:.3rem;border:0;background:transparent;color:var(--text-secondary);font:inherit;font-size:var(--type-caption);cursor:pointer;padding:.25rem 0}
+.qj-notebook-expanded-actions>button.danger{color:var(--danger-color,#c0392b)}
+.qj-notebook-split{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:var(--space-1);padding:var(--space-1) var(--space-2) var(--space-1)}
+.qj-notebook-split>button{border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:transparent;color:var(--text-primary);font:inherit;font-size:var(--type-caption);padding:.2rem .55rem;cursor:pointer}
+.qj-notebook-select-bar{position:sticky;bottom:0;display:flex;align-items:center;gap:var(--space-3);padding:var(--space-2);background:var(--chat-composer-chrome,var(--bg-page));border-block-start:var(--border-width) var(--border-style) var(--divider-color,var(--border-color))}
+.qj-notebook-select-bar>span{flex:1;font-size:var(--type-caption);color:var(--text-secondary)}
+.qj-notebook-select-bar>button{border:0;background:transparent;color:var(--text-primary);font:inherit;font-size:var(--type-caption);cursor:pointer}
+.qj-notebook-select-bar>button.danger{color:var(--danger-color,#c0392b)}
+.qj-notebook-select-bar>button:disabled{opacity:.4;cursor:default}

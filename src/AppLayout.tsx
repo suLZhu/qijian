@@ -1062,7 +1062,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view==='circle-chat'&&<CompanionCircle key={view+circleKey}
         assistants={data.assistants} avatarFrameTheme={props.avatarFrameTheme} avatarFrameRound={display.avatarShape!=='square'} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} showToolCalls={display.showToolCalls} showReasoning={display.showReasoning} streamOutput={display.streamOutput}
         libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources}
-        chatOpen onBack={handleBack}
+        chatOpen onBack={handleBack} onOpenSearch={()=>setSearchOpen(true)}
         transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}
       {view==='home'&&<WindowHome
         sceneTheme={sceneTheme} scrapbook={scrapbook} radio={radio} gingerbread={gingerbread} windowArt={props.homeWindowArt} clawArt={props.clawArt} main={mainOwner} onPin={pinWindow}
@@ -1208,7 +1208,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <input ref={imagePicker} hidden type="file" accept="image/*" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={filePicker} hidden type="file" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={cameraPicker} hidden type="file" accept="image/*" capture="environment" onChange={e=>void addFiles(e.target.files)}/>
-    {view==='chat'&&searchOpen&&<div className="qj-chat-search assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="搜历史">
+    {(view==='chat'||view==='circle-chat')&&searchOpen&&<div className="qj-chat-search assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="搜历史">
       <header><strong>搜历史</strong><button type="button" className="qj-icon" aria-label="关闭搜索" onClick={()=>setSearchOpen(false)}><IconClose size={16}/></button></header>
       <input autoFocus value={searchQuery} onChange={e=>setSearchQuery(e.target.value)}
         placeholder="搜私聊、群聊和收藏里的话…" aria-label="搜索关键词"/>
@@ -1257,8 +1257,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       notebook={activeConversation?.id?{
         panelHost:()=>notebookHost.current,
         beforeOpen:()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false)},
-        insert:text=>{
-          writeDraft([readDraft(),text].filter(Boolean).join('\n'))
+        insert:(text,inline)=>{
+          writeDraft(inline?readDraft()+text:[readDraft(),text].filter(Boolean).join('\n'))
           setVoiceMode(false)
           requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))
         },

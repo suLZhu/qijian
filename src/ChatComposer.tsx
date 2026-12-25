@@ -138,6 +138,7 @@ export function ChatComposer(props: ChatComposerProps) {
         {props.toolsOpen ? <IconClose size={18}/> : <IconPlus size={18}/>}
       </button>
         <span className="qj-compose-spacer" aria-hidden="true"/>
+        {props.onOpenSearch && <button type="button" className="qj-icon" aria-label="搜历史" title="搜历史" onClick={props.onOpenSearch}><IconSearch size={18}/></button>}
         {props.notebook && <ChatNotebookButton key={scope} panelHost={props.notebook.panelHost}
           beforeOpen={props.notebook.beforeOpen}
           insert={props.notebook.insert}/>}

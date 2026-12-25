@@ -26,11 +26,26 @@ export function writeChatNote(storage,{text},makeId=()=>crypto.randomUUID()){
   return readChatNotes(storage)
 }
 
-export function removeChatNote(storage,id){
+export function removeChatNote(storage,id){return removeChatNotes(storage,[id])}
+
+export function removeChatNotes(storage,ids){
   centralAssertNoLeftover(storage,'记事本删除')
-  const next=readChatNotes(storage).filter(row=>row.id!==id)
+  const drop=new Set(ids)
+  const next=readChatNotes(storage).filter(row=>!drop.has(row.id))
   centralSet(storage,CHAT_NOTEBOOK_KEY,JSON.stringify(next))
   return next
+}
+
+// 拆字（搜狗拆词式）：把一条拆成字/词片段，点哪个选哪个进输入框。
+// Intl.Segmenter 按词分；没有时退回逐字。空白不算片段，标点保留可选。
+export function splitChatNoteText(text){
+  const body=String(text||'')
+  let parts=[]
+  try{
+    const seg=new Intl.Segmenter('zh',{granularity:'word'})
+    parts=[...seg.segment(body)].map(row=>row.segment)
+  }catch{parts=[...body]}
+  return parts.filter(part=>part.trim()).slice(0,240)
 }
 
 export function toggleChatNotePin(storage,id){
