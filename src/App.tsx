@@ -107,7 +107,7 @@ import { isStudyTool, runStudyTool, studyToolSchemas, STUDY_KEY, STUDY_UPDATED }
 import {sugarJarToolSchema,runSugarJarTool} from './sugarJar.mjs'
 import { isCandyTool, runCandyTool, candyToolSchemas, CANDY_KEY, CANDY_UPDATED } from './candyCabinet.mjs'
 import { isPrivateAlbumTool, runPrivateAlbumTool, privateAlbumToolSchemas } from './privateAlbum.mjs'
-import { MEMORY_TOOLS, runMemoryTool, identityContext, applyIdentityCorrection, surfaceRecords, sessionStartContext, coreHistoryAllowed, coreHistoryEpoch, mergeCoreStates, mergeIdentityCards, migrateLegacyToCore } from './memoryCore.mjs'
+import { MEMORY_TOOLS, runMemoryTool, identityContext, applyIdentityCorrection, surfaceRecords, sessionStartContext, coreHistoryAllowed, coreHistoryEpoch, mergeCoreStates, mergeIdentityCards, migrateLegacyToCore, collectLegacyMemoryEntries, parseStructuredJsonText } from './memoryCore.mjs'
 import { readIdentityCard, saveIdentityCard, readCoreState, saveCoreState, ensureIdentityMigrated, readDreamSchedule, migrateLegacyMemoryOnce } from './memoryCoreStore.mjs'
 import { propagateDestroy } from './destroyPropagation.mjs'
 import { warmupLocalMemory } from './memoryDatabase.mjs'
@@ -1320,30 +1320,35 @@ export default function App() {
     // core+身份卡进云快照：合并而非整包覆盖，本地新记录/墓碑不丢；
     // 旧快照 memory/memoryEntries 改道迁移进 core，不再静默丢弃。
     try{
-      if(data.identityCard&&typeof data.identityCard==='object'){
-        const mergedCard=mergeIdentityCards(readIdentityCard(),data.identityCard)
+      const identityCard=typeof data.identityCard==='string'?parseStructuredJsonText(data.identityCard):data.identityCard
+      if(identityCard&&typeof identityCard==='object'){
+        const mergedCard=mergeIdentityCards(readIdentityCard(),identityCard)
         saveIdentityCard(mergedCard.card)
       }
-      const coreMap=data.memoryCore&&typeof data.memoryCore==='object'?data.memoryCore:{}
+      const coreMapRaw=typeof data.memoryCore==='string'?parseStructuredJsonText(data.memoryCore):data.memoryCore
+      const coreMap=coreMapRaw&&typeof coreMapRaw==='object'&&!Array.isArray(coreMapRaw)?coreMapRaw:{}
       // 云快照旧 memory/memoryEntries 真实形状是 per-person map
       // （memory:{person:文本|条目[]}、memoryEntries:{person:条目[]}），
       // 也兼容数组形状；全部改道 core，不静默丢。
+      // 旧形态收集与备份恢复共用单源：per-person 前缀/围栏/
+      // NDJSON 字符串提取保 L3，解析不出整段丢弃+诊断明示，
+      // 绝不原文 L1 落库；集合单对象归当前人，嵌套未知归
+      // unknown 不 invent person。
       const legacyByPerson=new Map<string,any[]>()
-      const addLegacy=(person:string,row:any)=>{if(!person)return;if(!legacyByPerson.has(person))legacyByPerson.set(person,[]);legacyByPerson.get(person)!.push(row)}
-      const addLegacyValue=(person:string,value:any)=>{
-        if(typeof value==='string'){if(value.trim())addLegacy(person,{text:value.trim(),lifecycle:'active'})}
-        else if(Array.isArray(value))for(const row of value)addLegacy(typeof row==='object'&&row?(row.person||row.assistantId||person):person,typeof row==='string'?{text:row}:row)
-        else if(value&&typeof value==='object')addLegacy(person,value)
-      }
       for(const field of ['memory','memoryEntries']){
-        const value=data[field]
-        if(Array.isArray(value))for(const row of value)addLegacy(row?.person||row?.assistantId||'assistant-unknown',row)
-        else if(value&&typeof value==='object')for(const [person,v] of Object.entries(value))addLegacyValue(person,v)
+        if(data[field]===undefined)continue
+        const {entries,warnings}=collectLegacyMemoryEntries(data[field],
+          {label:'云快照 '+field,map:true,knownPeople:Object.keys(coreMap)})
+        for(const warning of warnings)recordUserNotice(warning,'记忆迁移')
+        for(const entry of entries){
+          if(!legacyByPerson.has(entry.person))legacyByPerson.set(entry.person,[])
+          legacyByPerson.get(entry.person)!.push(entry.row)
+        }
       }
       const people=new Set([...Object.keys(coreMap),...legacyByPerson.keys()])
       for(const person of people){
         let next=readCoreState(person)
-        if(coreMap[person])next=mergeCoreStates(next,coreMap[person])
+        if(coreMap[person])next=mergeCoreStates(next,typeof coreMap[person]==='string'?parseStructuredJsonText(coreMap[person]):coreMap[person])
         const mine=legacyByPerson.get(person)||[]
         if(mine.length)next=migrateLegacyToCore({entries:mine,existing:next}).state
         saveCoreState(person,next)

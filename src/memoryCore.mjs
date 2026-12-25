@@ -148,6 +148,9 @@ const BODY_FIELDS=['text','content','memory','note','body','fact','statement',
   'detail_text','description_text','excerpt_text','snippet_text','quote_text',
   'memoryText','noteText','bodyText','contentText',
   'detailText','descriptionText','excerptText','snippetText','quoteText']
+// 正文选取单源：空/空白正文字段跳过取下一正文字段，harvest 与
+// 迁移/core 归一化同口径，空 text 不堵真正文。
+const firstBodyText=e=>str(BODY_FIELDS.map(f=>e?.[f]).find(v=>typeof v==='string'&&v.trim())||e?.title)
 // canonical norm：墓碑 norm 与被 scrub 文本同一归一——NFKC、小写、
 // 标点/符号/空格全剥。旧 norm 带句号/空格/大写时 includes 永远不中，
 // scrub 失效而警告还报已抢救，是假报。
@@ -404,10 +407,10 @@ export function normalizeMemoryState(rawInput){
   }
   if(!raw||typeof raw!=='object')return s
   const arr=v=>{const p=parseMaybeJson(v);return Array.isArray(p)?p:[]}
-  s.records=arr(raw.records).filter(r=>r&&r.id&&str(r.text)).map(r=>({state:'current',hits:0,...r,level:levelOfRow(r),text:str(r.text)}))
-  s.unresolved=arr(raw.unresolved).filter(u=>u&&u.id&&str(u.text)).map(u=>({...u,level:levelOfRow(u)}))
-  s.threads=arr(raw.threads).filter(t=>t&&t.id).map(t=>({...t,level:levelOfRow(t)}))
-  s.notes=arr(raw.notes).filter(n=>n&&n.id).map(n=>({...n,level:levelOfRow(n)}))
+  s.records=arr(raw.records).filter(r=>r&&r.id&&firstBodyText(r)).map(r=>({state:'current',hits:0,...r,level:levelOfRow(r),text:firstBodyText(r)}))
+  s.unresolved=arr(raw.unresolved).filter(u=>u&&u.id&&firstBodyText(u)).map(u=>({...u,text:firstBodyText(u),level:levelOfRow(u)}))
+  s.threads=arr(raw.threads).filter(t=>t&&t.id).map(t=>({...t,...(firstBodyText(t)?{text:firstBodyText(t)}:{}),level:levelOfRow(t)}))
+  s.notes=arr(raw.notes).filter(n=>n&&n.id).map(n=>({...n,...(firstBodyText(n)?{text:firstBodyText(n)}:{}),level:levelOfRow(n)}))
   // norm-only 墓碑也是墓碑（口径统一）：canonical 全形态认
   s.tombstones=canonicalTombstones(raw.tombstones)
   const surfaced=parseMaybeJson(raw.surfaced)
@@ -622,10 +625,19 @@ export function sessionStartContext(state,opts={}){
 // 旧中期/画像真实形状：midTerm 是 {days:{date:{detail,highlights,events}}}
 // 或数组；profileTraits 是 {traits:[...]} 或数组。备份/迁移共用一处解析。
 export function summariesFromLegacyMidTerm(value){
-  if(Array.isArray(value))return value.filter(x=>x&&typeof x==='object')
-  if(value?.days&&typeof value.days==='object'){
+  const parsed=typeof value==='string'?parseStructuredJsonText(value):value
+  if(Array.isArray(parsed))return parsed.flatMap(row=>{
+    if(Array.isArray(row))return summariesFromLegacyMidTerm(row)
+    const r=typeof row==='string'?parseStructuredJsonText(row):row
+    if(Array.isArray(r))return summariesFromLegacyMidTerm(r)
+    if(r&&typeof r==='object')return [r]
+    return typeof row==='string'&&row.trim()&&!structuredTextLike(row)?[{text:row.trim()}]:[]
+  })
+  if(parsed?.days&&typeof parsed.days==='object'){
     const out=[]
-    for(const [date,day] of Object.entries(value.days)){
+    for(const [date,rawDay] of Object.entries(parsed.days)){
+      const day=typeof rawDay==='string'?parseStructuredJsonText(rawDay):rawDay
+      if(!day||typeof day!=='object')continue
       const text=[day?.detail,...(Array.isArray(day?.highlights)?day.highlights:[])].filter(Boolean).join('；')
       if(text)out.push({date,text,level:day?.level,privacyLevel:day?.privacyLevel||day?.privacy_level})
       for(const ev of Array.isArray(day?.events)?day.events:[])
@@ -633,12 +645,21 @@ export function summariesFromLegacyMidTerm(value){
     }
     return out
   }
-  if(Array.isArray(value?.summaries))return value.summaries
+  if(Array.isArray(parsed?.summaries))return summariesFromLegacyMidTerm(parsed.summaries)
+  if(parsed&&typeof parsed==='object'&&firstBodyText(parsed))return [parsed]
   return []
 }
 export function traitsFromLegacyProfile(value){
-  if(Array.isArray(value))return value
-  if(Array.isArray(value?.traits))return value.traits
+  const parsed=typeof value==='string'?parseStructuredJsonText(value):value
+  if(Array.isArray(parsed))return parsed.flatMap(row=>{
+    if(Array.isArray(row))return traitsFromLegacyProfile(row)
+    const r=typeof row==='string'?parseStructuredJsonText(row):row
+    if(Array.isArray(r))return traitsFromLegacyProfile(r)
+    if(r&&typeof r==='object')return [r]
+    return typeof row==='string'&&row.trim()&&!structuredTextLike(row)?[{text:row.trim()}]:[]
+  })
+  if(Array.isArray(parsed?.traits))return traitsFromLegacyProfile(parsed.traits)
+  if(parsed&&typeof parsed==='object'&&firstBodyText(parsed))return [parsed]
   return []
 }
 // ---------- 全量迁移映射（旧管线 → core 唯一源） ----------
@@ -704,7 +725,7 @@ export const anchorOfLegacy=(e={})=>{
   if(!conversationId&&!messageId&&!at)return null
   return {conversationId:String(conversationId||''),messageId:String(messageId||''),...(at?{at:String(at)}:{}),...(quote?{quote:String(quote).slice(0,300)}:{})}
 }
-const legacyText=e=>str(BODY_FIELDS.map(f=>e?.[f]).find(v=>typeof v==='string'&&v.trim())||e?.title)
+const legacyText=firstBodyText
 export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[],relations=[],latentRecords=[],tombstones=[],destroyedIds=[],destroyedPrints=[],existing=null,at}={}){
   let s=existing?normalizeMemoryState(existing):blankMemoryState()
   const conflicts=[];const report={records:0,archived:0,candidate:0,superseded:0,retracted:0,rejected:0,unresolved:0,threads:0,notes:0,relations:0,tombstones:0,skippedDestroyed:0,skippedDuplicate:0,latent:0}
@@ -1002,38 +1023,76 @@ const completenessKeyKind=key=>{
   const k=normalizeKeyName(key)
   if(/(^|_)(status_code|http_status_code|http_status|http_code|response_code|error_code)(_|$)/.test(k)||k==='code')
     return k.includes('error_code')?'errorCode':'statusCode'
-  if(/(^|_)(total_pages?|page_total|pages_total|page_count|num_pages|number_of_pages|total_page_count)(_|$)/.test(k)||k==='pages')return 'totalPages'
+  if(/(^|_)(total_pages?|page_total|pages_total|page_count|pages_count|num_pages|number_of_pages|total_page_count|last_page|final_page)(_|$)/.test(k)||k==='pages')return 'totalPages'
   if(/(^|_)(page_index|page_idx)(_|$)/.test(k))return 'pageIndex'
-  if(/^(page|page_number|page_num|page_no|current_page|current_page_number|current_page_num)$/.test(k))return 'page'
-  if(/^(has|have)_(more|next|additional|further|remaining)(_|$)/.test(k)
-    ||/^(more|additional|further)_(available|pages?|results?|records?|memories|entries|items|data)$/.test(k)
+  if(/^(page|page_number|page_num|page_no|current_page|current_page_number|current_page_num|page_current|pagination_page)$/.test(k))return 'page'
+  if(/^(has|have)_(more|next|additional|further|remaining|subsequent)(_|$)/.test(k)
+    ||/^(more|additional|further|next)_(available|pages?|results?|records?|memories|entries|items|data)$/.test(k)
+    ||/^(next|additional|further|more)_(page|pages|results?|records?|data)_(available|exist|exists|remaining)$/.test(k)
+    ||/^(more|additional)_(results?|records?|pages?|data)_(exist|exists|available)$/.test(k)
     ||k==='has_more'||k==='more_available'||k==='more')return 'hasMore'
   if(/(^|_)(next|continuation|after|end)_(cursor|page|token)(_|$)/.test(k)
-    ||/^(cursor|continuation|page_token|next_token)$/.test(k))return 'cursor'
+    ||/^(cursor|continuation|page_token|next_token|page_cursor|pagination_cursor|cursor_next|cursor_after)$/.test(k))return 'cursor'
   // partial/incomplete/truncated token 任意位置：partial_results、
   // results_truncated、export_incomplete、truncated_count 同权
-  if(/(^|_)(partial|incomplete|truncated|truncation)(_|$)/.test(k))return 'truncation'
+  if(/(^|_)(partial|partially|incomplete|truncated|truncation|unfinished|not_complete|not_completed)(_|$)/.test(k))return 'truncation'
   if(/(^|_)completion_(rate|ratio|percent|percentage|fraction)$/.test(k)||k==='completion')return 'completionRate'
   // complete/completed token（is_complete_export/export_complete）；
   // completed_at 这类时间戳不是完整性字段，排除 _at/_time/_date
   if(/(^|_)(complete|completed)(_|$)/.test(k)&&!/(^|_)(at|time|date|timestamp)$/.test(k))return 'complete'
   if(/^(full|full_export|is_full|fully_exported|is_fully_exported|all_included|everything_included)$/.test(k)
+    ||/^(all|everything)_(exported|retrieved|loaded|included|returned|shown)$/.test(k)
+    ||/^(is_)?exhaustive$/.test(k)
     ||/(^|_)fully(_|$)/.test(k))return 'complete'
   if(/^(has|is)_(error|errors|failure|failed)$/.test(k))return 'hasError'
   if(/(^|_)(error|errors|warning|warnings|failure|failures|exception|exceptions)(_|$)/.test(k))return 'error'
   if(/(^|_)(success|succeeded|successful)(_|$)/.test(k)&&!/(^|_)(at|time|date|rate|count)$/.test(k))return 'success'
   if(k==='ok'||k==='is_ok')return 'success'
   if(/^(total|grand_total|overall_total)$/.test(k)
-    ||/^total_(count|records?|items?|memories|results?|entries|facts?|rows?|data)$/.test(k)
-    ||/^(records?|items?|results?|memories|entries|facts?)_total$/.test(k))return 'total'
-  if(/^(count|result_count|record_count|memory_count|item_count|entry_count|num_returned|number_returned|batch_count|returned|shown)$/.test(k)
-    ||/(^|_)(returned|shown|fetched|retrieved|loaded)_(count|records?|items?|memories|results?|entries)$/.test(k)
-    ||/^(results?|records?|memories|items?|entries)_(returned|shown|fetched|retrieved|loaded)$/.test(k))return 'count'
-  if(/(^|_)(omitted|remaining|skipped|excluded|missing|hidden|filtered|dropped|withheld|unreturned|suppressed|overflow|not_included|not_returned|not_shown|unshown|unfetched|unretrieved|leftover)(_|$)/.test(k)
+    ||/^total_(count|records?|items?|memories|results?|entries|facts?|rows?|data|available|found|matched|existing|stored|in_store)$/.test(k)
+    ||/^(records?|items?|results?|memories|entries|facts?|available|overall|grand|store|database|collection)_total$/.test(k))return 'total'
+  if(/(^|_)(omitted|remaining|skipped|excluded|missing|hidden|filtered|dropped|withheld|unreturned|suppressed|overflow|not_included|not_returned|not_shown|unshown|unseen|unfetched|unretrieved|leftover|pending|unprocessed|not_processed|not_loaded|unloaded|inaccessible|redacted|unavailable|not_available)(_|$)/.test(k)
     ||/^(additional|more)_(count|total)$/.test(k))return 'omitted'
+  if(/^(count|result_count|record_count|memory_count|item_count|entry_count|num_returned|number_returned|batch_count|returned|shown)$/.test(k)
+    ||/(^|_)(returned|shown|displayed|visible|fetched|retrieved|loaded)_(count|records?|items?|memories|results?|entries)$/.test(k)
+    ||/^(results?|records?|memories|items?|entries)_(returned|shown|displayed|fetched|retrieved|loaded)$/.test(k))return 'count'
   if(/^(status|state|export_status|result_status|response_status)$/.test(k))return 'status'
   return null
 }
+// 文本键值行单源解析：markdown 粗体/斜体/代码标记包住键、冒号或值
+// （**has_more:** true / **has_more**: true / `has_more`: **true**）
+// 与裸键值同口径。assess 反证扫描与 harvest 噪声判定共用，
+// 不因排版绕过。description/title/summary 是元数据文本面：
+// 其值里嵌的键值反证（description: has_more=true）同样算反证，
+// 但不作完整证明（证明力只限信封层）。
+const TEXT_META_KEYS=new Set(['description','desc','title','summary','note','描述','标题','摘要','说明'])
+const parseTextKeyValue=line=>{
+  const t=str(line).replace(/^[-•*]\s+/,'').trim()
+  const m=t.match(/^(?:\*\*|__|\*|_|`)?\s*"?([A-Za-z][A-Za-z0-9_ -]*?|描述|标题|摘要|说明)"?\s*(?:\*\*|__|\*|_|`)?\s*[:：=]\s*(?:\*\*|__|\*|_|`)?\s*(.+?)\s*(?:\*\*|__|\*|_|`)?$/)
+  if(!m)return null
+  let v=m[2].replace(/[,，]$/,'').trim()
+  if(/^".*"$/.test(v)||/^'.*'$/.test(v))v=v.slice(1,-1)
+  else if(/^(true|false|null)$/i.test(v))v=v.toLowerCase()==='null'?null:v.toLowerCase()==='true'
+  else if(/^-?\d+(\.\d+)?$/.test(v))v=Number(v)
+  return{key:m[1].trim(),value:v,rawValue:m[2].trim()}
+}
+const textHasCounterSignal=(text,depth=0)=>{
+  const t=str(text);if(!t||depth>3)return false
+  for(const line of t.split(/\n+/)){
+    const kv=parseTextKeyValue(line)
+    if(kv){
+      const kind=completenessKeyKind(kv.key)
+      // 完整性键值行本身即元数据面；值是反证形态才算反证信号，
+      // complete:true 这类证明形态不把 description 行变噪声外
+      // 的反证（噪声判定另按完整性键处理）。
+      if(kind&&kind!=='complete'&&kind!=='success')return true
+      if(TEXT_META_KEYS.has(normalizeKeyName(kv.key))&&textHasCounterSignal(String(kv.rawValue),depth+1))return true
+    }
+  }
+  return /partial|incomplete|truncat|部分结果|结果不完整|未取完|还有更多|more (results?|pages?|records?) (available|remain)|additional (results?|pages?|records?)/i.test(t)
+    ||/^(error|failed|failure|exception|warning)\b\s*[:：-]/im.test(t)
+}
+
 const LATENT_NOISE=[
   // 空结果变体：no/nothing/empty/zero + 尾巴（for this query 等）全认，
   // 噪声绕过 0 条守卫会假装导入成功、误删连接。
@@ -1080,9 +1139,13 @@ const LATENT_NOISE=[
   /^服务(暂时)?不可用[。！.]?$/,
   /^(end of (the )?(list|results?|memories|records?|entries|items|data)|that'?s (all|it|everything)( for now)?|that is (all|everything|it)|this is (all|everything|it)|all (memories|results?|records?|entries|items|data) (are )?(shown|displayed|returned|included|here)|everything (is )?(shown|displayed|returned|included|here)|no (more|further|additional) (memories|results?|records?|entries|items|data|content)|以上(是|就是)?(全部|所有)(记忆|记录|结果)?|全部(记忆|记录|结果)?如上|以上全部|没有更多(数据|内容|记录|结果|记忆)?了?|已(全部)?显示完|全部显示|显示完毕)[。.!]?$/i,
   // All done 类收尾状态行不是记忆，算进去绕过 0 条守卫假装导入成功
-  /^(all )?(done|finished|complete|completed|set)[。.!]?$/i,
-  /^(successfully (completed|finished|done|retrieved|loaded|exported)|(retrieval|export|search|query|loading) (complete|completed|finished|done|successful)|finished successfully)[。.!]?$/i,
-  /^((全部|所有)?(完成|已完成|完成了)|(导出|检索|搜索|查询)(完成|已完成|成功)|到此结束|就这些|就这么多)[。！.]?$/,
+  /^(all )?(done|finished|complete|completed|set)( here| for now| now| above)?(,? (thanks|thank you))?[。.!]?$/i,
+  /^(that'?s|that is|that'?ll be|this is) (all|it|everything)( for now| here)?(,? (thanks|thank you))?[。.!]?$/i,
+  /^(everything|all of it|it all) (is )?(done|finished|complete|completed|shown|displayed|here)[。.!]?$/i,
+  /^(we'?re|we are|i'?m|i am) (done|finished)( here| for now)?[。.!]?$/i,
+  /^(successfully (completed|finished|done|retrieved|loaded|exported)|(retrieval|export|search|query|loading|import|exporting) (is )?(complete|completed|finished|done|successful)|finished successfully|(done|finished) (loading|retrieving|exporting|searching))[。.!]?$/i,
+  /^end of (the )?(export|output|response)[。.!]?$/i,
+  /^((全部|所有)?(搞定|搞定了|完成|已完成|完成了|完毕|已完毕)|(导出|检索|搜索|查询|加载|导入)(完成|已完成|成功|完毕|已完毕|结束|已结束)|到此结束|就到这里(吧)?|就这些(了)?|就这么多(了)?|以上就是全部|全部都在这里了?|没有了|没了|结束(了|啦)?)[哦啦]?[。！.]?$/,
   /^[-=*_~·•—–\s]{2,}$/,
   /^(memory search|search|query|retrieval)\b.{0,30}\bno (results?|matches|memories)\b/i,
   /^(未找到|没有找到|查无此项|无结果|暂无)[。.]?$/,
@@ -1104,10 +1167,13 @@ export function isLatentNoiseLine(text){
   if(/^#{1,6}\s/.test(str(text).trim()))return true // markdown 标题行
   if(/^【[^】]{1,30}】\s*[:：]?$/.test(t))return true // 【记忆】式小节标题
   // 完整性键值行（partialResults/statusCode/isCompleteExport 等
-  // 语义同源分类）是元数据不是记忆正文，不绕 0 条守卫
-  const kv=t.match(/^"?([A-Za-z][A-Za-z0-9_ -]*?)"?\s*[:：=]\s*\S/)
-  if(kv&&completenessKeyKind(kv[1]))return true
-  return LATENT_NOISE.some(re=>re.test(t))
+  // 语义同源分类，含 markdown 粗体键值）是元数据不是记忆正文，
+  // 不绕 0 条守卫；description/title 值里嵌反证键值同理。
+  const kv=parseTextKeyValue(t)
+  if(kv&&completenessKeyKind(kv.key))return true
+  if(kv&&TEXT_META_KEYS.has(normalizeKeyName(kv.key))&&textHasCounterSignal(String(kv.rawValue)))return true
+  const bare=t.replace(/^(?:\*\*|__|\*|_|`)/,'').replace(/(?:\*\*|__|\*|_|`)[。.!]?$/,'').trim()
+  return LATENT_NOISE.some(re=>re.test(t)||re.test(bare))
 }
 // 前缀+pretty JSON/NDJSON：文本里嵌的 JSON 对象/数组整段提取解析，
 // 绝不按行拆成 L1 碎片泄漏内嵌等级。括号配平尊重字符串/转义，
@@ -1147,6 +1213,194 @@ function extractEmbeddedJson(text){
   }
   return segments
 }
+
+// ---------- 旧记忆形态收集（备份恢复/手动迁移共用单源） ----------
+// 快照 per-person 值、旧键、记忆备份的形态五花八门：字符串化、
+// 前缀+JSON、```json 围栏、NDJSON、集合单对象、嵌套 map 混合、
+// 顶层嵌套数组。原则收口，不逐变体打补丁：
+// - 字符串含 JSON 结构/L3 标记：提取解析保等级；解析不出整段
+//   丢弃+警告，绝不原文按 L1 落库泄漏。
+// - 集合键（records/entries/...）单对象/字符串/数组一律归当前人，
+//   不把集合键名误派成不存在的人。
+// - 嵌套对象启发式收紧：只有已知人/assistant-* 形态的键才算
+//   per-person map；未知嵌套归 assistant-unknown+警告，不 invent
+//   person。混合形态（集合+per-person+未知字段）能迁全迁，
+//   不能迁的明示警告，绝不静默丢。
+const LEGACY_COLLECTION_KEYS=['records','entries','items','memories','results','facts','rows','recent','unresolved','notes','threads','memory_records','recent_memories','search_results','all_memories','memory_list','record_list']
+const LEGACY_WRAPPER_KEYS=['data','output','payload','response','structuredContent','structured_content','result']
+const LEGACY_META_KEYS=['meta','metadata','pagination','page_info','export','status_info','paging','page_meta','export_meta','annotations']
+const LEGACY_NAME_TO_ID={'晏未晞':'assistant-yanweixi','言朔':'assistant-yanshuo'}
+const structuredTextLike=text=>{
+  const t=str(text);if(!t)return false
+  return /```/.test(t)||/^[[{"]/.test(t)
+    ||/\{\s*"?[A-Za-z_][A-Za-z0-9_-]*"?\s*:/.test(t)||/\[\s*\{/.test(t)
+    ||/(^|[^A-Za-z0-9])L3([^A-Za-z0-9]|$)|L3_intimate|privacyLevel|privacy_level|亲密边界|私密边界/.test(t)
+}
+const isJsonEdgeLabel=chunk=>{
+  const cleaned=str(chunk).replace(/```(?:json)?/gi,'').trim()
+  if(!cleaned)return true
+  if(cleaned.includes('\n'))return false
+  return cleaned.length<=60&&/[:：]$/.test(cleaned)||isLatentNoiseLine(cleaned)
+}
+// 前缀/围栏/NDJSON 字符串提取结构化值：单段返回该值，多段
+// （NDJSON）返回数组，解析不出返回 undefined。快照 core/身份卡
+// 字符串化与旧记忆收集共用。
+export function parseStructuredJsonText(text){
+  if(typeof text!=='string')return text
+  const parsed=parseMaybeJson(text)
+  if(parsed&&typeof parsed==='object')return parsed
+  const segments=extractEmbeddedJson(str(text))
+  if(!segments.length)return undefined
+  const values=segments.map(sg=>sg.value)
+  return values.length===1?values[0]:values
+}
+export function collectLegacyMemoryEntries(value,{person='assistant-unknown',label='旧记忆',map=false,knownPeople=[]}={}){
+  const entries=[];const warnings=[];const warned=new Set();let unresolved=false
+  const known=new Set(knownPeople||[])
+  const warn=message=>{if(!warned.has(message)){warned.add(message);warnings.push(message)}}
+  const safePerson=name=>{
+    const n=str(name)
+    if(!n||['__proto__','constructor','prototype'].includes(n))return ''
+    return LEGACY_NAME_TO_ID[n]||n
+  }
+  const isPersonKey=key=>known.has(key)||!!LEGACY_NAME_TO_ID[key]||/^assistant[-_][A-Za-z0-9_-]+$/.test(key)
+  const hasBody=row=>BODY_FIELDS.some(f=>typeof row?.[f]==='string'&&row[f].trim())||str(row?.title||'')
+  const addEntry=(owner,row)=>{
+    let target=safePerson(owner)||'assistant-unknown'
+    const rowOwner=row&&typeof row==='object'?safePerson(row.person||row.assistantId||row.assistant_id||''):''
+    if(rowOwner)target=rowOwner
+    entries.push({person:target,row})
+  }
+  const collectString=(text,owner,isMap,depth)=>{
+    const trimmed=str(text);if(!trimmed)return
+    const parsed=parseMaybeJson(trimmed)
+    if(parsed&&typeof parsed==='object'){
+      warn(label+' 字符串化（'+owner+'），已抢救解析并迁入 core')
+      collect(parsed,owner,isMap,depth+1);return
+    }
+    const segments=extractEmbeddedJson(trimmed)
+    if(segments.length){
+      warn(label+' 字符串化（含前缀/围栏/NDJSON，'+owner+'），已抢救解析并迁入 core')
+      let cursor=0
+      const edge=chunk=>{
+        const c=str(chunk);if(!c||isJsonEdgeLabel(c))return
+        if(structuredTextLike(c)){
+          unresolved=true
+          warn(label+'（'+owner+'）字符串含 JSON 结构/L3 标记但无法解析，未抢救到该段记忆，未按原文迁入')
+          return
+        }
+        addEntry(owner,{text:c,lifecycle:'active'})
+      }
+      for(const segment of segments){
+        edge(trimmed.slice(cursor,segment.start))
+        collect(segment.value,owner,isMap,depth+1)
+        cursor=segment.end
+      }
+      edge(trimmed.slice(cursor))
+      return
+    }
+    if(structuredTextLike(trimmed)){
+      unresolved=true
+      warn(label+'（'+owner+'）字符串含 JSON 结构/L3 标记但无法解析，未抢救到其中记忆，未按原文迁入')
+      return
+    }
+    addEntry(owner,{text:trimmed,lifecycle:'active'})
+  }
+  const collectMeta=(metaValue,depth)=>{
+    // meta/annotations 里藏记录形数据：归属无法确认，归 unknown
+    // 并警告，不静默丢；纯元数据标量忽略。
+    const deepHasRecord=(v,d)=>{
+      if(d>6||!v||typeof v!=='object')return false
+      if(Array.isArray(v))return v.some(x=>deepHasRecord(x,d+1))
+      if(hasBody(v)||LEGACY_COLLECTION_KEYS.some(k=>v[k]!==undefined))return true
+      return Object.values(v).some(x=>deepHasRecord(x,d+1))
+    }
+    if(deepHasRecord(metaValue,0)){
+      warn(label+' meta 内含记录形数据，归属无法确认，已归 assistant-unknown 迁入')
+      collect(metaValue,'assistant-unknown',false,depth+1)
+    }
+  }
+  const collect=(v,owner,isMap,depth=0,stack=new Set())=>{
+    if(v===null||v===undefined||depth>12){
+      if(depth>12&&v!==null&&v!==undefined){unresolved=true;warn(label+'（'+owner+'）嵌套过深，未迁入深层内容')}
+      return
+    }
+    if(typeof v==='string'){collectString(v,owner,isMap,depth);return}
+    if(typeof v!=='object'){
+      unresolved=true;warn(label+'（'+owner+'）含无法识别的条目（'+typeof v+'），未迁入');return
+    }
+    if(stack.has(v)){unresolved=true;warn(label+'（'+owner+'）含循环引用，未迁入循环部分');return}
+    stack.add(v)
+    try{
+      if(Array.isArray(v)){
+        for(const item of v)collect(item,owner,false,depth+1,stack)
+        return
+      }
+      const keys=Object.keys(v)
+      const collectionKeys=keys.filter(k=>LEGACY_COLLECTION_KEYS.includes(k)&&v[k]!==undefined)
+      const wrapperKeys=keys.filter(k=>LEGACY_WRAPPER_KEYS.includes(k)&&v[k]!==undefined)
+      const contentWrapper=keys.includes('content')&&(v.content&&typeof v.content==='object')
+      const record=hasBody(v)
+      // 文本块自带 error（含字符串化 meta/annotations）：块内文本
+      // 不迁入，与 Latent harvest/assess 同口径。
+      if((str(v.type).toLowerCase()==='text')&&blockErrorSignal(v)){
+        unresolved=true;warn(label+'（'+owner+'）文本块带 error，未迁入该块内容');return
+      }
+      if(record)addEntry(owner,v)
+      else if(v.id!==undefined&&(v.level!==undefined||v.privacyLevel!==undefined||v.lifecycle!==undefined)){
+        unresolved=true;warn(label+'（'+owner+'）有记录无正文（id='+String(v.id)+'），未迁入')
+      }
+      let handled=record||collectionKeys.length>0||wrapperKeys.length>0||contentWrapper
+      for(const k of collectionKeys)collect(v[k],owner,false,depth+1,stack)
+      for(const k of wrapperKeys)collect(v[k],owner,isMap&&owner==='assistant-unknown',depth+1,stack)
+      if(contentWrapper)collect(v.content,owner,false,depth+1,stack)
+      for(const k of keys){
+        if(collectionKeys.includes(k)||wrapperKeys.includes(k)||(k==='content'&&contentWrapper))continue
+        if(LEGACY_META_KEYS.includes(k)){collectMeta(v[k],depth);continue}
+        if(isMap){
+          // 记录对象本身（NDJSON 段/单条记录）在 map 上下文里
+          // 字段是记录元数据，不把 content/level 误派成的人；
+          // 只有明确人物键才按混合 map 继续分拣。
+          if(record&&!isPersonKey(k))continue
+          // 顶层 per-person map：键即归属（集合/包装/meta 已分拣）；
+          // 完整性/版本类标量元数据不误派成的人。
+          if(completenessKeyKind(k)&&!(v[k]&&typeof v[k]==='object'))continue
+          if(['version','exportedAt','exported_at','createdAt','updatedAt'].includes(k)&&!(v[k]&&typeof v[k]==='object'))continue
+          const target=safePerson(k)
+          if(!target){unresolved=true;warn(label+' 归属键 '+k+' 无效，其中内容已归 assistant-unknown 迁入')}
+          collect(v[k],target||'assistant-unknown',false,depth+1,stack)
+          handled=true;continue
+        }
+        if(record)continue // 记录自身字段是元数据，不逐字段警告
+        if(isPersonKey(k)){collect(v[k],safePerson(k),false,depth+1,stack);handled=true;continue}
+        // 未知嵌套字段：不 invent person，内容归 unknown+警告；
+        // 标量元数据明示未迁入，不静默丢。
+        if(v[k]&&typeof v[k]==='object'){
+          warn(label+'（'+owner+'）嵌套字段 '+k+' 归属无法确认，已归 assistant-unknown 迁入，未把字段名当作人物')
+          collect(v[k],'assistant-unknown',false,depth+1,stack);handled=true
+        }else if(typeof v[k]==='string'&&v[k].trim()){
+          if(structuredTextLike(v[k])){
+            warn(label+'（'+owner+'）嵌套字段 '+k+' 归属无法确认，已归 assistant-unknown 迁入，未把字段名当作人物')
+            collect(v[k],'assistant-unknown',false,depth+1,stack)
+          }else if(v[k].trim().length>=4&&!/^\d{4}-\d{2}-\d{2}/.test(v[k].trim())
+            &&!['active','archived','candidate','pending','true','false'].includes(v[k].trim().toLowerCase())){
+            warn(label+'（'+owner+'）未知字段 '+k+' 归属无法确认，已归 assistant-unknown 迁入')
+            addEntry('assistant-unknown',{text:v[k].trim(),lifecycle:'active'})
+          }else{unresolved=true;warn(label+'（'+owner+'）未知字段 '+k+' 无法识别，未迁入')}
+          handled=true
+        }else if(v[k]!==null&&v[k]!==undefined&&v[k]!==''){
+          unresolved=true;warn(label+'（'+owner+'）未知字段 '+k+' 无法识别，未迁入');handled=true
+        }
+      }
+      if(!handled&&keys.length){
+        unresolved=true;warn(label+'（'+owner+'）形状无法识别，未迁入其中内容')
+      }
+    }finally{stack.delete(v)}
+  }
+  collect(value,person,map,0)
+  return{entries,warnings,unresolved}
+}
+
 const COLLECTION_KEYS_PARSE=['records','items','results','memories','facts','unresolved','notes','threads','recent','entries','rows']
 const WRAPPER_KEYS_PARSE=['structuredContent','data','output','payload','response']
 // 非文本块类型（任何位置都不当正文）：MCP/OpenAI/Anthropic 块形态全表。
@@ -1172,10 +1426,31 @@ const hasErrorSignal=value=>{
     /(^|_)(error|errors|failure|failures|exception|exceptions)(_|$)/.test(normalizeKeyName(k))
     &&!isEmptySignal(v))
 }
-// 文本块自带 error（含 meta/metadata 里的）是块级错误信号：
-// 块内文本不导入，assess 也不算完整（P0-4）。
+// 文本块自带 error（含 meta/metadata/annotations 里的，对象/
+// 数组/字符串化 JSON/键值文本形态同权）是块级错误信号：
+// 块内文本不导入，assess 也不算完整。harvest 与 assess 共用
+// 同一判定，不因 meta 是字符串就一路放行一路拦截。
+const metadataErrorSignal=(value,depth=0)=>{
+  if(depth>6||value===null||value===undefined)return false
+  const parsed=parseMaybeJson(value)
+  if(parsed!==value)return metadataErrorSignal(parsed,depth+1)
+  if(typeof value==='string'){
+    const t=value.trim();if(!t)return false
+    if(/^(error|failed|failure|exception)\b\s*[:：-]/i.test(t))return true
+    return t.split(/\n+/).some(line=>{
+      const kv=parseTextKeyValue(line)
+      return kv&&completenessKeyKind(kv.key)==='error'&&!isEmptySignal(kv.value)
+    })
+  }
+  if(Array.isArray(value))return value.some(v=>metadataErrorSignal(v,depth+1))
+  if(typeof value==='object'){
+    if(hasErrorSignal(value)||str(value.type).toLowerCase()==='error')return true
+    return Object.values(value).some(v=>metadataErrorSignal(v,depth+1))
+  }
+  return false
+}
 const blockErrorSignal=value=>hasErrorSignal(value)
-  ||['meta','metadata'].some(k=>value?.[k]&&typeof value[k]==='object'&&hasErrorSignal(value[k]))
+  ||['meta','metadata','annotations','annotation','_meta'].some(k=>metadataErrorSignal(value?.[k]))
 const jsonHasRecordShape=value=>{
   if(Array.isArray(value))return value.some(jsonHasRecordShape)
   if(!value||typeof value!=='object')return false
@@ -1254,7 +1529,7 @@ export function parseLatentHarvest(results){
   }
   const push=(row,inheritedLevel)=>{
     if(!row||typeof row!=='object')return
-    const raw=BODY_FIELDS.map(f=>row[f]).find(v=>typeof v==='string')
+    const raw=BODY_FIELDS.map(f=>row[f]).find(v=>typeof v==='string'&&v.trim())||(typeof row.title==='string'&&row.title.trim()?row.title:undefined)
     if(raw===undefined)return
     const own=levelOfLegacy(row)
     const level=LEVEL_RANK[own]>=LEVEL_RANK[inheritedLevel||'L1']?own:(inheritedLevel||'L1')
@@ -1292,7 +1567,7 @@ export function parseLatentHarvest(results){
         const level=levelOfLegacy({level:mark.level})==='L3'||/私密|亲密/.test(str(mark.query))?'L3':inheritedLevel
         walk(value.result,level);return
       }
-      const hasText=BODY_FIELDS.some(f=>typeof value[f]==='string'&&value[f].trim())
+      const hasText=BODY_FIELDS.some(f=>typeof value[f]==='string'&&value[f].trim())||!!str(value.title||'')
       const hasCollectionKeys=COLLECTION_KEYS_PARSE.some(k=>value[k]!==undefined)
       // 信封（带集合/嵌套结果）自带的 text/summary 是说明不是记录，
       // 不与集合内记录重复导入；错误信封的说明更不是记忆。
@@ -1507,11 +1782,11 @@ export function assessLatentExport(raw){
       if(typeof v==='number'||(typeof v==='string'&&/^\d{3}\b/.test(v.trim())))
         evaluateField('status_code',v,k,proofAllowed)
       else if(typeof v==='string'
-        &&/partial|incomplete|truncated|error|fail|pending|running|processing|timeout|unavailable|部分|不完整|截断|失败|进行中/i.test(v))
+        &&/partial|incomplete|truncated|error|fail|pending|running|processing|timeout|unavailable|unfinished|not[_ ]complete|in[_ ]progress|queued|cancelled|canceled|aborted|interrupted|degraded|capped|overflow|exhausted|rate[_ ]limited|部分|不完整|截断|失败|进行中|未完成|已取消|中断/i.test(v))
         reasons.push('导出状态为 '+v+'，不完整')
     }
   }
-  const scanText=(text,proofAllowed=true)=>{
+  const scanText=(text,proofAllowed=true,depth=0)=>{
     const t=str(text);if(!t)return
     const parsed=parseMaybeJson(t)
     if(parsed&&typeof parsed==='object'){scan(parsed,0,'envelope',proofAllowed);return}
@@ -1523,17 +1798,19 @@ export function assessLatentExport(raw){
       for(const sg of segments){scanText(t.slice(cursor,sg.start),proofAllowed);scan(sg.value,0,'envelope',proofAllowed);cursor=sg.end}
       scanText(t.slice(cursor),proofAllowed);return
     }
-    // 文本键值行与结构化字段同口径（驼峰/蛇形都认）
+    // 文本键值行与结构化字段同口径（驼峰/蛇形/markdown 粗体都认）；
+    // description/title/summary 值里嵌的键值反证递归扫，但只认
+    // 反证不认证明（元数据文本面不冒充信封证明）。
     for(const line of t.split(/\n+/)){
-      const m=line.match(/^\s*[-•*]?\s*"?([A-Za-z][A-Za-z0-9_ -]*?)"?\s*[:：=]\s*(.+?)\s*$/)
-      if(!m)continue
-      let v=m[2].replace(/[,，]$/,'').trim()
-      if(/^".*"$/.test(v)||/^'.*'$/.test(v))v=v.slice(1,-1)
-      else if(/^(true|false|null)$/i.test(v))v=v.toLowerCase()==='null'?null:v.toLowerCase()==='true'
-      else if(/^-?\d+(\.\d+)?$/.test(v))v=Number(v)
-      evaluateField(normalizeKeyName(m[1]),v,m[1].trim(),proofAllowed)
+      const kv=parseTextKeyValue(line)
+      if(!kv)continue
+      if(TEXT_META_KEYS.has(normalizeKeyName(kv.key))){
+        if(depth<3)scanText(String(kv.rawValue),false,depth+1)
+        continue
+      }
+      evaluateField(normalizeKeyName(kv.key),kv.value,kv.key,proofAllowed)
     }
-    if(/truncat|incomplete|已截断|内容截断|结果截断|被截断|partial results?|部分结果|结果不完整/i.test(t))reasons.push('导出文本带截断标记')
+    if(/truncat|incomplete|partially complete|not all (results?|records?|memories)|已截断|内容截断|结果截断|被截断|partial results?|部分结果|部分导出|结果不完整|未全部(导出|取回|显示)|尚未全部/i.test(t))reasons.push('导出文本带截断标记')
     if(/(omitted|remaining|skipped|excluded|missing)(_count|Count)?\s*[:：=]?\s*[1-9]\d*/i.test(t)
       ||/(省略|遗漏|剩余|未包含|未显示)\s*[1-9]\d*\s*条/.test(t))reasons.push('导出文本提示有省略/剩余条目')
     if(/^(error|failed|failure|exception)\b/im.test(t)||/(工具|调用|导出|检索).{0,6}(失败|出错)/.test(t))reasons.push('导出文本带错误提示')
@@ -1545,7 +1822,7 @@ export function assessLatentExport(raw){
       ||t.match(/page\s*(\d+)\s*(?:of|\/)\s*(\d+)/i)
     if(page&&Number(page[2])>1)reasons.push('导出是分页结果（第 '+page[1]+'/'+page[2]+' 页）')
     if(proofAllowed&&page&&Number(page[2])===1&&Number(page[1])===1)proof=true
-    if(/还有更多|更多(结果|页面|记录)未|more (results?|pages?|records?) (available|remain)|additional (results?|pages?|records?)/i.test(t))
+    if(/还有更多|更多(结果|页面|记录)未|未取完|未显示完|剩余未取|分页未取完|more (results?|pages?|records?) (available|remain|exist)|additional (results?|pages?|records?|pages? (exist|available))|next page (available|exists)/i.test(t))
       reasons.push('导出文本提示还有更多内容')
     const httpCode=t.match(/\bhttp\s*[:：]?\s*(\d{3})\b/i)
     if(httpCode&&(Number(httpCode[1])===206||Number(httpCode[1])>=400))
@@ -1595,6 +1872,9 @@ export function assessLatentExport(raw){
     if((context==='block'&&blockType&&blockType!=='text')||NON_TEXT_BLOCK_TYPES.has(blockType)){
       reasons.push('导出含非文本块（'+blockType+'），其中内容未解析，判不准是否全量');return
     }
+    if((blockType==='text'||context==='block')&&blockErrorSignal(value)){
+      reasons.push('导出文本块带错误信息（meta/annotations），判不准是否全量');return
+    }
     if(blockType==='text'||context==='block'){
       // 文本块：文本本身是主载荷（可带完整性键值行/JSON 信封）；
       // 块上自带字段（error/warning/complete/meta 等）不冒充
@@ -1603,6 +1883,7 @@ export function assessLatentExport(raw){
         const key=normalizeKeyName(k)
         if(key==='type')continue
         if((key==='text'||key==='content')&&typeof v==='string'){scanText(v,proofAllowed);continue}
+        if(TEXT_META_KEYS.has(key)&&typeof v==='string'){scanText(v,false);continue}
         evaluateField(key,v,k,false)
         if(COLLECTION_KEYS.includes(key))scan(v,depth+1,'collection',false)
         else if(META_KEYS.includes(key))scan(v,depth+1,'meta',false)
@@ -1645,6 +1926,7 @@ export function assessLatentExport(raw){
       else if(typeof v==='string'&&!completenessKeyKind(key)){
         const parsed=parseMaybeJson(v)
         if(parsed&&typeof parsed==='object')scan(parsed,depth+1,'envelope',false)
+        else if(TEXT_META_KEYS.has(key))scanText(v,false)
         else if(![...BODY_FIELDS,'title','type'].includes(k))scanText(v,false)
       }
     }

@@ -1044,10 +1044,10 @@ export async function localHandle(path, init) {
 
     // ── Latent 一次性导入（harvest）：只读工具拼凑取回云端内容。
     // people 以连接存量 assistantTokens 为准，不硬编码助手 id；
-    // 拼凑检索无法证明全量：complete 只在导出工具过完整性判据
-    // （分页/截断/总数核对，判不准不完整）时为 true，其余一律
-    // complete=false + incompleteReasons 明示，前端
-    // 导入落盘后必须经用户二次确认放弃未取回部分才删连接。
+    // 拼凑检索可能不全：complete 只在导出工具过完整性判据
+    // （分页/截断/总数核对，判不准不完整）时为 true，只作提示；
+    // 前端永不据此自动删连接，导入落盘后一律经用户二次确认
+    // 才删连接。
     // 0 条/空文本不算成功：整体 0 条直接失败不删连接。
     if (p === '/api/memory/latent-import' && method === 'POST') {
       const row = readMcpCatalog().find(c => c.provider === 'latent')
@@ -1084,8 +1084,8 @@ export async function localHandle(path, init) {
             return raw
           }
           // 全量导出工具（若服务端提供）也要过完整性判据：分页/
-          // 截断/总数对不上/判不准一律不完整，走前端二次确认，
-          // 返回了内容不等于全量，绝不据此自动删连接。
+          // 截断/总数对不上/判不准一律不完整；判据通过也只作
+          // 提示，前端一律二次确认，绝不自动删连接。
           const exportName = ['latent_export','latent_list_all','latent_list','latent_dump','latent_backup'].find(n => byName.has(n))
           if (exportName) {
             try {

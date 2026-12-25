@@ -2,6 +2,7 @@
 // 整包 localStorage 只解析一次（raw 串缓存），写时容量上限+墓碑 scrub。
 import { normalizeIdentityCard, normalizeMemoryState, migrateIdentityFromUserSettings,
   mergeIdentityCards, migrateLegacyToCore, enforceCoreCaps, scrubDestroyed,
+  collectLegacyMemoryEntries, parseStructuredJsonText,
   summariesFromLegacyMidTerm, traitsFromLegacyProfile } from './memoryCore.mjs'
 import { centralSet, centralRemove } from './centralWriteGate.mjs'
 import { preserveCorruptRawDetailed } from './corruptBackup.mjs'
@@ -195,7 +196,7 @@ const decodeSuffix = suffix => { try { return decodeURIComponent(suffix) } catch
 function emptyBucket() {
   return { entries: [], summaries: [], traits: [], relations: [], tombstones: [], destroyedPrints: [] }
 }
-function legacyLocalHarvest(store) {
+function legacyLocalHarvest(store, knownPeople = []) {
   const buckets = new Map()
   const bucket = person => {
     if (!buckets.has(person)) buckets.set(person, emptyBucket())
@@ -209,36 +210,30 @@ function legacyLocalHarvest(store) {
     try { return { present: true, value: JSON.parse(raw) } }
     catch { problems.push({ key, reason: 'JSON 解析失败' }); return { present: true, value: null, corrupt: true } }
   }
-  const addRows = (rows, fallbackPerson) => {
-    for (const row of rows || []) {
-      if (typeof row === 'string') { if (row.trim()) bucket(fallbackPerson || UNKNOWN_PERSON).entries.push({ text: row }); continue }
-      if (!row || typeof row !== 'object') continue
-      const owner = row.person || row.assistantId ? ownerOf(row) : (fallbackPerson || UNKNOWN_PERSON)
-      bucket(owner).entries.push(row)
-    }
-  }
-  const addMap = (map, keyForProblem) => {
-    if (Array.isArray(map)) { addRows(map); return }
-    if (!map || typeof map !== 'object') { if (map !== null && map !== undefined) problems.push({ key: keyForProblem, reason: '形状无效' }); return }
-    for (const [person, value] of Object.entries(map)) {
-      if (typeof value === 'string') { if (value.trim()) bucket(person).entries.push({ text: value.trim() }) }
-      else if (Array.isArray(value)) addRows(value, person)
-      else if (value && typeof value === 'object') addRows([value], person)
-    }
+  // 旧形态收集与备份恢复共用 memoryCore 单源：字符串化/前缀/
+  // 围栏/NDJSON 保 L3、集合单对象归当前人、嵌套未知归 unknown
+  // 不 invent person、混合/嵌套数组能迁全迁。未抢救部分记
+  // problems，旧键保留不清，不静默丢。
+  const addCollected = (value, keyForProblem) => {
+    if (value === null || value === undefined || value === '') return
+    const { entries, warnings, unresolved } = collectLegacyMemoryEntries(value,
+      { label: '旧记忆 ' + keyForProblem, map: true, knownPeople })
+    for (const entry of entries) bucket(entry.person).entries.push(entry.row)
+    if (unresolved) problems.push({ key: keyForProblem, reason: warnings.join('；') || '部分内容未抢救' })
+    else if (warnings.length) recordUserNotice(warnings.join('；'), '记忆迁移')
   }
   const records = readKey('ai-home.local.memoryRecords')
-  if (records.present && !records.corrupt) {
-    if (Array.isArray(records.value)) addRows(records.value)
-    else problems.push({ key: 'ai-home.local.memoryRecords', reason: '形状无效' })
-  }
+  if (records.present && !records.corrupt) addCollected(records.value, 'ai-home.local.memoryRecords')
   for (const key of ['ai-home.memoryEntries', 'ai-home.memory']) {
     const { present, value, corrupt } = readKey(key)
-    if (present && !corrupt) addMap(value, key)
+    if (present && !corrupt) addCollected(value, key)
   }
   const snapshot = readKey('ai-home.local.state')
-  if (snapshot.present && !snapshot.corrupt && snapshot.value && typeof snapshot.value === 'object') {
-    addMap(snapshot.value.memoryEntries, 'ai-home.local.state#memoryEntries')
-    addMap(snapshot.value.memory, 'ai-home.local.state#memory')
+  const snapshotValue = snapshot.present && !snapshot.corrupt
+    ? (typeof snapshot.value === 'string' ? parseStructuredJsonText(snapshot.value) : snapshot.value) : null
+  if (snapshotValue && typeof snapshotValue === 'object') {
+    addCollected(snapshotValue.memoryEntries, 'ai-home.local.state#memoryEntries')
+    addCollected(snapshotValue.memory, 'ai-home.local.state#memory')
   }
   // 按人散键：枚举发现全部归属（含已移除助手）
   const keys = []
@@ -250,7 +245,8 @@ function legacyLocalHarvest(store) {
       if (!present || corrupt) continue
       const summaries = summariesFromLegacyMidTerm(value)
       if (summaries.length || Array.isArray(value) || value?.days) bucket(person).summaries.push(...summaries)
-      else if (value && typeof value === 'object') problems.push({ key, reason: '中期记忆形状无效' })
+      else if (value && (typeof value !== 'object' || Object.keys(value).length))
+        problems.push({ key, reason: '中期记忆形状无法解析，未抢救' })
     }
     if (key.startsWith('ai-home.profileTraits.')) {
       const person = decodeSuffix(key.slice('ai-home.profileTraits.'.length))
@@ -258,14 +254,18 @@ function legacyLocalHarvest(store) {
       if (!present || corrupt) continue
       const rows = traitsFromLegacyProfile(value)
       if (rows.length || Array.isArray(value) || Array.isArray(value?.traits)) bucket(person).traits.push(...rows)
-      else problems.push({ key, reason: '画像形状无效' })
+      else if (value && (typeof value !== 'object' || Object.keys(value).length))
+        problems.push({ key, reason: '画像形状无法解析，未抢救' })
     }
     if (key.startsWith('ai-home.destroyedIntercept.v1.')) {
       const person = decodeSuffix(key.slice('ai-home.destroyedIntercept.v1.'.length))
       const { present, value, corrupt } = readKey(key)
       if (!present || corrupt) continue
-      if (Array.isArray(value)) bucket(person).destroyedPrints.push(...value.filter(x => typeof x === 'string'))
-      else problems.push({ key, reason: '销毁指纹形状无效' })
+      const printsValue = typeof value === 'string' ? parseStructuredJsonText(value) : value
+      const prints = (Array.isArray(printsValue) ? printsValue.flat(Infinity) : [])
+        .filter(x => typeof x === 'string')
+      if (prints.length || Array.isArray(printsValue)) bucket(person).destroyedPrints.push(...prints)
+      else if (value) problems.push({ key, reason: '销毁指纹形状无法解析，未抢救' })
     }
   }
   return { buckets, problems }
@@ -375,7 +375,7 @@ export async function migrateLegacyMemoryOnce(people, { storage, db, openDb } = 
     idbHandle = db || (openDb ? await openDb() : null)
     legacy = await readLegacyIdb(idbHandle)
   } catch (error) { idbError = error instanceof Error ? error.message : String(error) }
-  const local = legacyLocalHarvest(store)
+  const local = legacyLocalHarvest(store, knownPeople)
   const buckets = new Map()
   const mergeBucket = (person, b) => {
     if (!buckets.has(person)) buckets.set(person, emptyBucket())

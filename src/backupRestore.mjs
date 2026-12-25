@@ -3,7 +3,7 @@ import {applyIdbRestore,heavyLocalEntries,idbStateWarmed,isHeavyLocalKey,readHea
 import { mergeAssistantChatRestore } from './backupAssistant.mjs'
 import { restoreDreamData } from './dreamStore.mjs'
 import { restoreTurnEmotions } from './emotionStore.mjs'
-import { canonicalStringList, canonicalTombstones, migrateLegacyToCore, mergeCoreStates, mergeIdentityCards, migrateIdentityFromUserSettings, normalizeIdentityCard, normalizeMemoryState, parseMaybeJson, summariesFromLegacyMidTerm, traitsFromLegacyProfile } from './memoryCore.mjs'
+import { canonicalStringList, canonicalTombstones, collectLegacyMemoryEntries, migrateLegacyToCore, mergeCoreStates, mergeIdentityCards, migrateIdentityFromUserSettings, normalizeIdentityCard, normalizeMemoryState, parseMaybeJson, parseStructuredJsonText, summariesFromLegacyMidTerm, traitsFromLegacyProfile } from './memoryCore.mjs'
 import { stripLatentFromLocalMap } from './backups.mjs'
 import { restoreAlbumSnapshot } from './albumStore.mjs'
 import { isWholeBackupKey, validateRestoreCoreKeys } from './backups.mjs'
@@ -22,8 +22,11 @@ const SNAPSHOT_KEY = 'ai-home.local.state'
 // 指纹，已销毁事实经 Latent 复活带回。
 export const DESTROYED_INTERCEPT_PREFIX = 'ai-home.destroyedIntercept.v1.'
 const parsePrints = raw => {
-  // 双重编码/对象映射形态也抢救：值是 prints 数组或键即指纹
-  const rows = parseMaybeJson(raw)
+  // 双重编码/对象映射/前缀/围栏/NDJSON 形态也抢救：值是 prints
+  // 数组或键即指纹；NDJSON 多段合并，不静默丢销毁指纹。
+  const rows = typeof raw === 'string' ? parseStructuredJsonText(raw) : parseMaybeJson(raw)
+  if (Array.isArray(rows) && rows.some(r => Array.isArray(r) || (r && typeof r === 'object')))
+    return rows.flatMap(r => parsePrints(r))
   if (Array.isArray(rows)) return rows.filter(row => typeof row === 'string')
   if (rows && typeof rows === 'object')
     return Object.entries(rows).flatMap(([k, v]) => Array.isArray(v) ? v.filter(x => typeof x === 'string') : [k])
@@ -48,7 +51,17 @@ const parseJson = raw => {
       value = next
     }
     return value
-  } catch { return null }
+  } catch {
+    // 前缀/围栏/NDJSON 字符串同样提取解析，不整份当损坏丢弃
+    const structured = parseStructuredJsonText(raw)
+    return structured === undefined ? null : structured
+  }
+}
+// 外层 JSON 编码先解（恢复集里键值本就是 JSON 串，不误报
+// 字符串化）；解不出（NDJSON/前缀/围栏/纯文本）原样交收集器。
+const decodeOuter = raw => {
+  if (typeof raw !== 'string') return raw
+  try { return JSON.parse(raw) } catch { return raw }
 }
 const isPlain = v => !!v && typeof v === 'object' && !Array.isArray(v)
 // 当前 core/身份卡形状（与 memoryCoreStore 同口径，本地判定免环）：
@@ -97,7 +110,11 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
         if (next === parsed) break
         parsed = next; doubleEncoded = true
       }
-    } catch { parseOk = false }
+    } catch {
+      const structured = parseStructuredJsonText(raw)
+      if (structured && typeof structured === 'object') { parsed = structured; doubleEncoded = true }
+      else parseOk = false
+    }
     if (parseOk && parsed === null) return null
     const salvaged = !parseOk || !parsed || typeof parsed !== 'object' ? null
       : kind === 'core' ? normalizeMemoryState(parsed)
@@ -136,81 +153,31 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
     return perPerson.get(person)
   }
   const decodeSuffix = suffix => { try { return decodeURIComponent(suffix) } catch { return suffix } }
-  // per-person 值字符串化抢救：快照 memory={'assistant-a':'[{...L3...}]'}
-  // 这类形态旧实现把整段 JSON 串当一条 L1 正文迁入，私密降级泄漏。
-  // addMap/addEntries 每层先 parseMaybeJson 再分拣；JSON 形但解析
-  // 不出的字符串绝不按 L1 原文落库，明示未抢救。
-  const jsonLike = v => typeof v === 'string' && /^[[{"]/.test(v.trim())
-  const addEntries = (person, list, label = '旧记忆') => {
-    const parsed = parseMaybeJson(list)
-    if (typeof list === 'string' && parsed && typeof parsed === 'object')
-      warn(label + '（' + person + '）字符串化，已抢救解析并迁入 core')
-    list = parsed
-    if (typeof list === 'string') {
-      if (jsonLike(list)) {
-        warn(label + '（' + person + '）字符串化无法解析，未抢救到其中记忆，未按原文迁入')
-        return
-      }
-      if (list.trim()) bucket(person).entries.push({ text: list.trim(), lifecycle: 'active' })
-      return
-    }
-    if (Array.isArray(list)) {
-      for (const rawRow of list) {
-        const row = parseMaybeJson(rawRow)
-        if (typeof rawRow === 'string' && row && typeof row === 'object')
-          warn(label + '（' + person + '）条目字符串化，已抢救解析并迁入 core')
-        if (typeof row === 'string') {
-          if (jsonLike(row)) warn(label + '（' + person + '）条目字符串化无法解析，未抢救到该条记忆，未按原文迁入')
-          else if (row.trim()) bucket(person).entries.push({ text: row.trim() })
-        }
-        else if (Array.isArray(row)) addEntries(person, row, label)
-        else if (row && typeof row === 'object') bucket(row.person || row.assistantId || person).entries.push(row)
-      }
-      return
-    }
-    if (list && typeof list === 'object') {
-      for (const key of ['records', 'entries', 'items', 'memories', 'results']) {
-        const collection = parseMaybeJson(list[key])
-        if (Array.isArray(collection)) { addEntries(person, collection, label); return }
-      }
-      // 无正文/等级字段、值全是集合形态的对象是嵌套 per-person map
-      const bodyKeys = ['text', 'content', 'memory', 'note', 'body', 'detail', 'description', 'value', 'name', 'quote', 'excerpt', 'snippet', 'title', 'id', 'level', 'privacyLevel', 'privacy', 'category', 'scope', 'visibility', 'lifecycle']
-      if (!bodyKeys.some(k => list[k] !== undefined)
-        && Object.values(list).length
-        && Object.values(list).every(v => v && (typeof v === 'object' || jsonLike(v))))
-        { addMap(list, label); return }
-      bucket(person).entries.push(list)
+  // 旧记忆形态收集走 memoryCore 单源（collectLegacyMemoryEntries）：
+  // per-person 字符串化/前缀/围栏/NDJSON 提取保 L3，解析不出整段
+  // 丢弃+警告绝不 L1 原文落库；集合单对象归当前人，嵌套未知
+  // 归 assistant-unknown+警告不 invent person，混合/顶层嵌套
+  // 数组能迁全迁、不能迁明示警告不静默丢。
+  const knownPeople = []
+  const noteKnownPerson = key => {
+    if (key?.startsWith('ai-home.memoryCore.')) {
+      const person = key.slice('ai-home.memoryCore.'.length)
+      if (person && !knownPeople.includes(person)) knownPeople.push(person)
     }
   }
-  const addMap = (map, label = '旧记忆') => {
-    map = parseMaybeJson(map)
-    if (Array.isArray(map)) {
-      for (const rawRow of map) {
-        const row = parseMaybeJson(rawRow)
-        if (row && typeof row === 'object' && !Array.isArray(row))
-          addEntries(row.person || row.assistantId || 'assistant-unknown', [row], label)
-        else if (typeof row === 'string' && row.trim() && !jsonLike(row))
-          addEntries('assistant-unknown', row, label)
-        else if (jsonLike(rawRow))
-          warn(label + '条目字符串化无法解析，未抢救到该条记忆，未按原文迁入')
-      }
-      return
-    }
-    if (!map || typeof map !== 'object') return
-    const records = parseMaybeJson(map.records)
-    if (Array.isArray(records)) { addEntries('assistant-unknown', records, label); return }
-    for (const [person, value] of Object.entries(map)) {
-      const parsedValue = parseMaybeJson(value)
-      if (typeof value === 'string' && parsedValue && typeof parsedValue === 'object')
-        warn(label + ' per-person 字符串化（' + person + '），已抢救解析并迁入 core')
-      addEntries(person, parsedValue, label)
-    }
+  for (const key of Object.keys(restored)) noteKnownPerson(key)
+  try { for (let i = 0; i < (storage?.length || 0); i++) noteKnownPerson(storage.key(i)) } catch { /* 枚举失败按形态判定 */ }
+  const addMap = (value, label = '旧记忆') => {
+    if (value === null || value === undefined || value === '') return
+    const { entries, warnings } = collectLegacyMemoryEntries(value, { label, map: true, knownPeople })
+    for (const warning of warnings) warn(warning)
+    for (const entry of entries) bucket(entry.person).entries.push(entry.row)
   }
-  addMap(parseJson(memoryBackup), '记忆备份')
-  if (serverMemory) addMap(parseJson(serverMemory), '服务器记忆')
-  addMap(parseJson(restored['ai-home.local.memoryRecords']), '旧记忆键 ai-home.local.memoryRecords')
-  addMap(parseJson(restored['ai-home.memoryEntries']), '旧记忆键 ai-home.memoryEntries')
-  addMap(parseJson(restored['ai-home.memory']), '旧记忆键 ai-home.memory')
+  addMap(decodeOuter(memoryBackup), '记忆备份')
+  if (serverMemory) addMap(decodeOuter(serverMemory), '服务器记忆')
+  addMap(decodeOuter(restored['ai-home.local.memoryRecords']), '旧记忆键 ai-home.local.memoryRecords')
+  addMap(decodeOuter(restored['ai-home.memoryEntries']), '旧记忆键 ai-home.memoryEntries')
+  addMap(decodeOuter(restored['ai-home.memory']), '旧记忆键 ai-home.memory')
   // 快照内旧字段（memory/memoryEntries 是 per-person map 真实形状）。
   // 快照 core/identityCard/memory 各层字符串化同抢救口径：旧实现
   // snapshot.memoryCore[person] 是字符串就整份跳过、墓碑静默丢，
@@ -222,22 +189,21 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
     for (const field of ['memoryEntries', 'memory']) {
       const rawMap = snapshot[field]
       if (rawMap === undefined) continue
-      const parsedMap = parseMaybeJson(rawMap)
-      if (typeof rawMap === 'string')
-        warn('快照 ' + field + ' 字符串化，' + (parsedMap && typeof parsedMap === 'object'
-          ? '已抢救解析并迁入 core' : '无法解析，未抢救到其中记忆'))
-      addMap(parsedMap, '快照 ' + field)
+      addMap(rawMap, '快照 ' + field)
     }
     if (snapshot.memoryCore !== undefined) {
       const containerStringified = typeof snapshot.memoryCore === 'string'
-      const container = parseMaybeJson(snapshot.memoryCore)
+      const containerRaw = parseStructuredJsonText(snapshot.memoryCore)
+      const container = Array.isArray(containerRaw)
+        ? Object.assign({}, ...containerRaw.filter(c => c && typeof c === 'object' && !Array.isArray(c)))
+        : containerRaw
       if (!container || typeof container !== 'object' || Array.isArray(container)) {
         if (containerStringified || snapshot.memoryCore)
           warn('快照 memoryCore 形态无法解析，未抢救到墓碑/rejected 标记，请留意已销毁内容可能需重新销毁')
       } else {
         let containerMarks = 0
         for (const [person, core] of Object.entries(container)) {
-          const parsedCore = parseMaybeJson(core)
+          const parsedCore = typeof core === 'string' ? parseStructuredJsonText(core) : parseMaybeJson(core)
           const salvagedCore = parsedCore && typeof parsedCore === 'object'
             ? normalizeMemoryState(parsedCore) : null
           const marks = salvagedCore ? salvagedCore.tombstones.length + salvagedCore.rejected.length : 0
@@ -272,7 +238,8 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
       }
     }
     if (snapshot.identityCard !== undefined) {
-      const parsedCard = parseMaybeJson(snapshot.identityCard)
+      const parsedCardRaw = typeof snapshot.identityCard === 'string' ? parseStructuredJsonText(snapshot.identityCard) : parseMaybeJson(snapshot.identityCard)
+      const parsedCard = Array.isArray(parsedCardRaw) ? parsedCardRaw.find(c => c && typeof c === 'object') : parsedCardRaw
       const salvagedCard = parsedCard && typeof parsedCard === 'object'
         ? normalizeIdentityCard(parsedCard) : null
       snapshotBanned = salvagedCard?.bannedCallNames || []
@@ -294,15 +261,24 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
   for (const key of Object.keys(restored)) {
     if (key.startsWith('ai-home.midTermMemory.')) {
       const person = decodeSuffix(key.slice('ai-home.midTermMemory.'.length))
-      bucket(person).summaries.push(...summariesFromLegacyMidTerm(parseJson(restored[key])))
+      const summaries = summariesFromLegacyMidTerm(decodeOuter(restored[key]))
+      if (!summaries.length && restored[key] && !['{}', '[]', 'null'].includes(String(restored[key]).trim()))
+        warn('中期记忆（' + person + '）形状无法解析，未抢救到其中摘要')
+      bucket(person).summaries.push(...summaries)
     }
     if (key.startsWith('ai-home.profileTraits.')) {
       const person = decodeSuffix(key.slice('ai-home.profileTraits.'.length))
-      bucket(person).traits.push(...traitsFromLegacyProfile(parseJson(restored[key])))
+      const traits = traitsFromLegacyProfile(decodeOuter(restored[key]))
+      if (!traits.length && restored[key] && !['{}', '[]', 'null'].includes(String(restored[key]).trim()))
+        warn('画像（' + person + '）形状无法解析，未抢救到其中画像')
+      bucket(person).traits.push(...traits)
     }
     if (key.startsWith(DESTROYED_INTERCEPT_PREFIX)) {
       const person = decodeSuffix(key.slice(DESTROYED_INTERCEPT_PREFIX.length))
-      bucket(person).destroyedPrints.push(...parsePrints(restored[key]))
+      const prints = parsePrints(restored[key])
+      if (!prints.length && restored[key] && !['{}', '[]', 'null'].includes(String(restored[key]).trim()))
+        warn('销毁指纹（' + person + '）形状无法解析，未抢救到销毁标记，请留意已销毁内容可能需重新销毁')
+      bucket(person).destroyedPrints.push(...prints)
     }
   }
   // 当前本机销毁指纹也并入（恢复永不删销毁标记，replace 同样 scrub）
@@ -315,7 +291,7 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
   } catch { /* 枚举失败至少保恢复包内指纹 */ }
   // memoryTombstones 同抢救口径：数组/字符串化/对象映射/norm-only/
   // legacyId-only 都认，不因形态丢销毁标记。
-  for (const t of canonicalTombstones(memoryTombstones)) {
+  for (const t of canonicalTombstones(typeof memoryTombstones === 'string' ? parseStructuredJsonText(memoryTombstones) : memoryTombstones)) {
     const person = t.person || t.assistantId || 'assistant-unknown'
     if (t.legacyId) bucket(person).destroyedIds.push(t.legacyId)
     if (Array.isArray(t.prints)) bucket(person).destroyedPrints.push(...t.prints)

@@ -54,3 +54,5 @@ export declare function canonicalStringList(value:any):string[]
 export declare function pickRecordState(aState:string,aTime:number,bState:string,bTime:number):string
 export declare function textMatchesDestroyedPrints(text:string,prints:Set<string>):boolean
 export declare function destroyedPrintsForTexts(texts:string[]):string[]
+export declare function collectLegacyMemoryEntries(value:any,opts?:any):{entries:{person:string,row:any}[],warnings:string[],unresolved:boolean}
+export declare function parseStructuredJsonText(text:any):any

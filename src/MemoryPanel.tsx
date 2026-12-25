@@ -106,9 +106,10 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
     setNotice('已按上限归档/清理：当前 '+state.records.filter((r:any)=>r.state==='current').length+' 条，回收站 '+byState('trashed').length+' 条。')
   }
 
-  // Latent 一次性导入：harvest 拼凑检索无法证明全量。导入落 core
-  // 回读校验后，只有后端明确 complete 才直接删连接；不完整/0条/
-  // 缺人一律不删，明示后经用户二次确认放弃未取回部分才删。
+  // Latent 一次性导入：harvest 是拼凑检索，可能不全，任何
+  // complete 判据都只是提示、永不自动删连接。导入落 core 回读
+  // 校验后，一律经用户二次确认才删连接；不完整/0条/缺人同样
+  // 不删，取消确认保留连接可重试。
   const importLatent=async()=>{
     if(!latentConn||busy)return
     setBusy('latent'); setError(''); setNotice('')
@@ -146,21 +147,23 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
       if(zeroPeople.length)reasons.push('这些人本次导入 0 条：'+zeroPeople.join('、'))
       const complete=data.complete===true&&!missing.length&&!zeroPeople.length
       setState(readCoreState(person))
-      if(!complete){
-        const confirmed=await confirmDialog({
-          title:'导入不完整，确认删除连接？',
-          message:'已导入 '+totalImported+' 条并落盘，但无法证明云端全量已取回：'+reasons.join('；')+'。删除连接后未取回部分将无法再取。确认放弃未取回部分并删除连接吗？取消则保留连接，可稍后重试导入。',
-          danger:true,confirmLabel:'放弃未取回并删除',cancelLabel:'保留连接'})
-        if(!confirmed){
-          setNotice('Latent 已导入 '+totalImported+' 条，连接已保留（导入不完整，未删除）。'+JSON.stringify(reports))
-          return
-        }
+      // complete 只作提示：拼凑检索可能不全，判据自报完整也
+      // 不自动删连接，一律二次确认。
+      const confirmed=await confirmDialog({
+        title:complete?'导入完成，确认删除连接？':'导入不完整，确认删除连接？',
+        message:'已导入 '+totalImported+' 条并落盘。Latent 是拼凑检索，可能不全，完整性判据只作提示、不能证明云端全量已取回'
+          +(complete?'（本次判据提示可能完整）。':'：'+reasons.join('；')+'。')
+          +'删除连接后未取回部分将无法再取。确认删除连接吗？取消则保留连接，可稍后重试导入。',
+        danger:true,confirmLabel:'确认删除连接',cancelLabel:'保留连接'})
+      if(!confirmed){
+        setNotice('Latent 已导入 '+totalImported+' 条，连接已保留（未经确认，未删除）。'+JSON.stringify(reports))
+        return
       }
       const del=await apiFetch('/api/mcp/'+encodeURIComponent(latentConn.id),{method:'DELETE',credentials:'include',headers:{'Content-Type':'application/json'},body:'{}'})
       if(!del.ok)throw new Error('内容已导入，但删除 Latent 连接失败，请到 MCP 页手动移除')
       setLatentConn(null); announceMcpBindingChange()
       setState(readCoreState(person))
-      setNotice((complete?'Latent 已一次性完整导入并退役连接。':'Latent 已导入 '+totalImported+' 条，经确认放弃未取回部分并删除连接。')+JSON.stringify(reports))
+      setNotice('Latent 已导入 '+totalImported+' 条，经确认删除连接'+(complete?'（判据提示可能完整，但拼凑检索可能不全）。':'（已确认放弃未取回部分）。')+JSON.stringify(reports))
     }catch(e){ fail(e) } finally{ setBusy('') }
   }
   const abandonLatent=async()=>{
@@ -267,8 +270,8 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
     </section>
 
     {latentConn&&<section aria-label="Latent 一次性导入"><h3>Latent 一次性导入</h3>
-      <p>检测到旧 Latent 连接。内容在云端、本机零副本：先一次性导入进新记忆库；拼凑检索无法证明全量，导入不完整时会明示并经你二次确认才删连接，失败/0条不删连接可重试。</p>
-      <button type="button" disabled={!!busy} onClick={()=>void importLatent()}>{busy==='latent'?'导入中…':'一次性导入并退役'}</button>
+      <p>检测到旧 Latent 连接。内容在云端、本机零副本：先一次性导入进新记忆库；拼凑检索可能不全，完整性判据只作提示，导入后一律经你二次确认才删连接、永不自动删除，失败/0条不删连接可重试。</p>
+      <button type="button" disabled={!!busy} onClick={()=>void importLatent()}>{busy==='latent'?'导入中…':'一次性导入'}</button>
       <button type="button" disabled={!!busy} onClick={()=>void abandonLatent()}>放弃内容并删除连接</button>
     </section>}
 
