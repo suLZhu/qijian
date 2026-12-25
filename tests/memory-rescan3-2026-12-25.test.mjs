@@ -95,10 +95,10 @@ test('P1-1a 非文本块/错误块/噪声变体不当记忆', () => {
   assert.deepEqual(C.parseLatentHarvest(['No memories were found.']), [], '噪声不绕0条守卫')
 })
 
-test('P1-1b 等级形态：中文分号/scope private/category私密/数值3/布尔私密', () => {
+test('P1-1b 等级形态：中文分号/scope private不算L3/category私密/数值3/布尔私密', () => {
   assert.equal(C.levelOfLegacy({ tags: '日常；L3' }), 'L3')
   assert.equal(C.levelOfLegacy({ tags: '私密；日常' }), 'L3')
-  assert.equal(C.levelOfLegacy({ scope: 'private' }), 'L3')
+  assert.equal(C.levelOfLegacy({ scope: 'private' }), 'L1', '扫4改口径：scope private是旧存储范围，单独不算L3')
   assert.equal(C.levelOfLegacy({ category: '私密' }), 'L3')
   assert.equal(C.levelOfLegacy({ visibility: 'private' }), 'L3')
   assert.equal(C.levelOfLegacy({ level: 3 }), 'L3')

@@ -297,8 +297,10 @@ async function readLegacyIdb(db) {
           else if (name === 'memoryControls') {
             if (String(row.id || '').startsWith('destroyed:'))
               bucket(owner).tombstones.push({ legacyId: row.memoryId || String(row.id).slice(10), destroyedAt: row.destroyedAt,
-                ...(Array.isArray(row.prints) ? { prints: row.prints } : {}), ...(row.norm ? { norm: row.norm } : {}),
-                ...(row.fingerprint ? { fingerprint: row.fingerprint } : {}) })
+                ...(row.prints !== undefined ? { prints: row.prints } : {}), ...(row.norm ? { norm: row.norm } : {}),
+                ...(row.norms !== undefined ? { norms: row.norms } : {}),
+                ...(row.fingerprint ? { fingerprint: row.fingerprint } : {}),
+                ...(row.fingerprints !== undefined ? { fingerprints: row.fingerprints } : {}) })
             else out.retainedControls++ // 非销毁控制行保留不删（策略等活数据）
           }
           else bucket(owner).traits.push(row)

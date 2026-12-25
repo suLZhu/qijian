@@ -56,10 +56,16 @@ const isPlain = v => !!v && typeof v === 'object' && !Array.isArray(v)
 // 数组字段异形/解析失败才算损坏。
 const validCurrentCore = v => isPlain(v)
   && ['records','unresolved','threads','notes','tombstones','rejected'].every(k => v[k] === undefined || Array.isArray(v[k]))
+  // 墓碑/rejected 条目异形（嵌套数组/字符串条目）也算损坏走抢救+警告，
+  // 不静默丢销毁标记；抢救归一化在 normalizeMemoryState 里做。
+  && (v.tombstones === undefined || v.tombstones.every(isPlain))
+  && (v.rejected === undefined || v.rejected.every(x => typeof x === 'string'))
   && (v.surfaced === undefined || isPlain(v.surfaced))
 const validCurrentIdentity = v => isPlain(v)
   && (v.fields === undefined || isPlain(v.fields))
   && ['bannedCallNames','history','proposals','migrationConflicts'].every(k => v[k] === undefined || Array.isArray(v[k]))
+  // banned 嵌套数组/对象条目算损坏走抢救+警告，不整份丢禁用称呼
+  && (v.bannedCallNames === undefined || v.bannedCallNames.every(x => typeof x === 'string'))
 
 // 旧备份改道：legacy 条目/中期{days}/画像{traits}/快照 memory map/
 // server.memory/销毁指纹/墓碑全部迁入 core，旧键从恢复集剔除不落回
@@ -158,31 +164,83 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
   addMap(parseJson(restored['ai-home.local.memoryRecords']))
   addMap(parseJson(restored['ai-home.memoryEntries']))
   addMap(parseJson(restored['ai-home.memory']))
-  // 快照内旧字段（memory/memoryEntries 是 per-person map 真实形状）
+  // 快照内旧字段（memory/memoryEntries 是 per-person map 真实形状）。
+  // 快照 core/identityCard/memory 各层字符串化同抢救口径：旧实现
+  // snapshot.memoryCore[person] 是字符串就整份跳过、墓碑静默丢，
+  // 已销毁内容经恢复复活且无任何警告。抢救按实际条数警告，
+  // 抢救不到明说未抢救，不假装 scrub 过。
+  let snapshotBanned = []
   const snapshot = parseJson(restored[SNAPSHOT_KEY])
   if (snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)) {
-    addMap(snapshot.memoryEntries)
-    addMap(snapshot.memory)
-    if (snapshot.memoryCore && typeof snapshot.memoryCore === 'object')
-      for (const [person, core] of Object.entries(snapshot.memoryCore)) {
-        if (!core || typeof core !== 'object') continue
-        // 快照 core 同抢救口径：顶层数组/墓碑映射/字符串化也搬，
-        // 不以 records 数组为门槛丢销毁标记；纯空壳不搬。恢复集
-        // 已有该人 core 时至少把快照墓碑/rejected 并入 scrub。
-        const salvagedCore = normalizeMemoryState(core)
-        if (!salvagedCore.records.length && !salvagedCore.tombstones.length && !salvagedCore.rejected.length) continue
-        const existingRaw = parseJson(restored['ai-home.memoryCore.' + person])
-        if (existingRaw && typeof existingRaw === 'object') {
-          restored['ai-home.memoryCore.' + person] = JSON.stringify(mergeCoreStates(
-            normalizeMemoryState(existingRaw),
-            { records: [], unresolved: [], threads: [], notes: [],
-              tombstones: salvagedCore.tombstones, rejected: salvagedCore.rejected, surfaced: {} }))
-        } else {
-          restored['ai-home.memoryCore.' + person] = JSON.stringify(salvagedCore)
+    for (const field of ['memoryEntries', 'memory']) {
+      const rawMap = snapshot[field]
+      if (rawMap === undefined) continue
+      const parsedMap = parseMaybeJson(rawMap)
+      if (typeof rawMap === 'string')
+        warn('快照 ' + field + ' 字符串化，' + (parsedMap && typeof parsedMap === 'object'
+          ? '已抢救解析并迁入 core' : '无法解析，未抢救到其中记忆'))
+      addMap(parsedMap)
+    }
+    if (snapshot.memoryCore !== undefined) {
+      const containerStringified = typeof snapshot.memoryCore === 'string'
+      const container = parseMaybeJson(snapshot.memoryCore)
+      if (!container || typeof container !== 'object' || Array.isArray(container)) {
+        if (containerStringified || snapshot.memoryCore)
+          warn('快照 memoryCore 形态无法解析，未抢救到墓碑/rejected 标记，请留意已销毁内容可能需重新销毁')
+      } else {
+        let containerMarks = 0
+        for (const [person, core] of Object.entries(container)) {
+          const parsedCore = parseMaybeJson(core)
+          const salvagedCore = parsedCore && typeof parsedCore === 'object'
+            ? normalizeMemoryState(parsedCore) : null
+          const marks = salvagedCore ? salvagedCore.tombstones.length + salvagedCore.rejected.length : 0
+          containerMarks += marks
+          const abnormalFields = isPlain(parsedCore) && ['records', 'tombstones', 'rejected']
+            .some(k => parsedCore[k] !== undefined && (!Array.isArray(parsedCore[k])
+              || parsedCore[k].some(x => Array.isArray(x))))
+          if (typeof core === 'string' || abnormalFields)
+            warn('快照记忆（' + person + '）' + (typeof core === 'string' ? '字符串化' : '字段异形') + '，'
+              + (marks ? '已抢救 ' + marks + ' 条墓碑/rejected 标记并 scrub 恢复内容'
+                : salvagedCore?.records.length ? '已抢救 ' + salvagedCore.records.length + ' 条记录，未抢救到墓碑/rejected 标记'
+                : '未抢救到墓碑/rejected 标记，请留意已销毁内容可能需重新销毁'))
+          if (!salvagedCore) continue
+          // 快照 core 同抢救口径：顶层数组/墓碑映射/字符串化也搬，
+          // 不以 records 数组为门槛丢销毁标记；纯空壳不搬。恢复集
+          // 已有该人 core 时至少把快照墓碑/rejected 并入 scrub。
+          if (!salvagedCore.records.length && !salvagedCore.tombstones.length && !salvagedCore.rejected.length) continue
+          const existingRaw = parseJson(restored['ai-home.memoryCore.' + person])
+          if (existingRaw && typeof existingRaw === 'object') {
+            restored['ai-home.memoryCore.' + person] = JSON.stringify(mergeCoreStates(
+              normalizeMemoryState(existingRaw),
+              { records: [], unresolved: [], threads: [], notes: [],
+                tombstones: salvagedCore.tombstones, rejected: salvagedCore.rejected, surfaced: {} }))
+          } else {
+            restored['ai-home.memoryCore.' + person] = JSON.stringify(salvagedCore)
+          }
         }
+        if (containerStringified)
+          warn('快照 memoryCore 字符串化，' + (containerMarks
+            ? '已抢救 ' + containerMarks + ' 条墓碑/rejected 标记并 scrub 恢复内容'
+            : '未抢救到墓碑/rejected 标记，请留意已销毁内容可能需重新销毁'))
       }
-    if (snapshot.identityCard && !restored['ai-home.identityCard'])
-      restored['ai-home.identityCard'] = JSON.stringify(snapshot.identityCard)
+    }
+    if (snapshot.identityCard !== undefined) {
+      const parsedCard = parseMaybeJson(snapshot.identityCard)
+      const salvagedCard = parsedCard && typeof parsedCard === 'object'
+        ? normalizeIdentityCard(parsedCard) : null
+      snapshotBanned = salvagedCard?.bannedCallNames || []
+      const bannedAbnormal = isPlain(parsedCard) && parsedCard.bannedCallNames !== undefined
+        && (!Array.isArray(parsedCard.bannedCallNames)
+          || parsedCard.bannedCallNames.some(x => typeof x !== 'string'))
+      if (typeof snapshot.identityCard === 'string' || bannedAbnormal)
+        warn('快照身份卡' + (typeof snapshot.identityCard === 'string' ? '字符串化' : '禁用称呼异形') + '，'
+          + (snapshotBanned.length ? '已抢救 ' + snapshotBanned.length + ' 个禁用称呼并 scrub 恢复内容'
+            : '未抢救到禁用称呼'))
+      // 独立身份键优先字段；快照禁用称呼无论如何并入 scrub，
+      // 不因独立键存在就把快照里的禁用丢掉。
+      if (salvagedCard && !restored['ai-home.identityCard'])
+        restored['ai-home.identityCard'] = JSON.stringify(salvagedCard)
+    }
     delete snapshot.memory; delete snapshot.memoryEntries; delete snapshot.memoryCore; delete snapshot.identityCard
     restored[SNAPSHOT_KEY] = JSON.stringify(snapshot)
   }
@@ -268,6 +326,13 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
   const currentCard = readCurrent('ai-home.identityCard', validCurrentIdentity, '身份卡', 'identity')
   const incomingCardRaw = parseJson(restored['ai-home.identityCard'])
   const incomingCard = incomingCardRaw && typeof incomingCardRaw === 'object' ? normalizeIdentityCard(incomingCardRaw) : null
+  if (isPlain(incomingCardRaw) && incomingCardRaw.bannedCallNames !== undefined
+    && (!Array.isArray(incomingCardRaw.bannedCallNames)
+      || incomingCardRaw.bannedCallNames.some(x => typeof x !== 'string')))
+    warn('恢复包身份卡禁用称呼异形（嵌套/字符串化），'
+      + (incomingCard?.bannedCallNames.length
+        ? '已抢救 ' + incomingCard.bannedCallNames.length + ' 个禁用称呼并 scrub 恢复内容'
+        : '未抢救到禁用称呼'))
   const currentBanned = canonicalStringList(currentCard?.bannedCallNames)
   let card = replace
     ? mergeIdentityCards(incomingCard,
@@ -286,6 +351,10 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
     const avatarOnly = {}
     for (const [person, v] of Object.entries(userSettings)) if (v && typeof v === 'object' && v.avatar) avatarOnly[person] = { avatar: v.avatar }
     if (restored['ai-home.userSettings']) restored['ai-home.userSettings'] = JSON.stringify(avatarOnly)
+  }
+  if (snapshotBanned.length) {
+    card.bannedCallNames = [...new Set([...card.bannedCallNames, ...snapshotBanned])]
+    if (card.bannedCallNames.includes(card.fields.callName)) card.fields.callName = ''
   }
   const cardHasContent = card && (Object.values(card.fields || {}).some(v => typeof v === 'string' && v.trim())
     || (card.bannedCallNames || []).length || incomingCard || (!replace && currentCard))

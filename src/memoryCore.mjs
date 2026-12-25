@@ -23,6 +23,7 @@ export function normalizeIdentityCard(rawInput){
   for(const f of IDENTITY_FIELDS)c.fields[f]=str(fields[f]??raw[f]).slice(0,f==='preferences'||f==='notes'||f==='principles'?800:120)
   // banned 字符串化（'["先生"]'/单名/顿号串）抢救，不当异形丢弃
   c.bannedCallNames=canonicalStringList(raw.bannedCallNames).slice(0,20)
+  if(c.bannedCallNames.includes(c.fields.callName))c.fields.callName=''
   const arr=v=>{const p=parseMaybeJson(v);return Array.isArray(p)?p:[]}
   c.history=arr(raw.history).filter(h=>h&&IDENTITY_FIELDS.includes(h.field)).slice(-100)
   c.proposals=arr(raw.proposals).filter(p=>p&&p.id&&IDENTITY_FIELDS.includes(p.field)).slice(-20)
@@ -135,6 +136,20 @@ export function scanCorrectionSources({card,records=[],extraTexts=[]}={}){
 // 同样降级——字符串值只要像 JSON 就解析后继续扫。
 export const LEVEL_RANK={L1:1,L2:2,L3:3}
 const LEVEL_FIELDS=['level','privacyLevel','privacy_level','privacy','sensitivity','category','scope','visibility','access','confidentiality','classification','tier']
+// 正文类字段全表：Latent/旧库正文不只叫 text/content，memory/note/body
+// 等未知正文字段不认就会把带 L3 标记的嵌入 JSON 整段当 L1 原文落库。
+const BODY_FIELDS=['text','content','memory','note','body','fact','statement','summary',
+  'memory_text','note_text','body_text','content_text','text_content',
+  'memoryText','noteText','bodyText','contentText']
+// canonical norm：墓碑 norm 与被 scrub 文本同一归一——NFKC、小写、
+// 标点/符号/空格全剥。旧 norm 带句号/空格/大写时 includes 永远不中，
+// scrub 失效而警告还报已抢救，是假报。
+export const canonicalNorm=t=>String(t??'').normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\s\p{C}]+/gu,'')
+// 键名归一 camelCase→snake_case：isTruncated/hasNextPage/nextPageToken
+// 等驼峰反证与蛇形同权，不因命名风格漏扫。
+export const normalizeKeyName=k=>String(k??'')
+  .replace(/([a-z0-9])([A-Z])/g,'$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g,'$1_$2')
+  .toLowerCase().replace(/[\s-]+/g,'_')
 const L3_NAMES=new Set(['l3','l3_intimate','intimate_boundary','亲密边界','私密边界','亲密偏好','私密偏好','高度私密','成人向','intimate','private','私密','亲密','confidential','sensitive','secret','restricted','仅自己可见','仅本人可见'])
 const L2_NAMES=new Set(['l2','l2_personal','personal','个人','私人'])
 export const parseMaybeJson=(v,depth=0)=>{
@@ -147,13 +162,21 @@ export const parseMaybeJson=(v,depth=0)=>{
     return typeof parsed==='string'?parseMaybeJson(parsed,depth+1):parsed
   }catch{return v}
 }
-// 字符串清单抢救：数组/JSON 字符串化/对象映射键/分隔串统一成数组。
-// 禁用称呼与 rejected 共用，损坏形态不整份丢。
-export function canonicalStringList(value){
+// 字符串清单抢救：数组/嵌套数组/JSON 字符串化/对象映射键/分隔串
+// 统一成数组。禁用称呼与 rejected 共用，损坏形态不整份丢——
+// banned=[['先生']] 这类嵌套数组旧实现整份丢弃，禁用称呼复活。
+export function canonicalStringList(value,depth=0){
+  if(depth>6)return []
   const parsed=parseMaybeJson(value)
-  if(Array.isArray(parsed))return [...new Set(parsed.flatMap(x=>typeof x==='string'?[x.trim()]:[]).filter(Boolean))]
-  if(parsed&&typeof parsed==='object')
+  if(Array.isArray(parsed))
+    return [...new Set(parsed.flatMap(x=>canonicalStringList(x,depth+1)))]
+  if(parsed&&typeof parsed==='object'){
+    // [{name:'先生'}]/{value:...} 取名字段；{先生:true} 取映射键
+    const named=['name','value','text','label','callName','fingerprint']
+      .map(k=>parsed[k]).find(v=>typeof v==='string'&&v.trim())
+    if(named)return [named.trim()]
     return [...new Set(Object.entries(parsed).filter(([,v])=>v!==false&&v!==null&&v!==undefined&&v!==0&&v!=='').map(([k])=>k.trim()).filter(Boolean))]
+  }
   if(typeof parsed==='string'){
     const t=parsed.trim();if(!t)return []
     // 分隔串才拆（中文分号/顿号/逗号）；单个名字含空格不拆碎
@@ -162,39 +185,75 @@ export function canonicalStringList(value){
   }
   return []
 }
-// 墓碑抢救统一口径：数组/字符串化/对象映射/单串/norm-only 全认。
-// 对象映射键可能是 legacyId 也可能是 fingerprint，两边都登记
-// scrub（误登记另一边只多拦同名 id，不漏销毁标记）。
+// 墓碑抢救统一口径：数组/嵌套数组/字符串化/对象映射/单串/norm-only
+// 全认。对象映射键可能是 legacyId 也可能是 fingerprint，两边都登记
+// scrub（误登记另一边只多拦同名 id，不漏销毁标记）。norm 一律
+// canonicalNorm 归一（标点/空格/大小写不让 scrub 失效）；
+// fingerprints/norms 复数全保，合并同 legacyId 不只留第一指纹/最长
+// norm——单数 fingerprint/norm 保留作兼容（首个/最长），复数>1 才落。
+const canonicalFingerprint=v=>{
+  const t=str(v);if(!t)return ''
+  return /^fp[0-9a-z]+_\d+$/i.test(t)?t.toLowerCase():t
+}
+export const tombstoneFingerprints=t=>[...new Set(
+  [t?.fingerprint,...(Array.isArray(t?.fingerprints)?t.fingerprints:[])].map(canonicalFingerprint).filter(Boolean))]
+export const tombstoneNorms=t=>[...new Set(
+  [t?.norm,...(Array.isArray(t?.norms)?t.norms:[])].map(canonicalNorm).filter(Boolean))]
+const shapeTombstone=(base,{legacyId='',fingerprints=[],norms=[],prints=[]}={})=>{
+  const fps=[...new Set(fingerprints.map(canonicalFingerprint).filter(Boolean))]
+  const ns=[...new Set(norms.map(canonicalNorm).filter(Boolean))].sort((a,b)=>b.length-a.length)
+  const pr=[...new Set(prints.map(x=>str(x).toLowerCase()).filter(Boolean))]
+  if(!legacyId&&!fps.length&&!ns.length&&!pr.length)return null
+  const out={...base}
+  delete out.fingerprints;delete out.norms;delete out.legacyIds;delete out.legacy_ids;delete out.normalized
+  if(legacyId)out.legacyId=legacyId;else delete out.legacyId
+  if(fps.length)out.fingerprint=fps[0];else delete out.fingerprint
+  if(fps.length>1)out.fingerprints=fps
+  if(ns.length)out.norm=ns[0];else delete out.norm
+  if(ns.length>1)out.norms=ns
+  if(pr.length)out.prints=pr;else delete out.prints
+  return out
+}
+// norm/id 清单不按逗号拆：norm 原文含逗号拆开会造出过宽的短 norm 误 scrub
+const rawStringList=(value,depth=0)=>{
+  if(depth>6)return []
+  const parsed=parseMaybeJson(value)
+  if(Array.isArray(parsed))return parsed.flatMap(x=>rawStringList(x,depth+1))
+  if(typeof parsed==='string'&&parsed.trim())return [parsed.trim()]
+  return []
+}
 export function canonicalTombstones(value){
   const parsed=parseMaybeJson(value)
   const one=(row,key)=>{
+    const decoded=parseMaybeJson(row)
+    if(decoded!==row&&(decoded&&typeof decoded==='object'))row=decoded
     if(typeof row==='string'){
-      const t=row.trim();if(!t)return key?[{legacyId:key,fingerprint:key}]:[]
+      const t=row.trim();if(!t)return key?[shapeTombstone({},{legacyId:key,fingerprints:[key]})].filter(Boolean):[]
       // 映射值是字符串：键是 id、值是 norm 原文，两边都登记
-      return key?[{legacyId:key,fingerprint:key,norm:t}]:[{fingerprint:t,legacyId:t}]
+      return [shapeTombstone({},key?{legacyId:key,fingerprints:[key],norms:[t]}:{legacyId:t,fingerprints:[t]})].filter(Boolean)
     }
     if(Array.isArray(row)){
       const prints=row.filter(x=>typeof x==='string')
-      return key&&prints.length?[{legacyId:key,fingerprint:key,prints}]:row.flatMap(x=>one(x))
+      // 映射值是 prints 数组（全字符串且键存在）；否则嵌套数组逐条拆
+      if(key&&prints.length===row.length&&prints.length)
+        return [shapeTombstone({},{legacyId:key,fingerprints:[key],prints})].filter(Boolean)
+      return row.flatMap(x=>one(x,key))
     }
-    if(row===true||row===1)return key?[{legacyId:key,fingerprint:key}]:[]
-    if(!row||typeof row!=='object')return key&&row?[{legacyId:key,fingerprint:key}]:[]
-    const printsRaw=parseMaybeJson(row.prints)
-    const prints=Array.isArray(printsRaw)?printsRaw.filter(x=>typeof x==='string'):[]
-    const legacyId=str(row.legacyId||row.legacy_id||row.id||row.memoryId||row.memory_id||key||'')
-    const fingerprintValue=str(row.fingerprint||row.fp||(key&&key.startsWith('fp')?key:''))
-    const norm=str(row.norm||row.normalized||'')
-    if(!legacyId&&!fingerprintValue&&!norm&&!prints.length)return []
-    return [{...row,
-      ...(legacyId?{legacyId}:{}),
-      ...(fingerprintValue?{fingerprint:fingerprintValue}:{}),
-      ...(norm?{norm}:{}),
-      ...(prints.length?{prints}:{})}]
+    if(row===true||row===1)return key?[shapeTombstone({},{legacyId:key,fingerprints:[key]})].filter(Boolean):[]
+    if(!row||typeof row!=='object')return key&&row?[shapeTombstone({},{legacyId:key,fingerprints:[key]})].filter(Boolean):[]
+    const prints=canonicalStringList(row.prints)
+    const legacyIds=[...new Set([...rawStringList(row.legacyIds??row.legacy_ids),
+      str(row.legacyId||row.legacy_id||row.id||row.memoryId||row.memory_id||key||'')].filter(Boolean))]
+    const fingerprints=[...rawStringList(row.fingerprints),
+      str(row.fingerprint||row.fp||(key&&key.startsWith('fp')?key:''))].filter(Boolean)
+    const norms=[...rawStringList(row.norms),str(row.normalized||''),str(row.norm||'')].filter(Boolean)
+    if(!legacyIds.length)legacyIds.push('')
+    return legacyIds.map(legacyId=>shapeTombstone(row,{legacyId,fingerprints,norms,prints})).filter(Boolean)
   }
   if(Array.isArray(parsed))return parsed.flatMap(x=>one(x))
   if(parsed&&typeof parsed==='object'){
     // 单条墓碑对象 vs 对象映射：带墓碑字段的是单条，否则按映射拆
-    if(parsed.fingerprint||parsed.legacyId||parsed.norm||parsed.prints||parsed.id||parsed.memoryId)return one(parsed)
+    if(parsed.fingerprint||parsed.fingerprints||parsed.legacyId||parsed.legacyIds||parsed.norm||parsed.norms||parsed.prints||parsed.id||parsed.memoryId)return one(parsed)
     return Object.entries(parsed).flatMap(([k,v])=>one(v,k))
   }
   if(typeof parsed==='string'&&parsed.trim())
@@ -205,24 +264,43 @@ const truthyFlag=v=>v===true||v===1||(typeof v==='string'&&['true','yes','1'].in
 export function levelOfLegacy(e={},depth=0){
   if(depth>8)return 'L1'
   let best='L1'
-  const consider=v=>{
+  // consider 选项：allowPrivate=false 时裸 'private'/'personal' 不算
+  // 等级（scope/context/source/policy 的 private 是普通一对一存储
+  // 范围，旧记录全带它，全升 L3 就是失忆回归）；exactOnly 时只认
+  // 整串恰为等级名，不认正文式子串（含「私密」二字不等于等级）。
+  const consider=(v,{allowPrivate=true,exactOnly=false}={})=>{
     if(typeof v==='number')return // 数值只在等级字段认（tag '3' 不是等级）
     const raw=str(v).toLowerCase();if(!raw)return
-    if(L3_NAMES.has(raw)||raw.includes('l3_intimate')||/(^|[^a-z0-9])l3([^a-z0-9]|$)/.test(raw)
-      ||raw.includes('私密')||raw.includes('亲密边界')||raw.endsWith(':private')||raw.endsWith('=private')||/(level|tier|privacy)[^a-z0-9]?3\b/.test(raw))best='L3'
-    else if(best!=='L3'&&(L2_NAMES.has(raw)||raw.includes('l2_personal')||/(^|[^a-z0-9])l2([^a-z0-9]|$)/.test(raw)))best='L2'
+    const l3Exact=L3_NAMES.has(raw)&&(allowPrivate||raw!=='private')
+    const l3Loose=!exactOnly&&(raw.includes('l3_intimate')||/(^|[^a-z0-9])l3([^a-z0-9]|$)/.test(raw)
+      ||raw.includes('私密')||raw.includes('亲密边界')
+      ||(allowPrivate&&(raw.endsWith(':private')||raw.endsWith('=private')))
+      ||/(level|tier|privacy)[^a-z0-9]?3\b/.test(raw))
+    const l3Token=exactOnly&&(raw==='l3_intimate'||raw==='亲密边界'||raw==='私密边界')
+    if(l3Exact||l3Loose||l3Token)best='L3'
+    else if(best!=='L3'){
+      const l2Exact=L2_NAMES.has(raw)&&(allowPrivate||raw!=='personal')
+      const l2Loose=!exactOnly&&(raw.includes('l2_personal')||/(^|[^a-z0-9])l2([^a-z0-9]|$)/.test(raw))
+      if(l2Exact||l2Loose||(exactOnly&&raw==='l2_personal'))best='L2'
+    }
   }
-  // 等级字段数值形态：level:3 / privacyLevel:'3' / tier:2
-  const considerLevelField=v=>{
+  // 等级字段数值形态：level:3 / privacyLevel:'3' / tier:2。
+  // scope 单独特殊：scope:'private' 是旧存储范围不算 L3，
+  // scope:'L3'/'私密'/'intimate' 等明确标记仍算；visibility/
+  // category/privacy 等字段的 private 保留 L3。
+  const considerLevelField=(field,v)=>{
+    const opts=field==='scope'?{allowPrivate:false}:{}
     const n=typeof v==='number'?v:(typeof v==='string'&&/^\s*[123]\s*$/.test(v)?Number(v):null)
     if(n===3)best='L3'
     else if(n===2&&best!=='L3')best='L2'
-    else consider(v)
+    else consider(v,opts)
   }
   const raise=l=>{if(LEVEL_RANK[l]>LEVEL_RANK[best])best=l}
   const scanTags=v=>{
     const parsed=parseMaybeJson(v)
-    if(Array.isArray(parsed)){for(const t of parsed){if(t&&typeof t==='object')raise(levelOfLegacy(t,depth+1));else consider(t)}return}
+    if(Array.isArray(parsed)){for(const t of parsed){
+      if(Array.isArray(t))scanTags(t)
+      else if(t&&typeof t==='object')raise(levelOfLegacy(t,depth+1));else consider(t)}return}
     if(parsed&&typeof parsed==='object'){
       // tags 对象映射 {私密:true} / {name:'L3'} 都认
       for(const [k,val] of Object.entries(parsed)){if(val!==false&&val!==null&&val!==0)consider(k);if(val&&typeof val==='object')raise(levelOfLegacy(val,depth+1));else if(typeof val==='string'&&val.length<=32)consider(val)}
@@ -237,20 +315,34 @@ export function levelOfLegacy(e={},depth=0){
   }
   if(!e||typeof e!=='object')return 'L1'
   if(Array.isArray(e)){for(const v of e)raise(levelOfLegacy(v,depth+1));return best}
-  for(const f of LEVEL_FIELDS)considerLevelField(e[f])
+  for(const f of LEVEL_FIELDS)considerLevelField(f,e[f])
+  // 等级类变体字段（memoryLevel/security_level/accessLevel 等）同权；
+  // scope 类变体（storageScope/memory_scope）同样 private 不算。
+  for(const [k,v] of Object.entries(e)){
+    if(LEVEL_FIELDS.includes(k))continue
+    const nk=normalizeKeyName(k)
+    if(/(^|_)(level|privacy|sensitivity|confidentiality|classification|visibility|category|tier)(_|$)/.test(nk)
+      ||nk.endsWith('_level')||nk.endsWith('_privacy'))
+      considerLevelField(nk.includes('scope')?'scope':nk,v)
+    else if(/(^|_)scope(_|$)/.test(nk)||nk.endsWith('_scope'))
+      consider(v,{allowPrivate:false})
+  }
   // 布尔私密标记：private/is_private/sensitive 等为真即 L3
   for(const f of ['private','is_private','isPrivate','sensitive','is_sensitive','isSensitive','confidential','is_confidential','intimate','is_intimate'])
     if(truthyFlag(e[f]))best='L3'
   if(e.tags!==undefined)scanTags(e.tags)
   if(e.labels!==undefined)scanTags(e.labels)
   for(const [k,v] of Object.entries(e)){
-    if(['text','content','summary','title','statement','quote','coreQuote','tags','labels'].includes(k))continue
+    if([...BODY_FIELDS,'title','quote','coreQuote','tags','labels'].includes(k))continue
     if(v&&typeof v==='object')raise(levelOfLegacy(v,depth+1))
     else if(typeof v==='string'){
       const parsed=parseMaybeJson(v)
       if(parsed&&typeof parsed==='object')raise(levelOfLegacy(parsed,depth+1))
-      // current_state/history/source 等整串恰为等级名也认（长文本不误判）
-      else if(v.trim().length<=32)consider(v)
+      // 泛字段短串只认整串恰为明确等级名（L3/L3_intimate/私密/
+      // confidential 等）；source/context/policy/state='private'
+      // 是普通范围词不升 L3，正文式短串含「私密」也不升。
+      // 等级类字段已在上面全量认，不靠这里。
+      else if(v.trim().length<=32)consider(v,{allowPrivate:false,exactOnly:true})
     }
   }
   return best
@@ -293,7 +385,7 @@ export function normalizeMemoryState(rawInput){
   return s
 }
 export const fingerprint=text=>{let h=5381;const t=str(text);for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))>>>0;return 'fp'+h.toString(36)+'_'+t.length}
-const normText=t=>str(t).replace(/[，。！？、,.!?\s]/g,'')
+const normText=canonicalNorm // 与墓碑 norm 同一归一：小写+标点/空格全剥
 // 销毁 prints（滑窗哈希，只存哈希不存原文）：改述副本共享 ≥8 字片段
 // 也拦截。窗口带长度标记 s<长度>.<哈希>，旧存量无标记哈希（10 字窗
 // 或 6–9 字整段）继续认。destroyPropagation 复用此处，不双份逻辑。
@@ -352,7 +444,7 @@ export function destroyedPrintsForTexts(texts){
   }
   return [...prints].slice(0,8000)
 }
-const isDestroyed=(s,text,prints=tombstonePrints(s))=>s.tombstones.some(t=>t.fingerprint===fingerprint(text)||(t.norm&&normText(text).includes(t.norm)))||textMatchesDestroyedPrints(text,prints)
+const isDestroyed=(s,text,prints=tombstonePrints(s))=>s.tombstones.some(t=>tombstoneFingerprints(t).includes(fingerprint(text))||tombstoneNorms(t).some(n=>normText(text).includes(n)))||textMatchesDestroyedPrints(text,prints)
 // 助手判断后写回：正文+当下状态；销毁过的永不复活；10分钟内同文去重
 export function appendRecord(state,opts={}){
   return appendRecordRaw(normalizeMemoryState(state),opts)
@@ -536,32 +628,30 @@ export function pickRecordState(aState,aTime,bState,bTime){
   if(bt&&!at)return b
   return (STATE_RANK[a]??0)>=(STATE_RANK[b]??0)?a:b
 }
-// 墓碑去重合并：同 legacyId/fingerprint/norm 并成一条，prints/norm
-// 取并集不丢；纯 prints 墓碑并成一条。
+// 墓碑去重合并：同 legacyId（或无 legacy 时同 fingerprint）并成
+// 一条，fingerprints/norms/prints 全取并集不丢——旧实现同 legacyId
+// 只留第一 fingerprint 与最长 norm，其余销毁标记合并即丢。
+// 纯 prints/norm 墓碑：prints 并一条、每个 norm 各留一条不塌。
 export function mergeTombstones(list){
   const byKey=new Map();const printsOnly=[]
   for(const t of canonicalTombstones(list)){
     const key=t.legacyId?'legacy:'+t.legacyId:t.fingerprint?'fp:'+t.fingerprint:''
     if(!key){printsOnly.push(t);continue}
     const old=byKey.get(key)
-    if(!old){byKey.set(key,{...t,prints:Array.isArray(t.prints)?[...t.prints]:undefined});continue}
-    const merged={...old,...t}
-    merged.prints=[...new Set([...(old.prints||[]),...(t.prints||[])])].slice(0,20000)
-    if(!merged.prints.length)delete merged.prints
-    merged.norm=old.norm&&t.norm?(old.norm.length>=t.norm.length?old.norm:t.norm):old.norm||t.norm
-    if(!merged.norm)delete merged.norm
-    merged.fingerprint=old.fingerprint||t.fingerprint
-    if(!merged.fingerprint)delete merged.fingerprint
-    merged.legacyId=old.legacyId||t.legacyId
-    if(!merged.legacyId)delete merged.legacyId
-    byKey.set(key,merged)
+    if(!old){byKey.set(key,t);continue}
+    const at=[old.at,t.at].filter(Boolean).sort().at(-1)
+    const merged=shapeTombstone({...old,...t,...(at?{at}:{})},{
+      legacyId:old.legacyId||t.legacyId||'',
+      fingerprints:[...tombstoneFingerprints(old),...tombstoneFingerprints(t)],
+      norms:[...tombstoneNorms(old),...tombstoneNorms(t)],
+      prints:[...(old.prints||[]),...(t.prints||[])].slice(0,20000),
+    })
+    if(merged)byKey.set(key,merged)
   }
   const out=[...byKey.values()]
   if(printsOnly.length){
-    // 无 id 墓碑：prints 并成一条，但每个 norm 都保留——
-    // norm-only 多条不塌成最长一条丢其余销毁标记。
     const prints=[...new Set(printsOnly.flatMap(t=>Array.isArray(t.prints)?t.prints:[]))].slice(0,20000)
-    const norms=[...new Set(printsOnly.map(t=>t.norm).filter(Boolean))].sort((x,y)=>y.length-x.length)
+    const norms=[...new Set(printsOnly.flatMap(t=>tombstoneNorms(t)))].sort((x,y)=>y.length-x.length)
     const at=printsOnly.map(t=>t.at).filter(Boolean).sort().at(-1)||nowIso()
     out.push({...(prints.length?{prints}:{}),...(norms.length?{norm:norms[0]}:{}),at})
     for(const norm of norms.slice(1))out.push({norm,at})
@@ -581,7 +671,7 @@ export const anchorOfLegacy=(e={})=>{
   if(!conversationId&&!messageId&&!at)return null
   return {conversationId:String(conversationId||''),messageId:String(messageId||''),...(at?{at:String(at)}:{}),...(quote?{quote:String(quote).slice(0,300)}:{})}
 }
-const legacyText=e=>str(e?.text||e?.content||e?.summary||e?.statement||e?.title)
+const legacyText=e=>str(BODY_FIELDS.map(f=>e?.[f]).find(v=>typeof v==='string'&&v.trim())||e?.title)
 export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[],relations=[],latentRecords=[],tombstones=[],destroyedIds=[],destroyedPrints=[],existing=null,at}={}){
   let s=existing?normalizeMemoryState(existing):blankMemoryState()
   const conflicts=[];const report={records:0,archived:0,candidate:0,superseded:0,retracted:0,rejected:0,unresolved:0,threads:0,notes:0,relations:0,tombstones:0,skippedDestroyed:0,skippedDuplicate:0,latent:0}
@@ -590,7 +680,9 @@ export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[]
   for(const row of canonicalTombstones(tombstones)){
     const legacyId=row.legacyId||row.id||row.memoryId
     if(legacyId)deadIds.add(String(legacyId))
-    s.tombstones.push({...(row.fingerprint?{fingerprint:row.fingerprint}:{}),...(row.norm?{norm:row.norm}:{}),
+    s.tombstones.push({...(row.fingerprint?{fingerprint:row.fingerprint}:{}),
+      ...(row.fingerprints?.length?{fingerprints:row.fingerprints}:{}),
+      ...(row.norm?{norm:row.norm}:{}),...(row.norms?.length?{norms:row.norms}:{}),
       ...(Array.isArray(row.prints)&&row.prints.length?{prints:row.prints.filter(x=>typeof x==='string')}:{}),
       ...(legacyId?{legacyId:String(legacyId)}:{}),at:row.at||row.destroyedAt||nowIso(at)})
     report.tombstones++
@@ -676,7 +768,7 @@ export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[]
     else if(!isDestroyed(s,body)&&!s.rejected.includes(fingerprint(body))){const u=unresolvedOp(s,{action:'add',text:body.slice(0,300),by:'event',at:timeMs(ev.createdAt||ev.created_at||ev.at)||at,level:levelOfLegacy(ev)});s=u.state;if(!u.deduped)report.unresolved++}
   }
   for(const sm of summaries||[]){
-    const body=str(sm.text||sm.summary||sm.detail);if(!body)continue
+    const body=str(sm.text||sm.summary||sm.detail||sm.body||sm.memory||sm.note);if(!body)continue
     if(isDestroyed(s,body)||s.rejected.includes(fingerprint(body)))continue
     const label=sm.date?`[历史摘要 ${sm.date}] `:'[历史摘要] '
     const level=levelOfLegacy(sm)
@@ -697,7 +789,7 @@ export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[]
   }
   const traitCandidates=[]
   for(const t of traits||[]){
-    const body=str(t.statement||t.text);if(!body)continue
+    const body=str(t.statement||t.text||t.memory||t.note||t.body);if(!body)continue
     traitCandidates.push(body)
     const noteText='[画像候选·请判断] '+body
     if(t.deletedAt||t.deleted_at||t.status==='rejected'){
@@ -718,8 +810,8 @@ export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[]
 // 墓碑 scrub：记录/便条/未解决/线索/链里含销毁原文的一律清
 export function scrubDestroyed(state){
   const s=normalizeMemoryState(state)
-  const norms=s.tombstones.map(t=>t.norm).filter(Boolean)
-  const fps=new Set(s.tombstones.map(t=>t.fingerprint).filter(Boolean))
+  const norms=s.tombstones.flatMap(t=>tombstoneNorms(t))
+  const fps=new Set(s.tombstones.flatMap(t=>tombstoneFingerprints(t)))
   const legacyIds=new Set(s.tombstones.map(t=>t.legacyId).filter(Boolean))
   const prints=tombstonePrints(s)
   const rejected=new Set(s.rejected)
@@ -855,7 +947,7 @@ export function coreHistoryAllowed(state,message,{historyQuery=false}={}){
     if(r.state==='superseded'&&!historyQuery&&id&&r.anchor?.messageId===id&&r.chain?.length)return false
   }
   const content=str(message.content||message.text)
-  if(content&&s.tombstones.some(t=>t.norm&&normText(content).includes(t.norm)))return false
+  if(content&&s.tombstones.some(t=>tombstoneNorms(t).some(n=>normText(content).includes(n))))return false
   return true
 }
 export const coreHistoryEpoch=state=>{const s=normalizeMemoryState(state);return s.records.filter(r=>['retracted','superseded'].includes(r.state)).length+':'+s.tombstones.length}
@@ -869,42 +961,67 @@ export const coreHistoryEpoch=state=>{const s=normalizeMemoryState(state);return
 // 成 L1 原文进群聊。噪声行（No memories found/标题/空结果提示）
 // 不是记忆，算进去会绕过 0 条守卫假装导入成功。
 const LATENT_NOISE=[
-  /^no (relevant |matching |more )?(memories|memory|results?|records?|facts?|matches)( were| was)?( found| matched| available| returned)?[。.!]?$/i,
-  /^nothing (found|relevant|returned|matched)\.?$/i,
-  /^(search|query|retrieval).{0,24}(no (results?|matches|memories)|returned nothing|found nothing)/i,
-  /^(found|returned|retrieved|showing|displaying)?\s*0\s+(memories|memory|results?|records?|facts?|matches)\b/i,
+  // 空结果变体：no/nothing/empty/zero + 尾巴（for this query 等）全认，
+  // 噪声绕过 0 条守卫会假装导入成功、误删连接。
+  /^no (relevant |matching |more |further |additional )?(memories|memory|results?|records?|facts?|matches|data|entries|items)( were| was)?( found| matched| available| returned| to (show|display))?( for\b.*)?[。.!]?$/i,
+  /^nothing (found|relevant|returned|matched|to (show|display)|here|available)\.?$/i,
+  /^(search|query|retrieval).{0,24}(no (results?|matches|memories)|returned nothing|found nothing|returned 0|0 results?)/i,
+  /^(found|returned|retrieved|showing|displaying)?\s*(0|zero)\s+(memories|memory|results?|records?|facts?|matches|entries|items)\b/i,
   /^(found|returned|retrieved)\s+\d+\s+(memories|memory|results?|records?|facts?|matches)\b/i,
-  /^(没有|未|无|暂无|找不到|查无|搜不到).{0,16}(记忆|结果|记录|内容|相关)/,
-  /^(暂无|无)(相关)?(记忆|结果|记录|内容)[。！.]?$/,
+  /^found nothing[。.!]?$/i,
+  /^(the )?(memory|memories|store|database|list|results?|records?)( store)? (is |are )?empty[。.!]?$/i,
+  /^empty[。.!]?$/i,
+  /^(没有|未|无|暂无|尚无|找不到|查无|搜不到|当前没有|还没有|尚未有).{0,16}(记忆|结果|记录|内容|相关|数据)/,
+  /^(暂无|无|尚无)(任何|相关)?(记忆|结果|记录|内容|数据)[。！.]?$/,
   /^记忆(库)?(为空|是空的|暂无)[。！.]?$/,
+  /^(检索|搜索|查询)?结果(为空|无|没有)[。！.]?$/,
+  /^(搜索|检索|查询)无(结果|匹配|记忆|记录)[。！.]?$/,
+  /^无(匹配|相关)(的)?(结果|记忆|记录)[。！.]?$/,
   /^(共|总计|合计|找到|检索到|搜到|返回)\s*\d+\s*条(记忆|记录|结果)?[。！.:：]?$/,
   /^0\s*条(记忆|记录|结果)?[。！.]?$/,
-  /^(total|count|returned|results? count|memories count)\s*[:：=]?\s*\d+\s*(条|memories|records?|results?)?[。.]?$/i,
-  /^(memories|memory|results?|records?|facts?|search results?|recent memories|session start|unresolved|notes?|threads?|output|response)\s*(\(\d+\)|（\d+）)?\s*[:：]?$/i,
-  /^(记忆|记忆列表|搜索结果|检索结果|最近(的)?记忆|未解决(清单|事项)?|便条|线索|会话线索|相关记忆|结果|输出|如下|记忆如下|结果如下|以下是.{0,8}记忆)\s*(\(\d+\)|（\d+）)?\s*[:：]?$/,
-  /^(showing|displaying)\s+\d+\s*(of|\/|-)\s*\d+/i,
-  /^显示\s*\d+\s*(\/|of|共|，|-)/,
-  /^\[?(truncated|已截断|内容截断|结果截断)\]?[。.]?$/i,
-  /^第\s*\d+\s*页\s*[/／共]/,
+  /^(total|count|returned|results?|memories|records?|total[_ ]?(count|memories|records?|results?)|results? count|memories count)\s*[:：=]\s*\d+\s*(条|memories|records?|results?)?[。.]?$/i,
+  /^(total|count)\s+\d+\s*(条|memories|records?|results?)?[。.]?$/i,
+  /^(memories|memory|results?|records?|facts?|search results?|recent memories|session start|unresolved|notes?|threads?|output|response)\s*(\(\d+\)|（\d+\s*条?）)?\s*[:：]?$/i,
+  /^(记忆|记忆列表|搜索结果|检索结果|最近(的)?记忆|未解决(清单|事项)?|便条|线索|会话线索|相关记忆|结果|输出|如下|记忆如下|结果如下|以下是.{0,8}记忆)\s*(\(\d+\)|（\d+\s*条?）)?\s*[:：]?$/,
+  /^(showing|displaying|only showing|showing only)\s+(first\s+)?\d+(\s*[-–—~]\s*\d+)?\s*(of|\/|-|results?|memories|records?)/i,
+  /^(results?|memories|records?)\s+\d+\s*(to|[-–—])\s*\d+\s+of\s+\d+/i,
+  /^显示\s*(前\s*)?\d+\s*(条|\/|of|共|，|-)/,
+  /^(仅|只)显示(前\s*)?\d+\s*条/,
+  /^显示第\s*\d+\s*[-–—~]\s*\d+\s*条/,
+  /^\[?(truncated|已截断|内容截断|结果截断|结果不完整|部分结果)\]?[。.!]?$/i,
+  /^(注意|警告|提示)\s*[:：].{0,20}(不完整|截断|部分)/,
+  /^结果(可能)?不完整[。！.]?$/,
+  /^部分结果(如下)?\s*[:：]?$/,
+  /^第\s*\d+\s*页\s*([/／共]|，共|,\s*共)/,
   /^(page|页码)\s*\d+\s*(\/|of|共)\s*\d+/i,
-  /^(has[_ ]?more|next[_ ]?cursor|total[_ ]?count|omitted|remaining|complete|completed|is_complete|truncated|partial|success|count|returned)\s*[:：=]/i,
+  // 状态键值行（蛇形/驼峰同权）：完整性元数据不是记忆正文
+  /^(has[_ ]?(more|next)|hasMore|hasNext(Page)?|more[_ ]?available|next[_ ]?(cursor|page|token)|nextCursor|nextPage(Token)?|continuation(_token|Token)?|total[_ ]?(count|pages|records?|items?|memories|results?)|totalCount|totalPages|page[_ ]?count|pageCount|omitted(_count|Count)?|remaining(_count|Count)?|skipped(_count|Count)?|excluded(_count|Count)?|missing(_count|Count)?|hidden(_count|Count)?|filtered(_count|Count)?|complete|completed|is[_ ]?(complete|completed|truncated|partial)|isComplete|isTruncated|isPartial|incomplete|truncated|partial|success|ok|count|returned(_count|Count)?|current[_ ]?page|currentPage|page[_ ]?number|pageNumber)\s*[:：=]/i,
   /^(error|failed|failure|exception|warning)\b\s*[:：-]/i,
+  /^failed to\b/i,
+  /^(service|server|request|memory|retrieval|search|export|tool|loading|fetch|query|connection)\b.{0,24}\b(unavailable|failed|failure|error|timeout|timed out)\b/i,
+  /^(timeout|timed out|unavailable)[。.!]?$/i,
   /^(错误|失败|异常|警告)\s*[:：]/,
-  /(工具|调用|加载|检索|查询|导出).{0,6}(失败|出错|异常)[。！.]?$/,
-  /^(end of (results?|memories|records?)|that'?s all|that is all|以上(是)?(全部|所有)(记忆|记录|结果)?|全部(记忆|记录)如上)[。.!]?$/i,
+  /(工具|调用|加载|检索|查询|导出|获取|请求|读取|连接|服务).{0,6}(失败|出错|异常|不可用|超时)[。！.]?$/,
+  /^请求(失败|超时|出错)[。！.]?$/,
+  /^服务(暂时)?不可用[。！.]?$/,
+  /^(end of (results?|memories|records?)|that'?s all|that is all|all (memories|results?|records?) (shown|displayed|returned)|no (more|further) (memories|results?|records?)|以上(是|就是)?(全部|所有)(记忆|记录|结果)?|全部(记忆|记录)如上|没有更多了?|已(全部)?显示完)[。.!]?$/i,
   /^[-=*_~·•—–\s]{2,}$/,
   /^(memory search|search|query|retrieval)\b.{0,30}\bno (results?|matches|memories)\b/i,
-  /^(暂无|无)(相关)?(记忆|结果|记录|内容|数据)[。！.]?$/,
   /^(未找到|没有找到|查无此项|无结果|暂无)[。.]?$/,
   /^\d+\s+(memories|memory|results?|records?) (found|returned|total)\b/i,
   /^\d+\s*条(记忆|记录|结果)[。.]?$/,
   /^[—–\-\s]*end[—–\-\s.]*$/i,
-  /^(done|finished|complete|以上)[。.!]?$/i,
+  /^(done|finished|complete|completed|success|ok|以上)[。.!]?$/i,
+  /^—+\s*(no (memories|results?)|暂无(记忆|结果)?)\s*—+$/i,
+  /^here (are|is)\b.{0,40}\b(memories|results?|records?)\b.*[:：]?$/i,
+  /^(下面|以下)(是|为).{0,12}(记忆|结果|记录|检索结果)\s*[:：]?$/,
   /^\[已销毁内容拦截/,
 ]
 export function isLatentNoiseLine(text){
-  const t=str(text).replace(/^#{1,6}\s*/,'').replace(/^[-•*]\s*/,'').replace(/^\d+[.、)]\s*/,'')
-    .replace(/^[（(\[【]\s*/,'').replace(/\s*[）)\]】][。.]?$/,'').trim()
+  let t=str(text).replace(/^#{1,6}\s*/,'').replace(/^[-•*]\s*/,'').replace(/^\d+[.、)]\s*/,'').trim()
+  // 成对括号才剥：Memories (0) 的尾括号不是包裹，剥掉会让计数行漏网
+  if(/^[（([【]/.test(t)&&/[）)\]】][。.]?$/.test(t))
+    t=t.replace(/^[（([【]\s*/,'').replace(/\s*[）)\]】][。.]?$/,'').trim()
   if(!t)return true
   if(/^#{1,6}\s/.test(str(text).trim()))return true // markdown 标题行
   if(/^【[^】]{1,30}】\s*[:：]?$/.test(t))return true // 【记忆】式小节标题
@@ -948,11 +1065,45 @@ function extractEmbeddedJson(text){
   }
   return segments
 }
+const COLLECTION_KEYS_PARSE=['records','items','results','memories','facts','unresolved','notes','threads','recent','entries','rows']
+const WRAPPER_KEYS_PARSE=['structuredContent','data','output','payload','response']
+// 非文本块类型（任何位置都不当正文）：MCP/OpenAI/Anthropic 块形态全表。
+// content 块位置更严：白名单只认 type:'text' 或无 type，未知新块
+// 类型默认不导入，不靠黑名单追赶。
+const NON_TEXT_BLOCK_TYPES=new Set(['image','audio','video','file','document','resource','resource_link',
+  'embedded_resource','tool_result','tool_use','error','thinking','redacted_thinking','blob','base64',
+  'input_image','input_audio','image_url','video_url','audio_url','document_url','file_url','refusal',
+  'input_text','output_text','text_delta','reasoning','function_call','tool_call','computer_call',
+  'web_search_call','file_search_call','code_interpreter_call','mcp_call','mcp_tool_use','server_tool_use','citation'])
+const isEmptySignal=v=>{
+  if(v===null||v===undefined||v===false||v===0)return true
+  if(typeof v==='string')return ['','false','no','0','none','null','无','没有'].includes(v.trim().toLowerCase())
+  if(Array.isArray(v))return v.length===0||v.every(isEmptySignal)
+  if(typeof v==='object')return Object.keys(v).length===0
+  return false
+}
+const hasErrorSignal=value=>{
+  if(!value||typeof value!=='object'||Array.isArray(value))return false
+  if(truthyFlag(value.isError)||truthyFlag(value.is_error))return true
+  return Object.entries(value).some(([k,v])=>
+    ['error','errors','failure','failures','exception','exceptions','error_message','errorMessage'].includes(k)
+    &&!isEmptySignal(v))
+}
 const jsonHasRecordShape=value=>{
   if(Array.isArray(value))return value.some(jsonHasRecordShape)
   if(!value||typeof value!=='object')return false
-  if(['records','items','results','memories','facts','unresolved','notes','threads','recent','structuredContent','data','content','result'].some(k=>value[k]!==undefined))return true
-  return ['text','content','fact','statement','summary'].some(k=>typeof value[k]==='string'&&value[k].trim())
+  if([...COLLECTION_KEYS_PARSE,...WRAPPER_KEYS_PARSE,'content','result'].some(k=>value[k]!==undefined))return true
+  return BODY_FIELDS.some(k=>typeof value[k]==='string'&&value[k].trim())
+}
+// 嵌入 JSON 段接受面：记录形、带等级标记（未知正文字段+level:L3）、
+// 错误/警告/完整性元数据段都整段按结构走，绝不留在行文本里按
+// L1 原文落库泄漏内嵌等级。
+const embeddedSegmentAccepted=value=>{
+  if(Array.isArray(value))return value.some(embeddedSegmentAccepted)
+  if(!value||typeof value!=='object')return false
+  if(jsonHasRecordShape(value)||hasErrorSignal(value))return true
+  if(levelOfLegacy(value)!=='L1')return true
+  return Object.keys(value).some(k=>/(complete|truncated|partial|has_more|has_next|next_|continuation|remaining|omitted|warning|success|incomplete)/.test(normalizeKeyName(k)))
 }
 const stripBullet=line=>line.replace(/^\s*(?:[-•*]|\d+[.、)])\s*/,'').trim()
 export function parseLatentHarvest(results){
@@ -983,8 +1134,9 @@ export function parseLatentHarvest(results){
     const parsed=parseMaybeJson(trimmed)
     if(parsed&&typeof parsed==='object'){walk(parsed,inheritedLevel);return}
     // 前缀+pretty JSON/NDJSON：嵌入 JSON 整段提取，段外文本逐行；
-    // 拆行碎片（"level": "L3" 之类）绝不当 L1 正文。
-    const segments=extractEmbeddedJson(trimmed).filter(s=>jsonHasRecordShape(s.value))
+    // 拆行碎片（"level": "L3" 之类）绝不当 L1 正文。未知正文字段
+    // （memory/note/body）与带 L3 标记的段同样整段提取不泄漏。
+    const segments=extractEmbeddedJson(trimmed).filter(s=>embeddedSegmentAccepted(s.value))
     if(segments.length){
       // JSON 段前后的单行标签（Memories:/Here:/结果如下：）是前缀
       // 不是记忆；多行/成句文本照常逐行。
@@ -1015,7 +1167,7 @@ export function parseLatentHarvest(results){
   }
   const push=(row,inheritedLevel)=>{
     if(!row||typeof row!=='object')return
-    const raw=[row.text,row.content,row.fact,row.statement,row.summary].find(v=>typeof v==='string')
+    const raw=BODY_FIELDS.map(f=>row[f]).find(v=>typeof v==='string')
     if(raw===undefined)return
     const own=levelOfLegacy(row)
     const level=LEVEL_RANK[own]>=LEVEL_RANK[inheritedLevel||'L1']?own:(inheritedLevel||'L1')
@@ -1027,20 +1179,25 @@ export function parseLatentHarvest(results){
     const parsed=parseMaybeJson(fenced?fenced[1].trim():text)
     if(parsed&&typeof parsed==='object'){walk(parsed,level);return}
     // 纯文本 blob（无 id 的文本块/内容串）拆行；带 id 的结构化记录
-    // 多行正文是它自己的一条，不拆碎丢 id/锚点。前缀+JSON 单行
-    // 同样走 walkText 提取，不把 JSON 原文当正文。
-    if(!row.id&&(text.includes('\n')||extractEmbeddedJson(text).some(s=>jsonHasRecordShape(s.value)))){walkText(text,level,row);return}
+    // 多行正文是它自己的一条，不拆碎丢 id/锚点。但正文里嵌带更高
+    // 等级/错误标记的 JSON 段时整段提取，不按行等级原文落库。
+    const segments=extractEmbeddedJson(text).filter(s=>embeddedSegmentAccepted(s.value))
+    if((!row.id&&(text.includes('\n')||segments.length))
+      ||segments.some(s=>hasErrorSignal(s.value)||LEVEL_RANK[levelOfLegacy(s.value)]>LEVEL_RANK[level])){
+      walkText(text,level,row);return
+    }
     pushOne(row,stripBullet(text),level)
   }
-  const walk=(value,inheritedLevel='L1')=>{
+  // blockPosition：content 块数组/块对象位置，白名单只认 text/无 type；
+  // 记录/信封位置 type 是记录元数据，只拦已知非文本块类型。
+  const walk=(value,inheritedLevel='L1',blockPosition=false)=>{
     if(!value)return
     if(typeof value==='string'){walkText(value,inheritedLevel);return}
-    if(Array.isArray(value)){for(const v of value)walk(v,inheritedLevel);return}
+    if(Array.isArray(value)){for(const v of value)walk(v,inheritedLevel,blockPosition);return}
     if(typeof value==='object'){
-      // 非文本块/错误块不是记忆：image/resource/tool_result/error
-      // 等块的 text/说明文字绝不当正文导入。
       const blockType=str(value.type).toLowerCase()
-      if(['image','audio','video','file','document','resource','resource_link','tool_result','tool_use','error','thinking','redacted_thinking','blob','base64','input_image','input_audio'].includes(blockType))return
+      if(blockPosition&&blockType&&blockType!=='text')return
+      if(NON_TEXT_BLOCK_TYPES.has(blockType))return
       if(truthyFlag(value.isError)||truthyFlag(value.is_error))return
       // 后端 harvest 包装：{_qijianHarvest:{level,query},result}
       const mark=value._qijianHarvest
@@ -1048,26 +1205,36 @@ export function parseLatentHarvest(results){
         const level=levelOfLegacy({level:mark.level})==='L3'||/私密|亲密/.test(str(mark.query))?'L3':inheritedLevel
         walk(value.result,level);return
       }
-      const hasText=[value.text,value.content,value.fact,value.statement,value.summary].some(v=>typeof v==='string'&&v.trim())
+      const hasText=BODY_FIELDS.some(f=>typeof value[f]==='string'&&value[f].trim())
+      const hasCollectionKeys=COLLECTION_KEYS_PARSE.some(k=>value[k]!==undefined)
       // 信封（带集合/嵌套结果）自带的 text/summary 是说明不是记录，
       // 不与集合内记录重复导入；错误信封的说明更不是记忆。
-      const hasCollection=['records','items','results','memories','facts','unresolved','notes','threads','recent','structuredContent','data'].some(k=>value[k]!==undefined)
+      const hasCollection=hasCollectionKeys
+        ||WRAPPER_KEYS_PARSE.some(k=>value[k]!==undefined)
         ||(value.content&&typeof value.content==='object')||(value.result&&typeof value.result==='object')
       // 信封等级只看信封自身字段，不深扫集合条目——一条 L3 记录
       // 不把同批普通记录全染成 L3；信封自报 L3 才整批继承。
       const own=hasCollection
         ? levelOfLegacy(Object.fromEntries(Object.entries(value).filter(([k])=>
-            !['records','items','results','memories','facts','unresolved','notes','threads','recent','structuredContent','data','content','result'].includes(k))))
+            ![...COLLECTION_KEYS_PARSE,...WRAPPER_KEYS_PARSE,'content','result'].includes(k))))
         : levelOfLegacy(value)
       const level=LEVEL_RANK[own]>LEVEL_RANK[inheritedLevel]?own:inheritedLevel
+      // 错误信封（无正文或带集合）整份不导入；记录自带 error
+      // 字段是记录字段，不因它丢记录（与 assess 记录判定同口径）。
+      if(hasErrorSignal(value)&&(!hasText||hasCollection))return
       if(hasText&&!hasCollection)push(value,level)
-      for(const key of ['records','items','results','memories','facts','unresolved','notes','threads','recent','structuredContent','data'])
+      for(const key of COLLECTION_KEYS_PARSE)
         if(value[key]!==undefined)walk(value[key],level)
-      // content/result 是 MCP 块数组或嵌套结果才继续走；字符串已被
-      // push 拆行消费，再走会整块+逐行双份。
-      for(const key of ['content','result'])
+      for(const key of WRAPPER_KEYS_PARSE){
         if(value[key]&&typeof value[key]==='object')walk(value[key],level)
-        else if((!hasText||hasCollection)&&typeof value[key]==='string')walk(value[key],level)
+        else if(typeof value[key]==='string'&&(!hasText||hasCollectionKeys))walk(value[key],level)
+      }
+      // content 是 MCP 块数组/块对象（白名单位置），result 是嵌套
+      // 结果；字符串已被 push 拆行消费，再走会整块+逐行双份。
+      if(value.content&&typeof value.content==='object')walk(value.content,level,true)
+      else if((!hasText||hasCollection)&&typeof value.content==='string')walk(value.content,level)
+      if(value.result&&typeof value.result==='object')walk(value.result,level)
+      else if((!hasText||hasCollection)&&typeof value.result==='string')walk(value.result,level)
     }
   }
   for(const r of results||[])walk(r)
@@ -1104,6 +1271,9 @@ export function assessLatentExport(raw){
   const totals=[];const counts=[]
   // 布尔/数值字符串形态与原生形态同权：has_more:'true'/1 是反证，
   // complete:'false'/0 是自报不完整，认不出的非空形态判不准。
+  // 键名先 camelCase→snake_case 归一：isTruncated/hasNextPage/
+  // nextPageToken/continuation/remainingCount/pageCount 等驼峰
+  // 反证与蛇形同权，不因命名风格漏扫。
   const boolOf=v=>{
     if(v===true||v===1)return true
     if(v===false||v===0)return false
@@ -1117,153 +1287,199 @@ export function assessLatentExport(raw){
   }
   const numOf=v=>{
     if(typeof v==='number')return Number.isFinite(v)?v:null
-    if(typeof v==='string'){const m=v.match(/^\s*(-?\d+(?:\.\d+)?)\s*(条|items?|records?|memories|results?)?\s*$/i);if(m)return Number(m[1])}
+    if(typeof v==='string'){const m=v.match(/^\s*(-?\d+(?:\.\d+)?)\s*(条|items?|records?|memories|results?|pages?)?\s*$/i);if(m)return Number(m[1])}
     return null
   }
-  const emptySignal=v=>{
-    if(v===null||v===undefined||v===false||v===0)return true
-    if(typeof v==='string')return ['','false','no','0','none','null','无','没有'].includes(v.trim().toLowerCase())
-    if(Array.isArray(v))return v.length===0||v.every(emptySignal)
-    if(typeof v==='object')return Object.keys(v).length===0
-    return false
+  // 完整性字段判定单源：结构化信封与文本键值行共用，口径不双份。
+  // proofAllowed=false 时只认反证不认证明（无集合信封的 meta
+  // 不能冒充完整证据，但 meta 里的反证仍算数）。
+  const evaluateField=(key,v,k,proofAllowed=true)=>{
+    const ambiguous=()=>{if(!isEmptySignal(v))reasons.push('导出完整性字段 '+k+' 形态无法确认，判不准')}
+    const setProof=()=>{if(proofAllowed)proof=true}
+    if(['has_more','more','has_next','has_next_page','has_more_pages','has_more_results','more_available','has_additional','additional_pages'].includes(key)){
+      const b=boolOf(v)
+      if(b===true)reasons.push('导出分页未取完（'+k+' 为真）')
+      else if(b===false)setProof()
+      else ambiguous()
+    }
+    else if(['next_cursor','next_page','cursor','continuation_token','continuation','next_page_token','next_token','page_token','after_cursor','end_cursor'].includes(key)){
+      // next_cursor=null 只是弱证据，单独不构成完整证明；
+      // 游标 '0'/0 也可能是真游标，按未取处理不放行。
+      const cursorEmpty=v===null||v===undefined||v===false
+        ||(typeof v==='string'&&['','null','none','false'].includes(v.trim().toLowerCase()))
+        ||(Array.isArray(v)&&!v.length)||(v&&typeof v==='object'&&!Object.keys(v).length)
+      if(!cursorEmpty)reasons.push('导出带下一页游标（'+k+'）未取')
+    }
+    else if(['truncated','is_truncated','partial','is_partial','incomplete','is_incomplete'].includes(key)){
+      // truncated:false/partial:false/incomplete:false 是弱证据，
+      // 单独不证明全量；为真即反证。
+      const b=boolOf(v)
+      if(b===true)reasons.push('导出被截断/不完整（'+k+' 为真）')
+      else if(b===null)ambiguous()
+    }
+    else if(['complete','is_complete','completed','is_completed','full','full_export','is_full','fully_exported','export_complete','all_included'].includes(key)){
+      const b=boolOf(v)
+      if(b===true)setProof()
+      else if(b===false)reasons.push('导出自报不完整（'+k+' 为假）')
+      else ambiguous()
+    }
+    else if(['success','ok','is_success','succeeded'].includes(key)){
+      const b=boolOf(v)
+      if(b===false)reasons.push('导出自报失败（'+k+' 为假）')
+      else if(b===null)ambiguous()
+      // success:true 弱证据，不单独证明全量
+    }
+    else if(['has_error','is_error'].includes(key)){
+      const b=boolOf(v)
+      if(b===true)reasons.push('导出工具返回错误（'+k+' 为真）')
+      else if(b===null)ambiguous()
+    }
+    else if(['total','total_count','total_records','total_items','total_memories','total_results','grand_total','overall_total','record_total','item_total','result_total'].includes(key)){
+      const n=numOf(v)
+      if(n!==null)totals.push(n);else ambiguous()
+    }
+    else if(['count','returned','returned_count','result_count','record_count','shown','shown_count','returned_records','num_returned','number_returned','fetched_count','retrieved_count','loaded_count','batch_count'].includes(key)){
+      // count 是本批条数不是总数：不作完整证据、不遮蔽 total_count；
+      // 与实际解析对不上说明有条目没解析出来，判不准。
+      const n=numOf(v)
+      if(n!==null)counts.push(n);else ambiguous()
+    }
+    else if(['omitted','omitted_count','remaining','remaining_count','skipped','skipped_count','excluded','excluded_count','missing','missing_count','hidden','hidden_count','filtered','filtered_count','not_included','not_included_count','truncated_count','dropped','dropped_count','withheld','withheld_count','unreturned','unreturned_count','more_count','additional_count','overflow','overflow_count','suppressed_count'].includes(key)){
+      if(!isEmptySignal(v))reasons.push('导出有省略/剩余条目（'+k+'），未取全')
+    }
+    else if(['error','errors','warning','warnings','error_message','warning_message','failure','failures','exception','exceptions'].includes(key)){
+      if(!isEmptySignal(v))reasons.push('导出带'+(key.startsWith('warning')?'警告':'错误')+'信息（'+k+'），判不准是否全量')
+    }
+    else if(key==='error_code'){
+      if(!isEmptySignal(v))reasons.push('导出带错误码（'+k+'），判不准是否全量')
+    }
+    else if(['total_pages','pages','page_count','num_pages','number_of_pages','pages_total','total_page_count'].includes(key)){
+      const n=numOf(v)
+      if(n!==null&&n>1)reasons.push('导出共 '+n+' 页，只取了第一页')
+      else if(n===1)setProof()
+      else if(n===null)ambiguous()
+    }
+    else if(['page','page_number','current_page','current_page_number'].includes(key)){
+      const n=numOf(v)
+      if(n!==null&&n>1)reasons.push('导出返回的是第 '+n+' 页而非全量')
+      else if(n===null)ambiguous()
+    }
+    else if(key==='page_index'){
+      const n=numOf(v)
+      if(n!==null&&n>0)reasons.push('导出返回的是第 '+(n+1)+' 页而非全量')
+      else if(n===null)ambiguous()
+    }
+    else if(['status','state'].includes(key)&&typeof v==='string'){
+      if(/partial|incomplete|truncated|error|failed|pending|running|部分|不完整|截断|失败/i.test(v))
+        reasons.push('导出状态为 '+v+'，不完整')
+    }
   }
   const scanText=text=>{
     const t=str(text);if(!t)return
     const parsed=parseMaybeJson(t)
     if(parsed&&typeof parsed==='object'){scan(parsed,0,'envelope');return}
-    // 前缀+JSON 文本：嵌入信封整段扫，段外只扫反证/总数提示
-    const segments=extractEmbeddedJson(t).filter(sg=>jsonHasRecordShape(sg.value))
+    // 前缀+JSON 文本：嵌入 JSON 整段扫（error/warning 信封也扫，
+    // 不因不是记录形就漏掉文本里嵌的 error JSON），段外扫提示。
+    const segments=extractEmbeddedJson(t)
     if(segments.length){
       let cursor=0
       for(const sg of segments){scanText(t.slice(cursor,sg.start));scan(sg.value,0,'envelope');cursor=sg.end}
       scanText(t.slice(cursor));return
     }
-    if(/truncat|已截断|内容截断|结果截断|被截断|partial results?|部分结果/i.test(t))reasons.push('导出文本带截断标记')
-    if(/(omitted|remaining|skipped|excluded|missing)\s*[:：=]?\s*[1-9]\d*/i.test(t)
+    // 文本键值行与结构化字段同口径（驼峰/蛇形都认）
+    for(const line of t.split(/\n+/)){
+      const m=line.match(/^\s*[-•*]?\s*"?([A-Za-z][A-Za-z0-9_ -]*?)"?\s*[:：=]\s*(.+?)\s*$/)
+      if(!m)continue
+      let v=m[2].replace(/[,，]$/,'').trim()
+      if(/^".*"$/.test(v)||/^'.*'$/.test(v))v=v.slice(1,-1)
+      else if(/^(true|false|null)$/i.test(v))v=v.toLowerCase()==='null'?null:v.toLowerCase()==='true'
+      else if(/^-?\d+(\.\d+)?$/.test(v))v=Number(v)
+      evaluateField(normalizeKeyName(m[1]),v,m[1].trim())
+    }
+    if(/truncat|incomplete|已截断|内容截断|结果截断|被截断|partial results?|部分结果|结果不完整/i.test(t))reasons.push('导出文本带截断标记')
+    if(/(omitted|remaining|skipped|excluded|missing)(_count|Count)?\s*[:：=]?\s*[1-9]\d*/i.test(t)
       ||/(省略|遗漏|剩余|未包含|未显示)\s*[1-9]\d*\s*条/.test(t))reasons.push('导出文本提示有省略/剩余条目')
     if(/^(error|failed|failure|exception)\b/im.test(t)||/(工具|调用|导出|检索).{0,6}(失败|出错)/.test(t))reasons.push('导出文本带错误提示')
     if(/^(warning|警告)\b\s*[:：]/im.test(t))reasons.push('导出文本带警告提示')
-    const showing=t.match(/(?:showing|显示|展示)\s*(\d+)\s*(?:of|\/\s*共?|共|，共)\s*(\d+)/i)
+    const showing=t.match(/(?:showing|displaying|显示|展示)\s*(?:first\s*|前\s*)?(\d+)\s*(?:of|\/\s*共?|共|，共)\s*(\d+)/i)
     if(showing&&Number(showing[1])<Number(showing[2]))reasons.push('导出只显示 '+showing[1]+'/'+showing[2]+' 条')
     if(showing&&Number(showing[1])>=Number(showing[2])&&Number(showing[2])>0)proof=true
-    const page=t.match(/第\s*(\d+)\s*页\s*[/／共]\s*(?:共\s*)?(\d+)\s*页/)
+    const page=t.match(/第\s*(\d+)\s*页\s*[/／共，,]\s*(?:共\s*)?(\d+)\s*页/)
       ||t.match(/page\s*(\d+)\s*(?:of|\/)\s*(\d+)/i)
     if(page&&Number(page[2])>1)reasons.push('导出是分页结果（第 '+page[1]+'/'+page[2]+' 页）')
     if(page&&Number(page[2])===1&&Number(page[1])===1)proof=true
-    if(/has[_ ]?more\s*[:：=]\s*(true|1|yes)|还有更多|更多结果未|next[_ ]?cursor\s*[:：=]\s*(?!null|false|none\b)\S+/i.test(t))
+    if(/还有更多|更多结果未|more results? (available|remain)|additional results?/i.test(t))
       reasons.push('导出文本提示还有更多内容')
-    if(/^(complete|is_complete|completed)\s*[:：=]\s*(false|0|no)\s*$/im.test(t))reasons.push('导出文本自报不完整')
-    if(/^(complete|is_complete|completed)\s*[:：=]\s*(true|1|yes)\s*$/im.test(t))proof=true
-    if(/^has[_ ]?more\s*[:：=]\s*(false|0|no)\s*$/im.test(t))proof=true
     for(const m of t.matchAll(/(?:共|total(?: count| of)?\s*[:：=]?)\s*(\d+)\s*(?:条|memories|records?|results?)/gi))
       totals.push(Number(m[1]))
   }
-  const COLLECTION_KEYS=['records','items','results','memories','facts','unresolved','notes','threads','recent']
-  const WRAPPER_KEYS=['content','result','structuredcontent','data']
-  const META_KEYS=['pagination','meta','metadata','page_info','pageinfo','export','status_info']
+  const COLLECTION_KEYS=['records','items','results','memories','facts','unresolved','notes','threads','recent','entries','rows','memory_records','recent_memories','search_results','all_memories','memory_list','record_list']
+  const WRAPPER_KEYS=['content','result','structured_content','data','output','payload','response']
+  const META_KEYS=['pagination','meta','metadata','page_info','export','status_info','paging','page_meta','export_meta']
   const isRecordLike=value=>{
-    const keys=Object.keys(value).map(k=>k.toLowerCase())
-    if(keys.some(k=>COLLECTION_KEYS.includes(k)||WRAPPER_KEYS.includes(k)||META_KEYS.includes(k)))return false
-    return ['text','content','fact','statement','summary','title'].some(k=>typeof value[k]==='string'&&value[k].trim())
+    const keys=Object.keys(value).map(normalizeKeyName)
+    // 带集合/包装才是信封；meta/metadata/pagination 不把记录升级
+    // 成信封——记录带 meta:{complete:true} 绝不冒充完整证据。
+    if(keys.some(k=>COLLECTION_KEYS.includes(k)||WRAPPER_KEYS.includes(k)))return false
+    return [...BODY_FIELDS,'title'].some(k=>typeof value[k]==='string'&&value[k].trim())
       ||(value.id!==undefined&&keys.some(k=>['level','privacy','category','scope','lifecycle','state'].includes(k)))
   }
   // context: envelope 信封层（元数据算数）/ collection 集合（条目是记录）
+  // / block content 块位置（白名单只认 text/无 type）
   // / record 记录行（同名字段不冒充信封证据，也不算反证）
-  const scan=(value,depth,context)=>{
+  const scan=(value,depth,context,proofAllowed=true)=>{
     if(value===null||value===undefined||depth>10)return
     if(typeof value==='string'){if(context!=='record')scanText(value);return}
     if(Array.isArray(value)){
-      for(const v of value)scan(v,depth+1,context==='envelope'?'collection':context)
+      for(const v of value)scan(v,depth+1,context==='envelope'?'collection':context,proofAllowed)
       return
     }
     if(typeof value!=='object')return
-    const keys=Object.keys(value).map(k=>k.toLowerCase())
+    const keys=Object.keys(value).map(normalizeKeyName)
     const hasCollection=keys.some(k=>COLLECTION_KEYS.includes(k)||WRAPPER_KEYS.includes(k))
-    const blockType=str(value.type).toLowerCase()
-    // 记录行判定优先于深度：顶层单条/数组条目里的 completed/error
-    // 都是记录字段，绝不冒充信封完整证据。MCP 文本块除外——
-    // 它的 text 可能是 JSON 信封，必须扫。
-    if(['image','audio','video','file','document','resource','resource_link','tool_result','tool_use','thinking','redacted_thinking','blob','base64','input_image','input_audio'].includes(blockType)){
-      reasons.push('导出含非文本块（'+blockType+'），其中内容未解析，判不准是否全量');return
-    }
+    const blockType=str(value.type).toLowerCase().replace(/-/g,'_')
     if(blockType==='error'||truthyFlag(value.isError)||truthyFlag(value.is_error)){
       reasons.push('导出工具返回错误');return
     }
-    if(blockType!=='text'&&(context==='record'||(!hasCollection&&isRecordLike(value))))return
+    // 块白名单：content 位置只认 text/无 type，未知块类型判不准；
+    // 已知非文本块（image_url/embedded_resource/refusal 等）任何
+    // 位置都判不准，其中内容未解析不能证明全量。
+    if((context==='block'&&blockType&&blockType!=='text')||NON_TEXT_BLOCK_TYPES.has(blockType)){
+      reasons.push('导出含非文本块（'+blockType+'），其中内容未解析，判不准是否全量');return
+    }
+    if(blockType==='text'){
+      // 文本块只扫它的文本（可能是 JSON 信封）；块上自带的
+      // complete/meta 等字段不冒充信封证据。
+      if(typeof value.text==='string')scanText(value.text)
+      if(typeof value.content==='string')scanText(value.content)
+      return
+    }
+    // 记录行判定优先于深度：顶层单条/数组条目/带 meta 的记录里
+    // completed/error/meta 都是记录字段，绝不冒充信封证据。
+    if(context==='record'||(!hasCollection&&isRecordLike(value)))return
     for(const [k,v] of Object.entries(value)){
-      const key=k.toLowerCase().replace(/-/g,'_')
-      const ambiguous=()=>{if(!emptySignal(v))reasons.push('导出完整性字段 '+k+' 形态无法确认，判不准')}
-      if(['has_more','hasmore','more','has_next','hasnext'].includes(key)){
-        const b=boolOf(v)
-        if(b===true)reasons.push('导出分页未取完（'+k+' 为真）')
-        else if(b===false)proof=true
-        else ambiguous()
+      const key=normalizeKeyName(k)
+      evaluateField(key,v,k,proofAllowed)
+      // 嵌套扫描：集合条目按记录、content 按块、包装按信封；
+      // meta 只在带集合的信封上才有证明力（反证仍认）。
+      if(COLLECTION_KEYS.includes(key))scan(v,depth+1,'collection',proofAllowed)
+      else if(key==='content')scan(v,depth+1,'block',proofAllowed)
+      else if(META_KEYS.includes(key)){
+        if(typeof v==='string'){
+          const parsedMeta=parseMaybeJson(v)
+          if(parsedMeta&&typeof parsedMeta==='object')scan(parsedMeta,depth+1,'envelope',proofAllowed&&hasCollection)
+          else{const before=proof;scanText(v);if(!(proofAllowed&&hasCollection))proof=before}
+        }
+        else scan(v,depth+1,'envelope',proofAllowed&&hasCollection)
       }
-      else if(['next_cursor','nextcursor','next_page','nextpage','cursor','continuation_token'].includes(key)){
-        // next_cursor=null 只是弱证据，单独不构成完整证明；
-        // 游标 '0'/0 也可能是真游标，按未取处理不放行。
-        const cursorEmpty=v===null||v===undefined||v===false
-          ||(typeof v==='string'&&['','null','none','false'].includes(v.trim().toLowerCase()))
-          ||(Array.isArray(v)&&!v.length)||(v&&typeof v==='object'&&!Object.keys(v).length)
-        if(!cursorEmpty)reasons.push('导出带下一页游标（'+k+'）未取')
+      else if(WRAPPER_KEYS.includes(key)){
+        if(typeof v==='string')scanText(v);else scan(v,depth+1,'envelope',proofAllowed)
       }
-      else if(['truncated','is_truncated','partial','is_partial'].includes(key)){
-        // truncated:false/partial:false 是弱证据，单独不证明全量
-        const b=boolOf(v)
-        if(b===true)reasons.push('导出被截断（'+k+' 为真）')
-        else if(b===null)ambiguous()
+      else if(v&&typeof v==='object')scan(v,depth+1,'envelope',proofAllowed)
+      else if(typeof v==='string'){
+        const parsed=parseMaybeJson(v)
+        if(parsed&&typeof parsed==='object')scan(parsed,depth+1,'envelope',proofAllowed)
       }
-      else if(['complete','is_complete','completed','full','full_export','is_full'].includes(key)){
-        const b=boolOf(v)
-        if(b===true)proof=true
-        else if(b===false)reasons.push('导出自报不完整（'+k+' 为假）')
-        else ambiguous()
-      }
-      else if(['success','ok'].includes(key)){
-        const b=boolOf(v)
-        if(b===false)reasons.push('导出自报失败（'+k+' 为假）')
-        else if(b===null)ambiguous()
-        // success:true 弱证据，不单独证明全量
-      }
-      else if(['total','total_count','totalcount','total_records','totalrecords','total_items','totalitems','grand_total'].includes(key)){
-        const n=numOf(v)
-        if(n!==null)totals.push(n);else ambiguous()
-      }
-      else if(['count','returned','returned_count','result_count','record_count','shown'].includes(key)){
-        // count 是本批条数不是总数：不作完整证据、不遮蔽 total_count；
-        // 与实际解析对不上说明有条目没解析出来，判不准。
-        const n=numOf(v)
-        if(n!==null)counts.push(n);else ambiguous()
-      }
-      else if(['omitted','omitted_count','remaining','remaining_count','skipped','skipped_count','excluded','excluded_count','missing','missing_count','hidden','hidden_count','filtered','filtered_count','not_included'].includes(key)){
-        if(!emptySignal(v))reasons.push('导出有省略/剩余条目（'+k+'），未取全')
-      }
-      else if(['error','errors','warning','warnings'].includes(key)){
-        if(!emptySignal(v))reasons.push('导出带'+(key.startsWith('error')?'错误':'警告')+'信息（'+k+'），判不准是否全量')
-      }
-      else if(['total_pages','totalpages','pages','page_count'].includes(key)){
-        const n=numOf(v)
-        if(n!==null&&n>1)reasons.push('导出共 '+n+' 页，只取了第一页')
-        else if(n===1)proof=true
-        else if(n===null)ambiguous()
-      }
-      else if(['page','page_number','current_page'].includes(key)){
-        const n=numOf(v)
-        if(n!==null&&n>1)reasons.push('导出返回的是第 '+n+' 页而非全量')
-        else if(n===null)ambiguous()
-      }
-      else if(['status','state'].includes(key)&&typeof v==='string'){
-        if(/partial|incomplete|truncated|error|failed|pending|running|部分|不完整|截断|失败/i.test(v))
-          reasons.push('导出状态为 '+v+'，不完整')
-      }
-      // 嵌套扫描：集合条目按记录、包装/元数据按信封、文本块扫文本；
-      // 记录正文不扫（正文提到截断不等于导出截断）。
-      if(key==='text'&&typeof v==='string'&&blockType==='text')scanText(v)
-      else if(COLLECTION_KEYS.includes(key))scan(v,depth+1,'collection')
-      else if(WRAPPER_KEYS.includes(key)||META_KEYS.includes(key)){
-        if(typeof v==='string')scanText(v);else scan(v,depth+1,'envelope')
-      }
-      else if(v&&typeof v==='object')scan(v,depth+1,'envelope')
     }
   }
   scan(raw,0,'envelope')
