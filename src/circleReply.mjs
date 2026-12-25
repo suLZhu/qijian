@@ -1,4 +1,4 @@
-import {friendlyHttpError,readHttpErrorDetail} from './chatHttpError.mjs'
+import {friendlyHttpError} from './chatHttpError.mjs'
 const safeConfigHints=new Map([
   ['无法确认订阅凭据，请重新登录订阅账号','请重新登录订阅账号'],
   ['订阅账号不可用，请检查账号状态和凭据','请重新登录或更换订阅账号'],
@@ -18,14 +18,3 @@ export function circleReplyHttpHint(status, detail) {
   return friendlyHttpError(status,detail,{includeHint:false})
 }
 
-export async function readCircleReply(response) {
-  if(!response.ok)throw new CircleReplyError(circleReplyHttpHint(response.status,await readHttpErrorDetail(response)))
-  return circleReplyText(await response.json().catch(()=>null))
-}
-
-export function circleReplyText(data){
-  const raw=data?.choices?.[0]?.message?.content??data?.choices?.[0]?.text??data?.content
-  const reply=(typeof raw==='string'?raw:Array.isArray(raw)?raw.map(item=>typeof item?.text==='string'?item.text:'').join(''):'').trim().slice(0,1800)
-  if(!reply)throw new CircleReplyError('模型没有返回可显示的文字，请查看诊断与维护')
-  return reply
-}

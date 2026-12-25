@@ -33,7 +33,7 @@ test('夹具调用链：意图命中首轮直接调用 web_search 并拿到结�
       return Response.json({choices:[{message:{content:n===1?'搜到了':null,tool_calls:steps[n]}}]})},
     execute:async(name,args)=>{executed.push([name,args]);return {ok:true,results:[{title:'示例',url:'https://example.com'}]}},
   })
-  assert.equal(answer,'搜到了')
+  assert.equal(answer.text,'搜到了')
   assert(seen[0].includes('web_search'),'首轮请求就应带 web_search')
   assert.deepEqual(executed,[['web_search',{query:'最近 好玩'}]])
 })

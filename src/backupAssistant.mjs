@@ -6,6 +6,7 @@ import {CANDY_KEY} from './candyCabinet.mjs'
 import {isChatComponentKey} from './backups.mjs'
 // Project a backup by stable assistant ID, never by its displayed name.
 import { collectReferencedAssetIds } from './attachmentRefs.mjs'
+import { circleAttachments } from './circleAttachments.mjs'
 import { pickActiveConversationIds, pickActiveMessagesFromSnapshot, restoreConversationLists } from './cloudRecovery.mjs'
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
 import { DREAM_TABLES } from './dreamStore.mjs'
@@ -103,8 +104,9 @@ function chatLocal(source, id, exporting) {
     if (!Array.isArray(members)||!members.includes(id)) continue
     if (isChat) {
       for (const row of rows(read(value,null),'群聊备份')) {
-        for (const field of ['imageId','stickerId'])
-          if (typeof row?.[field]==='string'&&/^[0-9a-f-]{36}$/i.test(row[field])) assets.add(row[field])
+        // 新 attachments 与旧 imageId/stickerId 同一归一口径，字节都进备份。
+        for (const attachment of circleAttachments(row))
+          if (attachment.assetId) assets.add(attachment.assetId)
       }
     }
     circle[key]=value

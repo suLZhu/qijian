@@ -80,7 +80,7 @@ test('adaptive group lookup adds only matching schemas, never executes an unadve
   },
   execute:async (name,args)=>{executed.push([name,args]);return {ok:true}},
  })
- assert.equal(answer,'完成')
+ assert.equal(answer.text,'完成')
  assert.deepEqual(executed,[['mcp_a_weather_fetch',{city:'测试'}]])
  assert.deepEqual(seen[0],[TOOL_LOOKUP])
  assert(seen[1].includes('mcp_a_weather_fetch'))

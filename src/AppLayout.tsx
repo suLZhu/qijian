@@ -1050,7 +1050,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <div className="theme-decoration-top" aria-hidden="true"/>
     <main data-dream-reader={view==='memory-space'&&memoryTab==='dream'||undefined} aria-label={settingsDetail?title:undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} {...scrolling.events}>
       {view==='circle-chat'&&<CompanionCircle key={view+circleKey}
-        assistants={data.assistants} avatarFrameTheme={props.avatarFrameTheme} avatarFrameRound={display.avatarShape!=='square'} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} showToolCalls={display.showToolCalls}
+        assistants={data.assistants} avatarFrameTheme={props.avatarFrameTheme} avatarFrameRound={display.avatarShape!=='square'} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} showToolCalls={display.showToolCalls} showReasoning={display.showReasoning} streamOutput={display.streamOutput}
         libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources}
         chatOpen onBack={handleBack}
         transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}

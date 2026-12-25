@@ -244,4 +244,6 @@ body.plain-base .qj-circle-latest{background-color:var(--skin-canvas-bg,#FFFFFF)
 .mini-public-app-name{
   max-inline-size:100%;text-align:center;overflow-wrap:anywhere;
   font-size:var(--type-meta);line-height:1.3;color:var(--text-primary);
-}
+}.qj-circle-bubble .rich-text{white-space:normal}
+.qj-circle-file{display:flex;align-items:center;gap:var(--space-1);margin-block-start:var(--space-1);overflow-wrap:anywhere}
+.qj-circle-bubble .qj-bubble-voices{margin-block-start:var(--space-1)}

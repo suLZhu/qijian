@@ -169,8 +169,8 @@ test('P2-6a 增量字符上限：正文/工具参数都计数，超限 capped �
   }), true, '超上限应立即结束本轮流')
   assert.equal(tracker.capped, true)
   assert.ok(tracker.deltaChars > 100)
-  const source = app()
-  assert.match(source, /streamEnd\.capped/, 'App 必须把 capped 明示为未完成，不冒充完整回复')
+  const source = readFileSync(new URL('../src/chatStream.mjs', import.meta.url), 'utf8')
+  assert.match(source, /streamEnd\.capped/, '共用解析器必须把 capped 明示为未完成，不冒充完整回复')
   assert.match(source, /buffer\.length>STREAM_MAX_DELTA_CHARS/, '单行无换行无限涨同样封顶')
 })
 

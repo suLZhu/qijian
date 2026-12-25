@@ -21,4 +21,5 @@ export function runCircleToolTurn(spec:{
   plan?:ChatToolMountPlan
   formatToolResult?:(result:unknown)=>string
   continueAfterText?:()=>boolean
-}):Promise<string>
+  onDelta?:(delta:{text:string;reasoning:string})=>void
+}):Promise<{text:string;reasoning:string;incomplete:boolean;finishReason:string}>

@@ -1,0 +1,13 @@
+export type CircleQueueJob = {
+  id:string;userMessageId:string;targetIds:string[];fishRoundId?:string
+  status:'pending'|'running'|'needs_review';createdAt:number
+}
+export const CIRCLE_QUEUE_KEY:string
+export function circleQueueKey(groupKey:string):string
+export function loadCircleQueue(storage:Storage,groupKey:string):CircleQueueJob[]
+export function saveCircleQueue(storage:Storage,groupKey:string,jobs:CircleQueueJob[]):CircleQueueJob[]
+export function enqueueCircleJob(jobs:CircleQueueJob[],job:Omit<CircleQueueJob,'status'>):CircleQueueJob[]
+export function patchCircleJob(jobs:CircleQueueJob[],id:string,status:CircleQueueJob['status']):CircleQueueJob[]
+export function removeCircleJob(jobs:CircleQueueJob[],id:string):CircleQueueJob[]
+export function recoverCircleQueue(jobs:CircleQueueJob[],rows:{id:string}[]):
+  {jobs:CircleQueueJob[];run:CircleQueueJob[];review:CircleQueueJob[]}

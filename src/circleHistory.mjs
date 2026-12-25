@@ -5,18 +5,20 @@
 // 也要用户主动邀请才放行，不因相通而在群里翻出来；销毁/删除标记照常生效。
 export const CIRCLE_CHAT_KEY='ai-home.companionCircle.chat.v1'
 import {readHeavyLocal} from './idbStateStore.mjs'
+import {circleRowContextText} from './circleAttachments.mjs'
 
 export function circleGroupKey(assistants){
 return JSON.stringify((Array.isArray(assistants)?assistants:[]).slice(0,2).map(a=>a?.id).filter(Boolean).sort())
 }
 export function circleConversationFor(rows,groupKey){
 const messages=(Array.isArray(rows)?rows:[])
-.filter(row=>row&&typeof row.id==='string'&&typeof row.text==='string'&&row.text.trim())
+.filter(row=>row&&typeof row.id==='string'&&typeof row.text==='string'&&circleRowContextText(row).trim())
 .map(row=>({
 id:row.id,at:row.at||'',privacyLevel:row.privacyLevel,sensitivity:row.sensitivity,category:row.category,scope:row.scope,
 role:row.authorId===null?'user':'assistant',
 // 带说话人，私聊召回时能分清是谁在群里说的，不冒充当前助手原话。
-content:'【群聊·'+(row.authorName||(row.authorId===null?'用户':'助手'))+'】'+row.text.trim(),
+// 语音转写/文件正文随附件进索引，纯语音条不再整条消失。
+content:'【群聊·'+(row.authorName||(row.authorId===null?'用户':'助手'))+'】'+circleRowContextText(row).trim(),
 }))
 return messages.length?{id:'circle:'+groupKey,title:'三人群聊',messages}:null
 }

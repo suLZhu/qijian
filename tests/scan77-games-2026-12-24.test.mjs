@@ -171,7 +171,7 @@ test('P2 结算一致与群聊 Taglet/重新生成接线',()=>{
   // 群聊：点选与手打同一判定；重新生成判新文
   assert.match(circle,/点选发言与手打发言同一鱼塘判定/)
   assert.match(circle,/enqueueGroupTurn\(userMessage,delivery,fishRoundId\)/)
-  const regen=circle.slice(circle.indexOf('async function regenerateGroup'),circle.indexOf('const me='))
+  const regen=circle.slice(circle.indexOf('async function rerunGroup'),circle.indexOf('const me='))
   assert.match(regen,/recordFishMessage/)
 })
 

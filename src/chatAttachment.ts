@@ -51,14 +51,14 @@ export async function persistChatMedia({name,type,size,dataUrl}:ChatBinary,{loca
   return {name,type,size,dataUrl,preview:saved.url,assetId:saved.id}
 }
 
-export async function readChatAttachment(file:File,signal?:AbortSignal){
+export async function readChatAttachment(file:File,signal?:AbortSignal,{localOnly=false}:{localOnly?:boolean}={}){
   const {name,type,size,animated}=await sniffChatMedia(file,signal)
   const metadata={name,type,size}
   if(!type.startsWith('image/')&&!type.startsWith('audio/')){
     return {...metadata,textContent:(await extractDocumentText(file)).text}
   }
   const dataUrl=await encodedMedia(file,metadata,signal)
-  try{return await persistChatMedia({...metadata,dataUrl},{signal})}
+  try{return await persistChatMedia({...metadata,dataUrl},{signal,localOnly})}
   catch{
     signal?.throwIfAborted()
     if(type.startsWith('audio/'))throw Error('语音保存失败，请重试')

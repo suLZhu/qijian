@@ -1,4 +1,4 @@
-:is(.qj-ai-bubble,.qj-circle-tool-bubble)>.qj-model-reasoning{
+:is(.qj-ai-bubble,.qj-circle-bubble)>.qj-model-reasoning{
   --reasoning-header-height:calc(1em * var(--qj-chat-prose-line,1.55));
   position:relative;max-inline-size:100%;margin:0 0 .35em;padding:0;
   border:0;border-radius:0;background-color:var(--transparent);color:var(--text-secondary);
@@ -51,7 +51,7 @@
 /* 第30条：折叠条是随文字宽的小条，不随气泡拉满；展开内容区可全宽。
    225 只给 details fit-content 被旧层 .bubble .reasoning{width:100%;padding:10px 12px}
    盖掉（已在 AppLegacyLayers 排除 qj-model-reasoning），长气泡里仍撑满留白多。 */
-:is(.qj-ai-bubble,.qj-circle-tool-bubble)>.qj-model-reasoning{
+:is(.qj-ai-bubble,.qj-circle-bubble)>.qj-model-reasoning{
   inline-size:auto;max-inline-size:100%;margin:0 0 .3em;
 }
 .qj-model-reasoning.reasoning>summary{
