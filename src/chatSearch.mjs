@@ -37,9 +37,15 @@ export function searchChatHistory({
     const lower = String(text || '').toLowerCase()
     return terms.every(term => lower.includes(term))
   }
+  // 界面明示「先显示最近 N 条」：命中再多也只留最近 cap 条，
+  // 不是先扫到的 cap 条（旧实现大库里最新命中会被截断挤掉）。
   const push = hit => {
     total++
-    if (hits.length < cap) hits.push(hit)
+    if (hits.length < cap) { hits.push(hit); return }
+    let oldest = 0
+    for (let i = 1; i < hits.length; i++)
+      if (String(hits[i].at) < String(hits[oldest].at)) oldest = i
+    if (String(hit.at) > String(hits[oldest].at)) hits[oldest] = hit
   }
   const nameOf = id => assistants.find(row => row?.id === id)?.name || id
 
@@ -49,9 +55,8 @@ export function searchChatHistory({
       if (!conversation || !Array.isArray(conversation.messages)) continue
       for (const message of conversation.messages) {
         if (!message?.id || typeof message.content !== 'string') continue
-        const text = message.quote?.text && matches(message.content + ' ' + message.quote.text)
-          ? message.content : message.content
-        if (!matches(text) && !(message.quote?.text && matches(message.quote.text))) continue
+        // 多词可分落在正文与引用快照里，合并判定，不要求同处一字段。
+        if (!matches(message.content + ' ' + (message.quote?.text || ''))) continue
         push({
           kind: 'private',
           assistantId,
@@ -61,14 +66,14 @@ export function searchChatHistory({
           messageId: message.id,
           authorName: message.role === 'user' ? '我' : nameOf(assistantId),
           at: message.at || '',
-          snippet: snippet(matches(message.content) ? message.content : message.quote.text, terms),
+          snippet: snippet(terms.some(term => message.content.toLowerCase().includes(term)) ? message.content : message.quote.text, terms),
         })
       }
     }
   }
   for (const row of Array.isArray(groupMessages) ? groupMessages : []) {
     if (!row?.id || typeof row.text !== 'string') continue
-    if (!matches(row.text) && !(row.quote?.text && matches(row.quote.text))) continue
+    if (!matches(row.text + ' ' + (row.quote?.text || ''))) continue
     push({
       kind: 'group',
       assistantId: row.authorId || '',
@@ -78,12 +83,12 @@ export function searchChatHistory({
       messageId: row.id,
       authorName: row.authorId === null ? '我' : (row.authorName || '助手'),
       at: row.at || '',
-      snippet: snippet(matches(row.text) ? row.text : row.quote.text, terms),
+      snippet: snippet(terms.some(term => row.text.toLowerCase().includes(term)) ? row.text : row.quote.text, terms),
     })
   }
   for (const card of Array.isArray(favorites) ? favorites : []) {
     if (!card?.id || typeof card.source !== 'string') continue
-    if (!matches(card.source) && !matches(card.title || '')) continue
+    if (!matches((card.title || '') + ' ' + card.source)) continue
     push({
       kind: 'favorite',
       favoriteId: card.id,
@@ -96,7 +101,7 @@ export function searchChatHistory({
       source: card.anchor?.source,
       authorName: card.authorName || '收藏',
       at: card.savedAt ? new Date(card.savedAt).toISOString() : '',
-      snippet: snippet(matches(card.source) ? card.source : card.title, terms),
+      snippet: snippet(terms.some(term => card.source.toLowerCase().includes(term)) ? card.source : card.title, terms),
     })
   }
   hits.sort((a, b) => String(b.at).localeCompare(String(a.at)))

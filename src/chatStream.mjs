@@ -106,9 +106,12 @@ export async function readChatStream(response,{onDelta,onChunk}={}){
     for(const call of (delta.tool_calls||[])){
       const idx=call.index??0
       calls[idx]??={id:'',type:'function',function:{name:'',arguments:''}}
-      if(call.id)calls[idx].id+=call.id
+      // 个别网关每帧重发完整 id/name 而非增量片段：与已拼结果
+      // 完全相同时不重复拼（call_1call_1 会让工具结果对不上号）。
+      if(call.id&&call.id!==calls[idx].id)calls[idx].id+=call.id
       if(call.type)calls[idx].type=call.type
-      if(call.function?.name)calls[idx].function.name+=call.function.name
+      if(call.function?.name&&call.function.name!==calls[idx].function.name)
+        calls[idx].function.name+=call.function.name
       if(typeof call.function?.arguments==='string')calls[idx].function.arguments+=call.function.arguments
       else if(call.function?.arguments&&typeof call.function.arguments==='object')
         calls[idx].function.arguments=JSON.stringify(call.function.arguments)

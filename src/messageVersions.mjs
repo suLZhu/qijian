@@ -7,7 +7,7 @@
 
 const VERSION_FIELDS = ['content', 'text', 'reasoning', 'usage', 'turnTokens',
   'reportedTurnTokens', 'attachments', 'incomplete', 'tagletChoices', 'at',
-  'historyVisionNotice', 'nonFactual']
+  'historyVisionNotice', 'nonFactual', 'toolRunId', 'quote']
 
 const object = x => !!x && typeof x === 'object' && !Array.isArray(x)
 
@@ -32,7 +32,9 @@ export function messageVersionIndex(message) {
 }
 
 export function messageVersionCount(message) {
-  return Array.isArray(message?.versions) ? message.versions.filter(object).length : 1
+  // 与 messageVersionList 同口径：versions 形状坏（混入非对象）时
+  // 按单版算，不出现「显示 1/2 却切不过去」。
+  return messageVersionList(message).length
 }
 
 // 开新版：旧版原样保留在 versions 里，新版成为当前版（顶层同步）。
@@ -60,9 +62,9 @@ export function ensureMessageVersions(message) {
 }
 
 // 重生成成功提交：当前顶层（流式结果+用量）收成新版。
-export function commitMessageVersion(message) {
+export function commitMessageVersion(message, patch) {
   const ensured = ensureMessageVersions(message)
-  const versions = [...ensured.versions, snapshotVersion(ensured)]
+  const versions = [...ensured.versions, snapshotVersion({ ...ensured, ...(patch || {}) })]
   return applyVersion(ensured, versions, versions.length - 1)
 }
 

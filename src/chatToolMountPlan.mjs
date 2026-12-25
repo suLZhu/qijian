@@ -61,7 +61,7 @@ function builtin(name){
 }
 // 记忆自主维护工具（dbeadd7）是维护面、不是召回面：普通「记得/上次」
 // 召回轮次若把 list/recall_debug/correct 等一并挂上，6~8 个意图位会被
-// 它们占满，用户绑定的 Latent 检索与 search_history 反而挤不进来
+// 它们占满，用户绑定的 Latent 检索与 memory_search 反而挤不进来
 // （latent-window-recall 夹具实测）。维护工具只在维护意图或 lookup 时
 // 挂载；memory_search/read 是召回读工具，照常按记忆意图挂。
 const MEMORY_MAINTAIN_TOOLS=new Set(['memory_supersede','memory_correct','memory_cleanup'])

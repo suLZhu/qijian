@@ -262,10 +262,17 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   const [history,setHistory]=useState<CircleMessage[]>(()=>chatOpen
     ?(readCircleRows(members).rows as CircleMessage[]).filter(row=>row&&typeof row.id==='string'&&isMessage(row)):[])
   const historyRef=useRef(history);historyRef.current=history
+  // 群聊落盘是异步 IDB 写：跟踪最近一次落盘结果，排队任务的
+  // 落盘/撤下都等它确认，避免「任务已落盘、消息没落盘」恢复时
+  // 任务被当孤儿丢弃，或「回复没落盘、任务已撤」刷新后回复消失。
+  const groupPersistRef=useRef<Promise<boolean>>(Promise.resolve(true))
   function persistGroup(rows:CircleMessage[],nextPrefs=prefsRef.current){
-    void saveGroupChat({id:toolConversationId,legacyGroupKey,
+    const pending=saveGroupChat({id:toolConversationId,legacyGroupKey,
       memberIds:members.map(member=>member.id),replyPrefs:nextPrefs,messages:rows})
-      .catch(()=>setGroupError('这台设备未能保存群聊记录，刷新后可能消失；原有记录没有更改。'))
+      .then(()=>true)
+      .catch(()=>{setGroupError('这台设备未能保存群聊记录，刷新后可能消失；原有记录没有更改。');return false})
+    groupPersistRef.current=pending
+    return pending
   }
   function saveHistory(transform:(before:CircleMessage[])=>CircleMessage[]){
     if(centralWriteError(localStorage)){
@@ -754,8 +761,9 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       if(!controller.signal.aborted&&failed.length)setGroupError(failed.join('；'))
     }
   }
-  function persistQueue(jobs:CircleQueueJob[]){
+  function persistQueue(jobs:CircleQueueJob[],durable=true){
     queueRef.current=jobs;setQueueJobs(jobs)
+    if(!durable)return
     try{saveCircleQueue(localStorage,legacyGroupKey,jobs)}
     catch{setGroupError('排队任务未能落盘，刷新后可能丢失；当前回复不受影响。')}
   }
@@ -768,7 +776,12 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     void (async()=>{
       try{await runGroupTurn(job)}
       finally{
-        persistQueue(removeCircleJob(queueRef.current,job.id))
+        // 回复行真落盘才撤任务；落盘失败转待确认，刷新后由顾惟
+        // 决定重发，不静默丢回复也不自动重发。
+        const persisted=await groupPersistRef.current
+        persistQueue(persisted
+          ?removeCircleJob(queueRef.current,job.id)
+          :patchCircleJob(queueRef.current,job.id,'needs_review'))
         groupRunning.current=false
         pumpQueue()
       }
@@ -776,13 +789,17 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   }
   function enqueueGroupTurn(userMessage:CircleMessage,delivery:ReturnType<typeof circleReplyTargets>,fishRoundId:string|null=null){
     if(!delivery.targets.length)return
-    const jobs=enqueueCircleJob(queueRef.current,{
-      id:userMessage.id,userMessageId:userMessage.id,
-      targetIds:delivery.targets.map(target=>target.id),
-      ...(fishRoundId?{fishRoundId}:{}),createdAt:Date.now(),
+    // 先等用户消息落盘再落排队任务：消息没落盘时任务只留在内存
+    // 照常回复，不写进落盘队列冒充可恢复（恢复会因找不到消息丢弃）。
+    void groupPersistRef.current.then(persisted=>{
+      const jobs=enqueueCircleJob(queueRef.current,{
+        id:userMessage.id,userMessageId:userMessage.id,
+        targetIds:delivery.targets.map(target=>target.id),
+        ...(fishRoundId?{fishRoundId}:{}),createdAt:Date.now(),
+      })
+      if(jobs!==queueRef.current)persistQueue(jobs,persisted)
+      pumpQueue()
     })
-    if(jobs!==queueRef.current)persistQueue(jobs)
-    pumpQueue()
   }
   // 恢复：pending 续跑，running 转待确认防重发，用户消息已删的丢弃。
   // 历史还没从 IDB 合并回来时先等，不拿空历史误判任务作废。
@@ -888,7 +905,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
           // 群私气泡一致：助手普通文本也走 RichText Markdown（第一批
           // MessageBubbleMenu/RichText 共用），用户文本原文+表情图。
           const assistantBody=row.authorId!==null&&rowText
-            ?<SugarJarScopeContext.Provider value={{assistantId:row.authorId,conversationId:toolConversationId,messageId:row.id,authorName:row.authorName}}>
+            ?<SugarJarScopeContext.Provider value={{assistantId:row.authorId,conversationId:toolConversationId,messageId:row.id,authorName:row.authorName,source:'group'}}>
               <TagletMessageText text={rowText} resolutions={row.tagletChoices} streaming={isLiveRow}
                 disabled={Boolean(selected)}
                 onChoose={(blockKey,resolution,sendText)=>chooseGroupTaglet(row,blockKey,resolution,sendText)}

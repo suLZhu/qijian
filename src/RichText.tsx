@@ -132,8 +132,8 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
       const block=save.closest('.qj-rich-copy-block')
       const source=block?.querySelector('pre code')?.textContent||''
       const language=block?.querySelector('pre')?.getAttribute('data-lang')||undefined
-      try{saveUserFavorite(localStorage,{kind:'code',source,language,authorName:scope?.authorName,
-        anchor:scope?.conversationId&&scope?.messageId?{conversationId:scope.conversationId,messageId:scope.messageId,assistantId:owner}:undefined})
+      try{saveUserFavorite(localStorage,{kind:language==='html'||language==='htm'?'html':'code',source,language,authorName:scope?.authorName,
+        anchor:scope?.conversationId&&scope?.messageId?{conversationId:scope.conversationId,messageId:scope.messageId,assistantId:owner,...(scope.source?{source:scope.source}:{})}:undefined})
         save.textContent='已收藏';save.title='已收藏到糖罐'}
       catch(error){save.textContent='保存失败';save.title=error instanceof Error?error.message:'保存失败'}
       setTimeout(()=>{if(save.isConnected)save.textContent='收藏'},1800);return

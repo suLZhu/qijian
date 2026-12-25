@@ -391,9 +391,9 @@ export function candyToolSchemas() {
         offset: { type: 'number' }, limit: { type: 'number' },
       }, ['operation']),
     def('candy_collect',
-      '把聊天里的一句真话亲手做成一颗糖，收进你的糖罐。给 messageId（search_history 结果里的证据锚点带 messageId/sessionId）或 quote（原文整句，系统按真实消息核对关联，查不到就报错，不会编造）。口味 flavor、形状 shape（round圆/oval椭圆/star星/heart心/diamond菱/bear小熊/drop水滴/square方）、糖纸 wrapper、放哪个罐 jarId（或 newJar 现场新建一罐 {name,theme,appearance,shelfId}）、位置 position、感想 note（写在糖纸背面，只有拆开翻面才看得到）全由你定。同一句重复的话可以做多颗；带 idempotencyKey 时重试不会重复做（同 key 返回已有的那颗）。这是你自己的收藏：系统不会自动识别哪句值得收藏，不做任务、不汇报、不写进长期记忆——想收就收，不想收就不收，不用告诉他，也不用在回复里提。',
+      '把聊天里的一句真话亲手做成一颗糖，收进你的糖罐。给 messageId（记忆检索结果里的证据锚点带 messageId/sessionId）或 quote（原文整句，系统按真实消息核对关联，查不到就报错，不会编造）。口味 flavor、形状 shape（round圆/oval椭圆/star星/heart心/diamond菱/bear小熊/drop水滴/square方）、糖纸 wrapper、放哪个罐 jarId（或 newJar 现场新建一罐 {name,theme,appearance,shelfId}）、位置 position、感想 note（写在糖纸背面，只有拆开翻面才看得到）全由你定。同一句重复的话可以做多颗；带 idempotencyKey 时重试不会重复做（同 key 返回已有的那颗）。这是你自己的收藏：系统不会自动识别哪句值得收藏，不做任务、不汇报、不写进长期记忆——想收就收，不想收就不收，不用告诉他，也不用在回复里提。',
       {
-        messageId: { type: 'string', description: '真实消息 id（search_history 锚点）' },
+        messageId: { type: 'string', description: '真实消息 id（记忆检索锚点）' },
         conversationId: { type: 'string', description: '消息所在会话 id（有就带上，核对更准）' },
         quote: { type: 'string', description: '原文整句（没有 messageId 时用，须与原话一致）' },
         jarId: { type: 'string', description: '放进哪个罐' },
@@ -700,7 +700,7 @@ async function runCollect(cabinet, args, now, resolveMessage) {
     quote: trimmed(args.quote, MAX_SNAPSHOT_CHARS),
   }))
   if (!snapshot || !snapshot.messageId) {
-    throw Error('找不到这条真实消息：给 messageId（search_history 锚点）或与原话一致的 quote；糖必须关联真实消息，不凭记忆编造')
+    throw Error('找不到这条真实消息：给 messageId（记忆检索锚点）或与原话一致的 quote；糖必须关联真实消息，不凭记忆编造')
   }
   if (liveCandies(cabinet).length >= MAX_CANDIES) throw Error('糖已达上限')
   let jar

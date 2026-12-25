@@ -33,7 +33,7 @@ export function ChatHtmlPreview({source}:{source:string}){
     <div className="qj-html-preview-foot">
       {owner&&<button type="button" onClick={()=>{
         try{saveUserFavorite(localStorage,{kind:'html',source,language:'html',authorName:scope?.authorName,
-          anchor:scope?.conversationId&&scope?.messageId?{conversationId:scope.conversationId,messageId:scope.messageId,assistantId:owner}:undefined});setSaved({source,message:'已收藏到糖罐'})}
+          anchor:scope?.conversationId&&scope?.messageId?{conversationId:scope.conversationId,messageId:scope.messageId,assistantId:owner,...(scope.source?{source:scope.source}:{})}:undefined});setSaved({source,message:'已收藏到糖罐'})}
         catch(error){setSaved({source,message:error instanceof Error?error.message:'保存失败'})}
       }}>收藏到糖罐</button>}
       {saved?.source===source&&<span role="status" className="qj-sugar-save-feedback">{saved.message}</span>}

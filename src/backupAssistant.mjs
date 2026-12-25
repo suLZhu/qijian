@@ -139,6 +139,13 @@ function layoutDocument(raw){
 }
 function scopeChatComponents(source,id,widgetIds){
   const out={}
+  // 助手自己的糖罐代码卡随聊天分类走（与糖果柜同口径按助手裁剪）；
+  // 顾惟收藏罐（__user__）不进按助手备份，恢复时不覆盖他的收藏。
+  const sugarKey='ai-home.sugarJar.v1.'+encodeURIComponent(id)
+  if(typeof source[sugarKey]==='string'){
+    rows(read(source[sugarKey],null),'糖罐备份')
+    out[sugarKey]=source[sugarKey]
+  }
   if(typeof source[CANDY_KEY]==='string'){
     const cabinets=candyCabinets(source[CANDY_KEY])
     if(Object.hasOwn(cabinets,id))out[CANDY_KEY]=JSON.stringify({version:1,cabinets:{[id]:cabinets[id]}})
@@ -286,6 +293,10 @@ export function mergeAssistantChatRestore(storage, incoming, id) {
       if(!key.startsWith(prefix))throw Error('互动组件恢复范围无效')
       const scope=JSON.parse(decodeURIComponent(key.slice(prefix.length).replace(/\.interactive-state$/,'')))
       if(scope[2]!==id||key!==widgetStorageKey(id,scope[4])&&key!==widgetStorageKey(id,scope[4])+'.interactive-state')throw Error('互动组件恢复归属无效')
+      merged[key]=value
+    }else if(key.startsWith('ai-home.sugarJar.v1.')){
+      if(key!=='ai-home.sugarJar.v1.'+encodeURIComponent(id))throw Error('糖罐恢复归属无效')
+      rows(read(value,null),'糖罐备份')
       merged[key]=value
     }else if(key.startsWith('ai-home.phoneLayout.')||key.startsWith('ai-home.widgetContext.'))throw Error('互动组件恢复键无效或含授权信息')
     else merged[key]=value

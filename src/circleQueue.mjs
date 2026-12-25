@@ -4,6 +4,7 @@
 // 绝不自动重发（与私聊待发送队列同一口径）。任务只记锚点
 // （userMessageId + 目标助手 id），正文以群聊记录为准，不存第二份。
 import {centralSet} from './centralWriteGate.mjs'
+import {readStoredJsonGuarded} from './corruptBackup.mjs'
 
 export const CIRCLE_QUEUE_KEY='ai-home.companionCircle.queue.v1'
 
@@ -29,15 +30,14 @@ function normalizeJob(raw){
 }
 
 export function loadCircleQueue(storage,groupKey){
-  try{
-    const raw=JSON.parse(storage?.getItem(circleQueueKey(groupKey))||'[]')
-    if(!Array.isArray(raw))return []
-    const seen=new Set()
-    return raw.map(normalizeJob).filter(job=>{
-      if(!job||seen.has(job.id))return false
-      seen.add(job.id);return true
-    })
-  }catch{return []}
+  // 损坏不当空：原文保留到 .corrupt-backup 并记诊断（与私聊待发送同口径），
+  // 不静默丢排队任务还让下一次保存把原文抹掉。
+  const raw=readStoredJsonGuarded(storage,circleQueueKey(groupKey),[],Array.isArray).value
+  const seen=new Set()
+  return (Array.isArray(raw)?raw:[]).map(normalizeJob).filter(job=>{
+    if(!job||seen.has(job.id))return false
+    seen.add(job.id);return true
+  })
 }
 
 export function saveCircleQueue(storage,groupKey,jobs){

@@ -49,9 +49,9 @@ test('共用机制留主包：16格绘制、场景默认隐藏、夜白/噗叽�
 
 test('三套主题包可导入且完整：css/头像框/图标/字体/布局齐全', async () => {
   const expected = [
-    ['栖间主题-我的蜡笔本.zip', 'qijian-crayon-childbook', 'scrapbook', true, 75],
+    ['栖间主题-我的蜡笔本.zip', 'qijian-crayon-childbook', 'scrapbook', true, 76],
     ['栖间主题-噗叽抓娃娃.zip', 'qijian-pig-claw', 'pig-claw', false, 0],
-    ['栖间主题-晴空电台.zip', 'qijian-rain-radio', 'radio', true, 83],
+    ['栖间主题-晴空电台.zip', 'qijian-rain-radio', 'radio', true, 84],
   ]
   for (const [file, id, layout, hasFont, iconCount] of expected) {
     const pack = await packFromZip(readFileSync(join(packDir, file)))

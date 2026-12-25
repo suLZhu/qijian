@@ -15,7 +15,6 @@ export function noteActiveConversationIds(activeConversationIds:Record<string,st
 export function currentLargeChats():{conversations:Record<string,any[]>;activeConversationIds: Record<string,string>}|undefined
 export function currentGroupChat():GroupChatRecord|undefined
 export function isGroupConversationId(id:unknown):boolean
-export function resolveGroupConversationId(id:string):string
 export function saveGroupChat(group:GroupChatRecord,options?:{restoreBypass?:boolean}):Promise<GroupChatRecord>
 export function purgeChatPreviousGenerations():Promise<void>
 export function cleanupResidualChatCopies(storage?:Storage):Promise<void>
@@ -27,6 +26,7 @@ export function stripChatSnapshot(state:any):any
 export function durableSnapshot(state:any):any
 export function saveLargeChats(conversations:Record<string,any[]>,activeConversationIds:Record<string,string>,options?:{restoreBypass?:boolean}):Promise<{conversations:Record<string,any[]>;activeConversationIds:Record<string,string>}>
 export function largeChatWarmupError():unknown
+export function largeChatGroupWarmupError():unknown
 export function __resetLargeChatForTests():void
 export function reserveChatMarker():void
 export function applyLargeChatRestore(storage:Storage,values:Record<string,string>,allowMigration?:boolean,force?:boolean):Promise<{values:Record<string,string>;rollback?:()=>Promise<void>}>

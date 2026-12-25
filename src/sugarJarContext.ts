@@ -8,5 +8,6 @@ export type SugarJarScope={
   conversationId?:string
   messageId?:string
   authorName?:string
+  source?:'group'
 }
 export const SugarJarScopeContext=createContext<SugarJarScope|null>(null)

@@ -27,13 +27,14 @@ let lastGeneration=0, lastGroupGeneration=0
 // 预热状态（P0）：indexed 模式下 cache 未装载 = 真历史还没读到，
 // 此时基于空读派生的保存绝不能整包覆盖 IDB 快照。预热失败记
 // lastWarmupError，保存先重试预热、仍失败明示拒绝不写。
-let lastWarmupError=null
+let lastWarmupError=null,lastGroupWarmupError=null
 export function largeChatWarmupError(){return lastWarmupError}
+export function largeChatGroupWarmupError(){return lastGroupWarmupError}
 export function __resetLargeChatForTests(){
   dbPromise=undefined;warming=undefined;cache=undefined;cacheSlot=undefined
   groupCache=undefined;groupSlot=undefined;groupLoaded=false
   pending=0;saving=null;saveQueue=[];groupSaving=null;groupSaveQueue=[]
-  lastGeneration=0;lastGroupGeneration=0;lastWarmupError=null
+  lastGeneration=0;lastGroupGeneration=0;lastWarmupError=null;lastGroupWarmupError=null
 }
 const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x)
 export function largeChatEnabled(storage=globalThis.localStorage) {
@@ -103,7 +104,7 @@ async function readDualSlots(slots,valid,label){
     .filter(entry=>entry.row!==undefined&&entry.row!==null)
   if(!candidates.length)return null
   const good=candidates.filter(entry=>valid(entry.row))
-  if(!good.length)throw new Error(label+'两代记录形状都损坏，未覆盖现有聊天；请从备份恢复')
+  if(!good.length)throw new Error(label+'记录形状损坏，未覆盖现有聊天；请从备份恢复')
   good.sort((a,b)=>generationOf(b.row)-generationOf(a.row)||slots.indexOf(a.slot)-slots.indexOf(b.slot))
   return good[0]
 }
@@ -148,10 +149,15 @@ export async function warmupLargeChats() {
     // 专库不可用且尚未迁移：legacy 旧读仍可用，不把快照读打成 500；
     // 已迁移（indexed）时库不可用必须明示失败，绝不当空。
     if(!globalThis.indexedDB&&!largeChatEnabled()){groupLoaded=true;return}
-    const group=await readDualSlots(GROUP_SLOTS,validGroupShape,'群聊库')
-    if(group){groupCache=group.row;groupSlot=group.slot;lastGroupGeneration=Math.max(lastGroupGeneration,generationOf(group.row))
-      try{globalThis.window?.dispatchEvent(new CustomEvent(GROUP_CHAT_EVENT,{detail:{id:group.row.id}}))}catch{/* Node 无 window */}}
-    groupLoaded=true
+    // 群聊记录坏形状只隔离群聊：私聊照常装载，不被群聊连坐；
+    // groupLoaded 保持 false，群聊保存会重试预热并明示失败，
+    // 不拿空群聊覆盖损坏原文；备份侧凭 largeChatGroupWarmupError 拒绝缺项。
+    try{
+      const group=await readDualSlots(GROUP_SLOTS,validGroupShape,'群聊库')
+      if(group){groupCache=group.row;groupSlot=group.slot;lastGroupGeneration=Math.max(lastGroupGeneration,generationOf(group.row))
+        try{globalThis.window?.dispatchEvent(new CustomEvent(GROUP_CHAT_EVENT,{detail:{id:group.row.id}}))}catch{/* Node 无 window */}}
+      groupLoaded=true;lastGroupWarmupError=null
+    }catch(error){lastGroupWarmupError=error}
     if(!largeChatEnabled()||cache)return
     const picked=await readDualSlots(PRIVATE_SLOTS,validChatRowShape,'本机聊天库')
     if(!picked)throw new Error('本机聊天库读取失败，未覆盖现有聊天')
@@ -183,9 +189,6 @@ export function currentGroupChat(){return groupCache}
 // 记录 id（首次迁移时原样捕获、之后与成员解耦）都认作同一群聊。
 export function isGroupConversationId(id){
   return typeof id==='string'&&(id===groupCache?.id||id.startsWith('circle:'))
-}
-export function resolveGroupConversationId(id){
-  return isGroupConversationId(id)?(groupCache?.id||id):id
 }
 // 只切换了当前会话时不要整包重写快照：activeIds 写小键即可，
 // 内存 cache 同步更新，下一次真实保存一并写进专库。
@@ -365,6 +368,11 @@ async function runGroupSaveJob(current){
 // 覆盖成当前代（或删旧槽），残余副本一并清。无缓存时无事可做
 // （旧槽若存在会在预热时装载，销毁入口都在预热之后）。
 export async function purgeChatPreviousGenerations(){
+  // 未预热就销毁：先预热装载当前代再覆盖旧槽；预热失败明示抛错，
+  // 不静默 no-op 让已销毁内容留在上一代里还报清理成功。
+  if((largeChatEnabled()&&!cache)||!groupLoaded)await warmupLargeChats()
+  if(largeChatEnabled()&&!cache)throw new Error('聊天库未装载，上一代副本未能覆盖')
+  if(lastGroupWarmupError)throw lastGroupWarmupError
   const jobs=[]
   if(cache&&cacheSlot)jobs.push(access('put',otherSlot(PRIVATE_SLOTS,cacheSlot),cache))
   if(groupCache&&groupSlot)jobs.push(access('put',otherSlot(GROUP_SLOTS,groupSlot),groupCache))
@@ -397,17 +405,27 @@ export async function applyLargeChatRestore(storage, values, allowMigration=fals
   // 群聊恢复：取备份里第一份群聊记录（同构备份只有一份），
   // id 按其 legacy 键原样重建合成 id，存量锚点继续双认。
   let nextGroup=oldGroup
-  const chatKey=groupKeys.find(key=>key.startsWith(GROUP_CHAT_KEY_PREFIX))
-  if(chatKey){
-    const rows=JSON.parse(values[chatKey])
-    if(!Array.isArray(rows))throw new Error('备份群聊数据格式无效，未恢复')
-    const legacyGroupKey=chatKey.slice(GROUP_CHAT_KEY_PREFIX.length)
-    const replyRaw=values[GROUP_REPLY_KEY_PREFIX+legacyGroupKey]
+  const chatKeys=groupKeys.filter(key=>key.startsWith(GROUP_CHAT_KEY_PREFIX))
+  if(chatKeys.length){
+    // 旧备份换过成员会有多份群聊键：全部合并进一份专库记录
+    // （按 messageId 去重、按时间排），不静默丢掉第二份；
+    // 存量锚点 circle:[旧成员] 仍双认。回复偏好取最后一份带偏好的。
+    const byId=new Map();const memberIds=new Set();let replyPrefs
+    for(const chatKey of chatKeys){
+      const rows=JSON.parse(values[chatKey])
+      if(!Array.isArray(rows))throw new Error('备份群聊数据格式无效，未恢复')
+      const key=chatKey.slice(GROUP_CHAT_KEY_PREFIX.length)
+      try{const parsed=JSON.parse(key);if(Array.isArray(parsed))for(const id of parsed)if(typeof id==='string')memberIds.add(id)}catch{/* 键名非成员数组时只合并消息 */}
+      for(const row of rows)if(row&&typeof row.id==='string'&&!byId.has(row.id))byId.set(row.id,row)
+      const replyRaw=values[GROUP_REPLY_KEY_PREFIX+key]
+      if(replyRaw)replyPrefs=JSON.parse(replyRaw)
+    }
+    const legacyGroupKey=chatKeys[0].slice(GROUP_CHAT_KEY_PREFIX.length)
     nextGroup={
       id:'circle:'+legacyGroupKey,legacyGroupKey,
-      memberIds:(()=>{try{const parsed=JSON.parse(legacyGroupKey);return Array.isArray(parsed)?parsed.filter(id=>typeof id==='string'):[]}catch{return []}})(),
-      messages:rows,
-      ...(replyRaw?{replyPrefs:JSON.parse(replyRaw)}:{}),
+      memberIds:[...memberIds],
+      messages:[...byId.values()].sort((a,b)=>String(a.at||'').localeCompare(String(b.at||''))),
+      ...(replyPrefs?{replyPrefs}:{}),
     }
     if(!validGroupShape(nextGroup))throw new Error('备份群聊数据格式无效，未恢复')
   }

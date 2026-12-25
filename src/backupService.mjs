@@ -1,4 +1,4 @@
-import {CHAT_KEYS, GROUP_CHAT_KEY_PREFIX, GROUP_REPLY_KEY_PREFIX, currentGroupChat, currentLargeChats, largeChatEnabled, readChatStorage, warmupLargeChats} from './largeChatStore.mjs'
+import {CHAT_KEYS, GROUP_CHAT_KEY_PREFIX, GROUP_REPLY_KEY_PREFIX, currentGroupChat, currentLargeChats, largeChatEnabled, largeChatGroupWarmupError, readChatStorage, warmupLargeChats} from './largeChatStore.mjs'
 import {overlayIdbBackupLocal, heavyLocalEntries, warmupIdbState} from './idbStateStore.mjs'
 import {exportAlbumSnapshot} from './albumStore.mjs'
 import { exportEmotionMemorySnapshot } from './emotionStore.mjs'
@@ -78,6 +78,8 @@ async function collectBackupPayloadOnce(kindId, people, options = {}) {
       // 专库不可用且未迁移时走 legacy 键导出，不因预热失败丢备份；
       // 已迁移（indexed）时预热失败必须拒绝出缺项备份。
       await warmupLargeChats().catch(error=>{if(largeChatEnabled(storage))throw error})
+      // 群聊记录损坏被隔离时专库无群聊可投影：拒绝出缺群聊的备份。
+      if(largeChatGroupWarmupError())throw largeChatGroupWarmupError()
       if(largeChatEnabled(storage)){
         // The conversation list is complete. Do not duplicate the active thread in the backup.
         for(const key of CHAT_KEYS) local[key]=key==='ai-home.messages'?'{}':readChatStorage(key,storage)

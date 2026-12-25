@@ -56,13 +56,18 @@ export function readSugarJar(storage,owner){
 }
 export function saveSugarCard(storage,owner,raw){
   checkWrite(storage)
+  // 归属闸：顾惟收藏罐只收 user 归属，助手罐不收 user 归属，
+  // 两区不串（助手 id 被改成保留名也读不到顾惟收藏）。
+  if((owner===USER_SUGAR_OWNER)!==(raw?.ownerKind==='user'))
+    throw Error('这张卡的归属与糖罐不一致')
   const path=ownerKey(owner), cards=readSugarJar(storage,owner), card=tidy(raw)
   const id=typeof raw.id==='string'?raw.id:''
   const previous=id?cards.find(row=>row.id===id):undefined
   if(id&&!previous)throw Error('这张卡不在当前助手的糖罐')
   if(!id){
     const duplicate=cards.find(row=>row.source===card.source&&row.kind===card.kind&&
-      (row.anchor?.messageId||'')===(card.anchor?.messageId||''))
+      (row.anchor?.messageId||'')===(card.anchor?.messageId||'')&&
+      (row.anchor?.conversationId||'')===(card.anchor?.conversationId||''))
     if(duplicate)return duplicate
     const cap=card.ownerKind==='user'?MAX_CARDS:MAX_ASSISTANT_CARDS
     if(cards.length>=cap)throw Error('糖罐最多 '+cap+' 张，请先腾一个位置')
@@ -92,6 +97,7 @@ export function removeUserFavorite(storage,id){return removeSugarCard(storage,US
 // 代码收藏与聊天糖纸是不同的工具，只有当前助手身份可访问自己的代码。
 export function sugarJarToolSchema(){return {type:'function',function:{name:'sugar_jar',description:'糖罐（代码收藏，不是糖果柜聊天糖纸）。保存、查看自己写的代码/HTML 源码，只存文本、不执行。operation=save 需 source 与 kind；list 只返回标题和编号，get 按 id 取源码分段。无需口令。',parameters:{type:'object',properties:{operation:{type:'string',enum:['save','list','get']},id:{type:'string'},title:{type:'string'},source:{type:'string',maxLength:40000},kind:{type:'string',enum:['code','html']},offset:{type:'integer',minimum:0}},required:['operation'],additionalProperties:false}}}}
 export function runSugarJarTool(storage,owner,args){
+  if(owner===USER_SUGAR_OWNER)throw Error('这张卡不在自己的糖罐')
   if(args?.operation==='save'){
     if(!['code','html'].includes(args.kind))throw Error('请选择代码或 HTML 类型')
     const card=saveSugarCard(storage,owner,{...args,ownerKind:'assistant',anchor:undefined})

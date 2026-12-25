@@ -81,6 +81,26 @@ export function usageBaseId(usage, fallback) {
   return fallback
 }
 
+// 分支各版用量：编辑开新版会继承同一份 usage（没真生成），
+// 无 ledgerId 的存量用量靠内容判重，编辑不虚增一笔；真重生成
+// 的新用量内容不同（或带新 ledgerId）照常逐版入账。
+function versionUsages(message) {
+  const versions = Array.isArray(message.versions) && message.versions.length
+    ? message.versions : [message]
+  const seenBare = new Set()
+  const out = []
+  versions.forEach((version, versionIndex) => {
+    if (!version?.usage) return
+    if (!text(version.usage.ledgerId) && !text(version.usage.ledgerRunId)) {
+      const key = JSON.stringify(version.usage)
+      if (seenBare.has(key)) return
+      seenBare.add(key)
+    }
+    out.push({ usage: version.usage, versionIndex })
+  })
+  return out
+}
+
 export function ledgerEntriesFromConversations(assistantId, conversations, vendors = []) {
   const vendorNames = vendors instanceof Map ? vendors : new Map((vendors || []).map(v => [v.id, v.name]))
   const entries = []
@@ -91,13 +111,9 @@ export function ledgerEntriesFromConversations(assistantId, conversations, vendo
       const fallback = 'msg:' + assistantId + ':' + (conversation.id || '') + ':' + (message.id || index)
       // 分支版本：每版生成都真实花了钱，逐版入账对账；顶层是当前版
       // 镜像不重复计。无 ledgerId 的存量第 1 版沿用旧 fallback 防双计。
-      const versions = Array.isArray(message.versions) && message.versions.length
-        ? message.versions : [message]
-      versions.forEach((version, versionIndex) => {
-        if (!version?.usage) return
-        entries.push(...ledgerEntriesFromUsage(assistantId, version.usage,
-          usageBaseId(version.usage, versionIndex ? fallback + ':v' + versionIndex : fallback), vendorNames))
-      })
+      for (const { usage, versionIndex } of versionUsages(message))
+        entries.push(...ledgerEntriesFromUsage(assistantId, usage,
+          usageBaseId(usage, versionIndex ? fallback + ':v' + versionIndex : fallback), vendorNames))
     })
   }
   return entries
@@ -379,13 +395,9 @@ export async function foldTokenLedgerStockAsync(storage, sources = {}, yieldFn) 
         const message = messages[index]
         if (message?.role === 'assistant') {
           const fallback = 'msg:' + assistantId + ':' + (conversation.id || '') + ':' + (message.id || index)
-          const versions = Array.isArray(message.versions) && message.versions.length
-            ? message.versions : [message]
-          versions.forEach((version, versionIndex) => {
-            if (!version?.usage) return
-            added += ingestTokenEntries(ledger, ledgerEntriesFromUsage(assistantId, version.usage,
-              usageBaseId(version.usage, versionIndex ? fallback + ':v' + versionIndex : fallback), vendorNames), seen)
-          })
+          for (const { usage, versionIndex } of versionUsages(message))
+            added += ingestTokenEntries(ledger, ledgerEntriesFromUsage(assistantId, usage,
+              usageBaseId(usage, versionIndex ? fallback + ':v' + versionIndex : fallback), vendorNames), seen)
         }
         if (++scanned % 2000 === 0) await give()
       }
