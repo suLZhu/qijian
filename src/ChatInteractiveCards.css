@@ -48,8 +48,9 @@ body.qj-base .qj-preview .chat-widget>summary,.qj-preview .chat-widget>summary{
 }
 .qj-preview .chat-widget>summary:focus-visible{outline:2px solid var(--play-accent);outline-offset:-3px}
 .qj-preview .chat-widget[open]>summary{border-bottom:1px solid var(--play-line)}
-/* Generic custom widget iframe gets its original dimensions/format. Only
-   native boards and the recovery card receive an inset paper margin. */
+/* Generic custom widget iframe expands to its reported content height
+   (no inner scrolling). Only native boards and the recovery card receive
+   an inset paper margin. */
 .qj-preview .chat-widget>.chat-widget-body:has(.qj-gomoku,.qj-widget-broken){box-sizing:border-box;min-inline-size:0;padding:8px}
 .qj-preview .chat-widget>.chat-widget-body .phone-custom-widget{min-inline-size:0;max-inline-size:100%;height:auto;border-bottom:0}
 .qj-preview .chat-widget .qj-sandbox-card{border:0;border-radius:0;background:transparent}

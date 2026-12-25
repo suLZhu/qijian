@@ -177,8 +177,6 @@ body:not(.base-ui) [data-relief-position=top] .qj-settings-header-space::after{
   background:var(--qj-relief-tile,var(--qj-relief-overlay,none)) center/contain no-repeat;
   opacity:var(--relief-opacity,.66);
 }
-.phone-open-widget .phone-custom-widget iframe{background:var(--transparent)}
-
 /* Decorate the body-level surface, never portal scrims or authored iframe CSS. */
 :where([role=dialog]:not(dialog,.qj-tool-tray)){position:relative}
 :where([role=dialog],dialog){isolation:isolate}

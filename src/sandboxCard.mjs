@@ -9,13 +9,7 @@ import {pickerBootstrap,pickerStyle} from './widgetPicker.mjs'
 export const SANDBOX_CHANNEL='qijian-sandbox-v2'
 // 内联整体展开的上限：超过不框内滚动，宿主裁切并给出全屏展开入口。
 export const SANDBOX_MAX_INLINE_HEIGHT=3200
-export const SANDBOX_MIN_HEIGHT=48
-
-export const sampleWidget=Object.freeze({
-  html:'<p>便利贴</p><textarea data-input="note" aria-label="便签"></textarea><button data-action="save">保存</button><small data-output="status"></small>',
-  css:'textarea{box-sizing:border-box;width:100%;resize:vertical;background:var(--field);color:var(--ink);border:1px solid var(--line)} p{margin:0 0 4px}',
-  js:`qijian.get("note").then(value=>qijian.render("note",value||"")); qijian.onAction(async (action, fields)=>{if(action==="save"){await qijian.set("note",fields.note||""); qijian.render("status","已保存");}});`,
-})
+const SANDBOX_MIN_HEIGHT=48
 
 export function normalizeSandboxConfig(input){
   // config 缺失/损坏绝不拿便利贴样本冒充原组件：抛错由上层走 broken 恢复。
@@ -91,7 +85,7 @@ export function sandboxStateKey(owner,source){
 const encode=value=>JSON.stringify(value).replace(/</g,'\\u003c')
 const escapeAttr=value=>String(value||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')
 const THEME_VAR=/^--(ink|surface|panel|accent|line|field|muted|font-family|radius|widget-page-background|text-primary|text-secondary|bg-surface|bg-subtle|surface-elevated|accent-color|border-color|divider-color|scheme)$/
-export function themeVariables(theme){
+function themeVariables(theme){
   return Object.entries(theme||{})
     .filter(([key,value])=>THEME_VAR.test(key)&&typeof value==='string'&&value.length<=200&&!/[{};<>&]/.test(value))
     .map(([key,value])=>key+':'+value).join(';')

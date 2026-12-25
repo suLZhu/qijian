@@ -9,13 +9,13 @@ import './SandboxCard.css'
 // 真沙盒宿主：聊天 HTML 预览与自定义微件共用。iframe 只给 allow-scripts
 // （不透明源，碰不到聊天数据/密钥/localStorage），CSP 禁外网。高度由桥
 // 上报、整体展开无框内滚动，超高裁切+全屏入口；主题经消息下发不重载。
-export type SandboxRequest=(op:'context'|'get'|'set',key?:string,value?:unknown)=>Promise<unknown>
+type SandboxRequest=(op:'context'|'get'|'set',key?:string,value?:unknown)=>Promise<unknown>
 type Prepared={html:string;styles:{css:string;media:string}[];scripts:{code:string;type:string}[];links:string[];bodyClass:string;bodyStyle:string;title:string}
 
 // 作者标记清洗：普通网页写法原样保留（onclick/script/style/input/svg/img），
 // 只剥能逃出沙盒的东西——嵌套框架、meta/base/link、外链资源、表单 action；
 // https 链接换成序号按钮，宿主确认后才打开，卡片运行时拿不到 URL。
-export function prepareSandboxMarkup(source:string):Prepared{
+function prepareSandboxMarkup(source:string):Prepared{
   const doc=new DOMParser().parseFromString(String(source||''),'text/html')
   const title=doc.title?.trim().slice(0,60)||''
   const styles:{css:string;media:string}[]=[]
@@ -118,7 +118,7 @@ function loadSuspects():Set<string>{
   return suspectKeys
 }
 
-export type SandboxCardProps={
+type SandboxCardProps={
   title?:string
   html:string;css?:string;js?:string
   realtime?:boolean

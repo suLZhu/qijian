@@ -3,9 +3,15 @@ import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
 import {addAlbumPhoto,editAlbumPhoto,listAlbum,albumAsset,albumPath,fetchAlbumOriginal,publishAlbumOriginals} from '../src/albumStore.mjs'
 import {albumChatContext,handleWidgetRequest,widgetMessage,widgetStorageKey} from '../src/widgetContext.mjs'
-import {buildSandboxDocument,normalizeSandboxConfig,sampleWidget} from '../src/sandboxCard.mjs'
+import {buildSandboxDocument,normalizeSandboxConfig} from '../src/sandboxCard.mjs'
 import {warmupLocalMemory} from '../src/memoryDatabase.mjs'
 import {OUTBOX,DIRECTORY_STATE_KEY} from '../src/memoryJournal.mjs'
+// 测试夹具：普通网页写法（不再从生产代码借旧 data-action 协议样本）。
+const sampleWidget=Object.freeze({
+  html:'<p>便利贴</p><textarea id="note" aria-label="便签"></textarea><button id="save">保存</button><small id="status"></small>',
+  css:'textarea{box-sizing:border-box;width:100%;resize:vertical;background:var(--field);color:var(--ink);border:1px solid var(--line)} p{margin:0 0 4px}',
+  js:'const note=document.getElementById("note"); qijian.get("note").then(value=>{note.value=value||""}); document.getElementById("save").addEventListener("click",async()=>{await qijian.set("note",note.value); document.getElementById("status").textContent="已保存";});',
+})
 const values=new Map()
 globalThis.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)}
 const png=new Blob([new Uint8Array([137,80,78,71,13,10,26,10,1,2,3])],{type:'image/png'})
