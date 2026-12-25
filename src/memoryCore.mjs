@@ -136,11 +136,18 @@ export function scanCorrectionSources({card,records=[],extraTexts=[]}={}){
 // 同样降级——字符串值只要像 JSON 就解析后继续扫。
 export const LEVEL_RANK={L1:1,L2:2,L3:3}
 const LEVEL_FIELDS=['level','privacyLevel','privacy_level','privacy','sensitivity','category','scope','visibility','access','confidentiality','classification','tier']
-// 正文类字段全表：Latent/旧库正文不只叫 text/content，memory/note/body
-// 等未知正文字段不认就会把带 L3 标记的嵌入 JSON 整段当 L1 原文落库。
-const BODY_FIELDS=['text','content','memory','note','body','fact','statement','summary',
+// 正文类字段全表：Latent/旧库正文不只叫 text/content，memory/note/body/
+// detail/description/value/name/quote/excerpt/snippet 等正文字段不认，
+// 带 L3 标记的条目就会整条丢（或整段当 L1 原文落库泄漏）。
+// 顺序即优先级：真正文在前，summary/name 这类弱正文在后，
+// {name:'标题',description:'正文'} 取 description 不取 name。
+const BODY_FIELDS=['text','content','memory','note','body','fact','statement',
+  'detail','details','description','desc','excerpt','snippet','quote','annotation','remark','comment',
+  'value','name','summary',
   'memory_text','note_text','body_text','content_text','text_content',
-  'memoryText','noteText','bodyText','contentText']
+  'detail_text','description_text','excerpt_text','snippet_text','quote_text',
+  'memoryText','noteText','bodyText','contentText',
+  'detailText','descriptionText','excerptText','snippetText','quoteText']
 // canonical norm：墓碑 norm 与被 scrub 文本同一归一——NFKC、小写、
 // 标点/符号/空格全剥。旧 norm 带句号/空格/大写时 includes 永远不中，
 // scrub 失效而警告还报已抢救，是假报。
@@ -261,7 +268,7 @@ export function canonicalTombstones(value){
   return []
 }
 const truthyFlag=v=>v===true||v===1||(typeof v==='string'&&['true','yes','1'].includes(v.trim().toLowerCase()))
-export function levelOfLegacy(e={},depth=0){
+export function levelOfLegacy(e={},depth=0,ctx=null){
   if(depth>8)return 'L1'
   let best='L1'
   // consider 选项：allowPrivate=false 时裸 'private'/'personal' 不算
@@ -269,7 +276,7 @@ export function levelOfLegacy(e={},depth=0){
   // 范围，旧记录全带它，全升 L3 就是失忆回归）；exactOnly 时只认
   // 整串恰为等级名，不认正文式子串（含「私密」二字不等于等级）。
   const consider=(v,{allowPrivate=true,exactOnly=false}={})=>{
-    if(typeof v==='number')return // 数值只在等级字段认（tag '3' 不是等级）
+    if(typeof v==='number'||(v&&typeof v==='object'))return // 数值只在等级字段认（tag '3' 不是等级）；容器由调用方拆
     const raw=str(v).toLowerCase();if(!raw)return
     const l3Exact=L3_NAMES.has(raw)&&(allowPrivate||raw!=='private')
     const l3Loose=!exactOnly&&(raw.includes('l3_intimate')||/(^|[^a-z0-9])l3([^a-z0-9]|$)/.test(raw)
@@ -284,18 +291,29 @@ export function levelOfLegacy(e={},depth=0){
       if(l2Exact||l2Loose||(exactOnly&&raw==='l2_personal'))best='L2'
     }
   }
+  const raise=l=>{if(LEVEL_RANK[l]>LEVEL_RANK[best])best=l}
   // 等级字段数值形态：level:3 / privacyLevel:'3' / tier:2。
   // scope 单独特殊：scope:'private' 是旧存储范围不算 L3，
   // scope:'L3'/'私密'/'intimate' 等明确标记仍算；visibility/
-  // category/privacy 等字段的 private 保留 L3。
+  // category/privacy 等字段的 private 保留 L3。数组/对象/字符串化
+  // 容器按同一字段口径拆：scope:['private'] 仍是存储范围不升 L3，
+  // visibility/category:['private'] 仍是 L3；scope 容器里嵌的
+  // visibility/category:'private' 按嵌套字段自身口径算 L3。
   const considerLevelField=(field,v)=>{
+    const parsed=parseMaybeJson(v)
+    if(parsed&&typeof parsed==='object')v=parsed
+    if(Array.isArray(v)){for(const el of v)considerLevelField(field,el);return}
+    if(v&&typeof v==='object'){
+      raise(levelOfLegacy(v,depth+1,{allowPrivate:field!=='scope',exactOnly:false}));return
+    }
     const opts=field==='scope'?{allowPrivate:false}:{}
     const n=typeof v==='number'?v:(typeof v==='string'&&/^\s*[123]\s*$/.test(v)?Number(v):null)
     if(n===3)best='L3'
     else if(n===2&&best!=='L3')best='L2'
+    else if(typeof v==='string'&&/[,，、；;|/]/.test(v))
+      for(const token of v.split(/[,，、；;|/]+/))consider(token,opts)
     else consider(v,opts)
   }
-  const raise=l=>{if(LEVEL_RANK[l]>LEVEL_RANK[best])best=l}
   const scanTags=v=>{
     const parsed=parseMaybeJson(v)
     if(Array.isArray(parsed)){for(const t of parsed){
@@ -310,22 +328,26 @@ export function levelOfLegacy(e={},depth=0){
   }
   if(typeof e==='string'){
     const parsed=parseMaybeJson(e)
-    if(parsed&&typeof parsed==='object')return levelOfLegacy(parsed,depth+1)
-    consider(e);return best
+    if(parsed&&typeof parsed==='object')return levelOfLegacy(parsed,depth+1,ctx)
+    // 泛容器（scope 数组/未知数组）里的裸串按容器口径：private
+    // 不升 L3、正文式含「私密」不升；顶层直调保持旧口径。
+    consider(e,ctx?{allowPrivate:ctx.allowPrivate===true,exactOnly:ctx.exactOnly===true}:{})
+    return best
   }
   if(!e||typeof e!=='object')return 'L1'
-  if(Array.isArray(e)){for(const v of e)raise(levelOfLegacy(v,depth+1));return best}
+  if(Array.isArray(e)){for(const v of e)raise(levelOfLegacy(v,depth+1,ctx));return best}
   for(const f of LEVEL_FIELDS)considerLevelField(f,e[f])
   // 等级类变体字段（memoryLevel/security_level/accessLevel 等）同权；
-  // scope 类变体（storageScope/memory_scope）同样 private 不算。
+  // scope 类变体（storageScope/memory_scope）同样 private 不算，
+  // 数组/对象形态也按 scope 口径拆，不被深扫泛容器重新升 L3。
+  const isLevelVariant=nk=>/(^|_)(level|privacy|sensitivity|confidentiality|classification|visibility|category|tier)(_|$)/.test(nk)
+    ||nk.endsWith('_level')||nk.endsWith('_privacy')
+  const isScopeVariant=nk=>/(^|_)scope(_|$)/.test(nk)||nk.endsWith('_scope')
   for(const [k,v] of Object.entries(e)){
     if(LEVEL_FIELDS.includes(k))continue
     const nk=normalizeKeyName(k)
-    if(/(^|_)(level|privacy|sensitivity|confidentiality|classification|visibility|category|tier)(_|$)/.test(nk)
-      ||nk.endsWith('_level')||nk.endsWith('_privacy'))
-      considerLevelField(nk.includes('scope')?'scope':nk,v)
-    else if(/(^|_)scope(_|$)/.test(nk)||nk.endsWith('_scope'))
-      consider(v,{allowPrivate:false})
+    if(isLevelVariant(nk))considerLevelField(nk.includes('scope')?'scope':nk,v)
+    else if(isScopeVariant(nk))considerLevelField('scope',v)
   }
   // 布尔私密标记：private/is_private/sensitive 等为真即 L3
   for(const f of ['private','is_private','isPrivate','sensitive','is_sensitive','isSensitive','confidential','is_confidential','intimate','is_intimate'])
@@ -333,16 +355,27 @@ export function levelOfLegacy(e={},depth=0){
   if(e.tags!==undefined)scanTags(e.tags)
   if(e.labels!==undefined)scanTags(e.labels)
   for(const [k,v] of Object.entries(e)){
-    if([...BODY_FIELDS,'title','quote','coreQuote','tags','labels'].includes(k))continue
-    if(v&&typeof v==='object')raise(levelOfLegacy(v,depth+1))
+    // 等级/scope/tags 字段已按各自口径处理（含数组/对象拆解），
+    // 深扫不再泛容器重扫——scope:['private'] 就是被这里升的 L3。
+    const nk=normalizeKeyName(k)
+    if(LEVEL_FIELDS.includes(k)||isLevelVariant(nk)||isScopeVariant(nk)||k==='tags'||k==='labels')continue
+    // 正文不扫；但 visibility/category 容器里的 name/value/detail
+    // 是值载体不是正文（{visibility:{value:'private'}}），要认。
+    if([...BODY_FIELDS,'title','coreQuote'].includes(k)
+      &&!(ctx?.allowPrivate===true&&['name','value','detail','description'].includes(k)))continue
+    if(v&&typeof v==='object')
+      raise(levelOfLegacy(v,depth+1,{allowPrivate:false,exactOnly:true}))
     else if(typeof v==='string'){
       const parsed=parseMaybeJson(v)
-      if(parsed&&typeof parsed==='object')raise(levelOfLegacy(parsed,depth+1))
+      if(parsed&&typeof parsed==='object')
+        raise(levelOfLegacy(parsed,depth+1,{allowPrivate:false,exactOnly:true}))
       // 泛字段短串只认整串恰为明确等级名（L3/L3_intimate/私密/
       // confidential 等）；source/context/policy/state='private'
       // 是普通范围词不升 L3，正文式短串含「私密」也不升。
-      // 等级类字段已在上面全量认，不靠这里。
-      else if(v.trim().length<=32)consider(v,{allowPrivate:false,exactOnly:true})
+      // 等级类字段已在上面全量认，不靠这里；visibility/category
+      // 容器内（ctx.allowPrivate）裸 private 按该字段口径算 L3。
+      else if(v.trim().length<=32)
+        consider(v,{allowPrivate:ctx?.allowPrivate===true,exactOnly:true})
     }
   }
   return best
@@ -768,7 +801,7 @@ export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[]
     else if(!isDestroyed(s,body)&&!s.rejected.includes(fingerprint(body))){const u=unresolvedOp(s,{action:'add',text:body.slice(0,300),by:'event',at:timeMs(ev.createdAt||ev.created_at||ev.at)||at,level:levelOfLegacy(ev)});s=u.state;if(!u.deduped)report.unresolved++}
   }
   for(const sm of summaries||[]){
-    const body=str(sm.text||sm.summary||sm.detail||sm.body||sm.memory||sm.note);if(!body)continue
+    const body=legacyText(sm);if(!body)continue
     if(isDestroyed(s,body)||s.rejected.includes(fingerprint(body)))continue
     const label=sm.date?`[历史摘要 ${sm.date}] `:'[历史摘要] '
     const level=levelOfLegacy(sm)
@@ -782,14 +815,14 @@ export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[]
     const from=str(rel.fromId||rel.from_id||rel.sourceId||rel.source_id||rel.from||rel.memoryId||rel.memory_id)
     const to=str(rel.toId||rel.to_id||rel.targetId||rel.target_id||rel.to||rel.relatedId||rel.related_id)
     const kind=str(rel.type||rel.kind||rel.relation||rel.label||'关联')
-    const body=str(rel.text||rel.content||rel.summary)||(from||to?`[记忆关系] ${from||'?'} —${kind}→ ${to||'?'}`:'')
+    const body=str(['text','content','memory','note','body','fact','statement','detail','description','excerpt','snippet','quote','value','summary'].map(f=>rel[f]).find(v=>typeof v==='string'&&v.trim()))||(from||to?`[记忆关系] ${from||'?'} —${kind}→ ${to||'?'}`:'')
     if(!body||isDestroyed(s,body)||s.rejected.includes(fingerprint(body)))continue
     if(s.threads.some(t=>t.text===body))continue
     const r=threadClose(s,{text:body.slice(0,1000),at:timeMs(rel.createdAt||rel.created_at||rel.at)||at,level:levelOfLegacy(rel)});s=r.state;report.relations++;report.threads++
   }
   const traitCandidates=[]
   for(const t of traits||[]){
-    const body=str(t.statement||t.text||t.memory||t.note||t.body);if(!body)continue
+    const body=legacyText(t);if(!body)continue
     traitCandidates.push(body)
     const noteText='[画像候选·请判断] '+body
     if(t.deletedAt||t.deleted_at||t.status==='rejected'){
@@ -960,6 +993,47 @@ export const coreHistoryEpoch=state=>{const s=normalizeMemoryState(state);return
 // （整块或逐行 NDJSON）必须解析，里面带的 level=L3 不解析就降级
 // 成 L1 原文进群聊。噪声行（No memories found/标题/空结果提示）
 // 不是记忆，算进去会绕过 0 条守卫假装导入成功。
+// 完整性字段语义模式（单源）：键名先 camelCase→snake_case 归一，
+// 再按语义 token 分类——partialResults/resultsTruncated/
+// hasAdditionalPages/pageTotal/isCompleteExport/statusCode 这类
+// 同义命名不靠逐个枚举追赶。assess 判定、噪声键值行、嵌入 JSON
+// 段接受面共用同一分类，口径不双份。
+const completenessKeyKind=key=>{
+  const k=normalizeKeyName(key)
+  if(/(^|_)(status_code|http_status_code|http_status|http_code|response_code|error_code)(_|$)/.test(k)||k==='code')
+    return k.includes('error_code')?'errorCode':'statusCode'
+  if(/(^|_)(total_pages?|page_total|pages_total|page_count|num_pages|number_of_pages|total_page_count)(_|$)/.test(k)||k==='pages')return 'totalPages'
+  if(/(^|_)(page_index|page_idx)(_|$)/.test(k))return 'pageIndex'
+  if(/^(page|page_number|page_num|page_no|current_page|current_page_number|current_page_num)$/.test(k))return 'page'
+  if(/^(has|have)_(more|next|additional|further|remaining)(_|$)/.test(k)
+    ||/^(more|additional|further)_(available|pages?|results?|records?|memories|entries|items|data)$/.test(k)
+    ||k==='has_more'||k==='more_available'||k==='more')return 'hasMore'
+  if(/(^|_)(next|continuation|after|end)_(cursor|page|token)(_|$)/.test(k)
+    ||/^(cursor|continuation|page_token|next_token)$/.test(k))return 'cursor'
+  // partial/incomplete/truncated token 任意位置：partial_results、
+  // results_truncated、export_incomplete、truncated_count 同权
+  if(/(^|_)(partial|incomplete|truncated|truncation)(_|$)/.test(k))return 'truncation'
+  if(/(^|_)completion_(rate|ratio|percent|percentage|fraction)$/.test(k)||k==='completion')return 'completionRate'
+  // complete/completed token（is_complete_export/export_complete）；
+  // completed_at 这类时间戳不是完整性字段，排除 _at/_time/_date
+  if(/(^|_)(complete|completed)(_|$)/.test(k)&&!/(^|_)(at|time|date|timestamp)$/.test(k))return 'complete'
+  if(/^(full|full_export|is_full|fully_exported|is_fully_exported|all_included|everything_included)$/.test(k)
+    ||/(^|_)fully(_|$)/.test(k))return 'complete'
+  if(/^(has|is)_(error|errors|failure|failed)$/.test(k))return 'hasError'
+  if(/(^|_)(error|errors|warning|warnings|failure|failures|exception|exceptions)(_|$)/.test(k))return 'error'
+  if(/(^|_)(success|succeeded|successful)(_|$)/.test(k)&&!/(^|_)(at|time|date|rate|count)$/.test(k))return 'success'
+  if(k==='ok'||k==='is_ok')return 'success'
+  if(/^(total|grand_total|overall_total)$/.test(k)
+    ||/^total_(count|records?|items?|memories|results?|entries|facts?|rows?|data)$/.test(k)
+    ||/^(records?|items?|results?|memories|entries|facts?)_total$/.test(k))return 'total'
+  if(/^(count|result_count|record_count|memory_count|item_count|entry_count|num_returned|number_returned|batch_count|returned|shown)$/.test(k)
+    ||/(^|_)(returned|shown|fetched|retrieved|loaded)_(count|records?|items?|memories|results?|entries)$/.test(k)
+    ||/^(results?|records?|memories|items?|entries)_(returned|shown|fetched|retrieved|loaded)$/.test(k))return 'count'
+  if(/(^|_)(omitted|remaining|skipped|excluded|missing|hidden|filtered|dropped|withheld|unreturned|suppressed|overflow|not_included|not_returned|not_shown|unshown|unfetched|unretrieved|leftover)(_|$)/.test(k)
+    ||/^(additional|more)_(count|total)$/.test(k))return 'omitted'
+  if(/^(status|state|export_status|result_status|response_status)$/.test(k))return 'status'
+  return null
+}
 const LATENT_NOISE=[
   // 空结果变体：no/nothing/empty/zero + 尾巴（for this query 等）全认，
   // 噪声绕过 0 条守卫会假装导入成功、误删连接。
@@ -1004,7 +1078,11 @@ const LATENT_NOISE=[
   /(工具|调用|加载|检索|查询|导出|获取|请求|读取|连接|服务).{0,6}(失败|出错|异常|不可用|超时)[。！.]?$/,
   /^请求(失败|超时|出错)[。！.]?$/,
   /^服务(暂时)?不可用[。！.]?$/,
-  /^(end of (results?|memories|records?)|that'?s all|that is all|all (memories|results?|records?) (shown|displayed|returned)|no (more|further) (memories|results?|records?)|以上(是|就是)?(全部|所有)(记忆|记录|结果)?|全部(记忆|记录)如上|没有更多了?|已(全部)?显示完)[。.!]?$/i,
+  /^(end of (the )?(list|results?|memories|records?|entries|items|data)|that'?s (all|it|everything)( for now)?|that is (all|everything|it)|this is (all|everything|it)|all (memories|results?|records?|entries|items|data) (are )?(shown|displayed|returned|included|here)|everything (is )?(shown|displayed|returned|included|here)|no (more|further|additional) (memories|results?|records?|entries|items|data|content)|以上(是|就是)?(全部|所有)(记忆|记录|结果)?|全部(记忆|记录|结果)?如上|以上全部|没有更多(数据|内容|记录|结果|记忆)?了?|已(全部)?显示完|全部显示|显示完毕)[。.!]?$/i,
+  // All done 类收尾状态行不是记忆，算进去绕过 0 条守卫假装导入成功
+  /^(all )?(done|finished|complete|completed|set)[。.!]?$/i,
+  /^(successfully (completed|finished|done|retrieved|loaded|exported)|(retrieval|export|search|query|loading) (complete|completed|finished|done|successful)|finished successfully)[。.!]?$/i,
+  /^((全部|所有)?(完成|已完成|完成了)|(导出|检索|搜索|查询)(完成|已完成|成功)|到此结束|就这些|就这么多)[。！.]?$/,
   /^[-=*_~·•—–\s]{2,}$/,
   /^(memory search|search|query|retrieval)\b.{0,30}\bno (results?|matches|memories)\b/i,
   /^(未找到|没有找到|查无此项|无结果|暂无)[。.]?$/,
@@ -1025,6 +1103,10 @@ export function isLatentNoiseLine(text){
   if(!t)return true
   if(/^#{1,6}\s/.test(str(text).trim()))return true // markdown 标题行
   if(/^【[^】]{1,30}】\s*[:：]?$/.test(t))return true // 【记忆】式小节标题
+  // 完整性键值行（partialResults/statusCode/isCompleteExport 等
+  // 语义同源分类）是元数据不是记忆正文，不绕 0 条守卫
+  const kv=t.match(/^"?([A-Za-z][A-Za-z0-9_ -]*?)"?\s*[:：=]\s*\S/)
+  if(kv&&completenessKeyKind(kv[1]))return true
   return LATENT_NOISE.some(re=>re.test(t))
 }
 // 前缀+pretty JSON/NDJSON：文本里嵌的 JSON 对象/数组整段提取解析，
@@ -1084,11 +1166,16 @@ const isEmptySignal=v=>{
 }
 const hasErrorSignal=value=>{
   if(!value||typeof value!=='object'||Array.isArray(value))return false
-  if(truthyFlag(value.isError)||truthyFlag(value.is_error))return true
+  if(truthyFlag(value.isError)||truthyFlag(value.is_error)
+    ||truthyFlag(value.hasError)||truthyFlag(value.has_error))return true
   return Object.entries(value).some(([k,v])=>
-    ['error','errors','failure','failures','exception','exceptions','error_message','errorMessage'].includes(k)
+    /(^|_)(error|errors|failure|failures|exception|exceptions)(_|$)/.test(normalizeKeyName(k))
     &&!isEmptySignal(v))
 }
+// 文本块自带 error（含 meta/metadata 里的）是块级错误信号：
+// 块内文本不导入，assess 也不算完整（P0-4）。
+const blockErrorSignal=value=>hasErrorSignal(value)
+  ||['meta','metadata'].some(k=>value?.[k]&&typeof value[k]==='object'&&hasErrorSignal(value[k]))
 const jsonHasRecordShape=value=>{
   if(Array.isArray(value))return value.some(jsonHasRecordShape)
   if(!value||typeof value!=='object')return false
@@ -1103,7 +1190,7 @@ const embeddedSegmentAccepted=value=>{
   if(!value||typeof value!=='object')return false
   if(jsonHasRecordShape(value)||hasErrorSignal(value))return true
   if(levelOfLegacy(value)!=='L1')return true
-  return Object.keys(value).some(k=>/(complete|truncated|partial|has_more|has_next|next_|continuation|remaining|omitted|warning|success|incomplete)/.test(normalizeKeyName(k)))
+  return Object.keys(value).some(k=>completenessKeyKind(k))
 }
 const stripBullet=line=>line.replace(/^\s*(?:[-•*]|\d+[.、)])\s*/,'').trim()
 export function parseLatentHarvest(results){
@@ -1219,9 +1306,14 @@ export function parseLatentHarvest(results){
             ![...COLLECTION_KEYS_PARSE,...WRAPPER_KEYS_PARSE,'content','result'].includes(k))))
         : levelOfLegacy(value)
       const level=LEVEL_RANK[own]>LEVEL_RANK[inheritedLevel]?own:inheritedLevel
-      // 错误信封（无正文或带集合）整份不导入；记录自带 error
+      // 文本块自带 error：块内文本不导入（P0-4），不照常当记忆。
+      if((blockPosition||blockType==='text')&&blockErrorSignal(value))return
+      // 错误信封（无正文/只有弱正文字段如 description/detail/
+      // value/name/带集合）整份不导入；强正文记录自带 error
       // 字段是记录字段，不因它丢记录（与 assess 记录判定同口径）。
-      if(hasErrorSignal(value)&&(!hasText||hasCollection))return
+      const strongText=['text','content','memory','note','body','fact','statement','excerpt','snippet','quote']
+        .some(f=>typeof value[f]==='string'&&value[f].trim())
+      if(hasErrorSignal(value)&&(!strongText||hasCollection))return
       if(hasText&&!hasCollection)push(value,level)
       for(const key of COLLECTION_KEYS_PARSE)
         if(value[key]!==undefined)walk(value[key],level)
@@ -1291,18 +1383,25 @@ export function assessLatentExport(raw){
     return null
   }
   // 完整性字段判定单源：结构化信封与文本键值行共用，口径不双份。
-  // proofAllowed=false 时只认反证不认证明（无集合信封的 meta
-  // 不能冒充完整证据，但 meta 里的反证仍算数）。
+  // 字段分类走 completenessKeyKind 语义模式（partialResults/
+  // hasAdditionalPages/pageTotal/isCompleteExport/statusCode 等
+  // 同义命名同权）。proofAllowed=false 时只认反证不认证明：
+  // 证明力只限信封/meta/pagination/包装层，任意未知嵌套对象
+  // （extra/settings 等）里的 complete/total 不冒充证明，
+  // 但其中反证全域算数。
   const evaluateField=(key,v,k,proofAllowed=true)=>{
+    const kind=completenessKeyKind(key)
+    if(!kind)return
     const ambiguous=()=>{if(!isEmptySignal(v))reasons.push('导出完整性字段 '+k+' 形态无法确认，判不准')}
     const setProof=()=>{if(proofAllowed)proof=true}
-    if(['has_more','more','has_next','has_next_page','has_more_pages','has_more_results','more_available','has_additional','additional_pages'].includes(key)){
+    if(kind==='hasMore'){
+      if(Array.isArray(v)){if(v.length)reasons.push('导出分页未取完（'+k+' 非空）');return}
       const b=boolOf(v)
       if(b===true)reasons.push('导出分页未取完（'+k+' 为真）')
       else if(b===false)setProof()
       else ambiguous()
     }
-    else if(['next_cursor','next_page','cursor','continuation_token','continuation','next_page_token','next_token','page_token','after_cursor','end_cursor'].includes(key)){
+    else if(kind==='cursor'){
       // next_cursor=null 只是弱证据，单独不构成完整证明；
       // 游标 '0'/0 也可能是真游标，按未取处理不放行。
       const cursorEmpty=v===null||v===undefined||v===false
@@ -1310,81 +1409,119 @@ export function assessLatentExport(raw){
         ||(Array.isArray(v)&&!v.length)||(v&&typeof v==='object'&&!Object.keys(v).length)
       if(!cursorEmpty)reasons.push('导出带下一页游标（'+k+'）未取')
     }
-    else if(['truncated','is_truncated','partial','is_partial','incomplete','is_incomplete'].includes(key)){
-      // truncated:false/partial:false/incomplete:false 是弱证据，
-      // 单独不证明全量；为真即反证。
+    else if(kind==='truncation'){
+      // partialResults/truncatedResults/incompleteResults/
+      // resultsTruncated：布尔真、计数>0、数组非空都是反证；
+      // 假/0/空是弱证据，单独不证明全量。
+      if(Array.isArray(v)){if(v.length)reasons.push('导出被截断/不完整（'+k+' 非空）');return}
       const b=boolOf(v)
       if(b===true)reasons.push('导出被截断/不完整（'+k+' 为真）')
       else if(b===null)ambiguous()
     }
-    else if(['complete','is_complete','completed','is_completed','full','full_export','is_full','fully_exported','export_complete','all_included'].includes(key)){
+    else if(kind==='complete'){
       const b=boolOf(v)
       if(b===true)setProof()
       else if(b===false)reasons.push('导出自报不完整（'+k+' 为假）')
       else ambiguous()
     }
-    else if(['success','ok','is_success','succeeded'].includes(key)){
+    else if(kind==='completionRate'){
+      const b=boolOf(v)
+      if(b===true&&typeof v!=='number')setProof()
+      else if(b===false&&typeof v!=='number')reasons.push('导出自报不完整（'+k+' 为假）')
+      else{
+        const n=typeof v==='string'?numOf(v.replace(/%\s*$/,'')):numOf(v)
+        if(n===null)ambiguous()
+        else if(n>=100||n===1)setProof()
+        else if(n>0&&n<100)reasons.push('导出完成度 '+k+'='+v+'，不完整')
+        else ambiguous()
+      }
+    }
+    else if(kind==='success'){
       const b=boolOf(v)
       if(b===false)reasons.push('导出自报失败（'+k+' 为假）')
       else if(b===null)ambiguous()
       // success:true 弱证据，不单独证明全量
     }
-    else if(['has_error','is_error'].includes(key)){
+    else if(kind==='hasError'){
       const b=boolOf(v)
       if(b===true)reasons.push('导出工具返回错误（'+k+' 为真）')
       else if(b===null)ambiguous()
     }
-    else if(['total','total_count','total_records','total_items','total_memories','total_results','grand_total','overall_total','record_total','item_total','result_total'].includes(key)){
+    else if(kind==='total'){
       const n=numOf(v)
-      if(n!==null)totals.push(n);else ambiguous()
+      // 总数吻合的证明力同样只限信封层；未知嵌套里的 total
+      // 只作反证（对不上/矛盾），吻合不证明。
+      if(n!==null)totals.push({n,proofAllowed});else ambiguous()
     }
-    else if(['count','returned','returned_count','result_count','record_count','shown','shown_count','returned_records','num_returned','number_returned','fetched_count','retrieved_count','loaded_count','batch_count'].includes(key)){
+    else if(kind==='count'){
       // count 是本批条数不是总数：不作完整证据、不遮蔽 total_count；
       // 与实际解析对不上说明有条目没解析出来，判不准。
       const n=numOf(v)
       if(n!==null)counts.push(n);else ambiguous()
     }
-    else if(['omitted','omitted_count','remaining','remaining_count','skipped','skipped_count','excluded','excluded_count','missing','missing_count','hidden','hidden_count','filtered','filtered_count','not_included','not_included_count','truncated_count','dropped','dropped_count','withheld','withheld_count','unreturned','unreturned_count','more_count','additional_count','overflow','overflow_count','suppressed_count'].includes(key)){
+    else if(kind==='omitted'){
       if(!isEmptySignal(v))reasons.push('导出有省略/剩余条目（'+k+'），未取全')
     }
-    else if(['error','errors','warning','warnings','error_message','warning_message','failure','failures','exception','exceptions'].includes(key)){
-      if(!isEmptySignal(v))reasons.push('导出带'+(key.startsWith('warning')?'警告':'错误')+'信息（'+k+'），判不准是否全量')
+    else if(kind==='error'){
+      if(!isEmptySignal(v))reasons.push('导出带'+(key.includes('warning')?'警告':'错误')+'信息（'+k+'），判不准是否全量')
     }
-    else if(key==='error_code'){
+    else if(kind==='errorCode'){
       if(!isEmptySignal(v))reasons.push('导出带错误码（'+k+'），判不准是否全量')
     }
-    else if(['total_pages','pages','page_count','num_pages','number_of_pages','pages_total','total_page_count'].includes(key)){
+    else if(kind==='statusCode'){
+      // statusCode/httpStatus：206 是 Partial Content 反证，
+      // >=400 错误反证，2xx 只是弱证据不证明全量，
+      // 其余（1xx/3xx/0/超范围）形态判不准。code:0 是常见
+      // 成功约定，弱证据放行不误杀。
+      const text=typeof v==='string'?v.trim():''
+      const m=text.match(/^(\d{3})\b/)
+      const n=typeof v==='number'?v:m?Number(m[1]):null
+      if(n===null){
+        if(/partial|incomplete|truncated|error|fail/i.test(text))
+          reasons.push('导出状态码 '+k+'='+v+'，不完整')
+        else if(!/^(ok|success|successful|complete|completed)$/i.test(text))ambiguous()
+      }
+      else if(n===206)reasons.push('导出状态码 206 Partial Content（'+k+'），只取了部分')
+      else if(n>=400)reasons.push('导出状态码 '+n+'（'+k+'），工具返回错误')
+      else if(n>=200&&n<300){/* 2xx 弱证据 */}
+      else if(key==='code'&&n===0){/* code:0 成功约定，弱证据 */}
+      else reasons.push('导出状态码 '+n+'（'+k+'）形态无法确认，判不准')
+    }
+    else if(kind==='totalPages'){
       const n=numOf(v)
       if(n!==null&&n>1)reasons.push('导出共 '+n+' 页，只取了第一页')
       else if(n===1)setProof()
-      else if(n===null)ambiguous()
+      else ambiguous()
     }
-    else if(['page','page_number','current_page','current_page_number'].includes(key)){
+    else if(kind==='page'){
       const n=numOf(v)
       if(n!==null&&n>1)reasons.push('导出返回的是第 '+n+' 页而非全量')
       else if(n===null)ambiguous()
     }
-    else if(key==='page_index'){
+    else if(kind==='pageIndex'){
       const n=numOf(v)
       if(n!==null&&n>0)reasons.push('导出返回的是第 '+(n+1)+' 页而非全量')
       else if(n===null)ambiguous()
     }
-    else if(['status','state'].includes(key)&&typeof v==='string'){
-      if(/partial|incomplete|truncated|error|failed|pending|running|部分|不完整|截断|失败/i.test(v))
+    else if(kind==='status'){
+      if(typeof v==='number'||(typeof v==='string'&&/^\d{3}\b/.test(v.trim())))
+        evaluateField('status_code',v,k,proofAllowed)
+      else if(typeof v==='string'
+        &&/partial|incomplete|truncated|error|fail|pending|running|processing|timeout|unavailable|部分|不完整|截断|失败|进行中/i.test(v))
         reasons.push('导出状态为 '+v+'，不完整')
     }
   }
-  const scanText=text=>{
+  const scanText=(text,proofAllowed=true)=>{
     const t=str(text);if(!t)return
     const parsed=parseMaybeJson(t)
-    if(parsed&&typeof parsed==='object'){scan(parsed,0,'envelope');return}
+    if(parsed&&typeof parsed==='object'){scan(parsed,0,'envelope',proofAllowed);return}
     // 前缀+JSON 文本：嵌入 JSON 整段扫（error/warning 信封也扫，
     // 不因不是记录形就漏掉文本里嵌的 error JSON），段外扫提示。
     const segments=extractEmbeddedJson(t)
     if(segments.length){
       let cursor=0
-      for(const sg of segments){scanText(t.slice(cursor,sg.start));scan(sg.value,0,'envelope');cursor=sg.end}
-      scanText(t.slice(cursor));return
+      for(const sg of segments){scanText(t.slice(cursor,sg.start),proofAllowed);scan(sg.value,0,'envelope',proofAllowed);cursor=sg.end}
+      scanText(t.slice(cursor),proofAllowed);return
     }
     // 文本键值行与结构化字段同口径（驼峰/蛇形都认）
     for(const line of t.split(/\n+/)){
@@ -1394,7 +1531,7 @@ export function assessLatentExport(raw){
       if(/^".*"$/.test(v)||/^'.*'$/.test(v))v=v.slice(1,-1)
       else if(/^(true|false|null)$/i.test(v))v=v.toLowerCase()==='null'?null:v.toLowerCase()==='true'
       else if(/^-?\d+(\.\d+)?$/.test(v))v=Number(v)
-      evaluateField(normalizeKeyName(m[1]),v,m[1].trim())
+      evaluateField(normalizeKeyName(m[1]),v,m[1].trim(),proofAllowed)
     }
     if(/truncat|incomplete|已截断|内容截断|结果截断|被截断|partial results?|部分结果|结果不完整/i.test(t))reasons.push('导出文本带截断标记')
     if(/(omitted|remaining|skipped|excluded|missing)(_count|Count)?\s*[:：=]?\s*[1-9]\d*/i.test(t)
@@ -1403,15 +1540,18 @@ export function assessLatentExport(raw){
     if(/^(warning|警告)\b\s*[:：]/im.test(t))reasons.push('导出文本带警告提示')
     const showing=t.match(/(?:showing|displaying|显示|展示)\s*(?:first\s*|前\s*)?(\d+)\s*(?:of|\/\s*共?|共|，共)\s*(\d+)/i)
     if(showing&&Number(showing[1])<Number(showing[2]))reasons.push('导出只显示 '+showing[1]+'/'+showing[2]+' 条')
-    if(showing&&Number(showing[1])>=Number(showing[2])&&Number(showing[2])>0)proof=true
+    if(proofAllowed&&showing&&Number(showing[1])>=Number(showing[2])&&Number(showing[2])>0)proof=true
     const page=t.match(/第\s*(\d+)\s*页\s*[/／共，,]\s*(?:共\s*)?(\d+)\s*页/)
       ||t.match(/page\s*(\d+)\s*(?:of|\/)\s*(\d+)/i)
     if(page&&Number(page[2])>1)reasons.push('导出是分页结果（第 '+page[1]+'/'+page[2]+' 页）')
-    if(page&&Number(page[2])===1&&Number(page[1])===1)proof=true
-    if(/还有更多|更多结果未|more results? (available|remain)|additional results?/i.test(t))
+    if(proofAllowed&&page&&Number(page[2])===1&&Number(page[1])===1)proof=true
+    if(/还有更多|更多(结果|页面|记录)未|more (results?|pages?|records?) (available|remain)|additional (results?|pages?|records?)/i.test(t))
       reasons.push('导出文本提示还有更多内容')
+    const httpCode=t.match(/\bhttp\s*[:：]?\s*(\d{3})\b/i)
+    if(httpCode&&(Number(httpCode[1])===206||Number(httpCode[1])>=400))
+      reasons.push('导出文本带 HTTP 状态码 '+httpCode[1]+'，不完整')
     for(const m of t.matchAll(/(?:共|total(?: count| of)?\s*[:：=]?)\s*(\d+)\s*(?:条|memories|records?|results?)/gi))
-      totals.push(Number(m[1]))
+      totals.push({n:Number(m[1]),proofAllowed})
   }
   const COLLECTION_KEYS=['records','items','results','memories','facts','unresolved','notes','threads','recent','entries','rows','memory_records','recent_memories','search_results','all_memories','memory_list','record_list']
   const WRAPPER_KEYS=['content','result','structured_content','data','output','payload','response']
@@ -1424,21 +1564,29 @@ export function assessLatentExport(raw){
     return [...BODY_FIELDS,'title'].some(k=>typeof value[k]==='string'&&value[k].trim())
       ||(value.id!==undefined&&keys.some(k=>['level','privacy','category','scope','lifecycle','state'].includes(k)))
   }
-  // context: envelope 信封层（元数据算数）/ collection 集合（条目是记录）
-  // / block content 块位置（白名单只认 text/无 type）
-  // / record 记录行（同名字段不冒充信封证据，也不算反证）
+  // context: envelope 信封/包装层 / meta meta/pagination 层
+  // / collection 集合（条目是记录）/ block content 块位置。
+  // 证明力只限信封/meta/pagination/包装层：未知嵌套对象
+  // （extra/settings 等）、集合条目、文本块自带字段一律
+  // proofAllowed=false，只认反证不认证明；反证全域算数，
+  // 记录行自身字段除外（completed/error 是记录字段）。
   const scan=(value,depth,context,proofAllowed=true)=>{
     if(value===null||value===undefined||depth>10)return
-    if(typeof value==='string'){if(context!=='record')scanText(value);return}
+    if(typeof value==='string'){
+      if(context==='collection')scanText(value,false)
+      else scanText(value,proofAllowed)
+      return
+    }
     if(Array.isArray(value)){
-      for(const v of value)scan(v,depth+1,context==='envelope'?'collection':context,proofAllowed)
+      for(const v of value)scan(v,depth+1,context,proofAllowed)
       return
     }
     if(typeof value!=='object')return
     const keys=Object.keys(value).map(normalizeKeyName)
     const hasCollection=keys.some(k=>COLLECTION_KEYS.includes(k)||WRAPPER_KEYS.includes(k))
     const blockType=str(value.type).toLowerCase().replace(/-/g,'_')
-    if(blockType==='error'||truthyFlag(value.isError)||truthyFlag(value.is_error)){
+    if(blockType==='error'||truthyFlag(value.isError)||truthyFlag(value.is_error)
+      ||truthyFlag(value.hasError)||truthyFlag(value.has_error)){
       reasons.push('导出工具返回错误');return
     }
     // 块白名单：content 位置只认 text/无 type，未知块类型判不准；
@@ -1447,47 +1595,69 @@ export function assessLatentExport(raw){
     if((context==='block'&&blockType&&blockType!=='text')||NON_TEXT_BLOCK_TYPES.has(blockType)){
       reasons.push('导出含非文本块（'+blockType+'），其中内容未解析，判不准是否全量');return
     }
-    if(blockType==='text'){
-      // 文本块只扫它的文本（可能是 JSON 信封）；块上自带的
-      // complete/meta 等字段不冒充信封证据。
-      if(typeof value.text==='string')scanText(value.text)
-      if(typeof value.content==='string')scanText(value.content)
+    if(blockType==='text'||context==='block'){
+      // 文本块：文本本身是主载荷（可带完整性键值行/JSON 信封）；
+      // 块上自带字段（error/warning/complete/meta 等）不冒充
+      // 信封证明，但 error 等反证全域算数（P0-4）。
+      for(const [k,v] of Object.entries(value)){
+        const key=normalizeKeyName(k)
+        if(key==='type')continue
+        if((key==='text'||key==='content')&&typeof v==='string'){scanText(v,proofAllowed);continue}
+        evaluateField(key,v,k,false)
+        if(COLLECTION_KEYS.includes(key))scan(v,depth+1,'collection',false)
+        else if(META_KEYS.includes(key))scan(v,depth+1,'meta',false)
+        else if(WRAPPER_KEYS.includes(key))scan(v,depth+1,'envelope',false)
+        else if(v&&typeof v==='object')scan(v,depth+1,'envelope',false)
+        else if(typeof v==='string'&&!completenessKeyKind(key)){
+          const parsed=parseMaybeJson(v)
+          if(parsed&&typeof parsed==='object')scan(parsed,depth+1,'envelope',false)
+          else if(![...BODY_FIELDS,'title'].includes(k))scanText(v,false)
+        }
+      }
       return
     }
-    // 记录行判定优先于深度：顶层单条/数组条目/带 meta 的记录里
-    // completed/error/meta 都是记录字段，绝不冒充信封证据。
-    if(context==='record'||(!hasCollection&&isRecordLike(value)))return
+    // 记录行判定优先于深度：顶层单条/集合条目/带 meta 的记录里
+    // completed/error/meta 都是记录字段，绝不冒充信封证据，
+    // 也不算反证。
+    if(!hasCollection&&isRecordLike(value))return
     for(const [k,v] of Object.entries(value)){
       const key=normalizeKeyName(k)
       evaluateField(key,v,k,proofAllowed)
-      // 嵌套扫描：集合条目按记录、content 按块、包装按信封；
-      // meta 只在带集合的信封上才有证明力（反证仍认）。
-      if(COLLECTION_KEYS.includes(key))scan(v,depth+1,'collection',proofAllowed)
+      if(COLLECTION_KEYS.includes(key))scan(v,depth+1,'collection',false)
       else if(key==='content')scan(v,depth+1,'block',proofAllowed)
       else if(META_KEYS.includes(key)){
+        // meta/pagination 只在带集合的信封上才有证明力；
+        // meta 内再嵌 meta/pagination 保持同一证明力，
+        // 未知层里进来的 meta 证明力已是 false 不复活。
+        const metaProof=context==='meta'?proofAllowed:proofAllowed&&hasCollection
         if(typeof v==='string'){
           const parsedMeta=parseMaybeJson(v)
-          if(parsedMeta&&typeof parsedMeta==='object')scan(parsedMeta,depth+1,'envelope',proofAllowed&&hasCollection)
-          else{const before=proof;scanText(v);if(!(proofAllowed&&hasCollection))proof=before}
+          if(parsedMeta&&typeof parsedMeta==='object')scan(parsedMeta,depth+1,'meta',metaProof)
+          else scanText(v,metaProof)
         }
-        else scan(v,depth+1,'envelope',proofAllowed&&hasCollection)
+        else scan(v,depth+1,'meta',metaProof)
       }
       else if(WRAPPER_KEYS.includes(key)){
-        if(typeof v==='string')scanText(v);else scan(v,depth+1,'envelope',proofAllowed)
+        if(typeof v==='string')scanText(v,proofAllowed)
+        else scan(v,depth+1,'envelope',proofAllowed)
       }
-      else if(v&&typeof v==='object')scan(v,depth+1,'envelope',proofAllowed)
-      else if(typeof v==='string'){
+      else if(v&&typeof v==='object')scan(v,depth+1,'envelope',false)
+      else if(typeof v==='string'&&!completenessKeyKind(key)){
         const parsed=parseMaybeJson(v)
-        if(parsed&&typeof parsed==='object')scan(parsed,depth+1,'envelope',proofAllowed)
+        if(parsed&&typeof parsed==='object')scan(parsed,depth+1,'envelope',false)
+        else if(![...BODY_FIELDS,'title','type'].includes(k))scanText(v,false)
       }
     }
   }
   scan(raw,0,'envelope')
-  const total=totals.length?totals[0]:null
+  const total=totals.length?totals[0].n:null
   if(totals.length){
-    if(new Set(totals).size>1)reasons.push('导出多个总数互相矛盾（'+[...new Set(totals)].join('/')+'），判不准')
+    const values=[...new Set(totals.map(t=>t.n))]
+    if(values.length>1)reasons.push('导出多个总数互相矛盾（'+values.join('/')+'），判不准')
     else if(total>extracted)reasons.push('导出总数 '+total+' 条，实际解析 '+extracted+' 条，未取全')
-    else if(total===extracted&&extracted>0)proof=true
+    // 总数吻合只在信封/meta/包装层才证明；未知嵌套里的 total
+    // 吻合不证明（只在对不上时作反证，上面已处理）。
+    else if(total===extracted&&extracted>0&&totals.some(t=>t.proofAllowed))proof=true
     else if(total<extracted)reasons.push('导出总数 '+total+' 与解析条数 '+extracted+' 对不上，判不准')
   }
   for(const n of counts)

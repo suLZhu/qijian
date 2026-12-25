@@ -136,34 +136,81 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
     return perPerson.get(person)
   }
   const decodeSuffix = suffix => { try { return decodeURIComponent(suffix) } catch { return suffix } }
-  const addEntries = (person, list) => {
+  // per-person 值字符串化抢救：快照 memory={'assistant-a':'[{...L3...}]'}
+  // 这类形态旧实现把整段 JSON 串当一条 L1 正文迁入，私密降级泄漏。
+  // addMap/addEntries 每层先 parseMaybeJson 再分拣；JSON 形但解析
+  // 不出的字符串绝不按 L1 原文落库，明示未抢救。
+  const jsonLike = v => typeof v === 'string' && /^[[{"]/.test(v.trim())
+  const addEntries = (person, list, label = '旧记忆') => {
+    const parsed = parseMaybeJson(list)
+    if (typeof list === 'string' && parsed && typeof parsed === 'object')
+      warn(label + '（' + person + '）字符串化，已抢救解析并迁入 core')
+    list = parsed
     if (typeof list === 'string') {
+      if (jsonLike(list)) {
+        warn(label + '（' + person + '）字符串化无法解析，未抢救到其中记忆，未按原文迁入')
+        return
+      }
       if (list.trim()) bucket(person).entries.push({ text: list.trim(), lifecycle: 'active' })
       return
     }
     if (Array.isArray(list)) {
-      for (const row of list) {
-        if (typeof row === 'string') { if (row.trim()) bucket(person).entries.push({ text: row.trim() }) }
+      for (const rawRow of list) {
+        const row = parseMaybeJson(rawRow)
+        if (typeof rawRow === 'string' && row && typeof row === 'object')
+          warn(label + '（' + person + '）条目字符串化，已抢救解析并迁入 core')
+        if (typeof row === 'string') {
+          if (jsonLike(row)) warn(label + '（' + person + '）条目字符串化无法解析，未抢救到该条记忆，未按原文迁入')
+          else if (row.trim()) bucket(person).entries.push({ text: row.trim() })
+        }
+        else if (Array.isArray(row)) addEntries(person, row, label)
         else if (row && typeof row === 'object') bucket(row.person || row.assistantId || person).entries.push(row)
       }
       return
     }
     if (list && typeof list === 'object') {
-      if (Array.isArray(list.records)) addEntries(person, list.records)
-      else bucket(person).entries.push(list)
+      for (const key of ['records', 'entries', 'items', 'memories', 'results']) {
+        const collection = parseMaybeJson(list[key])
+        if (Array.isArray(collection)) { addEntries(person, collection, label); return }
+      }
+      // 无正文/等级字段、值全是集合形态的对象是嵌套 per-person map
+      const bodyKeys = ['text', 'content', 'memory', 'note', 'body', 'detail', 'description', 'value', 'name', 'quote', 'excerpt', 'snippet', 'title', 'id', 'level', 'privacyLevel', 'privacy', 'category', 'scope', 'visibility', 'lifecycle']
+      if (!bodyKeys.some(k => list[k] !== undefined)
+        && Object.values(list).length
+        && Object.values(list).every(v => v && (typeof v === 'object' || jsonLike(v))))
+        { addMap(list, label); return }
+      bucket(person).entries.push(list)
     }
   }
-  const addMap = map => {
-    if (Array.isArray(map)) { for (const row of map) if (row && typeof row === 'object') addEntries(row.person || row.assistantId || 'assistant-unknown', [row]); return }
+  const addMap = (map, label = '旧记忆') => {
+    map = parseMaybeJson(map)
+    if (Array.isArray(map)) {
+      for (const rawRow of map) {
+        const row = parseMaybeJson(rawRow)
+        if (row && typeof row === 'object' && !Array.isArray(row))
+          addEntries(row.person || row.assistantId || 'assistant-unknown', [row], label)
+        else if (typeof row === 'string' && row.trim() && !jsonLike(row))
+          addEntries('assistant-unknown', row, label)
+        else if (jsonLike(rawRow))
+          warn(label + '条目字符串化无法解析，未抢救到该条记忆，未按原文迁入')
+      }
+      return
+    }
     if (!map || typeof map !== 'object') return
-    if (Array.isArray(map.records)) { addEntries('assistant-unknown', map.records); return }
-    for (const [person, value] of Object.entries(map)) addEntries(person, value)
+    const records = parseMaybeJson(map.records)
+    if (Array.isArray(records)) { addEntries('assistant-unknown', records, label); return }
+    for (const [person, value] of Object.entries(map)) {
+      const parsedValue = parseMaybeJson(value)
+      if (typeof value === 'string' && parsedValue && typeof parsedValue === 'object')
+        warn(label + ' per-person 字符串化（' + person + '），已抢救解析并迁入 core')
+      addEntries(person, parsedValue, label)
+    }
   }
-  addMap(parseJson(memoryBackup))
-  if (serverMemory) addMap(parseJson(serverMemory))
-  addMap(parseJson(restored['ai-home.local.memoryRecords']))
-  addMap(parseJson(restored['ai-home.memoryEntries']))
-  addMap(parseJson(restored['ai-home.memory']))
+  addMap(parseJson(memoryBackup), '记忆备份')
+  if (serverMemory) addMap(parseJson(serverMemory), '服务器记忆')
+  addMap(parseJson(restored['ai-home.local.memoryRecords']), '旧记忆键 ai-home.local.memoryRecords')
+  addMap(parseJson(restored['ai-home.memoryEntries']), '旧记忆键 ai-home.memoryEntries')
+  addMap(parseJson(restored['ai-home.memory']), '旧记忆键 ai-home.memory')
   // 快照内旧字段（memory/memoryEntries 是 per-person map 真实形状）。
   // 快照 core/identityCard/memory 各层字符串化同抢救口径：旧实现
   // snapshot.memoryCore[person] 是字符串就整份跳过、墓碑静默丢，
@@ -179,7 +226,7 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
       if (typeof rawMap === 'string')
         warn('快照 ' + field + ' 字符串化，' + (parsedMap && typeof parsedMap === 'object'
           ? '已抢救解析并迁入 core' : '无法解析，未抢救到其中记忆'))
-      addMap(parsedMap)
+      addMap(parsedMap, '快照 ' + field)
     }
     if (snapshot.memoryCore !== undefined) {
       const containerStringified = typeof snapshot.memoryCore === 'string'
