@@ -8,7 +8,7 @@
 // 落盘仍是下载/栖间/ 下的 .json（原生桥只认 .json 文本）：束文件
 // {format:'qijian-backup-bundle', categories:{chat:{hash,rawBytes,gzBytes,
 // data:base64(gzip(JSON))}}}。旧三档快照 .json 不动，照常兼容恢复。
-import { BACKUP_KINDS, isDiagnosticLocalKey, parseBackup, validateRestoreCoreKeys } from './backups.mjs'
+import { BACKUP_EXPORT_CONTRACT, BACKUP_KINDS, backupFutureVersion, isDiagnosticLocalKey, parseBackup, validateRestoreCoreKeys } from './backups.mjs'
 import { attachBackupManifest, canonicalJson, verifyBackupManifest } from './backupManifest.mjs'
 import { yieldToMain } from './perfYield.mjs'
 import { guardCorruptOverwrite, isCorruptBackupKey, parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
@@ -257,18 +257,28 @@ export async function buildBundle({ mode, date = new Date(), categories, onProgr
       + ',"rawBytes":' + rawBytes + ',"gzBytes":' + gzBytes + ',"data":"' + data + '"}')
   }
   if (!packedParts.length) throw new Error('没有可备份的分类')
-  return '{"app":"qijian","format":' + JSON.stringify(BACKUP_BUNDLE_FORMAT) + ',"version":1'
+  return '{"app":"qijian","format":' + JSON.stringify(BACKUP_BUNDLE_FORMAT) + ',"version":' + BACKUP_BUNDLE_VERSION
     + ',"mode":' + JSON.stringify(mode) + ',"date":' + JSON.stringify(backupDateKey(date))
     + ',"createdAt":' + JSON.stringify(date.toISOString())
     + ',"categories":{' + packedParts.join(',') + '}}'
 }
 
+export const BACKUP_BUNDLE_VERSION = BACKUP_EXPORT_CONTRACT.bundleWriteVersion
+// 束版本迁移（阶段0）：无 version/0 归一为 1；未来版本返回 null，
+// 调用方按不可恢复处理，绝不误解新格式。束内分类 payload 另走
+// parseBackup 的迁移链。
+export function migrateBundleVersion(bundle) {
+  if (!bundle || typeof bundle !== 'object') return null
+  const version = bundle.version === undefined || bundle.version === null ? 0 : bundle.version
+  if (!Number.isInteger(version) || version < 0 || version > BACKUP_BUNDLE_VERSION) return null
+  return version === BACKUP_BUNDLE_VERSION ? bundle : { ...bundle, version: BACKUP_BUNDLE_VERSION, migratedFromVersion: version }
+}
 export function parseBundle(text) {
   let bundle
   try { bundle = JSON.parse(String(text || '')) } catch { return null }
   if (!bundle || bundle.app !== 'qijian' || bundle.format !== BACKUP_BUNDLE_FORMAT
     || !bundle.categories || typeof bundle.categories !== 'object') return null
-  return bundle
+  return migrateBundleVersion(bundle)
 }
 export function isBundleText(text) { return parseBundle(text) !== null }
 
@@ -525,6 +535,8 @@ export async function verifyCompleteBackupFile(name, read) {
   let back
   try { back = read(name) } catch { return 'unknown' }
   if (!back?.ok || typeof back.content !== 'string') return 'unknown'
+  // 未来版本不是损坏：标 unknown 受轮换保护，降级旧版不删新版备份。
+  if (backupFutureVersion(back.content)) return 'unknown'
   try {
     const bundle = parseBundle(back.content)
     if (bundle) {

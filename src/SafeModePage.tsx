@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import './StartupErrorBoundary.css'
 import { isLocalMode } from './apiBase.mjs'
-import { localKeysForRestore, parseBackup, backupFileName, BACKUP_DIR_LABEL } from './backups.mjs'
+import { backupFutureVersion, localKeysForRestore, parseBackup, backupFileName, BACKUP_DIR_LABEL } from './backups.mjs'
 import { attachBackupManifest, verifyBackupManifest } from './backupManifest.mjs'
 import { bundleModeFromName, decodeBundle, isCompleteBackupName, isCompleteBundleCategories, mergeCategoryPayloads, parseBundle, saveVerifiedBackupFile } from './backupPlan.mjs'
 import { buildBackupPayload, savePreRestoreBackup } from './backupService.mjs'
@@ -114,6 +114,8 @@ export default function SafeModePage() {
     try {
       const read = readBackupFile(file.name)
       if (!read?.ok) throw new Error(read?.error || '读取备份失败')
+      const future = backupFutureVersion(String(read.content || ''))
+      if (future) throw new Error('不支持此版本的备份文件：来自更新版本的栖间（备份版本 ' + future + '），请先升级栖间，未修改本机数据')
       const bundle = parseBundle(String(read.content || ''))
       if (bundle && !isCompleteBundleCategories(bundle.categories))
         throw new Error('这份束文件分类不齐（每日增量），不是完整恢复点，安全模式不恢复；请正常打开后在备份中心恢复本次变化。')

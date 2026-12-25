@@ -23,7 +23,7 @@ import { chooseDialog, confirmDialog } from './uiDialog'
 import { vectorStore } from './vectorRecall.mjs'
 import {
   BACKUP_DIR_LABEL, BACKUP_KINDS, backupKind, backupFileName, kindFromFileName,
-  localKeysForRestore, parseBackup, summarizeBackup,
+  backupFutureVersion, localKeysForRestore, parseBackup, summarizeBackup,
 } from './backups.mjs'
 import { backupFilesAvailable, deleteBackupFile, listBackupFiles, listBackupFilesStrict, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
 import { syncVendorProfiles, type Vendor } from './vendors.mjs'
@@ -440,6 +440,8 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   }
 
   async function handleRestoreText(text: string, kindId: string, sourceName: string) {
+    const future = backupFutureVersion(text)
+    if (future) throw new Error('不支持此版本的备份文件：来自更新版本的栖间（备份版本 ' + future + '），请先升级栖间，未修改本机数据')
     const bundle = parseBundle(text)
     if (bundle) {
       // 新束文件：分项入口选的只恢复对应分类，整体入口恢复束内全部分类。
@@ -651,6 +653,8 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     try {
       const read = readBackupFile(entry.name)
       if (!read?.ok) throw new Error(read?.error || '读取备份失败')
+      const future = backupFutureVersion(String(read.content || ''))
+      if (future) throw new Error('不支持此版本的备份文件：来自更新版本的栖间（备份版本 ' + future + '），请先升级栖间，未修改本机数据')
       const bundle = parseBundle(String(read.content || ''))
       if (!bundle) throw new Error('这不是新版分类备份文件')
       if (categoryId) {

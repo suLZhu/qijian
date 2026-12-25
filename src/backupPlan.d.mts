@@ -22,6 +22,8 @@ export function bundleFileName(mode: string, date?: Date): string
 export function bundleModeFromName(name: string): string
 export function isAutoBackupName(name: string): boolean
 export function buildBundle(options: { mode: string; date?: Date; categories: Record<string, any> }): Promise<string>
+export const BACKUP_BUNDLE_VERSION: number
+export function migrateBundleVersion(bundle: any): any
 export function parseBundle(text: string): any
 export function isBundleText(text: string): boolean
 export function decodeBundleCategory(bundle: any, categoryId: string): Promise<any>

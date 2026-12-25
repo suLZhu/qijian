@@ -1,5 +1,8 @@
 export const BACKUP_APP: string
 export const BACKUP_VERSION: number
+export const BACKUP_EXPORT_CONTRACT: Readonly<{writeVersion:number;readableVersions:readonly number[];oldBackupsRestorable:boolean;weeklyFullKinds:readonly string[];weeklyFullCategories:readonly string[];weeklyFullTextOnly:boolean;weeklyFullExcludes:readonly string[];weeklyFullIncludesRosterIdentity:boolean;bundleWriteVersion:number;excludedFromNewBackup:readonly string[];imagePool:Readonly<{dirLabel:string;nomedia:boolean;dedup:string;incremental:boolean}>}>
+export function migrateBackupPayload(payload: any): any
+export function backupFutureVersion(text: string): number
 export const BACKUP_DIR_LABEL: string
 export type BackupKind = { id: string; label: string; prefix: string; desc: string; keys?: string[]; all?: boolean; serverKeys?: boolean; serverMemory?: boolean; serverMcp?: boolean }
 export const BACKUP_KINDS: BackupKind[]

@@ -10,6 +10,47 @@ import { RELAY_LEDGER_KEY, sanitizeRelayLedgerBackupValue } from './relayLedger.
 
 export const BACKUP_APP = 'qijian'
 export const BACKUP_VERSION = 1
+// 阶段0保险（formal-adjust）：导出契约冻结。写出仍为 v1、形状不变；
+// 读入走版本迁移链，旧备份永久可恢复，未来版本明示拒绝、绝不误恢复。
+// 新备份方向（后续阶段落地，阶段0不改导出内容）：每周全量只备文字
+// 聊天+记忆；图片进隐藏文件夹去重池增量追加；MCP/世界书/模型不备。
+export const BACKUP_EXPORT_CONTRACT = Object.freeze({
+  writeVersion: BACKUP_VERSION,
+  readableVersions: Object.freeze([0, 1]),
+  oldBackupsRestorable: true,
+  weeklyFullKinds: Object.freeze(['chat', 'memory']),
+  weeklyFullCategories: Object.freeze(['chat', 'memory']),
+  // 周全量文字口径：聊天只带文字与图片引用，附件字节不进周全量（走图片池）；
+  // 记忆不带 memoryModels（整理模型配置属模型类，不备）；助手名册最小身份
+  // （id/名字/头像）必须随周全量走，否则按助手恢复无从落点——其余设置不备。
+  weeklyFullTextOnly: true,
+  weeklyFullExcludes: Object.freeze(['attachments', 'ai-home.memoryModels', 'ai-home.memoryModels.']),
+  weeklyFullIncludesRosterIdentity: true,
+  bundleWriteVersion: 1,
+  excludedFromNewBackup: Object.freeze(['models', 'world', 'mcp']),
+  imagePool: Object.freeze({ dirLabel: '下载/栖间/图片/', nomedia: true, dedup: 'sha256', incremental: true }),
+})
+const BACKUP_MIGRATORS = {
+  // v0：无 version 字段的早期备份。只补齐信封默认值，不动 data 内容，
+  // 清单哈希只算 data 段，迁移不破校验。
+  // 只补信封版本，绝不碰 data：补段会破清单段落比对与束分类哈希。
+  0: payload => ({ ...payload, version: 1, migratedFromVersion: 0 }),
+}
+export function migrateBackupPayload(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('不是栖间的备份文件')
+  let version = payload.version
+  if (version === undefined || version === null) version = 0
+  if (!Number.isInteger(version) || version < 0) throw new Error('备份文件版本号无效，未恢复')
+  if (version > BACKUP_VERSION) throw new Error('不支持此版本的备份文件：来自更新版本的栖间（备份版本 ' + version + '），当前版本无法恢复，请先升级栖间，未修改本机数据')
+  let current = payload
+  while (version < BACKUP_VERSION) {
+    const migrate = BACKUP_MIGRATORS[version]
+    if (!migrate) throw new Error('不支持此版本的备份文件，未恢复')
+    current = migrate(current)
+    version = current.version
+  }
+  return current
+}
 export const BACKUP_DIR_LABEL = '下载/栖间/'
 const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.chatStorage.v1','ai-home.local.stateStorage.v1','ai-home.local.stateStorageError','ai-home.local.stateStorageNewer.v1','ai-home.local.heavyVersions.v1','ai-home.local.restoreMirrorCommit.v1','ai-home.local.assistantRosterMeta.v1','ai-home.local.restoreJournal.v1','ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key','ai-home.douyin.auth'])
 // 诊断/调试数据不进常规备份：记忆调试面板存的是原始查询与召回片段
@@ -237,12 +278,22 @@ export function parseBackup(text) {
   try { payload = JSON.parse(String(text || '')) } catch { throw new Error('备份文件不是有效的 JSON') }
   if (!payload || typeof payload !== 'object' || payload.app !== BACKUP_APP) throw new Error('不是栖间的备份文件')
   if (!backupKind(payload.kind)) throw new Error('备份类型无法识别')
-  if (payload.version !== BACKUP_VERSION) throw new Error('不支持此版本的备份文件')
-  if (!payload.data || typeof payload.data !== 'object') throw new Error('备份内容为空')
-  return payload
+  if (!payload.data || typeof payload.data !== 'object' || Array.isArray(payload.data)) throw new Error('备份内容为空')
+  return migrateBackupPayload(payload)
+}
+
+// 文本是不是未来版本备份（束或裸 payload）：是则返回其版本号，否则 0。
+// 调用方据此明示「请升级」，轮换扫描据此标 unknown 不删，绝不当损坏。
+export function backupFutureVersion(text) {
+  let parsed
+  try { parsed = JSON.parse(String(text || '')) } catch { return 0 }
+  if (!parsed || parsed.app !== BACKUP_APP) return 0
+  const version = parsed.version
+  return Number.isInteger(version) && version > BACKUP_VERSION ? version : 0
 }
 
 export function makeBackupEnvelope(kindId, local, server = {}, date = new Date()) {
+  if (BACKUP_VERSION !== BACKUP_EXPORT_CONTRACT.writeVersion) throw new Error('备份导出契约漂移：写出版本与冻结契约不一致')
   return {
     app: BACKUP_APP,
     kind: kindId,
