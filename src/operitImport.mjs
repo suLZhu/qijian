@@ -1,7 +1,7 @@
 // Read only the public Operit Android JSON export models, never a full device
 // snapshot. Upstream: OperitChatArchive.kt v2, MemoryExportModel.kt v1.0.
 import { isPrivateMemory } from './memoryPrivacy.mjs'
-import { appendRecord } from './memoryCore.mjs'
+import { appendRecordsBatch } from './memoryCore.mjs'
 import { readCoreState, saveCoreState } from './memoryCoreStore.mjs'
 
 export const OPERIT_MAX_FILE_BYTES = 24 * 1024 * 1024
@@ -168,19 +168,18 @@ export function appendOperitChats(current, person, imported) {
 // Operit 记忆导入进 core 唯一源：legacyId 去重、销毁墓碑拦截（appendRecord 内置）。
 export function importOperitMemories(person, imported, storage) {
   if (!person) throw new Error('请选择要导入的助手。')
-  let state = readCoreState(person, storage)
-  let added = 0
+  const state = readCoreState(person, storage)
+  const optsList = []
   for (const row of imported || []) {
     const text = [row.title, row.content].filter(Boolean).join('：').trim()
     if (!text) continue
-    const result = appendRecord(state, {
+    optsList.push({
       text, summary: String(row.title || '').slice(0, 200),
       level: isPrivateMemory(row) ? 'L3' : 'L1',
       legacyId: row.id, at: Date.parse(row.createdAt || '') || undefined, by: 'operit-import',
     })
-    state = result.state
-    if (result.record && !result.deduped) added++
   }
-  saveCoreState(person, state, storage)
-  return { added, skipped: (imported || []).length - added }
+  const result = appendRecordsBatch(state, optsList)
+  saveCoreState(person, result.state, storage)
+  return { added: result.added, skipped: (imported || []).length - result.added }
 }
