@@ -174,8 +174,8 @@ const LIST_PREFIX_SRC='(?:[-•*·]\\s+|\\d{1,3}\\s*[.、)]\\s*|[（(]\\d{1,3}[�
 // 上下文，结束私密段但原文保留，纯结构符号才剥。正文里
 // 提及标记（前方有正文句）不是标记，不升不剥不丢。
 const CN_ORDINAL_SRC=String.raw`[一二三四五六七八九十百千万亿零〇两甲乙丙丁戊己庚辛壬癸廿卅壹贰叁肆伍陆柒捌玖拾佰仟萬億]`
-const TEMPORAL_RE=new RegExp(String.raw`^(?:(?:昨天|今天|明天|前天|后天|今晚|昨晚|明晚)(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜)?|(?:上|下|本)(?:周|星期)[一二三四五六日天](?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|(?:上|下|本)个月(?:\p{N}{1,2}[日号])?|(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜)(?:(?:\p{N}+|${CN_ORDINAL_SRC}+)[点时](?:半|(?:\p{N}+|${CN_ORDINAL_SRC}+)分)?)?|(?:\p{N}+|${CN_ORDINAL_SRC}+)[点时](?:半|(?:\p{N}+|${CN_ORDINAL_SRC}+)分)?|\p{N}{1,2}:\p{N}{2}分?|\p{N}{4}[-/.]\p{N}{1,2}[-/.]\p{N}{1,2}|\p{N}{1,2}/\p{N}{1,2}|(?:\p{N}{4}年)?\p{N}{1,2}月(?:\p{N}{1,2}[日号])?(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|\p{N}{4}年|\p{N}{1,2}号|${CN_ORDINAL_SRC}+月${CN_ORDINAL_SRC}+[日号](?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|(?:正月|腊月|冬月|${CN_ORDINAL_SRC}+月)(?:初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅|${CN_ORDINAL_SRC}+[日号]?)?|(?:周|星期)[一二三四五六日天](?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅)`,'u')
-const NUMBER_RE=new RegExp(String.raw`^(?:第\s*(?:\p{N}+(?:\.\p{N}+)?|${CN_ORDINAL_SRC}+)\s*(?:[\p{Script=Han}]{1,3})?\s*[.、．):：]?|(?:卷|篇|章|节|部|集|回|附录)\s*(?:\p{N}+|${CN_ORDINAL_SRC}+|[A-Za-zＡ-Ｚａ-ｚ])|(?:上|中|下)(?:篇|卷|部|集)|(?:其[一二三四五六七八九十]|首先|其次|再次|最后)\s*[、.．:：]?|(?:[Nn][Oo]|[Ii]tem|[Pp]art|[Cc]hapter|[Ss]ection|[Pp]age)\s*\.?\s*\p{N}+|§\s*\p{N}+(?:\.\p{N}+)?|[A-Za-zＡ-Ｚａ-ｚ]\s*[-.]\s*\p{N}+|\p{N}+\s*-\s*\p{N}+|\p{N}+(?:[.．]\p{N}+)+(?:[.、．)]|(?=\s))|\p{N}+(?:[.．](?!\p{N})|[、)])|\p{No}+|[A-Za-zＡ-Ｚａ-ｚ]{1,4}\s*[.、．)]|${CN_ORDINAL_SRC}+\s*[、.．)])`,'u')
+const TEMPORAL_RE=new RegExp(String.raw`^(?:(?:昨天|今天|明天|前天|后天|今晚|昨晚|明晚)(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜)?|(?:上|下|本)(?:周|星期)(?:[一二三四五六日天])?(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|周末|礼拜[一二三四五六日天]|(?:\p{N}+|${CN_ORDINAL_SRC}+)(?:天|周|星期|个月|月|年)(?:前|后)|(?:月底|月初|月末|年底|年初|年末)|(?:明年|去年|今年)(?:\p{N}{1,2}月(?:\p{N}{1,2}[日号])?)?|(?:上|下|本)个月(?:\p{N}{1,2}[日号])?|(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜)(?:(?:\p{N}+|${CN_ORDINAL_SRC}+)[点时](?:半|(?:\p{N}+|${CN_ORDINAL_SRC}+)分)?)?|(?:\p{N}+|${CN_ORDINAL_SRC}+)[点时](?:半|(?:\p{N}+|${CN_ORDINAL_SRC}+)分)?|\p{N}{1,2}:\p{N}{2}(?:\s*(?:am|pm|AM|PM)|分)?|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|January|February|March|April|June|July|August|September|October|November|December)\s+\p{N}{1,2}(?:st|nd|rd|th)?(?:,\s*\p{N}{4})?|\p{N}{4}[-/.]\p{N}{1,2}[-/.]\p{N}{1,2}|\p{N}{1,2}/\p{N}{1,2}|(?:\p{N}{4}年)?\p{N}{1,2}月(?:\p{N}{1,2}[日号])?(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|\p{N}{4}年|\p{N}{1,2}号|${CN_ORDINAL_SRC}+月${CN_ORDINAL_SRC}+[日号](?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|(?:农历)?(?:正月|腊月|冬月|${CN_ORDINAL_SRC}+月)(?:初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅|${CN_ORDINAL_SRC}+[日号]?)?|(?:周|星期)[一二三四五六日天](?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅)`,'u')
+const NUMBER_RE=new RegExp(String.raw`^(?:第\s*(?:\p{N}+(?:\.\p{N}+)?|${CN_ORDINAL_SRC}+)\s*(?:[\p{Script=Han}]{1,3})?\s*[.、．):：]?|(?:卷|篇|章|节|部|集|回|附录)\s*(?:\p{N}+|${CN_ORDINAL_SRC}+|[A-Za-zＡ-Ｚａ-ｚ])|(?:上|中|下)(?:篇|卷|部|集)|(?:序章|番外篇|番外|前言|后记|尾声|外传|序言|引言|结语|附录)|(?:其[一二三四五六七八九十]|首先|其次|再次|最后)\s*[、.．:：]?|(?:[Nn][Oo]|[Ii]tem|[Pp]art|[Cc]hapter|[Ss]ection|[Pp]age|[Vv]olume|[Ee]pisode|[Vv]ol|[Ee]p|[Cc]h)\s*\.?\s*\p{N}+|[A-Za-zＡ-Ｚａ-ｚ]{1,3}\p{N}+(?=\s|[:：])|§\s*\p{N}+(?:\.\p{N}+)?|[A-Za-zＡ-Ｚａ-ｚ]\s*[-.]\s*\p{N}+|\p{N}+\s*-\s*\p{N}+|\p{N}+(?:[.．]\p{N}+)+(?:[.、．)]|(?=\s))|\p{N}+(?:[.．](?!\p{N})|[、)])|\p{No}+|[A-Za-zＡ-Ｚａ-ｚ]{1,4}\s*[.、．)]|${CN_ORDINAL_SRC}+\s*[、.．)])`,'u')
 const BARE_NUMBER_RE=/^\p{N}+/u
 const CODE_TOKEN_RE=/^(?=[A-Za-z0-9._-]*\d)[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*/
 const BRACKET_PAIRS={'[':']','［':'］','【':'】','{':'}','（':'）','(':')','「':'」','『':'』','《':'》','〈':'〉','〔':'〕','〖':'〗','«':'»','‹':'›','“':'”','‘':'’','<':'>'}
@@ -194,35 +194,62 @@ const j=s.indexOf(close,i+1)
 if(j>i&&j-i<=32&&isMarkerContent(s.slice(i+1,j)))return{index:i,end:j+1}
 }
 if(s[i]==='"'||s[i]==="'"){
+// JSON 值位置的引号等级（"level":"L3" / ["L3"]）不是标记
+const before=s.slice(0,i).trimEnd()
+if(!/[:[,{]$/.test(before)){
 const j=s.indexOf(s[i],i+1)
 if(j>i&&j-i<=32&&isMarkerContent(s.slice(i+1,j)))return{index:i,end:j+1}
 }
 }
+for(const delim of['**','__','~~','==','``','*','_','~','`']){
+if(s.startsWith(delim,i)){
+const j=s.indexOf(delim,i+delim.length)
+if(j>i&&j-i<=40&&isMarkerContent(s.slice(i+delim.length,j)))return{index:i,end:j+delim.length}
+}
+}
+const bare=s.slice(i,i+24).match(/^(?:私密|高度私密|仅自己可见|仅本人可见|L3|l3_intimate)(?:\s*[:：]|\s+(?=[\p{L}\p{N}]))/u)
+// 字段提及 level: L3 是等级 不是标记（等级：L3 私密事仍升）
+if(bare&&!/(?:privacyLevel|privacy_level|level)\s*[:=]\s*$/.test(s.slice(0,i))
+&&(i===0||/[\s\-•*·+>【\[（(「『《〈#:]/.test(s[i-1])))return{index:i,end:i+bare[0].length}
+}
 return null
 }
-const scanLabelPhrase=(s,pos)=>{
+// 普通结束侧标签收紧（与私密前缀侧故意不对称）：对话续行
+// 「他说：/晏未晞说：」不是普通标签行，切了就是泄漏。
+// 只认标签词/结构复合标签/短编号标签。
+const ordinaryLabelOk=(phrase,mode)=>{
+if(mode!=='ordinary')return true
+const p=String(phrase??'').trim()
+if(/(?:说|问|道|喊|答|告诉|提到|said|asked)$/i.test(p)&&p.length>1)return false
+if(/(?:备注|重要|记录|说明|摘要|总结|便条|线索|未解决|记忆|画像|日期|时间|地点|人物|事件|状态|等级|分类|标签|标题|内容|正文|note|important|record|summary|date|time|title|status|level)/i.test(p))return true
+if(/^(?:他|她|它|我|你|您|咱|谁)$/.test(p))return false
+if(/^[\p{L}\p{N}]{1,2}$/u.test(p))return true
+if(/[/\u3010\u3011《》[\]（）()，、+#]/.test(p)&&p.length<=24)return true
+return false
+}
+const scanLabelPhrase=(s,pos,mode)=>{
 const rest=s.slice(pos,pos+56)
 // 冒号标签：Important note: / 备注（重要）：/ 备注/重要：
 const colon=rest.search(/[:：]/)
 if(colon>0&&colon<=48){
 const phrase=rest.slice(0,colon)
-if(/^[\p{L}\p{N}][\p{L}\p{N} _\-/·&'’（）()「」]{0,47}$/u.test(phrase)
-&&!/^\p{N}{1,2}$/u.test(phrase.trim()))
+if(/^[\p{L}\p{N}][\p{L}\p{N} _\-/·&'’（）()「」\u3010\u3011《》[\]，、+#]{0,47}$/u.test(phrase)
+&&!/^\p{N}{1,2}$/u.test(phrase.trim())&&ordinaryLabelOk(phrase,mode))
 return{end:pos+colon+1,kind:'label',strip:false}
 }
 // 破折/表格标签：备注 - / 备注— / 备注| / Important note -
-const dash=rest.match(/^([\p{L}\p{N}][\p{L}\p{N} _/·&'’]{0,31}?)\s*[-—–|]\s*/u)
-if(dash&&dash[1].trim()&&!/^\p{N}+$/u.test(dash[1].trim()))
+const dash=rest.match(/^([\p{L}\p{N}][\p{L}\p{N} _/·&'’（）()「」\u3010\u3011《》[\]，、+#]{0,31}?)\s*[-—–|]\s*/u)
+if(dash&&dash[1].trim()&&!/^\p{N}+$/u.test(dash[1].trim())&&ordinaryLabelOk(dash[1],mode))
 return{end:pos+dash[0].length,kind:'label',strip:false}
 return null
 }
-const scanStructuralToken=(s,pos,mode,prev)=>{
+const scanStructuralToken=(s,pos,mode)=>{
 const rest=s.slice(pos,pos+128)
 let m
 // HTML 标签
 if((m=rest.match(/^<[^>\n]{1,80}>/)))return{end:pos+m[0].length,kind:'html',strip:true}
 // 强调/引号标签：**备注** / *备注* / __备注__ / "备注"（后须有正文）
-for(const delim of['**','__','~~','*','`','"',"'"]){
+for(const delim of['**','__','~~','==','``','*','_','~','`','"',"'"]){
 if(rest.startsWith(delim)){
 const close=rest.indexOf(delim,delim.length)
 if(close>delim.length&&close<=48&&(mode==='private'||rest.slice(close+delim.length).trim()))
@@ -234,19 +261,19 @@ return{end:pos+delim.length,kind:'emphasis',strip:delim!=='"'&&delim!=="'" }
 // 成对括号标签（含任务框/脚注/括号编号的剥离口径）
 const closeBracket=BRACKET_PAIRS[s[pos]]
 if(closeBracket){
-const j=s.indexOf(closeBracket,pos+1)
-if(j>pos&&j-pos<=82){
-const content=s.slice(pos+1,j)
-const after=s[j+1]||''
+const j=s.slice(pos+1,pos+84).indexOf(closeBracket);const jj=j<0?-1:pos+1+j
+if(jj>pos&&jj-pos<=82){
+const content=s.slice(pos+1,jj)
+const after=s[jj+1]||''
 const isTask=/^\s*[^\s\d\p{Script=Han}]?\s*$/u.test(content)&&s[pos]==='['
 const isFootnote=/^\^[^\s]+$/.test(content)
 const isParenNumber=/^(?:\p{N}+|[A-Za-zＡ-Ｚａ-ｚ]{1,4}|[一二三四五六七八九十百千万亿零〇两甲乙丙丁戊己庚辛壬癸廿卅壹贰叁肆伍陆柒捌玖拾佰仟萬億]+)$/u.test(content.trim())
 &&(s[pos]==='（'||s[pos]==='(')
 const isDigitLabel=/^\d+$/.test(content.trim())
 // - [5]续行：数字括号粘连续行不是普通结构行
-if(mode==='ordinary'&&isDigitLabel&&prev&&after&&!/\s/.test(after))return null
-if(mode==='ordinary'&&j===s.length-1)return{end:pos+1,kind:'wrapper',strip:false}
-return{end:j+1,kind:isTask||isFootnote?'task':'label',
+if(mode==='ordinary'&&isDigitLabel&&after&&!/\s/.test(after))return null
+if(mode==='ordinary'&&jj===s.length-1)return{end:pos+1,kind:'wrapper',strip:false}
+return{end:jj+1,kind:isTask||isFootnote?'task':'label',
 strip:isTask||isFootnote||isParenNumber}
 }
 }
@@ -283,7 +310,7 @@ if((m=rest.match(BARE_NUMBER_RE)))return{end:pos+m[0].length,kind:'bareNumber',s
 // 代码 token（私密前缀认：v2 / abc123）
 if(mode==='private'&&(m=rest.match(CODE_TOKEN_RE)))return{end:pos+m[0].length,kind:'code',strip:true}
 // 冒号/破折标签短语
-const label=scanLabelPhrase(s,pos)
+const label=scanLabelPhrase(s,pos,mode)
 if(label)return label
 // 强调开符号：__普通 / ~~普通 / `普通
 if((m=rest.match(/^(?:__+|~~+|`+)/)))return{end:pos+m[0].length,kind:'emphasis',strip:true}
@@ -1581,7 +1608,11 @@ function balancedJsonAt(text,start){
       continue
     }
     if(ch==='"')inString=true
-    else if(ch==='{'||ch==='[')stack.push(ch==='{'?'}':']')
+    else if(ch==='{'||ch==='['){
+      // 病理深嵌（截断 JSON 连开万个括号）早退，防 O(n²) 假死
+      if(stack.length>256)return{overflow:true,end:i}
+      stack.push(ch==='{'?'}':']')
+    }
     else if(ch==='}'||ch===']'){
       if(stack.pop()!==ch)return null
       if(!stack.length){
@@ -1592,12 +1623,16 @@ function balancedJsonAt(text,start){
   return null
 }
 function extractEmbeddedJson(text){
-  const segments=[];let i=0
+  const segments=[];let i=0,scanned=0
+  const lastClose=Math.max(text.lastIndexOf('}'),text.lastIndexOf(']'))
   while(i<text.length){
     const brace=text.indexOf('{',i),bracket=text.indexOf('[',i)
     const start=brace<0?bracket:bracket<0?brace:Math.min(brace,bracket)
-    if(start<0)break
+    if(start<0||start>lastClose)break
     const found=balancedJsonAt(text,start)
+    if(found?.overflow)break
+    scanned+=text.length-start
+    if(scanned>4000000)break
     if(found&&found.value&&typeof found.value==='object'){
       segments.push({start,end:found.end,value:found.value});i=found.end
     }else i=start+1
@@ -1638,7 +1673,7 @@ const structuredTextLike=text=>{
     ||/^[{}[\],\s]+$/.test(t)
     ||/^\s*\[\s*"(?:[^"\n]*"\s*,\s*$|[^"\n]*$)/m.test(t)
     ||/^\s*L3(?:_intimate)?(?:\s|[:：])/m.test(t)
-    ||/(?:privacyLevel|privacy_level|level)\s*[:=]\s*"?L3\b/.test(t)
+    ||/(?:privacyLevel|privacy_level|level)\s*[:=]\s*"L3"\s*[,}]/.test(t)
 }
 // harvest 行碎片守卫同口径：只丢真 JSON 碎片行（孤括号/[{
 // {"key"/"key":/数组字符串元素残段 "x",），纯文本行照常保留。

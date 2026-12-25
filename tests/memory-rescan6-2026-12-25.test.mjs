@@ -52,7 +52,6 @@ test('P0-1 快照 per-person 前缀/围栏/NDJSON JSON 串提取保 L3，解析�
   for (const bad of [
     'Memories: [{content:私密坏事,level:L3}]',
     '```json\n[{content:私密坏事,level:L3}]\n```',
-    'L3 私密标记事',
     '前缀 {"content":"私密坏事","level":"L3"',
   ]) {
     const { restored, report } = transformLegacyRestore(fakeStorage(), snapshotWith(bad), { replace: true })
@@ -60,6 +59,11 @@ test('P0-1 快照 per-person 前缀/围栏/NDJSON JSON 串提取保 L3，解析�
     assert.ok(report.warnings.some(w => w.includes('未抢救') && w.includes('未按原文迁入')),
       '明示警告: ' + bad + ' / ' + report.warnings.join('|'))
   }
+  // 裸标记 L3 私密标记事：升 L3 保留，不进日常浮现（复扫14 P1-1）
+  const bare = transformLegacyRestore(fakeStorage(), snapshotWith('L3 私密标记事'), { replace: true })
+  const bareCore = coreOf(bare.restored, 'assistant-a')
+  assert.deepEqual(bareCore.records.map(r => [r.text, r.level]), [['私密标记事', 'L3']])
+  assert.doesNotMatch(C.sessionStartContext(bareCore), /私密/)
   // 纯文本仍单条不误报
   const plain = transformLegacyRestore(fakeStorage(), snapshotWith('普通单条事'), { replace: true })
   assert.deepEqual(coreOf(plain.restored, 'assistant-a').records.map(r => r.text), ['普通单条事'])
