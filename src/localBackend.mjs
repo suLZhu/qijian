@@ -9,6 +9,7 @@ import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot,
 import {markStateReadDelivered, readLocalState, readLocalStateSync, stripMirroredHeavyFields, writeLocalState} from './idbStateStore.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { readDestroyedIntercept, interceptDestroyedResult } from './destroyPropagation.mjs'
+import { parseLatentHarvest, assessLatentExport } from './memoryCore.mjs'
 import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
 import { normalizeMcpHeaders } from './mcpCredentials.mjs'
 import { startLocalAgentRun, listLocalAgentRuns, getLocalAgentRun, cancelLocalAgentRun, subscribeLocalAgentEvents, isLocalAgentBusy } from './localAgentRuns.mjs'
@@ -1043,8 +1044,9 @@ export async function localHandle(path, init) {
 
     // ── Latent 一次性导入（harvest）：只读工具拼凑取回云端内容。
     // people 以连接存量 assistantTokens 为准，不硬编码助手 id；
-    // 拼凑检索无法证明全量：complete 只在有全量导出工具且成功时为
-    // true，其余一律 complete=false + incompleteReasons 明示，前端
+    // 拼凑检索无法证明全量：complete 只在导出工具过完整性判据
+    // （分页/截断/总数核对，判不准不完整）时为 true，其余一律
+    // complete=false + incompleteReasons 明示，前端
     // 导入落盘后必须经用户二次确认放弃未取回部分才删连接。
     // 0 条/空文本不算成功：整体 0 条直接失败不删连接。
     if (p === '/api/memory/latent-import' && method === 'POST') {
@@ -1056,14 +1058,9 @@ export async function localHandle(path, init) {
         return json(502, { error: 'Latent 连接里没有任何助手的 token，导入未完成，连接未删除' })
       const people = {}
       const incompleteReasons = []
-      const meaningfulText = value => {
-        if (typeof value === 'string') return value.trim().length >= 4
-        if (Array.isArray(value)) return value.some(meaningfulText)
-        if (value && typeof value === 'object')
-          return ['text','content','fact','summary','statement','records','items','results','memories','facts']
-            .some(key => meaningfulText(value[key]))
-        return false
-      }
+      // 有效内容按解析出的真实条数算：噪声行（No memories found/
+      // 标题/截断提示）与空文本解析 0 条，不绕过 0 条守卫。
+      const meaningfulText = value => parseLatentHarvest([value]).length > 0
       try {
         for (const person of connectionPeople) {
           const token = row.assistantTokens[person].trim()
@@ -1086,10 +1083,18 @@ export async function localHandle(path, init) {
             results.push({ _qijianHarvest: mark, result: raw })
             return raw
           }
-          // 全量导出工具（若服务端提供）是唯一完整性判据
+          // 全量导出工具（若服务端提供）也要过完整性判据：分页/
+          // 截断/总数对不上/判不准一律不完整，走前端二次确认，
+          // 返回了内容不等于全量，绝不据此自动删连接。
           const exportName = ['latent_export','latent_list_all','latent_list','latent_dump','latent_backup'].find(n => byName.has(n))
           if (exportName) {
-            try { const raw = await harvest(exportName, {}, { tool: exportName, export: true }); if (meaningfulText(raw)) stats.exportTool = exportName; else stats.failures.push(exportName + ' 返回空内容，不算全量导出') }
+            try {
+              const raw = await harvest(exportName, {}, { tool: exportName, export: true })
+              const assessed = assessLatentExport(raw)
+              stats.exportAssessment = assessed
+              if (assessed.complete) stats.exportTool = exportName
+              else stats.exportIncomplete = assessed.reasons
+            }
             catch (error) { stats.failures.push(exportName + ': ' + (error.message || '失败')) }
           }
           if (byName.has('latent_session_start')) {
@@ -1123,7 +1128,8 @@ export async function localHandle(path, init) {
           stats.meaningfulResults = meaningful
           if (!meaningful) incompleteReasons.push(person + ' 本次取回 0 条有效内容')
           if (stats.failures.length) incompleteReasons.push(person + ' 部分工具失败：' + stats.failures.join('；'))
-          if (!stats.exportTool) incompleteReasons.push(person + ' 只能拼凑检索（session_start+关键词搜索），无法证明云端全量已取回')
+          if (stats.exportIncomplete?.length) incompleteReasons.push(person + ' 导出不完整：' + stats.exportIncomplete.join('；'))
+          else if (!stats.exportTool) incompleteReasons.push(person + ' 只能拼凑检索（session_start+关键词搜索），无法证明云端全量已取回')
           people[person] = { results, stats }
         }
       } catch (error) {

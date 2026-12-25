@@ -12,7 +12,8 @@ import { PULSE_SURFACE_STORAGE_KEY, pulseSurfacesForRestore, notifyPulseSurfaceC
 import { WORKFLOW_STORAGE_KEY, workflowsForRestore } from './workflows.mjs'
 import { LIFE_EVENT, LIFE_STORAGE_PREFIX, lifeStateForRestore } from './autonomyLife.mjs'
 import { acquireRestoreWriteGate, beginRestoreJournal, clearRestoreJournal, markRestoreCommittedAwaitingReload, orphanRestoreJournal } from './restoreWriteGate.mjs'
-import { isCorruptBackupKey } from './corruptBackup.mjs'
+import { isCorruptBackupKey, preserveCorruptRawDetailed } from './corruptBackup.mjs'
+import { recordUserNotice } from './safeMode.mjs'
 
 const SNAPSHOT_KEY = 'ai-home.local.state'
 // 销毁拦截指纹（Latent 活副本拦截）与销毁标记同级：恢复永不删、
@@ -35,15 +36,49 @@ export function mergeDestroyedInterceptRestore(storage, restored) {
 const LEGACY_LOCAL_KEYS = ['ai-home.local.memoryRecords', 'ai-home.memoryEntries', 'ai-home.memory']
 const LEGACY_PREFIXES = ['ai-home.midTermMemory.', 'ai-home.profileTraits.', 'ai-home.memoryAuto', 'ai-home.memoryModels', 'ai-home.destroyedIntercept.', 'ai-home.injectionCooldown', 'ai-home.vectorFullSync.', 'ai-home.repeatedMentionScan.', 'ai-home.memoryDebug.', 'ai-home.latentWindow.']
 const parseJson = raw => { try { return typeof raw === 'string' ? JSON.parse(raw) : raw } catch { return null } }
+const isPlain = v => !!v && typeof v === 'object' && !Array.isArray(v)
+// 当前 core/身份卡形状（与 memoryCoreStore 同口径，本地判定免环）：
+// 缺 records/fields 不算损坏——墓碑/rejected/禁用称呼仍要抢救 scrub；
+// 数组字段异形/解析失败才算损坏。
+const validCurrentCore = v => isPlain(v)
+  && ['records','unresolved','threads','notes','tombstones','rejected'].every(k => v[k] === undefined || Array.isArray(v[k]))
+  && (v.surfaced === undefined || isPlain(v.surfaced))
+const validCurrentIdentity = v => isPlain(v)
+  && (v.fields === undefined || isPlain(v.fields))
+  && ['bannedCallNames','history','proposals','migrationConflicts'].every(k => v[k] === undefined || Array.isArray(v[k]))
 
 // 旧备份改道：legacy 条目/中期{days}/画像{traits}/快照 memory map/
 // server.memory/销毁指纹/墓碑全部迁入 core，旧键从恢复集剔除不落回
 // 旧管线。merge 并集当前+恢复包；replace 回到那一天只用恢复包
 // （当前记录/身份不并入），但当前墓碑/rejected/销毁指纹/禁用称呼
 // 仍 scrub 恢复包，已销毁/已拒绝/禁用永不因 replace 复活。
+// 当前 core/身份卡损坏时恢复是修复手段，但不许静默覆盖：原文先
+// 保留到 .corrupt-backup + 诊断明示，可解析部分（墓碑/rejected/
+// 禁用）抢救出来 scrub 恢复包；解析不出的部分明示无法 scrub。
+// replace 时当前独有人（恢复包没有）core 同样保墓碑/rejected
+// 壳，不随删键整份丢掉。
 export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memoryTombstones, serverMemory, replace = false } = {}) {
   const restored = stripLatentFromLocalMap({ ...restoredIn })
-  const report = { migrated: 0, conflicts: [], people: [] }
+  const report = { migrated: 0, conflicts: [], people: [], warnings: [] }
+  const warn = message => { report.warnings.push(message); recordUserNotice(message, '备份恢复') }
+  // 读当前值：损坏保留原文+明示，返回可抢救的解析对象（或 null）
+  const readCurrent = (key, validate, label) => {
+    let raw = null
+    try { raw = storage?.getItem(key) } catch { raw = null }
+    if (raw === null || raw === undefined || raw === '') return null
+    let parsed = null, ok = true
+    try { parsed = JSON.parse(raw) } catch { ok = false }
+    if (ok && parsed === null) return null
+    if (ok && !validate(parsed)) ok = false
+    if (!ok) {
+      const detail = preserveCorruptRawDetailed(storage, key, raw)
+      warn(label + '当前数据损坏（' + key + '）' + (detail.preserved
+        ? '，原文已保留到 ' + detail.backupKey
+        : '，原文未能保留，恢复覆盖当前键后无法找回') +
+        (isPlain(parsed) ? '；可解析的墓碑/禁用部分已抢救并 scrub 恢复内容' : '；原文无法解析，其中墓碑/禁用无法抢救 scrub，请留意已销毁内容可能需重新销毁'))
+    }
+    return isPlain(parsed) ? parsed : null
+  }
   const perPerson = new Map()
   const bucket = person => {
     if (!perPerson.has(person)) perPerson.set(person, { entries: [], summaries: [], traits: [], destroyedPrints: [], destroyedIds: [], tombstones: [] })
@@ -123,29 +158,35 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
       if (t.fingerprint || t.norm) bucket(person).tombstones.push({ fingerprint: t.fingerprint, norm: t.norm, prints: t.prints, legacyId: t.legacyId || t.id })
     }
   // core 合并：merge=当前+恢复包+legacy；replace=恢复包+legacy，
-  // 当前只贡献墓碑/rejected scrub，不贡献记录。
+  // 当前只贡献墓碑/rejected scrub，不贡献记录。当前归属一律全枚举
+  // （含 replace 时恢复包没有的独有人/unknown/已移除）：独有人
+  // 记录随 replace 删，但墓碑/rejected 壳保留，不整份丢销毁标记。
   const corePersons = new Set([...perPerson.keys()])
-  for (const key of Object.keys(restored)) if (key.startsWith('ai-home.memoryCore.')) corePersons.add(key.slice('ai-home.memoryCore.'.length))
-  if (!replace) {
-    try {
-      for (let i = 0; i < (storage?.length || 0); i++) {
-        const key = storage.key(i)
-        if (key?.startsWith('ai-home.memoryCore.')) corePersons.add(key.slice('ai-home.memoryCore.'.length))
-      }
-    } catch { /* ignore */ }
+  const addCoreKey = key => {
+    if (!key?.startsWith('ai-home.memoryCore.')) return
+    const person = key.slice('ai-home.memoryCore.'.length)
+    if (person && !isCorruptBackupKey(key)) corePersons.add(person)
   }
+  for (const key of Object.keys(restored)) addCoreKey(key)
+  try {
+    for (let i = 0; i < (storage?.length || 0); i++) addCoreKey(storage.key(i))
+  } catch { /* 枚举失败至少保恢复包与指纹归属 */ }
   for (const person of corePersons) {
-    const current = parseJson(storage?.getItem('ai-home.memoryCore.' + person))
-    const incoming = parseJson(restored['ai-home.memoryCore.' + person])
+    const current = readCurrent('ai-home.memoryCore.' + person, validCurrentCore, '记忆')
+    const incomingRaw = parseJson(restored['ai-home.memoryCore.' + person])
+    const incoming = isPlain(incomingRaw) ? incomingRaw : null
     let merged
     if (replace) {
-      merged = mergeCoreStates(incoming?.records ? incoming : null, null)
-      if (current?.records) {
+      merged = mergeCoreStates(incoming, null)
+      if (current) {
         merged = mergeCoreStates(merged, { records: [], unresolved: [], threads: [], notes: [],
-          tombstones: current.tombstones || [], rejected: current.rejected || [], surfaced: {} })
+          tombstones: Array.isArray(current.tombstones) ? current.tombstones : [],
+          rejected: Array.isArray(current.rejected) ? current.rejected : [], surfaced: {} })
       }
     } else {
-      merged = mergeCoreStates(current?.records ? current : null, incoming?.records ? incoming : null)
+      // 不以 records 字段为门槛：只有墓碑/rejected 的当前 core
+      // 同样并入 scrub，缺字段不等于没销毁标记。
+      merged = mergeCoreStates(current, incoming)
     }
     const b = perPerson.get(person)
     if (b && (b.entries.length || b.summaries.length || b.traits.length || b.destroyedPrints.length || b.destroyedIds.length || b.tombstones.length)) {
@@ -155,27 +196,31 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
       report.migrated += b.entries.length
       report.conflicts.push(...migrated.conflicts)
     }
-    if (merged && (merged.records?.length || merged.tombstones?.length || incoming || (!replace && current))) {
+    if (merged && (merged.records?.length || merged.tombstones?.length || merged.rejected?.length || incoming || (!replace && current))) {
       restored['ai-home.memoryCore.' + person] = JSON.stringify(merged)
       report.people.push(person)
     } else if (replace) {
       delete restored['ai-home.memoryCore.' + person]
     }
   }
-  // 身份卡：merge=当前+恢复包；replace=恢复包（当前禁用称呼仍并入防复活）
-  const currentCard = parseJson(storage?.getItem('ai-home.identityCard'))
-  const incomingCard = parseJson(restored['ai-home.identityCard'])
+  // 身份卡：merge=当前+恢复包；replace=恢复包（当前禁用称呼仍并入
+  // 防复活）。当前卡损坏保留原文+明示，可解析的禁用抢救 scrub；
+  // 不以 fields 为门槛，只有禁用称呼的卡同样算数。
+  const currentCard = readCurrent('ai-home.identityCard', validCurrentIdentity, '身份卡')
+  const incomingCardRaw = parseJson(restored['ai-home.identityCard'])
+  const incomingCard = isPlain(incomingCardRaw) ? incomingCardRaw : null
+  const currentBanned = Array.isArray(currentCard?.bannedCallNames) ? currentCard.bannedCallNames : []
   let card = replace
-    ? mergeIdentityCards(incomingCard?.fields ? incomingCard : null,
-        currentCard?.bannedCallNames?.length ? { fields: {}, bannedCallNames: currentCard.bannedCallNames, history: [], proposals: [] } : null).card
-    : mergeIdentityCards(currentCard?.fields ? currentCard : null, incomingCard?.fields ? incomingCard : null).card
+    ? mergeIdentityCards(incomingCard,
+        currentBanned.length ? { fields: {}, bannedCallNames: currentBanned, history: [], proposals: [] } : null).card
+    : mergeIdentityCards(currentCard, incomingCard).card
   const restoredUserSettings = parseJson(restored['ai-home.userSettings'])
   const userSettings = restoredUserSettings || (replace ? null : parseJson(storage?.getItem('ai-home.userSettings')))
   if (userSettings && typeof userSettings === 'object') {
     const migratedCard = migrateIdentityFromUserSettings(userSettings).card
     if (migratedCard) card = mergeIdentityCards(card, migratedCard).card
-    if (replace && currentCard?.bannedCallNames?.length) {
-      card.bannedCallNames = [...new Set([...card.bannedCallNames, ...currentCard.bannedCallNames])]
+    if (replace && currentBanned.length) {
+      card.bannedCallNames = [...new Set([...card.bannedCallNames, ...currentBanned])]
       if (card.bannedCallNames.includes(card.fields.callName)) card.fields.callName = ''
     }
     // userSettings 冻结头像-only
@@ -323,6 +368,9 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
   restored = transformed.restored
   if (transformed.report.migrated || transformed.report.conflicts.length)
     console.warn('[backup] 旧记忆已迁入 core：' + transformed.report.migrated + ' 条，冲突 ' + transformed.report.conflicts.length)
+  // 当前 core/身份卡损坏等警告已进诊断（recordUserNotice），
+  // 这里再明示一遍不静默覆盖。
+  for (const warning of transformed.report.warnings || []) console.warn('[backup] ' + warning)
   // replace：当前有、备份里没有的整体备份键要删（凭证/诊断/备份计划
   // 状态不在 wholeBackupKey 内，不动）。重镜像键连 IDB 缓存一起删，
   // 旧值捕获供回滚。

@@ -160,12 +160,16 @@ return { result: walk(result), hit}
 // ── 本地副本清理 ────────────────────────────────────────────────────
 
 // 发现本机全部 core 归属（销毁要 scrub 所有人，群聊相通不能留副本）。
+// 含 assistant-unknown 与已移除助手残留 core；损坏保留键不是归属。
 export function discoverCorePersons(storage = defaultStorage()) {
   const people = new Set()
   try {
     for (let i = 0; i < (storage?.length || 0); i++) {
       const key = storage.key(i)
-      if (key?.startsWith('ai-home.memoryCore.')) people.add(key.slice('ai-home.memoryCore.'.length))
+      if (!key?.startsWith('ai-home.memoryCore.')) continue
+      const person = key.slice('ai-home.memoryCore.'.length)
+      if (person && !person.endsWith('.corrupt-backup') && !person.endsWith('.corrupt-backup.prev'))
+        people.add(person)
     }
   } catch { /* 枚举失败只 scrub 已知 person */ }
   return [...people]
@@ -177,7 +181,9 @@ export async function propagateDestroy(person, record, { storage = defaultStorag
   const failures = []
   const phrases = destroyedPhrases(record)
   const prints = destroyedFingerprints(record)
-  const targets = [...new Set([person, ...(people || discoverCorePersons(storage))].filter(Boolean))]
+  // 调用方传的当前名单不作数全集：并入本机全扫，unknown/已移除
+  // 助手的残留 core 同样 scrub+登记墓碑，不留副本复活。
+  const targets = [...new Set([person, ...(people || []), ...discoverCorePersons(storage)].filter(Boolean))]
   for (const target of targets) {
     try {
       let state = readCoreState(target, storage)

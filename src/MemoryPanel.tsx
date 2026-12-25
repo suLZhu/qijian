@@ -9,7 +9,7 @@ import { readVectorConfig, writeVectorConfig } from './vectorRecall.mjs'
 import {
   setIdentityField, banCallName, revertIdentityField, decideProposal,
   unresolvedOp, addNote, cleanupRecord, restoreRecord, fingerprint,
-  migrateLegacyToCore, parseLatentHarvest, enforceCoreCaps,
+  migrateLegacyToCore, parseLatentHarvest, enforceCoreCaps, countLatentLanded,
 } from './memoryCore.mjs'
 import {
   readIdentityCard, saveIdentityCard, readCoreState, saveCoreState,
@@ -124,7 +124,6 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
       for(const personId of returnedPeople){
         const raw=data.people[personId]
         const parsed={records:parseLatentHarvest(raw.results||raw)}
-        totalImported+=parsed.records.length
         const before=readCoreState(personId)
         const migrated=migrateLegacyToCore({latentRecords:parsed.records,existing:before})
         const saved=saveCoreState(personId,migrated.state)
@@ -133,7 +132,11 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
         try{ back=JSON.parse(localStorage.getItem(coreKey(personId))||'null') }catch{ back=null }
         if(!back||!Array.isArray(back.records)||back.records.length!==saved.records.length)
           throw new Error('导入落盘回读校验失败（'+personId+'），连接未删除')
-        reports.push({person:personId,imported:parsed.records.length,conflicts:migrated.conflicts||[]})
+        // 计数按实际落 core 条数：噪声行已剔，被墓碑/rejected
+        // 拦截或 scrub 掉的不算导入，不绕 0 条守卫。
+        const landed=countLatentLanded(parsed.records,back)
+        totalImported+=landed
+        reports.push({person:personId,imported:landed,parsed:parsed.records.length,conflicts:migrated.conflicts||[]})
       }
       if(!totalImported)throw new Error('Latent 本次导入 0 条有效内容，连接未删除，可重试或放弃内容删除连接')
       const missing=assistants.map(a=>a.id).filter(id=>!returnedPeople.includes(id))
@@ -177,9 +180,9 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
       const parsed={records:parseLatentHarvest(JSON.parse(await file.text()))}
       if(!parsed.records.length)throw new Error('文件里没有可导入的记忆记录')
       const migrated=migrateLegacyToCore({latentRecords:parsed.records,existing:readCoreState(person)})
-      saveCoreState(person,migrated.state)
+      const saved=saveCoreState(person,migrated.state)
       setState(readCoreState(person))
-      setNotice('文件导入完成：'+parsed.records.length+' 条，冲突 '+JSON.stringify(migrated.conflicts||[]))
+      setNotice('文件导入完成：实际落库 '+countLatentLanded(parsed.records,saved)+'/'+parsed.records.length+' 条，冲突 '+JSON.stringify(migrated.conflicts||[]))
     }catch(e){ fail(e) } finally{ setBusy('') }
   }
 

@@ -40,6 +40,10 @@ export declare function mergeIdentityCards(a:any,b:any):any
 export declare function coreHistoryAllowed(state:any,message:any,opts?:any):boolean
 export declare function coreHistoryEpoch(state:any):string
 export declare function parseLatentHarvest(results:any):any[]
+export declare function isLatentNoiseLine(text:string):boolean
+export declare function countLatentLanded(parsedRecords:any[],coreState:any):number
+export declare function assessLatentExport(raw:any):{complete:boolean,reasons:string[],extracted:number,total:number|null}
+export declare function parseMaybeJson(v:any):any
 export declare function fingerprint(text:string):string
 export const CORE_CAPS:any
 export declare function summariesFromLegacyMidTerm(value:any):any[]
