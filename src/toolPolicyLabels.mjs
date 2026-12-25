@@ -34,7 +34,6 @@ const TOOL_PURPOSES = {
   ledger_add_entry: '共享记账 · 记一笔',
   ledger_list: '共享记账 · 查看账目',
   memory_search: '搜索长期记忆',
-  memory_add: '新增长期记忆',
   memory_session_start:'记忆 · 换窗召回',
   memory_correct: '记忆 · 撤回更正',
   memory_supersede: '记忆 · 变迁',

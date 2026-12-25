@@ -1,4 +1,4 @@
-export type MemorySourceConversation = {id:string;messages?:{id?:string;role?:string;content?:string;at?:number;createdAt?:string|number;nonFactual?:boolean}[];[key:string]:unknown}
+export type MemorySourceConversation = {id:string;messages?:{id?:string;role?:string;content?:string;at?:number|string;createdAt?:string|number;nonFactual?:boolean}[];[key:string]:unknown}
 import type { DreamSchedule } from './dreamRules.mjs'
 export type DreamMaterial = {kind:'chat'|'memory';sessionId?:string;id:string;role?:string;at:number;text:string;bucket?:string}
 export function dreamMaterialPool(conversations:MemorySourceConversation[],memories:unknown[],now:number,partition?:unknown):DreamMaterial[]

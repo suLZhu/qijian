@@ -26,7 +26,7 @@ test('顶部说明全中文，不再出现开发者术语', () => {
 
 test('工具 ID 保留，中文用途只作辅助；未登记工具不编造', () => {
   assert.equal(toolPurpose('memory_search'), '搜索长期记忆')
-  assert.equal(toolPurpose('memory_add'), '新增长期记忆')
+  assert.equal(toolPurpose('memory_append'), '记忆 · 写回')
   assert.equal(toolPurpose('worldbook_search'), '搜索世界书')
   assert.equal(toolPurpose('ledger_add'), '共享记账 · 记一笔')
   assert.equal(toolPurpose('workflow_create'), '安排后台工作流')

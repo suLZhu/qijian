@@ -225,7 +225,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
   }
 
   // 已知工具的策略编辑器（MCP 工具名按运行记录动态补充）。
-  const knownTools = ['memory_search', 'memory_add', 'worldbook_search','phone_widget_mount','chat_send_voice']
+  const knownTools = ['memory_search', 'memory_append', 'worldbook_search','phone_widget_mount','chat_send_voice']
   for (const log of logs) if (log.toolName && !knownTools.includes(log.toolName) && log.source !== 'mcp') knownTools.push(log.toolName)
   const policyTools = [...new Set([...knownTools, ...Object.keys(policies)])].slice(0, 12)
 

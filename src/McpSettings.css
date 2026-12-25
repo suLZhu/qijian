@@ -19,16 +19,13 @@
   color:var(--text-primary);
 }
 
-.qj-preview .resource-library .mcp-list-head:has(.mcp-notion-link),.qj-preview .resource-library .mcp-list-head:has(.mcp-latent-link) {
+.qj-preview .resource-library .mcp-list-head:has(.mcp-notion-link) {
   display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap;
 }
-.qj-preview .resource-library .mcp-notion-link,.qj-preview .resource-library .mcp-latent-link,
+.qj-preview .resource-library .mcp-notion-link,
 .qj-preview .resource-library .mcp-notion-status button {
   min-block-size:var(--ui-control-height,34px);margin:0;padding:0 var(--space-2);
   border:0;background-color:var(--transparent);color:var(--accent-color);white-space:nowrap;
-}
-.qj-preview .resource-library .mcp-tool-picker .mcp-card-row[data-latent] {
-  grid-template-columns:var(--space-6) minmax(0,1fr) var(--mcp-action-size) max-content var(--mcp-action-size);
 }
 .qj-preview .resource-library .mcp-notion-status { margin:var(--space-1) 0; }
 .qj-preview .resource-library .mcp-tool-picker .mcp-card-row{--mcp-action-size:28px;column-gap:2px}
@@ -50,16 +47,12 @@
   border:none;border-radius:2px;background-color:transparent;
   min-block-size:var(--ui-row-height);box-sizing:border-box;
 }
-.qj-preview .resource-library .mcp-tool-picker .mcp-card-row[data-latent]{
-  grid-template-columns:24px minmax(0,1fr) 44px max-content 36px;
-}
 .qj-preview .mcp-card-row :is(.mcp-card-edit,.mcp-card-delete) .ui-icon-image{inline-size:16px;block-size:16px}
 .mcp-list-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block-end:6px}
-.mcp-list-head :is(.mcp-notion-link,.mcp-latent-link){min-block-size:var(--ui-control-height)}
+.mcp-list-head .mcp-notion-link{min-block-size:var(--ui-control-height)}
 
 /* 213 连接/重新授权裸字按钮补断角框 */
-.mcp-notion-link,.mcp-latent-link{border:none;border-radius:2px;background-color:transparent;padding:0 10px;min-block-size:var(--ui-control-height,32px);cursor:pointer;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-.qj-preview .resource-library .mcp-card-row[data-latent] .mcp-latent-link{padding:0 8px}
+.mcp-notion-link{border:none;border-radius:2px;background-color:transparent;padding:0 10px;min-block-size:var(--ui-control-height,32px);cursor:pointer;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 
 /* 221 MCP 照世界书条目线条：断角细线框 + 6px 条间距（世界书 entry-card 同款），
    210 卡片化只去边框没补框，故行与行之间无任何线条。
@@ -76,9 +69,6 @@
   background-position:top center,bottom center,left center,right center;
   background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));
   background-repeat:no-repeat;
-}
-.qj-preview .resource-library .mcp-tool-picker .mcp-card-row[data-latent]{
-  grid-template-columns:24px minmax(0,1fr) 40px max-content 28px;
 }
 .qj-preview .mcp-card-row .mcp-card-enable{
   inline-size:40px;block-size:28px;display:grid;place-items:center;

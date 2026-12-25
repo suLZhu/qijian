@@ -122,12 +122,12 @@ import {loadChatMcpMount,formatChatMcpMount} from './chatMcpMount.mjs'
 const ToolDashboard = lazy(() => import('./ToolDashboard').then(module => ({ default: module.ToolDashboard })))
 const MemorySpace = lazy(() => import('./MemorySpace').then(module => ({ default: module.MemorySpace })))
 const MemoryPanel = lazy(() => import('./MemoryPanel').then(module => ({ default: module.MemoryPanel })))
-import { observeAuxiliaryRequest, resolveAuxiliarySlot } from './auxiliaryModel.mjs'
+import { observeAuxiliaryRequest, resolveAuxiliarySlot, noThinkingParams } from './auxiliaryModel.mjs'
 import { validateBackgroundOutput, validateBackgroundText, deliverValidatedBackgroundText, withBackgroundTimeout, readStreamChunkWithIdleTimeout, BACKGROUND_STREAM_IDLE_MS, nextBackgroundFailure, backgroundRetryGate } from './backgroundOutput.mjs'
 import { createChatStreamEndTracker, shouldResetStuckSend, runWithPipelineTimeout, STREAM_MAX_DELTA_CHARS, resolveMcpToolTimeoutMs } from './chatSendState.mjs'
 import { readVectorConfig, resolveVectorTarget, vectorModelKey, embedQuery, rerankDocuments, vectorStore, sharedVectorIndexer, syncVectorIndex, messageVectorItems, runHistoryPreRetrieval, canVectorizeQuery } from './vectorRecall.mjs'
 import {chooseChatLookupQuery,findOldChatHook} from './oldChatHooks.mjs'
-import { createMemoryRecallContext, allowsPrivateRecall, isPrivateMemory, hasPrivateMemorySource } from './memoryPrivacy.mjs'
+import { createMemoryRecallContext, allowsPrivateRecall, isPrivateMemory } from './memoryPrivacy.mjs'
 import { UiDialogHost } from './UiDialogHost'
 import { SystemSetupSheet } from './SystemSetupSheet'
 import { appendOperitChats, type OperitChat } from './operitImport.mjs'
@@ -2824,9 +2824,6 @@ export default function App() {
       // 粘性自然衰减，不再只增不减背着整套工具定义。
       if(adaptivePlan&&!options.agent)safeLocalSet(rememberedToolsKey,JSON.stringify(adaptivePlan.nextRemembered()))
       const initialMessageCount=requestMessages.length
-      // 最终请求文本快照：commit 时核对各路注入真进了请求（预算截掉不记账）。
-      const injectionSentText=requestMessages.map((message:any)=>typeof message.content==='string'?message.content
-        :Array.isArray(message.content)?message.content.map((part:any)=>part?.text||'').join('\n'):'').join('\n')
       let countedFollowupMessages=initialMessageCount
       const knownComponentCalls=new Set<string>()
       const toolBudget=createToolExecutionBudget({roundLimit:options.agent?.toolRoundLimit??chatPrefs.toolRoundLimit})
@@ -3534,7 +3531,6 @@ export default function App() {
       // Ordinary replies now use the same deduplicated native notification path as
       // proactive/task messages. The decision layer suppresses it only while the
       // exact conversation is visibly open; background/lock-screen/other-chat gets it.
-      if(answer.trim()&&continuityScope)rememberMemoryHandoff(localStorage,target,sendConversationId,userMessage)
       if((answer||voiceSent||widgetSent||imageSent) && !options.agent){
         // Do not defer the completed result behind the stream's save debounce.
         firstDirtyAtRef.current=Date.now()-CLOUD_FLUSH_MAX_MS
@@ -3914,7 +3910,7 @@ export default function App() {
     try{saveDiagLogs(localStorage,loadDiagLogs(localStorage).map(log=>log.id===id?{...log,routeTrace}:log))}catch{}
   }
 
-  async function requestAuxiliaryModel(target: string, body: {stream:boolean; temperature?:number; max_tokens?:number; messages:CircleRequestPart['messages'];tools?:CircleRequestPart['tools'];tool_choice?:'auto';thinking?:{type:string};enable_thinking?:boolean;reasoning_effort?:string}, preferred?: MemoryModelSlot, trigger = '辅助模型', signal?:AbortSignal,timing?:{timeZone:string;timeEnabled:boolean}): Promise<Response> {
+  async function requestAuxiliaryModel(target: string, body: {stream:boolean; temperature?:number; max_tokens?:number; messages:CircleRequestPart['messages'];tools?:CircleRequestPart['tools'];tool_choice?:'auto';thinking?:{type:string};enable_thinking?:boolean;reasoning_effort?:string}, preferred?: {vendorId:string;model:string}, trigger = '辅助模型', signal?:AbortSignal,timing?:{timeZone:string;timeEnabled:boolean}): Promise<Response> {
     const base = resolveModelConfig(bindings[target]?.modelProfileId || defaultModelId || '', modelProfiles, modelConfig[target] || {endpoint:'',model:''}, vendors)
     const slotCheck = resolveAuxiliarySlot(preferred, vendors)
     const chosen = slotCheck.vendor
@@ -4765,7 +4761,6 @@ export default function App() {
         ...(memoryContext?[{role:'system',content:memoryContext}]:[]),
         {role:'system',content:circleStickerPrompt(latestUser<0?'':recent[latestUser].text)},
       ]
-      const circleSentText=circleRequestMessages.map(message=>message.content).join('\n')
       const reply=await runCircleToolTurn({messages:circleRequestMessages,tools,signal:timed,roundLimit:prefs.toolRoundLimit,maxCalls:HISTORY_TOOL_LIMITS.callsPerTurn,
       plan:prefs.toolMountMode==='adaptive'&&tools.length?createChatToolMountPlan(tools,{text:history[history.findLastIndex(row=>row.authorId===null)]?.text||'',routes:mcp?.routes}):undefined,
       request:body=>requestAuxiliaryModel(target,{stream:false,max_tokens:450,...body},undefined,'三人群聊',timed,{timeZone,timeEnabled:false}),
@@ -5063,8 +5058,6 @@ export default function App() {
     if(isGomoku&&!board)return null
     if(isGomoku&&event.kind==='game_finished'){
       if(!board?.winner&&!board?.draw)return null
-      const result=board.draw?'和棋':board.winner==='black'?'黑方获胜':'白方获胜'
-      // Stable evidence text makes retries idempotent in both existing memory implementations.
     }
     if(isGomoku&&event.kind==='user_action'&&(board?.turn!=='white'||board.winner||board.draw))return null
     const card=characters[target]
@@ -6384,7 +6377,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
           <div className="resource-form-actions"><button type="submit" disabled={Boolean(gmailPhase)}>去 Google 授权</button></div>
         </form>}
         {gmailNative&&(gmailNote||gmailPhase)&&<p className="muted mcp-notion-status" role="status">{gmailNote || (gmailPhase==='waiting'?'在系统浏览器授权，再返回栖间。':gmailPhase==='opening'?'正在打开 Gmail 授权…':'正在验证 Gmail 连接…')} {['opening','waiting','exchanging'].includes(gmailPhase)&&<button type="button" onClick={cancelGmailAuth}>取消</button>}{gmailPhase==='retry'&&<button type="button" onClick={()=>void finishGmail()}>重试保存</button>}</p>}
-        {douyinLocal&&douyinFormOpen&&<form        {douyinLocal&&douyinFormOpen&&<form className="resource-form" onSubmit={connectDouyin}>
+        {douyinLocal&&douyinFormOpen&&<form className="resource-form" onSubmit={connectDouyin}>
           <small>抖音只读接入走开放平台官方授权：在 <a href="https://developer.open-douyin.com" target="_blank" rel="noreferrer">抖音开放平台</a> 建一个自己的网站/移动应用，配置 https 授权回调地址，申请 user_info、video.list 权限（搜索还要「抖音视频垂搜」权限），把 ClientKey、ClientSecret 和回调地址填下面，点「打开抖音授权页」登录确认，再把回调链接里的 code 粘回来。接上后助手能看账号信息、你自己发布的作品，搜索看权限批没批；发布和评论官方只给党政机关等主体，个人账号没有通道，所以没有这类工具。凭证和 token 只存本机、不进备份；access_token 15 天、refresh_token 30 天，到期前自动刷新，过期了回来重新授权。删除抖音卡片即断开并清除本机凭证。</small>
           <label>ClientKey<input value={douyinDraft.clientKey} onChange={e=>setDouyinDraft({...douyinDraft,clientKey:e.target.value})} placeholder="开放平台应用的 ClientKey" autoCapitalize="off" autoCorrect="off" spellCheck={false} required/></label>
           <label>ClientSecret<MaskedInput value={douyinDraft.clientSecret} onChange={e=>setDouyinDraft({...douyinDraft,clientSecret:e.target.value})} placeholder="开放平台应用的 ClientSecret" required/></label>
