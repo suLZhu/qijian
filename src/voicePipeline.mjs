@@ -1,3 +1,4 @@
+import {centralSet} from './centralWriteGate.mjs'
 // Voice-call pipeline helpers: sentence splitting, dynamic VAD, timing log.
 // Pure logic, unit-tested; VoiceCall/App wire it to real devices and models.
 
@@ -35,7 +36,7 @@ export function saveVoiceTiming(storage, summary) {
     const rows = JSON.parse(storage.getItem(VOICE_TIMING_KEY) || '[]')
     const list = Array.isArray(rows) ? rows : []
     list.push({ at: new Date().toISOString(), ...summary })
-    storage.setItem(VOICE_TIMING_KEY, JSON.stringify(list.slice(-20)))
+    centralSet(storage,VOICE_TIMING_KEY, JSON.stringify(list.slice(-20)))
   } catch { /* timing log must never break a call */ }
 }
 export function readVoiceTimings(storage) {

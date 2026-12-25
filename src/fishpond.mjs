@@ -1,7 +1,7 @@
-import {isRestoreWriteGateActive,isRestoreCommittedAwaitingReload,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {cleanupMessageText} from './messageCleanup.mjs'
 import {stripTagletCards} from './tagletCards.mjs'
 import {OVER_LIMIT_ACCEPT_FACTOR,gameWriteBudget,jsonSize,dropCountToFit,trimNotice,evictNotice,utf8ByteLength,createStorageNotice} from './gameQuota.mjs'
+import {centralSet,centralRemove,centralWriteError} from './centralWriteGate.mjs'
 
 // Local-only game. Never serialize its state into model history, tool metadata or recall.
 export const FISH_KEY='ai-home.fishpond.v1'
@@ -47,7 +47,7 @@ export function readFishState(storage=globalThis.localStorage){
   notice.observe(raw,trimNotice('鱼塘',normalized.parts))
   return normalized.state
 }
-function checkWrite(storage){if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(storage))throw Error('恢复尚未结束，鱼塘暂不能保存')}
+function checkWrite(storage){if(centralWriteError(storage))throw Error('恢复尚未结束，鱼塘暂不能保存')}
 function emit(detail){if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(FISH_EVENT,{detail}))}
 function write(storage,state,event,shrink=false){
   checkWrite(storage)
@@ -64,7 +64,7 @@ function write(storage,state,event,shrink=false){
     raw=JSON.stringify(next)
   }
   if(utf8ByteLength(raw)>budget)throw Error('鱼塘存档已达上限（四游戏总预算已满），请先整理其他游戏的旧记录，原存档保留')
-  storage.setItem(FISH_KEY,raw)
+  centralSet(storage,FISH_KEY,raw)
   // 主存档能写了，顺带把内存里的待结算槽落盘，防恢复后又重启丢失。
   const pending=readPendingSettlements(storage)
   if(pending.length)persistPendingSettlements(storage,pending)
@@ -175,8 +175,8 @@ function persistPendingSettlements(storage,slots){
     checkWrite(storage)
     if(mem.slots.length){
       const raw=JSON.stringify(mem.slots)
-      storage.setItem(FISH_PENDING_KEY,raw);mem.storedRaw=raw
-    }else{storage.removeItem(FISH_PENDING_KEY);mem.storedRaw=null}
+      centralSet(storage,FISH_PENDING_KEY,raw);mem.storedRaw=raw
+    }else{centralRemove(storage,FISH_PENDING_KEY);mem.storedRaw=null}
   }catch{/* 落盘失败保留内存槽（读侧以内存为准不清槽复活），条件恢复后重试时再落盘/结算 */}
   lastPending={slots:mem.slots,storedRaw:mem.storedRaw}
 }

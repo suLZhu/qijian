@@ -3,7 +3,6 @@ import {fishRoundToken,recordFishMessage} from './fishpond.mjs'
 import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
 import {CIRCLE_CHAT_KEY} from './circleMemory.mjs'
 import {HEAVY_LOCAL_MERGED_EVENT,isHeavyLocalKey,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
-import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
 import {MessageActionBar} from './MessageActionBar'
 import {MessageEditDialog} from './MessageEditDialog'
 import {ChatPoster} from './ChatPoster'
@@ -38,6 +37,7 @@ import {PaperPanel} from './WindowHome'
 import {PaperFooterPrint,PaperHeaderPrint} from './PaperHeaderPrint'
 import {confirmDialog} from './uiDialog'
 import {recordUserNotice} from './safeMode.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 import {assetUrl} from './apiBase.mjs'
 import {circleDay,circleMonth,circleMonthDays} from './circleDates.mjs'
 import {readPulseSurface,PULSE_SURFACE_EVENT} from './pulseSurfaces.mjs'
@@ -89,7 +89,7 @@ function useRows<T extends {id:string}>(key:string,validate:(row:T)=>boolean,onE
     // 残留 journal 期间群聊记录不落盘：明示拒绝，不显示假成功
     // （旧实现 writeHeavyLocal 拒绝被 catch 吞、界面照常上屏，
     // 刷新后无声消失）。
-    if(ordinaryRestoreWriteError(localStorage)){
+    if(centralWriteError(localStorage)){
       onError('备份恢复未结束，群聊记录暂不能保存以免拼代；请先在备份中心重新完成恢复或确认放弃。')
       return false
     }
@@ -99,7 +99,7 @@ function useRows<T extends {id:string}>(key:string,validate:(row:T)=>boolean,onE
       rawCache.current={raw:text,rows:next}
       // 群聊记录超阈值 spill 进 IndexedDB（缓存同步可读）；小值旧语义。
       if(isHeavyLocalKey(key))void writeHeavyLocal(key,text).catch(()=>onError('这台设备未能保存内容，刷新后可能消失；原有记录没有更改。'))
-      else localStorage.setItem(key,text)
+      else centralSet(localStorage,key,text)
       setRows(next)
       return true
     }catch{onError('这台设备未能保存内容，原有记录没有更改。');return false}
@@ -243,11 +243,11 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   })
   function savePrefs(next:typeof prefs){
     setPrefs(next)
-    if(ordinaryRestoreWriteError(localStorage)){
+    if(centralWriteError(localStorage)){
       setGroupError('备份恢复未结束，回复设置只在本次使用中生效，未落盘。')
       return
     }
-    try{localStorage.setItem(prefsKey,JSON.stringify(next))}
+    try{centralSet(localStorage,prefsKey,JSON.stringify(next))}
     catch{setGroupError('回复设置只在本次使用中生效，设备未能保存。')}
   }
   const [groupDraft,setGroupDraft]=useState(initialDraft||'')

@@ -6,7 +6,7 @@ import { readLatestEmotion } from './emotionStore.mjs'
 import { normalizeEmotionState } from './emotionState.mjs'
 import { readDreamDashboard } from './dreamStore.mjs'
 import { listAlbum } from './albumStore.mjs'
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
 
 export const widgetStorageKey=(person,id,partition)=>'ai-home.widgetContext.'+encodeURIComponent(JSON.stringify([...memoryScope(person,partition),id]))
 const safeKey=key=>typeof key==='string'&&/^[a-zA-Z0-9_-]{1,40}$/.test(key)&&!['__proto__','constructor','prototype'].includes(key)
@@ -57,7 +57,7 @@ export async function handleWidgetRequest(message,{person,id,storage=localStorag
     if(!saved||typeof saved!=='object'||Array.isArray(saved))throw Error('Invalid widget store')
   }catch{throw Error('微件存档无法读取，原数据已保留')}
   if(message.op==='get')return Object.hasOwn(saved,message.key)?saved[message.key]:null
-  assertNoLeftoverRestoreJournal(storage,'微件存档写入')
+  centralAssertNoLeftover(storage,'微件存档写入')
   if(message.value===undefined)throw Error('值必须可序列化为 JSON')
   let value
   try{value=JSON.stringify(message.value)}catch{throw Error('值必须可序列化为 JSON')}
@@ -66,7 +66,7 @@ export async function handleWidgetRequest(message,{person,id,storage=localStorag
   const next={...saved,[message.key]:JSON.parse(value)}
   const raw=JSON.stringify(next)
   if(Object.keys(next).length>30||bytes(raw)>WIDGET_BYTES)throw Error('微件存储已满（最多 160 KB）')
-  try{storage.setItem(storageKey,raw)}catch{throw Error('本地存储空间不足，原存档未改动')}
+  try{centralSet(storage,storageKey,raw)}catch{throw Error('本地存储空间不足，原存档未改动')}
   return true
 }
 export async function albumChatContext(person,lastSeen,db,partition){

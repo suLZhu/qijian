@@ -15,12 +15,13 @@ import {
   readBackupPlanState, readBundleIndex, runBackupPlan, saveVerifiedBackupFile, writeBackupPlanState, writeBundleIndex,
 } from './backupPlan.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from './backupRestore.mjs'
-import { abandonRestoreJournal, ordinaryRestoreWriteError, restoreJournalStatus } from './restoreWriteGate.mjs'
+import { abandonRestoreJournal, restoreJournalStatus } from './restoreWriteGate.mjs'
 import { prepareBackupAttachments } from './backupAttachments.mjs'
 import { prepareBackupStorage } from './backupStorage.mjs'
 import { prepareBackupMcp } from './backupMcp.mjs'
 import { chooseDialog, confirmDialog } from './uiDialog'
 import { vectorStore } from './vectorRecall.mjs'
+import {centralWriteError} from './centralWriteGate.mjs'
 import {
   BACKUP_DIR_LABEL, BACKUP_KINDS, backupKind, backupFileName, kindFromFileName,
   backupFutureVersion, localKeysForRestore, parseBackup, summarizeBackup,
@@ -392,7 +393,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   async function importKelivoConfigs(configs: any[], sourceName: string) {
     // 三窗口写闸（scan77 P1-3）：恢复进行中/待刷新/残留 journal
     // 期间供应商写不进盘，只改界面状态是假成功，拒绝明示。
-    if (ordinaryRestoreWriteError(localStorage))
+    if (centralWriteError(localStorage))
       throw new Error('备份恢复未结束，模型配置导入已被拒绝以免拼代；请先重新完成完整恢复或确认放弃。')
     const converted = kelivoConfigsToVendors(configs, vendors)
     if (!converted.length) throw new Error('这个文件里没有可导入的供应商（需要接口地址、Key 或模型名）')
@@ -406,7 +407,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     })
     if (!ok) return
     // 确认框等待期间恢复可能开始：落状态前复查写闸。
-    if (ordinaryRestoreWriteError(localStorage))
+    if (centralWriteError(localStorage))
       throw new Error('备份恢复未结束，模型配置导入已被拒绝以免拼代；请先重新完成完整恢复或确认放弃。')
     const next = [...vendors, ...converted]
     setVendors(next)

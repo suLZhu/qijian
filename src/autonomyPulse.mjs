@@ -1,7 +1,7 @@
 import { validateBackgroundOutput, validateBackgroundText } from './backgroundOutput.mjs'
 import { parseStoredJson, preserveCorruptRaw, preserveCorruptRawOk } from './corruptBackup.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 import { wakeDeferredAlarms } from './autonomyLife.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 // Local affect and scheduling state. No network and no memory writes in this module.
 // A persisted claim gates a model decision; only the host can perform a whitelisted action.
 export const PULSE_EVENT = 'qijian:autonomy-pulse-changed'
@@ -92,14 +92,14 @@ function save(assistantId,state,storage){
   if(!key||!storage)return false
   // journal 禁写（P1-4）：恢复进行中/上次恢复未完成
   // 时不落盘，不把恢复前状态写回拼代。
-  if(ordinaryRestoreWriteError(storage))return false
+  if(centralWriteError(storage))return false
   try{
     const raw=storage.getItem(key)
     // 裸写守卫（P1-2）：原文损坏且保留失败时拒绝覆盖，不抹原文。
     if(parseStoredJson(raw,v=>v&&typeof v==='object'&&!Array.isArray(v)).status==='corrupt'&&
       !preserveCorruptRawOk(storage,key,raw))return false
     const {corrupt,...rest}=state||{}
-    storage.setItem(key,JSON.stringify(rest));notifyPulseChanged(assistantId);return true
+    centralSet(storage,key,JSON.stringify(rest));notifyPulseChanged(assistantId);return true
   }catch{return false}
 }
 const push=(p,row)=>({...p,trace:[row,...p.trace].slice(0,10)})

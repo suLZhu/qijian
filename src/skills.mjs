@@ -1,5 +1,5 @@
-import { guardCorruptOverwrite, readStoredJsonGuarded } from './corruptBackup.mjs'
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { readStoredJsonGuarded } from './corruptBackup.mjs'
+import {centralSet} from './centralWriteGate.mjs'
 // SKILL：按助手保存技能说明，启用后拼进 system 提示。
 // 纯函数、可单测；存储键与旧版一致（ai-home.skills.<person>），向后兼容。
 export const SKILLS_KEY_PREFIX = 'ai-home.skills.'
@@ -35,11 +35,8 @@ export function saveSkills(person, list, storage) {
   const normalized = normalizeSkills(list)
   // 假成功改抛错（rescan P1-3/4）：journal 禁写、损坏空写回被拦、
 // 配额写失败都明示，调用方不再以为已保存。
-  assertNoLeftoverRestoreJournal(store, '技能保存')
-  const guard = guardCorruptOverwrite(store, SKILLS_KEY_PREFIX + person, normalized, validSkillsShape)
-  if (guard.blocked) throw new Error('已存技能数据损坏且原文无法保留，空保存已拒绝以免抹掉原文；请清理存储空间或从备份恢复')
   if (!store) throw new Error('本地存储不可用，技能未保存')
-  store.setItem(SKILLS_KEY_PREFIX + person, JSON.stringify(normalized))
+  centralSet(store,SKILLS_KEY_PREFIX + person, JSON.stringify(normalized),{validate:validSkillsShape})
   return normalized
 }
 

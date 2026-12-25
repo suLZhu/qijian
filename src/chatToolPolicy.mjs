@@ -1,5 +1,5 @@
 // Enforce the same per-assistant tool policy used by agent runs before a chat tool executes.
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 
 // 权限预检只是决定本轮提交哪些工具定义；真正执行前 authorizeChatTool 还会现读一遍。
 // 预检超时就整轮丢光工具会让助手说看不到工具，所以缓存上次成功结果兜底。
@@ -7,8 +7,8 @@ const policyCacheKey=person=>'ai-home.toolPolicies.'+person
 export function cacheToolPolicies(storage,person,rows){
   // journal 禁写（rescan 82c0 P1-2）：权限缓存恢复未完成不落盘
   // 拼代，返回 false 明示未缓存（预检仍可用现读结果）。
-  if(ordinaryRestoreWriteError(storage))return false
-  try{if(Array.isArray(rows)){storage.setItem(policyCacheKey(person),JSON.stringify(rows.slice(0,500)));return true}}catch{}
+  if(centralWriteError(storage))return false
+  try{if(Array.isArray(rows)){centralSet(storage,policyCacheKey(person),JSON.stringify(rows.slice(0,500)));return true}}catch{}
   return false
 }
 export function readCachedToolPolicies(storage,person){

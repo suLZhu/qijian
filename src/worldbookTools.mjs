@@ -5,7 +5,7 @@
 // 不再限制读写，也不再生成/展示修改历史（顾惟 2026-12-19）。
 import { worldEntryMatches } from './worldbookMatch.mjs'
 import { isWorldGroupMuted } from './worldbookGroups.mjs'
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
 
 export const WORLDBOOK_AI_PERMISSION_KEY = 'ai-home.worldbookAiPermissions.v1'
 export const AI_MANAGED_CATEGORIES = ['自主管理', '表达习惯', '表情包习惯', '相处偏好', '自主生活偏好', '经验', '工具经验', '记忆规则']
@@ -42,10 +42,10 @@ export function readWorldbookAiPermissions(storage) {
 }
 export function writeWorldbookAiPermission(storage, person, permission) {
   // journal 禁写（rescan 82c0 P1-2）：权限类写入恢复未完成不落盘。
-  assertNoLeftoverRestoreJournal(storage, '世界书权限保存')
+  centralAssertNoLeftover(storage, '世界书权限保存')
   const rows = readWorldbookAiPermissions(storage)
   rows[person] = permission
-  try { storage?.setItem(WORLDBOOK_AI_PERMISSION_KEY, JSON.stringify(rows)) } catch { /* 忽略 */ }
+  try { centralSet(storage,WORLDBOOK_AI_PERMISSION_KEY, JSON.stringify(rows)) } catch { /* 忽略 */ }
   return rows
 }
 export function worldbookPermissionFor(storage, person) {

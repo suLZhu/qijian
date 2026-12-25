@@ -1,5 +1,4 @@
-import { guardCorruptOverwrite, readStoredJsonGuarded } from './corruptBackup.mjs'
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { readStoredJsonGuarded } from './corruptBackup.mjs'
 // 221 G2：硅基流动向量预检索（BAAI/bge-m3 + 可选 bge-reranker-v2-m3）。
 //
 // 设计边界：
@@ -21,6 +20,7 @@ import { canExternalizeText, containsSensitiveExternal } from './sensitiveText.m
 import { injectionEvidenceCooling } from './explicitRecall.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
 import { isSensitiveMemory, recordFactKind } from './memoryFactKind.mjs'
+import {centralSet,centralRemove,centralAssertNoLeftover} from './centralWriteGate.mjs'
 
 export const VECTOR_EMBED_MODEL = 'BAAI/bge-m3'
 export const VECTOR_RERANK_MODEL = 'BAAI/bge-reranker-v2-m3'
@@ -59,11 +59,8 @@ export function readVectorConfig(person = '', storage) {
 export function writeVectorConfig(person, next, storage) {
   const normalized = normalizeVectorConfig(next)
   const store = storage || globalThis.localStorage
-  assertNoLeftoverRestoreJournal(store, '向量召回配置保存')
-  const guard = guardCorruptOverwrite(store, vectorConfigKey(person), normalized, validVectorConfigShape)
-  if (guard.blocked) throw new Error('已存向量召回配置损坏且原文无法保留，空保存已拒绝以免抹掉原文；请清理存储空间或从备份恢复')
   if (!store) throw new Error('本地存储不可用，向量召回配置未保存')
-  store.setItem(vectorConfigKey(person), JSON.stringify(normalized))
+  centralSet(store,vectorConfigKey(person), JSON.stringify(normalized),{validate:validVectorConfigShape})
   return normalized
 }
 
@@ -231,7 +228,7 @@ export function createVectorStore({ indexed } = {}) {
   }
   async function putMany(rows) {
     if (!rows.length) return 0
-    assertNoLeftoverRestoreJournal(globalThis.localStorage, '向量索引写入')
+    centralAssertNoLeftover(globalThis.localStorage, '向量索引写入')
     await tx('readwrite', store => { for (const row of rows) store.put(row) })
     for (const row of rows) {
       if (!cache.has(row.person)) cache.set(row.person, new Map())
@@ -241,7 +238,7 @@ export function createVectorStore({ indexed } = {}) {
   }
   async function deleteKeys(keys, { restoreBypass = false } = {}) {
     if (!keys.length) return 0
-    if (!restoreBypass) assertNoLeftoverRestoreJournal(globalThis.localStorage, '向量索引删除')
+    if (!restoreBypass) centralAssertNoLeftover(globalThis.localStorage, '向量索引删除')
     await tx('readwrite', store => { for (const key of keys) store.delete(key) })
     for (const rows of cache.values()) for (const key of keys) rows.delete(key)
     return keys.length
@@ -570,12 +567,11 @@ export function appendRecallDebug(storage, person, record, cap = RECALL_DEBUG_CA
     const key = recallDebugKey(person)
     // journal 禁写 + 形状损坏保留原文（rescan P1-1/4）：调试记录
     // 是诊断数据，禁写期直接不写并返回 false 明示，不拼代。
-    try { assertNoLeftoverRestoreJournal(store, '记忆调试记录') } catch { return false }
+    try { centralAssertNoLeftover(store, '记忆调试记录') } catch { return false }
     const list = readStoredJsonGuarded(store, key, [], Array.isArray).value
     list.push(record)
     const next = list.slice(-Math.max(1, cap))
-    if (guardCorruptOverwrite(store, key, next, Array.isArray).blocked) return false
-    store.setItem(key, JSON.stringify(next))
+    try { centralSet(store,key, JSON.stringify(next),{validate:Array.isArray}) } catch { return false }
     return true
   } catch { return false }
 }
@@ -585,8 +581,8 @@ export function clearRecallDebug(storage, person) {
     if (!store || !person) return false
     // journal 禁删（rescan 82c0 P1-2 removeItem 路）：与 append
     // 同口径，恢复未完成期间不删调试记录拼代，返回 false 明示。
-    assertNoLeftoverRestoreJournal(store, '记忆调试记录清除')
-    store.removeItem(recallDebugKey(person))
+    centralAssertNoLeftover(store, '记忆调试记录清除')
+    centralRemove(store,recallDebugKey(person))
     return true
   } catch { return false }
 }

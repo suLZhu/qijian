@@ -12,6 +12,7 @@ import { isLatentWriteTool, isPlainChatAcknowledgment, LATENT_USE_GUIDANCE, late
 import {workflowConversation} from './workflowChatReply.mjs'
 import {currentLargeChats, largeChatEnabled, largeChatPending, isChatQuota, saveLargeChats, noteActiveConversationIds, readChatStorage, reserveChatMarker, stripChatSnapshot} from './largeChatStore.mjs'
 import {isHeavyLocalKey, markStateReadDelivered, clearColdReadMarkers, readHeavyLocal, writeHeavyLocal,idbStateWarmed} from './idbStateStore.mjs'
+import {centralSet,centralRemove,tryCentralSet} from './centralWriteGate.mjs'
 import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {fitWebReadPayloadText} from './webRead.mjs'
 import {bootLog} from './bootLog.mjs'
@@ -81,7 +82,7 @@ import { readWeatherContext } from './weatherContext.mjs'
 import { recordMediaUsage, requestUsageSource, usageSite, type LedgerRound } from './usageLedger.mjs'
 import { recordTokenLedgerUsage } from './tokenLedger.mjs'
 import { ERROR_LOG_EVENT, formatErrorEntry, loadErrorLog, recordUserNotice, type ErrorLogEntry } from './safeMode.mjs'
-import { guardCorruptOverwrite, knownStoredShapeOk, preserveCorruptRawOk, storedShapeValidator } from './corruptBackup.mjs'
+import { knownStoredShapeOk, preserveCorruptRawOk } from './corruptBackup.mjs'
 import {createChatToolMountPlan,TOOL_LOOKUP} from './chatToolMountPlan.mjs'
 import {buildCapabilities,CAPABILITIES_TOOL} from './capabilities.mjs'
 import {TAGLET_CARD_PROMPT,applyTagletResolution,stripTagletCards,type TagletResolution,type TagletResolutions} from './tagletCards.mjs'
@@ -475,32 +476,19 @@ function noteRestoreCommittedDrop(what:string){
   recordUserNotice('备份恢复已完成、正在刷新，恢复前的'+what+'已丢弃不写回覆盖恢复结果；如未自动刷新请手动刷新','存储落盘')
 }
 function safeLocalSet(key:string,value:string,onError?:(error:unknown)=>void,opts?:{skipCorruptGuard?:boolean}):boolean{
-  if(isRestoreWriteGateActive()){recordUserNotice('恢复进行中，写入（'+key+'）被拒','存储落盘');return false}
-  if(isRestoreCommittedAwaitingReload()){noteRestoreCommittedDrop('本地写入（'+key+'）');return false}
-  if(leftoverRestoreJournal(localStorage)){recordUserNotice('上次恢复未完成，写入（'+key+'）被拒防拼代','存储落盘');return false}
-  // 形状损坏也守（与 read 同表，表外键按 incoming 类型推断）：旧值
-  // 形状不对先保留原文再写，保留失败拒绝空壳/默认壳覆盖。
-  // skipCorruptGuard（conversations/messages 大包）只跳过大包全量
-  // parse：启动已由 read() 保留损坏原文、流式 flush 再 parse 整包
-  // 会卡；但小写回（空读派生的 {id:[]} 空壳必是小包）照常过守卫，
-  // 保留失败时不抹唯一原文（rescan 82c0 P1-1）。
-  // incoming 必须传解析后的值：传 JSON 字符串 '[]'/'{}' 时守卫曾
-  // 误判「真实新内容」放行空写抹掉唯一原文（rescan P1-A）。
-  // 'null'/空字符串同样是空写形态，一并过守卫；普通文本/数字串
-  // 是真实内容且旧值可能是合法纯文本（更新地址等），不误判损坏。
-  if((!opts?.skipCorruptGuard||value.length<=8192)&&(/^[\[{\"]/.test(value.trimStart())||value.trim()==='null'||value==='')){
-    let incoming:unknown=value
-    try{incoming=JSON.parse(value)}catch{/* 解析不出按原字符串判空 */}
-    const guard=guardCorruptOverwrite(localStorage,key,incoming,storedShapeValidator(key,incoming))
-    if(guard.blocked){recordUserNotice('数据损坏（'+key+'）原文无法保留，拒绝覆盖','存储落盘');return false}
-    if(guard.unpreservedOverwrite)recordUserNotice(guard.diagnostic||('数据损坏（'+key+'）原文无法保留，已被新内容覆盖'),'存储落盘')
-  }
-  try{localStorage.setItem(key,value);return true}
-  catch(error){
-    onError?.(error)
-    recordUserNotice('本地存储写入失败（'+key+'）：'+(error instanceof Error?error.message:String(error))+'。可能是存储空间不足，请清理旧聊天或附件后重试','存储落盘')
-    return false
-  }
+  // 地基阶段1：三窗口+损坏保护收口中央写闸，这里只做界面明示翻译，
+  // 不再手动接线（旧接线已删，防叠叠叠）。
+  return tryCentralSet(localStorage,key,value,{skipCorruptGuard:opts?.skipCorruptGuard,
+    onNotice:message=>recordUserNotice(message,'存储落盘'),
+    onError:error=>{
+      onError?.(error)
+      const code=(error as {code?:string})?.code
+      if(code==='RESTORE_COMMITTED_AWAITING_RELOAD')noteRestoreCommittedDrop('本地写入（'+key+'）')
+      else if(code==='RESTORE_WRITE_GATE')recordUserNotice('恢复进行中，写入（'+key+'）被拒','存储落盘')
+      else if(code==='RESTORE_JOURNAL_LEFTOVER')recordUserNotice('上次恢复未完成，写入（'+key+'）被拒防拼代','存储落盘')
+      else if(code==='CORRUPT_OVERWRITE_BLOCKED')recordUserNotice('数据损坏（'+key+'）原文无法保留，拒绝覆盖','存储落盘')
+      else recordUserNotice('本地存储写入失败（'+key+'）：'+(error instanceof Error?error.message:String(error))+'。可能是存储空间不足，请清理旧聊天或附件后重试','存储落盘')
+    }})
 }
 function initialConversations():Record<Person,Conversation[]> {
   bootLog('initial-conversations')
@@ -1424,7 +1412,7 @@ export default function App() {
       if(!confirmed){
         confirmed=await confirmDialog({title:'恢复同步待确认',message:'检测到一次未完成的备份恢复同步标记，但无法确认它就是刚刚的恢复。把本机当前数据推送到云端并覆盖云端快照吗？取消则按云端数据正常加载。',confirmLabel:'推送本机数据',cancelLabel:'按云端加载'})
         if(gen!==cloudLoadGen.current)return
-        if(!confirmed){try{localStorage.removeItem('ai-home.restorePending')}catch{/* 忽略 */}}
+        if(!confirmed){try{centralRemove(localStorage,'ai-home.restorePending',{bypass:'restore'})}catch{/* 忽略 */}}
       }
       if(confirmed){
         let restoreError=''
@@ -1569,8 +1557,8 @@ export default function App() {
   // 首启动向导）仍进登录页——只有「被动探测到失效」才自动降级。
   const fallBackToLocal = useCallback(async (reason: string) => {
     // 显式本机哨兵：写入 LOCAL_CHOICE 而非清空，避免构建期默认服务器地址兜底回云端。
-    // 模式逃生口故意裸写：恢复闸/journal 挡住它会把人困在失效云端。
-    try { localStorage.setItem(API_BASE_STORAGE_KEY, LOCAL_CHOICE) } catch { /* 忽略 */ }
+    // 模式逃生口走 safety bypass：恢复闸/journal 挡住它会把人困在失效云端。
+    try { centralSet(localStorage,API_BASE_STORAGE_KEY, LOCAL_CHOICE,{bypass:'safety'}) } catch { /* 忽略 */ }
     setApiBase('')
     setAuthError('')
     setFallbackNotice(reason)
@@ -2806,7 +2794,7 @@ export default function App() {
                   await syncVectorIndex({person:target,kinds:['memory'],authoritative:true,
                     desired:memoryVectorItems({person:target,records:all,model:syncModel,eligible:(record:any)=>!hasPrivateMemorySource(record,ownConversations)}),
                     indexer:sharedVectorIndexer(syncTarget)})
-                })().catch(error=>{try{localStorage.removeItem(fullSyncKey)}catch{};genDebug('vector_full_sync_failed',{person:target,error:error instanceof Error?error.message:String(error)})})
+                })().catch(error=>{try{centralRemove(localStorage,fullSyncKey)}catch{};genDebug('vector_full_sync_failed',{person:target,error:error instanceof Error?error.message:String(error)})})
               }
             }
             const renderMemory = (record: typeof list[number], compact: boolean) => {
@@ -4616,11 +4604,11 @@ export default function App() {
   const noteBackgroundOutput=(surface:string,target:string,checked:{ok:boolean;status:string;reason:string})=>{
     const key='ai-home.backgroundFailure.'+surface+'.'+target
     try{
-      if(checked.ok){localStorage.removeItem(key);return}
+      if(checked.ok){centralRemove(localStorage,key,{bypass:'diagnostic'});return}
       const prev=JSON.parse(localStorage.getItem(key)||'null')
       const next=nextBackgroundFailure(prev,{status:checked.status})
-      // 熔断账本故意裸写：恢复闸/journal 期间也要记账，且不能反过来弹存储通知刷屏。
-      localStorage.setItem(key,JSON.stringify(next))
+      // 熔断账本走 diagnostic bypass：恢复闸/journal 期间也要记账，且不能反过来弹存储通知刷屏。
+      centralSet(localStorage,key,JSON.stringify(next),{bypass:'diagnostic'})
       genDebug('background_output_invalid',{surface,person:target,status:checked.status,reason:checked.reason,
         failures:next.failures,nextRetryAt:next.nextRetryAt,circuitOpen:next.circuitOpen})
     }catch{genDebug('background_output_invalid',{surface,person:target,status:checked.status,reason:checked.reason})}
@@ -5862,7 +5850,7 @@ export default function App() {
   if (authStatus === 'checking') return <><main className="qj-launch-wait" aria-busy="true" aria-label="正在打开栖间"/><UiDialogHost/></>
   // 登录/加载期也要挂弹窗宿主：云损坏修复/残留恢复确认发生在
   // loadCloudState 内，宿主未挂会排队死等、永远进不了 signedIn。
-  if (authStatus !== 'signedIn') return <><LoginScreen status={authStatus} password={loginPassword} setPassword={setLoginPassword} error={authError} onSubmit={login} onUseLocal={() => { try { localStorage.setItem(API_BASE_STORAGE_KEY, LOCAL_CHOICE) } catch { /* 忽略 */ } setApiBase(''); void recheckAfterApiChange() }}/><UiDialogHost/></>
+  if (authStatus !== 'signedIn') return <><LoginScreen status={authStatus} password={loginPassword} setPassword={setLoginPassword} error={authError} onSubmit={login} onUseLocal={() => { try { centralSet(localStorage,API_BASE_STORAGE_KEY, LOCAL_CHOICE,{bypass:'safety'}) } catch { /* 忽略 */ } setApiBase(''); void recheckAfterApiChange() }}/><UiDialogHost/></>
 
   // Every in-flight turn writes to the canonical conversation as well as the active view.
   // Browsing or switching drawers does not count as a message or change last active time.

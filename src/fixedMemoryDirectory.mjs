@@ -8,7 +8,7 @@ import { appVersion } from './nativeSystem.mjs'
 import { MEMORY_DATABASE, MEMORY_DB_VERSION, memoryTombstoneOf, warmupLocalMemory } from './memoryDatabase.mjs'
 import { DIRECTORY_STATE_KEY, JOURNALED_TABLES, OUTBOX, JOURNAL_META, directoryState, enqueueJournalEvent } from './memoryJournal.mjs'
 import { createFixedSnapshot, parseFixedSnapshot, createLogSegment, parseLogSegment, replayFixedLogs, sha256, textEncoder, validateFixedPayload, fixedPayloadScopes, chatJournalRows } from './fixedMemoryFormat.mjs'
-import { assertNoLeftoverRestoreJournal, ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
+import {centralSet,centralRemove,centralAssertNoLeftover,centralWriteError} from './centralWriteGate.mjs'
 
 const CHAT_KEYS={assistants:'ai-home.assistants',conversations:'ai-home.conversations',activeConversationIds:'ai-home.activeConversationIds'}
 const STATUS_KEY='ai-home.fixedMemoryStatus'
@@ -39,7 +39,7 @@ function storageState(storage) {
 
 function saveStatus(storage,binding,patch) {
   const prior=storageState(storage)
-  try { storage.setItem(STATUS_KEY,JSON.stringify({...(prior?.binding === binding ? prior : {}),...patch,binding})) } catch { /* output has already been verified */ }
+  try { centralSet(storage,STATUS_KEY,JSON.stringify({...(prior?.binding === binding ? prior : {}),...patch,binding})) } catch { /* output has already been verified */ }
   notify()
 }
 
@@ -262,7 +262,7 @@ export async function bindFixedDirectory({bridge=memoryDirectoryBridge()}={}) {
 let lastFlushedChatRef=null,lastFlushedAssistantsRaw=null,lastFlushedActiveRaw=null,lastFlushedEpoch=''
 export function flushFixedDirectory({bridge=memoryDirectoryBridge(),storage=globalThis.localStorage,db}={}) {
   return serialized(async()=>{
-    if (ordinaryRestoreWriteError(storage)) return 0 // 混合状态不导出增量日志拼代
+    if (centralWriteError(storage)) return 0 // 混合状态不导出增量日志拼代
     const state=directoryState(storage)
     if (!bridge || !state || state.needsBaseline) return 0
     const status=await bridge.status()
@@ -294,7 +294,7 @@ export function saveFixedDirectory({bridge=memoryDirectoryBridge(),storage=globa
     // 残留 journal 期间不把可能混合的状态存成已验证快照/基线；
     // 先重做完整恢复或确认放弃，再备份。升级前 checkpoint 同理
     // 拒绝（调用方明示），不拿混合状态当升级保险。
-    assertNoLeftoverRestoreJournal(storage,'固定目录备份')
+    centralAssertNoLeftover(storage,'固定目录备份')
     if (!bridge) return null
     const existing=directoryState(storage)
     if (!manual && !existing) return null
@@ -303,7 +303,7 @@ export function saveFixedDirectory({bridge=memoryDirectoryBridge(),storage=globa
     db ??= await warmupLocalMemory()
     if (existing?.binding !== status.binding && existing && (await outboxBatch(db)).length) throw new Error('原目录还有待导出的日志，请先绑定原目录')
     const state=existing?.binding === status.binding ? existing : {binding:status.binding,epoch:crypto.randomUUID(),needsBaseline:true}
-    if (!preUpgrade) storage.setItem(DIRECTORY_STATE_KEY,JSON.stringify(state))
+    if (!preUpgrade) centralSet(storage,DIRECTORY_STATE_KEY,JSON.stringify(state))
     const pending=storage.getItem(CHECKPOINT_KEY)
     try {
       if (!preUpgrade && !state.needsBaseline) await recordChatJournal(db,state.epoch,readChat(storage))
@@ -321,9 +321,9 @@ export function saveFixedDirectory({bridge=memoryDirectoryBridge(),storage=globa
       saveStatus(storage,status.binding,{lastBackup:snapshot.createdAt,error:null})
       if (!preUpgrade) {
         if (state.needsBaseline) await recordChatJournal(db,state.epoch,chat,true)
-        if (state.needsBaseline) storage.setItem(DIRECTORY_STATE_KEY,JSON.stringify({...state,needsBaseline:false}))
+        if (state.needsBaseline) centralSet(storage,DIRECTORY_STATE_KEY,JSON.stringify({...state,needsBaseline:false}))
         await flushBound(bridge,status.binding,db,state.epoch)
-        if (pending && storage.getItem(CHECKPOINT_KEY)===pending) storage.removeItem(CHECKPOINT_KEY)
+        if (pending && storage.getItem(CHECKPOINT_KEY)===pending) centralRemove(storage,CHECKPOINT_KEY)
       }
       return snapshot
     } catch(error) {
@@ -460,16 +460,16 @@ async function writeRestoredChat(storage,chat) {
     await prepared.rollback?.()
     for (const [key,value] of Object.entries(previous)) {
       if(prepared.rollback&&(key===CHAT_KEYS.conversations||key===CHAT_KEYS.activeConversationIds||key==='ai-home.messages'))continue
-      if(prepared.rollback&&key==='ai-home.local.state'&&value){const v=JSON.parse(value);delete v.conversations;delete v.messages;delete v.activeConversationIds;storage.setItem(key,JSON.stringify(v));continue}
-      if (value==null) storage.removeItem(key)
-      else storage.setItem(key,value)
+      if(prepared.rollback&&key==='ai-home.local.state'&&value){const v=JSON.parse(value);delete v.conversations;delete v.messages;delete v.activeConversationIds;centralSet(storage,key,JSON.stringify(v),{bypass:'rollback'});continue}
+      if (value==null) centralRemove(storage,key,{bypass:'rollback'})
+      else centralSet(storage,key,value,{bypass:'rollback'})
     }
   }
   // 快照大字段在 IndexedDB 时同步清聊天副本，防合并复活被恢复删除的聊天。
   await purgeStateHeavyFields(['conversations','messages','activeConversationIds'])
   try {
-    storage.setItem('ai-home.local.state',prepared.values['ai-home.local.state'])
-    for (const [key,value] of Object.entries(prepared.values)) if (key!=='ai-home.local.state') storage.setItem(key,value)
+    centralSet(storage,'ai-home.local.state',prepared.values['ai-home.local.state'],{bypass:'restore'})
+    for (const [key,value] of Object.entries(prepared.values)) if (key!=='ai-home.local.state') centralSet(storage,key,value,{bypass:'restore'})
   }
   catch { await rollback(); throw new Error('私人聊天存储空间不足，原有数据已保留') }
   return rollback
@@ -491,16 +491,16 @@ export async function resumeFixedRestore(storage=globalThis.localStorage,db) {
   if (pending?.committed) {
     // 写失败直接抛、pending 保留，下次启动再补（不拼代、不丢标记）。
     await writeRestoredChat(storage,pending.chat)
-    if (pending.directory) storage.setItem(DIRECTORY_STATE_KEY,JSON.stringify(pending.directory))
+    if (pending.directory) centralSet(storage,DIRECTORY_STATE_KEY,JSON.stringify(pending.directory),{bypass:'restore'})
   }
   else if (pending?.previous) {
     for (const [key,value] of Object.entries(pending.previous)) {
-      if (value===null) storage.removeItem(key)
-      else storage.setItem(key,value)
+      if (value===null) centralRemove(storage,key,{bypass:'rollback'})
+      else centralSet(storage,key,value,{bypass:'rollback'})
     }
   }
   if (pending) await pendingChat(db,'clear')
-  storage.removeItem(FIXED_RESTORE_PENDING)
+  centralRemove(storage,FIXED_RESTORE_PENDING,{bypass:'restore'})
   return Boolean(pending)
 }
 
@@ -518,7 +518,7 @@ export function applyFixedRestore(candidate,{bridge=memoryDirectoryBridge(),stor
     // 固定目录恢复只覆盖记忆+聊天（partial scope），不能清备份
     // 恢复的残留 journal；journal 期间叠加恢复只会更拼代。先在
     // 备份中心重做完整恢复或确认放弃，再走固定目录恢复。
-    assertNoLeftoverRestoreJournal(storage,'固定目录恢复')
+    centralAssertNoLeftover(storage,'固定目录恢复')
     const latest=await findFixedRestore({bridge})
     if (latest.binding!==candidate.binding || latest.file!==candidate.file || latest.checksum!==candidate.checksum ||
         JSON.stringify(latest.payload)!==JSON.stringify(candidate.payload)) throw new Error('备份或增量日志已改变，请重新确认恢复')
@@ -532,7 +532,7 @@ export function applyFixedRestore(candidate,{bridge=memoryDirectoryBridge(),stor
     for(const row of payload.tables.albums) assets.push({...row,blob:await fetchAlbumOriginal(bridge,latest.binding,row)})
     if (verify && !verify()) throw new Error('聊天仍在写入，请稍后恢复')
     const previous=Object.fromEntries([...Object.values(CHAT_KEYS),'ai-home.restorePending','ai-home.messages','ai-home.local.state'].map(key=>[key,storage.getItem(key)]))
-    storage.setItem(FIXED_RESTORE_PENDING,'1')
+    centralSet(storage,FIXED_RESTORE_PENDING,'1')
     await pendingChat(db,'write',{previous})
     const state={binding:latest.binding,epoch:crypto.randomUUID(),needsBaseline:true}
     // 拼代自愈顺序：先装记忆表（单事务原子，事务内同时把 pending 换成
@@ -550,16 +550,16 @@ export function applyFixedRestore(candidate,{bridge=memoryDirectoryBridge(),stor
     } catch(error) {
       if (!installed) {
         await pendingChat(db,'clear')
-        storage.removeItem(FIXED_RESTORE_PENDING)
+        centralRemove(storage,FIXED_RESTORE_PENDING,{bypass:'restore'})
         throw error
       }
       // 记忆已是新代、聊天没写完：保留 committed pending 与标记，
       // 下次启动 resumeFixedRestore 补写聊天，不清、不装成功。
       throw new Error('记忆已恢复，聊天尚未写完（'+String(error?.message||error)+'）；请重启栖间，启动时会自动补完，不要清除数据', {cause:error})
     }
-    storage.setItem(DIRECTORY_STATE_KEY,JSON.stringify(state))
+    centralSet(storage,DIRECTORY_STATE_KEY,JSON.stringify(state))
     await pendingChat(db,'clear')
-    storage.removeItem(FIXED_RESTORE_PENDING)
+    centralRemove(storage,FIXED_RESTORE_PENDING,{bypass:'restore'})
     saveStatus(storage,latest.binding,{lastBackup:latest.createdAt,error:null})
     return true
   })
@@ -598,8 +598,8 @@ export async function checkpointBeforeMemoryUpgrade({bridge=memoryDirectoryBridg
 export function scheduleFixedCheckpoint({storage=globalThis.localStorage,...options}={}) {
   const state=directoryState(storage)
   if (!state) return Promise.resolve(null)
-  assertNoLeftoverRestoreJournal(storage,'固定目录备份')
-  storage.setItem(CHECKPOINT_KEY,state.epoch+':'+crypto.randomUUID())
+  centralAssertNoLeftover(storage,'固定目录备份')
+  centralSet(storage,CHECKPOINT_KEY,state.epoch+':'+crypto.randomUUID())
   return saveFixedDirectory({storage,...options})
 }
 
@@ -612,7 +612,7 @@ export async function maintainFixedDirectory({storage=globalThis.localStorage,..
   const attemptKey='ai-home.fixedCheckpointAttempt'
   const lastAttempt=Number(storage.getItem(attemptKey)) || 0
   if ((!Number.isFinite(lastBackup) || Date.now()-lastBackup>=24*60*60*1000) && Date.now()-lastAttempt>=24*60*60*1000) {
-    try { storage.setItem(attemptKey,String(Date.now())) } catch {}
+    try { centralSet(storage,attemptKey,String(Date.now())) } catch {}
     return saveFixedDirectory({storage,...options})
   }
   return flushFixedDirectory({storage,...options})

@@ -10,7 +10,7 @@
 //      localStorage cache so cards survive a refresh before the server answers.
 import { useEffect, useState } from 'react'
 import { apiFetch } from './apiBase.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 
 export type ToolCallStatus = 'queued' | 'awaiting_confirmation' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'timed_out'
 export type ToolCallSource = 'mcp' | 'worldbook' | 'ledger' | 'workflow' | 'memory' | 'workspace' | 'widget' | 'web'
@@ -160,10 +160,10 @@ let persistTimer: ReturnType<typeof setTimeout> | undefined
 function persistCacheNow() {
   // 三窗口写闸（scan77 P1-3）：工具卡缓存进备份，恢复期间落盘会
   // 把恢复前记录拼进恢复结果；记录留内存，闸解除后下次事件再落。
-  try { if (ordinaryRestoreWriteError(localStorage)) return } catch { return }
+  try { if (centralWriteError(localStorage)) return } catch { return }
   try {
     const list = [...records.values()].sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)).slice(0, MAX_CACHE_RECORDS)
-    localStorage.setItem(CACHE_KEY, JSON.stringify(list))
+    centralSet(localStorage,CACHE_KEY, JSON.stringify(list))
   } catch { /* 存储满/隐私模式：缓存失败不影响聊天 */ }
 }
 function persistCache() {

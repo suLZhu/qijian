@@ -207,10 +207,10 @@ test('App read() 形状表补全 + 诊断按保留结果（P1-1，抽函数真�
 })
 
 test('App 裸写收口 safeLocalSet（P1-2）', () => {
-  const bare = app.split('\n').filter(l => l.includes('localStorage.setItem'))
-  // 只剩 safeLocalSet 本体、模式逃生口 API_BASE×2、熔断账本×1
-  assert.equal(bare.length, 4, bare.join('\n'))
-  assert.ok(bare.every(l => /localStorage\.setItem\(key,value\)|API_BASE_STORAGE_KEY|localStorage\.setItem\(key,JSON\.stringify\(next\)\)/.test(l)), bare.join('\n'))
+  const bare = app.split('\n').filter(l => /localStorage\.(setItem|removeItem)/.test(l))
+  // 地基阶段1：App 裸写清零，全走中央写闸（safeLocalSet 只是明示翻译层）
+  assert.equal(bare.length, 0, bare.join('\n'))
+  assert.ok(app.includes('tryCentralSet(localStorage,key,value'), 'safeLocalSet 委托中央闸')
   for (const key of ['ai-home.themePrefs', 'ai-home.customAssets', 'ai-home.timeZone', 'ai-home.conversations', 'ai-home.activeConversationIds', 'ai-home.messages'])
     assert.ok(app.includes(`safeLocalSet('${key}'`), key + ' 走 safeLocalSet')
 })

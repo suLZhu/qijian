@@ -11,9 +11,9 @@
 import { BACKUP_EXPORT_CONTRACT, BACKUP_KINDS, backupFutureVersion, isDiagnosticLocalKey, parseBackup, validateRestoreCoreKeys } from './backups.mjs'
 import { attachBackupManifest, canonicalJson, verifyBackupManifest } from './backupManifest.mjs'
 import { yieldToMain } from './perfYield.mjs'
-import { guardCorruptOverwrite, isCorruptBackupKey, parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { isCorruptBackupKey, parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
 import { RELAY_LEDGER_KEY, sanitizeRelayLedgerBackupValue } from './relayLedger.mjs'
+import {centralSet} from './centralWriteGate.mjs'
 
 export const BACKUP_CATEGORIES = [
   { id: 'chat', label: '聊天', kinds: ['chat'] },
@@ -379,10 +379,8 @@ export function readBundleIndex(storage) {
 }
 export function writeBundleIndex(storage, entries) {
   // journal 禁写 + 守卫（rescan P1-4/3）：返回是否落盘，不假成功。
-  try { assertNoLeftoverRestoreJournal(storage, '备份索引保存') } catch { return false }
   const next = entries || []
-  if (guardCorruptOverwrite(storage, BACKUP_PLAN_INDEX_KEY, next, validBundleIndex).blocked) return false
-  try { storage?.setItem(BACKUP_PLAN_INDEX_KEY, JSON.stringify(next)); return true }
+  try { centralSet(storage,BACKUP_PLAN_INDEX_KEY, JSON.stringify(next),{validate:validBundleIndex}); return true }
   catch { return false /* 索引丢了可由文件重建 */ }
 }
 
@@ -423,11 +421,9 @@ export function readBackupPlanState(storage) {
   } catch { return { enabled: false, corrupt: true, lastDailyDate: '', lastWeeklyAt: 0, hashes: {}, lastError: null, failureNotifiedDate: '', fingerprint: '' } }
 }
 export function writeBackupPlanState(storage, state) {
-  try { assertNoLeftoverRestoreJournal(storage, '自动备份状态保存') } catch { return false }
   const { corrupt, ...rest } = state || {}
   const validState = v => !!v && typeof v === 'object' && !Array.isArray(v)
-  if (guardCorruptOverwrite(storage, BACKUP_PLAN_STATE_KEY, rest, validState).blocked) return false
-  try { storage?.setItem(BACKUP_PLAN_STATE_KEY, JSON.stringify(rest)); return true }
+  try { centralSet(storage,BACKUP_PLAN_STATE_KEY, JSON.stringify(rest),{validate:validState}); return true }
   catch { return false /* 配额满时下次重试，返回值明示 */ }
 }
 

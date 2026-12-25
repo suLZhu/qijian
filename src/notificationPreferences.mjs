@@ -1,5 +1,4 @@
-import { guardCorruptOverwrite } from './corruptBackup.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
+import {centralSet} from './centralWriteGate.mjs'
 export const NOTIFICATION_PREFS_KEY = 'qijian.notification.preferences.v1'
 export const DEFAULT_NOTIFICATION_PREFS = Object.freeze({
   enabled: true, sound: true, vibration: true, proactive: true, autoClear: true,
@@ -16,9 +15,7 @@ export function saveNotificationPrefs(next, storage = globalThis.localStorage) {
   const prefs = { ...readNotificationPrefs(storage), ...next }
   // journal 禁写 + 损坏守卫（rescan 82c0 P1-2）：恢复未完成不
   // 落盘拼代，只返回会话内生效值；原文无法保留时不覆盖。
-  if (ordinaryRestoreWriteError(storage)) return prefs
-  if (guardCorruptOverwrite(storage, NOTIFICATION_PREFS_KEY, prefs,
-    v => !!v && typeof v === 'object' && !Array.isArray(v)).blocked) return prefs
-  try { storage?.setItem(NOTIFICATION_PREFS_KEY, JSON.stringify(prefs)) } catch { /* private mode */ }
+  try { centralSet(storage,NOTIFICATION_PREFS_KEY, JSON.stringify(prefs),
+    {validate:v => !!v && typeof v === 'object' && !Array.isArray(v)}) } catch { /* 闸拒/损坏拦/private mode：会话内生效 */ }
   return prefs
 }

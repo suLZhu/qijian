@@ -1,3 +1,4 @@
+import {centralSet} from './centralWriteGate.mjs'
 // 主动消息 / 定时任务的通知决策层（纯函数）。
 // 关键约束：只有「消息确实写进聊天」之后才允许调用；同一 runId / inbox id 只通知一次；
 // 用户正在该助手的对应会话里时不弹系统通知；渠道按 assistantId 动态生成，不写死两位助手。
@@ -140,7 +141,7 @@ export function markNotified(storage, key, now = Date.now()) {
   try{previous=JSON.parse(String(storage.getItem(NOTIFIED_STORAGE_KEY)||'{}'))||{}}catch{/* unusable record */}
   const record = Object.create(null)
   for (const k of keys) record[k] = k===key?now:Number(previous[k])
-  try { storage.setItem(NOTIFIED_STORAGE_KEY, JSON.stringify(record)); return true } catch { return false }
+  try { centralSet(storage,NOTIFIED_STORAGE_KEY, JSON.stringify(record)); return true } catch { return false }
 }
 
 /**

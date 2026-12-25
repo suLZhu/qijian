@@ -1,7 +1,7 @@
-import { isRestoreWriteGateActive, isRestoreCommittedAwaitingReload, leftoverRestoreJournal } from './restoreWriteGate.mjs'
 import { cleanupMessageText } from './messageCleanup.mjs'
 import { stripTagletCards } from './tagletCards.mjs'
 import { OVER_LIMIT_ACCEPT_FACTOR, gameWriteBudget, jsonSize, dropCountToFit, trimNotice, evictNotice, utf8ByteLength, createStorageNotice } from './gameQuota.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 
 // All travel material is either original UI worldbuilding or a personal local
 // import. Nothing here is an instruction for ordinary chat, recall, or memory.
@@ -95,9 +95,7 @@ export function readTravelState(storage=globalThis.localStorage){
   notice.observe(raw,trimNotice('旅行',normalized.parts))
   return normalized.state
 }
-function checkWrite(storage){
-  if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(storage))throw Error('备份恢复尚未结束，旅行暂不能发送或保存')
-}
+function checkWrite(storage){if(centralWriteError(storage))throw Error('备份恢复尚未结束，旅行暂不能发送或保存')}
 function write(storage,state,shrink=false){
   checkWrite(storage)
   const normalized=normalizeTravelState(state)
@@ -126,7 +124,7 @@ function write(storage,state,shrink=false){
     raw=JSON.stringify(next)
   }
   if(utf8ByteLength(raw)>budget)throw Error('旅行册存档已达上限（四游戏总预算已满），请在旅行册删除旧旅程或整理其他游戏后再继续，未覆盖已有记录')
-  storage.setItem(TRAVEL_KEY,raw)
+  centralSet(storage,TRAVEL_KEY,raw)
   notice.written(raw,evicted.length?evictNotice('旅行',evicted):'')
   if(typeof window!=='undefined')window.dispatchEvent(new Event(TRAVEL_EVENT))
   return next

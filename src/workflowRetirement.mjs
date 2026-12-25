@@ -6,7 +6,7 @@
 import { insertMigratedWorkflow, legacyWorkflowSourceId, workflowDailyNextAt, LIFE_WORKFLOW_CAPACITY } from './autonomyLife.mjs'
 import { WORKFLOW_STORAGE_KEY, WORKFLOW_EVENT } from './workflows.mjs'
 import { readHeavyLocal, writeHeavyLocal } from './idbStateStore.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 
 export const WORKFLOW_RETIRED_NOTE = '旧版工作流数据保留，可一键转成现在的工作流卡。'
 
@@ -71,7 +71,7 @@ function readOldRows(storage) {
 // 回读到 enabled:false 才算停用成功。失败返回 false 明示，
 // 调用方不许报已迁完（重复迁移会按 already 重试停用）。
 async function disableOldWorkflow(storage, workflowId, now) {
-  if (!storage || ordinaryRestoreWriteError(storage)) return false
+  if (!storage || centralWriteError(storage)) return false
   try {
     const heavy = storage === globalThis.localStorage
     const rows = readOldRows(storage)
@@ -79,7 +79,7 @@ async function disableOldWorkflow(storage, workflowId, now) {
     const next = rows.map(row => row && row.id === workflowId
       ? { ...row, enabled: false, migratedAt: now, migratedTo: 'life-workflow' } : row)
     if (heavy) await writeHeavyLocal(WORKFLOW_STORAGE_KEY, JSON.stringify(next), storage)
-    else storage.setItem(WORKFLOW_STORAGE_KEY, JSON.stringify(next))
+    else centralSet(storage,WORKFLOW_STORAGE_KEY, JSON.stringify(next))
     const confirmed = readOldRows(storage).find(row => row && row.id === workflowId)
     if (!confirmed || confirmed.enabled !== false) return false
     globalThis.window?.dispatchEvent(new CustomEvent(WORKFLOW_EVENT, { detail: { migrated: [workflowId] } }))

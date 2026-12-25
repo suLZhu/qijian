@@ -7,7 +7,7 @@ import { readHeavyLocal, writeHeavyLocal, readLocalStateSync, warmupIdbState, id
 import { vectorStore} from './vectorRecall.mjs'
 import { warmupLocalMemory} from './memoryDatabase.mjs'
 import { MEMORY_SCOPE, memoryScope} from './memorySchema.mjs'
-import { assertNoLeftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
 
 export const DESTROYED_INTERCEPT_KEY = 'ai-home.destroyedIntercept.v1.'
 
@@ -146,7 +146,7 @@ return kept.join('').trim()
 export function rememberDestroyedIntercept(person, record, storage = defaultStorage()) {
 // 销毁指纹是数据类写入：残留 journal 期间明示拒绝，不拼代落盘
 // （调用方 failures 汇总，销毁未完整会报出来，不假装清完）。
-assertNoLeftoverRestoreJournal(storage, '销毁指纹写入')
+centralAssertNoLeftover(storage, '销毁指纹写入')
 const prints = readDestroyedIntercept(person, storage)
 for (const print of destroyedFingerprints(record)) prints.add(print)
 const sessionId=record?.source?.sessionId||record?.sourceConversationId
@@ -161,7 +161,7 @@ for(const ref of [...(record?.evidenceRefs||[]),...(record?.life?.points||[])])i
 if(!storage)throw Error('销毁指纹存储不可用')
 const key=DESTROYED_INTERCEPT_KEY + encodeURIComponent(person || '')
 const encoded=JSON.stringify([...prints].slice(-20000))
-storage.setItem(key,encoded)
+centralSet(storage,key,encoded)
 if(storage.getItem(key)!==encoded)throw Error('销毁指纹回读失败')
 return prints.size
 }

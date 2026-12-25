@@ -298,18 +298,20 @@ test('P1-2 组件接线：技能工作台/表情包/AppLayout/Token 定价/Heari
   assert.match(workbench, /loadSkills\(person\)/)
   assert.match(workbench, /saveSkills\(person,apply\(current\.current\)\)/)
   assert.doesNotMatch(workbench, /localStorage\.setItem\(storageKey/)
-  assert.match(read('imageStickers.ts'), /assertNoLeftoverRestoreJournal\(localStorage,'表情包保存'\)/)
+  assert.match(read('imageStickers.ts'), /centralSet\(localStorage,IMAGE_STICKERS_KEY/)
   const layout = read('AppLayout.tsx')
   assert.match(layout, /persistLayoutPref\(CONVERSATION_PINS_KEY,updated\)/)
   assert.match(layout, /persistLayoutPref\(READ_LETTERS_KEY,next\)/)
   assert.doesNotMatch(layout, /localStorage\.setItem\(CONVERSATION_PINS_KEY/)
-  assert.match(read('TokenLedger.tsx'), /ordinaryRestoreWriteError\(localStorage\)/)
-  assert.match(read('TokenUsageHistory.tsx'), /ordinaryRestoreWriteError\(localStorage\)/)
-  assert.match(read('HearingSettings.tsx'), /ordinaryRestoreWriteError\(localStorage\)/)
-  assert.match(read('CharacterSettings.tsx'), /ordinaryRestoreWriteError\(localStorage\)/)
-  assert.match(read('SubscriptionAccounts.tsx'), /function clearDevice\(\)\{[\s\S]*?ordinaryRestoreWriteError/)
+  // 地基阶段1：组件不再手动接三窗口，写一律走中央闸
+  for (const f of ['TokenLedger.tsx','TokenUsageHistory.tsx','HearingSettings.tsx','CharacterSettings.tsx','SubscriptionAccounts.tsx']) {
+    assert.match(read(f), /central(Set|Remove)\(localStorage,/, f + ' 走中央闸')
+    assert.doesNotMatch(read(f), /ordinaryRestoreWriteError|assertNoLeftoverRestoreJournal/, f + ' 无手动接线残留')
+  }
   // App safeLocalSet：skipCorruptGuard 小写回仍过守卫、表外推断
   const app = read('App.tsx')
-  assert.match(app, /!opts\?\.skipCorruptGuard\|\|value\.length<=8192/)
-  assert.match(app, /storedShapeValidator\(key,incoming\)/)
+  const central = read('centralWriteGate.mjs')
+  assert.match(central, /skipCorruptGuard && value\.length > 8192/)
+  assert.match(central, /storedShapeValidator\(key, incoming\)/)
+  assert.doesNotMatch(app, /guardCorruptOverwrite|ordinaryRestoreWriteError|assertNoLeftoverRestoreJournal/)
 })

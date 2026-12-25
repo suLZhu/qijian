@@ -4,8 +4,7 @@ import {HearingRecordingTest} from './HearingRecordingTest'
 import {SoftSelect} from './SoftSelect'
 import {DEFAULT_HEARING_PATH,HEARING_PROMPT_MAX,hearingModelPresets,hearingProviderDefaults,hearingUrl,recognizeAudio,validateHearingConfig} from './hearingProtocol.mjs'
 import {type Vendor} from './vendors.mjs'
-import {guardCorruptOverwrite} from './corruptBackup.mjs'
-import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
+import {centralSet} from './centralWriteGate.mjs'
 
 const hearingKey=(person:string)=>'ai-home.hearing.'+person
 const LANGUAGES=[
@@ -64,16 +63,18 @@ function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
     }
     // journal 禁写 + 损坏守卫（rescan 82c0 P1-2）：恢复未完成不
     // 落盘拼代；已存配置形状损坏且原文无法保留时不拿新配置覆盖。
-    if(ordinaryRestoreWriteError(localStorage)){setNotice('备份恢复未结束，听觉配置未保存，请先完成恢复');return}
     const merged={...savedConfig(person),...value}
-    if(guardCorruptOverwrite(localStorage,hearingKey(person),merged,v=>!!v&&typeof v==='object'&&!Array.isArray(v)).blocked){
-      setNotice('已存听觉配置损坏且原文无法保留，未保存以免覆盖；请清理存储空间或从备份恢复');return
-    }
     try{
-      localStorage.setItem(hearingKey(person),JSON.stringify(merged))
+      centralSet(localStorage,hearingKey(person),JSON.stringify(merged),
+        {validate:(v:unknown)=>!!v&&typeof v==='object'&&!Array.isArray(v)})
       setCfg(value)
       setNotice('配置已保存')
-    }catch{setNotice('保存失败，请重试')}
+    }catch(error){
+      const code=(error as {code?:string})?.code
+      setNotice(code==='CORRUPT_OVERWRITE_BLOCKED'
+        ?'已存听觉配置损坏且原文无法保留，未保存以免覆盖；请清理存储空间或从备份恢复'
+        :code?.startsWith('RESTORE_')?'备份恢复未结束，听觉配置未保存，请先完成恢复':'保存失败，请重试')
+    }
   }
   async function runTest(file:File,signal:AbortSignal){
     if(!selected)throw new Error('请选择识别供应商')

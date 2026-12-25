@@ -16,7 +16,6 @@
 // 到任一旧版本；批量先预览 diff 拿 token，状态变了 token 失效整批
 // 拒绝，不半落盘。
 import { memoryTransaction } from './memoryDatabase.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 import { normalizeMemory, reviseMemory } from './memorySchema.mjs'
 import { eligibleForRecall, tierForMemory } from './memoryActivity.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
@@ -24,6 +23,7 @@ import { normalizeFactKey, recordFactKind } from './memoryFactKind.mjs'
 import { selectMemoryRecall } from './memoryRecall.mjs'
 import { recallQueryTerms, expandRecallTerms, isGenericRecallTerm } from './explicitRecall.mjs'
 import { correctMidTermDay, listMidTermDays, readMidTermState, searchMidTermIndex } from './midTermMemory.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 
 export const MEMORY_SELF_TOOL_NAMES = [
   'memory_list', 'memory_search', 'memory_read', 'memory_correct',
@@ -208,9 +208,9 @@ function readReindexJob(person, storage) {
 }
 function writeReindexJob(person, job, storage) {
   // 三窗口写闸：重索引任务状态恢复未结束不落盘拼代。
-  if (!ordinaryRestoreWriteError(storage)) {
+  if (!centralWriteError(storage)) {
     try {
-      storage?.setItem(REINDEX_KEY(person), JSON.stringify(job))
+      centralSet(storage,REINDEX_KEY(person), JSON.stringify(job))
       if (storage?.getItem(REINDEX_KEY(person)) === JSON.stringify(job)) {
         reindexJobMemo.delete(String(person))
         return true
@@ -299,7 +299,7 @@ export async function runMemorySelfTool(name, args = {}, options = {}) {
       return { ok: true, job: existing, note: '已有 reindex 在跑，operation=status 查进度' }
     // 写闸期间不启动：任务状态落不了盘、校验修复写也会被记忆库
     // 写闸拒，启动只会假成功。明示未启动，恢复结束后再跑。
-    const gateError = ordinaryRestoreWriteError(jobStorage)
+    const gateError = centralWriteError(jobStorage)
     if (gateError) return { ok: false, job: { status: 'not-started', persisted: false },
       note: '备份恢复未结束，reindex 未启动（未假装已启动）；恢复完成后再启动' }
     const job = { id: 'reindex-' + now().toString(36), status: 'running', startedAt: now(), scanned: 0 }

@@ -1,6 +1,6 @@
-import { guardCorruptOverwrite, readStoredJsonGuarded } from './corruptBackup.mjs'
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { readStoredJsonGuarded } from './corruptBackup.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
+import {centralSet} from './centralWriteGate.mjs'
 // 记忆专用模型：整理模型与向量（embedding）模型各占一个槽位，和聊天模型解耦。
 // 留空 = 跟随聊天模型 / 不做向量检索，保证老数据零影响。
 export const MEMORY_MODELS_KEY = 'ai-home.memoryModels'
@@ -34,11 +34,8 @@ export function readMemoryModels(person = '', storage = globalThis.localStorage)
 
 export function writeMemoryModels(next, person = '', storage = globalThis.localStorage) {
   const normalized = normalizeMemoryModels(next)
-  assertNoLeftoverRestoreJournal(storage, '记忆模型配置保存')
-  const guard = guardCorruptOverwrite(storage, memoryModelsKey(person), normalized, validMemoryModelsShape)
-  if (guard.blocked) throw new Error('已存记忆模型配置损坏且原文无法保留，空保存已拒绝以免抹掉原文；请清理存储空间或从备份恢复')
   if (!storage) throw new Error('本地存储不可用，记忆模型配置未保存')
-  storage.setItem(memoryModelsKey(person), JSON.stringify(normalized))
+  centralSet(storage,memoryModelsKey(person), JSON.stringify(normalized),{validate:validMemoryModelsShape})
   return normalized
 }
 

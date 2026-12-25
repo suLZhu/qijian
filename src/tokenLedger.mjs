@@ -5,8 +5,9 @@
 // seen 与消息同源，不重复折算；新机无账本时存量一次性折算补齐历史。
 import { usageSite } from './usageLedger.mjs'
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
-import { assertNoLeftoverRestoreJournal, isRestoreCommittedAwaitingReload, isRestoreWriteGateActive, leftoverRestoreJournal, restoreCommittedError } from './restoreWriteGate.mjs'
+import { isRestoreCommittedAwaitingReload, isRestoreWriteGateActive, leftoverRestoreJournal, restoreCommittedError } from './restoreWriteGate.mjs'
 import { recordError } from './safeMode.mjs'
+import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
 
 export const TOKEN_LEDGER_KEY = 'ai-home.tokenLedger.v1'
 export const TOKEN_LEDGER_CHANGED = 'qijian:token-ledger'
@@ -195,7 +196,7 @@ export function saveTokenLedger(storage, ledger) {
   // 恢复已提交等刷新窗口：本页账本是恢复前状态，直写会拼代，拒绝明示。
   if (isRestoreCommittedAwaitingReload()) throw restoreCommittedError('Token 账本写入')
   // 残留 journal 期间账本不落盘拼代（凭证/账本类同口径）。
-  assertNoLeftoverRestoreJournal(storage, 'Token 账本写入')
+  centralAssertNoLeftover(storage, 'Token 账本写入')
   // 损坏状态禁止写回：账本本身标 corrupt，或盘上原文已损坏，都不许
   // 用空账/新账覆盖原文（原文已另存备份键）。
   if (ledger?.corrupt) throw Error('Token 账本数据损坏，已保留原文并暂停写入')
@@ -207,7 +208,7 @@ export function saveTokenLedger(storage, ledger) {
   }
   pruneTokenLedgerSeen(ledger)
   const rawText = JSON.stringify(ledger)
-  storage?.setItem(TOKEN_LEDGER_KEY, rawText)
+  centralSet(storage,TOKEN_LEDGER_KEY, rawText)
   const cache = cacheFor(storage)
   if (cache) {
     cache.raw = rawText; cache.ledger = ledger; cache.dirty = false

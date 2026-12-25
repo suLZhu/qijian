@@ -1,10 +1,10 @@
-import {assertNoLeftoverRestoreJournal,assertNoRestoreWriteGate,isRestoreCommittedAwaitingReload,restoreCommittedError} from './restoreWriteGate.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 // Local text-only cards. A caller must supply the owning assistant; no password,
 // execution, network, sharing, or implicit access to another assistant's cards.
 const key=owner=>'ai-home.sugarJar.v1.'+encodeURIComponent(owner)
 export const SUGAR_JAR_UPDATED='qijian:sugar-jar-updated'
 const MAX_CARDS=36
-const checkWrite=storage=>{assertNoRestoreWriteGate('糖罐写入');assertNoLeftoverRestoreJournal(storage,'糖罐写入');if(isRestoreCommittedAwaitingReload())throw restoreCommittedError('糖罐写入')}
+const checkWrite=storage=>{const e=centralWriteError(storage,'糖罐写入');if(e)throw e}
 const changed=owner=>{if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(SUGAR_JAR_UPDATED,{detail:owner}))}
 function ownerKey(owner){
   if(typeof owner!=='string'||!owner.trim()||owner.length>128)throw Error('找不到这只糖罐')
@@ -41,7 +41,7 @@ export function saveSugarCard(storage,owner,raw){
     if(cards.length>=MAX_CARDS)throw Error('糖罐最多 36 张，请先腾一个位置')
   }
   const saved={...card,id:previous?.id||(globalThis.crypto?.randomUUID?.()??String(Date.now())+'-'+Math.random().toString(36).slice(2)),savedAt:Date.now()}
-  storage.setItem(path,JSON.stringify([saved,...cards.filter(row=>row.id!==saved.id)]))
+  centralSet(storage,path,JSON.stringify([saved,...cards.filter(row=>row.id!==saved.id)]))
   changed(owner)
   return saved
 }
@@ -49,7 +49,7 @@ export function removeSugarCard(storage,owner,id){
   checkWrite(storage)
   const path=ownerKey(owner), cards=readSugarJar(storage,owner)
   if(!cards.some(row=>row.id===id))return false
-  storage.setItem(path,JSON.stringify(cards.filter(row=>row.id!==id)))
+  centralSet(storage,path,JSON.stringify(cards.filter(row=>row.id!==id)))
   changed(owner)
   return true
 }

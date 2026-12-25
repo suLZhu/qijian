@@ -13,7 +13,7 @@
 
 import { normalizeRelayRecord, vendorBalanceConfig } from './relayMonitor.mjs'
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 
 const str = (v) => String(v ?? '').trim()
 const finiteOrNull = (v) => {
@@ -271,7 +271,7 @@ export function writeRelayLedger(storage, ledger, { force = false } = {}) {
   if (!storage) return false
   // 残留 journal 期间账本配置（含面板令牌）不落盘拼代，返回 false
   // 由界面明示未保存；force 只绕损坏守卫，不绕 journal。
-  if (ordinaryRestoreWriteError(storage)) return false
+  if (centralWriteError(storage)) return false
   try {
     const raw = storage.getItem(RELAY_LEDGER_KEY)
     const parsed = parseStoredJson(raw, v => !!v && typeof v === 'object' && !Array.isArray(v))
@@ -279,7 +279,7 @@ export function writeRelayLedger(storage, ledger, { force = false } = {}) {
       preserveCorruptRaw(storage, RELAY_LEDGER_KEY, raw)
       if (!force) return false
     }
-    storage.setItem(RELAY_LEDGER_KEY, JSON.stringify(normalizeRelayLedger(ledger)))
+    centralSet(storage,RELAY_LEDGER_KEY, JSON.stringify(normalizeRelayLedger(ledger)))
     return true
   } catch { return false }
 }

@@ -1,5 +1,5 @@
 // Pronunciation settings belong to the assistant, not the in-chat character card.
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+import {centralSet,centralRemove,centralAssertNoLeftover} from './centralWriteGate.mjs'
 function voiceKey(person) {
   return 'ai-home.assistant.voice-id.' + encodeURIComponent(person)
 }
@@ -13,8 +13,8 @@ export function readAssistantVoiceId(person, storage) {
 export function writeAssistantVoiceId(person, value, storage) {
   if (!person) return
   const store = storage ?? globalThis.localStorage
-  assertNoLeftoverRestoreJournal(store,'助手音色保存')
+  centralAssertNoLeftover(store,'助手音色保存')
   const id = value.trim()
-  if (id) store.setItem(voiceKey(person), id)
-  else store.removeItem(voiceKey(person))
+  if (id) centralSet(store,voiceKey(person), id)
+  else centralRemove(store,voiceKey(person))
 }

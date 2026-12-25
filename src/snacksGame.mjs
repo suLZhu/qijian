@@ -1,6 +1,6 @@
-import {isRestoreWriteGateActive,isRestoreCommittedAwaitingReload,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {cleanupMessageText} from './messageCleanup.mjs'
 import {OVER_LIMIT_ACCEPT_FACTOR,gameWriteBudget,jsonSize,dropCountToFit,trimNotice,evictNotice,utf8ByteLength,createStorageNotice} from './gameQuota.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 
 // A fictional, opt-in game. The fixed styles below are original descriptions,
 // never provider parameters, executable scripts, memory directives or tool requests.
@@ -65,7 +65,7 @@ export function readSnacksState(storage=globalThis.localStorage){
   notice.observe(raw,trimNotice('零食铺',normalized.parts))
   return normalized.state
 }
-function checkWrite(storage){if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(storage))throw Error('恢复尚未结束，零食铺暂不能保存')}
+function checkWrite(storage){if(centralWriteError(storage))throw Error('恢复尚未结束，零食铺暂不能保存')}
 function write(storage,s,shrink=false){
   checkWrite(storage)
   const normalized=normalizeSnacksState(s)
@@ -81,7 +81,7 @@ function write(storage,s,shrink=false){
     raw=JSON.stringify(next)
   }
   if(utf8ByteLength(raw)>budget)throw Error('零食铺存档已达上限（四游戏总预算已满），请先清空旧回忆或整理其他游戏再继续，原存档保留')
-  storage.setItem(SNACKS_KEY,raw)
+  centralSet(storage,SNACKS_KEY,raw)
   notice.written(raw,evicted?evictNotice('零食铺',['小铺回忆最旧 '+evicted+' 次']):'')
   s=next
   if(typeof window!=='undefined'&&typeof CustomEvent!=='undefined')window.dispatchEvent(new CustomEvent(SNACKS_EVENT))

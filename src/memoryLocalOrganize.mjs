@@ -7,8 +7,8 @@ import { normalizeMemory, reviseMemory } from './memorySchema.mjs'
 import { memoryHistoryAllowed } from './memoryContinuity.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { normalizeMemoryAutoRules, planMemoryMaintenance } from './memoryAutoRules.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 import { recordUserNotice } from './safeMode.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 
 export const LOCAL_AUTO_KEY = 'ai-home.memoryAuto'
 export const LOCAL_MEMORY_RULES_CHANGED = 'aihome:memory-auto-rules-changed'
@@ -63,11 +63,11 @@ export function writeLocalAuto(patch, person = '') {
   // journal 禁写（rescan 82c0 P1-2 同类）：整理策略恢复未完成
   // 不落盘拼代，诊断明示未保存（返回值仅会话内参考）。
   try {
-    if (ordinaryRestoreWriteError(localStorage)) {
+    if (centralWriteError(localStorage)) {
       recordUserNotice('上次恢复未完成，记忆整理策略未保存，请先完成恢复', '存储落盘')
       return next
     }
-    localStorage.setItem(localAutoKey(person), JSON.stringify(next))
+    centralSet(localStorage,localAutoKey(person), JSON.stringify(next))
   } catch { /* 私密模式忽略 */ }
   return next
 }

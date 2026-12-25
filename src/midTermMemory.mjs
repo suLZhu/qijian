@@ -6,7 +6,7 @@
 import { sanitizeBackgroundItem, sanitizeBackgroundText } from './backgroundOutput.mjs'
 import { injectionEvidenceCooling, recallQueryTerms, asksExplicitRecall, isGenericTimeAsk } from './explicitRecall.mjs'
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
 export const MID_TERM_KEY = 'ai-home.midTermMemory.'
 export const MID_TERM_DAYS = 7
 export const MID_TERM_BUDGET_TOKENS = 900
@@ -116,7 +116,7 @@ return normalizeMidTermState(parsed.value)
 }
 
 export function writeMidTermState(person, state, storage = defaultStorage()) {
-assertNoLeftoverRestoreJournal(storage, '中期记忆写入')
+centralAssertNoLeftover(storage, '中期记忆写入')
 const normalized = normalizeMidTermState(state)
 const key = storageKey(person)
 try {
@@ -126,7 +126,7 @@ try {
     { const backupKey=preserveCorruptRaw(storage,key,raw); if(storage?.getItem(backupKey)==null)throw Error('损坏原文无法保留') }
   if(!storage)throw Error('记忆存储不可用')
   const encoded=JSON.stringify(normalized)
-  storage.setItem(key,encoded)
+  centralSet(storage,key,encoded)
   if(storage.getItem(key)!==encoded)throw Error('中期摘要回读校验失败')
 } catch(error) { throw Error('中期摘要保存失败：'+String(error?.message||error)) }
 return normalized

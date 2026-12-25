@@ -7,8 +7,8 @@ import type {SubscriptionAccount} from './subscriptionChannels.mjs'
 import {subscriptionToken} from './subscriptionAccountCatalog.mjs'
 import {IMAGE_RATIOS,IMAGE_QUALITIES,imageOutputOptions} from './imageOutputOptions.mjs'
 import type {RouteAggregate} from './routeState.mjs'
-import {assertNoLeftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {runWithPipelineTimeout} from './chatSendState.mjs'
+import {centralSet,centralRemove} from './centralWriteGate.mjs'
 
 export type ChatImageConfig={
   vendor:string;model:string;path:string;source?:'api'|'subscription';subscriptionId?:string;subscriptionModel?:string;
@@ -45,17 +45,16 @@ export function loadImageConfig(assistantId?:string):ChatImageConfig {
   }catch{return normalizeImageConfig(null)}
 }
 export function saveImageConfig(assistantId:string|undefined,config:ChatImageConfig){
-  assertNoLeftoverRestoreJournal(localStorage,'生图配置保存')
   const {apiKey,...settings}=normalizeImageConfig(config)
   const key=storageKey(assistantId,SECRET_KEY)
   const oldSecret=localStorage.getItem(key)
   const endpoint=normalizedImageApiBase(settings.baseUrl||'')
-  if(apiKey&&endpoint)localStorage.setItem(key,JSON.stringify({endpoint,value:apiKey}))
-  else localStorage.removeItem(key)
-  try{localStorage.setItem(storageKey(assistantId),JSON.stringify(settings))}
+  if(apiKey&&endpoint)centralSet(localStorage,key,JSON.stringify({endpoint,value:apiKey}))
+  else centralRemove(localStorage,key)
+  try{centralSet(localStorage,storageKey(assistantId),JSON.stringify(settings))}
   catch(error){
-    if(oldSecret!==null)localStorage.setItem(key,oldSecret)
-    else localStorage.removeItem(key)
+    if(oldSecret!==null)centralSet(localStorage,key,oldSecret,{bypass:'rollback'})
+    else centralRemove(localStorage,key,{bypass:'rollback'})
     throw error
   }
 }

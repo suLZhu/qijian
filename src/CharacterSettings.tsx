@@ -3,7 +3,7 @@ import { useState, type ChangeEvent } from 'react'
 import { AssistantVoiceSettings } from './AssistantVoiceSettings'
 import {assistantVoiceReplyKey,assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
 import {blankCard,type CharacterCard} from './characterCard'
-import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 export {blankCard,type CharacterCard}
 type CharacterSettingsProps = {value:CharacterCard;onSave:(v:CharacterCard)=>void;hideAvatar?:boolean;voiceAssistantId?:string}
 export function CharacterSettings(props:CharacterSettingsProps){
@@ -29,13 +29,13 @@ function CharacterEditor({value,onSave,hideAvatar,voiceAssistantId}:CharacterSet
   const name = (value.name || draft.name || '助手').trim()
   // journal 禁写（rescan 82c0 P1-2）：语音开关与角色卡都不落盘
   // 拼代，明示未保存不假装已保存。
-  if(ordinaryRestoreWriteError(localStorage)){setStatus('备份恢复未结束，未保存，请先完成恢复');return}
+  if(centralWriteError(localStorage)){setStatus('备份恢复未结束，未保存，请先完成恢复');return}
   try{
    if(voiceAssistantId){
-    localStorage.setItem(assistantVoiceReplyKey(voiceAssistantId),String(voiceReplies))
+    centralSet(localStorage,assistantVoiceReplyKey(voiceAssistantId),String(voiceReplies))
    }
    onSave({...draft,name,avatar:hideAvatar?value.avatar:draft.avatar});setStatus('已保存')
-  }catch{setStatus('保存失败，请检查浏览器存储空间')}
+  }catch(error){setStatus((error as {code?:string})?.code?.startsWith('RESTORE_')?'备份恢复未结束，未保存，请先完成恢复':'保存失败，请检查浏览器存储空间')}
  }
  return <div className="character-editor">
   {!hideAvatar&&<div className="character-head"><div className="character-avatar">{draft.avatar?<img src={draft.avatar} alt="角色头像"/>:<span>{draft.name.slice(0,1)||'角'}</span>}</div><label className="avatar-upload">更换头像<input type="file" accept="image/*" onChange={upload}/></label></div>}

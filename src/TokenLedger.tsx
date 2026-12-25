@@ -1,6 +1,5 @@
 import { readMediaUsage, readMediaUsageState, MEDIA_USAGE_CHANGED } from './usageLedger.mjs'
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 import { recordUserNotice } from './safeMode.mjs'
 import {
   foldTokenLedgerStockAsync, loadTokenLedger, tokenLedgerRows,
@@ -11,6 +10,7 @@ import { localAgentUsageMessages } from './localAgentRuns.mjs'
 import { SoftSelect } from './SoftSelect'
 import { QjChevron } from './icons'
 import './TokenLedger.css'
+import {centralSet} from './centralWriteGate.mjs'
 
 // Token 累计账（226）：按助手（顶部切换）+ 渠道 + 模型只增累计，
 // 无本日/本周/本月周期。页面只读累计表；价格是配置，仍在行内展开维护，
@@ -151,8 +151,8 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
     setPricing(all)
     // journal 禁写（rescan 82c0 P1-2）：定价只在会话内生效，
     // 不落盘拼代，诊断明示未保存。
-    if (ordinaryRestoreWriteError(localStorage)) { recordUserNotice('备份恢复未结束，Token 定价未保存（仅本次会话生效），请先完成恢复', '存储落盘'); return }
-    try { localStorage.setItem(PRICING_KEY, JSON.stringify(all)) } catch { /* 隐私模式 */ }
+    try { centralSet(localStorage,PRICING_KEY, JSON.stringify(all)) }
+    catch (error) { if ((error as {code?:string})?.code) recordUserNotice('备份恢复未结束，Token 定价未保存（仅本次会话生效），请先完成恢复', '存储落盘') }
   }
 
   const totals = rows.reduce((acc, row) => {

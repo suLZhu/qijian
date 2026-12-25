@@ -3,8 +3,7 @@ import { createGmailMcpClient, disconnectGmail, isGmailAllowedTool, gmailLinked,
 import { createDouyinMcpClient, disconnectDouyin, isDouyinAllowedTool, douyinLinked, DOUYIN_MCP_URL } from './douyinMcp.mjs'
 import { LATENT_CONNECTION_NAME, LATENT_PEOPLE, isLatentAllowedTool, isLatentReadTool, isLatentToolAllowedInContext, latentTokenFor, latentAppendProblem, normalizeLatentUrl, publicMcpConnection, sanitizeLatentArguments } from './latentMcp.mjs'
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
-import {guardCorruptOverwrite, readStoredJsonGuarded, storedShapeValidator, preserveCorruptRawDetailed} from './corruptBackup.mjs'
-import {assertNoLeftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {readStoredJsonGuarded, storedShapeValidator, preserveCorruptRawDetailed} from './corruptBackup.mjs'
 import {linkAbortSignals} from './requestAbort.mjs'
 import {normalizeToolArguments,repairKnownToolSchema} from './toolSchema.mjs'
 import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
@@ -18,6 +17,7 @@ import { emotionTurnId } from './emotionStore.mjs'
 import { inMemoryPartition, memoryIdempotencyKey, memoryKey, normalizeMemory, reviseMemory } from './memorySchema.mjs'
 import { eligibleForRecall, recordMemoryRecall, softArchiveMemory, tierForMemory } from './memoryActivity.mjs'
 import { memoryDataVersion, memoryMigrationAudit, memoryTransaction, scanMemoryCandidates } from './memoryDatabase.mjs'
+import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
 import { normalizeMcpHeaders } from './mcpCredentials.mjs'
 import { startLocalAgentRun, listLocalAgentRuns, getLocalAgentRun, cancelLocalAgentRun, subscribeLocalAgentEvents, isLocalAgentBusy } from './localAgentRuns.mjs'
 import { createMcpConnectionPool } from './server/mcpConnectionPool.mjs'
@@ -142,10 +142,7 @@ function repairToolPolicies() {
 function writeJSON(key, value) {
   const s = store()
   if (!s) throw new Error('本地存储不可用（隐私模式？）')
-  assertNoLeftoverRestoreJournal(s, '本地写入（' + key + '）')
-  const guard = guardCorruptOverwrite(s, key, value, localKeyShapeValidator(key, value))
-  if (guard.blocked) throw new Error('本地数据损坏（' + key + '）且原文无法保留，空写回已拒绝覆盖；请从备份恢复或清理存储后重试')
-  s.setItem(key, JSON.stringify(value))
+  centralSet(s, key, JSON.stringify(value), {validate:localKeyShapeValidator(key, value)})
 }
 
 // ── Response 构造 ───────────────────────────────────────────────────────────
@@ -457,7 +454,7 @@ async function localAttachmentsFingerprintOnce() {
 // 原子合并：只改备份提供的 id，返回这些 id 的旧值供后续操作失败时回滚。
 export async function applyLocalAttachments(records, {preserveExisting = false, replace = false, restoreBypass = false} = {}) {
   // journal 禁写（rescan P1-4）：恢复自身传 restoreBypass。
-  assertNoLeftoverRestoreJournal(store(), '附件写入', {restoreBypass})
+  centralAssertNoLeftover(store(), '附件写入', {restoreBypass})
   if (!Array.isArray(records) || records.some(r => !r || !/^[0-9a-f-]{36}$/i.test(r.id) || typeof r.data !== 'string' || r.data.length > 32 * 1024 * 1024 || typeof r.mime !== 'string')) throw new Error('附件备份数据无效')
   if (new Set(records.map(r => r.id)).size !== records.length) throw new Error('附件备份包含重复编号')
   // 元数据在事务外分片算好（大附件不阻塞主线程），事务内与行
@@ -465,7 +462,7 @@ export async function applyLocalAttachments(records, {preserveExisting = false, 
   const metas = new Map()
   for (const record of records) metas.set(record.id, await attachmentMetaFor(record))
   const db = await openAttDb()
-  assertNoLeftoverRestoreJournal(store(), '附件写入', {restoreBypass})
+  centralAssertNoLeftover(store(), '附件写入', {restoreBypass})
   return new Promise((resolve, reject) => {
     const hasMeta = db.objectStoreNames.contains(ATT_META_STORE)
     const tx = db.transaction(hasMeta ? [ATT_STORE, ATT_META_STORE] : ATT_STORE, 'readwrite')
@@ -513,9 +510,9 @@ export async function applyLocalAttachments(records, {preserveExisting = false, 
 }
 
 export async function rollbackLocalAttachments(previous, { restoreBypass = false } = {}) {
-  assertNoLeftoverRestoreJournal(store(), '附件回滚', {restoreBypass})
+  centralAssertNoLeftover(store(), '附件回滚', {restoreBypass})
   const db = await openAttDb()
-  assertNoLeftoverRestoreJournal(store(), '附件回滚', {restoreBypass})
+  centralAssertNoLeftover(store(), '附件回滚', {restoreBypass})
   return new Promise((resolve, reject) => {
     const hasMeta = db.objectStoreNames.contains(ATT_META_STORE)
     const tx = db.transaction(hasMeta ? [ATT_STORE, ATT_META_STORE] : ATT_STORE, 'readwrite')

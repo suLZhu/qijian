@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { confirmDialog } from './uiDialog'
 import { requestWebCacheClear } from './nativeSystem.mjs'
 import { API_BASE_STORAGE_KEY, LOCAL_CHOICE, resolveApiBase, normalizeApiBase, setApiBase, isLocalMode } from './apiBase.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 
 export function WebCacheSettings() {
   const [notice,setNotice]=useState('')
@@ -29,13 +29,13 @@ export function ApiBaseSettings({ onApplied }: { onApplied?: () => void } = {}) 
       const normalized = normalizeApiBase(draft)
       // 保存云地址是普通配置写，三窗口写闸内拒绝（scan77 P1-3）；
       // 切回本地（空地址/reset）是模式逃生口，不拦，免得困在失效云端。
-      if (normalized && ordinaryRestoreWriteError(localStorage)) {
+      if (normalized && centralWriteError(localStorage)) {
         setNote('备份恢复未结束，服务器地址未保存；请先完成恢复再切换。')
         return
       }
       // 空地址 = 显式切回本机：写 LOCAL_CHOICE 哨兵，让本机选择跨重启保留并压过 buildBase。
-      if (!normalized) localStorage.setItem(API_BASE_STORAGE_KEY, LOCAL_CHOICE)
-      else localStorage.setItem(API_BASE_STORAGE_KEY, normalized)
+      if (!normalized) centralSet(localStorage,API_BASE_STORAGE_KEY, LOCAL_CHOICE,{bypass:'safety'})
+      else centralSet(localStorage,API_BASE_STORAGE_KEY, normalized)
       setDraft(normalized)
       setApiBase(resolveApiBase({ override: normalized || LOCAL_CHOICE, buildBase }))
       setNote(normalized ? '已生效：已切换到云同步模式，后续请求将发往 ' + normalized : '已切回本地模式：数据只保存在本机')
@@ -44,7 +44,7 @@ export function ApiBaseSettings({ onApplied }: { onApplied?: () => void } = {}) 
     onApplied?.()
   }
   const reset = () => {
-    try { localStorage.setItem(API_BASE_STORAGE_KEY, LOCAL_CHOICE) } catch { /* 忽略 */ }
+    try { centralSet(localStorage,API_BASE_STORAGE_KEY, LOCAL_CHOICE,{bypass:'safety'}) } catch { /* 忽略 */ }
     setDraft(''); setApiBase(resolveApiBase({ override: LOCAL_CHOICE, buildBase })); setNote('已切回本地模式：数据只保存在本机')
   }
   return <div className="setting-card settings-inner-card"><b>云同步服务器地址（可选）</b><small className="settings-inline-note">默认仅保存在本机；保存地址后开启云同步。</small><input className="memory-search" value={draft} onChange={e=>{setDraft(e.target.value);setNote('')}} placeholder="https://example.com" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false}/><div className="settings-shortcuts"><button type="button" className="settings-primary-action" onClick={apply}>保存地址</button><button type="button" disabled={isLocalMode()} onClick={reset}>切回本地模式</button></div>{note&&<p className="muted" role="status">{note}</p>}</div>

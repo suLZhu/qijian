@@ -2,10 +2,10 @@ import {localDayKey} from './timeContext.mjs'
 import { warmupLocalMemory } from './memoryDatabase.mjs'
 import { MEMORY_SCOPE, memoryScope } from './memorySchema.mjs'
 import { journalStore,journalStores } from './memoryJournal.mjs'
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+import {centralAssertNoLeftover} from './centralWriteGate.mjs'
 // journal 禁写（rescan P1-4）：相册普通写入口统一检查；恢复走
 // restoreAlbumSnapshot（恢复自身通道）不受此拦。
-const assertAlbumWritable=action=>assertNoLeftoverRestoreJournal(typeof localStorage!=='undefined'?localStorage:null,action)
+const assertAlbumWritable=action=>centralAssertNoLeftover(typeof localStorage!=='undefined'?localStorage:null,action)
 export const ALBUM_UPDATED='aihome:album-updated'
 export const ALBUM_LIMIT=12*1024*1024
 const types={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif'}

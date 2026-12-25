@@ -1,7 +1,7 @@
-import {isRestoreWriteGateActive,isRestoreCommittedAwaitingReload,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {cleanupMessageText} from './messageCleanup.mjs'
 import {stripTagletCards} from './tagletCards.mjs'
 import {OVER_LIMIT_ACCEPT_FACTOR,gameWriteBudget,jsonSize,dropCountToFit,trimNotice,evictNotice,utf8ByteLength,createStorageNotice} from './gameQuota.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 // 答案落盘前与其它游戏同一清洗口径：去隐藏标签/思考段/互动卡片，只留可见文字。
 const cleanAnswer=v=>cleanupMessageText(stripTagletCards(String(v??''))).replace(/<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi,'').replace(/<(option|action)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi,'').trim()
 
@@ -64,7 +64,7 @@ export function readQuestionsState(storage=globalThis.localStorage){
   notice.observe(raw,trimNotice('五十问',normalized.parts))
   return normalized.state
 }
-function checkWrite(storage){if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(storage))throw new Error('备份恢复尚未结束，五十问暂不能保存')}
+function checkWrite(storage){if(centralWriteError(storage))throw Error('备份恢复尚未结束，五十问暂不能保存')}
 function write(storage,state,shrink=false){
   checkWrite(storage)
   const normalized=normalizeQuestionsState(state)
@@ -84,7 +84,7 @@ function write(storage,state,shrink=false){
     raw=JSON.stringify(next)
   }
   if(utf8ByteLength(raw)>budget)throw Error('问答册存档已达上限（四游戏总预算已满），请先删除一组已结束的游戏或整理其他游戏，未覆盖已有记录')
-  storage.setItem(QUESTIONS_KEY,raw)
+  centralSet(storage,QUESTIONS_KEY,raw)
   notice.written(raw,evicted?evictNotice('五十问',['已结束问答最旧 '+evicted+' 组']):'')
   if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(QUESTIONS_EVENT))
   return next

@@ -1,7 +1,7 @@
 import {Capacitor,registerPlugin} from '@capacitor/core'
 import {lockPermissions,unlockCard,stashUnlockEvent} from './appLockPlay.mjs'
 import {validateBackgroundOutput,validateBackgroundText} from './backgroundOutput.mjs'
-import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 
 const name='QijianAutonomousLock'
 let native
@@ -172,7 +172,7 @@ export function createAutonomousLockRuntime({
   // 拆分落盘，不再串账全局挡执法（P1-15）。
   let failureStreak=0,retryAfter=0
   const decisions=new Map()
-  const journalBlocked=store=>ordinaryRestoreWriteError(store)
+  const journalBlocked=store=>centralWriteError(store)
   function didDecide(id,at){
     try{return decisions.get(id)===at||JSON.parse(storage()?.getItem(attemptsKey)||'{}')?.[id]===at}catch{return decisions.get(id)===at}
   }
@@ -186,7 +186,7 @@ export function createAutonomousLockRuntime({
       // attempts 账有界：只留最近 20 条，不无限膨胀。
       const keys=Object.keys(next).sort((a,b)=>(next[a]||0)-(next[b]||0))
       for(const k of keys.slice(0,Math.max(0,keys.length-20)))delete next[k]
-      store.setItem(attemptsKey,JSON.stringify(next))
+      centralSet(store,attemptsKey,JSON.stringify(next))
     }catch{}
   }
   // 内存兜底：storage 不可用/journal 禁写时冷却仍在本进程生效，
@@ -214,7 +214,7 @@ export function createAutonomousLockRuntime({
       }
       const keys=Object.keys(all)
       if(keys.length>40)for(const k of keys.slice(0,keys.length-40))delete all[k]
-      store.setItem(AUTONOMOUS_LOCK_COOLDOWN_KEY,JSON.stringify(all))
+      centralSet(store,AUTONOMOUS_LOCK_COOLDOWN_KEY,JSON.stringify(all))
     }catch{}
   }
   return {

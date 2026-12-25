@@ -1,3 +1,4 @@
+import {centralSet,centralRemove} from './centralWriteGate.mjs'
 // 云端恢复链的纯决策层（第八阶段：数据安全）。
 // 原则：有数据的一侧不能被空数据的一侧覆盖；不实现双向逐消息合并。
 // App 启动流程 loadCloudState() 的每个分支都由 decideCloudLoadAction 判定，
@@ -113,7 +114,7 @@ export function shouldBackupBeforeApply(localConvs, cloudConvs) {
 
 export function backupBeforeCloudApply(storage, localConvs, localActiveIds, cloudConvs) {
   if (!shouldBackupBeforeApply(localConvs, cloudConvs)) return false
-  try { storage.setItem(RECOVERY_BACKUP_KEY, JSON.stringify(buildRecoveryBackup(localConvs, localActiveIds))) }
+  try { centralSet(storage,RECOVERY_BACKUP_KEY, JSON.stringify(buildRecoveryBackup(localConvs, localActiveIds)),{bypass:'restore'}) }
   catch { throw new Error('本地聊天备份失败，已停止覆盖；请先释放空间后重试') }
   return true
 }
@@ -174,7 +175,7 @@ export function pickActiveMessagesFromSnapshot(convs, activeIds) {
 export async function syncRestoredSnapshot(storage, snapshot, send) {
   const response = await send(snapshot)
   if (!response.ok) throw new Error('HTTP ' + response.status)
-  storage.removeItem('ai-home.restorePending')
+  centralRemove(storage,'ai-home.restorePending',{bypass:'restore'})
 }
 
 // ---- 409 stale 三方合并（残留 P1-E）----

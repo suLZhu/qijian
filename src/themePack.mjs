@@ -1,8 +1,8 @@
-import { guardCorruptOverwrite, readStoredJsonGuarded } from './corruptBackup.mjs'
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { readStoredJsonGuarded } from './corruptBackup.mjs'
 import { readZip, bytesToDataUrl } from './zip.mjs'
 import { setThemeIcons } from './themeIconStore.mjs'
 import { themeIconCandidate } from './themeIconAssets.mjs'
+import {centralSet,centralRemove,centralAssertNoLeftover} from './centralWriteGate.mjs'
 // 美化包（Theme Pack）格式 v1（向后兼容，现已升级为全局主题）。
 // 一个包可统一控制整 App 壁纸 / 页面背景 / surface / 控件 / 按钮 / 图标语义色 / 字体 / 聊天气泡。
 // 旧包仍可继续导入；未提供的新 token 会从 accent / surface / field 等基础色自动继承。
@@ -213,15 +213,17 @@ export function loadThemePacks(storage = globalThis.localStorage) {
 }
 
 export function saveThemePacks(list, storage = globalThis.localStorage, { explicitDelete = false } = {}) {
-  assertNoLeftoverRestoreJournal(storage, '主题包保存')
   const clean = (Array.isArray(list) ? list : []).map((p) => normalizeThemePack(p)).slice(0, 24)
   const rawText = JSON.stringify(clean)
   // explicitDelete（用户主动删包腾配额，rescan P2）：损坏原文保留
   // 失败也不锁死删除——删包正是腾空间的修复动作；普通空保存仍拦。
-  const guard = guardCorruptOverwrite(storage, PACKS_KEY,
-    explicitDelete && clean.length === 0 ? [{ id: '__explicit-delete__' }] : clean, Array.isArray)
-  if (guard.blocked) throw new Error('已导入主题包数据损坏且原文无法保留，已拒绝覆盖。')
-  try { storage?.setItem(PACKS_KEY, rawText) } catch { throw new Error('主题包太大，存不下，未导入。先删几个旧包再试。') }
+  try { centralSet(storage,PACKS_KEY, rawText,{validate:Array.isArray,
+    guardValue:explicitDelete && clean.length === 0 ? [{ id: '__explicit-delete__' }] : clean}) }
+  catch (error) {
+    if (error?.code === 'CORRUPT_OVERWRITE_BLOCKED') throw new Error('已导入主题包数据损坏且原文无法保留，已拒绝覆盖。')
+    if (error?.code?.startsWith('RESTORE_')) throw error
+    throw new Error('主题包太大，存不下，未导入。先删几个旧包再试。')
+  }
   // 回读校验，防假成功（写了但重启即丢）。32：只比对回读原文，
   // 不再把数 MB 的包全量 JSON.parse+normalize 一遍（导入大包时
   // 这一步和写盘叠在一起冻主线程）；校验通过顺手刷新缓存，
@@ -247,8 +249,8 @@ export function getActivePackId(storage = globalThis.localStorage) {
 }
 
 export function setActivePack(id, storage = globalThis.localStorage) {
-  assertNoLeftoverRestoreJournal(storage, '主题选择保存')
-  try { if (id) storage?.setItem(ACTIVE_PACK_KEY, id); else storage?.removeItem(ACTIVE_PACK_KEY) } catch { throw new Error('主题选择保存失败。') }
+  centralAssertNoLeftover(storage, '主题选择保存')
+  try { if (id) centralSet(storage,ACTIVE_PACK_KEY, id); else centralRemove(storage,ACTIVE_PACK_KEY) } catch { throw new Error('主题选择保存失败。') }
 }
 
 // Old built-in selections stored only their ID. Clear that reference, but

@@ -3,6 +3,7 @@
 // 私聊不再原样再塞；明确问旧事（昨天/记得/上次…）豁免。
 // 自主回合不写账本（不烧用户冷却），由调用方决定。
 import { asksExplicitRecall } from './explicitRecall.mjs'
+import {centralSet} from './centralWriteGate.mjs'
 
 export const INJECTION_COOLDOWN_KEY = 'ai-home.injectionCooldown.v1'
 export const INJECTION_COOLDOWN_MS = 2 * 3600000
@@ -84,7 +85,7 @@ export function recordInjectionCooldown(storage, ids, { now = Date.now() } = {})
     const entries = Object.entries(map)
       .filter(([, at]) => now - at < KEEP_MS)
       .sort((a, b) => b[1] - a[1]).slice(0, CAP)
-    store.setItem(INJECTION_COOLDOWN_KEY, JSON.stringify(Object.fromEntries(entries)))
+    centralSet(store,INJECTION_COOLDOWN_KEY, JSON.stringify(Object.fromEntries(entries)))
     return { ok: true, recorded: list.length }
   } catch (error) {
     return { ok: false, recorded: 0, error: error instanceof Error ? error.message : String(error) }

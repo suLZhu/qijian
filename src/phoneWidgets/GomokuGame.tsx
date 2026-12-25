@@ -2,7 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react'
 import {widgetStorageKey} from '../widgetContext.mjs'
 import {normalizeWidgetCommand,runWidgetJob,type WidgetBridge,type WidgetEvent} from '../phoneWidgetBridge.mjs'
 import {GOMOKU_SIZE,gomokuBridgeState,gomokuMove,gomokuMovesFromStore,gomokuPosition,gomokuWhiteCell} from './gomoku.mjs'
-import {assertNoLeftoverRestoreJournal} from '../restoreWriteGate.mjs'
+import {centralSet,centralAssertNoLeftover} from '../centralWriteGate.mjs'
 
 const changed='qijian:gomoku-updated'
 const colorName={black:'黑棋',white:'白棋'}
@@ -26,8 +26,8 @@ function announce(key:string){window.dispatchEvent(new CustomEvent(changed,{deta
 function writeGame(key:string,raw:Record<string,unknown>,game:Game){
   // journal 禁写（rescan 82c0 P1-2 同类）：棋局存档与 widgetContext
   // 同口径，恢复未完成不落盘拼代，抛错由界面明示保存失败。
-  assertNoLeftoverRestoreJournal(localStorage,'五子棋存档保存')
-  localStorage.setItem(key,JSON.stringify({...raw,gomokuV1:game}))
+  centralAssertNoLeftover(localStorage,'五子棋存档保存')
+  centralSet(localStorage,key,JSON.stringify({...raw,gomokuV1:game}))
   announce(key)
 }
 function getOrStart(key:string){

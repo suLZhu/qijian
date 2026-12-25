@@ -5,8 +5,8 @@
 // time. Persistence is unchanged: the same localStorage key, written on
 // every change, empty strings kept after a send clears the draft.
 
-import { guardCorruptOverwrite, readStoredJsonGuarded } from './corruptBackup.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
+import { readStoredJsonGuarded } from './corruptBackup.mjs'
+import {centralSet} from './centralWriteGate.mjs'
 
 export const CHAT_DRAFTS_KEY = 'ai-home.chatDrafts'
 // 形状校验（rescan P1-1/2）：存成数组/标量/值非字符串算损坏，
@@ -28,22 +28,16 @@ export function createChatDraftStore(storage) {
   const persist = () => {
     // journal 禁写（rescan P1-4）+ 损坏守卫：打字不抛错打断输入，
     // 草稿留内存，persistError 明示未落盘（界面/诊断可读）。
-    const blocked = ordinaryRestoreWriteError(storage, '草稿保存')
-    if (blocked) {
-      persistError = blocked.message + '（草稿未落盘，仍保留在本页内存）'
-      return false
-    }
-    const guard = guardCorruptOverwrite(storage, CHAT_DRAFTS_KEY, drafts, validChatDraftsShape)
-    if (guard.blocked) {
-      persistError = '已存草稿损坏且原文无法保留，本次草稿暂未落盘以免抹掉原文'
-      return false
-    }
     try {
-      storage?.setItem(CHAT_DRAFTS_KEY, JSON.stringify(drafts))
-      persistError = guard.unpreservedOverwrite ? guard.diagnostic : ''
+      let notice = ''
+      centralSet(storage,CHAT_DRAFTS_KEY, JSON.stringify(drafts),
+        {validate:validChatDraftsShape, onNotice:message=>{notice=message}})
+      persistError = notice
       return true
-    } catch (error) { /* quota: draft stays in memory */
-      persistError = '草稿落盘失败（' + String(error?.message || error) + '），仍保留在本页内存'
+    } catch (error) { /* 闸拒/损坏拦/配额：草稿留内存，明示未落盘 */
+      persistError = (error?.code === 'CORRUPT_OVERWRITE_BLOCKED'
+        ? '已存草稿损坏且原文无法保留，本次草稿暂未落盘以免抹掉原文'
+        : '草稿未落盘（' + String(error?.message || error) + '），仍保留在本页内存')
       return false
     }
   }

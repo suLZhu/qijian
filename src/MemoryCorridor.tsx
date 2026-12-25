@@ -7,7 +7,7 @@ import scene from './assets/memory-corridor-scene.webp'
 // 226：噗叽布艺场景图随主题包走（memory-scene-image 槽位）；原图与夜白图留主包。
 import nightScene from './assets/night-white-memory.svg'
 import './MemoryCorridor.css'
-import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
+import {centralSet} from './centralWriteGate.mjs'
 
 const CN=['','一','二','三','四','五','六','七','八','九','十','十一','十二']
 const cnDay=(d:number)=>d<=10?CN[d]:d<20?'十'+CN[d-10]:d===20?'二十':d<30?'二十'+CN[d-20]:d===30?'三十':'三十一'
@@ -69,7 +69,7 @@ export function MemoryCorridor({records,onOpen,sceneImage}:{records:MemoryRecord
       </>}
     </div>
     {december&&<button type="button" className="memory-snow-toggle" aria-pressed={snow} aria-label={snow?'关闭下雪':'开启下雪'}
-      onClick={()=>{const next=!snow;setSnow(next);try{if(!ordinaryRestoreWriteError(localStorage))localStorage.setItem('ai-home.corridorSnow',next?'on':'off')}catch{/* session-only */}}}>雪</button>}
+      onClick={()=>{const next=!snow;setSnow(next);try{centralSet(localStorage,'ai-home.corridorSnow',next?'on':'off')}catch{/* session-only */}}}>雪</button>}
     {active&&current?<>
     <div className="memory-corridor-stage" tabIndex={0} role="group" aria-label="记忆台阶，使用方向键行走"
       onKeyDown={e=>{

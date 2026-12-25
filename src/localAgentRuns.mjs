@@ -1,6 +1,6 @@
 import { recordTokenLedgerUsage } from './tokenLedger.mjs'
-import { guardCorruptOverwrite, preserveCorruptRaw } from './corruptBackup.mjs'
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { preserveCorruptRaw } from './corruptBackup.mjs'
+import {centralSet} from './centralWriteGate.mjs'
 // Local run lifecycle; the actual model executor is supplied by the app.
 // A run is never reported as successful before that executor returns a result.
 const KEY = 'ai-home.local.agentRuns'
@@ -24,10 +24,7 @@ function read() {
 function write(rows) {
   // journal 禁写 + 损坏空写守卫（rescan 82c0 P1-2）：运行记录含
   // 用量账，恢复未完成期间不落盘拼代，明示抛错不假装已记录。
-  assertNoLeftoverRestoreJournal(storage(), '本地运行记录保存')
-  if (guardCorruptOverwrite(storage(), KEY, rows, Array.isArray).blocked)
-    throw new Error('本地运行记录损坏且原文无法保留，已拒绝覆盖；请清理存储空间或从备份恢复')
-  storage().setItem(KEY, JSON.stringify(rows))
+  centralSet(storage(), KEY, JSON.stringify(rows), {validate:Array.isArray})
 }
 function publish(type, run) {
   const event = { type, at: new Date().toISOString(), runId: run.id, assistantId: run.assistantId, status: run.status }

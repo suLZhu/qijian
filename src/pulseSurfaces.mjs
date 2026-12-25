@@ -1,6 +1,6 @@
 import {hasUnresolvedMemoryWork} from './memoryWorkState.mjs'
-import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
 import {HOME_PHRASE_FAILURE_RETRY_MS,HOME_PHRASE_RETRY_MS,nextHomePhraseRefresh,normalizeHomePhrases,parseHomePhrases} from './homePhrases.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 
 // The assistant's authored life stays separate from companionship memory.
 export const PULSE_SURFACE_EVENT='qijian:pulse-surface'
@@ -57,8 +57,8 @@ export function readPulseThreads(assistantId,storage=globalThis.localStorage,tag
 }
 function write(storage,key,value,assistantId){
   if(!storage)return false
-  if(ordinaryRestoreWriteError(storage))return false // 残留 journal 期间生活面状态不落盘拼代
-  try{storage.setItem(key,JSON.stringify(value))}catch{return false}
+  if(centralWriteError(storage))return false // 残留 journal 期间生活面状态不落盘拼代
+  try{centralSet(storage,key,JSON.stringify(value))}catch{return false}
   notifyPulseSurfaceChanged(assistantId)
   return true
 }

@@ -4,7 +4,7 @@
 import { parseStoredJson, preserveCorruptRaw, preserveCorruptRawOk } from './corruptBackup.mjs'
 import { lockPermissions } from './appLockPlay.mjs'
 import { backgroundRetryGate } from './backgroundOutput.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 export const LIFE_STORAGE_PREFIX = 'qijian.autonomyLife.v1.'
 export const LIFE_EVENT = 'qijian:autonomy-life-changed'
 const MIN = 60_000, HOUR = 60 * MIN
@@ -223,7 +223,7 @@ function save(id, state, storage) {
   // journal 禁写（P1-4）：恢复进行中/上次恢复未完成时
   // 本模块一律不落盘，不把恢复前状态写回拼代；调用方拿 false 明示。
   // 提交到刷新之间也拒绝：旧页面的异步回合可能携带恢复前状态。
-  if (ordinaryRestoreWriteError(storage)) return false
+  if (centralWriteError(storage)) return false
   try {
     const raw = storage.getItem(k)
     // 裸写守卫（P1-2）：已存原文损坏时先确认保留成功，保留失败
@@ -231,7 +231,7 @@ function save(id, state, storage) {
     if (parseStoredJson(raw, v => v && typeof v === 'object' && !Array.isArray(v)).status === 'corrupt' &&
         !preserveCorruptRawOk(storage, k, raw)) return false
     const { corrupt, ...rest } = state || {}
-    storage.setItem(k, JSON.stringify(rest)); globalThis.window?.dispatchEvent(new CustomEvent(LIFE_EVENT, { detail: { assistantId: id } })); return true } catch { return false }
+    centralSet(storage,k, JSON.stringify(rest)); globalThis.window?.dispatchEvent(new CustomEvent(LIFE_EVENT, { detail: { assistantId: id } })); return true } catch { return false }
 }
 
 // ── 自定闹钟：睡前/每轮结束写检查点，醒来带着理由 ─────────────────────

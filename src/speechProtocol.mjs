@@ -2,8 +2,8 @@ import {friendlyHttpError,readHttpErrorDetail} from './chatHttpError.mjs'
 import { modelListUrl, orderedKeys } from './vendors.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
 import { readAssistantVoiceId,writeAssistantVoiceId } from './assistantVoice.mjs'
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
 import { runWithPipelineTimeout } from './chatSendState.mjs'
+import {centralSet,centralRemove,centralAssertNoLeftover} from './centralWriteGate.mjs'
 
 export const SPEECH_SETTINGS_KEY = 'ai-home.media.audio'
 export const ELEVENLABS_KEY = 'ai-home.speech.elevenlabs-key'
@@ -111,20 +111,20 @@ export function readElevenLabsKey(storage = globalThis.localStorage) {
 }
 
 export function saveSpeechSettings(settings, {elevenLabsApiKey,storage=globalThis.localStorage} = {}) {
-  assertNoLeftoverRestoreJournal(storage,'语音设置保存')
+  centralAssertNoLeftover(storage,'语音设置保存')
   const normalized = normalizeSpeechSettings(settings)
   const previous = storage.getItem(SPEECH_SETTINGS_KEY)
-  storage.setItem(SPEECH_SETTINGS_KEY,JSON.stringify(normalized))
+  centralSet(storage,SPEECH_SETTINGS_KEY,JSON.stringify(normalized))
   try {
     if (elevenLabsApiKey !== undefined) {
       const key=trimmed(elevenLabsApiKey)
-      if(key) storage.setItem(ELEVENLABS_KEY,key)
-      else storage.removeItem(ELEVENLABS_KEY)
+      if(key) centralSet(storage,ELEVENLABS_KEY,key)
+      else centralRemove(storage,ELEVENLABS_KEY)
     }
   } catch (error) {
     try {
-      if (previous===null) storage.removeItem(SPEECH_SETTINGS_KEY)
-      else storage.setItem(SPEECH_SETTINGS_KEY,previous)
+      if (previous===null) centralRemove(storage,SPEECH_SETTINGS_KEY,{bypass:'rollback'})
+      else centralSet(storage,SPEECH_SETTINGS_KEY,previous,{bypass:'rollback'})
     } catch { /* Report the original storage failure. */ }
     throw error
   }
@@ -144,13 +144,13 @@ export function readAssistantSpeechSettings(assistantId,storage=globalThis.local
 }
 
 export function setAssistantSpeechVoice(assistantId,voiceId,storage=globalThis.localStorage) {
-  assertNoLeftoverRestoreJournal(storage,'助手音色保存')
+  centralAssertNoLeftover(storage,'助手音色保存')
   const {settings,scoped}=readAssistantSpeechSettings(assistantId,storage)
   if(!scoped){
     writeAssistantVoiceId(assistantId,voiceId,storage)
     return
   }
-  storage.setItem(assistantKey(assistantId),JSON.stringify(normalizeSpeechSettings({...settings,profileVoiceId:voiceId})))
+  centralSet(storage,assistantKey(assistantId),JSON.stringify(normalizeSpeechSettings({...settings,profileVoiceId:voiceId})))
 }
 
 export function normalizeSpeechEndpoint(raw,allowPublicHttp=false) {
@@ -189,19 +189,19 @@ export function saveAssistantSpeechSettings(assistantId,settings,{apiKey,storage
   if(!assistantId)return saveSpeechSettings(settings,{elevenLabsApiKey:apiKey,storage})
   // journal 禁写（rescan 82c0 P1-2 同类全扫）：助手语音配置与
   // 独立密钥写/删恢复未完成不落盘拼代（此前只有全局路有守卫）。
-  assertNoLeftoverRestoreJournal(storage,'助手语音设置保存')
+  centralAssertNoLeftover(storage,'助手语音设置保存')
   const normalized=normalizeSpeechSettings({...settings,source:settings.source || (settings.provider==='elevenlabs'?'independent':'vendor')})
   const slot=assistantKey(assistantId)
   const previous=storage.getItem(slot)
-  storage.setItem(slot,JSON.stringify(normalized))
+  centralSet(storage,slot,JSON.stringify(normalized))
   try {
     if(apiKey!==undefined&&normalized.source==='independent'){
       const binding=independentBinding(normalized),value=trimmed(apiKey)
-      if(binding&&value)storage.setItem(secretKey(assistantId),JSON.stringify({binding,value}))
-      else storage.removeItem(secretKey(assistantId))
+      if(binding&&value)centralSet(storage,secretKey(assistantId),JSON.stringify({binding,value}))
+      else centralRemove(storage,secretKey(assistantId))
     }
   }catch(error){
-    try{if(previous===null)storage.removeItem(slot);else storage.setItem(slot,previous)}catch{ /* Keep the original error. */ }
+    try{if(previous===null)centralRemove(storage,slot,{bypass:'rollback'});else centralSet(storage,slot,previous,{bypass:'rollback'})}catch{ /* Keep the original error. */ }
     throw error
   }
   return normalized

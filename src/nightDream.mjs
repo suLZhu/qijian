@@ -8,7 +8,7 @@ import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { inMemoryPartition } from './memorySchema.mjs'
 import { isOrganizeRefusal } from './memoryOrganizeRound.mjs'
 import { validateBackgroundOutput, validateBackgroundText } from './backgroundOutput.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 
 const sensitive = /密码|验证码|身份证|银行卡|密钥|api[ _-]?key|token|https?:|私密|病历|用药/iu
 const DAY = 86400000
@@ -148,10 +148,10 @@ export function isDreamTraceConsumed(storage, assistantId, noteId) {
 }
 export function markDreamTraceConsumed(storage, assistantId, noteId) {
   if (!storage || !assistantId || !noteId) return false
-  if (ordinaryRestoreWriteError(storage)) return false // journal 期间不写消耗标记拼代
+  if (centralWriteError(storage)) return false // journal 期间不写消耗标记拼代
   try {
     const ids = [...new Set([...consumedDreamIds(storage, assistantId), String(noteId)])].slice(-30)
-    storage.setItem(dreamTraceKey(assistantId), JSON.stringify(ids))
+    centralSet(storage,dreamTraceKey(assistantId), JSON.stringify(ids))
     return true
   } catch { return false }
 }

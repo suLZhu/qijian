@@ -1,7 +1,7 @@
 // 旧工作流定义的老格式解析与历史展示：执行器已退役（调度走 autonomyLife
 // 自定闹钟/哨兵），这里只保留读写、校验、摘要与恢复清洗。
 import {HEAVY_LOCAL_MERGED_EVENT,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
-import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 export const WORKFLOW_EVENT='qijian:workflows-updated'
 export const WORKFLOW_STORAGE_KEY='ai-home.workflows.v1'
 const DAY=86_400_000
@@ -71,9 +71,9 @@ function write(storage,rows,id){
     return pending
   }
   // journal 禁写（P1-4）：非重键路径（自定义 storage）同样不拼代。
-  const blocked=ordinaryRestoreWriteError(storage,'工作流写入')
+  const blocked=centralWriteError(storage,'工作流写入')
   if(blocked)throw blocked
-  storage.setItem(WORKFLOW_STORAGE_KEY,text)
+  centralSet(storage,WORKFLOW_STORAGE_KEY,text)
   if(seq===writeSeq)lastWriteError=null
   lastWriteSettled=Promise.resolve('local')
   changed(storage,id)

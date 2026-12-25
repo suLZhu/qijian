@@ -1,3 +1,4 @@
+import {centralSet} from './centralWriteGate.mjs'
 const KEY='ai-home.aggregateRouteHealth.v1'
 const identifier=/^aggregate:[\w-]{1,64}:[\w-]{1,64}$/
 const label={cooldown:'冷却中',quota:'额度、权限或渠道受限','rate-limit':'限流',upstream:'上游异常',timeout:'等待上游超时',network:'网络连接失败',unavailable:'配置或授权不可用','auth-or-config':'请求或配置错误'}
@@ -30,7 +31,7 @@ export function observeRouteTrace(storage,header,routes,now=Date.now()){
     }
     notes.push(node.label+'：'+label[kind]+(Number.isInteger(status)&&status>=400&&status<=599?'（HTTP '+status+'）':''))
   }
-  try{storage.setItem(KEY,JSON.stringify(health))}catch{}
+  try{centralSet(storage,KEY,JSON.stringify(health))}catch{}
   return notes.join(' → ')
 }
 

@@ -1,3 +1,4 @@
+import {centralSet} from './centralWriteGate.mjs'
 // A window marker is not a transcript or a cached MCP result.
 export const LATENT_OPENINGS_KEY='ai-home.latentWindowRecall.v1'
 const START='latent_session_start'
@@ -43,7 +44,7 @@ export function createLatentWindowRecall(storage, assistantId, conversationId){
       previous.add(key)
       try{
         const rows=[...new Set([...readMarkers(storage),key])].slice(-MAX_MARKERS)
-        storage?.setItem(LATENT_OPENINGS_KEY,JSON.stringify(rows))
+        centralSet(storage,LATENT_OPENINGS_KEY,JSON.stringify(rows))
       }catch{/* Keep this window deduplicated in memory if the device cannot persist it. */}
     },
   }
