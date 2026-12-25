@@ -151,6 +151,11 @@ const BODY_FIELDS=['text','content','memory','note','body','fact','statement',
 // 正文选取单源：空/空白正文字段跳过取下一正文字段，harvest 与
 // 迁移/core 归一化同口径，空 text 不堵真正文。
 const firstBodyText=e=>str(BODY_FIELDS.map(f=>e?.[f]).find(v=>typeof v==='string'&&v.trim())||e?.title)
+// [私密] 是显式等级标记不是正文提及：开头标记整条升 L3 并剥标记
+// 落库（等级字段承载），快照/harvest/摘要/行对象同口径。
+const PRIVATE_MARKER=/^(?:[-•*]\s*)?\[私密\]\s*[:：]?\s*/
+const hasPrivateMarker=t=>PRIVATE_MARKER.test(str(t))
+const stripPrivateMarker=t=>str(t).replace(PRIVATE_MARKER,'')
 // canonical norm：墓碑 norm 与被 scrub 文本同一归一——NFKC、小写、
 // 标点/符号/空格全剥。旧 norm 带句号/空格/大写时 includes 永远不中，
 // scrub 失效而警告还报已抢救，是假报。
@@ -339,6 +344,9 @@ export function levelOfLegacy(e={},depth=0,ctx=null){
   }
   if(!e||typeof e!=='object')return 'L1'
   if(Array.isArray(e)){for(const v of e)raise(levelOfLegacy(v,depth+1,ctx));return best}
+  // 整条标记只认字面 [私密] 开头；bullet 列表的逐行标记由
+  // harvest 行处理升 L3，不把同批普通行整批染成 L3。
+  if(/^\[私密\]/.test(firstBodyText(e)))best='L3'
   for(const f of LEVEL_FIELDS)considerLevelField(f,e[f])
   // 等级类变体字段（memoryLevel/security_level/accessLevel 等）同权；
   // scope 类变体（storageScope/memory_scope）同样 private 不算，
@@ -624,14 +632,21 @@ export function sessionStartContext(state,opts={}){
 }
 // 旧中期/画像真实形状：midTerm 是 {days:{date:{detail,highlights,events}}}
 // 或数组；profileTraits 是 {traits:[...]} 或数组。备份/迁移共用一处解析。
+// 纯文本行（[重要]/[日期]/引号/{备注} 开头）不误杀；[私密] 升 L3。
+const legacyPlainTextRow=row=>{
+  if(typeof row!=='string'||!row.trim())return []
+  if(hasPrivateMarker(row)){const text=stripPrivateMarker(row);return text?[{text,level:'L3'}]:[]}
+  return structuredTextLike(row)?[]:[{text:row.trim()}]
+}
 export function summariesFromLegacyMidTerm(value){
   const parsed=typeof value==='string'?parseStructuredJsonText(value):value
+  if(parsed===undefined&&typeof value==='string')return legacyPlainTextRow(value)
   if(Array.isArray(parsed))return parsed.flatMap(row=>{
     if(Array.isArray(row))return summariesFromLegacyMidTerm(row)
     const r=typeof row==='string'?parseStructuredJsonText(row):row
     if(Array.isArray(r))return summariesFromLegacyMidTerm(r)
     if(r&&typeof r==='object')return [r]
-    return typeof row==='string'&&row.trim()&&!structuredTextLike(row)?[{text:row.trim()}]:[]
+    return legacyPlainTextRow(row)
   })
   if(parsed?.days&&typeof parsed.days==='object'){
     const out=[]
@@ -651,12 +666,13 @@ export function summariesFromLegacyMidTerm(value){
 }
 export function traitsFromLegacyProfile(value){
   const parsed=typeof value==='string'?parseStructuredJsonText(value):value
+  if(parsed===undefined&&typeof value==='string')return legacyPlainTextRow(value)
   if(Array.isArray(parsed))return parsed.flatMap(row=>{
     if(Array.isArray(row))return traitsFromLegacyProfile(row)
     const r=typeof row==='string'?parseStructuredJsonText(row):row
     if(Array.isArray(r))return traitsFromLegacyProfile(r)
     if(r&&typeof r==='object')return [r]
-    return typeof row==='string'&&row.trim()&&!structuredTextLike(row)?[{text:row.trim()}]:[]
+    return legacyPlainTextRow(row)
   })
   if(Array.isArray(parsed?.traits))return traitsFromLegacyProfile(parsed.traits)
   if(parsed&&typeof parsed==='object'&&firstBodyText(parsed))return [parsed]
@@ -1226,21 +1242,40 @@ function extractEmbeddedJson(text){
 //   per-person map；未知嵌套归 assistant-unknown+警告，不 invent
 //   person。混合形态（集合+per-person+未知字段）能迁全迁，
 //   不能迁的明示警告，绝不静默丢。
+// - 纯文本 [重要]/[日期]/引号/{备注} 开头不误杀（结构化只认真
+//   JSON 形态）；[私密] 单独认升 L3。行内 person/assistantId
+//   同样收紧：只认 knownPeople/assistant-*/名字映射，其余归
+//   当前人（无当前人即 unknown）+警告，不静默 invent 人。
 const LEGACY_COLLECTION_KEYS=['records','entries','items','memories','results','facts','rows','recent','unresolved','notes','threads','memory_records','recent_memories','search_results','all_memories','memory_list','record_list']
 const LEGACY_WRAPPER_KEYS=['data','output','payload','response','structuredContent','structured_content','result']
 const LEGACY_META_KEYS=['meta','metadata','pagination','page_info','export','status_info','paging','page_meta','export_meta','annotations']
 const LEGACY_NAME_TO_ID={'晏未晞':'assistant-yanweixi','言朔':'assistant-yanshuo'}
 const structuredTextLike=text=>{
   const t=str(text);if(!t)return false
-  return /```/.test(t)||/^[[{"]/.test(t)
-    ||/\{\s*"?[A-Za-z_][A-Za-z0-9_-]*"?\s*:/.test(t)||/\[\s*\{/.test(t)
+  // 只认真 JSON 形态：[{ / [" / {"key": / "key": 碎片行 / 孤括号，
+  // 外加围栏与 L3 标记。[重要]/[日期]/引号/{备注} 开头是纯文本
+  // 不误杀；[私密] 单独认（显式等级标记，调用方升 L3 剥标记，
+  // 绝不按 L1 原文落库）。
+  return /```/.test(t)||hasPrivateMarker(t)
+    ||/\[\s*[{"]/.test(t)||/\{\s*"[^"\n]+"\s*:/.test(t)
+    ||/^\{\s*"/.test(t)||/^"[^"\n]+"\s*:/m.test(t)
+    ||/^[{}[\],\s]+$/.test(t)
     ||/(^|[^A-Za-z0-9])L3([^A-Za-z0-9]|$)|L3_intimate|privacyLevel|privacy_level|亲密边界|私密边界/.test(t)
 }
+// harvest 行碎片守卫同口径：只丢真 JSON 碎片行（孤括号/[{/["/
+// {"key"/"key":/数组字符串元素残段 "x",），纯文本行照常保留。
+const jsonFragmentLine=t=>
+  /^[{}[\],\s]+$/.test(t)||/^\[\s*[{"]/.test(t)||/^\{\s*"/.test(t)
+  ||/^"[^"\n]+"\s*:/.test(t)||/^"[^"\n]*"\s*,$/.test(t)
 const isJsonEdgeLabel=chunk=>{
   const cleaned=str(chunk).replace(/```(?:json)?/gi,'').trim()
   if(!cleaned)return true
   if(cleaned.includes('\n'))return false
-  return cleaned.length<=60&&/[:：]$/.test(cleaned)||isLatentNoiseLine(cleaned)
+  // JSON 段前后的单行标签（Memories:/[重要]/{备注}）不是记忆；
+  // [私密] 边缘由调用方先行处理（标记作用于后续段），不在此丢。
+  return (cleaned.length<=60&&/[:：]$/.test(cleaned))
+    ||/^\[[^\]]{1,30}\]$/.test(cleaned)||/^\{[^}]{1,30}\}$/.test(cleaned)
+    ||isLatentNoiseLine(cleaned)
 }
 // 前缀/围栏/NDJSON 字符串提取结构化值：单段返回该值，多段
 // （NDJSON）返回数组，解析不出返回 undefined。快照 core/身份卡
@@ -1261,18 +1296,46 @@ export function collectLegacyMemoryEntries(value,{person='assistant-unknown',lab
   const safePerson=name=>{
     const n=str(name)
     if(!n||['__proto__','constructor','prototype'].includes(n))return ''
-    return LEGACY_NAME_TO_ID[n]||n
+    // 名字映射只认自有键：__proto__/toString 等原型链成员不冒充映射
+    return Object.hasOwn(LEGACY_NAME_TO_ID,n)?LEGACY_NAME_TO_ID[n]:n
   }
-  const isPersonKey=key=>known.has(key)||!!LEGACY_NAME_TO_ID[key]||/^assistant[-_][A-Za-z0-9_-]+$/.test(key)
+  const isPersonKey=key=>known.has(key)||Object.hasOwn(LEGACY_NAME_TO_ID,key)||/^assistant[-_][A-Za-z0-9_-]+$/.test(key)
   const hasBody=row=>BODY_FIELDS.some(f=>typeof row?.[f]==='string'&&row[f].trim())||str(row?.title||'')
   const addEntry=(owner,row)=>{
     let target=safePerson(owner)||'assistant-unknown'
-    const rowOwner=row&&typeof row==='object'?safePerson(row.person||row.assistantId||row.assistant_id||''):''
-    if(rowOwner)target=rowOwner
-    entries.push({person:target,row})
+    let outRow=row
+    if(row&&typeof row==='object'){
+      const rawOwner=str(row.person||row.assistantId||row.assistant_id||'')
+      if(rawOwner){
+        // 行内归属收紧：只认 knownPeople/assistant-*/名字映射，
+        // 其余不 invent person，归当前人（无当前人即 unknown）+警告。
+        const mapped=(Object.hasOwn(LEGACY_NAME_TO_ID,rawOwner)?LEGACY_NAME_TO_ID[rawOwner]:'')
+          ||(known.has(rawOwner)||/^assistant[-_][A-Za-z0-9_-]+$/.test(rawOwner)?rawOwner:'')
+        if(mapped&&safePerson(mapped))target=mapped
+        else warn(label+' 行内 person='+rawOwner+' 归属无法确认，已归 '+target+' 迁入，未 invent person')
+      }
+      const bodyField=[...BODY_FIELDS,'title']
+        .find(f=>typeof row[f]==='string'&&str(row[f])===firstBodyText(row))
+      if(bodyField&&hasPrivateMarker(row[bodyField]))
+        outRow={...row,[bodyField]:stripPrivateMarker(row[bodyField]),level:'L3'}
+    }
+    entries.push({person:target,row:outRow})
   }
   const collectString=(text,owner,isMap,depth)=>{
     const trimmed=str(text);if(!trimmed)return
+    if(hasPrivateMarker(trimmed)){
+      const rest=stripPrivateMarker(trimmed);if(!rest)return
+      if(!structuredTextLike(rest)&&!extractEmbeddedJson(rest).length){
+        addEntry(owner,{text:rest,lifecycle:'active',level:'L3'});return
+      }
+      // 标记后是 JSON/结构化：走原抢救路，抢救出的条目统一升 L3；
+      // 解析不出由原路整段丢弃+警告，不原文落库。
+      const before=entries.length
+      collectString(rest,owner,isMap,depth)
+      for(let i=before;i<entries.length;i++)
+        entries[i]={...entries[i],row:{...entries[i].row,level:'L3'}}
+      return
+    }
     const parsed=parseMaybeJson(trimmed)
     if(parsed&&typeof parsed==='object'){
       warn(label+' 字符串化（'+owner+'），已抢救解析并迁入 core')
@@ -1281,9 +1344,20 @@ export function collectLegacyMemoryEntries(value,{person='assistant-unknown',lab
     const segments=extractEmbeddedJson(trimmed)
     if(segments.length){
       warn(label+' 字符串化（含前缀/围栏/NDJSON，'+owner+'），已抢救解析并迁入 core')
-      let cursor=0
+      let cursor=0;let pendingPrivate=false
       const edge=chunk=>{
-        const c=str(chunk);if(!c||isJsonEdgeLabel(c))return
+        const c=str(chunk);if(!c)return
+        if(hasPrivateMarker(c)){
+          const rest=stripPrivateMarker(c)
+          if(!rest){pendingPrivate=true;return} // 标记作用于后续 JSON 段
+          if(structuredTextLike(rest)){
+            unresolved=true
+            warn(label+'（'+owner+'）字符串含 JSON 结构/L3 标记但无法解析，未抢救到该段记忆，未按原文迁入')
+            return
+          }
+          addEntry(owner,{text:rest,lifecycle:'active',level:'L3'});return
+        }
+        if(isJsonEdgeLabel(c))return
         if(structuredTextLike(c)){
           unresolved=true
           warn(label+'（'+owner+'）字符串含 JSON 结构/L3 标记但无法解析，未抢救到该段记忆，未按原文迁入')
@@ -1293,7 +1367,13 @@ export function collectLegacyMemoryEntries(value,{person='assistant-unknown',lab
       }
       for(const segment of segments){
         edge(trimmed.slice(cursor,segment.start))
+        const before=entries.length
         collect(segment.value,owner,isMap,depth+1)
+        if(pendingPrivate){
+          for(let i=before;i<entries.length;i++)
+            entries[i]={...entries[i],row:{...entries[i].row,level:'L3'}}
+          pendingPrivate=false
+        }
         cursor=segment.end
       }
       edge(trimmed.slice(cursor))
@@ -1484,6 +1564,9 @@ export function parseLatentHarvest(results){
   const walkText=(raw,inheritedLevel,row={})=>{
     const trimmed=str(raw)
     if(!trimmed)return
+    // [私密] 整块标记（字面开头）：剥标记后整块按 L3 走（含内嵌
+    // JSON 段）；bullet 列表逐行标记走行处理，不整批染 L3。
+    if(/^\[私密\]/.test(trimmed)){walkText(stripPrivateMarker(trimmed),'L3',row);return}
     // ```json 围栏（可带前缀/后缀）：围栏内按结构走，围栏外逐行
     const fenced=trimmed.match(/```(?:json)?\s*\n([\s\S]*?)\n?```/i)
     if(fenced){
@@ -1500,17 +1583,22 @@ export function parseLatentHarvest(results){
     // （memory/note/body）与带 L3 标记的段同样整段提取不泄漏。
     const segments=extractEmbeddedJson(trimmed).filter(s=>embeddedSegmentAccepted(s.value))
     if(segments.length){
-      // JSON 段前后的单行标签（Memories:/Here:/结果如下：）是前缀
-      // 不是记忆；多行/成句文本照常逐行。
+      // JSON 段前后的单行标签（Memories:/[重要]/{备注}）是前缀
+      // 不是记忆；多行/成句文本照常逐行。[私密] 边缘标记作用于
+      // 后续 JSON 段，整段升 L3。
+      let pendingPrivate=false
       const walkEdge=chunk=>{
-        const c=str(chunk)
-        if(c&&!c.includes('\n')&&c.length<=60&&/[:：]$/.test(c))return
+        const c=str(chunk);if(!c)return
+        if(hasPrivateMarker(c)&&!stripPrivateMarker(c)){pendingPrivate=true;return}
+        if(!c.includes('\n')&&c.length<=60
+          &&(/[:：]$/.test(c)||/^\[[^\]]{1,30}\]$/.test(c)||/^\{[^}]{1,30}\}$/.test(c)))return
         walkText(chunk,inheritedLevel,row)
       }
       let cursor=0
       for(const segment of segments){
         walkEdge(trimmed.slice(cursor,segment.start))
-        walk(segment.value,inheritedLevel)
+        walk(segment.value,pendingPrivate?'L3':inheritedLevel)
+        pendingPrivate=false
         cursor=segment.end
       }
       walkEdge(trimmed.slice(cursor))
@@ -1520,10 +1608,16 @@ export function parseLatentHarvest(results){
       if(isLatentNoiseLine(line))continue
       const t=stripBullet(line)
       if(t.length<2||/^```/.test(t)||isLatentNoiseLine(t))continue
-      // JSON 碎片行（pretty 残段/键值行）不当记忆
-      if(/^["}\]{[]/.test(t)||/^"[^"]+"\s*:/.test(t))continue
+      // JSON 碎片行（pretty 残段/键值行）不当记忆；只认真 JSON
+      // 形态，[重要]/[日期]/引号/{备注} 开头纯文本行照常保留。
+      if(jsonFragmentLine(t))continue
       const lineJson=parseMaybeJson(t)
       if(lineJson&&typeof lineJson==='object'){walk(lineJson,inheritedLevel);continue}
+      if(hasPrivateMarker(t)){
+        const rest=stripPrivateMarker(t)
+        if(rest)pushOne(row,rest,'L3')
+        continue
+      }
       pushOne(row,t,inheritedLevel)
     }
   }
@@ -1532,9 +1626,14 @@ export function parseLatentHarvest(results){
     const raw=BODY_FIELDS.map(f=>row[f]).find(v=>typeof v==='string'&&v.trim())||(typeof row.title==='string'&&row.title.trim()?row.title:undefined)
     if(raw===undefined)return
     const own=levelOfLegacy(row)
-    const level=LEVEL_RANK[own]>=LEVEL_RANK[inheritedLevel||'L1']?own:(inheritedLevel||'L1')
-    const text=str(raw)
+    let level=LEVEL_RANK[own]>=LEVEL_RANK[inheritedLevel||'L1']?own:(inheritedLevel||'L1')
+    let text=str(raw)
     if(!text)return
+    // 字面 [私密] 整条 / 单行 bullet 标记升 L3 剥标记；bullet
+    // 多行列表留给 walkText 逐行判定，不整批染 L3。
+    if(hasPrivateMarker(text)&&(/^\[私密\]/.test(text)||!text.includes('\n'))){
+      level='L3';text=stripPrivateMarker(text);if(!text)return
+    }
     // JSON-in-text（结构化行 text 里嵌整条 JSON）：解析保内嵌 level，
     // 外层行等级作继承下限，不把 JSON 原文当 L1 正文。
     const fenced=text.match(/^```(?:json)?\s*\n([\s\S]*?)\n?```$/i)
