@@ -15,7 +15,7 @@ export const CORE_TOOL_NAMES=['qijian_capabilities']
 const imageIntent=/(?:生图|出图|画图|绘图|画(?:一|几|个|幅|张|只|对|点|一下|出来)|再(?:画|来|出)(?:一|张|个)|(?:来|发|画|做|生成|给|想要|要).{0,9}(?:合照|自拍|头像|图片|一张图|一对图)|生成.{0,6}(?:图|头像))|\b(?:image|draw)\b/i
 const voiceIntent=/(?:发.{0,5}语音|用语音|语音(?:说|念|聊|回)|念给我|读给我|唱(?:一|首|几|段|个|给|歌)|唱.{0,6}(?:歌|几句|听))|\b(?:voice|tts|sing)\b/i
 const groups=[
-  ['memory',/记忆|回忆|往事|那次|记得|以前|上次|记下来|记住|长期记忆|聊天记录|前情|原话|纠正|归档|合并.{0,4}记忆|冲突扫描|召回调试|重建索引|recall|memor(?:y|ies)|latent|ombre/i],
+  ['memory',/记忆|回忆|往事|那次|记得|以前|上次|记下来|记住|长期记忆|聊天记录|前情|原话|纠正|归档|合并.{0,4}记忆|冲突扫描|召回调试|重建索引|recall|memor(?:y|ies)|ombre/i],
   ['notes',/notion|笔记|知识库|文档库|我的文档|页面里写/i],
   ['douyin',/抖音|douyin|刷视频|短视频/i],
   ['mail',/gmail|邮箱|邮件|收件箱|发信|回信|草稿|search threads|get thread|get message|send message|create draft|update draft|list drafts|get draft|list labels|list filters|create filter|create label|update label|label message|label thread|unlabel|trash message|trash thread|untrash|mark message spam|mark thread spam|unmark|apply sensitive|update message labels/i],
@@ -126,7 +126,7 @@ function rank(query,entry,fromIndex){
   return score
 }
 
-export function createChatToolMountPlan(tools,{text='',routes=new Map(),isCompleted=()=>false,allowOpening=false,remembered=[]}={}){
+export function createChatToolMountPlan(tools,{text='',routes=new Map(),remembered=[]}={}){
   const entries=[]
   for(const tool of tools){
     const id=tool?.function?.name
@@ -154,7 +154,7 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
   const select=(raw,limit,fromIndex=false)=>{
     const query=hints(raw).trim()
     const exact=entries.filter(row=>query===hints(row.name)||query===hints(row.id))
-    const ranked=(exact.length?exact:entries).filter(row=>!selected.has(row.id)&&!isCompleted(row.id)&&row.name!=='latent_session_start')
+    const ranked=(exact.length?exact:entries).filter(row=>!selected.has(row.id))
       .map((row,index)=>({row,index,score:rank(query,row,fromIndex)})).filter(row=>row.score>0)
       .sort((a,b)=>b.score-a.score||a.index-b.index)
     const added=[]
@@ -164,10 +164,6 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
     }
     // Lookup output is curated metadata, not untrusted MCP descriptions.
     return added.map(row=>fromIndex?{name:row.id,category:row.category}:row.id)
-  }
-  if(allowOpening){
-    const start=entries.find(row=>row.name==='latent_session_start'&&!isCompleted(row.id))
-    if(start)add(start,18_000,false)
   }
   // 极简核心常驻：只有能力清单（197 定，助手自己探索、不说没功能）；
   // 隐藏 MCP/记忆/工作流/联网等一律不默认常驻——纯闲聊不再背 5000+
@@ -186,7 +182,7 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
   for(const {id} of rememberedRows){
     if(rememberedCount>=4)break
     const row=entries.find(e=>e.id===id)
-    if(row&&!isCompleted(row.id)&&!row.name.startsWith('latent_')&&add(row,18_000))rememberedCount++
+    if(row&&add(row,18_000))rememberedCount++
   }
   // 意图位 8 个（字节预算仍封顶）：记忆召回面已有内置四读工具+
   // memory_search/read+外部记忆 MCP，6 位会把后注册的挤掉。
@@ -211,8 +207,8 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
         .slice(0,8)
     },
     schemas(includeLookup=true){
-      const result=entries.filter(row=>selected.has(row.id)&&!isCompleted(row.id)).map(row=>row.tool)
-      if(includeLookup&&lookups<3&&selected.size<20&&entries.some(row=>!selected.has(row.id)&&!isCompleted(row.id)&&row.name!=='latent_session_start'))result.push(LOOKUP)
+      const result=entries.filter(row=>selected.has(row.id)).map(row=>row.tool)
+      if(includeLookup&&lookups<3&&selected.size<20&&entries.some(row=>!selected.has(row.id)))result.push(LOOKUP)
       return result
     },
     lookup(query){

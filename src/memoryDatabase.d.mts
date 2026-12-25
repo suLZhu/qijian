@@ -1,5 +1,8 @@
 export const LEGACY_MEMORY_KEY: string
+export const MEMORY_DATABASE: string
+export const MEMORY_DB_VERSION: number
 export function warmupLocalMemory(): Promise<IDBDatabase>
-export function restoreLocalMemories(raw: string): Promise<() => Promise<void>>
-export function memoryTransaction(person?: string): Promise<Record<string, unknown>[]>
+export function openMemoryDatabase(indexed?:IDBFactory): Promise<IDBDatabase>
 export function gateMemoryDatabase(promise:Promise<unknown>):void
+export function memoryDataVersion():number
+export function bumpMemoryDataVersion():void

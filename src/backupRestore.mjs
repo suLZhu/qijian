@@ -3,7 +3,8 @@ import {applyIdbRestore,heavyLocalEntries,idbStateWarmed,isHeavyLocalKey,readHea
 import { mergeAssistantChatRestore } from './backupAssistant.mjs'
 import { restoreDreamData } from './dreamStore.mjs'
 import { restoreTurnEmotions } from './emotionStore.mjs'
-import { restoreLocalMemories } from './memoryDatabase.mjs'
+import { migrateLegacyToCore, mergeCoreStates, mergeIdentityCards, migrateIdentityFromUserSettings } from './memoryCore.mjs'
+import { stripLatentFromLocalMap } from './backups.mjs'
 import { restoreAlbumSnapshot } from './albumStore.mjs'
 import { isWholeBackupKey, validateRestoreCoreKeys } from './backups.mjs'
 import { pulseOwnerFromStorageKey, pulseStateForRestore, notifyPulseChanged } from './autonomyPulse.mjs'
@@ -26,23 +27,140 @@ const parsePrints = raw => {
   } catch { return [] }
 }
 export function mergeDestroyedInterceptRestore(storage, restored) {
-  const out = { ...restored }
-  const keys = new Set(Object.keys(out).filter(key => key.startsWith(DESTROYED_INTERCEPT_PREFIX)))
+  // 销毁指纹并集改由 transformLegacyRestore 并入 core 墓碑；此函数
+  // 保留兼容旧调用方，只做直通（不再落回旧拦截键）。
+  return { ...restored }
+}
+
+const LEGACY_LOCAL_KEYS = ['ai-home.local.memoryRecords', 'ai-home.memoryEntries', 'ai-home.memory']
+const LEGACY_PREFIXES = ['ai-home.midTermMemory.', 'ai-home.profileTraits.', 'ai-home.memoryAuto', 'ai-home.memoryModels', 'ai-home.destroyedIntercept.', 'ai-home.injectionCooldown', 'ai-home.vectorFullSync.', 'ai-home.repeatedMentionScan.', 'ai-home.memoryDebug.', 'ai-home.latentWindow.']
+const parseJson = raw => { try { return typeof raw === 'string' ? JSON.parse(raw) : raw } catch { return null } }
+
+// 旧备份改道：legacy 条目/中期/画像/快照 memory/server.memory/
+// 销毁指纹/墓碑全部迁入 core（与当前 core、恢复包 core 并集合并，
+// 墓碑优先不复活），旧键从恢复集剔除不落回旧管线；身份卡合并，
+// userSettings 身份字段迁卡。返回 {restored, report} 明示数量/冲突。
+export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memoryTombstones, serverMemory } = {}) {
+  const restored = stripLatentFromLocalMap({ ...restoredIn })
+  const report = { migrated: 0, conflicts: [], people: [] }
+  const perPerson = new Map()
+  const bucket = person => {
+    if (!perPerson.has(person)) perPerson.set(person, { entries: [], summaries: [], traits: [], destroyedPrints: [], destroyedIds: [] })
+    return perPerson.get(person)
+  }
+  const addEntries = (person, list) => { if (Array.isArray(list)) bucket(person).entries.push(...list) }
+  // memoryBackup: LEGACY 段条目数组（带 person）
+  const legacyRows = parseJson(memoryBackup)
+  if (Array.isArray(legacyRows)) for (const row of legacyRows) if (row && typeof row === 'object') addEntries(row.person || row.assistantId || 'assistant-yanweixi', [row])
+  if (serverMemory && typeof serverMemory === 'object')
+    for (const [person, list] of Object.entries(serverMemory)) addEntries(person, list)
+  const localRecords = parseJson(restored['ai-home.local.memoryRecords'])
+  if (Array.isArray(localRecords)) for (const row of localRecords) if (row && typeof row === 'object') addEntries(row.person || row.assistantId || 'assistant-yanweixi', [row])
+  const entriesMap = parseJson(restored['ai-home.memoryEntries'])
+  if (entriesMap && typeof entriesMap === 'object') for (const [person, list] of Object.entries(entriesMap)) addEntries(person, list)
+  const memoryText = parseJson(restored['ai-home.memory'])
+  if (memoryText && typeof memoryText === 'object')
+    for (const [person, text] of Object.entries(memoryText))
+      if (typeof text === 'string' && text.trim()) addEntries(person, [{ id: 'legacy-memory-text-' + person, title: text.trim().slice(0, 60), content: text.trim(), lifecycle: 'active' }])
+  // 快照内旧字段
+  const snapshot = parseJson(restored[SNAPSHOT_KEY])
+  if (snapshot && typeof snapshot === 'object') {
+    if (snapshot.memoryEntries && typeof snapshot.memoryEntries === 'object')
+      for (const [person, list] of Object.entries(snapshot.memoryEntries)) addEntries(person, list)
+    if (snapshot.memory && typeof snapshot.memory === 'object')
+      for (const [person, text] of Object.entries(snapshot.memory))
+        if (typeof text === 'string' && text.trim()) addEntries(person, [{ id: 'legacy-snapshot-memory-' + person, title: text.trim().slice(0, 60), content: text.trim(), lifecycle: 'active' }])
+    if (snapshot.memoryCore && typeof snapshot.memoryCore === 'object')
+      for (const [person, core] of Object.entries(snapshot.memoryCore))
+        if (core && Array.isArray(core.records) && !restored['ai-home.memoryCore.' + person])
+          restored['ai-home.memoryCore.' + person] = JSON.stringify(core)
+    if (snapshot.identityCard && !restored['ai-home.identityCard'])
+      restored['ai-home.identityCard'] = JSON.stringify(snapshot.identityCard)
+    delete snapshot.memory; delete snapshot.memoryEntries; delete snapshot.memoryCore; delete snapshot.identityCard
+    restored[SNAPSHOT_KEY] = JSON.stringify(snapshot)
+  }
+  for (const key of Object.keys(restored)) {
+    if (key.startsWith('ai-home.midTermMemory.')) {
+      const person = key.slice('ai-home.midTermMemory.'.length)
+      const rows = parseJson(restored[key])
+      if (Array.isArray(rows)) bucket(person).summaries.push(...rows)
+    }
+    if (key.startsWith('ai-home.profileTraits.')) {
+      const person = key.slice('ai-home.profileTraits.'.length)
+      const rows = parseJson(restored[key])
+      if (Array.isArray(rows)) bucket(person).traits.push(...rows)
+    }
+    if (key.startsWith(DESTROYED_INTERCEPT_PREFIX)) {
+      const person = key.slice(DESTROYED_INTERCEPT_PREFIX.length)
+      bucket(person).destroyedPrints.push(...parsePrints(restored[key]))
+    }
+  }
+  // 当前本机销毁指纹也并入（恢复永不删销毁标记）
   try {
     for (let i = 0; i < (storage?.length || 0); i++) {
       const key = storage.key(i)
-      if (key?.startsWith(DESTROYED_INTERCEPT_PREFIX)) keys.add(key)
+      if (key?.startsWith(DESTROYED_INTERCEPT_PREFIX))
+        bucket(key.slice(DESTROYED_INTERCEPT_PREFIX.length)).destroyedPrints.push(...parsePrints(storage.getItem(key)))
     }
-  } catch { /* 键枚举失败时至少保住恢复包里带的 */ }
-  for (const key of keys) {
-    const current = storage?.getItem(key)
-    const merged = [...new Set([...parsePrints(current), ...parsePrints(out[key])])]
-    if (merged.length) out[key] = JSON.stringify(merged.slice(-20000))
-    else if (typeof current === 'string') out[key] = current // 损坏原文也不被恢复顺手删掉
-    else delete out[key]
+  } catch { /* 枚举失败至少保恢复包内指纹 */ }
+  if (Array.isArray(memoryTombstones))
+    for (const t of memoryTombstones) {
+      if (!t || typeof t !== 'object') continue
+      const person = t.person || t.assistantId || 'assistant-yanweixi'
+      if (t.id) bucket(person).destroyedIds.push(t.id)
+      if (Array.isArray(t.prints)) bucket(person).destroyedPrints.push(...t.prints)
+      if (t.fingerprint) bucket(person).destroyedPrints.push(t.fingerprint)
+    }
+  // core 合并：当前 + 恢复包 + legacy 迁移
+  const corePersons = new Set([...perPerson.keys()])
+  for (const key of Object.keys(restored)) if (key.startsWith('ai-home.memoryCore.')) corePersons.add(key.slice('ai-home.memoryCore.'.length))
+  try {
+    for (let i = 0; i < (storage?.length || 0); i++) {
+      const key = storage.key(i)
+      if (key?.startsWith('ai-home.memoryCore.')) corePersons.add(key.slice('ai-home.memoryCore.'.length))
+    }
+  } catch { /* ignore */ }
+  for (const person of corePersons) {
+    const current = parseJson(storage?.getItem('ai-home.memoryCore.' + person))
+    const incoming = parseJson(restored['ai-home.memoryCore.' + person])
+    let merged = mergeCoreStates(current?.records ? current : null, incoming?.records ? incoming : null)
+    const b = perPerson.get(person)
+    if (b && (b.entries.length || b.summaries.length || b.traits.length || b.destroyedPrints.length || b.destroyedIds.length)) {
+      const migrated = migrateLegacyToCore({ entries: b.entries, summaries: b.summaries, traits: b.traits, destroyedPrints: b.destroyedPrints, destroyedIds: b.destroyedIds, existing: merged })
+      merged = migrated.state
+      report.migrated += b.entries.length
+      report.conflicts.push(...migrated.conflicts)
+    }
+    if (merged && (merged.records?.length || merged.tombstones?.length || incoming || current)) {
+      restored['ai-home.memoryCore.' + person] = JSON.stringify(merged)
+      report.people.push(person)
+    }
   }
-  return out
+  // 身份卡：当前 + 恢复包 + userSettings 迁移合并
+  const currentCard = parseJson(storage?.getItem('ai-home.identityCard'))
+  const incomingCard = parseJson(restored['ai-home.identityCard'])
+  let card = mergeIdentityCards(currentCard?.fields ? currentCard : null, incomingCard?.fields ? incomingCard : null)
+  const userSettings = parseJson(restored['ai-home.userSettings']) || parseJson(storage?.getItem('ai-home.userSettings'))
+  if (userSettings && typeof userSettings === 'object') {
+    const migratedCard = migrateIdentityFromUserSettings(userSettings)
+    if (migratedCard) card = mergeIdentityCards(card, migratedCard)
+    // userSettings 冻结头像-only
+    const avatarOnly = {}
+    for (const [person, v] of Object.entries(userSettings)) if (v && typeof v === 'object' && v.avatar) avatarOnly[person] = { avatar: v.avatar }
+    if (restored['ai-home.userSettings']) restored['ai-home.userSettings'] = JSON.stringify(avatarOnly)
+  }
+  const cardHasContent = card && (Object.values(card.fields || {}).some(v => typeof v === 'string' && v.trim())
+    || (card.bannedNames || []).length || currentCard || incomingCard)
+  if (cardHasContent) {
+    restored['ai-home.identityCard'] = JSON.stringify(card)
+    restored['ai-home.identityMigrated'] = '2'
+  }
+  // 旧键剔除，不落回旧管线
+  for (const key of Object.keys(restored))
+    if (LEGACY_LOCAL_KEYS.includes(key) || LEGACY_PREFIXES.some(prefix => key.startsWith(prefix))) delete restored[key]
+  return { restored, report }
 }
+
 const PER_ASSISTANT_MAP_FIELDS = ['conversations', 'messages', 'activeConversationIds', 'memory', 'memoryEntries']
 const MIRROR_MAP_KEYS = ['ai-home.memory', 'ai-home.memoryEntries']
 const parseObject = raw => {
@@ -98,7 +216,7 @@ export async function executeBackupRestore(args) {
     return result
   } finally { release() }
 }
-async function executeBackupRestoreInner({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, emotionBackup, dreamBackup, albumBackup, chatAssistant, useIndexedChats, mode = 'merge', snapshotMerge = false, clearVectors, restoreScope}) {
+async function executeBackupRestoreInner({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, serverMemory, emotionBackup, dreamBackup, albumBackup, chatAssistant, useIndexedChats, mode = 'merge', snapshotMerge = false, clearVectors, restoreScope}) {
   // full/categorised 区分（rescan P1-5/C）：调用方必须显式传
   // restoreScope:'full'|'partial'，且只有段落齐全的整份恢复才配
   // full（分类/按助手/分项/增量束/段落不齐的旧备份=partial）。
@@ -162,9 +280,12 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     throw new Error('自主生活备份格式无效，未修改本机数据',{cause:error})
   }
   if (snapshotMerge && !replace) restored = mergeSnapshotRestore(storage, restored)
-  // 销毁拦截指纹并集保留（须在 replace 删键清单计算之前：当前有、
-  // 备份里没有的指纹键先补进 restored，才不会被当备份后新键删掉）。
-  restored = mergeDestroyedInterceptRestore(storage, restored)
+  // 旧记忆段改道 core（replace 删键清单计算之前：core/身份键补进
+  // restored 不被当备份后新键删掉，旧键剔除不落回）。
+  const transformed = transformLegacyRestore(storage, restored, { memoryBackup, memoryTombstones, serverMemory })
+  restored = transformed.restored
+  if (transformed.report.migrated || transformed.report.conflicts.length)
+    console.warn('[backup] 旧记忆已迁入 core：' + transformed.report.migrated + ' 条，冲突 ' + transformed.report.conflicts.length)
   // replace：当前有、备份里没有的整体备份键要删（凭证/诊断/备份计划
   // 状态不在 wholeBackupKey 内，不动）。重镜像键连 IDB 缓存一起删，
   // 旧值捕获供回滚。
@@ -204,9 +325,8 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     orphanRestoreJournal()
     throw new Error('恢复在附件/素材阶段失败，恢复 journal 已保留以防拼代；请重新完成一次恢复：' + String(error?.message || error), { cause: error })
   }
-  let rollbackMemory, rollbackEmotions, rollbackDream, rollbackAlbum, rollbackChats, rollbackIdb, journalClearFailed = false
+  let rollbackEmotions, rollbackDream, rollbackAlbum, rollbackChats, rollbackIdb, journalClearFailed = false
   try {
-    if (memoryBackup !== undefined || memoryTombstones !== undefined) rollbackMemory = await restoreLocalMemories(memoryBackup ?? '[]', undefined, memoryTombstones || [], { replace })
     if (emotionBackup !== undefined) rollbackEmotions = await restoreTurnEmotions(emotionBackup, undefined, { replace })
     if (dreamBackup !== undefined) rollbackDream = await restoreDreamData(dreamBackup, undefined, { replace })
     if (albumBackup !== undefined) rollbackAlbum = await restoreAlbumSnapshot(albumBackup, { replace })
@@ -274,7 +394,6 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     try { await rollbackAlbum?.() } catch { failed = true }
     try { await rollbackDream?.() } catch { failed = true }
     try { await rollbackEmotions?.() } catch { failed = true }
-    try { await rollbackMemory?.() } catch { failed = true }
     try { await rollbackIndexed() } catch { failed = true }
     // 回滚完整才清本次 journal（接管过残留则残留写回、小恢复保留
     // 残留）；回滚不完整保留 journal，重启后禁写明示。清失败同样

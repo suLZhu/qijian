@@ -1,7 +1,7 @@
 import {readChatStorage} from './largeChatStore.mjs'
-import { canRecallMemory,hasPrivateMemorySource,isPrivateMemory } from './memoryPrivacy.mjs'
+import { hasPrivateMemorySource,isPrivateMemory } from './memoryPrivacy.mjs'
 import { memoryScope } from './memorySchema.mjs'
-import { memoryTransaction } from './memoryDatabase.mjs'
+import { readCoreState } from './memoryCoreStore.mjs'
 import { readLatestEmotion } from './emotionStore.mjs'
 import { normalizeEmotionState } from './emotionState.mjs'
 import { readDreamDashboard } from './dreamStore.mjs'
@@ -15,11 +15,11 @@ const safeKey=key=>typeof key==='string'&&/^[a-zA-Z0-9_-]{1,40}$/.test(key)&&!['
 // excerpts, chat messages, avatar/album assets, or unabridged dream text.
 export async function readWidgetContext(person,partition){
   if(typeof person!=='string'||!person.trim())throw Error('缺少助手上下文')
-  const [emotion,memories,dashboard]=await Promise.all([
+  const [emotion,dashboard]=await Promise.all([
     readLatestEmotion(person,undefined,partition).catch(()=>null),
-    memoryTransaction(person,undefined,undefined,partition).catch(()=>[]),
     readDreamDashboard(person,undefined,partition).catch(()=>null),
   ])
+  const memories=(()=>{try{return readCoreState(person).records}catch{return[]}})()
   let conversations=[]
   try{
     const state=JSON.parse(readChatStorage('ai-home.conversations')||'null')
@@ -28,9 +28,8 @@ export async function readWidgetContext(person,partition){
   const latestDream=dashboard?.notes.find(row=>row.nonFactual===true&&!isPrivateMemory(row)&&!hasPrivateMemorySource(row,conversations))
   return {
     emotion:normalizeEmotionState(emotion),
-    memories:memories.filter(row=>canRecallMemory(row,person)&&!hasPrivateMemorySource(row,conversations)&&row.lifecycle==='active'&&!row.deletedAt&&!row.nonFactual&&!row.supersededBy&&!row.manualArchive&&
-      row.tier!=='archived'&&row.activityTier!=='archived'&&typeof row.summary==='string'&&row.summary.trim())
-      .sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,5).map(row=>row.summary.trim().slice(0,240)),
+    memories:memories.filter(row=>row.state==='current'&&row.level!=='L3'&&typeof row.summary==='string'&&row.summary.trim())
+      .sort((a,b)=>(b.updatedAtMs||0)-(a.updatedAtMs||0)).slice(0,5).map(row=>row.summary.trim().slice(0,240)),
     dream:typeof latestDream?.summary==='string'?{summary:latestDream.summary.slice(0,240),nonFactual:true}:null,
   }
 }

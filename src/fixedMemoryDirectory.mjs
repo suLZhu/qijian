@@ -2,7 +2,9 @@ import {applyLargeChatRestore,currentLargeChats,readChatStorage} from './largeCh
 import {yieldToMain} from './perfYield.mjs'
 import {purgeStateHeavyFields} from './idbStateStore.mjs'
 import { fetchAlbumOriginal,publishAlbumOriginals } from './albumStore.mjs'
-import { MEMORY_PARTITION, memoryKey, mergeFixedMemoryRows } from './memorySchema.mjs'
+import { MEMORY_PARTITION, memoryKey } from './memorySchema.mjs'
+import { migrateLegacyToCore } from './memoryCore.mjs'
+import { readCoreState, saveCoreState } from './memoryCoreStore.mjs'
 import { memoryDirectoryBridge } from './memoryDirectoryBridge.mjs'
 import { appVersion } from './nativeSystem.mjs'
 import { MEMORY_DATABASE, MEMORY_DB_VERSION, memoryTombstoneOf, warmupLocalMemory } from './memoryDatabase.mjs'
@@ -82,7 +84,7 @@ async function pruneLogHeads(bridge,binding,epoch) {
 }
 
 function countData(payload) {
-  return JOURNALED_TABLES.filter(name=>name !== 'memoryControls').reduce((sum,name)=>sum+payload.tables[name].length,0) +
+  return JOURNALED_TABLES.reduce((sum,name)=>sum+payload.tables[name].length,0) +
     Object.values(payload.chat.conversations).reduce((sum,list)=>sum+list.reduce((n,session)=>n+session.messages.length,0),0)
 }
 
@@ -391,37 +393,17 @@ function installFixedRows(db,payload,directory,scopes,assets,preserveAlbums) {
   return new Promise((resolve,reject)=>{
     const tx=db.transaction([...JOURNALED_TABLES,'albumAssets',OUTBOX,JOURNAL_META],'readwrite')
     let failure
-    const existingControls=tx.objectStore('memoryControls').getAll()
-    existingControls.onsuccess=()=>{
-      // Fixed snapshots replace table rows. Carry forward content-free
-      // destruction markers before replacing either items or controls.
-      const mergedControls=new Map(payload.tables.memoryControls.map(row=>[JSON.stringify(memoryKey(row)),row]))
-      for(const row of existingControls.result){
-        if(!scopes.has(JSON.stringify(memoryKey(row).slice(0,4)))||!memoryTombstoneOf(row))continue
-        const key=JSON.stringify(memoryKey(row)), old=mergedControls.get(key)
-        if(!old||String(row.destroyedAt||'')>=String(old.destroyedAt||''))mergedControls.set(key,row)
-      }
-      const controls=[...mergedControls.values()]
-      const destroyed=new Set(controls.map(memoryTombstoneOf).filter(Boolean).map(marker=>JSON.stringify(memoryKey(marker))))
-      for (const name of JOURNALED_TABLES) {
-        const store=tx.objectStore(name)
-        if(name==='albums'&&preserveAlbums){for(const row of payload.tables.albums)store.put(row);continue}
-        const previousItems=[]
-        const cursor=name==='items'?store.openCursor():store.openKeyCursor()
-        cursor.onsuccess=()=>{
-          const current=cursor.result
-          if(current){
-            if(scopes.has(JSON.stringify(current.primaryKey.slice(0,4)))){
-              if(name==='items')previousItems.push(current.value)
-              store.delete(current.primaryKey)
-            }
-            current.continue();return
-          }
-          const restored=name==='items'
-            ? mergeFixedMemoryRows(previousItems,payload.tables.items).filter(row=>!destroyed.has(JSON.stringify(memoryKey(row))))
-            : name==='memoryControls'?controls:payload.tables[name]
-          for(const row of restored)store.add(name==='dreamJobs'&&row.status==='running'?{...row,status:'queued',leaseUntil:0,retryAt:0}:row)
+    for (const name of JOURNALED_TABLES) {
+      const store=tx.objectStore(name)
+      if(name==='albums'&&preserveAlbums){for(const row of payload.tables.albums)store.put(row);continue}
+      const cursor=store.openKeyCursor()
+      cursor.onsuccess=()=>{
+        const current=cursor.result
+        if(current){
+          if(scopes.has(JSON.stringify(current.primaryKey.slice(0,4)))) store.delete(current.primaryKey)
+          current.continue();return
         }
+        for(const row of payload.tables[name]||[])store.add(name==='dreamJobs'&&row.status==='running'?{...row,status:'queued',leaseUntil:0,retryAt:0}:row)
       }
     }
     for(const asset of assets)tx.objectStore('albumAssets').put(asset)
@@ -442,6 +424,38 @@ function installFixedRows(db,payload,directory,scopes,assets,preserveAlbums) {
     tx.oncomplete=()=>resolve()
     tx.onabort=()=>reject(failure || tx.error || new Error('恢复事务已回滚'))
   })
+}
+
+// 旧固定目录快照的 items/画像/controls 改道 core（墓碑 honor），
+// 不落回旧表；新快照无 legacy 表时无事发生。
+function migrateFixedLegacyToCore(payload, storage) {
+  const tables = payload.tables || {}
+  const items = Array.isArray(tables.items) ? tables.items : []
+  const controls = Array.isArray(tables.memoryControls) ? tables.memoryControls : []
+  const traitRows = [...(tables.userProfiles||[]), ...(tables.assistantProfiles||[]), ...(tables.procedures||[])]
+  if (!items.length && !controls.length && !traitRows.length) return { migrated: 0, conflicts: [] }
+  const perPerson = new Map()
+  const bucket = person => {
+    if (!perPerson.has(person)) perPerson.set(person, { entries: [], traits: [], destroyedIds: [], destroyedPrints: [] })
+    return perPerson.get(person)
+  }
+  for (const row of items) if (row && typeof row === 'object') bucket(row.person || row.assistantId || 'assistant-yanweixi').entries.push(row)
+  for (const row of traitRows) if (row && typeof row === 'object') bucket(row.assistantId || row.person || 'assistant-yanweixi').traits.push(row)
+  for (const row of controls) {
+    const marker = memoryTombstoneOf(row)
+    if (!marker) continue
+    const b = bucket(marker.person || marker.assistantId || row.assistantId || 'assistant-yanweixi')
+    if (marker.id) b.destroyedIds.push(marker.id)
+    if (Array.isArray(marker.prints)) b.destroyedPrints.push(...marker.prints)
+  }
+  let migrated = 0; const conflicts = []
+  for (const [person, b] of perPerson) {
+    const result = migrateLegacyToCore({ entries: b.entries, traits: b.traits, destroyedIds: b.destroyedIds, destroyedPrints: b.destroyedPrints, existing: readCoreState(person, storage) })
+    saveCoreState(person, result.state, storage)
+    migrated += b.entries.length; conflicts.push(...result.conflicts)
+  }
+  if (migrated || conflicts.length) console.warn('[fixed] 旧固定目录记忆已迁入 core：' + migrated + ' 条，冲突 ' + conflicts.length)
+  return { migrated, conflicts }
 }
 
 async function writeRestoredChat(storage,chat) {
@@ -545,6 +559,7 @@ export function applyFixedRestore(candidate,{bridge=memoryDirectoryBridge(),stor
     try {
       await installFixedRows(db,payload,state,scopes,assets,latest.preserveAlbums)
       installed=true
+      migrateFixedLegacyToCore(payload, storage)
       try { await writeRestoredChat(storage,payload.chat) }
       catch { await writeRestoredChat(storage,payload.chat) }
     } catch(error) {

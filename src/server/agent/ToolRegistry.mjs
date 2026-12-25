@@ -8,7 +8,7 @@ import {isWorldGroupMuted} from '../../worldbookGroups.mjs'
 //  2. MCP tool names are namespaced per connection so two servers exposing the
 //     same tool name can never shadow each other.
 import { searchMemoryIndex } from '../../memoryIndex.mjs'
-import { SQLiteMemoryProvider } from './MemoryStore.mjs'
+import { searchRecords } from '../../memoryCore.mjs'
 
 const sanitize = (text, max = 40) => String(text || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, max)
 
@@ -37,52 +37,20 @@ const BUILTINS = [
     name: 'memory_search',
     source: 'worldbook',
     readOnly: true,
-    definition: def('memory_search', '搜索当前助手的长期记忆库（已确认生效的记忆条目）与历史会话原文。', {
+    definition: def('memory_search', '搜索当前助手的长期记忆（core 唯一源）与历史会话原文。', {
       query: { type: 'string', description: '搜索关键词，2 至 160 字' },
     }, ['query']),
-    run(db, person, args, context) {
+    run(db, person, args) {
       const query = String(args.query || '').trim()
       if (query.length < 2 || query.length > 160) throw Object.assign(new Error('搜索内容长度应为 2 至 160 字'), { status: 400 })
-      // Governed memories first (only lifecycle=active; the Recall Ledger
-      // suppresses anything injected into this conversation recently), then
-      // original conversation excerpts as fallback context.
-      const records = SQLiteMemoryProvider(db).search({
-        person, query, limit: 5,
-        conversationId: context?.conversationId || '',
-        runId: context?.runId || null,
-      })
+      let core = null
+      try {
+        const row = db.prepare('SELECT payload FROM app_state WHERE id=1').get()
+        core = JSON.parse(row?.payload || '{}').memoryCore?.[person] || null
+      } catch { core = null }
+      const records = core ? searchRecords(core, { query, limit: 5, allowL3: false }) : []
       const excerpts = searchMemoryIndex(db, { person, query, limit: 5 })
       return { records, excerpts }
-    },
-  },
-  {
-    name: 'memory_add',
-    source: 'worldbook',
-    readOnly: false,
-    definition: def('memory_add', '提议一条新的长期记忆（写操作）。仅当对话中出现了值得长期记住的新事实、约定或偏好时调用；提议会进入候选区，用户确认后才生效。', {
-      title: { type: 'string', description: '记忆标题，2 至 120 字' },
-      content: { type: 'string', description: '记忆内容，1 至 4000 字；写清事实本身，不要写你的感想' },
-      keywords: { type: 'string', description: '召回关键词，逗号分隔，可选' },
-      category: { type: 'string', description: '分类：人物关系/经历事件/偏好习惯/项目进度/亲密边界/其他' },
-      scope: { type: 'string', enum: ['world', 'private', 'ops'], description: 'world=世界观事实 private=与用户的私密记忆 ops=运行与协作事务' },
-      privacyLevel: {type:'string', enum:['L1_general','L2_personal','L3_intimate'], description:'涉及亲密偏好或边界须标记 L3_intimate；不保存用户要求不记录的内容。'},
-    }, ['title', 'content']),
-    run(db, person, args, context) {
-      const { record, duplicate } = SQLiteMemoryProvider(db).propose({
-        person,
-        title: String(args.title || ''),
-        content: String(args.content || ''),
-        keywords: String(args.keywords || ''),
-        category: String(args.category || '其他'),
-        scope: String(args.scope || 'private'),
-        privacyLevel: args.privacyLevel,
-        // Provenance comes from the server-side run, never from the model.
-        sourceConversationId: context?.conversationId || '',
-        sourceRunId: context?.runId || '',
-        createdBy: 'model',
-      })
-      return { ok: true, id: record.id, lifecycle: record.lifecycle, duplicate,
-        message: duplicate ? '相同内容的记忆已存在，未重复创建。' : '已加入候选记忆，等待用户确认后生效。' }
     },
   },
   {

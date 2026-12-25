@@ -223,11 +223,13 @@ export function scopeAssistantBackup(payload, kind, id, {exporting = false, name
     // 画像状态键（未编码 id 后缀）与记忆镜像/快照分片只带本人。
     const profileKey = 'ai-home.profileTraits.' + id
     if (typeof source[profileKey] === 'string') { data.local[profileKey] = source[profileKey]; found = true }
+    for (const key of ['ai-home.memoryCore.' + id, 'ai-home.memoryCoreMigrated.v2.' + id, 'ai-home.nightDream.' + id, 'ai-home.identityCard', 'ai-home.identityMigrated'])
+      if (typeof source[key] === 'string') { data.local[key] = source[key]; found = true }
     for (const key of ['ai-home.memory', 'ai-home.memoryEntries']) {
       const mirror = scopedMirrorMap(source, key, id)
       if (mirror) { data.local[key] = mirror; found = true }
     }
-    const memorySnapshot = scopedSnapshot(source, id, ['memory', 'memoryEntries'])
+    const memorySnapshot = scopedSnapshot(source, id, ['memory', 'memoryEntries', 'memoryCore', 'identityCard'])
     if (memorySnapshot) { data.local[SNAPSHOT_KEY] = memorySnapshot; found = true }
     if (payload.data.albums !== undefined) {
       const albums = map(payload.data.albums, '相册备份')

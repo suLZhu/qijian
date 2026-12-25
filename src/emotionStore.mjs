@@ -101,12 +101,11 @@ export async function readRecentTurnEmotions(assistantId, since, db, partition, 
 export async function exportEmotionMemorySnapshot(db) {
   db ??= await warmupLocalMemory()
   return new Promise((resolve,reject)=>{
-    const tx = db.transaction(['items','emotionStates','memoryControls',...DREAM_TABLES])
-    const memories = tx.objectStore('items').getAll()
+    const tx = db.transaction(['emotionStates','memoryControls',...DREAM_TABLES])
     const controls = tx.objectStore('memoryControls').getAll()
     const emotions = tx.objectStore('emotionStates').getAll()
     const dreams = Object.fromEntries(DREAM_TABLES.map(name=>[name,tx.objectStore(name).getAll()]))
-    tx.oncomplete=()=>resolve({memories:memories.result,
+    tx.oncomplete=()=>resolve({memories:[],
       // Content-free destroyed markers travel with the backup so a restore
       // on another device cannot resurrect destroyed memories either.
       tombstones:controls.result.map(memoryTombstoneOf).filter(Boolean),

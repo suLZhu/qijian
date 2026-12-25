@@ -5,7 +5,6 @@ import {FISH_KEY,FISH_PENDING_KEY,validFishState,validFishPending} from './fishp
 // 分类备份：模型 / 记忆 / 聊天 / 整体。纯逻辑放这里，文件落盘由原生桥或浏览器下载完成。
 import { pulseOwnerFromStorageKey } from './autonomyPulse.mjs'
 import { PULSE_SURFACE_STORAGE_KEY } from './pulseSurfaces.mjs'
-import { sanitizeLatentCatalogForBackup } from './latentMcp.mjs'
 import { RELAY_LEDGER_KEY, sanitizeRelayLedgerBackupValue } from './relayLedger.mjs'
 
 export const BACKUP_APP = 'qijian'
@@ -83,7 +82,7 @@ export const isWholeBackupKey=key=>!excludedLocalKey(key)&&(key.startsWith('ai-h
 
 export const BACKUP_KINDS = [
   { id: 'models', label: '模型配置', prefix: '模型', desc: '供应商 / 模型 / 绑定 / API Key', keys: ['ai-home.vendors', 'ai-home.modelProfiles', 'ai-home.bindings', 'ai-home.modelConfig', 'ai-home.subscriptions', 'ai-home.apiKey', 'ai-home.routeState', 'ai-home.defaultModel'], serverKeys: true },
-  { id: 'memory', label: '记忆', prefix: '记忆', desc: '所选助手的记忆，含候选与归档', keys: ['ai-home.local.memoryRecords', 'ai-home.memoryAuto', 'ai-home.memoryModels', 'ai-home.identityCard'], keyPrefixes: ['ai-home.memoryAuto.', 'ai-home.memoryModels.', 'ai-home.midTermMemory.', 'ai-home.destroyedIntercept.', 'ai-home.memoryCore.'], serverMemory: true },
+  { id: 'memory', label: '记忆', prefix: '记忆', desc: '所选助手的记忆（core 唯一源，含候选与归档）与身份卡', keys: ['ai-home.identityCard', 'ai-home.identityMigrated'], keyPrefixes: ['ai-home.memoryCore.', 'ai-home.memoryCoreMigrated.v2.', 'ai-home.nightDream.'], serverMemory: true },
   { id: 'chat', label: '聊天记录', prefix: '聊天', desc: '所选助手的会话、消息与附件，含三人群聊与游戏存档', keys: ['ai-home.conversations', 'ai-home.messages', 'ai-home.activeConversationIds', 'ai-home.candy.v1', FISH_KEY, FISH_PENDING_KEY, TRAVEL_KEY, QUESTIONS_KEY, SNACKS_KEY], keyPrefixes: ['ai-home.companionCircle.chat.v1.', 'ai-home.companionCircle.reply.v1.'] },
   { id: 'world', label: '世界书', prefix: '世界书', desc: '世界书条目 / 助手世界书内容', keys: ['ai-home.worldEntries', 'ai-home.worldbook'] },
   { id: 'mcp', label: 'MCP', prefix: 'MCP', desc: 'MCP 连接 / 本地服务配置', keys: ['ai-home.mcpConnections', 'ai-home.local.mcp', 'ai-home.local.mcpBindings'], serverMcp: true },
@@ -113,10 +112,36 @@ export function backupKind(id) {
   return BACKUP_KINDS.find(kind => kind.id === id) || null
 }
 
-// Latent 双 token 不进任何备份（同模式整体/MCP 备份也剥）：只留卡片与绑定，
-// 恢复后重新连接填 token；恢复侧同样剥，防手改备份把 token 带回来。
-// 中转账本面板令牌同 Latent token 口径：任何备份都不带，恢复也不带回。
-const backupValue=(key,value)=>key==='ai-home.local.mcp'?sanitizeLatentCatalogForBackup(value)
+// Latent 已退役：连接行整行不进备份、恢复也不带回（旧备份读入兼容，
+// 行与绑定一并丢弃）；一次性导入在设置→记忆。账本令牌同口径剥除。
+export function dropLatentRows(value) {
+  try {
+    const rows = JSON.parse(value || '[]')
+    if (!Array.isArray(rows)) return value
+    return JSON.stringify(rows.filter(row => row?.provider !== 'latent'))
+  } catch { return value }
+}
+export function stripLatentFromLocalMap(map) {
+  const out = { ...map }
+  let latentIds = new Set()
+  try {
+    const rows = JSON.parse(out['ai-home.local.mcp'] || '[]')
+    if (Array.isArray(rows)) latentIds = new Set(rows.filter(r => r?.provider === 'latent').map(r => r.id))
+  } catch { /* 目录损坏原样保留给恢复校验明示 */ }
+  if (typeof out['ai-home.local.mcp'] === 'string') out['ai-home.local.mcp'] = dropLatentRows(out['ai-home.local.mcp'])
+  if (latentIds.size && typeof out['ai-home.local.mcpBindings'] === 'string') {
+    try {
+      const bindings = JSON.parse(out['ai-home.local.mcpBindings'])
+      if (bindings && typeof bindings === 'object' && !Array.isArray(bindings)) {
+        for (const person of Object.keys(bindings))
+          if (Array.isArray(bindings[person])) bindings[person] = bindings[person].filter(id => !latentIds.has(id))
+        out['ai-home.local.mcpBindings'] = JSON.stringify(bindings)
+      }
+    } catch { /* 绑定损坏原样保留 */ }
+  }
+  return out
+}
+const backupValue=(key,value)=>key==='ai-home.local.mcp'?dropLatentRows(value)
   :key===RELAY_LEDGER_KEY?sanitizeRelayLedgerBackupValue(value):value
 
 export function collectBackupLocal(storage, kindId) {
@@ -129,7 +154,7 @@ export function collectBackupLocal(storage, kindId) {
       if (!key || !isWholeBackupKey(key)) continue
       out[key] = backupValue(key, storage.getItem(key) || '')
     }
-    return out
+    return stripLatentFromLocalMap(out)
   }
   for (const key of kind.keys) {
     const value = storage.getItem(key)
@@ -139,7 +164,7 @@ export function collectBackupLocal(storage, kindId) {
     const key = storage.key(i)
     if (key && !isDiagnosticLocalKey(key) && matchesKindKey(kind,key)) out[key] = backupValue(key, storage.getItem(key) || '')
   }
-  return out
+  return stripLatentFromLocalMap(out)
 }
 
 // 恢复核心键校验（P1）：备份文件/恢复入参里的核心数据键只要出现，
@@ -170,10 +195,25 @@ const CORE_RESTORE_KEYS = {
   [QUESTIONS_KEY]: validQuestionsState,
   [SNACKS_KEY]: validSnacksState,
   'ai-home.local.memoryRecords': Array.isArray,
+  'ai-home.identityCard': value => isPlainObject(value) && isPlainObject(value.fields),
 }
 export const RESTORE_CORE_KEYS = Object.keys(CORE_RESTORE_KEYS)
 export function validateRestoreCoreKeys(local, { replace = false } = {}) {
   if (!isPlainObject(local)) throw new Error('恢复数据格式无效，未修改本机数据')
+  for (const [key, raw] of Object.entries(local)) {
+    if (key.startsWith('ai-home.memoryCore.')) {
+      let value; try { value = JSON.parse(raw) } catch { value = null }
+      if (!isPlainObject(value) || !Array.isArray(value.records))
+        throw new Error('备份核心数据损坏（' + key + ' 无法解析或形状无效），已拒绝恢复，未修改本机数据')
+    }
+    if (key.startsWith('ai-home.nightDream.')) {
+      let value; try { value = JSON.parse(raw) } catch { value = null }
+      if (!isPlainObject(value))
+        throw new Error('备份核心数据损坏（' + key + ' 无法解析或形状无效），已拒绝恢复，未修改本机数据')
+    }
+    if (key === 'ai-home.identityMigrated' && typeof raw !== 'string')
+      throw new Error('备份核心数据损坏（ai-home.identityMigrated 形状无效），已拒绝恢复，未修改本机数据')
+  }
   for (const [key, validate] of Object.entries(CORE_RESTORE_KEYS)) {
     if (!Object.hasOwn(local, key)) continue
     const raw = local[key]
@@ -188,17 +228,17 @@ export function validateRestoreCoreKeys(local, { replace = false } = {}) {
     const raw = local['ai-home.local.state']
     let state = null
     try { state = typeof raw === 'string' ? JSON.parse(raw) : null } catch { state = null }
-    const recognized = ['version', 'assistants', 'themePrefs', 'modelConfig', 'conversations', 'messages', 'memoryEntries', 'worldEntries']
+    const recognized = ['version', 'assistants', 'themePrefs', 'modelConfig', 'conversations', 'messages', 'memoryEntries', 'memoryCore', 'identityCard', 'worldEntries']
     if (!isPlainObject(state) || !recognized.some(field => Object.hasOwn(state, field)))
       throw new Error('完整恢复备份缺少有效的核心快照（ai-home.local.state），已拒绝回到那一天，未修改本机数据')
   }
   return true
 }
 
-const restoreValue=(key,value)=>key==='ai-home.local.mcp'?sanitizeLatentCatalogForBackup(value)
+const restoreValue=(key,value)=>key==='ai-home.local.mcp'?dropLatentRows(value)
   :key===RELAY_LEDGER_KEY?sanitizeRelayLedgerBackupValue(value):value
 const sanitizeRestore=out=>{
-  const clean=Object.fromEntries(Object.entries(out).map(([key,value])=>[key,restoreValue(key,value)]))
+  const clean=stripLatentFromLocalMap(Object.fromEntries(Object.entries(out).map(([key,value])=>[key,restoreValue(key,value)])))
   validateRestoreCoreKeys(clean)
   return clean
 }
@@ -312,6 +352,10 @@ export function summarizeBackup(payload) {
     const localMemory = JSON.parse(local['ai-home.local.memoryRecords'] || '[]')
     if (Array.isArray(localMemory)) memoryCount += localMemory.length
   } catch { /* Invalid backups are rejected during restore. */ }
+  for (const [key, raw] of Object.entries(local)) {
+    if (!key.startsWith('ai-home.memoryCore.')) continue
+    try { const core = JSON.parse(raw); if (Array.isArray(core?.records)) memoryCount += core.records.length } catch { /* 恢复校验明示 */ }
+  }
   const keys = server.keys && typeof server.keys === 'object' ? server.keys : {}
   return {
     localKeys: Object.keys(local).length,

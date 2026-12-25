@@ -3,7 +3,7 @@
 // 的私聊原文（conversationsForCircle，带说话人标记）。仍保留的只有
 // 标了私密等级（L3_intimate）的记录/消息——那是亲密召回规则，私聊里
 // 也要用户主动邀请才放行，不因相通而在群里翻出来；销毁/删除标记照常生效。
-import {CIRCLE_CHAT_KEY} from './circleMemory.mjs'
+export const CIRCLE_CHAT_KEY='ai-home.companionCircle.chat.v1'
 import {readHeavyLocal} from './idbStateStore.mjs'
 
 export function circleGroupKey(assistants){

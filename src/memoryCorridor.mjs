@@ -1,5 +1,5 @@
 export function corridorRecordDate(record){
-  for(const raw of [record.source?.occurredAt,record.occurredAt,record.createdAt,record.updatedAt]){
+  for(const raw of [record.anchor?.at,record.source?.occurredAt,record.occurredAt,record.createdAt,record.updatedAt]){
     if((typeof raw!=='string'||!raw.trim())&&typeof raw!=='number')continue
     const date=new Date(typeof raw==='string'&&/^\d{4}-\d{2}-\d{2}$/u.test(raw)?raw+'T00:00:00':raw)
     if(Number.isFinite(date.getTime()))return date
@@ -14,7 +14,7 @@ export function groupCorridorMemories(records,query=''){
   const windows=new Map()
   for(const record of records){
     if(words.length){
-      const text=normalize([record.title,record.summary,record.content,record.keywords,record.category,record.emotion?.primaryEmotion].filter(Boolean).join(' '))
+      const text=normalize([record.title,record.summary,record.content,record.text,record.currentState].filter(Boolean).join(' '))
       if(!words.every(word=>text.includes(word)))continue
     }
     const date=corridorRecordDate(record)

@@ -268,7 +268,7 @@ export function runWorldbookTool(name, args = {}, { entries = [], person, permis
       const referencedTools = [...new Set((draft.content.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+){1,}\b/g) || []))]
       const known = new Set([...WORLDBOOK_TOOL_NAMES, ...mountedToolNames])
       const staleTools = referencedTools.filter(t => !known.has(t)
-        && /^(?:latent|worldbook|life_|followup|web_|search_|read_|conversation_|qijian_|chat_send|memory_|theme_|workspace_|phone_)/.test(t))
+        && /^(?:worldbook|life_|followup|web_|search_|read_|conversation_|qijian_|chat_send|memory_|theme_|workspace_|phone_)/.test(t))
       const approxTokens = Math.ceil((draft.title.length + draft.keywords.length + draft.content.length) / 1.6)
       return { entries: null, result: {
         ok: true, previewOnly: true,

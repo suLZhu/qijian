@@ -1,8 +1,8 @@
 // Read only the public Operit Android JSON export models, never a full device
 // snapshot. Upstream: OperitChatArchive.kt v2, MemoryExportModel.kt v1.0.
-import { memoryTransaction } from './memoryDatabase.mjs'
-import { normalizeMemory, reviseMemory } from './memorySchema.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
+import { appendRecord } from './memoryCore.mjs'
+import { readCoreState, saveCoreState } from './memoryCoreStore.mjs'
 
 export const OPERIT_MAX_FILE_BYTES = 24 * 1024 * 1024
 const ISO_FALLBACK = '1970-01-01T00:00:00.000Z'
@@ -165,73 +165,22 @@ export function appendOperitChats(current, person, imported) {
   return {conversations:add.length ? {...current, [person]:[...old,...add]} : current, added:add.length, skipped:imported.length-add.length}
 }
 
-const operitMemoryId = /^operit:memory:[A-Za-z0-9_.:-]{1,100}$/
-const unavailableImport = row => row.deletedAt || row.supersededBy || row.nonFactual || row.manualArchive ||
-  row.tier==='archived' || ['rejected','archived'].includes(row.lifecycle) || ['retracted','superseded'].includes(row.factState)
-const knownOperitCandidate = row => row.lifecycle==='candidate' && !unavailableImport(row) && row.scope!=='ops' &&
-  (row.importSource==='operit'||operitMemoryId.test(row.id)) && row.title?.trim() && row.content?.trim()
-const sameImport = row => JSON.stringify([String(row.title).trim(),String(row.content).trim(),isPrivateMemory(row)])
-const activateImport = (row,now) => reviseMemory(row,{...row,lifecycle:'active',importSource:'operit'},'activate-reviewed-import',now)
-
-export function importOperitMemories(person, imported, db) {
+// Operit 记忆导入进 core 唯一源：legacyId 去重、销毁墓碑拦截（appendRecord 内置）。
+export function importOperitMemories(person, imported, storage) {
   if (!person) throw new Error('请选择要导入的助手。')
-  return memoryTransaction(person, (rows, store, controls) => {
-    const ids = new Map(rows.map(row => [row.id,row]))
-    const duplicates = new Set(rows.map(row => JSON.stringify([row.title,row.content])))
-    const live = new Set(rows.filter(row=>row.lifecycle==='active'&&!unavailableImport(row)).map(sameImport))
-    const blocked = new Set(rows.filter(unavailableImport).map(sameImport))
-    let added = 0, activated = 0
-    const now = new Date().toISOString()
-    for (const row of imported) {
-      const fingerprint = JSON.stringify([row.title,row.content])
-      const key = sameImport(row)
-      if (controls?.has('destroyed:'+row.id)) continue // 已销毁的导入记忆不因重导入复活
-      const existing = ids.get(row.id)
-      if(existing){
-        // A previously imported copy can still be pending, e.g. after restoring
-        // an older backup. Re-import only activates an exact attributable match.
-        if(knownOperitCandidate(existing)&&sameImport(existing)===key&&!live.has(key)&&!blocked.has(key)){
-          const active = activateImport(existing,now)
-          store.put(active);ids.set(row.id,active);live.add(key);activated++
-        }
-        continue
-      }
-      if (duplicates.has(fingerprint)||blocked.has(key)) continue
-      // Picked assistant and explicit import confirmation authorize recall.
-      // Do not invent source chat references, nor remove existing privacy labels.
-      store.put(normalizeMemory({
-        ...row, person, scope:'private', lifecycle:'active', activityTier:'hot', importSource:'operit',
-        createdBy:'user', recallCount:0, sourceConversationId:'', sourceMessageIds:[],
-      }))
-      ids.set(row.id,row)
-      live.add(key)
-      duplicates.add(fingerprint)
-      added++
-    }
-    return {added,skipped:imported.length-added-activated,...(activated?{activated}:{})}
-  }, db, undefined, imported.map(row=>'destroyed:'+row.id))
-}
-
-
-// One migration per assistant after upgrade. Only known imports, never all candidates.
-export function activatePreviouslyImportedMemories(person,db,stillCurrent=()=>true){
-  if(!person)return Promise.reject(new Error('缺少助手'))
-  const migration='migration:operit-active:v1'
-  return memoryTransaction(person,(rows,store,controls,saveControl)=>{
-    if(!stillCurrent())return {activated:0,complete:false}
-    if(controls.has(migration))return {activated:0,complete:true}
-    const live=new Set(rows.filter(row=>row.lifecycle==='active'&&!unavailableImport(row)).map(sameImport))
-    const blocked=new Set(rows.filter(unavailableImport).map(sameImport))
-    let activated=0
-    const now=new Date().toISOString()
-    for(const row of rows){
-      if(!knownOperitCandidate(row))continue
-      const key=sameImport(row)
-      if(live.has(key)||blocked.has(key))continue
-      store.put(activateImport(row,now))
-      live.add(key);activated++
-    }
-    saveControl(migration,{completedAt:now,activated})
-    return {activated,complete:true}
-  },db,undefined,[migration])
+  let state = readCoreState(person, storage)
+  let added = 0
+  for (const row of imported || []) {
+    const text = [row.title, row.content].filter(Boolean).join('：').trim()
+    if (!text) continue
+    const result = appendRecord(state, {
+      text, summary: String(row.title || '').slice(0, 200),
+      level: isPrivateMemory(row) ? 'L3' : 'L1',
+      legacyId: row.id, at: Date.parse(row.createdAt || '') || undefined, by: 'operit-import',
+    })
+    state = result.state
+    if (result.record && !result.deduped) added++
+  }
+  saveCoreState(person, state, storage)
+  return { added, skipped: (imported || []).length - added }
 }

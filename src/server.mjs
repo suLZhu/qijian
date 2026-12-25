@@ -1,6 +1,5 @@
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
-import {isPrivateMemory} from './memoryPrivacy.mjs'
 import { subscriptionFetch, directFetch } from './server/outboundFetch.mjs'
 import { createServer } from 'node:http'
 import { randomBytes, createHash, timingSafeEqual, createCipheriv, createDecipheriv, randomUUID } from 'node:crypto'
@@ -18,28 +17,7 @@ import { createRollingBackup } from './server/backup.mjs'
 import { initToolLogs, createToolLog, finishToolLog, listToolLogs } from './toolLog.mjs'
 import { initProactive, settings as proactiveSettings, events as proactiveEvents, configure as configureProactive, proactiveTokenUsage, wake as wakeProactive, dismiss as dismissProactive } from './proactive.mjs'
 import { migrateDatabase, migrateSnapshot, isValidAssistantId } from './server/identity.mjs'
-import { embedTexts, encodeVector, decodeVector, rankByVector } from './server/agent/memoryVectors.mjs'
-function memoryVectorConfig(person) {
-  const row = db.prepare('SELECT * FROM memory_embed_config WHERE person=?').get(person)
-  if (!row || !row.enabled) return null
-  let apiKey = ''
-  try { apiKey = decryptSecret(row.key_enc) } catch {}
-  return { endpoint: row.endpoint, model: row.model, apiKey }
-}
-// 时间词 → 天数窗口：不依赖模型，纯规则，用来支持「前几天那件事」这类问法。
-function parseTimeWindow(text) {
-  const rules = [['今天', 1], ['昨天', 2], ['前天', 3], ['这几天', 5], ['前几天', 7], ['上周', 10], ['上个星期', 10], ['上个月', 30], ['前阵子', 30], ['最近', 14]]
-  const hit = rules.find(([word]) => String(text || '').includes(word))
-  return hit ? hit[1] : 0
-}
-async function embedRecordById(person, id) {
-  const config = memoryVectorConfig(person)
-  if (!config) return
-  const row = db.prepare('SELECT id,title,content,keywords,category,privacy_level FROM memory_records WHERE id=? AND person=?').get(id,person)
-  if (!row||isPrivateMemory(row)) return
-  const [vector] = await embedTexts(config, [row.title + '\n' + row.content + '\n' + row.keywords])
-  db.prepare('UPDATE memory_records SET embedding=?, embed_model=? WHERE id=? AND person=? AND title=? AND content=? AND keywords=? AND privacy_level=?').run(encodeVector(vector), config.model, id,person,row.title,row.content,row.keywords,row.privacy_level)
-}
+import { migrateLegacyToCore, mergeCoreStates } from './memoryCore.mjs'
 import { initAgentRuns, createAgentRun, getAgentRun, listAgentRuns } from './server/agent/AgentRunStore.mjs'
 import { AgentEventBus } from './server/agent/AgentEventBus.mjs'
 import { AgentRunner } from './server/agent/AgentRunner.mjs'
@@ -47,8 +25,6 @@ import { initToolPolicies, setPolicy, listPolicies } from './server/agent/ToolPo
 import { decideApproval, isPending } from './server/agent/ApprovalGate.mjs'
 import { createChatActivity } from './server/chatActivity.mjs'
 import { initProactiveHeat, coolHeat, readHeat, dispatchProactiveRun, recoverInterruptedWakes } from './server/agent/ProactiveHeat.mjs'
-import { initMemoryStore, SQLiteMemoryProvider, MEMORY_LIFECYCLES, importMemoryRecords } from './server/agent/MemoryStore.mjs'
-import { initMemoryAutoOrganize, autoConfigStatus, saveAutoConfig, maintainMemoryWithoutModel, tickMemoryMaintenance, triggerAutoOrganize } from './server/agent/MemoryAutoOrganize.mjs'
 import { initWorkspace, readWorkspaceConfig, saveWorkspaceConfig, runWorkspaceAction } from './server/workspace.mjs'
 import { handleSubscriptionChat } from './server/subscriptionChat.mjs'
 import { initWidgets, listWidgets, createWidget, updateWidget, deleteWidget } from './server/widgets.mjs'
@@ -65,7 +41,6 @@ import { ensureMcpSchema, listMcpServices, boundMcpIds, replaceMcpBindings, boun
 import { exportMcpBackup, restoreMcpBackup } from './server/mcpBackup.mjs'
 import { normalizeMcpHeaders } from './mcpCredentials.mjs'
 import { exportRecordBackup, restoreRecordBackup } from './server/recordBackup.mjs'
-import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 
 
 // ---- 云端快照 PUT 校验（P1-8/9/10）----
@@ -96,6 +71,8 @@ export function cloudStateShapeProblem(state) {
     || arrField('assistants', a => isPlainObj(a) && typeof a.id === 'string' && !!a.id.trim())
     || objField('memory', v => typeof v === 'string')
     || objField('memoryEntries', v => Array.isArray(v) && v.every(isPlainObj))
+    || objField('memoryCore', v => isPlainObj(v) && Array.isArray(v.records))
+    || (state.identityCard === undefined || isPlainObj(state.identityCard) ? null : 'identityCard 不是对象')
     || objField('prompt', v => typeof v === 'string')
     || objField('worldbook', v => typeof v === 'string')
     || (state.worldEntries === undefined || Array.isArray(state.worldEntries)
@@ -148,6 +125,15 @@ export function cloudStateCounts(state) {
       if (typeof v === 'string' && v.trim()) { counts[textsKey] += 1; counts[charsKey] += v.trim().length }
   }
   textCounts('memory', 'memoryTexts', 'memoryChars')
+  for (const core of Object.values(isPlainObj(state.memoryCore) ? state.memoryCore : {})) {
+    if (!isPlainObj(core) || !Array.isArray(core.records)) continue
+    counts.memoryEntries += core.records.length
+    for (const r of core.records) if (isPlainObj(r) && typeof r.text === 'string') counts.memoryEntryChars += r.text.trim().length
+    if (core.records.length) counts.memoryTexts += 1
+  }
+  if (isPlainObj(state.identityCard?.fields))
+    for (const v of Object.values(state.identityCard.fields))
+      if (typeof v === 'string') counts.memoryChars += v.trim().length
   textCounts('prompt', 'promptTexts', 'promptChars')
   textCounts('worldbook', 'worldbookTexts', 'worldbookChars')
   const worldLists = Array.isArray(state.worldEntries) ? [state.worldEntries]
@@ -380,11 +366,7 @@ db.exec(`
     name TEXT NOT NULL, url TEXT NOT NULL, transport TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
     token_enc TEXT NOT NULL, updated_at TEXT NOT NULL
   );
-  CREATE TABLE IF NOT EXISTS memory_embed_config (
-    person TEXT PRIMARY KEY, endpoint TEXT NOT NULL, model TEXT NOT NULL,
-    key_enc TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS api_keys (
+  CREATE TABLE IF NOT EXISTS api_keys (  CREATE TABLE IF NOT EXISTS api_keys (
     person TEXT PRIMARY KEY,
     key_enc TEXT NOT NULL, updated_at TEXT NOT NULL
   );
@@ -448,11 +430,36 @@ initToolLogs(db)
 initAgentRuns(db)
 recoverInterruptedWakes(db)
 initToolPolicies(db)
-initMemoryStore(db)
-initMemoryAutoOrganize(db)
 initWorkspace(db)
 initWidgets(db)
-const memoryProvider = SQLiteMemoryProvider(db)
+// 旧服务器记忆轨退役：memory_records 一次性迁入快照 memoryCore 后删表，
+// 不静默丢；迁移失败保留旧表并告警，下次启动重试。
+try {
+  const hasLegacy = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='memory_records'").get()
+  if (hasLegacy) {
+    const rows = db.prepare('SELECT * FROM memory_records').all()
+    if (rows.length) {
+      const stateRow = db.prepare('SELECT payload, updated_at FROM app_state WHERE id=1').get()
+      const state = stateRow ? JSON.parse(stateRow.payload || '{}') : {}
+      state.memoryCore = isPlainObj(state.memoryCore) ? state.memoryCore : {}
+      const byPerson = new Map()
+      for (const row of rows) {
+        const person = row.person || 'assistant-yanweixi'
+        if (!byPerson.has(person)) byPerson.set(person, [])
+        byPerson.get(person).push({ ...row, privacyLevel: row.privacy_level, occurredAt: row.occurred_at, createdAt: row.created_at, updatedAt: row.updated_at })
+      }
+      for (const [person, entries] of byPerson) {
+        const migrated = migrateLegacyToCore({ entries, existing: state.memoryCore[person] || null })
+        state.memoryCore[person] = migrated.state
+        console.warn('[memory] 旧服务器记忆已迁入 core：' + person + ' ' + entries.length + ' 条，冲突 ' + migrated.conflicts.length)
+      }
+      const now = new Date().toISOString()
+      db.prepare('INSERT INTO app_state (id,payload,updated_at) VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at')
+        .run(JSON.stringify(state), now)
+    }
+    db.exec('DROP TABLE IF EXISTS memory_records; DROP TABLE IF EXISTS recall_ledger; DROP TABLE IF EXISTS memory_auto_config; DROP TABLE IF EXISTS memory_embed_config;')
+  }
+} catch (error) { console.error('[memory] 旧服务器记忆迁移失败，旧表保留：' + error.message) }
 const sessions = new Map()
 const failures = new Map()
 const COOKIE = 'ai_home_session'
@@ -801,19 +808,28 @@ const apiServer = createServer(async (req, res) => {
           if (typeof key !== 'string') throw new Error('备份 Key 格式无效')
           writeApiKey(person, key.trim())
         }
-        for (const [person, records] of Object.entries(memory)) {
-          if (!isValidAssistantId(person) || !Array.isArray(records)) throw new Error('备份记忆格式无效')
-          for (let offset = 0; offset < records.length; offset += 1000) {
-            const batch = records.slice(offset, offset + 1000)
-            if (importMemoryRecords(db, person, batch).imported !== batch.length) throw new Error('备份包含无效记忆')
+        let memoryImported = 0
+        const memoryConflicts = []
+        if (Object.keys(memory).length) {
+          const stateRow = db.prepare('SELECT payload FROM app_state WHERE id=1').get()
+          const state = stateRow ? JSON.parse(stateRow.payload || '{}') : {}
+          state.memoryCore = isPlainObj(state.memoryCore) ? state.memoryCore : {}
+          for (const [person, records] of Object.entries(memory)) {
+            if (!isValidAssistantId(person) || !Array.isArray(records)) throw new Error('备份记忆格式无效')
+            const migrated = migrateLegacyToCore({ entries: records, existing: state.memoryCore[person] || null })
+            state.memoryCore[person] = migrated.state
+            memoryImported += records.length
+            memoryConflicts.push(...migrated.conflicts)
           }
+          db.prepare('INSERT INTO app_state (id,payload,updated_at) VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at')
+            .run(JSON.stringify(state), new Date().toISOString())
         }
         const restoredAttachments = restoreBackupAttachments(db, attachments)
         const restoredMcp = mcp === undefined ? null : restoreMcpBackup(db, mcp, {encrypt:encryptSecret,validateUrl:validateRemoteUrl,validPerson:isValidAssistantId})
         const restoredRecords = records === undefined ? null : restoreRecordBackup(db, records)
         db.exec('COMMIT')
         if (restoredMcp) for (const id of restoredMcp) void mcpConnectionPool.drop(id)
-        return send(res, 200, { ok: true, attachmentsRestored: restoredAttachments, ...(restoredMcp ? {mcpRestored:restoredMcp.length} : {}), ...(restoredRecords !== null ? {recordsRestored:restoredRecords} : {}) })
+        return send(res, 200, { ok: true, memoryImported, memoryConflicts, attachmentsRestored: restoredAttachments, ...(restoredMcp ? {mcpRestored:restoredMcp.length} : {}), ...(restoredRecords !== null ? {recordsRestored:restoredRecords} : {}) })
       } catch (error) {
         db.exec('ROLLBACK')
         throw error
@@ -1157,50 +1173,6 @@ const apiServer = createServer(async (req, res) => {
     } catch(error){return send(res,400,{error:error.message||'操作失败'})}
   }
 
-  // 记忆向量：配置读取 + 补算 + 检索（逻辑在 server/agent/memoryVectors.mjs）
-  // 自动整理策略：轮数 / 字数 / 天数，任一满足就整理新增对话（写候选，不直接转正式）
-  if (url.pathname === '/api/memory/auto-config' && req.method === 'GET') {
-    const person = url.searchParams.get('person')
-    if (!isValidAssistantId(person)) return send(res, 400, { error: '无效人物' })
-    // 附带状态：攒了多少新对话、距离触发还差什么、是否正在整理——面板据此显示进度。
-    return send(res, 200, autoConfigStatus(db, person))
-  }
-  if (url.pathname === '/api/memory/auto-config' && req.method === 'PUT') {
-    try {
-      const body = await readBody(req)
-      if (!isValidAssistantId(body.person)) return send(res, 400, { error: '无效人物' })
-      const saved = saveAutoConfig(db, body.person, body)
-      return send(res, 200, { enabled: saved.enabled, minMessages: saved.minMessages, minChars: saved.minChars, minDays: saved.minDays, autoConfirm: saved.autoConfirm, rules: saved.rules, autoMerge: saved.autoMerge, archiveAfterDays: saved.archiveAfterDays, lastRunAt: saved.lastRunAt })
-    } catch (error) { return send(res, error.status || 400, { error: error.message || '保存失败' }) }
-  }
-  if (url.pathname === '/api/memory/maintenance' && req.method === 'POST') {
-    try {
-      const body = await readBody(req)
-      if (!isValidAssistantId(body.person)) return send(res, 400, { error: '无效人物' })
-      return send(res, 200, {ok:true,maintenance:maintainMemoryWithoutModel(db,body.person,{force:true})})
-    } catch (error) { return send(res, error.status || 400, { error: error.message || '维护失败' }) }
-  }
-  if (url.pathname === '/api/memory/auto-config/run' && req.method === 'POST') {
-    try {
-      const body = await readBody(req)
-      if (!isValidAssistantId(body.person)) return send(res, 400, { error: '无效人物' })
-      const result = triggerAutoOrganize({
-        db, runner: agentRunner, bus: agentEvents, person: body.person,
-        provider: providerFor(body.person), displayName: displayNameFor(body.person), force: true,
-      })
-      if (result.ok) return send(res, 202, { ok: true, runId: result.runId, messages: result.totalMessages, chars: result.totalChars, reason: result.reason, maintenance:result.maintenance })
-      const errors = {
-        running: '正在整理中，请稍后再试',
-        no_provider: '请先给该助手配置模型（工作区 → 模型设置）',
-        policy_denied: 'memory_add 工具被策略设为禁止，无法整理',
-        policy_ask: 'memory_add 工具需要人工审批，无法在后台自动整理',
-        no_new_messages: '没有需要整理的新对话',
-        dispatch_failed: '启动整理失败，请查看运行记录',
-      }
-      return send(res, 400, { error: errors[result.reason] || '暂时无法整理', reason: result.reason })
-    } catch (error) { return send(res, error.status || 400, { error: error.message || '整理失败' }) }
-  }
-
   // 联网搜索：Bing 主源多源兜底，不需要 API Key；只返回标题/真实链接/摘要/来源。
   if (url.pathname === '/api/web/search' && req.method === 'GET') {
     const query = String(url.searchParams.get('q') || '').trim().slice(0, 200)
@@ -1277,66 +1249,6 @@ const apiServer = createServer(async (req, res) => {
     } catch (error) { return send(res, error.status || 400, { error: error.message || '工作区操作失败' }) }
   }
 
-  if (url.pathname === '/api/memory/embed-config' && req.method === 'GET') {
-    const person = url.searchParams.get('person')
-    if (!isValidAssistantId(person)) return send(res, 400, { error: '无效人物' })
-    const row = db.prepare('SELECT person,endpoint,model,key_enc,enabled FROM memory_embed_config WHERE person=?').get(person)
-    return send(res, 200, { configured: !!row, endpoint: row?.endpoint || '', model: row?.model || '', hasKey: !!row?.key_enc, enabled: !!row?.enabled })
-  }
-  if (url.pathname === '/api/memory/embed-config' && req.method === 'PUT') {
-    try {
-      const body = await readBody(req)
-      if (!isValidAssistantId(body.person)) return send(res, 400, { error: '无效人物' })
-      const endpoint = String(body.endpoint || '').trim()
-      const model = String(body.model || '').trim().slice(0, 120)
-      if (!endpoint || !model) return send(res, 400, { error: '请填写向量接口地址和模型名' })
-      let parsed
-      try { parsed = new URL(endpoint) } catch { return send(res, 400, { error: '地址格式无效' }) }
-      if (!['http:', 'https:'].includes(parsed.protocol)) return send(res, 400, { error: '地址必须是 http(s)' })
-      const existing = db.prepare('SELECT key_enc FROM memory_embed_config WHERE person=?').get(body.person)
-      const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : undefined
-      const keyEnc = apiKey ? encryptSecret(apiKey) : (existing?.key_enc || '')
-      const enabled = body.enabled === false ? 0 : 1
-      db.prepare('INSERT INTO memory_embed_config (person,endpoint,model,key_enc,enabled,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(person) DO UPDATE SET endpoint=excluded.endpoint,model=excluded.model,key_enc=excluded.key_enc,enabled=excluded.enabled,updated_at=excluded.updated_at')
-        .run(body.person, endpoint, model, keyEnc, enabled, new Date().toISOString())
-      return send(res, 200, { configured: true, endpoint, model, hasKey: !!keyEnc, enabled: !!enabled })
-    } catch (error) { return send(res, error.status || 400, { error: error.message || '保存失败' }) }
-  }
-  if (url.pathname === '/api/memory/embed-backfill' && req.method === 'POST') {
-    try {
-      const body = await readBody(req)
-      if (!isValidAssistantId(body.person)) return send(res, 400, { error: '无效人物' })
-      const config = memoryVectorConfig(body.person)
-      if (!config) return send(res, 400, { error: '请先配置向量模型' })
-      const rows = db.prepare("SELECT id,title,content,keywords,category,privacy_level FROM memory_records WHERE person=? AND lifecycle!='archived' AND privacy_level!='L3_intimate' AND (embedding IS NULL OR embed_model!=?) LIMIT 32").all(body.person, config.model).filter(row=>!isPrivateMemory(row))
-      if (!rows.length) return send(res, 200, { updated: 0 })
-      const vectors = await embedTexts(config, rows.map(row => row.title + '\n' + row.content + '\n' + row.keywords))
-      const update = db.prepare('UPDATE memory_records SET embedding=?, embed_model=? WHERE id=?')
-      db.exec('BEGIN IMMEDIATE')
-      try { rows.forEach((row, index) => update.run(encodeVector(vectors[index]), config.model, row.id)); db.exec('COMMIT') } catch (error) { db.exec('ROLLBACK'); throw error }
-      return send(res, 200, { updated: rows.length })
-    } catch (error) { return send(res, error.status || 502, { error: error.message || '向量化失败' }) }
-  }
-  if (url.pathname === '/api/memory/vector-search' && req.method === 'GET') {
-    const person = url.searchParams.get('person')
-    const query = (url.searchParams.get('q') || '').trim().slice(0, 200)
-    if (!isValidAssistantId(person)) return send(res, 400, { error: '无效人物' })
-    if (query.length < 2) return send(res, 400, { error: '查询太短' })
-    const windowDays = parseTimeWindow(query)
-    const config = memoryVectorConfig(person)
-    if (!config) return send(res, 400, { error: '请先配置向量模型' })
-    try {
-      const [queryVector] = await embedTexts(config, [query])
-      const rows = db.prepare("SELECT id,title,content,keywords,category,privacy_level,lifecycle,occurred_at,embedding FROM memory_records WHERE person=? AND embedding IS NOT NULL AND lifecycle='active' AND privacy_level!='L3_intimate' LIMIT 500").all(person)
-        .filter(row=>!isPrivateMemory(row)).map(row => ({ ...row, embedding: decodeVector(row.embedding) }))
-      const since = windowDays ? new Date(Date.now() - windowDays * 86400000).toISOString().slice(0, 10) : ''
-      const filtered = since ? rows.filter(row => String(row.occurred_at || '') >= since) : rows
-      const ranked = rankByVector(filtered, queryVector, { limit: Number(url.searchParams.get('limit')) || 5 })
-        .map(row => ({ id: row.id, title: row.title, content: row.content, lifecycle: row.lifecycle, occurredAt: row.occurred_at || '', similarity: row.similarity }))
-      return send(res, 200, { results: ranked, count: ranked.length })
-    } catch (error) { return send(res, 502, { error: error.message || '向量检索失败' }) }
-  }
-
   if (url.pathname === '/api/memory/search' && req.method === 'GET') {
     const person = url.searchParams.get('person')
     const query = (url.searchParams.get('q') || '').trim()
@@ -1344,86 +1256,7 @@ const apiServer = createServer(async (req, res) => {
     if (!isValidAssistantId(person)) return send(res, 400, { error: '无效人物' })
     if (query.length < 2 || query.length > 160) return send(res, 400, { error: '搜索内容长度应为 2 至 160 字' })
     const results = searchMemoryIndex(db, { person, query, exclude, limit: 5 })
-    // 向量结果作为附加通道返回，不改变原有 results 结构（旧客户端不受影响）。
-    let vectorResults = []
-    const vectorConfig = memoryVectorConfig(person)
-    if (vectorConfig) {
-      try {
-        const [queryVector] = await embedTexts(vectorConfig, [query])
-        const rows = db.prepare("SELECT id,title,content,category,privacy_level,lifecycle,occurred_at,embedding FROM memory_records WHERE person=? AND embedding IS NOT NULL AND lifecycle='active' AND privacy_level!='L3_intimate' LIMIT 500").all(person)
-          .filter(row=>!isPrivateMemory(row)).map(row => ({ ...row, embedding: decodeVector(row.embedding) }))
-        vectorResults = rankByVector(rows, queryVector, { limit: 5 }).map(row => ({ id: row.id, title: row.title, content: row.content, lifecycle: row.lifecycle, occurredAt: row.occurred_at || '', similarity: row.similarity }))
-      } catch (error) { console.warn('[memory] 向量通道跳过：' + error.message) }
-    }
-    return send(res, 200, { results, vectorResults, vectorEnabled: !!vectorConfig })
-  }
-
-  // ---- Memory governance: lifecycle records + Recall Ledger visibility ----
-  if (url.pathname === '/api/memory/records' && req.method === 'GET') {
-    const person = url.searchParams.get('person')
-    if (!isValidAssistantId(person)) return send(res, 400, { error: '无效人物' })
-    const lifecycle = url.searchParams.get('lifecycle') || ''
-    if (lifecycle && !MEMORY_LIFECYCLES.includes(lifecycle)) return send(res, 400, { error: '记忆状态无效' })
-    const days = Math.min(3650, Math.max(0, Number(url.searchParams.get('days')) || 0))
-    const since = days ? new Date(Date.now() - days * 86400000).toISOString().slice(0, 10) : ''
-    const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get('limit')) || 100))
-    const offset = Math.min(1000000, Math.max(0, Math.trunc(Number(url.searchParams.get('offset')) || 0)))
-    let records = memoryProvider.list({ person, lifecycle, limit, offset })
-    if (url.searchParams.get('includeEmbedding') === '1') {
-      try {
-        const vector = db.prepare('SELECT embedding FROM memory_records WHERE id=? AND person=?')
-        records = records.map(record => ({...record, embedding: decodeVector(vector.get(record.id, person)?.embedding)}))
-      } catch { return send(res, 500, {error:'记忆向量读取失败'}) }
-    }
-    return send(res, 200, { records: since ? records.filter(record => String(record.occurredAt || '') >= since) : records, days })
-  }
-  if (url.pathname === '/api/memory/records' && req.method === 'POST') {
-    try {
-      const body = await readBody(req)
-      if (!isValidAssistantId(body.person)) return send(res, 400, { error: '无效人物' })
-      // User-created records skip the candidate queue: the user is the confirmation.
-      const { record, duplicate } = memoryProvider.propose({ ...body, createdBy: 'user' })
-      if (record?.id) embedRecordById(body.person, record.id).catch(error => console.warn('[memory] 自动向量化失败：' + error.message))
-      return send(res, duplicate ? 200 : 201, { record, duplicate })
-    } catch (error) { return send(res, error.status || 400, { error: error.message || '保存失败' }) }
-  }
-  // 备份恢复：把记忆按原 id / 生命周期 / 时间戳写回（备份文件由客户端校验）。
-  if (url.pathname === '/api/memory/import' && req.method === 'POST') {
-    try {
-      const body = await readBody(req)
-      if (!isValidAssistantId(body.person)) return send(res, 400, { error: '无效人物' })
-      return send(res, 200, { ok: true, ...importMemoryRecords(db, body.person, body.records) })
-    } catch (error) { return send(res, error.status || 400, { error: error.message || '记忆恢复失败' }) }
-  }
-
-  const memoryRecordMatch = url.pathname.match(/^\/api\/memory\/records\/([0-9a-f-]{36})$/)
-  if (memoryRecordMatch && req.method === 'GET') {
-    const record = memoryProvider.get(memoryRecordMatch[1])
-    if (!record) return send(res, 404, { error: '记忆不存在' })
-    return send(res, 200, { record })
-  }
-  if (memoryRecordMatch && req.method === 'PATCH') {
-    try {
-      const body = await readBody(req)
-      if (!isValidAssistantId(body?.person)) return send(res, 400, { error: '无效人物' })
-      const record=memoryProvider.edit(memoryRecordMatch[1],body.person,body)
-      if(record.lifecycle==='active'&&!record.hasEmbedding)embedRecordById(body.person,record.id).catch(()=>{})
-      return send(res,200,{record})
-    } catch (error) { return send(res,error.status||400,{error:error.message||'保存记忆失败'}) }
-  }
-  const memoryTransitionMatch = url.pathname.match(/^\/api\/memory\/records\/([0-9a-f-]{36})\/transition$/)
-  if (memoryTransitionMatch && req.method === 'POST') {
-    try {
-      const body = await readBody(req)
-      const id = memoryTransitionMatch[1], lifecycle = String(body.lifecycle || '')
-      if (lifecycle === 'archived' && body.automatic === true) {
-        if (!isValidAssistantId(body.person)) return send(res, 400, { error: '无效人物' })
-        const current=memoryProvider.get(id)
-        if (current?.person !== body.person) return send(res,404,{error:'记忆不存在'})
-        if (hasUnresolvedMemoryWork(current)) return send(res,200,{record:current,skipped:'unresolved'})
-      }
-      return send(res, 200, { record: memoryProvider.transition(id, lifecycle) })
-    } catch (error) { return send(res, error.status || 400, { error: error.message || '状态变更失败' }) }
+    return send(res, 200, { results })
   }
 
   // ---- 图片附件：字节存 sqlite，聊天记录只存 assetId + 稳定 URL，Base64 永不进 app_state 快照 ----
@@ -1749,11 +1582,3 @@ const API_BIND = process.env.AI_HOME_BIND || '127.0.0.1'
 apiServer.listen(API_PORT, API_BIND, () => console.log(`AI Home private data API listening on ${API_BIND}:${API_PORT}`))
 
 // 后台只执行数据库维护，不启动模型任务。
-function runMemoryAutoTick() {
-  try {
-    tickMemoryMaintenance(db)
-  } catch (error) { console.error('[memory-auto]', error.message) }
-}
-setInterval(runMemoryAutoTick, 5 * 60_000).unref()
-// 启动 20 秒后补扫一次：服务重启不该让已经攒够的对话再等五分钟。
-setTimeout(runMemoryAutoTick, 20_000).unref()

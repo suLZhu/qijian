@@ -93,7 +93,13 @@ export function ensureIdentityMigrated(userSettings, roomName = '', storage) {
   let marker = null
   try { marker = store?.getItem(IDENTITY_MIGRATED_KEY) } catch { marker = null }
   if (marker === '2') return existing
-  const migrated = migrateIdentityFromUserSettings(userSettings || {}, roomName)
+  // userSettings 已冻结为头像兼容层：身份字段从旧存量原文读，避免归一化后丢失。
+  let source = userSettings || {}
+  const hasIdentity = Object.values(source).some(v => v && typeof v === 'object' && (v.callName || v.userName || v.pronoun || v.identity || v.relationship || v.preferences || v.notes))
+  if (!hasIdentity) {
+    try { source = JSON.parse(store?.getItem('ai-home.userSettings') || 'null') || source } catch { /* 保持原样 */ }
+  }
+  const migrated = migrateIdentityFromUserSettings(source, roomName)
   const { card } = mergeIdentityCards(existing, migrated.card)
   const saved = saveIdentityCard(card, store)
   try { centralSet(store, IDENTITY_MIGRATED_KEY, '2') } catch { /* 下次再迁，合并幂等 */ }

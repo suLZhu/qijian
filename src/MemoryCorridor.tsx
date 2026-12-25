@@ -1,6 +1,6 @@
 import {useMemo,useRef,useState,type CSSProperties} from 'react'
 import {IconClose,IconSearch} from './icons'
-import type {MemoryRecord} from './memoryGovernance'
+export type MemoryRecord={id:string;title?:string;summary?:string;content?:string;createdAt?:string|number;anchor?:{sessionId?:string;messageId?:string;at?:string;quote?:string}|null;state?:string;level?:string;currentState?:string}
 import {corridorRecordDate,groupCorridorMemories} from './memoryCorridor.mjs'
 import {SoftSelect} from './SoftSelect'
 import scene from './assets/memory-corridor-scene.webp'

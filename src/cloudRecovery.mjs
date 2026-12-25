@@ -1,4 +1,5 @@
 import {centralSet,centralRemove} from './centralWriteGate.mjs'
+import {mergeCoreStates,mergeIdentityCards} from './memoryCore.mjs'
 // 云端恢复链的纯决策层（第八阶段：数据安全）。
 // 原则：有数据的一侧不能被空数据的一侧覆盖；不实现双向逐消息合并。
 // App 启动流程 loadCloudState() 的每个分支都由 decideCloudLoadAction 判定，
@@ -54,7 +55,7 @@ export function cloudStateShapeValid(state) {
   if (!plainObject(state)) return false
   const objectFields = ['themePrefs', 'conversations', 'messages', 'activeConversationIds',
     'modelConfig', 'memory', 'memoryEntries', 'prompt', 'characters', 'userSettings',
-    'worldbook', 'mcpConnections', 'bindings', 'chatPool']
+    'worldbook', 'mcpConnections', 'bindings', 'chatPool', 'memoryCore', 'identityCard']
   for (const field of objectFields)
     if (Object.hasOwn(state, field) && state[field] != null && !plainObject(state[field])) return false
   const arrayFields = ['assistants', 'worldEntries', 'projects', 'modelProfiles']
@@ -391,6 +392,12 @@ export function mergeCloudSnapshot({ base, local, cloud, cloudWins = false } = {
   }
   for (const field of ['memory', 'prompt', 'worldbook', 'bindings', 'characters', 'modelConfig', 'userSettings', 'themePrefs', 'chatPool'])
     state[field] = mergeMap(b[field], l[field], c[field], cloudWins, mark(field), empties[field])
+  // core/身份卡：并集合并（墓碑优先、L3 不降级），不走三方选一丢记录
+  state.memoryCore = {}
+  for (const person of new Set([...Object.keys(objOr(l.memoryCore)), ...Object.keys(objOr(c.memoryCore))]))
+    state.memoryCore[person] = mergeCoreStates(objOr(l.memoryCore)[person], objOr(c.memoryCore)[person])
+  if (plainObject(l.identityCard) || plainObject(c.identityCard))
+    state.identityCard = mergeIdentityCards(plainObject(l.identityCard) ? l.identityCard : null, plainObject(c.identityCard) ? c.identityCard : null)
   for (const field of ['timeZone', 'version']) {
     const picked = pick3(
       Object.hasOwn(b, field) ? b[field] : MISSING,

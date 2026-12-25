@@ -39,31 +39,6 @@ export function isGenericTimeAsk(text) {
 //   重复；
 // - 无证据保底浮现（ambient）：吃满 ambient 窗口（默认 2 小时）。
 // 内容在注入后更新过（updatedAt 晚于注入时刻）不挡，新进展不是重复。
-export const EVIDENCE_COOLDOWN_MS = 30 * 60000
-export const AMBIENT_COOLDOWN_MS = 2 * 3600000
-export function injectionEvidenceCooling({ at, now = Date.now(), query = '', evidence = false,
-  explicit, updatedAt, ambientWindowMs = AMBIENT_COOLDOWN_MS,
-  evidenceWindowMs = EVIDENCE_COOLDOWN_MS } = {}) {
-  const injectedAt = Number(at) || 0
-  if (!injectedAt || injectedAt > now) return false
-  if (explicit ?? (asksExplicitRecall(query) || isGenericTimeAsk(query))) return false
-  // 话题问句豁免只救「随口注入过、隔一会儿真问」；紧邻连轮同问
-  // （<5分钟）刚注入过同一证据，再塞就是重复提旧事，仍吃短冷却。
-  if (evidence && asksTopicQuestion(query) && now - injectedAt >= 5 * 60000) return false
-  const updated = typeof updatedAt === 'number' ? updatedAt : (Date.parse(updatedAt || '') || 0)
-  if (updated > injectedAt) return false
-  return now - injectedAt < (evidence ? evidenceWindowMs : ambientWindowMs)
-}
-
-// 召回词面分词（记忆召回/候选预筛/事件/过去事实共用同一口径，
-// 避免预筛与召回分词不一致把证据线记录切在门外）：中文长词拆
-// 二字组；三字词（「尾号呢」「工资呢」「手机号」）整词+二字组都给，
-// 否则整词永远命中不了正文里的「尾号/工资」，明确话题问句也召回
-// 不到。非中文词整词保留，数字串整串保留供精确命中。
-// 泛词不算话题命中（2026-12-23 失忆复查）：「今天工作好忙」里的
-// 今天/晚上/什么与记录正文撞上，不等于话题相关——旧版 matches 把
-// 泛词算进去，闲聊每轮塞 7 条无关近期记录轮换（老提旧事），真正
-// 的昨天事实反而被噪声挤。记忆召回/候选预筛共用同一份泛词表。
 export const GENERIC_RECALL_TERMS = new Set([
   '今天','昨天','前天','明天','昨晚','那天','那晚','上周','最近','晚上','早上',
   '什么','怎么','我们','你们','这个','那个','聊了','说了','记得','时候','一下',

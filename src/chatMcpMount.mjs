@@ -95,7 +95,7 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2
   // bound services. Keep existing request budget and execution permission.
   const entries=loaded.filter(Boolean)
   // 本轮真实挂载的工具名集合：描述里引用未挂载工具的句子会被去掉，
-  // 免得模型按不存在的工具组织参数（如 latent_fact_backfill）。
+  // 免得模型按不存在的工具组织参数。
   const mountedNames=entries.flatMap(entry=>entry.available.map(tool=>tool.name))
   let cost=0
   for(let n=0;entries.some(entry=>entry.available.length>n);n++){

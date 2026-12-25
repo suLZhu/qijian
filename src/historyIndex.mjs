@@ -3,7 +3,7 @@
 // (sessionId/messageId/at/role)，注入分 inject/searchable 两级；
 // 不引入 SQLite/CLI/MCP。隐私过滤由调用方在 sync 时完成，
 // 被过滤掉的消息不会进入索引，删除后增量同步即移除。
-import {asksExplicitRecall,asksTimeRecall,stripRecallCues,isGenericTimeAsk,injectionEvidenceCooling} from './explicitRecall.mjs'
+import {asksExplicitRecall,asksTimeRecall,stripRecallCues,isGenericTimeAsk} from './explicitRecall.mjs'
 
 const SYNONYMS=[
 ['约定','说好','答应','安排','定好'],['猫','猫咪','小猫'],['纸箱','箱子'],
@@ -383,7 +383,7 @@ return{sync,search,readContext,searchByTime,sampleByTime,get,has:(s,i)=>docs.has
 
 // 自动预检：当前消息+最近几轮作查询，高相关注入、低相关舍弃。
 // 返回 context + diagnostic（组装预览：注入了什么、为什么、预算）。
-export function historyPreflight(index,text,recent=[],{now=Date.now(),budget=2400,excludeIds,cooldownMap=null,cooldownWindowMs,timeZone}={}){
+export function historyPreflight(index,text,recent=[],{now=Date.now(),budget=2400,excludeIds,timeZone}={}){
 const recentText=(Array.isArray(recent)?recent:[]).slice(-6).map(m=>typeof m==='string'?m:m?.content||'').join(' ')
 // 泛问最近/这几天：present 提及不锁范围，但分段取样需要范围，
 // 合成近 7 天（不影响关键词 search 的范围锁定语义）。
@@ -432,19 +432,7 @@ chosen=[...chosen,...sample.map(h=>({...h,visibility:'inject',timeFallback:true}
 timeFallback=true
 }
 }
-// 证据线冷却（P1-10 历史路）：强命中是证据，话题问句豁免、提及只挡
-// 紧邻一轮；分段样本是 ambient，但泛问本身是明确问旧事已豁免。
-// 调用方不传 cooldownMap 时行为不变（向量路自己过滤）。
 let cooled=0
-if(cooldownMap){
-const kept=[]
-for(const h of chosen){
-if(injectionEvidenceCooling({at:cooldownMap['msg:'+h.id],now,query:text,
-evidence:!h.timeFallback,ambientWindowMs:cooldownWindowMs}))cooled++
-else kept.push(h)
-}
-chosen=kept
-}
 let used=0;const lines=[];const injected=[]
 // 分段样本行按条数动态截短保全天覆盖（R4 短句座位后至多 12 条）：
 // 总预算不变、单行变短，不再前几段长行把后面段挤掉。
@@ -465,121 +453,3 @@ timeRange:range,anchors:injected.map(h=>h.evidence)},
 }
 export const HISTORY_TOOL_LIMITS={callsPerTurn:12,resultChars:12000}
 
-// 原话账本该不该注入（P1-9 同义问）：整理未追平/缺天时，不只明确
-// 问旧事（昨天/记得）才注入——同义问「耳机找到了吗」不带显式词，
-// 摘要又还没整理到，账本不注入就只能说没发生。话题问句同样触发；
-// 纯闲聊陈述（「今天好累」）不触发，不每轮塞原文。state 可传整理
-// 状态对象（missingDates/backlog/bootstrapped/cursor），也可逐项传。
-export function shouldInjectOriginalLedger({ query = '', state, missingDates, backlog,
-  bootstrapped, organizeCursor, now = Date.now() } = {}) {
-  const missing = missingDates ?? state?.missingDates ?? []
-  const cursor = organizeCursor ?? state?.cursor ?? 0
-  const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0)
-  const stale = (Array.isArray(missing) && missing.length > 0) ||
-    (backlog ?? state?.backlog) === true ||
-    (bootstrapped ?? state?.bootstrapped) === false ||
-    !cursor || cursor < dayStart.getTime() - 86400000
-  if (!stale) return false
-  if (asksExplicitRecall(query) || isGenericTimeAsk(query)) return true
-  const topic = stripRecallCues(query).replace(/[，。！？、；：,.!?;:\s]/gu, '')
-  return topic.length >= 2 && /[？?]|吗|呢|怎么样|怎么了|有没有|有消息|找到了|在哪|后来|进展|结果/u.test(query)
-}
-
-// 原话层与整理层解耦（Lapis 借鉴2，P1-9 修订）：48 小时按天保底
-// 账本 + 缺天补回。整理没追平（游标之后）或摘要缺天时，未整理原文
-// 仍可注入；昨天保底份额，今天聊再多也挤不掉昨天。修订点：
-// - 分段取样覆盖全天，长消息不再只装中间段（护照在上午也进账本），
-//   每段代表行按份额截短而不是整段丢弃；
-// - missingDates 缺天即使游标已追平也补那天原文（游标不挡缺天），
-//   最多补最近 3 个缺天，超出的在 diagnostic.droppedMissing 明示；
-// - excludeIds 之外再并 visibleIds/detailIds（可见历史/详情召回已
-//   注入的原文不重复吃预算），同文同日副本去重；
-// - 返回 ids（msg:<id>）供记账与调试层，cooldownMap 在非明确问时
-//   把刚注入过的原文排除出样本池，连轮轮换取样不原样重复。
-export function buildRecentOriginalLedger(index, { now = Date.now(), budget = 2400,
-  excludeIds, visibleIds, detailIds, organizeCursor = 0, missingDates = [],
-  query = '', cooldownMap = null, cooldownWindowMs, segmentsPerDay } = {}) {
-  if (!index?.searchByTime) return { context: '', hits: [], ids: [], days: [], missingDays: [] }
-  const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0)
-  const todayFrom = dayStart.getTime()
-  const yesterdayFrom = todayFrom - 86400000
-  const dayKeyOf = from => {
-    const d = new Date(from)
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
-  }
-  const todayKey = dayKeyOf(todayFrom), yesterdayKey = dayKeyOf(yesterdayFrom)
-  const exclude = new Set([...(excludeIds || []), ...(visibleIds || []), ...(detailIds || [])])
-  // 缺天：只补最近 7 天内、至多 3 天（按日期倒序取最近，展示升序）。
-  const missingAll = [...new Set((Array.isArray(missingDates) ? missingDates : [])
-    .filter(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= todayKey &&
-      d >= dayKeyOf(todayFrom - 6 * 86400000)))].sort()
-  const missingDays = missingAll.slice(-3)
-  const droppedMissing = missingAll.slice(0, -3)
-  const missingSet = new Set(missingDays)
-  const daySpecs = []
-  for (const date of missingDays) {
-    if (date === todayKey || date === yesterdayKey) continue
-    const [y, m, d] = date.split('-').map(Number)
-    const from = new Date(y, m - 1, d).getTime()
-    daySpecs.push({ date, from, to: from + 86400000, weight: 0.3, missing: true })
-  }
-  daySpecs.push({ date: yesterdayKey, from: yesterdayFrom, to: todayFrom, weight: 0.45, missing: missingSet.has(yesterdayKey) })
-  daySpecs.push({ date: todayKey, from: todayFrom, to: now + 1, weight: 0.35, missing: missingSet.has(todayKey) })
-  const segments = segmentsPerDay || (budget >= 2400 ? 8 : 6)
-  const explicit = asksExplicitRecall(query)
-  const sampled = []
-  for (const spec of daySpecs) {
-    // 缺天不看游标（游标追平不等于那天有摘要）；其余只取未整理部分。
-    const from = spec.missing ? spec.from : Math.max(spec.from, organizeCursor || 0)
-    if (from >= spec.to) continue
-    let rows = index.sampleByTime
-      ? index.sampleByTime({ from, to: spec.to, segments: segments * 3, excludeIds: exclude })
-      : index.searchByTime({ from, to: spec.to, limit: 20 }).filter(h => !exclude.has(h.id)).reverse()
-    // 冷却轮换：非明确问时刚注入过的原文先排除再分段，连轮取到
-    // 不同段而不是原样重复；明确问旧事豁免照常给。
-    if (cooldownMap && !explicit)
-      rows = rows.filter(h => !injectionEvidenceCooling({
-        at: cooldownMap['msg:' + h.id], now, query, evidence: false, ambientWindowMs: cooldownWindowMs }))
-    rows = segmentedSample(rows, segments, { excludeIds: exclude })
-    if (rows.length) sampled.push({ ...spec, rows })
-  }
-  if (!sampled.length) return { context: '', hits: [], ids: [], days: [], missingDays: [], diagnostic: { droppedMissing } }
-  // 份额按权重分，未用满的份额在截短上限内回流给有长行的天：
-  // 先按每行份额定截长，再把总剩余按行均摊加长（上限 400）。
-  const totalWeight = sampled.reduce((n, s) => n + s.weight, 0)
-  const header = '【最近48小时未整理原文（按天保底' +
-    (missingDays.length ? '，含缺摘要的 ' + missingDays.join('、') : '') +
-    '，整理完成前先依据原文，不要说没发生）】'
-  const bodyBudget = Math.max(200, budget - header.length - 1)
-  const entries = []
-  for (const spec of sampled) {
-    const share = bodyBudget * spec.weight / totalWeight
-    const perLine = Math.max(60, Math.floor(share / spec.rows.length))
-    for (const hit of spec.rows) entries.push({ hit, date: spec.date, clip: Math.min(400, perLine) })
-  }
-  const lineOf = e => '· [' + (e.hit.role === 'user' ? '用户' : '助手') + ' ' + e.date + '] ' +
-    String(e.hit.content || '').slice(0, e.clip)
-  let used = entries.reduce((n, e) => n + lineOf(e).length + 1, 0)
-  if (used < bodyBudget) {
-    const growable = entries.filter(e => String(e.hit.content || '').length > e.clip && e.clip < 400)
-    if (growable.length) {
-      const extra = Math.floor((bodyBudget - used) / growable.length)
-      for (const e of growable) e.clip = Math.min(400, e.clip + extra)
-      used = entries.reduce((n, e) => n + lineOf(e).length + 1, 0)
-    }
-  }
-  // 仍超预算（行数多、份额小）：逐行等比截短保每段都在，不丢尾段。
-  while (used > bodyBudget && entries.some(e => e.clip > 40)) {
-    for (const e of entries) if (e.clip > 40) e.clip = Math.max(40, Math.floor(e.clip * 0.85))
-    used = entries.reduce((n, e) => n + lineOf(e).length + 1, 0)
-  }
-  const hits = entries.map(e => e.hit)
-  return {
-    context: header + '\n' + entries.map(lineOf).join('\n'),
-    hits,
-    ids: hits.map(h => 'msg:' + h.id),
-    days: [...new Set(entries.map(e => e.date))],
-    missingDays: sampled.filter(s => s.missing).map(s => s.date),
-    diagnostic: { droppedMissing, chars: header.length + used, budget },
-  }
-}

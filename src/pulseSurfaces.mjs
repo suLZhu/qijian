@@ -1,4 +1,3 @@
-import {hasUnresolvedMemoryWork} from './memoryWorkState.mjs'
 import {HOME_PHRASE_FAILURE_RETRY_MS,HOME_PHRASE_RETRY_MS,nextHomePhraseRefresh,normalizeHomePhrases,parseHomePhrases} from './homePhrases.mjs'
 import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 
@@ -44,14 +43,12 @@ export function readPulseSurface(assistantId,storage=globalThis.localStorage){
   const row=decoded(storage,SURFACES,{})
   return compatible(row)&&Object.hasOwn(row,assistantId)&&compatible(row[assistantId])?{...empty(),...row[assistantId]}:empty()
 }
-export function readPulseThreads(assistantId,storage=globalThis.localStorage,taggedRecords=[]) {
+export function readPulseThreads(assistantId,storage=globalThis.localStorage,coreState=null) {
   const list=decoded(storage,TODOS,[])
   const tasks=(Array.isArray(list)?list:[]).filter(row=>row?.done===false&&typeof row.id==='string'&&(!row.assistantId||row.assistantId===assistantId))
     .map(row=>({id:row.id,text:clean(row.text,120)}))
-  const notes=(Array.isArray(taggedRecords)?taggedRecords:[]).filter(row=>row?.person===assistantId&&
-    row.lifecycle==='active'&&!row.deletedAt&&!row.nonFactual&&row.factState!=='retracted'&&row.factState!=='superseded'&&hasUnresolvedMemoryWork(row)&&
-    (row.life?.v===1||row.scope==='ops'&&['unfinished_thread','待办','未完线头'].includes(row.category))&&typeof row.id==='string')
-    .map(row=>({id:'memory-'+row.id,text:clean(row.title||row.summary,120)}))
+  const notes=(coreState?.unresolved||[]).filter(row=>row?.status==='open')
+    .map(row=>({id:'core-'+row.id,text:clean(row.text,120)}))
   const seen=new Set()
   return [...notes,...tasks].filter(row=>row.text&&!seen.has(row.text)&&seen.add(row.text)).slice(0,3)
 }

@@ -226,7 +226,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     // 按助手裁剪出的快照分片/记忆镜像/画像键不在分项 kind 键表里，
     // 显式带回（已只含本人），恢复侧字段级合并，不串代另一位。
     if (target) {
-      for (const key of ['ai-home.local.state', 'ai-home.memory', 'ai-home.memoryEntries', 'ai-home.profileTraits.' + target.id])
+      for (const key of ['ai-home.local.state', 'ai-home.memory', 'ai-home.memoryEntries', 'ai-home.profileTraits.' + target.id, 'ai-home.memoryCore.' + target.id, 'ai-home.nightDream.' + target.id])
         if (typeof payload.data?.local?.[key] === 'string') converted.local[key] = payload.data.local[key]
     }
     // 单类恢复：跨模式转换可能合成别类的键/段，写回前按分类再裁一遍，
@@ -279,12 +279,12 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       : opts.categoryId ? '这一类是全局数据，不分助手。'
       : '恢复全部助手与全局数据。'
     const semanticsLine = replaceable
-      ? '两种方式：\n· 并集恢复（推荐）：备份内容合并进来，备份之后新建的聊天/记忆/照片保留。\n· 回到那一天：以这份备份为准，备份之后新建的内容会被删掉。已永久销毁的记忆两种方式都不会复活；Latent 服务器上的活副本不在恢复范围内，不受影响。'
+      ? '两种方式：\n· 并集恢复（推荐）：备份内容合并进来，备份之后新建的聊天/记忆/照片保留。\n· 回到那一天：以这份备份为准，备份之后新建的内容会被删掉。已永久销毁的记忆两种方式都不会复活；旧记忆段会迁入新记忆库。'
       : wholeRestore
         ? '这是并集恢复：备份内容合并进来，备份之后新建的内容保留，不会回到备份那一天的原样。'
           + (opts.completeBundle === false ? '这份文件只有变化的分类，未包含的分类保持现状。'
             : restoreLocalMode ? '这份备份段落不齐（旧备份可能没有相册/梦记等段），缺的段保持现状不动。' : '服务器段同样合并写回。')
-          + '已永久销毁的记忆不会复活；Latent 活副本不受影响。'
+          + '已永久销毁的记忆不会复活；旧记忆段会迁入新记忆库。'
         : (kindId === 'chat' && target ? '会替换这位助手当前的聊天记录。' : '这一类按并集恢复，备份之后新建的内容保留，其他分类保持现状。')
     const message = '从「' + sourceName + '」恢复' + (opts.label || kind.label) + '？\n'
       + scopeLine + '\n' + semanticsLine + '\n包含：' + details
@@ -339,6 +339,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       clearVectors: restoreMode === 'replace' ? () => vectorStore().clearAll() : undefined,
       markPending: needsRestoredSnapshotSync(local, kindId, restoreLocalMode, converted.crossMode),
       memoryBackup,
+      serverMemory: restoreLocalMode && memoryCategory ? converted.server.memory : undefined,
       memoryTombstones: restoreLocalMode && kind.serverMemory && memoryCategory ? payload.data?.memoryTombstones : undefined,
       dreamBackup: restoreLocalMode && kind.serverMemory && memoryCategory ? payload.data?.dreaming : undefined,
       emotionBackup: restoreLocalMode && kind.serverMemory && memoryCategory ? payload.data?.emotionStates : undefined,

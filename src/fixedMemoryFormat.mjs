@@ -1,9 +1,10 @@
 import { validAlbumRow } from './albumStore.mjs'
 import { JOURNALED_TABLES } from './memoryJournal.mjs'
-import { MEMORY_SCOPE, MEMORY_PARTITION, inMemoryPartition, memoryScope, normalizeMemory } from './memorySchema.mjs'
+import { MEMORY_SCOPE, MEMORY_PARTITION, inMemoryPartition, memoryScope } from './memorySchema.mjs'
 import { normalizeEmotionState } from './emotionState.mjs'
 
 export const FIXED_MEMORY_SCHEMA = 1
+export const LEGACY_FIXED_TABLES = ['items','userProfiles','assistantProfiles','procedures','memoryRelations','memoryControls']
 const object = value=>value && typeof value === 'object' && !Array.isArray(value)
 const identifier = value=>typeof value === 'string' && value.length > 0 && value.length <= 300
 const safeKey = value=>identifier(value) && !['__proto__','constructor','prototype'].includes(value)
@@ -19,27 +20,14 @@ export function scopedKey(row) {
 
 export function validateJournalRow(table,row) {
   if (!object(row) || !scopedKey(row).every(safeKey)) throw new Error('备份记录分区无效')
-  if (table === 'items') {
-    if (row.person !== row.assistantId || row.schemaVersion !== 1 || !Array.isArray(row.history) || !object(row.currentState) ||
-        typeof row.content !== 'string' || typeof row.title !== 'string' || !['pinned','hot','archived'].includes(row.tier) ||
-        !['active','candidate','archived','rejected'].includes(row.lifecycle)) throw new Error('独立记忆记录结构无效')
-    normalizeMemory(row)
-  } else if (table === 'albums') {
+  if (table === 'albums') {
     if (!validAlbumRow(row)) throw Error('相册索引无效')
   } else if (table === 'emotionStates') {
     if (!normalizeEmotionState(row.state) || !identifier(row.sessionId) || !identifier(row.assistantMessageId) || !Number.isSafeInteger(row.turnOrder)) throw new Error('回合情绪结构无效')
   } else if (table === 'dreamNotes') {
     if (row.nonFactual !== true || typeof row.monologue !== 'string' || typeof row.summary !== 'string' || !Number.isFinite(row.createdAt)) throw new Error('私密梦境缺少虚构标记或内容')
-  } else if (['userProfiles','assistantProfiles','procedures'].includes(table)) {
-    const required = {userProfiles:'user',assistantProfiles:'assistant',procedures:'relationship'}
-    if (row.subject !== required[table] || !['candidate','confirmed','superseded'].includes(row.status) || typeof row.statement !== 'string' ||
-        !Array.isArray(row.evidence) || !row.evidence.length || !Array.isArray(row.evidenceMessageIds) ||
-        row.evidence.some(ref=>!identifier(ref?.id) || !identifier(ref?.sessionId) || !['user','assistant'].includes(ref.role) || !row.evidenceMessageIds.includes(ref.id))) throw new Error('画像缺少可核对的证据')
   } else if (table === 'dreamJobs') {
     if (!['running','queued','success'].includes(row.status) || !Number.isFinite(row.updatedAt)) throw new Error('做梦任务状态无效')
-  } else if (table === 'memoryRelations') {
-    if (!['merge','observe','link'].includes(row.decision) || !identifier(row.targetId) || !identifier(row.sourceId) ||
-        !Array.isArray(row.evidenceMessageIds) || !row.evidenceMessageIds.length || row.evidenceMessageIds.some(id=>!identifier(id))) throw new Error('记忆关联缺少原文证据')
   }
   return row
 }
@@ -80,22 +68,17 @@ export function validateFixedPayload(payload) {
   if (!object(payload?.tables) || !object(payload.chat) || !object(payload.chat.conversations) ||
       !object(payload.chat.activeConversationIds) || !Array.isArray(payload.chat.assistants)) throw new Error('备份缺少聊天原文或记忆表')
   if (payload.scopes !== undefined && (!Array.isArray(payload.scopes) || payload.scopes.some(scope=>!Array.isArray(scope) || scope.length!==4 || !scope.every(safeKey)))) throw new Error('备份分区清单无效')
+  for (const table of LEGACY_FIXED_TABLES)
+    if (payload.tables[table] !== undefined && !Array.isArray(payload.tables[table])) throw new Error('备份旧记忆表形状无效 '+table)
   for (const table of JOURNALED_TABLES) {
     const rows=payload.tables[table]
     if (!Array.isArray(rows)) throw new Error('备份缺少记忆表 '+table)
     const keys = new Set()
-    const writes = new Set()
     for (const row of rows) {
       validateJournalRow(table,row)
       const key=JSON.stringify(scopedKey(row))
       if (keys.has(key)) throw new Error('备份含重复记忆编号')
       keys.add(key)
-      if (table === 'items' && row.idempotencyKey !== undefined) {
-        if (!identifier(row.idempotencyKey) || !Number.isSafeInteger(row.writeOrdinal) || row.writeOrdinal < 0) throw new Error('备份的幂等写入标识无效')
-        const write=JSON.stringify([...scopedKey(row).slice(0,4),row.idempotencyKey,row.writeOrdinal])
-        if (writes.has(write)) throw new Error('备份含重复幂等写入')
-        writes.add(write)
-      }
     }
   }
   const assistantIds=new Set()
@@ -156,16 +139,16 @@ export async function parseLogSegment(text,epoch) {
   return entries.map(line=>{
     const event=JSON.parse(line)
     if (event.epoch !== epoch || !identifier(event.id) || !Number.isSafeInteger(event.seq) || event.seq < 1 ||
-        !(event.table==='chat' || JOURNALED_TABLES.includes(event.table)) || !['put','delete'].includes(event.operation) ||
+        !(event.table==='chat' || JOURNALED_TABLES.includes(event.table) || LEGACY_FIXED_TABLES.includes(event.table)) || !['put','delete'].includes(event.operation) ||
         !Array.isArray(event.key) || event.key.length !== 5 || !event.key.every(safeKey)) throw new Error('增量日志结构无效')
     if (event.table==='chat') validateChatEvent(event)
-    else if (event.operation === 'put' && JSON.stringify(scopedKey(validateJournalRow(event.table,event.value))) !== JSON.stringify(event.key)) throw new Error('增量记录分区不一致')
+    else if (event.operation === 'put' && JOURNALED_TABLES.includes(event.table) && JSON.stringify(scopedKey(validateJournalRow(event.table,event.value))) !== JSON.stringify(event.key)) throw new Error('增量记录分区不一致')
     return event
   })
 }
 
 export function replayFixedLogs(snapshot,events) {
-  const maps=Object.fromEntries(JOURNALED_TABLES.map(name=>[name,new Map(snapshot.payload.tables[name].map(row=>[JSON.stringify(scopedKey(row)),row]))]))
+  const maps=Object.fromEntries([...JOURNALED_TABLES,...LEGACY_FIXED_TABLES].map(name=>[name,new Map((snapshot.payload.tables[name]||[]).map(row=>[JSON.stringify(scopedKey(row)),row]))]))
   const scopes=fixedPayloadScopes(snapshot.payload)
   maps.chat=new Map(chatJournalRows(snapshot.payload.chat).map(row=>[JSON.stringify(row.key),row.value]))
   let last=snapshot.checkpoint

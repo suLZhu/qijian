@@ -140,10 +140,3 @@ export function allowsPrivateRecall(context,assistantId,conversationId) {
     (conversationId===undefined || context.conversationId === conversationId)
 }
 
-export function canRecallMemory(record, assistantId, context, conversationId) {
-  if (!record || typeof record !== 'object') return false
-  const owner = record.assistantId || record.person
-  if (record.assistantId && record.person && record.assistantId !== record.person) return false
-  if (assistantId && owner !== assistantId) return false
-  return !isPrivateMemory(record) || allowsPrivateRecall(context,assistantId || owner,conversationId)
-}

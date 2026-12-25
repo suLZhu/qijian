@@ -135,7 +135,7 @@ export default function SafeModePage() {
         + (replaceable
           ? '两种方式：\n· 并集恢复（推荐）：备份内容合并进来，备份之后新建的保留。\n· 回到那一天：以这份备份为准，备份之后新建的会被删掉。'
           : '这是并集恢复：备份内容合并进来，备份之后新建的保留，不会回到备份那一天的原样；这份旧备份缺的段（相册/梦记等）保持现状。')
-        + '\n已永久销毁的记忆不会复活；Latent 活副本不受影响。恢复前会先自动存一份当前数据的保险备份。'
+        + '\n已永久销毁的记忆不会复活；旧记忆段会迁入新记忆库。恢复前会先自动存一份当前数据的保险备份。'
       let restoreMode: 'merge' | 'replace' = 'merge'
       if (replaceable) {
         const choice = await chooseDialog({ title: '恢复备份', message, danger: true, choices: [
@@ -156,6 +156,7 @@ export default function SafeModePage() {
         clearVectors: restoreMode === 'replace' ? () => vectorStore().clearAll() : undefined,
         markPending: needsRestoredSnapshotSync(local, 'full', true, converted.crossMode),
         memoryBackup,
+        serverMemory: converted.server.memory,
         memoryTombstones: payload.data?.memoryTombstones,
         dreamBackup: payload.data?.dreaming,
         emotionBackup: payload.data?.emotionStates,

@@ -3,7 +3,7 @@
 // 根因（6.46 审查）：
 // 1. compactToolSchema 超预算时把嵌套结构压没：facts.items 只剩 {type:'object'}，
 //    fact 字段、required、minItems 全丢，模型只能猜参数形状。
-// 2. 工具描述在挂载时按 600 字硬截断，latent_append 描述里讲 latent_fact_backfill
+// 2. 工具描述在挂载时按 600 字硬截断，工具描述里讲未挂载工具
 //    的部分靠前、讲 facts 必填的部分可能被截掉；且描述引用了本轮根本没挂载的
 //    工具，模型据此传 facts:[]。
 // 3. 客户端从不规范化模型参数：可选字段的空字符串/空数组/0 原样发给 MCP，
@@ -78,30 +78,8 @@ export function compactToolSchemaPreserving(schema, maxChars = 6000) {
   return out
 }
 
-// latent_append 的事实契约写死在栖间侧校验（latentAppendProblem）里，
-// 发给模型的 Schema 必须与校验一致，不依赖服务端描述是否被截断、
-// 也不依据 latent_fact_backfill 是否挂载来判断 facts 传不传。
 export function repairKnownToolSchema(name, schema) {
-  const out = isObj(schema) ? JSON.parse(JSON.stringify(schema)) : { type: 'object', properties: {} }
-  if (name !== 'latent_append') return out
-  out.type = 'object'
-  out.properties = isObj(out.properties) ? out.properties : {}
-  const facts = isObj(out.properties.facts) ? out.properties.facts : {}
-  const items = isObj(facts.items) ? facts.items : {}
-  items.type = 'object'
-  items.properties = isObj(items.properties) ? items.properties : {}
-  if (!isObj(items.properties.fact))
-    items.properties.fact = { type: 'string', minLength: 1, description: '一条明确事实（必填）。事实写在这里，不要只填 text。' }
-  items.required = [...new Set([...(Array.isArray(items.required) ? items.required : []), 'fact'])]
-    .filter(r => r in items.properties)
-  facts.type = 'array'
-  facts.minItems = Math.max(1, Number(facts.minItems) || 1)
-  facts.items = items
-  facts.description = '必填，非空数组：每项用 fact 字段写一条明确事实。没有要记的事实就不要调用本工具，不要传空数组。'
-    + (typeof facts.description === 'string' && facts.description.trim() ? ' ' + clip(facts.description.trim(), 160) : '')
-  out.properties.facts = facts
-  out.required = [...new Set([...(Array.isArray(out.required) ? out.required : []), 'facts'])]
-  return out
+  return isObj(schema) ? JSON.parse(JSON.stringify(schema)) : { type: 'object', properties: {} }
 }
 
 // ── 描述整理：去掉引用未挂载工具的句子，必填契约句优先保留 ──────────
@@ -113,7 +91,7 @@ export function summarizeToolDescription(description, { mountedNames = [], toolN
   const kept = sentences.filter(sentence => {
     const refs = sentence.match(TOOL_NAME_RE) || []
     // 引用了本轮没挂载的工具（且不是自己）的句子会误导模型按不存在的
-    // 工具组织参数（latent_fact_backfill 事件），整句去掉。
+    // 工具组织参数，整句去掉。
     return !refs.some(ref => ref !== toolName && !mounted.has(ref))
   })
   let text = kept.join('')
@@ -128,8 +106,6 @@ export function summarizeToolDescription(description, { mountedNames = [], toolN
     }
     text = picked.join('') || clip(text, maxChars)
   }
-  if (toolName === 'latent_append')
-    text = '写入长期记忆。facts 必填且非空，每项用 fact 字段写明确事实；没有值得长期记的事就不要调用，不要传 facts:[]。' + text
   return clip(text, maxChars + 120)
 }
 

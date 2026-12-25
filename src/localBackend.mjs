@@ -1,7 +1,6 @@
 import { createNotionMcpClient, disconnectNotion, isNotionAllowedTool, notionLinked, NOTION_MCP_URL } from './notionMcp.mjs'
 import { createGmailMcpClient, disconnectGmail, isGmailAllowedTool, gmailLinked, GMAIL_MCP_URL } from './gmailMcp.mjs'
 import { createDouyinMcpClient, disconnectDouyin, isDouyinAllowedTool, douyinLinked, DOUYIN_MCP_URL } from './douyinMcp.mjs'
-import { LATENT_CONNECTION_NAME, LATENT_PEOPLE, isLatentAllowedTool, isLatentReadTool, isLatentToolAllowedInContext, latentTokenFor, latentAppendProblem, normalizeLatentUrl, publicMcpConnection, sanitizeLatentArguments } from './latentMcp.mjs'
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
 import {readStoredJsonGuarded, storedShapeValidator, preserveCorruptRawDetailed} from './corruptBackup.mjs'
 import {linkAbortSignals} from './requestAbort.mjs'
@@ -9,14 +8,7 @@ import {normalizeToolArguments,repairKnownToolSchema} from './toolSchema.mjs'
 import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
 import {markStateReadDelivered, readLocalState, readLocalStateSync, stripMirroredHeavyFields, writeLocalState} from './idbStateStore.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
-import { INTIMATE_MEMORY_LEVEL, isPrivateMemory, memoryPrivacyLevel } from './memoryPrivacy.mjs'
-import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
-import { cleanupRepeatedMentions, repeatedBlockedControl } from './repeatedMentions.mjs'
-import { propagateDestroy, readDestroyedIntercept, interceptDestroyedResult, textMatchesFingerprints } from './destroyPropagation.mjs'
-import { emotionTurnId } from './emotionStore.mjs'
-import { inMemoryPartition, memoryIdempotencyKey, memoryKey, normalizeMemory, reviseMemory } from './memorySchema.mjs'
-import { eligibleForRecall, recordMemoryRecall, softArchiveMemory, tierForMemory } from './memoryActivity.mjs'
-import { memoryDataVersion, memoryMigrationAudit, memoryTransaction, scanMemoryCandidates } from './memoryDatabase.mjs'
+import { readDestroyedIntercept, interceptDestroyedResult } from './destroyPropagation.mjs'
 import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
 import { normalizeMcpHeaders } from './mcpCredentials.mjs'
 import { startLocalAgentRun, listLocalAgentRuns, getLocalAgentRun, cancelLocalAgentRun, subscribeLocalAgentEvents, isLocalAgentBusy } from './localAgentRuns.mjs'
@@ -75,8 +67,6 @@ const K = {
 // 快照大字段已迁 IndexedDB（idbStateStore），不再有 4.5MB 上限；
 // 仅浏览器无 IndexedDB 回退旧路径时保留该保护（见 writeLocalState）。
 const MAX_TOOL_LOGS = 500
-const memoryListCache = new Map()
-const repeatedCleanupDone = new Set()
 
 function store() {
   try { return typeof localStorage !== 'undefined' ? localStorage : null } catch { return null }
@@ -800,6 +790,12 @@ async function mcpOpen(url, token, customHeaders) {
   return sid
 }
 
+const LATENT_PEOPLE = ['assistant-yanweixi', 'assistant-yanshuo']
+const publicMcpConnection = row => {
+  if (!row || typeof row !== 'object') return row
+  const { token: _token, headers: _headers, assistantTokens: _assistantTokens, ...rest } = row
+  return rest
+}
 const localMcpPool = createMcpConnectionPool({
   createClient: async ({url, token, headers, provider}) => {
     if (provider === 'notion') return createNotionMcpClient()
@@ -825,7 +821,6 @@ async function mcpTools(url, token, id = 'test:'+url, headers = {}, signal, prov
   if (provider === 'notion') return tools.filter(tool => isNotionAllowedTool(tool.name))
   if (provider === 'gmail') return tools.filter(tool => isGmailAllowedTool(tool.name))
   if (provider === 'douyin') return tools.filter(tool => isDouyinAllowedTool(tool.name))
-  if (provider === 'latent') return tools.filter(tool => isLatentAllowedTool(tool.name))
   return tools
 }
 
@@ -1045,274 +1040,56 @@ export async function localHandle(path, init) {
       return json(200, { results: searchLocalMemory({ person, query, exclude, limit: 5 }) })
     }
 
-    // ── 记忆治理（lifecycle 记录） ──
-    if (p === '/api/memory/migration' && method === 'GET') return json(200,await memoryMigrationAudit())
-    if (p === '/api/memory/records' && method === 'GET') {
-      const person = q.get('person') || ''
-      if (!person) return json(400, { error: '无效人物' })
-      // 装上即清（219 清单 12，顾惟已同意）：旧版「反复提及」碎片批量
-      // 拒绝+墓碑（含已生效纯碎片），每位助手每进程跑一次。清理失败
-      // 不挡读取，下次进程再试。
-      if (!repeatedCleanupDone.has(person)) {
-        repeatedCleanupDone.add(person)
-        await cleanupRepeatedMentions(person).catch(() => repeatedCleanupDone.delete(person))
-      }
-      const lifecycle = q.get('lifecycle') || ''
-      if (lifecycle && !['candidate','active','archived','rejected'].includes(lifecycle)) return json(400, { error: '记忆状态无效' })
-      const days = Math.min(3650, Math.max(0, Number(q.get('days')) || 0))
-      const since = days ? new Date(Date.now() - days * 86400000).toISOString().slice(0, 10) : ''
-      const limit = Math.min(1000, Math.max(1, Math.trunc(Number(q.get('limit')) || 100)))
-      const offset = Math.min(1000000, Math.max(0, Math.trunc(Number(q.get('offset')) || 0)))
-      const forRecall = q.get('recall') === '1'
-      if (q.get('candidates') === '1') {
-        // Chat recall: one cursor pass, bounded candidate projections only.
-        // Never materialise or page through the whole library per turn.
-        // 向量桶入参：语义检索命中的 id:相似度（词面零重叠也能进池）。
-        const vectorScores = {}
-        for (const pair of String(q.get('vids') || '').split(',').slice(0, 64)) {
-          const at = pair.lastIndexOf(':')
-          if (at <= 0) continue
-          const score = Number(pair.slice(at + 1))
-          if (Number.isFinite(score) && score >= 0.35) vectorScores[decodeURIComponent(pair.slice(0, at))] = score
-        }
-        const result = await scanMemoryCandidates(person, {
-          query: q.get('q') || '', signal:init?.signal, lifecycle: lifecycle || undefined, trash: q.get('trash') === '1',
-          since, forRecall, includeEmbedding: q.get('includeEmbedding') === '1',
-          vectorScores: Object.keys(vectorScores).length ? vectorScores : null,
-          limit: Math.min(256, Math.max(8, Math.trunc(Number(q.get('limit')) || 128))),
-          deadlineAt: Date.now() + 1800,
-        })
-        return json(200, {records: result.records, scanned: result.scanned,
-          complete: result.complete, truncated: result.truncated,
-          eligible: result.eligible, dropped: result.dropped, buckets: result.buckets,
-          reason: result.scanComplete === false ? 'partial-scan' : result.truncated ? 'candidate-truncated' : '', scanComplete: result.scanComplete !== false, candidate: true, days})
-      }
-      // 225：单次全量排序后分页缓存（按记忆数据版本失效），每页不再
-      // 重读全库 getAll+sort；列表默认不带 embedding（显式 includeEmbedding=1 才带）。
-      const version = memoryDataVersion()
-      let cached = memoryListCache.get(person)
-      if (!cached || cached.version !== version) {
-        const all = (await memoryTransaction(person)).map(record=>{
-          const tier = tierForMemory(record)
-          const {embedding, ...rest} = record
-          return {...rest,tier,activityTier:tier,hasEmbedding:Array.isArray(embedding)&&embedding.length>0}
-        }).sort((a,b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')) || String(b.id || '').localeCompare(String(a.id || '')))
-        cached = {version, all}
-        memoryListCache.set(person, cached)
-      }
-      const trash = q.get('trash') === '1'
-      const records = cached.all.filter(r => (!r.deletedAt || trash) && (!lifecycle || r.lifecycle === lifecycle) && (!forRecall || eligibleForRecall(r)) && (!since || String(r.occurredAt || r.createdAt || '') >= since))
-        .slice(offset, offset + limit)
-      // 默认带 embedding（备份/恢复契约不变）；列表轮询显式 includeEmbedding=0 才不带。
-      const wantEmbedding=q.get('includeEmbedding')==='1'||(q.get('includeEmbedding')!=='0'&&!forRecall)
-      if (wantEmbedding && records.some(r=>r.hasEmbedding)) {
-        const full = new Map((await memoryTransaction(person)).map(r=>[r.id,r.embedding]))
-        return json(200, { records:records.map(r=>({...r,embedding:full.get(r.id)})), days })
-      }
-      return json(200, { records, days })
-    }
-    if (p === '/api/memory/recall' && method === 'POST') {
-      const {person, ids, sessionId, assistantMessageId} = await readBody(init)
-      const event = memoryIdempotencyKey(sessionId,assistantMessageId,'recall')
-      if (typeof person !== 'string' || !person || !Array.isArray(ids) || ids.length > 13 || ids.some(id => typeof id !== 'string')) return json(400, { error: '无效的记忆召回记录' })
-      return await memoryTransaction(person, (rows, store, controls, saveControl) => {
-        if (controls.has(event)) return json(200,{ok:true,duplicate:true})
-        for (const row of rows) {
-          if (!ids.includes(row.id)) continue
-          const recalled = recordMemoryRecall(softArchiveMemory(row))
-          if (recalled) store.put(recalled)
-        }
-        if (event) saveControl(event,{completedAt:nowISO()})
-        return json(200, { ok: true })
-      },undefined,undefined,event ? [event] : [])
-    }
-    if (p === '/api/memory/records' && method === 'POST') {
-      const b = await readBody(init)
-      const person = String(b.person || '')
-      if (!person) return json(400, { error: '无效人物' })
-      const title = String(b.title || '').trim().slice(0, 160)
-      const content = String(b.content || '').trim().slice(0, 4000)
-      if (!title || !content) return json(400, { error: '标题与内容不能为空' })
-      const sourceControl = typeof b.sourceConversationId === 'string' && b.sourceConversationId ? 'source:'+b.sourceConversationId : undefined
-      const write = b.asyncWrite
-      const idempotencyKey = write && memoryIdempotencyKey(write.sessionId,write.assistantMessageId,write.taskType)
-      const writeOrdinal = write?.ordinal
-      const emotionId = emotionTurnId(b.sourceConversationId,Object.hasOwn(b,'emotionAssistantMessageId') ? b.emotionAssistantMessageId : write?.assistantMessageId)
-      if (write && (!idempotencyKey || !Number.isSafeInteger(writeOrdinal) || writeOrdinal < 0 || writeOrdinal > 40 || write.sessionId !== b.sourceConversationId)) return json(400,{error:'异步记忆写入标识无效'})
-      const writeControl = idempotencyKey ? 'write:'+idempotencyKey+':'+writeOrdinal : undefined
-      return await memoryTransaction(person, (all, store, controls, saveControl, emotion) => {
-        if (controls.has(sourceControl)) return json(409,{error:'来源会话已删除，记忆未写入'})
-        if (controls.has(writeControl)) return json(200,{duplicate:true,destroyed:true})
-        const duplicate = all.find(r => idempotencyKey ? r.idempotencyKey === idempotencyKey && r.writeOrdinal === writeOrdinal : r.title === title && r.content === content)
-
-        if (duplicate) {
-          // Duplicate updates may not create an unguarded copy or retain an
-          // earlier, less restrictive marker for the same source.
-          if (isPrivateMemory(b) && !isPrivateMemory(duplicate)) {
-            const promoted=reviseMemory(duplicate,{...duplicate,privacyLevel:INTIMATE_MEMORY_LEVEL},'privacy',nowISO())
-            store.put(promoted)
-            return json(200,{record:promoted,duplicate:true})
+    // ── Latent 一次性导入（harvest）：只读工具拼凑取回云端内容。
+    // 任一人失败整体失败、不删连接（前端成功落 core 后才 DELETE 连接行）。
+    if (p === '/api/memory/latent-import' && method === 'POST') {
+      const row = readMcpCatalog().find(c => c.provider === 'latent')
+      if (!row) return json(404, { error: '没有 Latent 连接可导入' })
+      const people = {}
+      try {
+        for (const person of LATENT_PEOPLE) {
+          const token = typeof row.assistantTokens?.[person] === 'string' ? row.assistantTokens[person].trim() : ''
+          if (!token) throw new Error(person + ' 的 Latent token 缺失，导入未完成，连接未删除')
+          const headers = { 'X-Qijian-Assistant': person }
+          const poolId = row.id + ':' + person
+          const tools = await mcpTools(row.url, token, poolId, headers, init?.signal, 'latent')
+          const byName = new Map(tools.map(t => [t.name, t]))
+          const call = async (name, args) => {
+            const raw = await localMcpPool.use(poolId, JSON.stringify([row.url, token, headers, 'latent']),
+              { url: row.url, token, headers, provider: 'latent' },
+              client => client.rpc('tools/call', { name, arguments: args }, init?.signal))
+            return interceptDestroyedResult(raw, readDestroyedIntercept(person, store())).result
           }
-          // 手动新增撞候选/已拒绝/已归档/回收站同文：他亲手补记就是要它
-          // 生效，恢复原条目为 active 并明示，不假成功说「已存在」却不召回。
-          // 异步模型写入（幂等键）不走恢复，避免重放复活被拒条目。
-          const recoverable = !idempotencyKey && b.createdBy !== 'model' &&
-            (duplicate.deletedAt || duplicate.lifecycle !== 'active' ||
-             duplicate.factState === 'retracted' || duplicate.factState === 'superseded')
-          if (recoverable) {
-            const ts = nowISO()
-            const recovered = reviseMemory(duplicate, {...duplicate,
-              title, content,
-              keywords: String(b.keywords || duplicate.keywords || '').slice(0, 500),
-              category: String(b.category || duplicate.category || '其他').slice(0, 40),
-              lifecycle: 'active', deletedAt: null, factState: 'current',
-              supersededBy: undefined, manualArchive: false,
-              tier: duplicate.tier === 'archived' || duplicate.tier === 'fading' ? 'hot' : duplicate.tier,
-              activityTier: duplicate.activityTier === 'archived' || duplicate.activityTier === 'fading' ? 'hot' : duplicate.activityTier,
-              updatedAt: ts}, 'manual-recover', ts)
-            store.put(recovered)
-            return json(200, { record: recovered, duplicate: true, recovered: true,
-              previousLifecycle: duplicate.deletedAt? 'trash': duplicate.lifecycle })
+          const results = []
+          if (byName.has('latent_session_start')) {
+            try { results.push(await call('latent_session_start', {})) }
+            catch { results.push(await call('latent_session_start', { context: 'private' })) }
           }
-          return json(200, { record: duplicate, duplicate: true })
+          if (byName.has('latent_search')) {
+            const props = byName.get('latent_search').inputSchema?.properties || {}
+            const queryKey = ['query','q','text','keyword'].find(k => props[k]) || 'query'
+            for (const query of ['用户 偏好 习惯', '重要 事实 约定', '未完成 待办 线索', '关系 称呼 身份', '最近 发生 计划', '私密 亲密']) {
+              const args = { [queryKey]: query }
+              if (props.limit) args.limit = 50
+              if (props.context) args.context = 'private'
+              results.push(await call('latent_search', args))
+            }
+          }
+          if (byName.has('latent_passive_recall')) {
+            const props = byName.get('latent_passive_recall').inputSchema?.properties || {}
+            const args = {}
+            if (props.query) args.query = '全部记忆'
+            if (props.limit) args.limit = 50
+            if (props.context) args.context = 'private'
+            try { results.push(await call('latent_passive_recall', args)) } catch { /* 被动召回可选 */ }
+          }
+          if (!results.length) throw new Error('Latent 没有返回可导入内容，连接未删除')
+          people[person] = { results }
         }
-        if (b.embedding !== undefined && (!Array.isArray(b.embedding) || !b.embedding.length || b.embedding.length > 4096 || !b.embedding.every(Number.isFinite))) return json(400, { error: '记忆向量格式无效' })
-        const ts = nowISO()
-        // 本地自动整理会以 candidate（或直接 active）+ createdBy:'model' 写入，语义与服务端一致。
-        const lifecycle = b.lifecycle === 'candidate' ? 'candidate' : 'active'
-        const createdBy = b.createdBy === 'model' ? 'model' : 'user'
-        const record = {
-          id: uuid(), person,
-          scope: ['world', 'private', 'ops'].includes(b.scope) ? b.scope : 'private',
-          lifecycle, // 用户亲手创建即生效；模型提议默认进候选区
-          title, content,
-          keywords: String(b.keywords || '').slice(0, 500),
-          category: String(b.category || '其他').slice(0, 40),
-          sourceConversationId: String(b.sourceConversationId || '').slice(0, 120),
-          sourceMessageIds: Array.isArray(b.sourceMessageIds) ? b.sourceMessageIds.filter(id => typeof id === 'string' && id).slice(0, 60) : [],
-          activityTier: b.activityTier === 'pinned' && createdBy === 'user' ? 'pinned' : 'hot',
-          schemaVersion: 1,
-          privacyLevel:memoryPrivacyLevel(b),
-          occurredAt: typeof b.occurredAt === 'string' && Number.isFinite(Date.parse(b.occurredAt)) ? new Date(b.occurredAt).toISOString() : ts,
-          createdBy, recallCount: 0, createdAt: ts, updatedAt: ts,
-        }
-        // 向量模型给的 embedding 存在本机记录上，供聊天召回时做余弦排序。
-        if (Array.isArray(b.embedding) && b.embedding.length) { record.embedding = b.embedding.slice(0, 4096); record.embedModel = String(b.embedModel || '').slice(0,160) }
-        const item = normalizeMemory({
-          ...record,
-          ...(idempotencyKey ? {idempotencyKey,writeOrdinal} : {}),
-          ...(emotionId ? {emotionTurnId:emotionId} : {}),
-          ...(emotion ? {emotion} : {}),
-          ...(record.sourceConversationId ? {source:{
-            sessionId:record.sourceConversationId,
-            startMessageId:record.sourceMessageIds[0],endMessageId:record.sourceMessageIds.at(-1),
-            occurredAt:record.occurredAt,coreQuote:typeof b.coreQuote === 'string' ? b.coreQuote.slice(0,120) : undefined,
-          }} : {}),
-        })
-        store.add(item)
-        return json(201, { record:item, duplicate: false })
-      },undefined,undefined,[sourceControl,writeControl].filter(Boolean),emotionId)
-    }
-    const memRec = p.match(/^\/api\/memory\/records\/([^/]+)$/)
-    if (memRec && method === 'GET') {
-      const person = q.get('person')
-      if (!person) return json(400, { error: '无效人物' })
-      const record = (await memoryTransaction(person)).find(r => r.id === decodeURIComponent(memRec[1]))
-      return record ? json(200, { record }) : json(404, { error: '记忆不存在' })
-    }
-    if (memRec && method === 'PATCH') {
-      const b = await readBody(init)
-      const person = String(b.person || q.get('person') || '')
-      if (!person) return json(400, { error: '无效人物' })
-      return await memoryTransaction(person, (all, store) => {
-        const previous = all.find(r => r.id === decodeURIComponent(memRec[1]))
-        if (!previous || previous.deletedAt) return json(404, { error: '记忆不存在' })
-        if(previous.factState==='superseded'||previous.factState==='retracted')return json(409,{error:'请编辑当前记录；历史原件不覆盖'})
-        const record = {...previous}
-        const privacyLevel = isPrivateMemory(previous) || isPrivateMemory(b) ? INTIMATE_MEMORY_LEVEL : memoryPrivacyLevel(b) || memoryPrivacyLevel(previous)
-        if (privacyLevel) record.privacyLevel=privacyLevel
-        if (typeof b.title === 'string' && b.title.trim()) record.title = b.title.trim().slice(0, 160)
-        if (typeof b.content === 'string' && b.content.trim()) record.content = b.content.trim().slice(0, 4000)
-        if (typeof b.keywords === 'string') record.keywords = b.keywords.slice(0, 500)
-        if (typeof b.category === 'string' && b.category.trim()) record.category = b.category.trim().slice(0, 40)
-        if (b.embedding !== undefined && (!Array.isArray(b.embedding) || !b.embedding.length || b.embedding.length > 4096 || !b.embedding.every(Number.isFinite))) return json(400, { error: '记忆向量格式无效' })
-        if (b.embedding===undefined&&(record.title!==previous.title||record.content!==previous.content||record.keywords!==previous.keywords)) {
-          delete record.embedding
-          delete record.embedModel
-        }
-        if (Array.isArray(b.embedding) && b.embedding.length) { record.embedding = b.embedding.slice(0, 4096); record.embedModel = String(b.embedModel || '').slice(0,160) }
-        if (record.lifecycle === 'active' && ['pinned', 'hot'].includes(b.activityTier)) record.tier = record.activityTier = b.activityTier
-        record.updatedAt = nowISO()
-        const revised = reviseMemory(previous,record,'edit',record.updatedAt)
-        store.put(revised)
-        return json(200, { record:revised })
-      })
-    }
-    if (memRec && method === 'DELETE') {
-      const {person, action, confirmId} = await readBody(init)
-      const id = decodeURIComponent(memRec[1])
-      if (typeof person !== 'string' || !person || !['trash','restore','destroy'].includes(action)) return json(400,{error:'无效的记忆删除请求'})
-      // 销毁前先留副本供传播清理（向量/中期/画像/梦记/死状态/Latent 拦截）。
-      const destroying = action === 'destroy'
-        ? (await memoryTransaction(person)).find(row => row.id === id) : null
-      const response = await memoryTransaction(person,(rows,store,controls,saveControl)=>{
-        const record = rows.find(row=>row.id === id)
-        if (!record) return json(404,{error:'记忆不存在'})
-        if (action === 'destroy') {
-          if (!record.deletedAt || confirmId !== id) return json(409,{error:'请先移入回收站再确认销毁'})
-          if (record.idempotencyKey) saveControl('write:'+record.idempotencyKey+':'+record.writeOrdinal,{destroyedAt:nowISO()})
-          // Content-free marker: backups carry it, restores honour it, and
-          // an older backup holding this record cannot bring it back.
-          saveControl('destroyed:'+id,{memoryId:id,destroyedAt:nowISO()})
-          if(String(record.keywords||'').includes('反复提及')){const phrase=String(record.keywords).split(/[,，、\s]+/u).filter(Boolean)[0];if(phrase)saveControl(repeatedBlockedControl(phrase),{destroyedAt:nowISO()})}
-          store.delete(memoryKey(record))
-        } else if (Boolean(record.deletedAt) !== (action === 'trash')) {
-          const at = nowISO()
-          store.put(reviseMemory(record,{...record,deletedAt:action === 'trash' ? at : null},action,at))
-        }
-        return json(200,{ok:true})
-      })
-      if (action === 'destroy' && destroying && response.status === 200) {
-        const propagation = await propagateDestroy(person, destroying, { storage: store() })
-        return json(200,{ok:true,destroyed:true,propagation,latentLiveCopy:true,
-          notice:'本机副本已清理（跨助手记忆副本/向量含消息 snippet/中期摘要/画像/梦记/旧记忆状态，群聊事实另一位助手那份一并清）。Latent 服务器上若有同一事实的活副本，栖间没有删除工具，已为每位助手在本机登记拦截、命中时会明示拦截且不会再召回带回；要彻底删需在 Latent 服务端处理。此前导出的备份与固定目录旧快照仍可能保留副本。'})
+      } catch (error) {
+        return json(502, { error: 'Latent 一次性导入失败，连接未删除，可重试：' + (error.message || '导入失败') })
       }
-      return response
-    }
-    if (p === '/api/memory/source' && method === 'POST') {
-      const {person, sessionId, action, quote} = await readBody(init)
-      if (typeof person !== 'string' || !person || typeof sessionId !== 'string' || !sessionId || !['remove','redact'].includes(action) || (action === 'redact' && (typeof quote !== 'string' || !quote.trim() || quote.length > 120))) return json(400,{error:'无效的原文处理请求'})
-      return await memoryTransaction(person,(rows,store,previous,saveControl)=>{
-        saveControl('source:'+sessionId,{deletedAt:nowISO()})
-        for (const record of rows) {
-          if (record.source?.sessionId !== sessionId && record.sourceConversationId !== sessionId) continue
-          store.put({...record,emotionTurnId:undefined,sourceConversationId:'',sourceMessageIds:[],source:action === 'redact' ? {
-            occurredAt:record.source?.occurredAt,coreQuote:quote.trim(),redacted:true,
-          } : null})
-        }
-        return json(200,{ok:true})
-      })
-    }
-    const memTrans = p.match(/^\/api\/memory\/records\/([^/]+)\/transition$/)
-    if (memTrans && method === 'POST') {
-      const b = await readBody(init)
-      const lifecycle = String(b.lifecycle || '')
-      if (!['candidate', 'active', 'archived', 'rejected'].includes(lifecycle)) return json(400, { error: '记忆状态无效' })
-      const person = String(b.person || q.get('person') || '')
-      if (!person) return json(400, { error: '无效人物' })
-      return await memoryTransaction(person, (all, store) => {
-        const previous = all.find(r => r.id === decodeURIComponent(memTrans[1]))
-        if (!previous || previous.deletedAt) return json(404, { error: '记忆不存在' })
-        if(previous.factState==='superseded'||previous.factState==='retracted')return json(409,{error:'已替代或撤回的事实不能重新生效'})
-        if (lifecycle === 'archived' && b.automatic === true && hasUnresolvedMemoryWork(previous)) return json(200,{record:previous,skipped:'unresolved'})
-        const record = {...previous,lifecycle}
-        record.tier = record.activityTier = lifecycle === 'archived' ? 'archived' : record.activityTier === 'pinned' ? 'pinned' : 'hot'
-        record.manualArchive = lifecycle === 'archived'
-        record.updatedAt = nowISO()
-        const revised = reviseMemory(previous,record,'transition',record.updatedAt)
-        store.put(revised)
-        return json(200, { record:revised })
-      })
+      return json(200, { people })
     }
 
     // ── 记账单 ──
@@ -1547,48 +1324,6 @@ export async function localHandle(path, init) {
         return json(200, {connection})
       } catch { return json(500, {error:'抖音已授权，但服务目录保存失败，请回到 MCP 重试'}) }
     }
-    if (p === '/api/mcp/latent' && method === 'POST') {
-      const b = await readBody(init)
-      let url
-      try { url = normalizeLatentUrl(b.url) } catch (error) { return json(400, { error: error.message }) }
-      const rawTokens = b.tokens && typeof b.tokens === 'object' ? b.tokens : {}
-      const assistantTokens = {
-        'assistant-yanweixi': String(rawTokens.yanweixi ?? rawTokens['assistant-yanweixi'] ?? '').trim(),
-        'assistant-yanshuo': String(rawTokens.yanshuo ?? rawTokens['assistant-yanshuo'] ?? '').trim(),
-      }
-      if (!assistantTokens['assistant-yanweixi'] || !assistantTokens['assistant-yanshuo'])
-        return json(400, { error: '请填晏未晞和言朔各自的 Latent token（每人一个，不能共用）' })
-      if (assistantTokens['assistant-yanweixi'] === assistantTokens['assistant-yanshuo'])
-        return json(400, { error: '两位助手的 Latent token 不能相同，服务端靠 token 分身份' })
-      if (Object.values(assistantTokens).some(token => token.length > 8192))
-        return json(400, { error: 'Token 长度超出限制' })
-      const all = readMcpCatalog()
-      const previous = all.find(row => row.provider === 'latent')
-      if (!previous && all.length >= 200) return json(507, { error: '本机 MCP 服务已达容量上限' })
-      const connection = { id: previous?.id || uuid(), name: LATENT_CONNECTION_NAME, url, transport: 'httpStream',
-        provider: 'latent', enabled: previous?.enabled !== false, assistantTokens, updated_at: nowISO() }
-      // 先用两位助手各自的 token 真连一次 tools/list 再保存：地址/token 填错
-      // 当场报错，不留一张看似连上、实际调不通的卡。连接池 key 带 person，
-      // 两位助手的会话互不串身份。
-      try {
-        const checks = await Promise.all(LATENT_PEOPLE.map(person =>
-          mcpTools(url, assistantTokens[person], connection.id + ':' + person,
-            { 'X-Qijian-Assistant': person }, init?.signal, 'latent')))
-        if (checks.some(tools => !tools.length))
-          throw new Error('服务器没有返回 Latent 记忆工具，请确认地址指向 Latent MCP 服务')
-      } catch (error) {
-        await Promise.all(LATENT_PEOPLE.map(person => localMcpPool.drop(connection.id + ':' + person)))
-        return json(502, { error: 'Latent 连接失败，未保存：' + (error.message || '连接失败') })
-      }
-      try {
-        const bindings = readJSON(K.mcpBindings, {})
-        for (const person of LATENT_PEOPLE)
-          bindings[person] = [...new Set([...(Array.isArray(bindings[person]) ? bindings[person] : []), connection.id])]
-        writeJSON(K.mcp, [connection, ...all.filter(row => row.provider !== 'latent')])
-        writeJSON(K.mcpBindings, bindings)
-        return json(200, { connection: publicMcpConnection(connection), boundPeople: [...LATENT_PEOPLE] })
-      } catch { return json(500, { error: 'Latent 已连通，但服务目录保存失败，请重试' }) }
-    }
     if (p === '/api/mcp' && method === 'POST') {
       const b = await readBody(init)
       const name = String(b.name || '').trim().slice(0, 120)
@@ -1635,7 +1370,7 @@ export async function localHandle(path, init) {
         return json(400, {error:'抖音官方地址和授权不能手动修改，请重新授权'})
       if (all[i].provider === 'latent') {
         if (['url','token','headers','name','assistantTokens','tokens','provider'].some(key => Object.hasOwn(b,key)))
-          return json(400, {error:'Latent 地址和 token 不能手动修改，请在 MCP 设置里重新连接'})
+          return json(400, {error:'Latent 已退役：请到设置→记忆一次性导入后删除连接'})
         all[i] = { ...all[i], enabled: b.enabled === undefined ? all[i].enabled !== false : !!b.enabled, updated_at: nowISO() }
         try { writeJSON(K.mcp, all) } catch { return json(500, { error: '本地更新失败' }) }
         return json(200, { connection: publicMcpConnection(all[i]) })
@@ -1661,38 +1396,12 @@ export async function localHandle(path, init) {
         const boundIds = readJSON(K.mcpBindings, {})[person] || []
         const row = boundIds.includes(mcpMatch[1]) ? catalog.find(c => c.id === mcpMatch[1] && c.enabled !== false) : null
         if (!row) return json(404, { error: '此 MCP 没有绑定到当前人物' })
-        // Latent 按人选 token：未绑（上面已拦）、非两位助手、或该助手 token
-        // 缺失（备份恢复后未重填）一律 fail-closed，绝不借用另一位的 token。
-        let accessToken = row.token, accessHeaders = row.headers, poolId = row.id
-        if (row.provider === 'latent') {
-          accessToken = latentTokenFor(row, person)
-          if (!accessToken) return json(403, { error: 'Latent 未为当前助手配置 token，请在 MCP 设置里重新连接 Latent 长期记忆' })
-          accessHeaders = { 'X-Qijian-Assistant': person }
-          poolId = row.id + ':' + person
-        }
-        // Latent 私池隔离硬门（在拉目录/发请求之前）：群聊只读说话人
-        // 自己的私池，写工具直接拒绝、不发往服务器；白名单外同样拒绝。
-        // token 上面已按 person（群聊即说话人）选定，绝不借另一位的。
-        if (row.provider === 'latent' && mcpMatch[2] === 'call') {
-          const callName = String(b.name || '')
-          if (!isLatentAllowedTool(callName)) return json(403, { error: 'Latent 该工具未开放' })
-          if (!isLatentToolAllowedInContext(callName, b.context))
-            return json(403, { error: '群聊里 Latent 只读你自己的私池，不能写入；要记请到私聊' })
-          if(callName==='latent_append'){
-            const problem=latentAppendProblem(b.arguments)
-            if(problem)return json(400,{error:problem})
-          }
-          // 已销毁内容不许再写回 Latent 活副本。
-          if (['latent_append','latent_supersede','latent_correct'].includes(callName)
-            && textMatchesFingerprints(JSON.stringify(b.arguments || {}), readDestroyedIntercept(person, store())))
-            return json(409,{error:'这条内容已被用户永久销毁，已拦截写入 Latent，不再保存。'})
-        }
+        // Latent 已退役：generic tools/call fail-closed，只留一次性导入路。
+        if (row.provider === 'latent')
+          return json(403, { error: 'Latent 已退役，请到设置→记忆一次性导入后删除连接' })
         const tools = await mcpTools(row.url, accessToken, poolId, accessHeaders, init?.signal, row.provider)
         if (mcpMatch[2] === 'tools') {
-          // 群聊目录只给只读工具，写工具不挂载到群聊模型面前。
-          const visible = row.provider === 'latent' && b.context === 'group'
-            ? tools.filter(t => isLatentReadTool(t.name)) : tools
-          return json(200, { tools: visible.map((t) => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema })) })
+          return json(200, { tools: tools.map((t) => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema })) })
         }
         const name = String(b.name || '')
         if (!name) return json(400, { error: '工具名称无效' })
@@ -1706,17 +1415,12 @@ export async function localHandle(path, init) {
         const normalizedArgs = normalizeToolArguments(
           b.arguments && typeof b.arguments === 'object' && !Array.isArray(b.arguments) ? b.arguments : {},
           toolSchema).args
-        const args = row.provider === 'latent'
-          ? sanitizeLatentArguments(normalizedArgs, b.context)
-          : normalizedArgs
+        const args = normalizedArgs
         // 发起写操作前最后一查 abort：已按停就不发起；已发出的请求
         // 取消只能断开等待，外部服务可能已执行，不可撤（明示边界）。
         if (init?.signal?.aborted) return json(499, { error: '已停止：MCP 工具调用未发起，写操作没有落到外部服务' })
         const rawResult = await localMcpPool.use(poolId, JSON.stringify([row.url,accessToken,accessHeaders || {},row.provider]), {url:row.url,token:accessToken,headers:accessHeaders || {},provider:row.provider}, client => client.rpc('tools/call', {name, arguments: args}, init?.signal))
-        // Latent 活副本拦截：已销毁片段不带回模型面前，占位明示。
-        const result = row.provider === 'latent'
-          ? interceptDestroyedResult(rawResult, readDestroyedIntercept(person, store())).result
-          : rawResult
+        const result = rawResult
         return json(200, { result })
       } catch (e) {
         if (init?.signal?.aborted) return json(499, { error: '已停止：MCP 调用已取消等待；若请求此前已发出，外部服务可能已执行，不可撤回，请到对应服务确认' })

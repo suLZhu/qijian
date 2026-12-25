@@ -10,23 +10,16 @@ import { readStoredJsonGuarded } from './corruptBackup.mjs'
 // - 断网/无 Key/请求失败一律降级纯关键词（historyPreflight 原样保留为关键词路）。
 // - 隐私与现行一致：私聊群聊相通；L3_intimate、已删/销毁、nonFactual、
 //   workflowFolded、含密钥类敏感文本不进向量库；删除后增量同步即清行。
-// - 每轮调试记录写 localStorage['ai-home.memoryDebug.v1.<person>']（G3 面板消费），
-//   结构见 buildRecallDebugRecord / appendRecallDebug。
-import { cosine, validMemoryVector } from './memoryModels.mjs'
 import { historyPreflight, historyTokens, parseRecallTimeRange } from './historyIndex.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
-import { canVectorizeMemoryQuery } from './localVectorIndex.mjs'
 import { canExternalizeText, containsSensitiveExternal } from './sensitiveText.mjs'
-import { injectionEvidenceCooling } from './explicitRecall.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
-import { isSensitiveMemory, recordFactKind } from './memoryFactKind.mjs'
 import {centralSet,centralRemove,centralAssertNoLeftover} from './centralWriteGate.mjs'
 
 export const VECTOR_EMBED_MODEL = 'BAAI/bge-m3'
 export const VECTOR_RERANK_MODEL = 'BAAI/bge-reranker-v2-m3'
 export const SILICONFLOW_ENDPOINT = 'https://api.siliconflow.cn/v1'
 export const VECTOR_DB = 'qijian-vector-v1'
-export const RECALL_DEBUG_CAP = 30
 const DAY = 86400000
 const encoder = new TextEncoder()
 // 与 chatTurnTokens.estimateTokenText 同口径：UTF-8 字节/4 向上取整
@@ -35,6 +28,9 @@ const encoder = new TextEncoder()
 export const estimateTokens = text => Math.ceil(encoder.encode(String(text || '')).length / 4)
 
 // ── 配置（按助手存 localStorage；单独 Key 只存本机，不进云端快照） ──
+export const canVectorizeQuery = text => canExternalizeText(text)
+export function validVector(value){return Array.isArray(value)&&value.length>=8&&value.length<=8192&&value.every(n=>Number.isFinite(n))}
+export function cosine(a,b){if(!validVector(a)||!validVector(b)||a.length!==b.length)return 0;let dot=0,na=0,nb=0;for(let i=0;i<a.length;i++){dot+=a[i]*b[i];na+=a[i]*a[i];nb+=b[i]*b[i]}return na&&nb?dot/Math.sqrt(na*nb):0}
 export const vectorConfigKey = person => 'ai-home.vectorRecall.' + encodeURIComponent(person || '')
 export function normalizeVectorConfig(raw) {
   const v = raw && typeof raw === 'object' ? raw : {}
@@ -54,7 +50,14 @@ export const validVectorConfigShape = value =>
   (value.endpoint === undefined || typeof value.endpoint === 'string')
 export function readVectorConfig(person = '', storage) {
   const store = storage || globalThis.localStorage
-  return normalizeVectorConfig(readStoredJsonGuarded(store, vectorConfigKey(person), null, validVectorConfigShape).value)
+  const raw = readStoredJsonGuarded(store, vectorConfigKey(person), null, validVectorConfigShape).value
+  if (raw) return normalizeVectorConfig(raw)
+  // 旧 memoryModels.embed 槽位迁移：设过向量模型即视为已开启（Key 走供应商复用）。
+  try {
+    const legacy = JSON.parse(store?.getItem('ai-home.memoryModels.' + person) || 'null')
+    if (legacy?.embed?.model) return normalizeVectorConfig({ enabled: true })
+  } catch {}
+  return normalizeVectorConfig(null)
 }
 export function writeVectorConfig(person, next, storage) {
   const normalized = normalizeVectorConfig(next)
@@ -74,7 +77,7 @@ function baseEndpoint(endpoint) {
 }
 
 // 解析本轮向量目标。target=null 即降级关键词，reason 说明为什么（调试面板可见）。
-export function resolveVectorTarget({ vendors = [], config, embedSlot } = {}) {
+export function resolveVectorTarget({ vendors = [], config } = {}) {
   const cfg = normalizeVectorConfig(config)
   if (!cfg.enabled) return { target: null, source: null, reason: '开关已关' }
   const make = (endpoint, apiKey, model, source) => {
@@ -100,14 +103,7 @@ export function resolveVectorTarget({ vendors = [], config, embedSlot } = {}) {
   // 2) 复用现有硅基流动供应商配置的 Key
   const silicon = (vendors || []).find(v => usableVendor(v) && isSiliconVendor(v) && pickKey(v))
   if (silicon) {
-    const slotModel = embedSlot?.vendorId === silicon.id && embedSlot?.model ? embedSlot.model : VECTOR_EMBED_MODEL
-    const made = make(silicon.endpoint || SILICONFLOW_ENDPOINT, pickKey(silicon), slotModel, 'siliconflow-vendor')
-    if (made) return made
-  }
-  // 3) 旧向量模型槽位（用户已显式选过供应商+型号）
-  const slotVendor = embedSlot?.model ? (vendors || []).find(v => usableVendor(v) && v.id === embedSlot.vendorId && pickKey(v)) : null
-  if (slotVendor) {
-    const made = make(slotVendor.endpoint, pickKey(slotVendor), embedSlot.model, 'embed-slot')
+    const made = make(silicon.endpoint || SILICONFLOW_ENDPOINT, pickKey(silicon), VECTOR_EMBED_MODEL, 'siliconflow-vendor')
     if (made) return made
   }
   return { target: null, source: null, reason: '无可用 Key（自动关）' }
@@ -142,7 +138,7 @@ export async function embedBatch(target, texts, fetchImpl) {
   const vectors = Array(input.length)
   for (const item of rows) {
     const i = item?.index
-    if (!Number.isInteger(i) || i < 0 || i >= vectors.length || vectors[i] || !validMemoryVector(item.embedding)) throw Error('向量回包次序无效。')
+    if (!Number.isInteger(i) || i < 0 || i >= vectors.length || vectors[i] || !validVector(item.embedding)) throw Error('向量回包次序无效。')
     vectors[i] = item.embedding
   }
   if (vectors.some(v => v.length !== vectors[0].length)) throw Error('向量维度不一致。')
@@ -266,7 +262,7 @@ export function messageVectorItems({ person, conversations, allow = () => true, 
     for (const msg of conv.messages) {
       if (!msg?.id || !['user', 'assistant'].includes(msg.role) || msg.nonFactual || msg.workflowFolded) continue
       const content = typeof msg.content === 'string' ? msg.content.trim() : ''
-      if (content.length < 4 || isPrivateMemory(msg) || !allow(conv, msg) || !canVectorizeMemoryQuery(content)) continue
+      if (content.length < 4 || isPrivateMemory(msg) || !allow(conv, msg) || !canVectorizeQuery(content)) continue
       items.push({
         key: person + '|message|' + conv.id + '|' + msg.id, person, kind: 'message',
         refId: msg.id, sessionId: conv.id, role: msg.role, at: msg.at || '',
@@ -276,26 +272,6 @@ export function messageVectorItems({ person, conversations, allow = () => true, 
   }
   return items
 }
-export function memoryVectorItems({ person, records, eligible = () => true, model }) {
-  const items = []
-  for (const record of Array.isArray(records) ? records : []) {
-    if (!record?.id || record.deletedAt || record.supersededBy || record.nonFactual) continue
-    if (!['active', 'archived'].includes(record.lifecycle) || record.scope === 'ops' || isPrivateMemory(record)) continue
-    if (record.factState === 'retracted' || record.factState === 'superseded' || !eligible(record)) continue
-    // 敏感标记与玩笑/假设/已变更不外发向量化（敏感只走关键词明确命中召回）。
-    if (isSensitiveMemory(record) || ['joke', 'hypothesis', 'changed'].includes(recordFactKind(record))) continue
-    const text = [record.title, record.summary || record.content].filter(Boolean).join('\n').slice(0, 900)
-    if (text.length < 4 || !canVectorizeMemoryQuery(text)) continue
-    items.push({
-      key: person + '|memory|' + record.id, person, kind: 'memory', refId: record.id,
-      sessionId: record.source?.sessionId || record.sourceConversationId || '', role: '',
-      at: record.source?.occurredAt || record.occurredAt || record.updatedAt || record.createdAt || '',
-      title: String(record.title || ''), text, model,
-    })
-  }
-  return items
-}
-
 // ── 后台增量索引器：分批、限速、重试；enqueue 不阻塞，失败只记 stats ──
 export function createVectorIndexer({ target, store, fetchImpl, batchSize = 16, minIntervalMs = 1000, maxRetries = 2, sleep, now = Date.now } = {}) {
   const wait = sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)))
@@ -389,7 +365,7 @@ export function semanticHits(rows, queryVector, { kind, limit = 8, minScore = 0.
     if (kind && row.kind !== kind) continue
     if (model && row.model !== model) continue
     if (excludeIds?.has(row.refId)) continue
-    if (!validMemoryVector(row.vector) || row.vector.length !== queryVector.length) continue
+    if (!validVector(row.vector) || row.vector.length !== queryVector.length) continue
     const score = cosine(queryVector, row.vector)
     if (score >= minScore) out.push({ row, score })
   }
@@ -401,7 +377,7 @@ export function semanticHits(rows, queryVector, { kind, limit = 8, minScore = 0.
 export async function runHistoryPreRetrieval({
   index, text, recent = [], now = Date.now(), excludeIds, queryVector = null,
   messageRows = [], model = '', rerank = null, budget = 1800, maxSegments = 3,
-  semanticIncomplete = false, cooldownMap = null, cooldownWindowMs = 2 * 3600000, timeZone,
+  semanticIncomplete = false, timeZone,
 } = {}) {
   const started = Date.now()
   const query = String(text || '')
@@ -478,10 +454,6 @@ export async function runHistoryPreRetrieval({
   // 证据线冷却（P1-10 历史路）：强命中（关键词 inject/语义高相似）是
   // 证据，话题问句（「耳机找到了吗」）豁免、提及只挡紧邻一轮；
   // 分段样本是 ambient 吃满窗口（泛问本身明确问旧事已豁免）。
-  const cooling = item => !!cooldownMap && injectionEvidenceCooling({
-    at: cooldownMap['msg:' + item.id], now, query,
-    evidence: !item.timeFallback && item.strong, ambientWindowMs: cooldownWindowMs,
-  })
   // 泛问分段样本需要全天覆盖：段数上限放宽到样本数（R4 短句座位后
   // 至多 12），普通话题召回仍守 maxSegments；样本行按条数动态截短，
   // 总预算不变。
@@ -498,7 +470,6 @@ export async function runHistoryPreRetrieval({
   const ordered = baseOrdered.map((item, index) => ({ item, index }))
     .sort((a, b) => priority(b.item) - priority(a.item) || a.index - b.index).map(row => row.item)
   for (const item of ordered) {
-    if (cooling(item)) { filtered.push({ id: item.id, title: item.title, reason: '刚注入过，冷却中（明确问旧事可豁免）' }); continue }
     if (!item.strong) { filtered.push({ id: item.id, title: item.title, reason: '相关性不足（关键词弱命中且语义未达阈值）' }); continue }
     if (selected.length >= segmentCap) { filtered.push({ id: item.id, title: item.title, reason: '超过预检索段数上限（' + segmentCap + '）' }); continue }
     const line = '· [' + (item.role === 'user' ? '用户' : '助手') + (item.at ? ' ' + String(item.at).slice(0, 10) : '') +
@@ -526,63 +497,3 @@ export async function runHistoryPreRetrieval({
   }
 }
 
-// ── 每轮调试记录（G3 面板消费；结构即接口，字段只增不改） ──
-// { at, person, conversationId, messageId, query, terms[],
-//   layers:[{name,text,tokens,truncated,originalChars}], hits, selected,
-//   filtered, durationMs, vector }
-// 说真话：层文本截断必须带 truncated+originalChars，token 按原文
-// 估算（不是截断后）；hits=候选命中、selected=真注入，两者分开记；
-// 私密轮（privateTurn）整条不写——query 与召回明文不落 localStorage。
-export const RECALL_DEBUG_LAYER_CHARS = 4000
-export function buildRecallDebugRecord({
-  person, conversationId = '', messageId = '', query = '', terms = [], layers = [],
-  hits = [], selected = [], filtered = [], durationMs = null, vector = null, at,
-  privateTurn = false,
-} = {}) {
-  return {
-    at: at || new Date().toISOString(), person, conversationId, messageId,
-    ...(privateTurn ? { privateTurn: true } : {}),
-    query: String(query || '').slice(0, 200), terms: terms.slice(0, 24),
-    layers: layers.map(layer => {
-      const text = String(layer.text || '')
-      return {
-        name: String(layer.name || '未命名层'),
-        text: text.slice(0, RECALL_DEBUG_LAYER_CHARS),
-        truncated: text.length > RECALL_DEBUG_LAYER_CHARS,
-        originalChars: text.length,
-        tokens: layer.tokens ?? estimateTokens(text),
-      }
-    }),
-    hits: hits.slice(0, 40), selected: selected.slice(0, 20), filtered: filtered.slice(0, 60),
-    durationMs, vector,
-  }
-}
-export const recallDebugKey = person => 'ai-home.memoryDebug.v1.' + encodeURIComponent(person)
-export function appendRecallDebug(storage, person, record, cap = RECALL_DEBUG_CAP) {
-  // 私密轮不写记录：哪怕调用方忘了拦，这里最后一道门。
-  if (!record || record.privateTurn) return false
-  try {
-    const store = storage || globalThis.localStorage
-    if (!store || !person) return false
-    const key = recallDebugKey(person)
-    // journal 禁写 + 形状损坏保留原文（rescan P1-1/4）：调试记录
-    // 是诊断数据，禁写期直接不写并返回 false 明示，不拼代。
-    try { centralAssertNoLeftover(store, '记忆调试记录') } catch { return false }
-    const list = readStoredJsonGuarded(store, key, [], Array.isArray).value
-    list.push(record)
-    const next = list.slice(-Math.max(1, cap))
-    try { centralSet(store,key, JSON.stringify(next),{validate:Array.isArray}) } catch { return false }
-    return true
-  } catch { return false }
-}
-export function clearRecallDebug(storage, person) {
-  try {
-    const store = storage || globalThis.localStorage
-    if (!store || !person) return false
-    // journal 禁删（rescan 82c0 P1-2 removeItem 路）：与 append
-    // 同口径，恢复未完成期间不删调试记录拼代，返回 false 明示。
-    centralAssertNoLeftover(store, '记忆调试记录清除')
-    centralRemove(store,recallDebugKey(person))
-    return true
-  } catch { return false }
-}
