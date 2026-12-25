@@ -158,14 +158,25 @@ const firstBodyText=e=>str(BODY_FIELDS.map(f=>e?.[f]).find(v=>typeof v==='string
 // 因只看整条开头降 L1 泄漏。能拆行的面拆行（普通行不整批
 // 染 L3），不能拆的整条升 L3。
 const LIST_PREFIX_SRC='(?:[-•*·]\\s+|\\d{1,3}\\s*[.、)]\\s*|[（(]\\d{1,3}[）)]\\s*|[①-⑳]\\s*)'
-const PRIVATE_MARKER=new RegExp('^\\s*(?:'+LIST_PREFIX_SRC+')?\\[私密\\]\\s*[:：]?\\s*')
+// bullet 无空格粘连（-[私密]/•[私密]/*[私密]/·[私密]）同样是
+// 显式标记：只要求 bullet 后空格会整行降 L1 泄漏，快照/harvest/
+// 摘要同源此处放宽，标记后正文可粘连可带冒号。
+const PRIVATE_PREFIX_SRC='(?:[-•*·]\\s*|\\d{1,3}\\s*[.、)]\\s*|[（(]\\d{1,3}[）)]\\s*|[①-⑳]\\s*)'
+const PRIVATE_MARKER=new RegExp('^\\s*(?:'+PRIVATE_PREFIX_SRC+')?\\[私密\\]\\s*[:：]?\\s*')
 const LIST_LINE=new RegExp('^\\s*'+LIST_PREFIX_SRC)
+// 私密上下文里的普通列表项同样认 bullet 粘连（-普通乙事结束
+// 私密段、不整段染 L3）；但 -5度 负数行、--/** 分隔强调行不是
+// 列表项，不把私密续行误切成 L1 泄漏。无私密标记的普通文本
+// 不走此口径，行首 -/* 原样保留不误杀。
+const LIST_LINE_LOOSE=new RegExp('^\\s*(?:[-•*·](?:\\s+|(?![\\s\\d\\-•*·]))|\\d{1,3}\\s*[.、)]\\s*|[（(]\\d{1,3}[）)]\\s*|[①-⑳]\\s*)')
 const hasPrivateMarker=t=>PRIVATE_MARKER.test(str(t))
 const stripPrivateMarker=t=>str(t).replace(PRIVATE_MARKER,'')
 const hasPrivateLineMarker=t=>str(t).split('\n').some(line=>PRIVATE_MARKER.test(line))
-// 整条升 L3 时剥掉每行行首标记（保留列表前缀与行结构）
+// 整条升 L3 时剥掉每行行首标记（保留带空格列表前缀与行结构；
+// bullet 粘连前缀连 bullet 一并剥，不留 -私密摘要 残形）
 const stripPrivateMarkersInText=t=>str(t).split('\n')
-  .map(line=>line.replace(new RegExp('^(\\s*(?:'+LIST_PREFIX_SRC+')?)\\[私密\\]\\s*[:：]?\\s*'),'$1')).join('\n')
+  .map(line=>line.replace(new RegExp('^(\\s*(?:'+PRIVATE_PREFIX_SRC+')?)\\[私密\\]\\s*[:：]?\\s*'),
+    (m,prefix)=>/^\s*[-•*·]$/.test(prefix)?prefix.replace(/[-•*·]$/,''):prefix)).join('\n')
 // 拆行：私密行起新段，后续无列表前缀的行是该段续行（继承
 // 等级）；普通列表项起新 L1 段。无私密行返回 null，调用方
 // 保持原整段形态不拆碎普通多行文本。
@@ -176,8 +187,8 @@ const splitPrivateLines=t=>{
     if(!line.trim())continue
     if(PRIVATE_MARKER.test(line)){
       current={text:stripPrivateMarker(line),level:'L3'};segments.push(current)
-    }else if(LIST_LINE.test(line)){
-      current={text:line.replace(LIST_LINE,'').trim(),level:'L1'};segments.push(current)
+    }else if(LIST_LINE_LOOSE.test(line)){
+      current={text:line.replace(LIST_LINE_LOOSE,'').trim(),level:'L1'};segments.push(current)
     }else if(current)current.text=current.text?current.text+'\n'+line.trim():line.trim()
     else{current={text:line.trim(),level:'L1'};segments.push(current)}
   }
@@ -1636,6 +1647,37 @@ export function collectLegacyMemoryEntries(value,{person='assistant-unknown',lab
         collect(val,own,isMapArg,depth+1,stack)
         carryLevel(before,ownLevel)
       }
+      // 未知正文字段抢救走行内归属全字段扫描：有效 assistantId
+      // 不被忽略归 unknown，多有效冲突/未知字段明示警告；无可
+      // 确认归属才 fallback unknown，不 invent person、不把
+      // 字段名当作人物。抢救条目携带父对象等级。
+      const salvageUnknownField=k=>{
+        const target=resolveAttribution(v,'assistant-unknown')
+        const where=target==='assistant-unknown'
+          ?'归属无法确认，已归 assistant-unknown 迁入'
+          :'已按行内归属 '+target+' 迁入'
+        if(v[k]&&typeof v[k]==='object'){
+          warn(label+'（'+owner+'）嵌套字段 '+k+' '+where+'，未把字段名当作人物')
+          collectCarried(v[k],target,false);return true
+        }
+        if(typeof v[k]==='string'&&v[k].trim()){
+          if(structuredTextLike(v[k])||hasPrivateLineMarker(v[k])){
+            warn(label+'（'+owner+'）嵌套字段 '+k+' '+where+'，未把字段名当作人物')
+            collectCarried(v[k],target,false)
+          }else if(v[k].trim().length>=4&&!/^\d{4}-\d{2}-\d{2}/.test(v[k].trim())
+            &&!['active','archived','candidate','pending','true','false'].includes(v[k].trim().toLowerCase())){
+            warn(label+'（'+owner+'）未知字段 '+k+' '+where)
+            addEntry(target,{text:v[k].trim(),lifecycle:'active',
+              ...(ownLevel!=='L1'?{level:ownLevel}:{})})
+          }else{unresolved=true;warn(label+'（'+owner+'）未知字段 '+k+' 无法识别，未迁入')}
+          return true
+        }
+        if(v[k]!==null&&v[k]!==undefined&&v[k]!==''){
+          unresolved=true;warn(label+'（'+owner+'）未知字段 '+k+' 无法识别，未迁入');return true
+        }
+        return false
+      }
+      const hasAttribution=ATTRIBUTION_FIELDS.some(f=>str(v[f]))
       for(const k of collectionKeys)collectCarried(v[k],envelopeOwner,false)
       for(const k of wrapperKeys)collectCarried(v[k],envelopeOwner,isMap&&envelopeOwner==='assistant-unknown')
       if(contentWrapper)collectCarried(v.content,envelopeOwner,false)
@@ -1660,6 +1702,13 @@ export function collectLegacyMemoryEntries(value,{person='assistant-unknown',lab
           // 只有明确人物键才按混合 map 继续分拣。
           if(record&&!isPersonKey(k))continue
           if(isMetaKey(k))continue
+          // 带行内归属的对象是行/信封不是 per-person map：未知
+          // 正文字段按行内归属抢救，不把字段名 invent 成的人
+          // （顶层 {customBody,assistantId} 曾归 customBody 人）。
+          if(hasAttribution&&!isPersonKey(k)){
+            if(salvageUnknownField(k))handled=true
+            continue
+          }
           // 顶层 per-person map：键即归属（集合/包装/meta 已分拣）；
           // 完整性/版本类标量元数据不误派成的人。
           if(completenessKeyKind(k)&&!(v[k]&&typeof v[k]==='object'))continue
@@ -1672,25 +1721,9 @@ export function collectLegacyMemoryEntries(value,{person='assistant-unknown',lab
         if(record)continue // 记录自身字段是元数据，不逐字段警告
         if(isMetaKey(k))continue
         if(isPersonKey(k)){collectCarried(v[k],safePerson(k),false);handled=true;continue}
-        // 未知嵌套字段：不 invent person，内容归 unknown+警告，
-        // 抢救条目携带父对象等级；标量元数据明示未迁入。
-        if(v[k]&&typeof v[k]==='object'){
-          warn(label+'（'+owner+'）嵌套字段 '+k+' 归属无法确认，已归 assistant-unknown 迁入，未把字段名当作人物')
-          collectCarried(v[k],'assistant-unknown',false);handled=true
-        }else if(typeof v[k]==='string'&&v[k].trim()){
-          if(structuredTextLike(v[k])||hasPrivateLineMarker(v[k])){
-            warn(label+'（'+owner+'）嵌套字段 '+k+' 归属无法确认，已归 assistant-unknown 迁入，未把字段名当作人物')
-            collectCarried(v[k],'assistant-unknown',false)
-          }else if(v[k].trim().length>=4&&!/^\d{4}-\d{2}-\d{2}/.test(v[k].trim())
-            &&!['active','archived','candidate','pending','true','false'].includes(v[k].trim().toLowerCase())){
-            warn(label+'（'+owner+'）未知字段 '+k+' 归属无法确认，已归 assistant-unknown 迁入')
-            addEntry('assistant-unknown',{text:v[k].trim(),lifecycle:'active',
-              ...(ownLevel!=='L1'?{level:ownLevel}:{})})
-          }else{unresolved=true;warn(label+'（'+owner+'）未知字段 '+k+' 无法识别，未迁入')}
-          handled=true
-        }else if(v[k]!==null&&v[k]!==undefined&&v[k]!==''){
-          unresolved=true;warn(label+'（'+owner+'）未知字段 '+k+' 无法识别，未迁入');handled=true
-        }
+        // 未知嵌套/正文字段：走行内归属抢救（salvageUnknownField），
+        // 无可确认归属才归 unknown+警告，标量元数据明示未迁入。
+        if(salvageUnknownField(k))handled=true
       }
       if(!handled&&keys.length){
         unresolved=true;warn(label+'（'+owner+'）形状无法识别，未迁入其中内容')
@@ -1825,9 +1858,13 @@ export function parseLatentHarvest(results){
       return
     }
     let privateContinuation=false
+    // 块内有 [私密] 行（含 bullet 粘连）即列表上下文：普通项
+    // 粘连（-普通乙事）同样剥 bullet 并结束私密段；无私密块
+    // 保持原口径，行首 -/* 普通文本不剥不误杀。
+    const privateContext=hasPrivateLineMarker(trimmed)
     for(const line of trimmed.split(/\n+/)){
       if(isLatentNoiseLine(line))continue
-      const t=stripBullet(line)
+      const t=privateContext?line.replace(LIST_LINE_LOOSE,'').trim():stripBullet(line)
       if(t.length<2||/^```/.test(t)||isLatentNoiseLine(t))continue
       // JSON 碎片行（pretty 残段/键值行）不当记忆；只认真 JSON
       // 形态，[重要]/[日期]/引号/{备注} 开头纯文本行照常保留。
@@ -1841,7 +1878,7 @@ export function parseLatentHarvest(results){
         continue
       }
       // 普通列表项结束私密段；无前缀行继承私密段等级不泄漏
-      if(LIST_LINE.test(line))privateContinuation=false
+      if((privateContext?LIST_LINE_LOOSE:LIST_LINE).test(line))privateContinuation=false
       pushOne(row,t,privateContinuation?'L3':inheritedLevel)
     }
   }
