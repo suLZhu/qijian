@@ -160,23 +160,39 @@ const firstBodyText=e=>str(BODY_FIELDS.map(f=>e?.[f]).find(v=>typeof v==='string
 const LIST_PREFIX_SRC='(?:[-•*·]\\s+|\\d{1,3}\\s*[.、)]\\s*|[（(]\\d{1,3}[）)]\\s*|[①-⑳]\\s*)'
 // bullet 无空格粘连（-[私密]/•[私密]/*[私密]/·[私密]）同样是
 // 显式标记：只要求 bullet 后空格会整行降 L1 泄漏，快照/harvest/
-// 摘要同源此处放宽，标记后正文可粘连可带冒号。
-const PRIVATE_PREFIX_SRC='(?:[-•*·]\\s*|\\d{1,3}\\s*[.、)]\\s*|[（(]\\d{1,3}[）)]\\s*|[①-⑳]\\s*)'
+// 摘要同源此处放宽，标记后正文可粘连可带冒号。markdown 的
+// + 列表、> 引用（含嵌套 >>、引用内列表 > -）与任务列表
+// - [ ]/- [x] 同理：前缀序列后跟 [私密] 即显式标记，任一
+// 组合（+[私密]/>[私密]/> - [ ] [私密]）都升 L3 不降 L1。
+// 只放宽私密前缀，普通列表口径 LIST_PREFIX 不动（见下）。
+const TASK_BOX_SRC='\\[\\s*[xX]?\\s*\\]'
+const PRIVATE_PREFIX_SRC='(?:(?:>\\s*|[-•*·+]\\s*|\\d{1,3}\\s*[.、)]\\s*|[（(]\\d{1,3}[）)]\\s*|[①-⑳]\\s*|'+TASK_BOX_SRC+'\\s*)+)'
 const PRIVATE_MARKER=new RegExp('^\\s*(?:'+PRIVATE_PREFIX_SRC+')?\\[私密\\]\\s*[:：]?\\s*')
 const LIST_LINE=new RegExp('^\\s*'+LIST_PREFIX_SRC)
 // 私密上下文里的普通列表项同样认 bullet 粘连（-普通乙事结束
-// 私密段、不整段染 L3）；但 -5度 负数行、--/** 分隔强调行不是
-// 列表项，不把私密续行误切成 L1 泄漏。无私密标记的普通文本
-// 不走此口径，行首 -/* 原样保留不误杀。
-const LIST_LINE_LOOSE=new RegExp('^\\s*(?:[-•*·](?:\\s+|(?![\\s\\d\\-•*·]))|\\d{1,3}\\s*[.、)]\\s*|[（(]\\d{1,3}[）)]\\s*|[①-⑳]\\s*)')
+// 私密段、不整段染 L3），+ 列表/> 引用/任务列表普通项同口径
+// （+普通/>普通/- [ ] 普通结束私密段并剥前缀）；但 -5度/+5度/
+// >5 比较行、--/** /++ 分隔强调行不是列表项，不把私密续行
+// 误切成 L1 泄漏。无私密标记的普通文本不走此口径，行首
+// +/>/-/* 原样保留不剥不误杀。
+const LOOSE_ITEM_SRC='(?:[-•*·+](?:\\s*'+TASK_BOX_SRC+')?(?:\\s+|(?=[^\\s\\d\\-•*·+>]))'
+  +'|\\d{1,3}\\s*[.、)](?:\\s*'+TASK_BOX_SRC+')?\\s*'
+  +'|[（(]\\d{1,3}[）)]\\s*(?:'+TASK_BOX_SRC+'\\s*)?'
+  +'|[①-⑳]\\s*(?:'+TASK_BOX_SRC+'\\s*)?'
+  +'|'+TASK_BOX_SRC+'(?:\\s+|(?=[^\\s\\d])))'
+const LIST_LINE_LOOSE=new RegExp('^\\s*(?:(?:>\\s*)+'+LOOSE_ITEM_SRC
+  +'|'+LOOSE_ITEM_SRC+'(?:>\\s*)+'
+  +'|(?:>\\s*)*>(?:\\s+|(?=[^\\s\\d>]))'
+  +'|'+LOOSE_ITEM_SRC+')')
 const hasPrivateMarker=t=>PRIVATE_MARKER.test(str(t))
 const stripPrivateMarker=t=>str(t).replace(PRIVATE_MARKER,'')
 const hasPrivateLineMarker=t=>str(t).split('\n').some(line=>PRIVATE_MARKER.test(line))
-// 整条升 L3 时剥掉每行行首标记（保留带空格列表前缀与行结构；
-// bullet 粘连前缀连 bullet 一并剥，不留 -私密摘要 残形）
+// 整条升 L3 时剥掉每行行首标记（保留带空格列表/引用/任务
+// 前缀与行结构；纯符号粘连前缀连符号一并剥，不留 -私密摘要/
+// +私密摘要/>私密摘要 残形）
 const stripPrivateMarkersInText=t=>str(t).split('\n')
   .map(line=>line.replace(new RegExp('^(\\s*(?:'+PRIVATE_PREFIX_SRC+')?)\\[私密\\]\\s*[:：]?\\s*'),
-    (m,prefix)=>/^\s*[-•*·]$/.test(prefix)?prefix.replace(/[-•*·]$/,''):prefix)).join('\n')
+    (m,prefix)=>/^\s*[-•*·+>]+$/.test(prefix)?prefix.replace(/[-•*·+>]+$/,''):prefix)).join('\n')
 // 拆行：私密行起新段，后续无列表前缀的行是该段续行（继承
 // 等级）；普通列表项起新 L1 段。无私密行返回 null，调用方
 // 保持原整段形态不拆碎普通多行文本。
@@ -1858,9 +1874,10 @@ export function parseLatentHarvest(results){
       return
     }
     let privateContinuation=false
-    // 块内有 [私密] 行（含 bullet 粘连）即列表上下文：普通项
-    // 粘连（-普通乙事）同样剥 bullet 并结束私密段；无私密块
-    // 保持原口径，行首 -/* 普通文本不剥不误杀。
+    // 块内有 [私密] 行（含 bullet/+/>/任务前缀）即列表上下文：
+    // 普通项粘连（-普通乙事/+普通/>普通/- [ ] 普通）同样剥
+    // 前缀并结束私密段；无私密块保持原口径，行首 +/>/-/*
+    // 普通文本不剥不误杀。
     const privateContext=hasPrivateLineMarker(trimmed)
     for(const line of trimmed.split(/\n+/)){
       if(isLatentNoiseLine(line))continue
