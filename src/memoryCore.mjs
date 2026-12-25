@@ -166,82 +166,227 @@ const LIST_PREFIX_SRC='(?:[-•*·]\\s+|\\d{1,3}\\s*[.、)]\\s*|[（(]\\d{1,3}[�
 // 正文里提及 [私密]（前方有正文词，如「他提到[私密]这个词」）
 // 不是标记，不升不剥。只放宽私密前缀，普通列表口径
 // LIST_PREFIX 不动（见下）。
-const CN_ORDINAL_SRC=String.raw`[一二三四五六七八九十百千万亿零〇两甲乙丙丁戊己庚辛壬癸廿卅]`
-const TEMPORAL_CORE_SRC=String.raw`(?:(?:昨天|今天|明天|前天|后天|今晚|昨晚|明晚)(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜)?|(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜)(?:(?:\p{N}+|${CN_ORDINAL_SRC}+)点(?:半|(?:\p{N}+|${CN_ORDINAL_SRC}+)分)?)?|(?:\p{N}+|${CN_ORDINAL_SRC}+)点(?:半|(?:\p{N}+|${CN_ORDINAL_SRC}+)分)?|(?:\p{N}{4}年)?\p{N}{1,2}月\p{N}{1,2}日(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|${CN_ORDINAL_SRC}+月${CN_ORDINAL_SRC}+日(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|(?:正月|腊月|冬月|${CN_ORDINAL_SRC}+月)(?:初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅|${CN_ORDINAL_SRC}+日?)|(?:周|星期)[一二三四五六日天](?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?)`
-const STRUCT_LABEL_SRC=String.raw`(?:\[[^\]\n]{0,80}\]|【[^】\n]{1,80}】|\{[^}\n]{1,80}\}|[（(][^）)\n]{1,80}[）)]|「[^」\n]{1,80}」|『[^』\n]{1,80}』|《[^》\n]{1,80}》|〈[^〉\n]{1,80}〉|〔[^〕\n]{1,80}〕|〖[^〗\n]{1,80}〗|«[^»\n]{1,80}»|‹[^›\n]{1,80}›|<[^>\n]{1,80}>|[#@][\p{L}\p{N}_-]+\s*|[\p{L}\p{N}][\p{L}\p{N} _\-/·]{0,39}[:：]|[\p{L}\p{N}][\p{L}\p{N} _]{0,19}\s*[-—–|])\s*[:：]?\s*`
-const STRUCT_NUMBER_SRC=String.raw`(?:${TEMPORAL_CORE_SRC}\s*|第\s*(?:\p{N}+|${CN_ORDINAL_SRC}+)\s*(?:[\p{Script=Han}]{1,3})?\s*[.、．):：]?\s*|(?:其[一二三四五六七八九十]|首先|其次|再次|最后)\s*[、.．:：]?\s*|(?:[Nn][Oo]|[Ii]tem|[Pp]art|[Cc]hapter|[Ss]ection|[Pp]age)\s*\.?\s*\p{N}+\s*|(?:\p{N}+|\p{L}{1,4}|${CN_ORDINAL_SRC}+)\s*[.、．):：]\s*|\p{N}+\s*|(?=[A-Za-z0-9._-]*\d)[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*\s*)`
-const STRUCT_SYMBOL_SRC=String.raw`[\p{P}\p{S}\p{M}\p{Cf}]+\s*`
-const PRIVATE_PREFIX_SRC=String.raw`(?:${STRUCT_LABEL_SRC}|${STRUCT_NUMBER_SRC}|${STRUCT_SYMBOL_SRC})+`
-// 标记变体同口径：[L3]/［私密］/【私密】/[ 私密 ]/[私密!]/
-// (私密)/「私密」/[私密记录]/[仅自己可见] 都是显式等级标记，
-// 各面统一升 L3，不许 harvest 降 L1、collect 警告丢弃三面不一致。
-const PRIVATE_MARKER_TOKEN_SRC=String.raw`(?:\[\s*(?:私密[^\]\n]{0,12}?|L3(?:_intimate)?|仅自己可见|仅本人可见|亲密边界|私密边界)\s*[!！]?\s*\]|［\s*私密\s*］|【\s*私密\s*】|\{\s*私密\s*\}|[（(]\s*私密\s*[）)]|「\s*私密\s*」|『\s*私密\s*』|《\s*私密\s*》|〈\s*私密\s*〉)`
-const PRIVATE_MARKER=new RegExp(String.raw`^\s*(?:${PRIVATE_PREFIX_SRC})?${PRIVATE_MARKER_TOKEN_SRC}\s*[:：]?\s*`,'u')
-const PRIVATE_MARKER_HINT=/私密|L3|仅自己可见|仅本人可见/
-const LIST_LINE=new RegExp('^\\s*'+LIST_PREFIX_SRC)
-// 私密上下文里的普通结构行同样结束私密段（标题/任务变体/
-// 字母中文多级编号/bullet 粘连/+ 列表/> 引用/表格/脚注），
-// 并剥前缀；但 -5度/+5度/>5 比较行、--/** /++ 分隔强调行、
-// 小数行（1.5度）、组合比较续行（> >5度/> +5度/+ >5度）、
-// 数字括号粘连续行（- [5]续行）不是结构行，不把私密续行
-// 误切成 L1 泄漏。无私密标记的普通文本不走此口径，行首
-// 结构符号原样保留不剥不误杀。
-// 普通行结束判据与私密前缀共用同一结构识别（标签/日期/强调/
-// 包裹/编号/符号同宽），只保留比较/小数/数字括号续行守卫，
-// 不许私密侧放宽、普通侧窄白名单把普通记忆染 L3 隐形。
-const LOOSE_QUOTE_SRC=String.raw`>(?:\s+|(?=>)|(?=[^\s\d>]))`
-const LOOSE_HEADING_SRC=String.raw`#{1,6}\s+`
-const LOOSE_BULLET_SRC=String.raw`(?:->|=>|→|⇒|[-•*·+–—»▪●○◦‣|]|\p{So})(?:\s+|(?=[^\s\d\-•*·+>–—»▪●○◦‣|]))`
-const LOOSE_TASK_SRC=String.raw`(?:\[\s*[^\]\s\d\p{Script=Han}]?\s*\]|☐|☑|☒)(?:\s+|(?=[^\s\d\]]))`
-const LOOSE_FOOTNOTE_SRC=String.raw`\[\^[^\]\s]+\]\s*[:：]?\s*`
-const LOOSE_LABEL_SRC=String.raw`(?:\[(?!\d+\](?=[^\s]))[^\]\n]{0,80}\]|【[^】\n]{1,80}】|\{[^}\n]{1,80}\}|[（(][^）)\n]{1,80}[）)]|「[^」\n]{1,80}」|『[^』\n]{1,80}』|《[^》\n]{1,80}》|〈[^〉\n]{1,80}〉|〔[^〕\n]{1,80}〕|〖[^〗\n]{1,80}〗|«[^»\n]{1,80}»|‹[^›\n]{1,80}›|<[^>\n]{1,80}>)\s*[:：]?\s*|[\p{L}\p{N}][\p{L}\p{N} _\-/·]{0,39}[:：]\s*|[#@][\p{L}\p{N}_-]+\s+`
-const LOOSE_WRAPPER_SRC=String.raw`(?:__+|~~+|` + '`+' + String.raw`|「|『|【|（|《|〈)\s*`
-const LOOSE_TEMPORAL_SRC=String.raw`(?:${TEMPORAL_CORE_SRC}|\p{N}{4}[-/.]\p{N}{1,2}[-/.]\p{N}{1,2}|\p{N}{1,2}/\p{N}{1,2}|\p{N}{1,2}:\p{N}{2})(?:\s+|[:：]\s*)`
-const LOOSE_NUMBER_SRC=String.raw`(?:\p{N}+(?:[.．]\p{N}+)+(?:[.、．)]\s*|\s+)|\p{N}+(?:[.．](?!\p{N})|[、)])\s*|\p{No}+(?:\s+|(?=[^\s\p{N}]))|[A-Za-zＡ-Ｚａ-ｚ]{1,4}\s*[.、．)]\s*|${CN_ORDINAL_SRC}+\s*[、.．)]\s*|第\s*(?:\p{N}+|${CN_ORDINAL_SRC}+)\s*(?:[\p{Script=Han}]{1,3})?\s*[.、．):：]?\s*|(?:其[一二三四五六七八九十]|首先|其次|再次|最后)\s*[、.．:：]?\s*|(?:[Nn][Oo]|[Ii]tem|[Pp]art|[Cc]hapter|[Ss]ection|[Pp]age)\s*\.?\s*\p{N}+(?:\s+|[:：]\s*))`
-const LOOSE_PAREN_SRC=String.raw`[（(](?:\p{N}+|[A-Za-zＡ-Ｚａ-ｚ]{1,4}|${CN_ORDINAL_SRC}+)[）)]\s*`
-const LIST_LINE_LOOSE=new RegExp(String.raw`^\s*(?:${LOOSE_QUOTE_SRC}|${LOOSE_HEADING_SRC}|${LOOSE_BULLET_SRC}|${LOOSE_TASK_SRC}|${LOOSE_FOOTNOTE_SRC}|${LOOSE_TEMPORAL_SRC}|${LOOSE_NUMBER_SRC}|${LOOSE_LABEL_SRC}|${LOOSE_WRAPPER_SRC}|${LOOSE_PAREN_SRC})+(?![-+>]\d)(?!\[\d+\](?=[^\s]))`,'u')
-// 结束判据宽、剥离口径窄：标签/日期/时间/话题是语义上下文，
-// 普通行靠它们结束私密段但原文保留（[重要]/备注：/12月25日
-// 不剥丢）；只剥纯结构符号（列表/标题/任务/编号/HTML/强调）。
-const LOOSE_HTML_SRC=String.raw`<[^>\n]{1,80}>\s*`
-const LOOSE_EMPHASIS_SRC=String.raw`(?:__+|~~+|` + '`+' + String.raw`)\s*`
-const LIST_LINE_STRIP=new RegExp(String.raw`^\s*(?:${LOOSE_QUOTE_SRC}|${LOOSE_HEADING_SRC}|${LOOSE_BULLET_SRC}|${LOOSE_TASK_SRC}|${LOOSE_FOOTNOTE_SRC}|${LOOSE_NUMBER_SRC}|${LOOSE_PAREN_SRC}|${LOOSE_HTML_SRC}|${LOOSE_EMPHASIS_SRC})+(?![-+>]\d)(?!\[\d+\](?=[^\s]))`,'u')
-// 标记必须在行首近距离内：先定位标记 token，超过 240 字不算
-// 行首标记，也避免长 JSON/长正文含「私密/L3」时前缀文法
-// 对整行做组合回溯拖死大库迁移。
-const PRIVATE_MARKER_TOKEN_RE=new RegExp(PRIVATE_MARKER_TOKEN_SRC,'u')
-const hasPrivateMarker=t=>{
-  const s=str(t);if(!PRIVATE_MARKER_HINT.test(s))return false
-  const m=s.match(PRIVATE_MARKER_TOKEN_RE)
-  return !!m&&m.index<=240&&PRIVATE_MARKER.test(s)
+// 判据是原则式且确定性扫描（不用组合正则回溯）：标记出现在
+// 行首近距离内、且前方能被结构 token 扫描器完整消费（标点/
+// 符号、括号/强调/冒号/破折标签、编号、日期时间、话题等，
+// 无正文句）即显式标记。普通行结束私密段共用同一扫描器，
+// 只保留比较/小数/数字括号续行守卫；标签/日期/话题是语义
+// 上下文，结束私密段但原文保留，纯结构符号才剥。正文里
+// 提及标记（前方有正文句）不是标记，不升不剥不丢。
+const CN_ORDINAL_SRC=String.raw`[一二三四五六七八九十百千万亿零〇两甲乙丙丁戊己庚辛壬癸廿卅壹贰叁肆伍陆柒捌玖拾佰仟萬億]`
+const TEMPORAL_RE=new RegExp(String.raw`^(?:(?:昨天|今天|明天|前天|后天|今晚|昨晚|明晚)(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜)?|(?:上|下|本)(?:周|星期)[一二三四五六日天](?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|(?:上|下|本)个月(?:\p{N}{1,2}[日号])?|(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜)(?:(?:\p{N}+|${CN_ORDINAL_SRC}+)[点时](?:半|(?:\p{N}+|${CN_ORDINAL_SRC}+)分)?)?|(?:\p{N}+|${CN_ORDINAL_SRC}+)[点时](?:半|(?:\p{N}+|${CN_ORDINAL_SRC}+)分)?|\p{N}{1,2}:\p{N}{2}分?|\p{N}{4}[-/.]\p{N}{1,2}[-/.]\p{N}{1,2}|\p{N}{1,2}/\p{N}{1,2}|(?:\p{N}{4}年)?\p{N}{1,2}月(?:\p{N}{1,2}[日号])?(?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|\p{N}{4}年|\p{N}{1,2}号|${CN_ORDINAL_SRC}+月${CN_ORDINAL_SRC}+[日号](?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|(?:正月|腊月|冬月|${CN_ORDINAL_SRC}+月)(?:初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅|${CN_ORDINAL_SRC}+[日号]?)?|(?:周|星期)[一二三四五六日天](?:上午|下午|晚上|早上|中午|凌晨|傍晚|夜里|深夜|晚|早)?|初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅)`,'u')
+const NUMBER_RE=new RegExp(String.raw`^(?:第\s*(?:\p{N}+(?:\.\p{N}+)?|${CN_ORDINAL_SRC}+)\s*(?:[\p{Script=Han}]{1,3})?\s*[.、．):：]?|(?:卷|篇|章|节|部|集|回|附录)\s*(?:\p{N}+|${CN_ORDINAL_SRC}+|[A-Za-zＡ-Ｚａ-ｚ])|(?:上|中|下)(?:篇|卷|部|集)|(?:其[一二三四五六七八九十]|首先|其次|再次|最后)\s*[、.．:：]?|(?:[Nn][Oo]|[Ii]tem|[Pp]art|[Cc]hapter|[Ss]ection|[Pp]age)\s*\.?\s*\p{N}+|§\s*\p{N}+(?:\.\p{N}+)?|[A-Za-zＡ-Ｚａ-ｚ]\s*[-.]\s*\p{N}+|\p{N}+\s*-\s*\p{N}+|\p{N}+(?:[.．]\p{N}+)+(?:[.、．)]|(?=\s))|\p{N}+(?:[.．](?!\p{N})|[、)])|\p{No}+|[A-Za-zＡ-Ｚａ-ｚ]{1,4}\s*[.、．)]|${CN_ORDINAL_SRC}+\s*[、.．)])`,'u')
+const BARE_NUMBER_RE=/^\p{N}+/u
+const CODE_TOKEN_RE=/^(?=[A-Za-z0-9._-]*\d)[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*/
+const BRACKET_PAIRS={'[':']','［':'］','【':'】','{':'}','（':'）','(':')','「':'」','『':'』','《':'》','〈':'〉','〔':'〕','〖':'〗','«':'»','‹':'›','“':'”','‘':'’','<':'>'}
+const isMarkerContent=content=>{
+const c=String(content??'').replace(/\s+/g,'').toLowerCase()
+return /^(?:私密|高度私密|亲密边界|私密边界|亲密偏好|私密偏好|仅自己可见|仅本人可见|l3(?:_intimate)?)(?:记录|偏好|事项|内容)?[!！:：\-—]?(?:私密)?$/.test(c)
 }
-const stripPrivateMarker=t=>{const s=str(t);return hasPrivateMarker(s)?s.replace(PRIVATE_MARKER,''):s}
-const hasPrivateLineMarker=t=>{const s=str(t);return PRIVATE_MARKER_HINT.test(s)&&s.split('\n').some(line=>hasPrivateMarker(line))}
-// 整条升 L3 时剥掉每行行首标记（保留带空格结构前缀与行结构；
+// 标记 token：任意成对括号包住等级词（[私密]/【L3】/〔私密〕/
+// <私密>/"私密"/[l3]/[高度私密]/【仅自己可见】…）统一认。
+const findPrivateMarker=s=>{
+const limit=Math.min(s.length,241)
+for(let i=0;i<limit;i++){
+const close=BRACKET_PAIRS[s[i]]
+if(close){
+const j=s.indexOf(close,i+1)
+if(j>i&&j-i<=32&&isMarkerContent(s.slice(i+1,j)))return{index:i,end:j+1}
+}
+if(s[i]==='"'||s[i]==="'"){
+const j=s.indexOf(s[i],i+1)
+if(j>i&&j-i<=32&&isMarkerContent(s.slice(i+1,j)))return{index:i,end:j+1}
+}
+}
+return null
+}
+const scanLabelPhrase=(s,pos)=>{
+const rest=s.slice(pos,pos+56)
+// 冒号标签：Important note: / 备注（重要）：/ 备注/重要：
+const colon=rest.search(/[:：]/)
+if(colon>0&&colon<=48){
+const phrase=rest.slice(0,colon)
+if(/^[\p{L}\p{N}][\p{L}\p{N} _\-/·&'’（）()「」]{0,47}$/u.test(phrase)
+&&!/^\p{N}{1,2}$/u.test(phrase.trim()))
+return{end:pos+colon+1,kind:'label',strip:false}
+}
+// 破折/表格标签：备注 - / 备注— / 备注| / Important note -
+const dash=rest.match(/^([\p{L}\p{N}][\p{L}\p{N} _/·&'’]{0,31}?)\s*[-—–|]\s*/u)
+if(dash&&dash[1].trim()&&!/^\p{N}+$/u.test(dash[1].trim()))
+return{end:pos+dash[0].length,kind:'label',strip:false}
+return null
+}
+const scanStructuralToken=(s,pos,mode,prev)=>{
+const rest=s.slice(pos,pos+128)
+let m
+// HTML 标签
+if((m=rest.match(/^<[^>\n]{1,80}>/)))return{end:pos+m[0].length,kind:'html',strip:true}
+// 强调/引号标签：**备注** / *备注* / __备注__ / "备注"（后须有正文）
+for(const delim of['**','__','~~','*','`','"',"'"]){
+if(rest.startsWith(delim)){
+const close=rest.indexOf(delim,delim.length)
+if(close>delim.length&&close<=48&&(mode==='private'||rest.slice(close+delim.length).trim()))
+return{end:pos+close+delim.length,kind:'label',strip:false}
+if(close>delim.length&&close<=80&&mode==='ordinary'&&!rest.slice(close+delim.length).trim())
+return{end:pos+delim.length,kind:'emphasis',strip:delim!=='"'&&delim!=="'" }
+}
+}
+// 成对括号标签（含任务框/脚注/括号编号的剥离口径）
+const closeBracket=BRACKET_PAIRS[s[pos]]
+if(closeBracket){
+const j=s.indexOf(closeBracket,pos+1)
+if(j>pos&&j-pos<=82){
+const content=s.slice(pos+1,j)
+const after=s[j+1]||''
+const isTask=/^\s*[^\s\d\p{Script=Han}]?\s*$/u.test(content)&&s[pos]==='['
+const isFootnote=/^\^[^\s]+$/.test(content)
+const isParenNumber=/^(?:\p{N}+|[A-Za-zＡ-Ｚａ-ｚ]{1,4}|[一二三四五六七八九十百千万亿零〇两甲乙丙丁戊己庚辛壬癸廿卅壹贰叁肆伍陆柒捌玖拾佰仟萬億]+)$/u.test(content.trim())
+&&(s[pos]==='（'||s[pos]==='(')
+const isDigitLabel=/^\d+$/.test(content.trim())
+// - [5]续行：数字括号粘连续行不是普通结构行
+if(mode==='ordinary'&&isDigitLabel&&prev&&after&&!/\s/.test(after))return null
+if(mode==='ordinary'&&j===s.length-1)return{end:pos+1,kind:'wrapper',strip:false}
+return{end:j+1,kind:isTask||isFootnote?'task':'label',
+strip:isTask||isFootnote||isParenNumber}
+}
+}
+// 话题/提及：#记录 / @晏未晞（#普通粘连走标题）
+if((m=rest.match(/^[#@][\p{L}\p{N}_-]+(?=\s)/u)))return{end:pos+m[0].length,kind:'topic',strip:false}
+// 标题：# 普通 / #普通 / ##普通
+if((m=rest.match(/^#{1,6}(?=\s|[^\s#])/)))return{end:pos+m[0].length,kind:'heading',strip:true}
+// 引用：> 普通 / >普通（>5 比较行不认）
+if(s[pos]==='>'&&!/^\d/.test(s[pos+1]||''))return{end:pos+1,kind:'quote',strip:true}
+// 箭头
+if((m=rest.match(/^(?:->|=>|→|⇒|➜|➤)/)))return{end:pos+m[0].length,kind:'bullet',strip:true}
+// 键帽 emoji：1️⃣
+if((m=rest.match(/^[0-9#*]️⃣/u)))return{end:pos+m[0].length,kind:'bullet',strip:true}
+// bullet/符号/emoji 序列（--/** /++ 分隔强调、-5/+5 比较不认）
+const ch=s[pos]
+if('-•*·+–—»▪●○◦‣|'.includes(ch)||/^\p{So}/u.test(ch)){
+if((ch==='-'||ch==='*'||ch==='+')&&s[pos+1]===ch)return null
+if((ch==='-'||ch==='+')&&/^\d/.test(s[pos+1]||''))return null
+let end=pos+ch.length
+// emoji 变体/ZWJ 序列整段消费：✔️ / 👨‍👩‍👧
+while(end<s.length){
+if(s[end]==='️'){end++;continue}
+if(s[end]==='‍'&&/^\p{So}/u.test(s[end+1]||'')){end+=1+(s[end+1].length);continue}
+break
+}
+return{end,kind:'bullet',strip:true}
+}
+// 日期时间
+if((m=rest.match(TEMPORAL_RE)))return{end:pos+m[0].length,kind:'temporal',strip:false}
+// 编号/章节
+if((m=rest.match(NUMBER_RE)))return{end:pos+m[0].length,kind:'number',strip:true}
+// 裸数字（私密前缀认；普通行粘连正文不认，见 ordinary 守卫）
+if((m=rest.match(BARE_NUMBER_RE)))return{end:pos+m[0].length,kind:'bareNumber',strip:true}
+// 代码 token（私密前缀认：v2 / abc123）
+if(mode==='private'&&(m=rest.match(CODE_TOKEN_RE)))return{end:pos+m[0].length,kind:'code',strip:true}
+// 冒号/破折标签短语
+const label=scanLabelPhrase(s,pos)
+if(label)return label
+// 强调开符号：__普通 / ~~普通 / `普通
+if((m=rest.match(/^(?:__+|~~+|`+)/)))return{end:pos+m[0].length,kind:'emphasis',strip:true}
+// 包裹开括号：未闭合的「【（《〈〔〖«‹{"'([ 等
+if(BRACKET_PAIRS[ch]||ch==='"'||ch==="'")return{end:pos+1,kind:'wrapper',strip:false}
+// 通用符号串（…… 省略号续行不认）
+if((m=rest.match(/^[\p{P}\p{S}\p{M}\p{Cf}]+/u))){
+if(/^(?:--|\*\*|\+\+|……|\.\.\.)/.test(m[0]))return null
+return{end:pos+m[0].length,kind:'symbol',strip:true}
+}
+return null
+}
+const scanStructuralPrefix=(s,mode)=>{
+let pos=0;const tokens=[]
+while(pos<s.length&&tokens.length<16){
+let tokenPos=pos
+while(tokenPos<s.length&&/\s/.test(s[tokenPos]))tokenPos++
+if(tokenPos>=s.length)break
+const token=scanStructuralToken(s,tokenPos,mode,tokens[tokens.length-1])
+if(!token||token.end<=tokenPos)break
+token.start=tokenPos;tokens.push(token);pos=token.end
+}
+return{end:pos,tokens}
+}
+const PRIVATE_MARKER_HINT=/私密|l3|仅自己可见|仅本人可见|高度私密/i
+const privateMarkerAt=t=>{
+const s=str(t);if(!PRIVATE_MARKER_HINT.test(s))return null
+const marker=findPrivateMarker(s)
+if(!marker)return null
+// 引号包住的 L3 在行尾多是 JSON 值碎片（"level": "L3"），
+// 无正文不算标记，交结构化守卫整段丢弃+警告。
+if((s[marker.index]==='"'||s[marker.index]==="'")&&!/[\p{L}\p{N}]/u.test(s.slice(marker.end)))return null
+const prefix=s.slice(0,marker.index)
+if(prefix.trim()){
+const scanned=scanStructuralPrefix(prefix,'private')
+if(!scanned.tokens.length||prefix.slice(scanned.end).trim())return null
+}
+return{...marker,text:s}
+}
+const hasPrivateMarker=t=>!!privateMarkerAt(t)
+const stripPrivateMarker=t=>{
+const found=privateMarkerAt(t);if(!found)return str(t)
+return found.text.slice(found.end).replace(/^\s*[:：]?\s*/,'')
+}
+const hasPrivateLineMarker=t=>{
+const s=str(t);return PRIVATE_MARKER_HINT.test(s)&&s.split('\n').some(line=>hasPrivateMarker(line))
+}
+// 整条升 L3 时剥掉每行行首标记（保留结构前缀与行结构；
 // 纯符号粘连前缀连符号一并剥，不留 -私密摘要/#私密摘要 残形）
 const stripPrivateMarkersInText=t=>{
-  const s=str(t);if(!PRIVATE_MARKER_HINT.test(s))return s
-  return s.split('\n')
-    .map(line=>hasPrivateMarker(line)?line.replace(new RegExp(String.raw`^(\s*(?:${PRIVATE_PREFIX_SRC})?)${PRIVATE_MARKER_TOKEN_SRC}\s*[:：]?\s*`,'u'),
-      (m,prefix)=>/^\s*[\p{P}\p{S}\p{M}\p{Cf}]+$/u.test(prefix)?prefix.replace(/[\p{P}\p{S}\p{M}\p{Cf}]+$/u,''):prefix):line).join('\n')
+const s=str(t);if(!PRIVATE_MARKER_HINT.test(s))return s
+return s.split('\n').map(line=>{
+const found=privateMarkerAt(line);if(!found)return line
+const prefix=found.text.slice(0,found.index)
+const body=found.text.slice(found.end).replace(/^\s*[:：]?\s*/,'')
+const keep=/^\s*[\p{P}\p{S}\p{M}\p{Cf}]+$/u.test(prefix)&&!/\s$/.test(prefix)
+?prefix.replace(/[\p{P}\p{S}\p{M}\p{Cf}]+$/u,''):prefix
+return keep+body
+}).join('\n')
 }
 const stripTrailingHtmlTags=t=>str(t).replace(/(?:\s*<\/[^>\n]{1,80}>)+$/,'')
-// 拆行：私密行起新段，后续无列表前缀的行是该段续行（继承
-// 等级）；普通列表项起新 L1 段。无私密行返回 null，调用方
+// 普通结构行判定：扫描器消费行首结构 token 后仍有正文，
+// 且不踩比较/小数/数字括号续行守卫。返回剥离后文本
+// （语义标签/日期/话题保留原文）或 null。
+const ordinaryStructuralText=line=>{
+const s=String(line??'')
+const scanned=scanStructuralPrefix(s,'ordinary')
+if(!scanned.tokens.length)return null
+const rest=s.slice(scanned.end)
+if(!rest.trim())return null
+if(/^\s*[-+>]\d/.test(rest))return null
+if(/^\s*\[\d+\](?=[^\s])/.test(rest))return null
+const last=scanned.tokens[scanned.tokens.length-1]
+if((last.kind==='temporal'||last.kind==='topic')&&!/^\s/.test(rest)&&!/^[:：]/.test(rest))return null
+if(last.kind==='bareNumber'&&!/^\s/.test(rest)&&!/^[:：]/.test(rest))return null
+let stripEnd=0
+for(const token of scanned.tokens){
+if(!token.strip)break
+stripEnd=token.end
+while(stripEnd<s.length&&/\s/.test(s[stripEnd]))stripEnd++
+}
+return stripTrailingHtmlTags(s.slice(stripEnd).trim())
+}
+const LIST_LINE=new RegExp('^\\s*'+LIST_PREFIX_SRC)
+// 拆行：私密行起新段，后续无结构前缀的行是该段续行（继承
+// 等级）；普通结构行起新 L1 段。无私密行返回 null，调用方
 // 保持原整段形态不拆碎普通多行文本。
 const splitPrivateLines=t=>{
-  const text=str(t);if(!hasPrivateLineMarker(text))return null
-  const segments=[];let current=null
-  for(const line of text.split('\n')){
-    if(!line.trim())continue
-    if(hasPrivateMarker(line)){
-      current={text:stripTrailingHtmlTags(stripPrivateMarker(line)),level:'L3'};segments.push(current)
-    }else if(LIST_LINE_LOOSE.test(line)){
-      current={text:stripTrailingHtmlTags(line.replace(LIST_LINE_STRIP,'').trim()),level:'L1'};segments.push(current)
-    }else if(current)current.text=current.text?current.text+'\n'+line.trim():line.trim()
-    else{current={text:line.trim(),level:'L1'};segments.push(current)}
-  }
-  return segments.filter(s=>s.text)
+const text=str(t);if(!hasPrivateLineMarker(text))return null
+const segments=[];let current=null
+for(const line of text.split('\n')){
+if(!line.trim())continue
+if(hasPrivateMarker(line)){
+current={text:stripTrailingHtmlTags(stripPrivateMarker(line)),level:'L3'};segments.push(current)
+}else{
+const ordinary=ordinaryStructuralText(line)
+if(ordinary!==null){
+current={text:ordinary,level:'L1'};segments.push(current)
+}else if(current)current.text=current.text?current.text+'\n'+line.trim():line.trim()
+else{current={text:line.trim(),level:'L1'};segments.push(current)}
+}
+}
+return segments.filter(s=>s.text)
 }
 // canonical norm：墓碑 norm 与被 scrub 文本同一归一——NFKC、小写、
 // 标点/符号/空格全剥。旧 norm 带句号/空格/大写时 includes 永远不中，
@@ -743,6 +888,31 @@ const legacyPlainTextRow=row=>{
   if(segments)return segments.map(seg=>seg.level==='L3'?{text:seg.text,level:'L3'}:{text:seg.text})
   return structuredTextLike(row)?[]:[{text:row.trim()}]
 }
+// 内嵌 JSON 对象段 + 段外正文：段外普通正文必须保留，不能
+// 只取对象段把周围正文整条丢弃（[{"x":1}] 前后正文同理）。
+const hasObjectSegment=value=>Array.isArray(value)
+  ? value.some(hasObjectSegment)
+  : !!value&&typeof value==='object'
+const embeddedObjectRows=(text,expandValue,plainRow)=>{
+  const s=str(text)
+  const segments=extractEmbeddedJson(s).filter(sg=>hasObjectSegment(sg.value))
+  if(!segments.length)return null
+  const chunks=[];let cursor=0
+  for(const sg of segments){chunks.push(s.slice(cursor,sg.start));cursor=sg.end}
+  chunks.push(s.slice(cursor))
+  const meaningful=chunk=>chunk.trim()&&!isJsonEdgeLabel(chunk.trim())
+  if(!chunks.some(meaningful))return null
+  const rows=[];cursor=0
+  for(const sg of segments){
+    const before=s.slice(cursor,sg.start)
+    if(meaningful(before))rows.push(...plainRow(before.trim()))
+    rows.push(...expandValue(sg.value))
+    cursor=sg.end
+  }
+  const tail=s.slice(cursor)
+  if(meaningful(tail))rows.push(...plainRow(tail.trim()))
+  return rows
+}
 // 摘要/画像行展开：正文多行带 [私密] 行拆行分级；summary/
 // currentState/title 字段带私密行而正文普通时，私密段单独
 // 成条 L3（迁移只取正文，不拆就会丢私密段或整条降 L1）。
@@ -750,6 +920,13 @@ const expandLegacyTextRow=row=>{
   if(typeof row==='string'){
     if(!hasPrivateLineMarker(row))return null // 调用方走原解析路
     return splitPrivateLines(row).flatMap(seg=>{
+      const embedded=embeddedObjectRows(seg.text,
+        v=>(Array.isArray(v)?v:[v]).flatMap(r=>{
+          const rows=r&&typeof r==='object'?expandLegacyTextRow(r):null
+          return (rows||[r]).map(x=>x&&typeof x==='object'&&seg.level==='L3'?{...x,level:'L3'}:x)
+        }),
+        chunk=>[seg.level==='L3'?{text:chunk,level:'L3'}:{text:chunk}])
+      if(embedded)return embedded
       const parsed=parseStructuredJsonText(seg.text)
       if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)){
         const rows=expandLegacyTextRow(parsed)
@@ -789,11 +966,21 @@ const expandLegacyTextRow=row=>{
 }
 export function summariesFromLegacyMidTerm(value){
   if(typeof value==='string'&&hasPrivateLineMarker(value))return expandLegacyTextRow(value)
+  if(typeof value==='string'){
+    const embedded=embeddedObjectRows(value,
+      v=>summariesFromLegacyMidTerm(Array.isArray(v)?v:[v]),legacyPlainTextRow)
+    if(embedded)return embedded
+  }
   const parsed=typeof value==='string'?parseStructuredJsonText(value):value
   if(parsed===undefined&&typeof value==='string')return legacyPlainTextRow(value)
   if(Array.isArray(parsed))return parsed.flatMap(row=>{
     if(Array.isArray(row))return summariesFromLegacyMidTerm(row)
     if(typeof row==='string'&&hasPrivateLineMarker(row))return expandLegacyTextRow(row)
+    if(typeof row==='string'){
+      const embedded=embeddedObjectRows(row,
+        v=>summariesFromLegacyMidTerm(Array.isArray(v)?v:[v]),legacyPlainTextRow)
+      if(embedded)return embedded
+    }
     const r=typeof row==='string'?parseStructuredJsonText(row):row
     if(Array.isArray(r))return summariesFromLegacyMidTerm(r)
     if(r&&typeof r==='object')return expandLegacyTextRow(r)||[r]
@@ -838,11 +1025,21 @@ export function summariesFromLegacyMidTerm(value){
 }
 export function traitsFromLegacyProfile(value){
   if(typeof value==='string'&&hasPrivateLineMarker(value))return expandLegacyTextRow(value)
+  if(typeof value==='string'){
+    const embedded=embeddedObjectRows(value,
+      v=>traitsFromLegacyProfile(Array.isArray(v)?v:[v]),legacyPlainTextRow)
+    if(embedded)return embedded
+  }
   const parsed=typeof value==='string'?parseStructuredJsonText(value):value
   if(parsed===undefined&&typeof value==='string')return legacyPlainTextRow(value)
   if(Array.isArray(parsed))return parsed.flatMap(row=>{
     if(Array.isArray(row))return traitsFromLegacyProfile(row)
     if(typeof row==='string'&&hasPrivateLineMarker(row))return expandLegacyTextRow(row)
+    if(typeof row==='string'){
+      const embedded=embeddedObjectRows(row,
+        v=>traitsFromLegacyProfile(Array.isArray(v)?v:[v]),legacyPlainTextRow)
+      if(embedded)return embedded
+    }
     const r=typeof row==='string'?parseStructuredJsonText(row):row
     if(Array.isArray(r))return traitsFromLegacyProfile(r)
     if(r&&typeof r==='object')return expandLegacyTextRow(r)||[r]
@@ -1430,20 +1627,23 @@ const LEGACY_META_KEYS=['meta','metadata','pagination','page_info','export','sta
 const LEGACY_NAME_TO_ID={'晏未晞':'assistant-yanweixi','言朔':'assistant-yanshuo'}
 const structuredTextLike=text=>{
   const t=str(text);if(!t)return false
-  // 只认真 JSON 形态：[{ / [" / {"key": / "key": 碎片行 / 孤括号，
-  // 外加围栏与 L3 标记。[重要]/[日期]/引号/{备注} 开头是纯文本
-  // 不误杀；[私密] 单独认（显式等级标记，调用方升 L3 剥标记，
-  // 绝不按 L1 原文落库）。
+  // 只认真 JSON 形态：[{ / {"key": / "key": 碎片行 / 孤括号，
+  // 外加围栏与行首私密标记。[重要]/[日期]/引号/{备注}/["引用"]
+  // 是纯文本不误杀；正文提及 L3/privacyLevel 字段名不是等级
+  // 标记，不整条丢弃。行首显式标记单独认（调用方升 L3 剥
+  // 标记，绝不按 L1 原文落库）。
   return /```/.test(t)||hasPrivateLineMarker(t)
-    ||/\[\s*[{"]/.test(t)||/\{\s*"[^"\n]+"\s*:/.test(t)
+    ||/\[\s*\{/.test(t)||/\[\s*"(?:[^"\n]*"\s*,\s*\{|[^"\n]*$)/m.test(t)||/\{\s*"[^"\n]+"\s*:/.test(t)
     ||/^\{\s*"/.test(t)||/^"[^"\n]+"\s*:/m.test(t)
     ||/^[{}[\],\s]+$/.test(t)
-    ||/(^|[^A-Za-z0-9])L3([^A-Za-z0-9]|$)|L3_intimate|privacyLevel|privacy_level|亲密边界|私密边界/.test(t)
+    ||/^\s*\[\s*"(?:[^"\n]*"\s*,\s*$|[^"\n]*$)/m.test(t)
+    ||/^\s*L3(?:_intimate)?(?:\s|[:：])/m.test(t)
+    ||/(?:privacyLevel|privacy_level|level)\s*[:=]\s*"?L3\b/.test(t)
 }
-// harvest 行碎片守卫同口径：只丢真 JSON 碎片行（孤括号/[{/["/
+// harvest 行碎片守卫同口径：只丢真 JSON 碎片行（孤括号/[{
 // {"key"/"key":/数组字符串元素残段 "x",），纯文本行照常保留。
 const jsonFragmentLine=t=>
-  /^[{}[\],\s]+$/.test(t)||/^\[\s*[{"]/.test(t)||/^\{\s*"/.test(t)
+  /^[{}[\],\s]+$/.test(t)||/^\[\s*\{/.test(t)||/^\{\s*"/.test(t)
   ||/^"[^"\n]+"\s*:/.test(t)||/^"[^"\n]*"\s*,$/.test(t)
 const isJsonEdgeLabel=chunk=>{
   const cleaned=str(chunk).replace(/```(?:json)?/gi,'').trim()
@@ -1926,7 +2126,7 @@ export function parseLatentHarvest(results){
       if(isLatentNoiseLine(line)){
         // 标题/小节噪声行虽不落库，仍是段落边界：私密段后的
         // 普通标题结束私密续行，后续普通行不整段染 L3。
-        if(privateContext&&(LIST_LINE_LOOSE.test(line)||/^#{1,6}\s/.test(line.trim())
+        if(privateContext&&(ordinaryStructuralText(line)!==null||/^#{1,6}\s/.test(line.trim())
           ||/^【[^】]{1,30}】/.test(line.trim())))privateContinuation=false
         continue
       }
@@ -1938,15 +2138,16 @@ export function parseLatentHarvest(results){
         privateContinuation=true // 后续无列表前缀行是私密段续行
         continue
       }
-      const t=stripTrailingHtmlTags(privateContext?line.replace(LIST_LINE_STRIP,'').trim():stripBullet(line))
+      const ordinary=privateContext?ordinaryStructuralText(line):null
+      const t=stripTrailingHtmlTags(ordinary!==null?ordinary:privateContext?line.trim():stripBullet(line))
       if(t.length<2||/^```/.test(t)||isLatentNoiseLine(t))continue
       // JSON 碎片行（pretty 残段/键值行）不当记忆；只认真 JSON
       // 形态，[重要]/[日期]/引号/{备注} 开头纯文本行照常保留。
       if(jsonFragmentLine(t))continue
       const lineJson=parseMaybeJson(t)
       if(lineJson&&typeof lineJson==='object'){walk(lineJson,inheritedLevel);continue}
-      // 普通列表项结束私密段；无前缀行继承私密段等级不泄漏
-      if((privateContext?LIST_LINE_LOOSE:LIST_LINE).test(line))privateContinuation=false
+      // 普通结构行结束私密段；无结构前缀行继承私密段等级不泄漏
+      if(privateContext?ordinary!==null:LIST_LINE.test(line))privateContinuation=false
       pushOne(row,t,privateContinuation?'L3':inheritedLevel)
     }
   }
