@@ -53,10 +53,10 @@ test('服务器模式记忆备份只带 core 键，不再拉旧 records 向量',
 
 
 test('MCP 分类备份保存服务器服务与助手绑定，旧服务器不能伪装成功',async()=>{
-  const mcp={version:1,services:[{id:'id'}],bindings:[{person:'a'}]}
+  const mcp={version:1,services:[{id:'id',credentials:{token:'SECRET',headers:{Authorization:'x'}}}],bindings:[{person:'a'}]}
   const options={storage:storage({}),localMode:false,fetchApi:async url=>url==='/api/backups/mcp'?Response.json(mcp):new Response('',{status:404})}
   const payload=await buildBackupPayload('mcp',[],options)
-  assert.deepEqual(payload.data.server.mcp,mcp)
+  assert.deepEqual(payload.data.server.mcp,{version:1,services:[{id:'id',credentials:{token:'',headers:{}}}],bindings:[{person:'a'}]})
   await assert.rejects(buildBackupPayload('mcp',[],{...options,fetchApi:async()=>new Response('',{status:404})}),/不支持 MCP/)
 })
 

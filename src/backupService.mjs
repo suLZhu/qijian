@@ -122,7 +122,7 @@ async function collectBackupPayloadOnce(kindId, people, options = {}) {
     if (!response.ok) throw new Error('服务器不支持 MCP 完整备份，请更新服务器后重试')
     const mcp = await response.json()
     if (mcp?.version !== 1 || !Array.isArray(mcp.services) || !Array.isArray(mcp.bindings)) throw new Error('服务器 MCP 备份数据无效')
-    server.mcp = mcp
+    server.mcp = {...mcp,services:mcp.services.map(svc=>({...svc,credentials:{token:'',headers:{}}}))}
   }
   if (!localMode && (kindId === 'full' || kindId === 'chat')) server.attachments = await collectServerAttachments(fetchApi,ids)
   if (new TextEncoder().encode(JSON.stringify(server)).length > 60 * 1024 * 1024) throw new Error('服务器数据超过单次恢复上限，请先备份服务器数据库')

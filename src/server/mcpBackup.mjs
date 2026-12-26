@@ -1,10 +1,10 @@
 import { normalizeMcpHeaders } from '../mcpCredentials.mjs'
 
-// MCP 备份包含原始服务编号、绑定与凭据；密钥仅在导出文件中明文，目标服务端重新加密。
+// MCP 备份只含服务编号与绑定，不含 Token/请求头（与备份文案一致，恢复后重填）。
 export function exportMcpBackup(db, readCredentials) {
   const services = db.prepare('SELECT * FROM mcp_connections ORDER BY id').all().map(row => ({
     id:row.id, name:row.name, url:row.url, transport:row.transport, enabled:!!row.enabled,
-    credentials:(() => { const c=readCredentials(row); return {token:c.token,headers:normalizeMcpHeaders(c.headers)} })(), updatedAt:row.updated_at,
+    credentials:{token:'',headers:{}}, updatedAt:row.updated_at,
   }))
   const bindings = db.prepare('SELECT person,connection_id,created_at FROM mcp_bindings ORDER BY person,connection_id').all()
     .map(row => ({person:row.person,connectionId:row.connection_id,createdAt:row.created_at}))
