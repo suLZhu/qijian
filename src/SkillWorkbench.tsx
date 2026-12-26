@@ -5,8 +5,8 @@ import {loadSkills,parseSkillMarkdown,saveSkills,type SkillRecord} from './skill
 import {confirmDialog} from './uiDialog'
 import './SkillWorkbench.css'
 
-type Draft=Pick<SkillRecord,'name'|'description'|'instructions'>
-const blank:Draft={name:'',description:'',instructions:''}
+type Draft=Pick<SkillRecord,'name'|'description'|'instructions'>&{triggers:string}
+const blank:Draft={name:'',description:'',instructions:'',triggers:''}
 
 export function SkillWorkbench({person}:{person:string}){
   // 读写一律走 skills.mjs 收口（rescan 82c0 P1-2）：直写曾绕过
@@ -37,7 +37,7 @@ export function SkillWorkbench({person}:{person:string}){
     if(!draft?.name.trim()||!draft.instructions.trim())return
     const item={
       id:editing||crypto.randomUUID(),
-      name:draft.name.trim(),description:draft.description.trim(),instructions:draft.instructions.trim(),
+      name:draft.name.trim(),description:draft.description.trim(),instructions:draft.instructions.trim(),triggers:draft.triggers.split(/[,，、\n]/).map(w=>w.trim()).filter(Boolean),
       enabled:!editing||current.current.find(s=>s.id===editing)?.enabled!==false,updatedAt:new Date().toISOString(),
     }
     if(update(old=>editing?old.map(s=>s.id===editing?item:s):[item,...old])){setNotice('已保存 '+item.name);closeEditor()}
@@ -72,6 +72,7 @@ export function SkillWorkbench({person}:{person:string}){
       <h3>{editing?'编辑技能':'新增技能'}</h3>
       <label>技能名称<input required maxLength={100} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
       <ExpandableTextarea fieldLabel="简介" fieldClassName="settings-form-row settings-form-stacked" rows={2} maxLength={300} value={draft.description} onChange={e=>setDraft({...draft,description:e.target.value})}/>
+      <label>触发词（逗号分隔，聊到就自动加载全文）<input maxLength={500} value={draft.triggers} onChange={e=>setDraft({...draft,triggers:e.target.value})} placeholder="例如：旅行、行程、订票"/></label>
       <ExpandableTextarea fieldLabel="工作流程与规则" fieldClassName="settings-form-row settings-form-stacked" required rows={5} value={draft.instructions} onChange={e=>setDraft({...draft,instructions:e.target.value})} placeholder="触发条件、步骤、限制与输出格式"/>
       <div className="skill-actions"><button type="submit" className="ui-btn-primary" disabled={!draft.name.trim()||!draft.instructions.trim()}>{editing?'保存修改':'保存技能'}</button><button type="button" className="ui-btn" onClick={closeEditor}>取消</button></div>
     </form>}
@@ -79,10 +80,11 @@ export function SkillWorkbench({person}:{person:string}){
       <summary onClick={e=>{e.preventDefault();setExpanded(value=>value===skill.id?null:skill.id)}}><b className="qj-disclosure-label">{skill.name}</b><small>{skill.enabled?'已启用':'已停用'}</small><QjChevron open={expanded===skill.id}/></summary>
       <div className="skill-record-detail">
         {skill.description&&<p>{skill.description}</p>}
+        <p><small>触发词：{skill.triggers.length?skill.triggers.join('、'):'未设（说到技能名才自动加载，助手也可主动取全文）'}</small></p>
         <pre>{skill.instructions}</pre>
         {Number.isFinite(Date.parse(skill.updatedAt))&&<small>更新于 {new Date(skill.updatedAt).toLocaleString('zh-CN')}</small>}
         <div className="skill-actions">
-          <button type="button" className="ui-btn" onClick={()=>{setEditing(skill.id);setDraft({name:skill.name,description:skill.description,instructions:skill.instructions})}}>编辑</button>
+          <button type="button" className="ui-btn" onClick={()=>{setEditing(skill.id);setDraft({name:skill.name,description:skill.description,instructions:skill.instructions,triggers:skill.triggers.join('、')})}}>编辑</button>
           <button type="button" className="ui-btn" onClick={()=>update(old=>old.map(row=>row.id===skill.id?{...row,enabled:!row.enabled,updatedAt:new Date().toISOString()}:row))}>{skill.enabled?'停用':'启用'}</button>
           <button type="button" className="ui-btn-danger" onClick={()=>void remove(skill)}>删除</button>
         </div>

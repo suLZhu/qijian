@@ -46,10 +46,16 @@ export function partitionWorldEntries(matched=[]){
 // 深度插入，不再同时进动态尾部（旧逻辑两处都放、同一条出现两次）；
 // user 型深度条目同理只走深度插入（调用方尾部已排除 depth）。
 export function triggeredWorldBySlot(triggered=[]){
-  const list=Array.isArray(triggered)?triggered:[]
+  // 存量条目可能缺 target/position（旧版导入）：按 system/tail 归位，
+  // 否则关键词命中了也进不了任何注入槽、预览却说会命中。
+  const list=(Array.isArray(triggered)?triggered:[]).map(e=>({
+    ...e,
+    target:['system','user','assistant'].includes(e?.target)?e.target:'system',
+    position:['top','tail','depth'].includes(e?.position)?e.position:'tail',
+  }))
   return {
-    systemTail:list.filter(e=>e?.target==='system'&&e?.position!=='depth'),
-    depth:['system','user'].flatMap(role=>list.filter(e=>e?.target===role&&e?.position==='depth').slice(0,4)),
+    systemTail:list.filter(e=>e.target==='system'&&e.position!=='depth'),
+    depth:['system','user'].flatMap(role=>list.filter(e=>e.target===role&&e.position==='depth').slice(0,4)),
   }
 }
 // 按深度插入：depth = 距请求末尾（含当前 user 消息）的消息数，

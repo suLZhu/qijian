@@ -169,11 +169,12 @@ test('世界书默认可用：不锁定、不设授权范围，旧设置不拦�
   const list = runWorldbookTool('worldbook_list', { includeArchived: true }, { entries, person: 'assistant-yanweixi', permission: perm })
   assert.ok(!list.result.items.some(i => i.id === 'e2'))
   assert.ok(list.result.items.some(i => i.id === 'e5')) // 归档条目不丢，可查可恢复
-  // 已锁定/系统分类/aiAccess=none 的旧条目现在可直接改，字段原样保留
+  // 已锁定/系统分类/aiAccess=none 的旧条目现在可直接改；死字段更新时摘掉（2026-12-26 清理）
   let out = runWorldbookTool('worldbook_update', { id: 'e3', content: '改好了。' },
     { entries, person: 'assistant-yanweixi', permission: perm, actor: 'assistant-yanweixi' })
   assert.equal(out.entries.find(e => e.id === 'e3').content, '改好了。')
-  assert.equal(out.entries.find(e => e.id === 'e3').locked, true)
+  assert.equal(out.entries.find(e => e.id === 'e3').locked, undefined)
+  assert.equal(out.entries.find(e => e.id === 'e3').aiAccess, undefined)
   assert.equal(out.result.entry.locked, undefined) // 不再向助手报锁定状态
   assert.equal(out.result.entry.writeAccess, 'allow')
   // 普通用户条目与共享条目不再需确认，直接改

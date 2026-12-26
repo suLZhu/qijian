@@ -1,6 +1,6 @@
-﻿import test from 'node:test'
+import test from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeSkills, parseSkillMarkdown, enabledSkillsBlock } from '../src/skills.mjs'
+import { normalizeSkills, parseSkillMarkdown, buildSkillsInjection } from '../src/skills.mjs'
 
 test('SKILL.md：解析 frontmatter 名称与描述', () => {
   const p = parseSkillMarkdown('---\nname: 旅行整理\ndescription: 把行程整理成清单\n---\n第一步：收集截图\n第二步：按天分组')
@@ -21,12 +21,20 @@ test('技能归一化：缺名称或正文的条目被丢弃', () => {
   assert.equal(list[0].name, 'A')
 })
 
-test('只注入已启用技能，并在超预算时截断', () => {
-  assert.equal(enabledSkillsBlock([{ name: 'A', instructions: 'x', enabled: false }]), '')
-  const block = enabledSkillsBlock([{ name: 'A', instructions: 'do A', enabled: true }, { name: 'B', instructions: 'do B', enabled: true }])
-  assert.match(block, /已启用技能/)
-  assert.match(block, /### A/)
-  assert.match(block, /do B/)
-  const truncated = enabledSkillsBlock([{ name: 'A', instructions: 'x'.repeat(200), enabled: true }], 60)
-  assert.match(truncated, /已省略/)
+test('只注入已启用技能目录，命中才加载全文，超预算明示省略', () => {
+  assert.equal(buildSkillsInjection([{ name: 'A', instructions: 'x', enabled: false }], { text: 'A' }).catalog, '')
+  const idle = buildSkillsInjection(
+    [{ name: 'A', instructions: 'do A', triggers: ['甲'], enabled: true },
+     { name: 'B', instructions: 'do B', triggers: ['乙'], enabled: true }], { text: '闲聊' })
+  assert.match(idle.catalog, /技能目录/)
+  assert.match(idle.catalog, /- A/)
+  assert.equal(idle.loadedBlock, '')
+  const hit = buildSkillsInjection(
+    [{ name: 'A', instructions: 'do A', triggers: ['甲'], enabled: true },
+     { name: 'B', instructions: 'do B', triggers: ['乙'], enabled: true }], { text: '甲和乙' })
+  assert.match(hit.loadedBlock, /### 技能：A/)
+  assert.match(hit.loadedBlock, /do B/)
+  const truncated = buildSkillsInjection(
+    [{ name: 'A', instructions: 'x'.repeat(200), triggers: ['甲'], enabled: true }], { text: '甲', budget: 60 })
+  assert.match(truncated.loadedBlock, /没加载全文/)
 })

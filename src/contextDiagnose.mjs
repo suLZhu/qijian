@@ -5,7 +5,7 @@ import { isWorldGroupMuted } from './worldbookGroups.mjs'
 
 const approxTokens = text => Math.ceil(String(text || '').length / 1.6)
 const TOOL_REF_RE = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+){1,}\b/g
-const TOOLISH_RE = /^(?:worldbook|life_|followup|web_|search_|read_|conversation_|qijian_|chat_send|memory_|theme_|workspace_|phone_|open_web|set_alarm|user_choose|autonomous_)/
+const TOOLISH_RE = /^(?:worldbook|skill_|life_|followup|web_|search_|read_|conversation_|qijian_|chat_send|memory_|theme_|workspace_|phone_|open_web|set_alarm|user_choose|autonomous_)/
 
 export function buildContextDiagnose({
   person, entries = [], matchedIds = [], modules = {}, historyCount = 0,

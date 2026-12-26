@@ -26,6 +26,7 @@ const groups=[
   ['todo',/待办|任务清单|\b(?:todo|to-do|task list)\b/i],
   ['workflow',/工作流|定时任务|提醒我|闹钟|追问|每天.{0,16}提醒|定时|下次唤醒|主动找我|\b(?:workflow|cron|schedule|reminder|alarm)\b/i],
   ['worldbook',/世界书|世界设定|上下文诊断|为什么没命中|注入了什么|\b(?:worldbook|lorebook|context_diagnose)\b/i],
+  ['skill',/技能|SKILL|skill_(?:list|read|create|update|set_enabled)|\bskills?\b/i],
   ['theme',/主题包|换主题|美化包|配色|\btheme\b/i],
   ['widget',/小手机|组件|微件|五子棋|桌面|壁纸|文件夹|便签|串门|记账本|倒数日|互动应用|\bwidget\b/i],
   ['file',/文件|目录|工作区|手机待办|\b(?:files?|workspace|directory)\b/i],
@@ -47,6 +48,7 @@ function builtin(name){
   if(name==='web_search'||name==='web_read'||name==='open_web_page')return 'web'
   if(name.startsWith('life_workflow_')||name==='followup_prefs'||name==='plan_note'||name==='send_group_message')return 'workflow'
   if(name.startsWith('worldbook_')||name==='context_diagnose')return 'worldbook'
+  if(name.startsWith('skill_'))return 'skill'
   if(name.startsWith('theme_pack_'))return 'theme'
   if(name==='phone_widget_mount'||name==='mini_phone_desktop')return 'widget'
   if(name.startsWith('workspace_')||name.startsWith('phone_file'))return 'file'
@@ -69,7 +71,7 @@ const memoryMaintainIntent=/纠正|记错|归档|合并|冲突|召回调试|重�
 const MEMORY_MAINTAIN_KEYWORDS={memory_supersede:/取代|更新/,memory_correct:/纠正|记错/,memory_cleanup:/清理|删除|销毁/}
 const readName=/\b(list|search|read|get|find|fetch|query|recall|status|view|preview)\b|查|读|列表/
 const writeName=/\b(create|send|write|add|delete|update|remove|move|save|publish|apply|start|exec|reply|post)\b|写|删|发帖|回帖/
-const taskIntent=/糖果柜|糖罐|代码收藏|GitHub|Git\s*仓库|书房|共读|闹钟|每天|新闻|最新消息|天气怎么样|联网|上网|网上|记得|以前|上次|长期记忆|记下来|查|搜|找|列出|读取|查看|看一下|看一看|打开|回忆|记得|上次.{0,12}说|记不记得|核对|提醒|定时|换|玩|开一局|发帖|回帖|发.{0,5}语音|读给我|创建|新增|新建|挂载|放进|放到|添加到|装到|改|删除|保存|发布|写入|解锁|锁.{0,5}应用|少刷|先别刷|帮我|能不能|给我.{0,6}(?:发|画|做)|\b(?:search|open|create|fetch|read|write|find|list|start|play|set|show)\b/i
+const taskIntent=/技能|世界书|糖果柜|糖罐|代码收藏|GitHub|Git\s*仓库|书房|共读|闹钟|每天|新闻|最新消息|天气怎么样|联网|上网|网上|记得|以前|上次|长期记忆|记下来|查|搜|找|列出|读取|查看|看一下|看一看|打开|回忆|记得|上次.{0,12}说|记不记得|核对|提醒|定时|换|玩|开一局|发帖|回帖|发.{0,5}语音|读给我|创建|新增|新建|挂载|放进|放到|添加到|装到|改|删除|保存|发布|写入|解锁|锁.{0,5}应用|少刷|先别刷|帮我|能不能|给我.{0,6}(?:发|画|做)|\b(?:search|open|create|fetch|read|write|find|list|start|play|set|show)\b/i
 // 描述相关性（P1-12）：未分类 MCP 工具靠描述可达——查询词（英文词/
 // 中文 bigram）命中工具描述即算相关，不再因名字/服务名没关键词就
 // 按用途查不到、助手说没功能。只打分不放行执行，预算上限不变。

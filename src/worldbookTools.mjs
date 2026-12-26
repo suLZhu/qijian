@@ -1,10 +1,13 @@
 // 世界书工具纯逻辑层：助手默认可管理绑定给自己的世界书，不设授权范围、不锁定。
 // 数据模型复用现有 worldEntries（boundCharacters 绑定），字段：
-// version/updatedAt/archivedAt/category/aiManaged/locked/aiAccess。
-// locked/aiAccess/history 等旧字段只做数据兼容保留（不删用户数据），
-// 不再限制读写，也不再生成/展示修改历史（顾惟 2026-12-19）。
+// version/updatedAt/archivedAt/category/aiManaged。
+// 死字段清理（2026-12-26）：sticky/cooldown/delay/locked/aiAccess
+// 不再生成、更新时从条目上摘掉（存量带这些字段照常能读能注入）；
+// scanDepth 不再生成，存量值仍按原深度扫描（worldbookMatch 兼容）。
+// history 旧数据原样保留、不删（顾惟 2026-12-19），不再生成/展示。
 import { worldEntryMatches } from './worldbookMatch.mjs'
 import { isWorldGroupMuted } from './worldbookGroups.mjs'
+import { SKILL_TOOL_NAMES } from './skills.mjs'
 import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
 
 export const WORLDBOOK_AI_PERMISSION_KEY = 'ai-home.worldbookAiPermissions.v1'
@@ -182,7 +185,6 @@ export function runWorldbookTool(name, args = {}, { entries = [], person, permis
         enabled: args.enabled !== false, always: Boolean(args.always),
         boundCharacters: [person], // AI 新建只绑定自己，不能擅自共享/给他人
         useRegex: Boolean(args.useRegex), caseSensitive: Boolean(args.caseSensitive),
-        scanDepth: 4, sticky: 0, cooldown: 0, delay: 0,
         target: ['system', 'user', 'assistant'].includes(args.target) ? args.target : 'system',
         position: ['top', 'tail', 'depth'].includes(args.position) ? args.position : 'tail',
         depth: Math.max(0, Number(args.depth) || 4), priority: Number(args.priority) || 0,
@@ -220,10 +222,13 @@ export function runWorldbookTool(name, args = {}, { entries = [], person, permis
       if (['top', 'tail', 'depth'].includes(args.position)) next.position = args.position
       if (Number.isFinite(Number(args.priority)) && args.priority !== undefined) next.priority = Number(args.priority)
       if (Number.isFinite(Number(args.depth)) && args.depth !== undefined) next.depth = Math.max(0, Number(args.depth))
-      // 绑定不由工具改（新建只绑自己）；locked/aiAccess 旧字段原样保留、不再限制读写
+      // 绑定不由工具改（新建只绑自己）；死字段更新时摘掉，不再限制读写
       next.boundCharacters = entry.boundCharacters
-      next.locked = entry.locked
-      next.aiAccess = entry.aiAccess
+      delete next.locked
+      delete next.aiAccess
+      delete next.sticky
+      delete next.cooldown
+      delete next.delay
       if (args.enabled === true) next.archivedAt = '' // 重新启用即恢复归档，否则勾选了也不注入
       const stamped = stampVersion(entry, next)
       return { entries: entries.map(e => e.id === entry.id ? stamped : e), result: {
@@ -266,9 +271,9 @@ export function runWorldbookTool(name, args = {}, { entries = [], person, permis
         return other && Boolean(other.always) !== draft.always
       }).map(d => ({ ...d, note: '触发方式不同（常驻 vs 关键词），同关键词可能重复/冲突注入' }))
       const referencedTools = [...new Set((draft.content.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+){1,}\b/g) || []))]
-      const known = new Set([...WORLDBOOK_TOOL_NAMES, ...mountedToolNames])
+      const known = new Set([...WORLDBOOK_TOOL_NAMES, ...SKILL_TOOL_NAMES, ...mountedToolNames])
       const staleTools = referencedTools.filter(t => !known.has(t)
-        && /^(?:worldbook|life_|followup|web_|search_|read_|conversation_|qijian_|chat_send|memory_|theme_|workspace_|phone_)/.test(t))
+        && /^(?:worldbook|skill_|life_|followup|web_|search_|read_|conversation_|qijian_|chat_send|memory_|theme_|workspace_|phone_)/.test(t))
       const approxTokens = Math.ceil((draft.title.length + draft.keywords.length + draft.content.length) / 1.6)
       return { entries: null, result: {
         ok: true, previewOnly: true,
