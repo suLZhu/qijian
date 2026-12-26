@@ -2131,10 +2131,20 @@ export default function App() {
   const localDreamCheckedAt=useRef(new Map<string,number>())
   useEffect(()=>{
     let running=false
+    const idleController=new AbortController()
     const tick=async()=>{
-      if (running || !isLocalMode()) return
+      if (running || idleController.signal.aborted || !isLocalMode()) return
       running=true
-      try { await memoryMaintenanceTick.current() } catch { /* 本机维护下次可再检查。 */ }
+      try {
+        // 回前台时不把自动全史扫描直接堆在用户输入上。
+        // 前台等安静，切到后台仍保留原本的后台做梦分支。
+        if(!document.hidden){
+          const {waitForQuietIdle}=await import('./perfYield.mjs')
+          const quiet=await waitForQuietIdle({quietMs:8000,foregroundOnly:true,signal:idleController.signal})
+          if(idleController.signal.aborted||(!quiet&&!document.hidden))return
+        }
+        await memoryMaintenanceTick.current()
+      } catch { /* 本机维护下次可再检查。 */ }
       finally { running=false }
     }
     const run=()=>void tick()
@@ -2145,7 +2155,7 @@ export default function App() {
     window.addEventListener(LOCAL_MEMORY_RULES_CHANGED,onRulesChanged)
     // 首轮本机维护延后到主页稳定之后，不与启动加载抢主线程。
     const first=window.setTimeout(run,15000)
-    return ()=>{window.clearTimeout(first);window.clearInterval(timer);window.removeEventListener('online',run);document.removeEventListener('visibilitychange',run);window.removeEventListener(LOCAL_MEMORY_RULES_CHANGED,onRulesChanged)}
+    return ()=>{idleController.abort();window.clearTimeout(first);window.clearInterval(timer);window.removeEventListener('online',run);document.removeEventListener('visibilitychange',run);window.removeEventListener(LOCAL_MEMORY_RULES_CHANGED,onRulesChanged)}
   },[maintainLocalMemoryIfDue])
   useEffect(()=>{
     memoryMaintenanceTick.current=async()=>{

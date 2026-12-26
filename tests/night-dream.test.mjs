@@ -160,3 +160,22 @@ test('素材选择与回复解析的边界', () => {
   const plain = parseDreamReply(JSON.stringify({ monologue: '我梦见一条河从窗户流进来，鱼在地板上排队等我开门。我开了门，它们却先让我许个愿。' }))
   assert.ok(plain.monologue.includes('排队') && plain.summary.length > 0)
 })
+
+test('回前台大历史无近期梦素材时无需分词，随机/远期素材仍按原规则取', () => {
+  // 取材仅靠 at/kind/id；没有近期 seed 时，旧文案根本不应转换为字符串分词。
+  // 访问器计数避免依赖机器耗时，且可证明有近期种子时仍走真实相似度评分。
+  let tokenReads=0
+  const tracked=(id,days)=>({kind:'chat',sessionId:'old',id,at:night-days*DAY,
+    text:{toString(){tokenReads++;return '江边围巾'}}})
+  const old=Array.from({length:24000},(_,i)=>tracked('old-'+i,10))
+  const far=tracked('far',200)
+  const picked=selectDreamMaterial([...old,far],night,seeded(12))
+  assert.equal(tokenReads,0,'没有词面种子时不得分词旧历史')
+  assert.equal(picked.length,14)
+  assert.ok(picked.some(row=>row.id==='far'&&row.bucket==='far'))
+  assert.ok(picked.every(row=>row.bucket==='far'||row.bucket==='random'))
+  const recent={kind:'chat',sessionId:'today',id:'recent',at:night-DAY,text:'江边围巾'}
+  const linked=selectDreamMaterial([recent,old[0],far],night,seeded(12))
+  assert.equal(tokenReads,1)
+  assert.ok(linked.some(row=>row.id==='old-0'&&row.bucket==='related'))
+})

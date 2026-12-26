@@ -79,12 +79,16 @@ export function selectDreamMaterial(pool, now, random = Math.random, limit = 14)
   take(shuffled(recent.slice(-24)), 6, 'recent')
   // 相近：与已取近素材共享词面的旧对话/记忆，梦里自然串联。
   const seedTokens = new Set(picked.flatMap(row => [...tokens(row.text)]))
-  const related = near
-    .map(row => ({ row, score: [...tokens(row.text)].filter(token => seedTokens.has(token)).length }))
-    .filter(item => item.score > 0)
-    .sort((a, b) => b.score - a.score || b.row.at - a.row.at)
-    .map(item => item.row)
-  take(related, 4, 'related')
+  // 没有近期素材时，所有相似度必定为 0：不再给整段旧历史
+  // 分词建 Set。否则仍完整评分，保留原来的排序、随机数与取材规则。
+  if (seedTokens.size) {
+    const related = near
+      .map(row => ({ row, score: [...tokens(row.text)].filter(token => seedTokens.has(token)).length }))
+      .filter(item => item.score > 0)
+      .sort((a, b) => b.score - a.score || b.row.at - a.row.at)
+      .map(item => item.row)
+    take(related, 4, 'related')
+  }
   take(shuffled(far), 2, 'far')
   take(shuffled(pool), limit - picked.length, 'random')
   return picked

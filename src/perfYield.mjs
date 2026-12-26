@@ -7,7 +7,7 @@ export function msSinceInteraction() { return lastInteractionAt ? Date.now() - l
 export function watchInteractions() {
   if (listening || typeof document === 'undefined') return
   listening = true
-  for (const type of ['pointerdown','click', 'keydown', 'touchstart', 'wheel'])
+  for (const type of ['pointerdown','click', 'keydown', 'input', 'compositionupdate', 'touchstart', 'wheel'])
     document.addEventListener(type, noteInteraction, { passive: true, capture: true })
 }
 watchInteractions()

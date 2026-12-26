@@ -26,3 +26,14 @@ test('被卸载的检查不再继续等待或大备份',async()=>{
  const controller=new AbortController();controller.abort()
  assert.equal(await waitForQuietIdle({foregroundOnly:true,signal:controller.signal}),false)
 })
+
+test('手机输入法不依赖 keydown，input 与 compositionupdate 也刷新交互时间',async()=>{
+ const source=await import('node:fs').then(fs=>fs.readFileSync(new URL('../src/perfYield.mjs',import.meta.url),'utf8'))
+ assert.match(source,/['"]input['"]/)
+ assert.match(source,/['"]compositionupdate['"]/)
+ const app=await import('node:fs').then(fs=>fs.readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8'))
+ const part=app.slice(app.indexOf('let running=false\n    const idleController=new AbortController()',app.indexOf('const localDreamCheckedAt')),app.indexOf('memoryMaintenanceTick.current=async()=>'))
+ assert.match(part,/await waitForQuietIdle\(\{quietMs:8000,foregroundOnly:true,signal:idleController.signal\}\)/)
+ assert.match(part,/!quiet&&!document.hidden/)
+ assert.match(part,/idleController.abort\(\)/)
+})
