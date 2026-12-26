@@ -27,7 +27,9 @@ export type StudyAnnotation = {
 }
 export type StudyReview = {
   id: string; bookId: string; authorId: string; kind: 'review' | 'note'
-  title: string; text: string; createdAt: string; updatedAt: string
+  title?: string; text?: string; createdAt: string; updatedAt: string
+  chapterIndex: number | null; offset: number | null
+  masked?: boolean; note?: string
 }
 export type StudyState = {
   version: 1
@@ -41,10 +43,15 @@ export type StudyState = {
 }
 export declare function studyId(prefix: string): string
 export declare function emptyStudyState(): StudyState
-export declare function normalizeStudyState(raw: unknown): { state: StudyState; broken: boolean }
+export declare function isBrokenStudyShape(raw: unknown): boolean
+export declare function normalizeStudyState(raw: unknown): { state: StudyState; broken: boolean; brokenStudies: string[] }
 export declare function studyOf(state: StudyState, assistantId: string): { folders: StudyFolder[]; items: StudyItem[] }
 export declare function sharedWithMe(state: StudyState, assistantId: string): { ownerId: string; item: StudyItem }[]
 export declare function progressOf(state: StudyState, bookId: string, readerId: string): StudyProgress
+export declare function visibleReviews(
+  state: StudyState, bookId: string, readerId: string,
+  options?: { reveal?: boolean },
+): StudyReview[]
 export declare function visibleAnnotations(
   state: StudyState, bookId: string, readerId: string,
   options?: { reveal?: boolean },

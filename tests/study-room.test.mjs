@@ -4,7 +4,7 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import {
   STUDY_KEY, decodeTextBytes, makeBook, normalizeStudyState, parseEpub,
-  runStudyTool, splitTextToChapters, studyToolSchemas, visibleAnnotations,
+  runStudyTool, splitTextToChapters, studyToolSchemas, visibleAnnotations, visibleReviews,
 } from '../src/studyRoom.mjs'
 import { isHeavyLocalKey } from '../src/idbStateStore.mjs'
 import { isWholeBackupKey } from '../src/backups.mjs'
@@ -381,4 +381,90 @@ test('存储返回未落盘状态时助手不能声称已保存，失败不阻�
   const h=harness()
   const result=await h.run(A.id,'study_room',{operation:'create',title:'后续正常'})
   assert.equal(result.ok,true)
+})
+
+test('单间书房形状坏：就地隔离保留原文、报错、共读与另一间不被覆盖', async () => {
+  const brokenStudy = { items: '不是数组', folders: [{ id: 'f1', name: '原文别丢' }] }
+  const h = harness()
+  h.seed(JSON.stringify({
+    version: 1,
+    studies: { [A.id]: brokenStudy },
+    shelf: { books: [], progress: {}, annotations: [], reviews: [] },
+  }))
+  const normalized = normalizeStudyState(h.raw())
+  assert.equal(normalized.broken, false)
+  assert.deepEqual(normalized.brokenStudies, [A.id])
+  assert.deepEqual(normalized.state.studies[A.id], brokenStudy)
+  await assert.rejects(h.run(A.id, 'study_room', { operation: 'list' }), /隔离保留/)
+  await assert.rejects(
+    h.run(A.id, 'study_room', { operation: 'create', title: '新日记', body: 'x' }), /隔离保留/)
+  assert.deepEqual(JSON.parse(h.raw()).studies[A.id], brokenStudy)
+  // 另一间书房 + 共读照常写，坏书房原文原样带走。
+  await h.run(B.id, 'study_room', { operation: 'create', title: '言朔日记', body: '内容' })
+  await h.run(B.id, 'coread_shelf', { operation: 'shelve', title: '共读书', text: chapterText('共', 1) })
+  const after = JSON.parse(h.raw())
+  assert.deepEqual(after.studies[A.id], brokenStudy)
+  assert.equal(after.studies[B.id].items.length, 1)
+  assert.equal(after.shelf.books.length, 1)
+  // 对方列书房不因坏间崩掉，坏间单件不外露。
+  const theirs = await h.run(B.id, 'study_room', { operation: 'list' })
+  assert.equal(theirs.sharedWithMe.length, 0)
+  assert.deepEqual(normalizeStudyState(null).brokenStudies, [])
+})
+
+test('书评/笔记防剧透：按作者写作进度遮蔽，自己写的不遮，存量无位置读完才露', async () => {
+  const h = harness()
+  const book = (await h.run(A.id, 'coread_shelf', {
+    operation: 'shelve', title: '剧透书', text: chapterText('剧', 3),
+  })).book
+  // A 读到第 3 章写书评（自动记位置），B 还没开始：B 看到遮蔽、无标题正文。
+  await h.run(A.id, 'coread_progress', { operation: 'set', bookId: book.id, chapterIndex: 2, offset: 10 })
+  const written = await h.run(A.id, 'coread_review', {
+    operation: 'add', bookId: book.id, kind: 'review', title: '结局大反转', text: '凶手是管家',
+  })
+  assert.equal(written.review.chapterIndex, 2)
+  const maskedForB = await h.run(B.id, 'coread_review', { operation: 'list', bookId: book.id })
+  assert.equal(maskedForB.reviews.length, 1)
+  assert.equal(maskedForB.reviews[0].masked, true)
+  assert.equal(maskedForB.reviews[0].title, undefined)
+  assert.equal(maskedForB.reviews[0].text, undefined)
+  // 作者自己全可见；B 明确 reveal 可展开；B 读到第 3 章后自动可见。
+  const own = await h.run(A.id, 'coread_review', { operation: 'list', bookId: book.id })
+  assert.equal(own.reviews[0].masked, false)
+  assert.match(own.reviews[0].text, /凶手/)
+  const revealed = await h.run(B.id, 'coread_review', { operation: 'list', bookId: book.id, reveal: true })
+  assert.equal(revealed.reviews[0].masked, false)
+  await h.run(B.id, 'coread_progress', { operation: 'set', bookId: book.id, chapterIndex: 2, offset: 10 })
+  const caughtUp = await h.run(B.id, 'coread_review', { operation: 'list', bookId: book.id })
+  assert.equal(caughtUp.reviews[0].masked, false)
+  // 顾惟视角：他的笔记不对他遮；A 的书评在他没读到时遮；存量无位置
+  // 书评遮到读完为止。
+  const { state } = normalizeStudyState(h.raw())
+  state.shelf.reviews.push(
+    { id: 'user-note', bookId: book.id, authorId: 'user', kind: 'note', title: '我的笔记',
+      text: '我自己的感想', chapterIndex: 2, offset: 0,
+      createdAt: '2026-12-26T00:00:00.000Z', updatedAt: '2026-12-26T00:00:00.000Z' },
+    { id: 'legacy-review', bookId: book.id, authorId: A.id, kind: 'review', title: '旧书评',
+      text: '存量剧透', chapterIndex: null, offset: null,
+      createdAt: '2026-12-26T00:00:00.000Z', updatedAt: '2026-12-26T00:00:00.000Z' },
+  )
+  const forUser = visibleReviews(state, book.id, 'user')
+  assert.equal(forUser.find(row => row.id === 'user-note').masked, false)
+  assert.equal(forUser.find(row => row.id === written.review.id).masked, true)
+  assert.equal(forUser.find(row => row.id === 'legacy-review').masked, true)
+  state.shelf.progress[book.id + '::user'] = {
+    bookId: book.id, readerId: 'user', chapterIndex: 2, offset: 999,
+    finishedAt: '2026-12-26T01:00:00.000Z', updatedAt: '2026-12-26T01:00:00.000Z',
+  }
+  const finished = visibleReviews(state, book.id, 'user')
+  assert.ok(finished.every(row => row.masked === false))
+})
+
+test('书房加载失败不转圈：界面露原因可重试（源码断言）', () => {
+  const ui = readFileSync(new URL('../src/StudyRoom.tsx', import.meta.url), 'utf8')
+  assert.match(ui, /loadError/)
+  assert.match(ui, /书房暂时读不到（不是空书房）/)
+  assert.match(ui, /共读数据暂时读不到（不是空书架）/)
+  assert.match(ui, /重试加载/)
+  assert.match(ui, /visibleReviews\(state,book\.id,USER_READER_ID\)/)
 })

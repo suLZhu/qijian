@@ -197,28 +197,54 @@ function cleanCabinet(raw) {
   return cabinet
 }
 
-// 规范化任意来源状态。形状不对返回 broken，调用方保留原文、禁止写回，
-// 绝不当空柜子覆盖（同书房口径）。
+// 单个柜子形状坏判定：不是对象，或层板/罐/糖/装饰字段在场却不是
+// 数组、装修字段在场却不是对象。缺字段是旧形态（cleanCabinet 补
+// 默认），不算坏；字段在场形状不对则整柜隔离，绝不静默变空柜。
+export function isBrokenCabinetShape(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true
+  for (const field of ['shelves', 'jars', 'candies', 'decorations']) {
+    if (raw[field] !== undefined && !Array.isArray(raw[field])) return true
+  }
+  return raw.decor !== undefined &&
+    (!raw.decor || typeof raw.decor !== 'object' || Array.isArray(raw.decor))
+}
+
+// 规范化任意来源状态。整体形状不对返回 broken，调用方保留原文、
+// 禁止写回，绝不当空柜子覆盖（同书房口径）。单个柜子形状坏则就地
+// 隔离：原文原样留在 cabinets[assistantId]（落盘/备份合并都原样
+// 带走，不被下次保存覆盖），id 列进 brokenCabinets 报错；其他柜子
+// 照常读写。真空柜（无此 id / 字段齐全的空柜）与读不到严格分清。
 export function normalizeCandyState(raw) {
-  if (raw == null || raw === '') return { state: emptyCandyState(), broken: false }
+  if (raw == null || raw === '') return { state: emptyCandyState(), broken: false, brokenCabinets: [] }
   let value = raw
   if (typeof raw === 'string') {
-    try { value = JSON.parse(raw) } catch { return { state: emptyCandyState(), broken: true } }
+    try { value = JSON.parse(raw) } catch { return { state: emptyCandyState(), broken: true, brokenCabinets: [] } }
   }
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
       !value.cabinets || typeof value.cabinets !== 'object' || Array.isArray(value.cabinets)) {
-    return { state: emptyCandyState(), broken: true }
+    return { state: emptyCandyState(), broken: true, brokenCabinets: [] }
   }
   const state = emptyCandyState()
+  const brokenCabinets = []
   for (const [assistantId, cabinet] of Object.entries(value.cabinets)) {
     if (!assistantId) continue
-    state.cabinets[assistantId.slice(0, 80)] = cleanCabinet(cabinet)
+    const id = assistantId.slice(0, 80)
+    if (isBrokenCabinetShape(cabinet)) {
+      state.cabinets[id] = cabinet
+      brokenCabinets.push(id)
+    } else {
+      state.cabinets[id] = cleanCabinet(cabinet)
+    }
   }
-  return { state, broken: false }
+  return { state, broken: false, brokenCabinets }
 }
 
 export function cabinetOf(state, assistantId) {
-  if (!state.cabinets[assistantId]) state.cabinets[assistantId] = emptyCabinet()
+  const existing = state.cabinets[assistantId]
+  if (existing !== undefined && isBrokenCabinetShape(existing)) {
+    throw Error('这位助手的糖果柜数据形状损坏，原文已隔离保留，暂停读写以免覆盖；请在糖果柜界面查看提示')
+  }
+  if (!existing) state.cabinets[assistantId] = emptyCabinet()
   return state.cabinets[assistantId]
 }
 const liveJars = cabinet => cabinet.jars.filter(jar => !jar.trashedAt)

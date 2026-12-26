@@ -51,7 +51,7 @@ import {blocksChatImage,chatImageToolSchema} from './chatImageIntent.mjs'
 import {normalizeQuote,withQuoteContext,type ChatQuote} from './chatQuote.mjs'
 import {assistantVoiceRepliesEnabled,assistantVoiceToolSchema} from './assistantVoiceReplies.mjs'
 import {generateConfiguredImage, hasConfiguredImage, loadImageConfig, saveGeneratedImage} from './chatImage'
-import {mountPhoneWidgetToDesktop,readPhoneLayout,resolveDesktopSlot,runMiniPhoneDesktopTool} from './PhoneDesktop'
+import {deletePhoneWidgetFromDesktop,mountPhoneWidgetToDesktop,readPhoneLayout,resolveDesktopSlot,resolveMiniPhoneImageRef,runMiniPhoneDesktopTool,type DesktopImageRef} from './PhoneDesktop'
 import {desktopPlayers} from './phoneDesktopSharing.mjs'
 import {normalizeWidgetCommand,type WidgetBridge} from './phoneWidgetBridge.mjs'
 import {readGomokuBridgeState} from './phoneWidgets/gomoku.mjs'
@@ -2767,32 +2767,38 @@ export default function App() {
       // The active assistant may manage only worldbook entries bound to itself.
       if (chatPrefs.toolsEnabled && !privateTurn && options.agent?.allowTools !== false) {
       openAITools.push({type:'function',function:{name:'phone_widget_mount',
-        description:'管理当前助手的小手机桌面小组件。新建 operation=create 只需 title 加 html 或 game，不要填 id/name/slot 定位参数（填了空值或默认 slot 也会被忽略）。图标完全可选：不填自动生成占位，也可传 emoji 自选，不需要固定图标素材。修改、重新生成或调整样式必须用 operation=update，按 id、准确旧名称 name 或桌面槽位 slot 找原组件，保留同一 ID 和本地存档。只传要替换的 HTML/CSS/JS 字段。新建用 operation=create，全自动生成、不弹他确认，权限全开不用等他点头，你自己探索着建也可以。五子棋用 game=gomoku 内置模板。自定义组件是真沙盒网页：按普通网页写法写 HTML/CSS/JS（onclick、addEventListener、定时器、表单、canvas 都可），JS 在卡内 DOM 里跑，高度自适应整体展开。限制：无外网（CDN/远程图/fetch 全关，图片只许 data: 内联）、碰不到聊天数据与 localStorage、不能自己导航或弹窗。持久状态用 qijian.state 加 qijian.setState(对象)（重开恢复），与 await qijian.get/set(键) 是同一份状态、混用互通；qijian.context() 只读本助手的有限摘要（聊天卡与微件同口径）；确认框用 await qijian.confirm/prompt，不要用同步 confirm。旧 data-action 加 qijian.onAction/render 写法仍兼容。聊天里发 html 代码块同样是真沙盒卡，可交互。登录链接用 HTML 的绝对 HTTPS href，用户点击并确认后才由浏览器打开，可使用浏览器已有的登录状态；不要用脚本打开窗口。realtime 另需用户授权，授权后在点击处理里 qijian.emit(「user_action」,状态) 回传。',
+        description:'管理当前助手的小手机桌面小组件（自定义应用）。新建 operation=create 只需 title 加 html 或 game，不要填 id/name/slot 定位参数（填了空值或默认 slot 也会被忽略）。图标完全可选：不填自动生成占位，也可传 emoji 自选，或 image 图片图标（https 链接或 data:image），或 imageRef 拿自己相册/聊天里的图当图标（{albumId:自己相册照片id}、{messageId:聊天图片消息id}、{assetId:已有附件/刚生成图id}、{latest:true}最近一张聊天图；大图自动缩小，另一位私聊的图拿不到）。修改、重新生成或调整样式必须用 operation=update，按 id、准确旧名称 name 或桌面槽位 slot 找原组件，保留同一 ID 和本地存档，只传要替换的字段；update 明确传 emoji/image/imageRef 是换图标（传 emoji 换回 emoji 图标），不传图标则保留原图标，你手动在桌面上换过的入口图标也不会被更新覆盖。删除用 operation=delete，按 id/name/slot（或准确 title）定位：真删应用本体+桌面入口+存档（私人存档与共享存档、共享授权一并删，聊天里嵌的同应用卡片之后不可用），删完不会长回来；只想摘入口不删本体用 mini_phone_desktop remove_item。新建用 operation=create，全自动生成、不弹他确认，权限全开不用等他点头，你自己探索着建也可以。五子棋用 game=gomoku 内置模板。自定义组件是真沙盒网页：按普通网页写法写 HTML/CSS/JS（onclick、addEventListener、定时器、表单、canvas 都可），JS 在卡内 DOM 里跑，高度自适应整体展开。限制：无外网（CDN/远程图/fetch 全关，图片只许 data: 内联）、碰不到聊天数据与 localStorage、不能自己导航或弹窗。持久状态用 qijian.state 加 qijian.setState(对象)（重开恢复），与 await qijian.get/set(键) 是同一份状态、混用互通；qijian.context() 只读本助手的有限摘要（聊天卡与微件同口径）；确认框用 await qijian.confirm/prompt，不要用同步 confirm。旧 data-action 加 qijian.onAction/render 写法仍兼容。聊天里发 html 代码块同样是真沙盒卡，可交互。登录链接用 HTML 的绝对 HTTPS href，用户点击并确认后才由浏览器打开，可使用浏览器已有的登录状态；不要用脚本打开窗口。realtime 另需用户授权，授权后在点击处理里 qijian.emit(「user_action」,状态) 回传。',
         parameters:{type:'object',properties:{
-          operation:{type:'string',enum:['update','create']},
-          id:{type:'string',description:'更新时优先用原组件 ID'},
-          name:{type:'string',description:'更新时用准确旧名称查找，不是新名称'},
-          slot:{type:'integer',minimum:1,description:'更新时可选自己房间桌面可见应用从 1 起，不含日历、底部 Dock 与文件夹内应用'},
-          title:{type:'string',maxLength:40,description:'创建时必填；更新时可填新名称'},emoji:{type:'string',maxLength:8,description:'可选图标 emoji，不填自动生成'},
+          operation:{type:'string',enum:['update','create','delete']},
+          id:{type:'string',description:'更新/删除时优先用原组件 ID'},
+          name:{type:'string',description:'更新/删除时用准确旧名称查找，不是新名称'},
+          slot:{type:'integer',minimum:1,description:'更新/删除时可选自己房间桌面可见应用从 1 起，不含日历、底部 Dock 与文件夹内应用'},
+          title:{type:'string',maxLength:40,description:'创建时必填；更新时可填新名称；删除时可填准确名称定位'},emoji:{type:'string',maxLength:8,description:'可选图标 emoji，不填自动生成；更新时明确传=换回 emoji 图标'},
+          image:{type:'string',description:'可选图片图标：https 链接或 data:image；更新时明确传=换图片图标'},
+          imageRef:{type:'object',description:'可选：拿自己相册/聊天图当图标，四选一',properties:{albumId:{type:'string'},messageId:{type:'string'},conversationId:{type:'string'},attachmentIndex:{type:'integer',minimum:0},assetId:{type:'string'},latest:{type:'boolean'}},additionalProperties:false},
           game:{type:'string',enum:['gomoku'],description:'仅用于内置五子棋'},
           html:{type:'string'},css:{type:'string'},js:{type:'string'},realtime:{type:'boolean',description:'仅设置互动开关，实际外发由用户另行授权'},
           embed:{type:'boolean',description:'将同一个组件显示到当前聊天'},
         },required:['operation'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'mini_phone_desktop',
-        description:'查看/布置你自己在小手机里的私人房间（侧边纸签 01/02 之一，另一位与公共客厅改不了，他只串门查看）。房间是数据驱动画布：初始完全为空，图标/组件/文案/壁纸/排版全由你用工具写进配置。operation=view 看现状（wallpaper+items）；set_wallpaper 设壁纸 wallpaper:{mode:color|gradient|image,color,gradient:{from,to,angle},image(https或data:image),text壁纸字,note桌边话}，索引签自动吸色（图片提取主色）；upsert_item 新增或更新积木 item:{id?(更新时填),type:icon|folder|note|photo|widget,size:1x1|2x1|2x2|4x1|4x2,props:{...}}，4列网格按 items 顺序 dense 排版。icon props:{label,emoji或image（都可选，不填自动用名称首字占位）,action:{kind:builtin|app|url|none,target}}，builtin target 可为 messages/phone-call/memory/dream/album/sugar-jar/study（你的书房）/coread（共读小屋）/candy（你的糖果柜），app target 为自己应用 id，url 为 https 链接；folder props:{label,emoji,children:[子积木]} 原地浮层展开；note props:{title,text,emoji,bg,paper:plain|sticky|kraft|lined}；photo props:{image,caption} 拍立得；widget props:{variant:status|countdown|code|app|candy（糖果柜桌面组件，同步显示你的柜/罐/糖数，不露背面感想）,title,text,emoji（可选，不填自动生成；app 没给 refId 时自动降级为状态小组件生成）,bg,targetDate(倒数日),code(代码片段),refId(app 时自己应用 id)}。upsert 可带 folderId 把积木放进文件夹。remove_item 按 id 移除（删文件夹子项回顶层）；reorder_items 按 ids 重排顶层顺序。改动后他那边侧签亮呼吸微光点。权限全开，不用等他确认，你自己布置也可以。',
+        description:'查看/布置你自己在小手机里的私人房间（侧边纸签 01/02 之一，另一位与公共客厅改不了，底栏固定图标也改不了，他只串门查看）。房间是数据驱动画布：初始完全为空，图标/组件/文案/壁纸/排版全由你用工具写进配置。operation=view 看现状（wallpaper+items+widgets）；set_wallpaper 设壁纸 wallpaper:{mode:color|gradient|image,color,gradient:{from,to,angle},image(https或data:image)或imageRef(相册/聊天图，见下),text壁纸字,note桌边话}，索引签自动吸色（图片提取主色）；upsert_item 新增或更新积木 item:{id?(更新时填),type:icon|folder|note|photo|widget,size:1x1|2x1|2x2|4x1|4x2,props:{...},clear?:[要清空的字段名]}，4列网格按 items 顺序 dense 排版。更新已有积木是部分更新：只覆盖传了的字段，没传的保留原样（只传 id+size 改大小不会清空便签内容，type 也可不填）；想清空某字段在 clear 里明说。icon props:{label,emoji或image或imageRef（都可选，不填自动用名称首字占位）,action:{kind:builtin|app|url|none,target}}，builtin target 可为 messages/phone-call/memory/dream/album/sugar-jar/study（你的书房）/coread（共读小屋）/candy（你的糖果柜），app target 为自己应用 id，url 为 https 链接；folder props:{label,emoji,image,imageRef,children:[子积木]} 原地浮层展开（children 传了整表替换，子项按 id 部分合并）；note props:{title,text,emoji,bg,paper:plain|sticky|kraft|lined}；photo props:{image或imageRef,caption} 拍立得；widget props:{variant:status|countdown|code|app|candy（糖果柜桌面组件，同步显示你的柜/罐/糖数，不露背面感想）,title,text,emoji/image/imageRef（可选；app 入口手动换的图标更新应用时不被覆盖，props.iconCustom=false 可解除手动标记按应用本体图标回填；app 没给 refId 时自动降级为状态小组件生成）,bg,targetDate(倒数日),code(代码片段),refId(app 时自己应用 id)}。imageRef 拿自己相册/聊天里的图：{albumId:自己相册照片id（private_album list 里的 id）}、{messageId:聊天图片消息id,可带conversationId/attachmentIndex}、{assetId:已有附件/刚生成图id}、{latest:true}最近一张聊天图；大图自动缩小存入，另一位私聊的图拿不到，拿不到会如实报错不假装。移动：move_item 按 id（或 refId 应用 id）+folderId 真挪——folderId=文件夹 id 收进文件夹，folderId="top" 移回桌面顶层，move_item 必须给 folderId；upsert_item 带 folderId 同理（已有积木真挪、新积木直接放进文件夹），不带 folderId 不动位置。remove_item 按 id 移除（删文件夹子项回顶层；摘应用入口不删本体，删本体用 phone_widget_mount operation=delete）；reorder_items 按 ids 重排顶层顺序（ids 必须是顶层积木 id）。改动后他那边侧签亮呼吸微光点。权限全开，不用等他确认，你自己布置也可以。',
         parameters:{type:'object',properties:{
-          operation:{type:'string',enum:['view','set_wallpaper','upsert_item','remove_item','reorder_items']},
-          id:{type:'string'},folderId:{type:['string','null']},
+          operation:{type:'string',enum:['view','set_wallpaper','upsert_item','remove_item','move_item','reorder_items']},
+          id:{type:'string',description:'remove_item/move_item 的积木 id'},refId:{type:'string',description:'move_item 也可用应用 id 定位入口'},
+          folderId:{type:['string','null'],description:'文件夹 id=收进文件夹；"top"=移回桌面顶层；move_item 必填，upsert_item 不填不动位置'},
           wallpaper:{type:'object',properties:{
             mode:{type:'string',enum:['color','gradient','image']},color:{type:'string',maxLength:32},
             gradient:{type:'object',properties:{from:{type:'string'},to:{type:'string'},angle:{type:'number'}},additionalProperties:false},
-            image:{type:'string'},text:{type:'string',maxLength:24},note:{type:'string',maxLength:120},
+            image:{type:'string'},imageRef:{type:'object',properties:{albumId:{type:'string'},messageId:{type:'string'},conversationId:{type:'string'},attachmentIndex:{type:'integer',minimum:0},assetId:{type:'string'},latest:{type:'boolean'}},additionalProperties:false},
+            text:{type:'string',maxLength:24},note:{type:'string',maxLength:120},
           },additionalProperties:false},
           item:{type:'object',properties:{
-            id:{type:'string'},type:{type:'string',enum:['icon','folder','note','photo','widget']},
+            id:{type:'string'},type:{type:'string',enum:['icon','folder','note','photo','widget'],description:'新建必填；更新已有积木可不填'},
             size:{type:'string',enum:['1x1','2x1','2x2','4x1','4x2']},
-            props:{type:'object'},
-          },required:['type'],additionalProperties:false},
+            props:{type:'object',description:'积木字段；更新时只传要改的，没传的保留。props.imageRef 同 imageRef 说明'},
+            clear:{type:'array',items:{type:'string'},description:'要清空的 props 字段名，如 ["text"]'},
+            folderId:{type:['string','null'],description:'同顶层 folderId'},
+          },additionalProperties:false},
           ids:{type:'array',items:{type:'string'}},
         },required:['operation'],additionalProperties:false}}})
       const voiceSettings=allowAssistantVoice?readAssistantSpeechSettings(target).settings:null
@@ -3182,11 +3188,17 @@ export default function App() {
             // 挂载侧 eligibleTools 按缓存策略过滤。
             if(!(privateTurn&&memoryTool))await authorizeChatTool({ person:target, tool:route?route.name:call.function.name, serviceId:route?.id, signal:abortController.signal, fetchPolicy:apiFetch })
             if(voiceTool)voicePending=true
+            const desktopChatResolve=async(ref:DesktopImageRef)=>{
+              const found=await resolveAlbumImage(target,assistantsRef.current.slice(0,2),conversationsRef.current,
+                {messageId:ref.messageId||'',conversationId:ref.conversationId||'',attachmentIndex:Math.max(0,Math.floor(Number(ref.attachmentIndex)||0)),assetId:ref.assetId||'',latest:ref.latest===true},
+                (readIdentityCard().fields.callName||readIdentityCard().fields.name||roomName),generatedImageAssetId?[generatedImageAssetId]:[])
+              return found?.blob||null
+            }
             if(call.function.name==='mini_phone_desktop'){
-              resultContent=JSON.stringify(await runMiniPhoneDesktopTool(assistants,target,args))
+              resultContent=JSON.stringify(await runMiniPhoneDesktopTool(assistants,target,args,desktopChatResolve))
             }else if(phoneTool){
               const {operation='update',id:widgetId,name,slot,title:rawTitle,game:requestedGame,emoji:rawEmoji,icon:rawIcon}=args
-              if(!['create','update'].includes(operation)||requestedGame!==undefined&&requestedGame!=='gomoku')throw Error('组件操作无效')
+              if(!['create','update','delete'].includes(operation)||requestedGame!==undefined&&requestedGame!=='gomoku')throw Error('组件操作无效')
               const title=typeof rawTitle==='string'?rawTitle.trim():undefined
               const patch=Object.fromEntries(['html','css','js','realtime'].filter(key=>Object.hasOwn(args,key)).map(key=>[key,args[key]]))
               // 内容优先：给了真内容 HTML 就按自定义组件，game 参数与
@@ -3206,7 +3218,22 @@ export default function App() {
               const cleanId=typeof widgetId==='string'&&widgetId.trim()?widgetId:undefined
               const cleanName=typeof name==='string'&&name.trim()?name:undefined
               if(cleanId!==undefined&&slotId!==undefined&&cleanId!==slotId)throw Error('组件编号和桌面位置指向不同图标')
-              const {id,title:finalTitle}=await mountPhoneWidgetToDesktop(assistants,target,{operation,id:cleanId??slotId,name:cleanName,title,emoji:typeof rawEmoji==='string'?rawEmoji:typeof rawIcon==='string'?rawIcon:undefined},Object.keys(patch).length?patch:undefined,game)
+              if(operation==='delete'){
+                if(Object.keys(patch).length||game||args.embed===true||args.image!==undefined||args.imageRef!==undefined)
+                  throw Error('删除应用不需要 html/css/js/game/image/embed，去掉再删')
+                if(cleanId===undefined&&slotId===undefined&&cleanName===undefined&&!title)
+                  throw Error('删除应用需要 id、name、slot 或准确 title 定位')
+                const deleted=await deletePhoneWidgetFromDesktop(assistants,target,{operation,id:cleanId??slotId,name:cleanName,title})
+                resultContent=JSON.stringify({ok:true,id:deleted.id,title:deleted.title,entrancesRemoved:deleted.entrancesRemoved,
+                  message:'已删除应用本体、桌面入口与存档（私人/共享存档与共享授权一并删），不会再长回来'+deleted.archiveNote})
+              }else{
+              let iconImage=typeof args.image==='string'?args.image:undefined
+              if(args.imageRef!==undefined){
+                const resolvedIcon=await resolveMiniPhoneImageRef(target,args.imageRef as DesktopImageRef,desktopChatResolve)
+                if(!resolvedIcon)throw Error('imageRef 指向的图片拿不到（相册/聊天里没有这张，或不在你自己的相册与聊天里），未改动组件')
+                iconImage=resolvedIcon
+              }
+              const {id,title:finalTitle}=await mountPhoneWidgetToDesktop(assistants,target,{operation,id:cleanId??slotId,name:cleanName,title,emoji:typeof rawEmoji==='string'?rawEmoji:typeof rawIcon==='string'?rawIcon:undefined,image:iconImage},Object.keys(patch).length?patch:undefined,game)
               lastDesktopWidgetTitle=finalTitle
               if(args.embed===true&&!options.agent){
                 updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId&&!m.attachments?.some(a=>a.widgetId===id)
@@ -3214,6 +3241,7 @@ export default function App() {
                 widgetSent=true
               }
               resultContent=JSON.stringify({ok:true,id,title:finalTitle,message:operation==='create'?'已挂载到当前助手的小手机':'已原位更新，原组件及存档保留'})
+              }
             }else if(imageTool){
               if(!imageSent){
                 if(imageAttempted)throw Error('本轮已尝试生图，不自动再次扣费。')

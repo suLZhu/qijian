@@ -17,7 +17,7 @@ test('paper index tabs sit upper-right, flush to edge, 224 rounded-left no frame
   assert.doesNotMatch(phone,/button\.mini-space-tab\.is-active::after/)
   assert.doesNotMatch(phone,/mini-space-tab\.is-active \.mini-space-tab-dot\{box-shadow/)
   assert.match(phone,/\.mini-space-dot\{[^}]*animation:mini-space-breathe/)
-  assert.match(phone,/\.mini-space-tabs\[data-folder-open\]\{visibility:hidden/)
+  assert.match(phone,/\.mini-space-tabs\[data-folder-open\],\.mini-space-tabs\[data-app-open\]\{visibility:hidden/)
 })
 
 test('quick handle avoids the tab column on the mini phone page only',()=>{
@@ -95,4 +95,42 @@ test('2026-12-23 小手机布局：默认公共页、四项公共底栏、书房
   assert.match(layout,/phoneBuiltinSwitch/)
   assert.match(layout,/sugar-jar/)
   assert.match(layout,/onSwitchInfo=\{setPhoneSwitchInfo\}/)
+})
+
+test('2026-12-26 A路：自定义HTML组件整页展开、索引签让位、全屏抬层',()=>{
+  const phone=css('PhoneSpace.css')
+  // 打开页撑满画布剩余高度，沙盒 is-fill 有确定高度；五子棋不走此路
+  assert.match(phone,/\.phone-open-widget:has\(>\.phone-custom-widget\)\{flex:1 1 auto;min-height:0\}/)
+  assert.match(phone,/\.phone-open-widget>\.phone-custom-widget\{flex:1 1 auto;min-height:0\}/)
+  assert.match(phone,/\.phone-open-widget:has\(\.qj-gomoku,\.qj-widget-broken\)\{height:auto;min-height:0\}/)
+  // 聊天交互卡不被整页规则波及：规则只挂 .phone-open-widget
+  assert.doesNotMatch(phone,/\.chat-widget[^{]*\{[^}]*flex:1 1 auto/)
+  // 组件/应用打开时索引签隐藏（与 AppLayout phoneTabsVisible 假设一致）
+  assert.match(phone,/\.mini-space-tabs\[data-folder-open\],\.mini-space-tabs\[data-app-open\]\{visibility:hidden;pointer-events:none\}/)
+  const desktop=src('PhoneDesktop.tsx')
+  assert.match(desktop,/data-app-open=\{selected\?true:undefined\}/)
+  // 沙盒全屏抬过索引签(z6)/快捷把手(z5)，不被 isolation 困住
+  const flower=css('FlowerNotes.css')
+  assert.match(flower,/\.phone-open-widget:has\(\.qj-sandbox-card\.is-fullscreen\)\{z-index:1200\}/)
+})
+
+test('2026-12-26 A路：长名字截断、便签纸感与横线、渐变/图片壁纸不压牡丹',()=>{
+  const phone=css('PhoneSpace.css')
+  // 长名字最多两行，不撑行
+  assert.match(phone,/\.mini-item-icon small,\.mini-item-folder small\{[^}]*-webkit-line-clamp:2;line-clamp:2;overflow:hidden/)
+  const desktop=src('PhoneDesktop.tsx')
+  assert.match(desktop,/aria-label=\{p\.label\|\|'图标'\} title=\{p\.label\|\|undefined\}/)
+  // 便签纸样底色恢复，不被透明规则打掉
+  assert.match(phone,/\.mini-space-canvas:not\(\[data-space=public\]\) \.mini-note-sticky\{background-color:#f7e8a0\}/)
+  assert.match(phone,/\.mini-space-canvas:not\(\[data-space=public\]\) \.mini-note-kraft\{background-color:#d9c3a3\}/)
+  assert.match(phone,/\.mini-space-canvas:not\(\[data-space=public\]\) \.mini-note-lined\{background-color:#fffdf4\}/)
+  assert.match(phone,/\.mini-item-note\.mini-note-plain\{background-color:color-mix/)
+  // lined 横线与行高同为 22px 节奏、线落字底
+  assert.match(phone,/\.mini-note-lined\{background-color:#fffdf4;color:#4a4238;\s*background-image:repeating-linear-gradient\(transparent 0 21px,[^}]*background-position:0 8px\}/)
+  assert.match(phone,/\.mini-item-note\.mini-note-lined strong,\.mini-item-note\.mini-note-lined p\{line-height:22px\}/)
+  // 渐变/图片/助手自设纯色豁免透明规则（内联壁纸真画并盖压花），默认纯色保留纸面
+  assert.match(phone,/\.mini-space-canvas:not\(\[data-space=public\]\):not\(\[data-wallpaper-mode=gradient\]\):not\(\[data-wallpaper-mode=image\]\):not\(\[data-wallpaper-mode=color-custom\]\)\{background-color:transparent!important/)
+  assert.match(desktop,/data-wallpaper-mode=\{space\.id==='public'\?undefined\s*:space\.wallpaper\.mode==='color'&&space\.wallpaper\.color\.toLowerCase\(\)!==/)
+  const flower=css('FlowerNotes.css')
+  assert.match(flower,/\.mini-space-canvas\[data-wallpaper-mode=gradient\] \.phone-open-widget::before,\s*\.mini-space-canvas\[data-wallpaper-mode=image\] \.phone-open-widget::before,\s*\.mini-space-canvas\[data-wallpaper-mode=color-custom\] \.phone-open-widget::before\{content:none\}/)
 })

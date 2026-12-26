@@ -61,7 +61,19 @@
 body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-assistant-note{background-color:var(--transparent)}
 .phone-launcher-sr{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .phone-open-widget{min-height:min(45dvh,calc(var(--space-6)*12));display:flex;flex-direction:column}
-.phone-open-widget>.phone-custom-widget{flex:1}
+.phone-open-widget>.phone-custom-widget{flex:1 1 auto;min-height:0}
+/* 自定义 HTML 组件（账本类）整页展开：打开页在画布里撑满剩余高度，
+   沙盒 is-fill 才有确定高度可填；只给 min-height 时高度链断在
+   内容高，卡只占上 1/3 屏、框内滚、下半空白。五子棋/恢复页不走
+   .phone-custom-widget，保持原样（棋盘按宽定高）。聊天里的交互卡
+   不在 .phone-open-widget 内，不受影响。 */
+.phone-open-widget:has(>.phone-custom-widget){flex:1 1 auto;min-height:0}
+/* 打开应用时 AppLayout 摘掉 phone-desktop-theme-scope 的定高，
+   scope 只剩 min-height，.mini-phone{height:100%} 百分比落空，
+   整条 flex 高度链塌到内容高（账本只占上 1/3、iframe 默认高）。
+   只在自定义组件打开时把 scope 定高；内置长页（书房/糖果柜）
+   不命中，仍靠 qj-main 滚动不截断。 */
+.phone-theme-scope:has(.phone-open-widget>.phone-custom-widget){height:100%;min-height:0}
 .chat-widget{width:100%;min-width:0;color:var(--text-primary);background:var(--bg-surface)}
 .chat-widget-body{height:auto;min-inline-size:0}
 .chat-widget summary{padding:var(--space-2);cursor:pointer}
@@ -119,7 +131,11 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
    避开底部插画，且压过快捷栏把手（z5）保证可点。文件夹打开时隐藏，
    让文件夹浮层仍在最上。 */
 .mini-space-tabs{position:absolute;z-index:6;right:0;top:20%;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
-.mini-space-tabs[data-folder-open]{visibility:hidden;pointer-events:none}
+/* 文件夹浮层、组件/应用整页打开时索引签让位：整页内容不再被签压住，
+   切空间走顶栏（AppLayout 的 phoneTabsVisible 本就按此假设避让把手）。
+   快捷把手留在画布右 28px 留白槽内，不压内容；沙盒全屏另在
+   FlowerNotes.css 抬层压过签与把手。 */
+.mini-space-tabs[data-folder-open],.mini-space-tabs[data-app-open]{visibility:hidden;pointer-events:none}
 /* 选择器权重须压过 .phone-space 通用按钮规则，否则四角全圆变悬浮胶囊。 */
 .qj-preview .mini-space-tabs button.mini-space-tab{position:relative;width:13px;height:60px;margin:0;padding:0;display:grid;place-items:center;cursor:pointer;border:none;border-right:0;border-radius:14px 0 0 14px;/* 非激活：比本空间底色略深略暖的纸，压在底层纸页。吸色经 --mini-tab-bg。 */
   background:color-mix(in srgb,var(--mini-tab-bg,var(--bg-page,var(--bg-surface))) 86%,#b09a7d);color:var(--text-secondary);font-size:11px;font-weight:300;letter-spacing:.08em;box-shadow:none;transition:width 260ms cubic-bezier(.22,1,.36,1),background-color 260ms ease}
@@ -160,11 +176,22 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .mini-item-icon,.mini-item-folder{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:var(--space-2) var(--space-1);border:0;background-color:transparent;color:inherit;font:inherit;cursor:pointer;text-align:center}
 .mini-item-icon>span,.mini-item-folder>span{font-size:26px;line-height:1.2}
 .mini-item-icon>img,.mini-item-folder>img{width:44px;height:44px;object-fit:cover;border-radius:12px}
-.mini-item-icon small,.mini-item-folder small{max-width:100%;overflow-wrap:anywhere;font-size:var(--type-caption)}
+/* 长名字最多两行截断，不再竖排五六行撑高整行、同排错位；
+   全名在按钮 title/aria-label 里。 */
+.mini-item-icon small,.mini-item-folder small{max-width:100%;overflow-wrap:anywhere;font-size:var(--type-caption);
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 .mini-item-note,.mini-item-widget{padding:var(--space-2);background-color:transparent;box-shadow:none}
 .mini-note-sticky{background:#f7e8a0;color:#4a4238;transform:rotate(-1deg)}
 .mini-note-kraft{background:#d9c3a3;color:#4a3a28}
-.mini-note-lined{background:repeating-linear-gradient(transparent 0 21px,color-mix(in srgb,currentColor 18%,transparent) 21px 22px)}
+/* lined 便签：纸底 + 横线与 22px 行高同节奏，线落在每行字底下
+   （padding-top 8px 后首行占 8–30px，线在 29–30px），不穿字。
+   emoji/标题/正文都按 22px 行高排，p 的 margin-top 归零防错位。 */
+.mini-note-lined{background-color:#fffdf4;color:#4a4238;
+  background-image:repeating-linear-gradient(transparent 0 21px,color-mix(in srgb,currentColor 22%,transparent) 21px 22px);
+  background-position:0 8px}
+.mini-item-note.mini-note-lined>span{display:block;line-height:22px}
+.mini-item-note.mini-note-lined strong,.mini-item-note.mini-note-lined p{line-height:22px}
+.mini-item-note.mini-note-lined p{margin-top:0}
 .mini-item-note strong,.mini-item-widget strong{display:block;font-size:var(--type-caption);overflow-wrap:anywhere}
 .mini-item-note p,.mini-item-widget p{margin:2px 0 0;font-size:var(--type-caption);line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}
 .mini-item-photo{background:#fffdf8;color:#4a4238;padding:6px 6px 4px;box-shadow:none;display:flex;flex-direction:column}
@@ -180,9 +207,18 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .mini-public-sugar :is(svg,.ui-icon-image,.phone-enamel-icon){inline-size:18px;block-size:18px;flex:none;display:grid;place-items:center}
 .qj-preview .mini-space-tabs button.mini-space-tab{width:13px;height:60px;border:none;border-radius:14px 0 0 14px;background:color-mix(in srgb,var(--mini-tab-bg,var(--bg-page,var(--bg-surface))) 86%,#b09a7d);color:var(--text-secondary);box-shadow:none;font-weight:400}
 .qj-preview .mini-space-tabs button.mini-space-tab.is-active{width:18px;background:var(--mini-tab-bg,var(--bg-page,var(--bg-surface)));color:var(--text-primary);font-weight:700;box-shadow:none}
-.mini-space-canvas:not([data-space=public]){background-color:transparent!important;background-image:none!important;color:var(--text-primary)}
+/* 私人空间默认透出主题纸面与牡丹压花；助手设了渐变/图片壁纸时
+   画布内联壁纸必须真画出来并盖住压花，不再压字。默认纯色保留纸面（212 口径）；助手真设了别的纯色
+   (color-custom) 必须真画，否则字色反了压纸面看不清。 */
+.mini-space-canvas:not([data-space=public]):not([data-wallpaper-mode=gradient]):not([data-wallpaper-mode=image]):not([data-wallpaper-mode=color-custom]){background-color:transparent!important;background-image:none!important;color:var(--text-primary)}
 .mini-space-canvas[data-space=public]{background-color:transparent}
 .mini-space-canvas:not([data-space=public]) :is(.mini-space-note,.mini-space-folder,.mini-item-icon,.mini-item-folder,.mini-item-note,.mini-item-widget){background-color:transparent;box-shadow:none;border:none;border-radius:2px}
+/* 便签纸样底色不许被上一条打成透明（纸感没了）：按纸样逐个恢复。
+   plain 给一层淡纸面；助手自设 bg 是内联样式，仍压过这里。 */
+.mini-space-canvas:not([data-space=public]) .mini-note-sticky{background-color:#f7e8a0}
+.mini-space-canvas:not([data-space=public]) .mini-note-kraft{background-color:#d9c3a3}
+.mini-space-canvas:not([data-space=public]) .mini-note-lined{background-color:#fffdf4}
+.mini-space-canvas:not([data-space=public]) .mini-item-note.mini-note-plain{background-color:color-mix(in srgb,var(--bg-surface) 78%,transparent)}
 .mini-space-canvas:not([data-space=public]) .mini-space-wallpaper{color:var(--text-secondary)}
 .mini-space-scroll{display:flex;flex-direction:column}
 .mini-space-empty{flex:1;display:grid;place-items:center;text-align:center;margin:0;padding:24px 16px;min-block-size:46dvh;color:var(--text-secondary);opacity:1}

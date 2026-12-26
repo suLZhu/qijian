@@ -19,3 +19,8 @@ export function saveDesktopPlayers(storage,owner,id,available,shared){
     centralSet(storage,grantKey(owner,id),JSON.stringify(peers))
   }else centralRemove(storage,grantKey(owner,id))
 }
+// 删应用本体时清掉它的共享授权，避免同 id 新应用继承旧共享。
+export function clearDesktopGrant(storage,owner,id){
+  centralAssertNoLeftover(storage,'桌面共享授权清除')
+  centralRemove(storage,grantKey(owner,id))
+}

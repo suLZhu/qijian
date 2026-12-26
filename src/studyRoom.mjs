@@ -8,7 +8,8 @@
 // 共读小屋：三人共同书架，各自独立进度与批注；批注公开/私密、可回复；
 // 防剧透——公开批注位置超过读者当前进度时默认遮蔽（只露作者与章节，
 // 正文与引文不给），读者明确要求才展开；私密批注只有作者自己能读。
-// 书评/读书笔记挂在书上。导入 txt/epub/粘贴文本，epub 用现有 zip.mjs
+// 书评/读书笔记挂在书上，带写作时作者进度位置，同口径遮蔽
+// （自己写的全可见，存量无位置按可能剧透全书处理）。导入 txt/epub/粘贴文本，epub 用现有 zip.mjs
 // 轻量自解（container→opf→spine），不引新依赖；大文本分章存储，
 // 工具按章/offset 范围读，不整本塞上下文。
 //
@@ -126,34 +127,57 @@ function cleanReview(raw) {
     kind: raw.kind === 'note' ? 'note' : 'review',
     title: trimmed(raw.title, 200),
     text: str(raw.text, 100000),
+    // 写作时作者的共读位置（防剧透口径同批注）：新写必带；存量无
+    // 位置记 null，遮蔽判定按「可能剧透全书」处理（读完才露）。
+    chapterIndex: typeof raw.chapterIndex === 'number' && Number.isFinite(raw.chapterIndex)
+      ? posInt(raw.chapterIndex, MAX_CHAPTERS_PER_BOOK) : null,
+    offset: typeof raw.offset === 'number' && Number.isFinite(raw.offset)
+      ? posInt(raw.offset, MAX_BOOK_CHARS) : null,
     createdAt: iso(raw.createdAt),
     updatedAt: iso(raw.updatedAt || raw.createdAt),
   }
 }
 
-// 规范化任意来源的状态（落盘读回/恢复/冷合并后）。形状不对返回 broken，
-// 调用方保留原文、禁止写回，绝不当空书房覆盖。
+// 单间书房形状坏判定：不是对象，或文件夹/单件字段在场却不是数组。
+// 缺字段是旧形态（补空数组），不算坏；在场形状不对整间隔离。
+export function isBrokenStudyShape(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true
+  return (raw.folders !== undefined && !Array.isArray(raw.folders)) ||
+    (raw.items !== undefined && !Array.isArray(raw.items))
+}
+
+// 规范化任意来源的状态（落盘读回/恢复/冷合并后）。整体形状不对返回
+// broken，调用方保留原文、禁止写回，绝不当空书房覆盖。单间书房
+// 形状坏则就地隔离：原文原样留在 studies[assistantId]（落盘/备份
+// 原样带走，下次保存不覆盖），id 列进 brokenStudies 报错；另一间
+// 书房与共读照常读写。
 export function normalizeStudyState(raw) {
-  if (raw == null || raw === '') return { state: emptyStudyState(), broken: false }
+  if (raw == null || raw === '') return { state: emptyStudyState(), broken: false, brokenStudies: [] }
   let value = raw
   if (typeof raw === 'string') {
-    try { value = JSON.parse(raw) } catch { return { state: emptyStudyState(), broken: true } }
+    try { value = JSON.parse(raw) } catch { return { state: emptyStudyState(), broken: true, brokenStudies: [] } }
   }
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
       !value.studies || typeof value.studies !== 'object' || Array.isArray(value.studies) ||
       !value.shelf || typeof value.shelf !== 'object' || Array.isArray(value.shelf)) {
-    return { state: emptyStudyState(), broken: true }
+    return { state: emptyStudyState(), broken: true, brokenStudies: [] }
   }
   const state = emptyStudyState()
+  const brokenStudies = []
   for (const [assistantId, study] of Object.entries(value.studies)) {
-    if (!study || typeof study !== 'object') continue
+    const id = assistantId.slice(0, 80)
+    if (isBrokenStudyShape(study)) {
+      state.studies[id] = study
+      brokenStudies.push(id)
+      continue
+    }
     const folders = (Array.isArray(study.folders) ? study.folders : [])
       .map(cleanFolder).filter(Boolean).slice(0, MAX_FOLDERS_PER_STUDY)
     const folderIds = new Set(folders.map(f => f.id))
     const items = (Array.isArray(study.items) ? study.items : [])
       .map(cleanItem).filter(Boolean).slice(0, MAX_ITEMS_PER_STUDY)
       .map(item => folderIds.has(item.folderId) ? item : { ...item, folderId: null })
-    state.studies[assistantId.slice(0, 80)] = { folders, items }
+    state.studies[id] = { folders, items }
   }
   state.shelf.books = (Array.isArray(value.shelf.books) ? value.shelf.books : [])
     .map(cleanBook).filter(Boolean).slice(0, MAX_BOOKS)
@@ -176,11 +200,15 @@ export function normalizeStudyState(raw) {
     .map(cleanAnnotation).filter(row => row && bookIds.has(row.bookId)).slice(0, MAX_ANNOTATIONS)
   state.shelf.reviews = (Array.isArray(value.shelf.reviews) ? value.shelf.reviews : [])
     .map(cleanReview).filter(row => row && bookIds.has(row.bookId)).slice(0, MAX_REVIEWS)
-  return { state, broken: false }
+  return { state, broken: false, brokenStudies }
 }
 
 export function studyOf(state, assistantId) {
-  if (!state.studies[assistantId]) state.studies[assistantId] = { folders: [], items: [] }
+  const existing = state.studies[assistantId]
+  if (existing !== undefined && isBrokenStudyShape(existing)) {
+    throw Error('这位助手的书房数据形状损坏，原文已隔离保留，暂停读写以免覆盖；请在书房界面查看提示')
+  }
+  if (!existing) state.studies[assistantId] = { folders: [], items: [] }
   return state.studies[assistantId]
 }
 const itemBrief = item => ({
@@ -195,7 +223,7 @@ const itemBrief = item => ({
 export function sharedWithMe(state, assistantId) {
   const out = []
   for (const [ownerId, study] of Object.entries(state.studies)) {
-    if (ownerId === assistantId) continue
+    if (ownerId === assistantId || isBrokenStudyShape(study)) continue
     for (const item of study.items) {
       if (item.sharedTo.includes(assistantId)) out.push({ ownerId, item })
     }
@@ -264,6 +292,32 @@ export function visibleAnnotations(state, bookId, readerId, { reveal = false } =
   return out.sort((a, b) =>
     a.chapterIndex - b.chapterIndex || (a.offset || 0) - (b.offset || 0) ||
     String(a.createdAt).localeCompare(String(b.createdAt)))
+}
+
+// 书评/读书笔记可见性（防剧透口径同批注）：
+// - 自己写的全可见（顾惟自己的笔记不对他遮，助手自己的也不对自己遮）；
+// - 别人写的按写作时作者的共读位置判定：位置在读者进度之后默认
+//   遮蔽（标题正文都不给，只露作者/类型/时间），读到那里、读完
+//   或明确 reveal 才展开；
+// - 存量无位置的别人书评按可能剧透全书处理：读者读完或 reveal 才露。
+export function visibleReviews(state, bookId, readerId, { reveal = false } = {}) {
+  const progress = progressOf(state, bookId, readerId)
+  return state.shelf.reviews
+    .filter(row => row.bookId === bookId)
+    .map(row => {
+      if (row.authorId === readerId || reveal || progress.finishedAt) {
+        return { ...row, masked: false }
+      }
+      const beyond = row.chapterIndex == null ||
+        posAfter(row.chapterIndex, row.offset || 0, progress.chapterIndex, progress.offset)
+      if (!beyond) return { ...row, masked: false }
+      return {
+        id: row.id, bookId, authorId: row.authorId, kind: row.kind,
+        chapterIndex: row.chapterIndex, offset: row.offset, masked: true,
+        note: '这篇书评/笔记写在你还没读到的进度之后，已遮蔽防剧透；读到那里、读完或明确要求展开（reveal）才看得到。',
+        createdAt: row.createdAt, updatedAt: row.updatedAt,
+      }
+    })
 }
 
 // ── 导入：分章 ────────────────────────────────────────────────────────
@@ -500,13 +554,14 @@ export function studyToolSchemas() {
         reveal: { type: 'boolean' },
       }, ['operation']),
     def('coread_review',
-      '共读书评与读书笔记。operation=add 写一篇（kind=review 书评/note 笔记）；list 看这本书的书评笔记；delete 删自己的。想整理成自己的读书笔记也可以写回书房（study_room create kind=collection）。',
+      '共读书评与读书笔记。operation=add 写一篇（kind=review 书评/note 笔记，自动记下你当前的共读位置）；list 看这本书的书评笔记（别人写在你还没读到的进度之后的默认遮蔽防剧透，reveal=true 展开；自己写的全可见）；delete 删自己的。想整理成自己的读书笔记也可以写回书房（study_room create kind=collection）。',
       {
         operation: { type: 'string', enum: ['add', 'list', 'delete'] },
         bookId: { type: 'string' },
         id: { type: 'string', description: 'delete 时的书评 id' },
         kind: { type: 'string', enum: ['review', 'note'] },
         title: { type: 'string' }, text: { type: 'string' },
+        reveal: { type: 'boolean', description: 'list 时明确想看未读到进度的书评笔记才填 true' },
       }, ['operation']),
   ]
 }
@@ -867,8 +922,9 @@ function runCoread(state, assistantId, name, args, resultCap) {
         changed: false,
         result: {
           ok: true, bookId: book.id,
-          reviews: state.shelf.reviews.filter(row => row.bookId === book.id)
-            .map(row => ({ ...row, text: row.text.slice(0, 3000), truncated: row.text.length > 3000 })),
+          reviews: visibleReviews(state, book.id, assistantId, { reveal: args.reveal === true })
+            .map(row => row.masked ? row
+              : { ...row, text: row.text.slice(0, 3000), truncated: row.text.length > 3000 }),
         },
       }
     }
@@ -876,9 +932,11 @@ function runCoread(state, assistantId, name, args, resultCap) {
       const book = findBook(state, args.bookId)
       if (state.shelf.reviews.length >= MAX_REVIEWS) throw Error('书评笔记已达上限')
       if (!trimmed(args.text, 100)) throw Error('书评/笔记需要正文 text')
+      const progress = progressOf(state, book.id, assistantId)
       const review = cleanReview({
         id: studyId('review'), bookId: book.id, authorId: assistantId,
         kind: args.kind, title: args.title, text: args.text,
+        chapterIndex: progress.chapterIndex, offset: progress.offset,
         createdAt: now, updatedAt: now,
       })
       state.shelf.reviews.unshift(review)

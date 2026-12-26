@@ -31,9 +31,12 @@ export declare function contrastText(bg: string): string
 export declare function normalizeMiniPhone(raw: unknown, assistants?: readonly { id: string }[]): MiniPhoneState
 export declare function spaceForAssistant(state: MiniPhoneState, assistantId: string): SpaceMeta | null
 export declare function appRefOf(item:MiniPhoneItem):string|null
-export declare function ensureAppItems(state: MiniPhoneState, assistantId: string, widgets: readonly { id: string; title: string; emoji?: string }[]): boolean
+export declare function ensureAppItems(state: MiniPhoneState, assistantId: string, widgets: readonly { id: string; title: string; emoji?: string; image?: string; iconExplicit?: boolean }[]): boolean
+export declare function removeAppEntrances(state: MiniPhoneState, assistantId: string, refId: string): number
+export declare function validateImageRef(ref: unknown): Record<string, unknown>
+export declare function resolveImageRefsInArgs(args: Record<string, unknown>, resolve: (ref: Record<string, unknown>) => Promise<string | null>): Promise<Record<string, unknown>>
 export declare function applyMiniPhoneOperation(
   state: MiniPhoneState, assistantId: string, args?: Record<string, unknown>,
-  options?: { widgets?: readonly { id: string; title: string; emoji?: string }[]; now?: string },
+  options?: { widgets?: readonly { id: string; title: string; emoji?: string; image?: string }[]; now?: string },
 ): { state: MiniPhoneState; result: Record<string, unknown>; changed: boolean }
 export declare function enterSpace(state: MiniPhoneState, spaceId: string): MiniPhoneState

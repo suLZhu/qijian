@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type CSSProperties} from 'react'
+import {useCallback,useEffect,useRef,useState,type CSSProperties} from 'react'
 import {IconHeart,IconSparkles} from './icons'
 import {idbStateWarmed,readHeavyLocal,warmupIdbState,writeHeavyLocal} from './idbStateStore.mjs'
 import {
@@ -12,29 +12,45 @@ type Assistant={id:string;name:string}
 export type CandyChatTarget={owner:string;conversationId:string;messageId:string;source:'private'|'group'}
 
 // 糖果柜状态：重键落盘，损坏只读不覆盖，未预热只读等预热（同书房口径）。
+// 预热失败绝不标已加载：warmed 只认 idbStateWarmed() 真值，失败露
+// loadError + 可重试，真空柜与读不到严格分清，不显示假「柜子还空着」。
 // 界面是用户串门浏览：只读，不改柜子、不通知 AI——装修收藏都是他自己的事。
 function useCandyState(){
   const [loaded,setLoaded]=useState(()=>normalizeCandyState(readHeavyLocal(CANDY_KEY)))
   const [warmed,setWarmed]=useState(()=>idbStateWarmed())
-  useEffect(()=>{
-    let disposed=false
-    const reload=()=>{
-      const next=normalizeCandyState(readHeavyLocal(CANDY_KEY))
-      if(next.broken){
-        const raw=readHeavyLocal(CANDY_KEY)
-        const backupKey=CANDY_KEY+'.corrupt-backup'
-        if(raw&&!readHeavyLocal(backupKey))void writeHeavyLocal(backupKey,raw).catch(()=>{})
-      }
-      setLoaded(next)
+  const [loadError,setLoadError]=useState('')
+  const reload=useCallback(()=>{
+    const next=normalizeCandyState(readHeavyLocal(CANDY_KEY))
+    if(next.broken){
+      const raw=readHeavyLocal(CANDY_KEY)
+      const backupKey=CANDY_KEY+'.corrupt-backup'
+      if(raw&&!readHeavyLocal(backupKey))void writeHeavyLocal(backupKey,raw).catch(()=>{})
     }
-    window.addEventListener(CANDY_UPDATED,reload)
-    if(!idbStateWarmed()){
-      void warmupIdbState().then(()=>{if(!disposed){setWarmed(true);reload()}}).catch(()=>{})
-    }
-    reload()
-    return()=>{disposed=true;window.removeEventListener(CANDY_UPDATED,reload)}
+    setLoaded(next)
   },[])
-  return {state:loaded.state,broken:loaded.broken,warmed}
+  // 预热失败必须明说原因并可重试：resolve 不等于成功，看 status.ok。
+  const retry=useCallback(()=>{
+    setLoadError('')
+    void warmupIdbState().then(status=>{
+      const ready=idbStateWarmed()
+      setWarmed(ready)
+      setLoadError(ready?'':(status?.error||'糖果柜数据预热失败，暂时读不到'))
+      reload()
+    }).catch(error=>{
+      const ready=idbStateWarmed()
+      setWarmed(ready)
+      if(!ready)setLoadError('糖果柜数据加载失败：'+(error instanceof Error?error.message:String(error)))
+      reload()
+    })
+  },[reload])
+  useEffect(()=>{
+    window.addEventListener(CANDY_UPDATED,reload)
+    if(idbStateWarmed()){setWarmed(true);setLoadError('');reload()}
+    else{retry();reload()}
+    return()=>window.removeEventListener(CANDY_UPDATED,reload)
+  },[reload,retry])
+  return {state:loaded.state,broken:loaded.broken,brokenCabinets:loaded.brokenCabinets,
+    warmed,loadError,retry}
 }
 
 const dateTimeLabel=(iso:string)=>{
@@ -149,14 +165,21 @@ function CabinetScene({cabinet,onOpenJar,mini=false}:{
 export function CandyCabinetWidget({owner,ownerName,onOpen}:{
   owner:string;ownerName:string;onOpen:()=>void
 }){
-  const {state}=useCandyState()
-  const cabinet=state.cabinets[owner]||emptyCabinet()
+  const {state,broken,brokenCabinets,warmed,loadError}=useCandyState()
+  const ownerBroken=brokenCabinets.includes(owner)
+  const readable=warmed&&!loadError&&!broken&&!ownerBroken
+  const cabinet=broken||ownerBroken?emptyCabinet():(state.cabinets[owner]||emptyCabinet())
   const view=cabinetWidgetView(cabinet)
+  const status=!readable
+    ? (loadError?'柜子暂时读不到，点开重试'
+      : broken||ownerBroken?'柜子数据损坏，原文已保留'
+      : '柜子加载中…')
+    : view.jars.length?view.jars.length+' 罐 · '+view.totalCandies+' 颗糖':'柜子还空着'
   return <button type="button" className="qj-candy-widget" onClick={onOpen}
-    aria-label={ownerName+'的糖果柜，'+view.jars.length+' 个罐子，'+view.totalCandies+' 颗糖'}>
+    aria-label={ownerName+'的糖果柜，'+status}>
     <span className="qj-candy-widget-head"><IconHeart size={15}/>{ownerName}的糖果柜</span>
-    <CabinetScene cabinet={cabinet} mini/>
-    <small>{view.jars.length?view.jars.length+' 罐 · '+view.totalCandies+' 颗糖':'柜子还空着'}</small>
+    {(readable||view.jars.length>0||view.totalCandies>0)&&<CabinetScene cabinet={cabinet} mini/>}
+    <small>{status}</small>
   </button>
 }
 
@@ -165,7 +188,7 @@ export function CandyCabinet({owner,assistants,onOpenChat,messageExists,userName
   onOpenChat?:(target:CandyChatTarget)=>void
   messageExists?:(target:CandyChatTarget)=>boolean
 }){
-  const {state,broken,warmed}=useCandyState()
+  const {state,broken,brokenCabinets,warmed,loadError,retry}=useCandyState()
   // 助手切换在顶栏右侧（与标题同行）：切换改 owner 并重挂载本组件，
   // 页面内不再占一行切换。selected 只认 owner。
   const selected=owner||assistants[0]?.id||''
@@ -189,13 +212,17 @@ export function CandyCabinet({owner,assistants,onOpenChat,messageExists,userName
   }
   const scope=assistants.find(row=>row.id===selected)||assistants[0]
   if(!scope)return <p role="status">找不到这位助手的糖果柜。</p>
-  const cabinet=state.cabinets[scope.id]||emptyCabinet()
+  const ownerBroken=brokenCabinets.includes(scope.id)
+  const readable=warmed&&!loadError&&!broken&&!ownerBroken
+  const cabinet=broken||ownerBroken?emptyCabinet():(state.cabinets[scope.id]||emptyCabinet())
   const liveJars=cabinet.jars.filter(jar=>!jar.trashedAt)
   const liveCandies=cabinet.candies.filter(candy=>!candy.trashedAt)
   const trashCount=cabinet.jars.filter(jar=>jar.trashedAt).length+
     cabinet.candies.filter(candy=>candy.trashedAt).length
   const openJar=liveJars.find(jar=>jar.id===openJarId)
   const openCandy=liveCandies.find(candy=>candy.id===openCandyId)
+  // 读不到且手里没有任何真数据时整页只报状态，不渲染空柜装真空；
+  // 已有真数据（缓存先到）时照常显示，不因预热未完把柜子藏掉。
   const pickCandy=(candy:Candy)=>{
     cancelMotion();setPhase('idle');setDrawingCandy(null);setOpenCandyId(candy.id);setUnwrapped(false);setFlipped(false);setNotice('')
   }
@@ -224,16 +251,21 @@ export function CandyCabinet({owner,assistants,onOpenChat,messageExists,userName
     <div className="qj-candy-head">
       <span><IconHeart size={17}/>{scope.name}的糖果柜</span>
       <span className="qj-candy-head-actions">
-        <small>{liveJars.length} 罐 · {liveCandies.length} 颗糖</small>
-        <button type="button" disabled={phase!=='idle'} onClick={touchRandom}><IconSparkles size={14}/>随机摸一颗</button>
+        {readable&&<small>{liveJars.length} 罐 · {liveCandies.length} 颗糖</small>}
+        <button type="button" disabled={!readable||phase!=='idle'} onClick={touchRandom}><IconSparkles size={14}/>随机摸一颗</button>
       </span>
     </div>
     {broken&&<p role="alert" className="qj-candy-alert">
       糖果柜数据损坏：原文已保留在备份键，暂停改动，不会用空柜子覆盖。</p>}
-    {!warmed&&<p role="status" className="qj-candy-note">糖果柜正在加载…</p>}
+    {!broken&&ownerBroken&&<p role="alert" className="qj-candy-alert">
+      {scope.name}的糖果柜数据形状损坏：原文已隔离保留，暂停读写，不会用空柜子覆盖；另一位的柜子不受影响。</p>}
+    {loadError?<p role="alert" className="qj-candy-alert">
+      糖果柜暂时读不到（不是空柜子）：{loadError}。数据还在原处，没有被覆盖。
+      <button type="button" onClick={retry}>重试加载</button></p>
+    :!warmed&&<p role="status" className="qj-candy-note">糖果柜正在加载…</p>}
     {notice&&<p role="status" className="qj-candy-note">{notice}</p>}
 
-    {openCandy?(()=>{
+    {!readable&&liveJars.length===0&&liveCandies.length===0?null:openCandy?(()=>{
       const jar=liveJars.find(row=>row.id===openCandy.jarId)
       const target=targetOf(openCandy)
       const exists=messageExists?messageExists(target):true

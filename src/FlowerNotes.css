@@ -170,6 +170,15 @@ body:not(.base-ui) [data-relief-position=top] .qj-settings-header-space::after{
 .phone-open-widget{
   position:relative;isolation:isolate;
 }
+/* isolation 把沙盒全屏卡的 z-index:1200 困在本子树里，右侧索引签
+   (z6) 与快捷把手 (z5) 反而压在全屏内容上盖金额列/按钮。全屏时
+   把整棵打开页抬到签与把手之上（仍在 dialog 层 1201 之下）。 */
+.phone-open-widget:has(.qj-sandbox-card.is-fullscreen){z-index:1200}
+/* 渐变/图片壁纸上不压牡丹压花（桌面画布已盖住纸面压花，打开页
+   这层同理撤掉）；纯色/默认房间保留。 */
+.mini-space-canvas[data-wallpaper-mode=gradient] .phone-open-widget::before,
+.mini-space-canvas[data-wallpaper-mode=image] .phone-open-widget::before,
+.mini-space-canvas[data-wallpaper-mode=color-custom] .phone-open-widget::before{content:none}
 .phone-open-widget::before{
   content:var(--relief-image-content,"");position:absolute;z-index:-1;pointer-events:none;
   inset-inline-end:var(--space-2);inset-block-end:var(--space-2);

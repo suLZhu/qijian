@@ -33,18 +33,19 @@ export const phoneWidgets:Record<string,WidgetDefinition>={
     const raw=input as Record<string,unknown>|undefined
     const title=String(raw?.title||'自定义微件').slice(0,40)
     const emoji=typeof raw?.emoji==='string'?raw.emoji.trim().slice(0,8):''
+    const image=typeof raw?.image==='string'&&raw.image.length<=2000000&&(/^(https?:\/\/\S+|data:image\/[a-z+.-]+(;[^,]*)?,)/i.test(raw.image))?raw.image:''
     // 225 第23条：有 html 内容的组件永不因标题变棋盘（账本标题含
     // 「五子棋」曾被转成棋盘，点开账本也是五子棋）。只有显式
     // game:'gomoku'，或标题命中且没有 html（旧版已装棋盘）才转。
     const cfg=raw?.config as {html?:unknown,js?:unknown}|undefined
     const hasHtml=hasMeaningfulWidgetHtml(cfg?.html,cfg?.js)
-    if(!hasHtml&&(raw?.game==='gomoku'||isGomokuTitle(title)))return {title,...(emoji?{emoji}:{}),game:'gomoku',...(raw?.config===undefined?{}:{config:raw.config})}
+    if(!hasHtml&&(raw?.game==='gomoku'||isGomokuTitle(title)))return {title,...(emoji?{emoji}:{}),...(image?{image}:{}),game:'gomoku',...(raw?.config===undefined?{}:{config:raw.config})}
     try{
-      return {title,...(emoji?{emoji}:{}),config:normalizeSandboxConfig(raw?.config)}
+      return {title,...(emoji?{emoji}:{}),...(image?{image}:{}),config:normalizeSandboxConfig(raw?.config)}
     }catch{
       // config 读坏：原样保留 config 并标 broken 走恢复页，
       // 不换成便利贴样本、写回时也不覆盖原文。
-      return {title,...(emoji?{emoji}:{}),broken:true,...(raw?.config===undefined?{}:{config:raw.config})}
+      return {title,...(emoji?{emoji}:{}),...(image?{image}:{}),broken:true,...(raw?.config===undefined?{}:{config:raw.config})}
     }
   },render:({person,id,state,onEvent,shared,actor})=>{
     const kind=widgetRenderKind(state)
