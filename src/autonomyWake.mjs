@@ -30,3 +30,15 @@ export async function openExactAlarmSettings() {
   if (!autonomyWakeAvailable()) return false
   try { await AutonomyWake.openExactAlarmSettings(); return true } catch { return false }
 }
+
+// JS 回合结束通知原生停服务（复扫 P1）：不再硬撑 40 分钟 WakeLock+
+// 通知。token 与轻推一致才停，避免误停后一次唤醒的服务；闸关/无事
+// 的 tick 同样 finish，服务立刻释放。长回合靠 renew 续期。
+export async function finishAutonomyWake(token) {
+  if (!autonomyWakeAvailable() || !token) return false
+  try { const r = await AutonomyWake.finishWake({ token }); return !!r?.stopped } catch { return false }
+}
+export async function renewAutonomyWake(token) {
+  if (!autonomyWakeAvailable() || !token) return false
+  try { const r = await AutonomyWake.renewWake({ token }); return !!r?.renewed } catch { return false }
+}

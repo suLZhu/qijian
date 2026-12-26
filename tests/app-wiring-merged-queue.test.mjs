@@ -14,7 +14,7 @@ test('1 工作流/own-time/试运行校验前移：生成不上屏，validate �
   // 投递形态保留：细线条 + 同 runId 工具轨迹
   assert.match(app, /toolRunId:runId,toolTraceAlways:true,taskRunId:runId,taskDetails,contextNote/)
   // 失败撤回/不投递，退避走原 catch（finishLifeWorkflow failed / failRoutines）
-  assert.match(app, /if\(!checked\.ok\)withdrawTaskReply/)
+  assert.match(app, /if\(!checked\.ok\)\{withdrawTaskReply\(target,conversationId,runId\);discardStagedAttachments\(attachments\)\}/, '校验不过撤回残留并清理暂存附件')
   assert.match(app, /finishLifeWorkflow\(target,wf\.id,\{summary:[^}]*failed:true,claimToken\}\)/)
   assert.match(app, /failRoutines\(target,routines\.map/)
 })

@@ -43,7 +43,7 @@ public class MainActivity extends BridgeActivity {
     static long nudgeAutonomyWake() {
         MainActivity activity = current.get();
         if (activity == null || activity.isDestroyed() || activity.isFinishing() || activity.rendererGone) return 0L;
-        long token = System.currentTimeMillis();
+        long token = Math.max(System.currentTimeMillis(), wakeNudgeToken + 1); // 单调递增，同毫秒重复唤醒不撞 token
         wakeNudgeToken = token;
         activity.evalJs("window.dispatchEvent(new CustomEvent('qijian-autonomy-wake',{detail:{token:" + token + "}}))");
         return token;

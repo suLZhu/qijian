@@ -73,6 +73,8 @@ export const RANDOM_WAKE_SOURCE:string
 export function isRandomWakeCard(w:any):boolean
 export function randomWakeDelayMs(trigger:any,random?:()=>number):number
 export function workflowInputProblem(input?:any):string
+export function workflowPatchProblem(before:any,patch?:any):string
+export const RANDOM_WAKE_UNIQUE_PROBLEM:string
 export function ensureRandomWakeCard(id:string,options?:{now?:number;storage?:any;legacyNextAt?:number;legacyEnabled?:boolean;random?:()=>number}):any
 export function postponeRandomWake(id:string,now?:number,storage?:any,random?:()=>number):any
 export function randomWakeCard(id:string,storage?:any):any

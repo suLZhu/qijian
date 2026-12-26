@@ -7,7 +7,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import {
   createLifeWorkflow, updateLifeWorkflow, deleteLifeWorkflow, listLifeWorkflows,
   dueLifeWorkflows, claimLifeWorkflow, finishLifeWorkflow, setLifeWorkflowPaused,
-  ensureRandomWakeCard, randomWakeCard, workflowInputProblem, setFollowupPrefs,
+  ensureRandomWakeCard, randomWakeCard, workflowInputProblem, workflowPatchProblem, setFollowupPrefs,
   followupCandidate, isQuestionText, sentinelEvent, sentinelExpired, readLife,
   lifeStateForRestore, LIFE_STORAGE_PREFIX, RANDOM_WAKE_ID,
 } from '../src/autonomyLife.mjs'
@@ -52,9 +52,10 @@ test('随机卡：存量迁移幂等不丢开关、他暂停助手不能自恢�
   assert.deepEqual([widened.trigger.minMinutes, widened.trigger.maxMinutes], [60, 240])
   // 他暂停 -> 助手不能自己恢复、ensure 不自恢复、不能删
   assert.equal(setLifeWorkflowPaused('a', RANDOM_WAKE_ID, true, T0, s), true)
-  const blocked = updateLifeWorkflow('a', RANDOM_WAKE_ID, { paused: false }, T0, s)
-  assert.equal(blocked.paused, true)
-  assert.equal(blocked.pausedByUserBlocked, true)
+  // 复扫 P1：随机卡只能改频率，update 解暂停直接拒绝（不绕他暂停）
+  assert.equal(updateLifeWorkflow('a', RANDOM_WAKE_ID, { paused: false }, T0, s), null)
+  assert.match(workflowPatchProblem(randomWakeCard('a', s), { paused: false }), /只能改频率/)
+  assert.equal(randomWakeCard('a', s).paused, true)
   assert.equal(ensureRandomWakeCard('a', { now: T0 + HOUR, storage: s, legacyEnabled: true }).paused, true, '他暂停不自恢复')
   assert.equal(deleteLifeWorkflow('a', RANDOM_WAKE_ID, s), false, '随机卡不可删，只能暂停')
   // 他恢复 -> 周期类重排未来

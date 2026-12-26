@@ -39,10 +39,19 @@ function initial() {
     workflows: [], // 助手自己定的生活工作流（哨兵内核执行）：{id,name,steps,trigger,nextWakeAt,nextWakeReason,paused,lastRunAt,runs}
     followup: { afterMinutes: 180, maxTimes: 2, seen: {}, userLocked: false, restoreMaxTimes: 0 }, // 追问（独立机制）：间隔/次数助手自定，他关掉则锁定助手不能自开
     planNote: { text: '', updatedAt: 0 }, // 助手自己的计划便签（旧 proactive plan_note 迁入）
+    // 存量暂停归属迁移标记：标记上线前的 paused=true / 追问 maxTimes=0
+    // 没有归属字段，一律按他暂停/他关掉处理（助手解不开、面板可恢复）；
+    // 标记落盘后新暂停各记各的归属（连败/总开关/恢复过期不冒充他暂停）。
+    pauseOwnershipMigrated: false,
   }
 }
 function normalized(raw) {
   const p = initial(), a = raw && typeof raw === 'object' ? raw : {}
+  // 存量归属迁移（复扫 P1）：旧数据没有标记时，paused=true 按他暂停、
+  // 追问 maxTimes=0 按他关掉锁定；连败暂停（pausedByFailure）有自己的
+  // 标记不算他暂停。读侧即生效，下一次落盘把标记与归属一起写回。
+  const legacyPauseOwnership = a.pauseOwnershipMigrated !== true
+  p.pauseOwnershipMigrated = true
   const c = a.checkpoint
   if (c && stamp(c.wakeAt)) p.checkpoint = { goal: clean(c.goal, 200), state: clean(c.state, 200), stopCondition: clean(c.stopCondition, 200), wakeAt: stamp(c.wakeAt), reason: clean(c.reason, 200), setAt: stamp(c.setAt), pausedMs: stamp(c.pausedMs), failures: Math.floor(clamp(c.failures, 99)), deferred: c.deferred === true, deferStreak: Math.floor(clamp(c.deferStreak, 99)) }
   const s = a.sentinel || {}
@@ -64,7 +73,7 @@ function normalized(raw) {
       days: Array.isArray(r.days) ? [...new Set(r.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [],
       lastFiredDay: /^\d{4}-\d{2}-\d{2}$/.test(r.lastFiredDay || '') ? r.lastFiredDay : '', retryAt: stamp(r.retryAt),
       sourceWorkflowId: clean(r.sourceWorkflowId, 120), paused: r.paused === true, resumeAfter: stamp(r.resumeAfter), failures: Math.floor(clamp(r.failures, 99)), deferred: r.deferred === true, deferStreak: Math.floor(clamp(r.deferStreak, 99)), deferAt: stamp(r.deferAt) })) : []
-  p.workflows = Array.isArray(a.workflows) ? a.workflows.filter(w => w && clean(w.name, 80)).slice(0, 20).map(w => ({
+  p.workflows = Array.isArray(a.workflows) ? a.workflows.filter(w => w && clean(w.name, 80)).slice(0, 100).map(w => ({
     id: clean(w.id, 120) || ('life-wf-' + Math.random().toString(36).slice(2, 10)),
     name: clean(w.name, 80),
     steps: Array.isArray(w.steps) && w.steps.length ? w.steps.slice(0, 8).map(st => ({
@@ -72,7 +81,10 @@ function normalized(raw) {
     })).filter(st => st.text) : defaultWorkflowSteps(w),
     trigger: normalizeWorkflowTrigger(w.trigger),
     nextWakeAt: stamp(w.nextWakeAt), nextWakeReason: clean(w.nextWakeReason, 300),
-    paused: w.paused === true, pausedByUser: w.pausedByUser === true, lastRunAt: stamp(w.lastRunAt), createdAt: stamp(w.createdAt), updatedAt: stamp(w.updatedAt),
+    paused: w.paused === true,
+    pausedByUser: w.pausedByUser === true ||
+      (legacyPauseOwnership && w.paused === true && w.pausedByFailure !== true),
+    lastRunAt: stamp(w.lastRunAt), createdAt: stamp(w.createdAt), updatedAt: stamp(w.updatedAt),
     description: clean(w.description, 600), source: ['assistant','user','migrated'].includes(w.source) ? w.source : 'assistant',
     // 唯一源 ID（收敛②）：旧工作流/routine/checkpoint 直迁时写入，
     // 重复迁移与双轨抑制都按它认人，不靠名字/时间猜。
@@ -95,13 +107,31 @@ function normalized(raw) {
       nextWakeAt: stamp(r.nextWakeAt), trial: r.trial === true, failed: r.failed === true,
     })) : [],
   })) : []
+  // 随机卡唯一性（复扫 P1）：存量若已有第二张 pulse 卡（旧 create/update
+  // 能建出来，他暂停一张另一张还跑），读侧收敛为一张——留正卡
+  // （id/sourceId 认人），任一张是他暂停的合并后仍是他暂停，不绕。
+  // 名额口径一致：随机卡 1 张不占名额，其余最多 LIFE_WORKFLOW_CAPACITY
+  // 条，截断不许把随机卡或第 20 条普通卡挤掉。
+  {
+    const randoms = p.workflows.filter(w => isRandomWakeCard(w))
+    if (randoms.length > 1) {
+      const keeper = randoms.find(w => w.id === RANDOM_WAKE_ID || w.sourceId === RANDOM_WAKE_SOURCE) || randoms[0]
+      if (randoms.some(w => w.pausedByUser)) { keeper.paused = true; keeper.pausedByUser = true }
+      p.workflows = p.workflows.filter(w => w === keeper || !isRandomWakeCard(w))
+    }
+    let counted = 0
+    p.workflows = p.workflows.filter(w => isRandomWakeCard(w) || ++counted <= LIFE_WORKFLOW_CAPACITY)
+  }
   const fu = a.followup || {}
   p.planNote = { text: clean(a.planNote?.text, 1000), updatedAt: stamp(a.planNote?.updatedAt) }
+  const followupMaxTimes = Math.max(0, Math.min(10, Math.round(Number.isFinite(fu.maxTimes) ? fu.maxTimes : 2)))
+  const followupRestore = Math.max(0, Math.min(10, Math.round(Number(fu.restoreMaxTimes) || 0)))
   p.followup = {
     afterMinutes: Math.max(15, Math.min(7 * 24 * 60, Math.round(Number(fu.afterMinutes) || 180))),
-    maxTimes: Math.max(0, Math.min(10, Math.round(Number.isFinite(fu.maxTimes) ? fu.maxTimes : 2))),
-    userLocked: fu.userLocked === true,
-    restoreMaxTimes: Math.max(0, Math.min(10, Math.round(Number(fu.restoreMaxTimes) || 0))),
+    maxTimes: followupMaxTimes,
+    // 存量 maxTimes=0 按他关掉锁定（助手不能自开）；面板开关 byUser 可恢复。
+    userLocked: fu.userLocked === true || (legacyPauseOwnership && followupMaxTimes === 0),
+    restoreMaxTimes: followupRestore || (legacyPauseOwnership && followupMaxTimes === 0 ? 2 : 0),
     // seen 读侧不盲截断：超上限走 pruneFollowupSeen 保墓碑（P2）。
     seen: fu.seen && typeof fu.seen === 'object' ? pruneFollowupSeen(Object.fromEntries(Object.entries(fu.seen)
       .filter(([k, v]) => k && v && (stamp(v.lastAt) || stamp(v.retryAt) || stamp(v.decidedAt))).map(([k, v]) => [String(k).slice(0, 180),
@@ -762,7 +792,9 @@ function workflowFromInput(input = {}, now = Date.now(), existing = null) {
     name: clean(input.name ?? existing?.name, 80), steps, trigger, nextWakeAt,
     nextWakeReason: clean(input.nextWakeReason ?? existing?.nextWakeReason, 300),
     paused, pausedByUser: existing?.pausedByUser === true && input.byUser !== true
-      ? true : input.byUser === true && paused ? true : existing?.pausedByUser === true && paused,
+      ? true : input.byUser === true && paused ? true
+      : (input.source === 'migrated' && input.pausedByUser === true && paused) ? true
+      : existing?.pausedByUser === true && paused,
     description: clean(input.description ?? existing?.description, 600),
     source: ['assistant','user','migrated'].includes(input.source) ? input.source : existing?.source || 'assistant',
     sourceId: clean(input.sourceId ?? existing?.sourceId, 180),
@@ -776,8 +808,15 @@ function workflowFromInput(input = {}, now = Date.now(), existing = null) {
   }
 }
 // 创建入参校验：不建永不触发的僵尸卡，超限明说不静默钳制。
+// 随机卡唯一性（复扫 P1）：pulse 卡每人只有系统那一张，create 新建
+// 第二张、update 把普通卡改成 pulse 都拒绝——否则他暂停随机卡后
+// 助手另建一张随机醒就绕过去了。改频率走 update 已有随机卡。
+export const RANDOM_WAKE_UNIQUE_PROBLEM =
+  '随机醒卡每人只有一张（id=' + RANDOM_WAKE_ID + '），不能新建或改出第二张；改频率请用 life_workflow_update 改那张卡的 minMinutes/maxMinutes，他暂停的不能绕'
 export function workflowInputProblem(input = {}) {
   const trigger = normalizeWorkflowTrigger(input.trigger)
+  if (trigger.type === 'pulse' || clean(input.sourceId, 180) === RANDOM_WAKE_SOURCE)
+    return RANDOM_WAKE_UNIQUE_PROBLEM
   if (Number.isFinite(input.nextWakeInMinutes) && input.nextWakeInMinutes > 30 * 24 * 60)
     return 'nextWakeInMinutes 最多 30 天（43200 分钟），请改小'
   if (trigger.type === 'daily' && !trigger.time) return 'daily 触发需要 time（HH:MM）'
@@ -786,6 +825,29 @@ export function workflowInputProblem(input = {}) {
   if ((trigger.type === 'once' || trigger.type === 'self') &&
       !(Number.isFinite(input.nextWakeInMinutes) && input.nextWakeInMinutes > 0) && !stamp(input.nextWakeAt))
     return trigger.type + ' 触发需要 nextWakeInMinutes 定第一次唤醒，不然永远不会触发'
+  return ''
+}
+// update 入参校验：随机卡只能改频率（minMinutes/maxMinutes），改名/
+// 步骤/暂停/下一次唤醒/删后自删都不行，他暂停更不能靠 update 解开
+// （面板 setLifeWorkflowPaused 是他本人的开关）；普通卡不许改成 pulse。
+export function workflowPatchProblem(before, patch = {}) {
+  if (!before) return '找不到这条工作流'
+  if (Number.isFinite(patch.nextWakeInMinutes) && patch.nextWakeInMinutes > 30 * 24 * 60)
+    return 'nextWakeInMinutes 最多 30 天（43200 分钟），请改小'
+  if (isRandomWakeCard(before)) {
+    const allowed = new Set(['id', 'trigger', 'timeZone'])
+    const extra = Object.keys(patch).filter(k => !allowed.has(k) && patch[k] !== undefined)
+    if (extra.length)
+      return '随机醒卡只能改频率（minMinutes/maxMinutes），不能改' + extra.join('/') +
+        '；他暂停的你不能自己恢复'
+    const t = patch.trigger
+    if (!t || (t.type !== undefined && t.type !== 'pulse') ||
+        (!Number.isFinite(t.minMinutes) && !Number.isFinite(t.maxMinutes)))
+      return '随机醒卡只能改频率：给 trigger.minMinutes 和/或 maxMinutes'
+    return ''
+  }
+  if (patch.trigger?.type === 'pulse' || clean(patch.sourceId, 180) === RANDOM_WAKE_SOURCE)
+    return RANDOM_WAKE_UNIQUE_PROBLEM
   return ''
 }
 const countableWorkflows = life => life.workflows.filter(w => !isRandomWakeCard(w)).length
@@ -801,7 +863,8 @@ export function createLifeWorkflow(id, input = {}, now = Date.now(), storage = f
     (wantedSource && workflowMatchesLegacySource(w, wantedSource)))
   if (existing) return existing
   if (workflowInputProblem(input)) return null
-  if (countableWorkflows(life) >= LIFE_WORKFLOW_CAPACITY && !isRandomWakeCard({ trigger: normalizeWorkflowTrigger(input.trigger), sourceId: wantedSource })) return null
+  // 名额：普通卡最多 20 条，随机卡那 1 张不占名额（也不能新建占位）。
+  if (countableWorkflows(life) >= LIFE_WORKFLOW_CAPACITY) return null
   const entry = workflowFromInput(input, now)
   if (!entry.name || !entry.steps.length) return null
   life.workflows.push(entry)
@@ -822,6 +885,9 @@ export function insertMigratedWorkflow(id, input = {}, now = Date.now(), storage
     if (sourceId && already.sourceId !== sourceId) { already.sourceId = sourceId; save(id, life, storage) }
     return { status: 'already', workflow: already, sourceId }
   }
+  // 直迁也不许迁出第二张 pulse 卡（随机卡只由 ensureRandomWakeCard 建）。
+  if (normalizeWorkflowTrigger(input.trigger).type === 'pulse' || sourceId === RANDOM_WAKE_SOURCE)
+    return { status: 'invalid', workflow: null, sourceId }
   if (countableWorkflows(life) >= LIFE_WORKFLOW_CAPACITY)
     return { status: 'capacity', workflow: null, sourceId, capacity: LIFE_WORKFLOW_CAPACITY }
   const entry = workflowFromInput({ ...input, source: 'migrated' }, now)
@@ -839,9 +905,16 @@ export function updateLifeWorkflow(id, workflowId, patch = {}, now = Date.now(),
   const life = readLife(id, storage)
   const at = life.workflows.findIndex(w => w.id === workflowId)
   if (at < 0) return null
-  if (Number.isFinite(patch.nextWakeInMinutes) && patch.nextWakeInMinutes > 30 * 24 * 60) return null
   const before = life.workflows[at]
-  const entry = workflowFromInput(patch, now, before)
+  if (workflowPatchProblem(before, patch)) return null
+  // 随机卡改频率：只给 min 或 max 时另一头保留现值，不被默认值重置。
+  const effectivePatch = isRandomWakeCard(before)
+    ? { trigger: { type: 'pulse',
+        minMinutes: Number.isFinite(patch.trigger.minMinutes) ? patch.trigger.minMinutes : before.trigger.minMinutes,
+        maxMinutes: Number.isFinite(patch.trigger.maxMinutes) ? patch.trigger.maxMinutes : before.trigger.maxMinutes },
+        timeZone: patch.timeZone }
+    : patch
+  const entry = workflowFromInput(effectivePatch, now, before)
   if (!entry.name || !entry.steps.length) return null
   life.workflows[at] = entry
   if (!save(id, life, storage)) return null
@@ -851,7 +924,9 @@ export function updateLifeWorkflow(id, workflowId, patch = {}, now = Date.now(),
 }
 export function deleteLifeWorkflow(id, workflowId, storage = fallbackStorage()) {
   const life = readLife(id, storage)
-  if (isRandomWakeCard(life.workflows.find(w => w.id === workflowId))) return false // 随机醒卡只能暂停，不能删
+  // 删除口径与名额一致：随机卡那 1 张不占名额、也不能删（只能他暂停）；
+  // 普通卡占名额、可删。存量第二张 pulse 已在读侧收敛，不留删不掉的占位。
+  if (isRandomWakeCard(life.workflows.find(w => w.id === workflowId))) return false
   const n = life.workflows.length
   life.workflows = life.workflows.filter(w => w.id !== workflowId)
   return life.workflows.length !== n && save(id, life, storage)
@@ -1198,7 +1273,7 @@ export function migrateLegacyLifeToWorkflows(id, now = Date.now(), storage = fal
         { kind: 'report', text: '回来汇报，并决定需不需要下一次主动唤醒' },
       ],
       trigger: { type: 'daily', time: r.time, days: r.days || [] },
-      nextWakeAt, nextWakeReason: '', paused: r.paused === true,
+      nextWakeAt, nextWakeReason: '', paused: r.paused === true, pausedByUser: r.paused === true,
     }, now, storage)
     if (res.status === 'migrated' || res.status === 'already') {
       // 确认在盘后才停用/移除这一条旧 routine；移除落盘失败时
@@ -1211,6 +1286,8 @@ export function migrateLegacyLifeToWorkflows(id, now = Date.now(), storage = fal
         if (!w.runs.length) w.runs = [{ at: lastAt, summary: '已执行', toolCalls: 0, nextWakeAt, trial: false, failed: false }]
       }
       if (w && r.failures) w.failureStreak = Math.max(w.failureStreak || 0, r.failures)
+      // 旧 routine 是他暂停的：已迁条目补归属，助手不能自己恢复。
+      if (w && r.paused && !w.pausedByFailure) { w.paused = true; w.pausedByUser = true }
       life.routines = life.routines.filter(x => legacyRoutineSourceId(x) !== sourceId)
       save(id, life, storage)
       ;(res.status === 'migrated' ? migrated : already).push(res.workflow.id)
@@ -1232,14 +1309,16 @@ export function migrateLegacyLifeToWorkflows(id, now = Date.now(), storage = fal
       ],
       trigger: { type: 'once', time: '', days: [] },
       nextWakeAt: c.pausedMs ? now + c.pausedMs : c.wakeAt, nextWakeReason: c.reason || '',
-      paused: !!c.pausedMs,
+      paused: !!c.pausedMs, pausedByUser: !!c.pausedMs,
     }, now, storage)
     if (res.status === 'migrated' || res.status === 'already') {
       const life = readLife(id, storage)
+      const w = life.workflows.find(x => x.id === res.workflow.id)
+      if (w && c.pausedMs && !w.pausedByFailure) { w.paused = true; w.pausedByUser = true }
       if (life.checkpoint && legacyCheckpointSourceId(life.checkpoint) === sourceId) {
         life.checkpoint = null
-        save(id, life, storage)
       }
+      save(id, life, storage)
       ;(res.status === 'migrated' ? migrated : already).push(res.workflow.id)
     } else {
       noteUnmigrated({ sourceId, kind: 'checkpoint', name: c.goal || c.reason || '一次性任务', reason: res.status })
