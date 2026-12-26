@@ -15,7 +15,6 @@ import { initAttachments, saveAttachment, getAttachment, deleteAttachment, listB
 import { initInbox, addInboxMessage, listInbox, markInboxRead } from './inbox.mjs'
 import { createRollingBackup } from './server/backup.mjs'
 import { initToolLogs, createToolLog, finishToolLog, listToolLogs } from './toolLog.mjs'
-import { initProactive, settings as proactiveSettings, events as proactiveEvents, configure as configureProactive, proactiveTokenUsage, wake as wakeProactive, dismiss as dismissProactive } from './proactive.mjs'
 import { migrateDatabase, migrateSnapshot, isValidAssistantId } from './server/identity.mjs'
 import { migrateLegacyToCore, createCoreHistoryFilter } from './memoryCore.mjs'
 import { initAgentRuns, createAgentRun, getAgentRun, listAgentRuns } from './server/agent/AgentRunStore.mjs'
@@ -24,7 +23,6 @@ import { AgentRunner } from './server/agent/AgentRunner.mjs'
 import { initToolPolicies, setPolicy, listPolicies } from './server/agent/ToolPolicy.mjs'
 import { decideApproval, isPending } from './server/agent/ApprovalGate.mjs'
 import { createChatActivity } from './server/chatActivity.mjs'
-import { initProactiveHeat, coolHeat, readHeat, dispatchProactiveRun, recoverInterruptedWakes } from './server/agent/ProactiveHeat.mjs'
 import { initWorkspace, readWorkspaceConfig, saveWorkspaceConfig, runWorkspaceAction } from './server/workspace.mjs'
 import { handleSubscriptionChat } from './server/subscriptionChat.mjs'
 import { initWidgets, listWidgets, createWidget, updateWidget, deleteWidget } from './server/widgets.mjs'
@@ -423,12 +421,10 @@ migrateDatabase(db)
 // 备份失败仅告警、绝不阻断启动）。
 createRollingBackup(db, dbPath)
 initMemoryIndex(db)
-initProactive(db)
-initProactiveHeat(db) // needs proactive_events to exist first (adds run_id column on old DBs)
+// server proactive 整删（自主生活只剩本地工作流）；旧表数据不动，只删代码。
 initInbox(db)
 initToolLogs(db)
 initAgentRuns(db)
-recoverInterruptedWakes(db)
 initToolPolicies(db)
 initWorkspace(db)
 initWidgets(db)
@@ -698,10 +694,6 @@ const agentRunner = new AgentRunner({
   }),
   mcpCall: (row, name, args) => withMcpClient(row, client => client.callTool({ name, arguments: args })),
 })
-// Proactive answers land in the same inbox the UI already polls.
-function deliverProactive(person, content) {
-  return addInboxMessage(db, { person, content, kind: 'proactive' })
-}
 // Timer-task results land in the same inbox too (kind='task_result'), keyed by
 // runId so replays can never duplicate a delivered answer.
 
@@ -1154,37 +1146,6 @@ const apiServer = createServer(async (req, res) => {
     } catch(error){return send(res,400,{error:error.message})}
   }
 
-  if (url.pathname === '/api/proactive' && req.method === 'GET') {
-    const person=url.searchParams.get('person')
-    if(!isValidAssistantId(person))return send(res,400,{error:'无效人物'})
-    return send(res,200,{settings:proactiveSettings(db,person),events:proactiveEvents(db,person),heat:readHeat(db,person),tokenUsage:proactiveTokenUsage(db,person)})
-  }
-  if (url.pathname === '/api/proactive' && req.method === 'POST') {
-    try {
-      const body=await readBody(req)
-      if(!isValidAssistantId(body.person))return send(res,400,{error:'无效人物'})
-      if(body.action==='configure'){
-        const updated=configureProactive(db,body.person,body)
-        if(!updated.enabled){
-          const running=db.prepare("SELECT id FROM agent_runs WHERE assistant_id=? AND source='proactive' AND status='running'").all(body.person)
-          for(const row of running)agentRunner.cancel(row.id)
-        }
-        return send(res,200,{settings:updated})
-      }
-      if(body.action==='wake'){
-        if(body.automatic===true)return send(res,200,{queued:false,reason:'旧自动唤醒已停用'})
-        const woken=wakeProactive(db,body.person,{manual:true})
-        // Manual wake also runs for real through the shared Runner, so the
-        // request is explicit and does not re-enable automatic wake.
-        if(woken.queued)dispatchProactiveRun({db,runner:agentRunner,bus:agentEvents,deliver:deliverProactive,person:body.person,eventId:woken.id,reason:woken.reason})
-        return send(res,200,woken)
-      }
-      if(body.action==='cool')return send(res,200,{heat:coolHeat(db,body.person)})
-      if(body.action==='dismiss')return send(res,200,{ok:dismissProactive(db,body.person,String(body.id||''))})
-      return send(res,400,{error:'未知操作'})
-    } catch(error){return send(res,400,{error:error.message||'操作失败'})}
-  }
-
   // 联网搜索：Bing 主源多源兜底，不需要 API Key；只返回标题/真实链接/摘要/来源。
   if (url.pathname === '/api/web/search' && req.method === 'GET') {
     const query = String(url.searchParams.get('q') || '').trim().slice(0, 200)
@@ -1481,7 +1442,7 @@ const apiServer = createServer(async (req, res) => {
       if (!isValidAssistantId(person)) return send(res, 400, { error: '人物身份无效' })
       const prompt = String(body.prompt || '').trim()
       if (!prompt || prompt.length > 20000) return send(res, 400, { error: '任务内容需为 1 至 20000 字' })
-      const source = ['manual', 'scheduled', 'proactive', 'chat'].includes(body.source) ? body.source : 'manual'
+      const source = ['manual', 'scheduled', 'chat'].includes(body.source) ? body.source : 'manual'
       const conversationId = typeof body.conversationId === 'string' && body.conversationId.length <= 120 ? body.conversationId : null
       // Same idempotency key -> the ORIGINAL run is returned, never a second loop.
       const idempotencyKey = typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim() ? body.idempotencyKey.trim().slice(0, 120) : null

@@ -4,6 +4,7 @@ import {
   createPulseRuntime,readPulse,configurePulse,relievePulse,scorePulse,parsePulseDecision,pulseActivityCounts,pulseMessageTooSoon,pulseQuietUntil,
   PULSE_STORAGE_PREFIX,
 } from '../src/autonomyPulse.mjs'
+import {ensureRandomWakeCard,randomWakeCard} from '../src/autonomyLife.mjs'
 
 const MIN=60_000,HOUR=60*MIN
 const noon=Date.parse('2026-12-05T12:00:00Z'),env={timeZone:'UTC'}
@@ -16,26 +17,30 @@ function seed(storage,id,patch){
 }
 function ready(storage,moment=noon){
   configurePulse('A',{enabled:true},storage)
-  seed(storage,'A',{nextAt:moment,scoredAt:moment})
+  // 随机醒只认工作流卡到期：卡 nextWakeAt=moment 即到期。
+  ensureRandomWakeCard('A',{now:moment-60000,storage,legacyNextAt:moment,legacyEnabled:true,random:()=>0})
+  seed(storage,'A',{scoredAt:moment})
 }
 const surge=(storage,drives)=>seed(storage,'A',{drives:{...readPulse('A',storage).drives,...drives}})
 
-test('disabled assistants are isolated; opt-in schedules a random daytime heartbeat without calling model',async()=>{
-  const storage=store(), times=[0,1]
-  const r=createPulseRuntime({storage,now:()=>noon,random:()=>times.shift(),decide:()=>assert.fail('LLM'),apply:()=>assert.fail('effect')})
+test('disabled assistants are isolated; opt-in migrates to a random-wake card 35-110min',async()=>{
+  const storage=store()
+  const r=createPulseRuntime({storage,now:()=>noon,random:()=>0,decide:()=>assert.fail('LLM'),apply:()=>assert.fail('effect')})
   await r.tick('A',env)
-  assert.equal(readPulse('A',storage).nextAt,0)
+  assert.equal(randomWakeCard('A',storage),null,'未开启不建卡不排程')
   configurePulse('A',{enabled:true},storage)
-  await r.tick('A',env)
-  const state=readPulse('A',storage)
-  assert.equal(state.nextAt,noon+35*MIN)
-  assert.equal(state.windowStart,noon+35*MIN)
-  assert.equal(state.windowEnd,noon+110*MIN)
-  assert.equal(state.allowMessages,false)
+  const card=ensureRandomWakeCard('A',{now:noon,storage,legacyEnabled:true,random:()=>0})
+  assert.equal(card.name,'没事时随机醒来看看')
+  assert.deepEqual([card.trigger.minMinutes,card.trigger.maxMinutes],[35,110])
+  assert.equal(card.nextWakeAt,noon+35*MIN,'random=0 落范围下限')
+  assert.equal(readPulse('A',storage).allowMessages,true,'双开关合并：总开关即允许主动消息')
+  assert.equal(await r.tick('A',env),false,'卡未到期不唤醒')
   configurePulse('B',{enabled:true},storage)
-  await r.tick('B',env)
-  assert.equal(readPulse('B',storage).nextAt,noon+110*MIN)
-  assert.equal(readPulse('A',storage).nextAt,noon+35*MIN)
+  const cardB=ensureRandomWakeCard('B',{now:noon,storage,legacyEnabled:true,random:()=>0.999})
+  assert.ok(cardB.nextWakeAt>=noon+109*MIN&&cardB.nextWakeAt<=noon+110*MIN,'random≈1 落范围上限附近')
+  assert.equal(randomWakeCard('A',storage).nextWakeAt,noon+35*MIN,'互不影响')
+  // 幂等：重复 ensure 不重排、不丢状态
+  assert.equal(ensureRandomWakeCard('A',{now:noon+MIN,storage,legacyEnabled:true,random:()=>0.5}).nextWakeAt,noon+35*MIN)
   r.stop()
 })
 
@@ -43,16 +48,13 @@ test('quiet range crosses midnight in configured time zone and never calls model
   const storage=store(), morning=Date.parse('2026-12-05T18:00:00Z') // 02:00 Shanghai
   ready(storage,morning)
   configurePulse('A',{quietStart:'23:00',quietEnd:'08:00'},storage)
-  seed(storage,'A',{nextAt:morning,scoredAt:morning})
   surge(storage,{missing:100,sharing:100})
   const r=createPulseRuntime({storage,now:()=>morning,random:()=>0.5,decide:()=>assert.fail('quiet LLM'),apply:()=>assert.fail('effect')})
-  assert.equal(await r.tick('A',{timeZone:'Asia/Shanghai'}),false)
+  assert.equal(await r.tick('A',{timeZone:'Asia/Shanghai'}),false,'安静时段总闸拦下，不烧模型')
   const p=readPulse('A',storage)
-  assert.equal(p.trace[0].kind,'quiet')
-  assert.equal(p.nextAt,morning+180*MIN)
-  assert.deepEqual([p.windowStart,p.windowEnd],[morning+120*MIN,morning+240*MIN])
   assert.equal(p.drives.missing,100)
   assert.deepEqual(p.counts,{status:0,game:0,message:0,call:0})
+  assert.ok(randomWakeCard('A',storage).nextWakeAt<=morning,'卡保持到期，安静时段过后补跑不丢')
   r.stop()
 })
 
@@ -77,7 +79,7 @@ test('scoring grows from local inputs, deduplicates activations and clamps late 
 
 test('a zero-drive wake can send, even with old cooldown and after an earlier message today',async()=>{
   const storage=store();let now=noon,called=0,applied=0
-  ready(storage);configurePulse('A',{allowMessages:true},storage)
+  ready(storage)
   seed(storage,'A',{cooldownUntil:noon+3*HOUR,day:'2026-12-05',counts:{status:4,moment:2,game:1,message:1,call:0}})
   const r=createPulseRuntime({storage,now:()=>now,random:()=>0,decide:ctx=>{
     ++called
@@ -91,7 +93,7 @@ test('a zero-drive wake can send, even with old cooldown and after an earlier me
   const p=readPulse('A',storage)
   assert.equal(p.trace[0].kind,'action')
   assert.equal(p.counts.message,2)
-  assert.equal(p.nextAt,now+35*MIN)
+  assert.ok(randomWakeCard('A',storage),'随机卡仍在，下一次由卡 finish 重排')
   assert(!JSON.stringify(p.trace).includes('上次那个梗'))
   r.stop()
 })
@@ -102,11 +104,11 @@ test('completed chat lowers drives, cancels the old decision and pushes next wak
   const p=relievePulse('A',{id:'msg1',now:noon,random:()=>0},storage)
   assert.deepEqual(p.drives,{missing:48,sharing:41,curiosity:81,moodSwing:0})
   assert.equal('cooldownUntil' in p,false,'死字段已删')
-  assert.equal(p.nextAt,noon+35*MIN,'聊完推迟下一次随机唤醒至少35分钟')
+  assert.equal(randomWakeCard('A',storage).nextWakeAt,noon+35*MIN,'聊完推迟随机卡至少35分钟')
   assert.deepEqual(relievePulse('A',{id:'msg1',now:t},storage),p)
   const r=createPulseRuntime({storage,now:()=>t,random:()=>0,decide:()=>({actions:[]}),apply:()=>assert.fail('effect')})
   assert.equal(await r.tick('A',env),false)
-  assert.equal(readPulse('A',storage).trace[0].kind,'relief','nextAt已推迟，未到期不唤醒')
+  assert.equal(readPulse('A',storage).trace[0].kind,'relief','随机卡已推迟，未到期不唤醒')
   r.stop()
 })
 
@@ -126,20 +128,22 @@ test('decision parser permits only eligible structured actions and strips inject
   assert.deepEqual(parsePulseDecision('x'.repeat(5000)),[])
 })
 
-test('message permission is still enforced; activity counts have no ordinary daily cap',async()=>{
-  const storage=store();ready(storage)
+test('single master switch: off blocks, on allows message; counts have no ordinary daily cap',async()=>{
+  const storage=store()
   seed(storage,'A',{day:'2026-12-05',counts:{status:4,moment:2,game:1,message:3,call:0}})
+  ensureRandomWakeCard('A',{now:noon-60000,storage,legacyNextAt:noon,legacyEnabled:true,random:()=>0})
   let current=noon,decisions=0
   const r=createPulseRuntime({storage,now:()=>current,random:()=>0,decide:({eligible})=>{
     ++decisions
-    assert.equal(eligible.includes('message'),decisions>1)
+    assert.ok(eligible.includes('message'),'总开关开即允许主动消息，不再有第二个开关')
     return {actions:[{type:'message',text:'想跟你说件小事。'}]}
   },apply:()=>true})
-  assert.equal(await r.tick('A',env),false)
-  configurePulse('A',{allowMessages:true},storage)
-  current+=35*MIN
+  assert.equal(await r.tick('A',env),false,'总开关关：卡到期也不唤醒')
+  assert.equal(decisions,0)
+  configurePulse('A',{enabled:true},storage)
+  seed(storage,'A',{day:'2026-12-05',counts:{status:4,moment:2,game:1,message:3,call:0}})
   assert.equal(await r.tick('A',env),true)
-  assert.equal(decisions,2)
+  assert.equal(decisions,1)
   assert.equal(pulseActivityCounts(readPulse('A',storage),'UTC',current).message,4)
   assert.deepEqual(pulseActivityCounts(readPulse('A',storage),'UTC',current+24*HOUR),{status:0,game:0,message:0,call:0})
   r.stop()

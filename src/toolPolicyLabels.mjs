@@ -2,11 +2,10 @@
 // 只负责「显示」：内部 mode（auto/ask/deny）与工具 ID 一律保持不变，
 // 服务端 ToolPolicy.mjs 的校验值、请求体、落库字段完全不受影响。
 
-export const POLICY_MODES = ['auto', 'ask', 'deny']
+export const POLICY_MODES = ['auto', 'deny'] // ask 假模式已删：权限全开，只有禁止是真边界
 
 export const POLICY_LABELS = {
   auto: '自动执行',
-  ask: '执行前询问',
   deny: '禁止执行',
 }
 
@@ -15,7 +14,7 @@ export function policyLabel(mode) {
 }
 
 // 顶部说明：整段中文化，不再出现 auto / ask / deny 这类开发者术语。
-export const POLICY_HELP = '自动执行：工具直接运行 · 执行前询问：每次先等你批准 · 禁止执行：一律拒绝。权限由服务端强制生效，模型无法绕过。'
+export const POLICY_HELP = '自动执行：工具直接运行 · 禁止执行：一律拒绝。权限全开，只有你明确禁止的才拦，模型无法绕过。'
 
 // 工具 ID → 中文用途。ID 原样保留在页面上（便于对照日志），中文用途只是辅助说明。
 const TOOL_PURPOSES = {
@@ -41,10 +40,6 @@ const TOOL_PURPOSES = {
   memory_cleanup:'记忆 · 清理',
   memory_unresolved:'记忆 · 未解决清单',
   memory_thread_close:'记忆 · 会话收尾',
-  worldbook_search: '搜索世界书',
-  worldbook_create_entry: '世界书 · 新增条目',
-  worldbook_update_entry: '世界书 · 更新条目',
-  worldbook_search_entries: '世界书 · 搜索条目',
   worldbook_list: '世界书 · 列表',
   worldbook_read: '世界书 · 读取',
   worldbook_create: '世界书 · 新增条目',
@@ -64,9 +59,21 @@ const TOOL_PURPOSES = {
   candy_piece: '糖果柜 · 自己的糖与背面感想',
   candy_random: '糖果柜 · 随机摸一颗糖',
   private_album: '相册 · 自己存图与分享单件',
-  workflow_create: '安排后台工作流',
-  workflow_manage: '暂停或恢复助手工作流',
-  workflow_list: '查看助手工作流',
+  life_workflow_list:'自主生活 · 看自己的工作流',
+  life_workflow_create:'自主生活 · 新建工作流',
+  life_workflow_update:'自主生活 · 改工作流/定下次唤醒',
+  life_workflow_delete:'自主生活 · 删工作流',
+  set_alarm:'自主生活 · 定一次醒来',
+  followup_prefs:'自主生活 · 追问节奏',
+  plan_note:'自主生活 · 计划便签',
+  send_group_message:'自主生活 · 发群聊消息',
+  web_search:'联网搜索',web_read:'自主读网页',open_web_page:'打开网页（私聊）',get_weather:'查天气',
+  qijian_capabilities:'能力清单',qijian_tool_lookup:'查找加载工具',
+  autonomous_app_lock_status:'查岗 · 查应用锁状态',
+  workspace_list:'工作区 · 列目录',workspace_read:'工作区 · 读文件',workspace_search:'工作区 · 搜索',
+  workspace_write:'工作区 · 写文件',workspace_replace:'工作区 · 修改文件',workspace_delete:'工作区 · 删除',
+  workspace_git:'工作区 · Git 查看',workspace_git_commit:'工作区 · Git 提交',workspace_exec:'工作区 · 执行命令',
+  theme_pack_list:'主题包 · 列表',theme_pack_apply:'主题包 · 暂存应用',theme_pack_save:'主题包 · 保存',
 }
 
 export function toolPurpose(toolId) {

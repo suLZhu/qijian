@@ -13,7 +13,6 @@
 //  - cancellation is cooperative via AbortController.
 import { chat } from './OpenAICompatibleProvider.mjs'
 import { createToolRegistry } from './ToolRegistry.mjs'
-import { settings as proactiveSettings } from '../../proactive.mjs'
 import { executeToolCall } from './ToolExecutor.mjs'
 import { getAgentRun, finishAgentRun } from './AgentRunStore.mjs'
 import { buildTimeContext, timeContextText, normalizeTimeZone, DEFAULT_TIME_ZONE } from '../../timeContext.mjs'
@@ -38,7 +37,7 @@ function buildSystemPrompt(run, displayName, db) {
   let correctionReceipt = ''
   // 纠正同口径：用户任务文本里的日常纠正句落身份卡并回写快照，
   // 与本地私聊一致；主动回合的 prompt 不是用户原话，不应用。
-  if (db && run.source !== 'proactive' && typeof run.prompt === 'string') {
+  if (db && typeof run.prompt === 'string') {
     try {
       const c = applyIdentityCorrection(card, run.prompt)
       if (c.applied) {
@@ -128,7 +127,7 @@ export async function runAgent(ctx, run, { signal, timedOut } = {}) {
     const registry = await createToolRegistry({
       db,
       person: run.assistantId,
-      allowedTools: run.source === 'proactive' ? (proactiveSettings(db, run.assistantId)?.allow_memory_search ? ['memory_search', 'proactive_plan_update'] : ['proactive_plan_update']) : null,
+      allowedTools: null,
       mcpList: row => ctx.mcpList(row),
       mcpCall: (row, name, args) => ctx.mcpCall(row, name, args),
     })

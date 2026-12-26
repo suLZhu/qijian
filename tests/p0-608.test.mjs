@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {createPulseRuntime,configurePulse,readPulse,PULSE_STORAGE_PREFIX} from '../src/autonomyPulse.mjs'
 import {collectBackupLocal,localKeysForRestore,makeBackupEnvelope} from '../src/backups.mjs'
-import {sentinelEvent,readLife,nextWakeAt,setCheckpoint} from '../src/autonomyLife.mjs'
+import {sentinelEvent,readLife,nextWakeAt,LIFE_STORAGE_PREFIX} from '../src/autonomyLife.mjs'
 import {createHistoryIndex} from '../src/historyIndex.mjs'
 import {readCircleConversation,labelledPrivateConversations} from '../src/circleHistory.mjs'
 import {CIRCLE_CHAT_KEY} from '../src/circleHistory.mjs'
@@ -66,7 +66,7 @@ assert.deepEqual(Object.keys(chat),['ai-home.companionCircle.chat.v1.["a","b"]']
 
 test('P0-4 哨兵 check-due 推进退避，非查岗残留时间戳清零',()=>{
 const storage=store()
-setCheckpoint('A',{goal:'查岗',wakeInMinutes:1},noon,storage)
+storage.setItem(LIFE_STORAGE_PREFIX+'A',JSON.stringify({...readLife('A',storage),checkpoint:{goal:'查岗',state:'',stopCondition:'',wakeAt:noon+MIN,reason:'查岗',setAt:noon,pausedMs:0,failures:0}}))
 // watching 到期推进 +5 分钟（模型失败前已推进，不再 15 秒循环）
 const life=readLife('A',storage)
 storage.setItem('qijian.autonomyLife.v1.A',JSON.stringify({...life,

@@ -83,9 +83,9 @@ test('普通任务保留细线条，工作流风筝不改变 disclosure 行为�
   assert.match(tsx, /className="qj-task-line-rule"/)
   assert.match(tsx, /className="qj-task-line-caption">\{caption\|\|label\}/)
   // 224：工作流风筝线不要题字、不要底色块，就是虚线连风筝
-  assert.match(tsx, /kite\?<><KiteThread side=\{0\} variant=\{variant\}\/><KiteTail\/><\/>/)
+  assert.match(tsx, /kite\?<><span className="qj-kite-thread" aria-hidden="true"\/><span className="qj-kite-tail"/)
   assert.doesNotMatch(css, /--skin-kite-bg/)
   assert.match(css, /\.qj-chat-workflow\.qj-chat-workflow-kite > summary \{[\s\S]*?background:transparent;/)
   assert.match(css, /\.qj-kite-thread \{ flex:1 1 auto;/)
-  assert.match(tsx, /<svg[^>]+aria-hidden="true" focusable="false"/)
+  assert.doesNotMatch(tsx, /<svg/, '禁内联 svg（Android WebView 隐形）')
 })

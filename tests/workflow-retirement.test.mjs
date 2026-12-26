@@ -28,7 +28,7 @@ test('迁移计划：daily/interval/silence 直迁工作流，manual/停用跳�
   assert.equal(plan[0].kind, 'workflow'); assert.equal(plan[0].trigger.type, 'daily'); assert.equal(plan[0].time, '10:00')
   assert.equal(plan[0].sourceId, 'workflow:w1')
   assert.match(plan[0].instruction, /论坛/)
-  assert.equal(plan[1].kind, 'workflow'); assert.equal(plan[1].trigger.type, 'once'); assert.equal(plan[1].nextWakeAt, at(11))
+  assert.equal(plan[1].kind, 'workflow'); assert.equal(plan[1].trigger.type, 'interval'); assert.equal(plan[1].trigger.intervalMinutes, 120); assert.equal(plan[1].nextWakeAt, at(11))
   assert.equal(plan[2].kind, 'skip-manual'); assert.equal(plan[3].kind, 'skip-disabled')
   assert.equal(workflowInstruction(forum('x', 'a')), '去论坛逛逛，可以发帖回帖，看到有趣的回来分享')
 })

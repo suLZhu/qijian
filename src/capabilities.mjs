@@ -4,29 +4,29 @@
 export const CAPABILITIES_TOOL='qijian_capabilities'
 
 const CATEGORIES=[
-  {id:'web',name:'联网',what:'联网搜索、自主读网页正文和打开网页，不限制次数和题材，想查什么随时自己搜、自己读，不用先问他。web_read 给 URL 提取标题/正文/主链接（Markdown），GitHub 公开仓库可读 README/目录/分支/源码，长文 offset 续读；搜索结果的链接可直接喂给 web_read 跟进。',
-   tools:['web_search','web_read','open_web_page'],tryIt:'web_search 搜一个你自己感兴趣的东西，再用 web_read 读其中一页，回来跟他分享。'},
+  {id:'web',name:'联网',what:'联网搜索、自主读网页正文，不限制次数和题材，想查什么随时自己搜、自己读，不用先问他。web_read 给 URL 提取标题/正文/主链接（Markdown），GitHub 公开仓库可读 README/目录/分支/源码，长文 offset 续读；搜索结果的链接可直接喂给 web_read 跟进。open_web_page 只在私聊里弹内置浏览器，自主回合不挂、只用 web_read。get_weather 查天气。',
+   tools:['web_search','web_read','open_web_page','get_weather'],tryIt:'web_search 搜一个你自己感兴趣的东西，再用 web_read 读其中一页，回来跟他分享。'},
   {id:'memory',name:'记忆',what:'记忆是你的：你自己判断、自己记、自己划。memory_session_start 开场看未回便条/未解决/线索全量，memory_search 检索（问现在只返当前，命中带原话锚点可翻原话），memory_append 写回（系统自动挂本轮原话锚点），memory_supersede 变迁，memory_correct 撤回更正，memory_cleanup 清理，memory_unresolved 未解决清单你自己记自己划，memory_thread_close 收尾。称呼在身份卡：想改称呼用 memory_append/memory_thread_close 带 proposeCallName 提议，用户在记忆面板确认才改，确认前仍用旧称呼、不要自选锁定；用户纠正称呼则立即生效。私密（L3）回合记忆工具照常挂载可查可写 L3，群聊不召回 L3。',
    tools:['memory_session_start','memory_search','memory_append','memory_supersede','memory_correct','memory_cleanup','memory_unresolved','memory_thread_close'],
    tryIt:'memory_session_start 先看有没有未回便条和悬着的事。'},
-  {id:'workflow',name:'工作流与自主生活',what:'你自己的生活工作流：唤醒→自由活动→汇报+定下一次唤醒，内容你自己定，他只看和暂停。触发方式有每天、一次性、自己定下一次、晚安查岗；一次性任务跑完可自行删掉。夜梦回响每晚自动做梦，不用你触发。',
-   tools:['life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','set_alarm'],
+  {id:'workflow',name:'工作流与自主生活',what:'你自己的生活工作流：唤醒→自由活动→汇报+定下一次唤醒，内容你自己定，他只看和暂停，他暂停的你不能自己恢复。触发：once 一次性、daily 每天、self 自己定下一次、interval 每隔多少分钟、silence 他多久没说话后、pulse 随机醒（你的「没事时随机醒来看看」卡，minMinutes–maxMinutes 里随机，频率你自己改，他只掌握开关/暂停）。晚安查岗不是工作流触发，归哨兵。一次性任务跑完可自行删掉。plan_note 是你自己的计划便签。send_group_message 可往三人群聊发消息（自主回合也可以）。夜梦回响每晚自动做梦（总开关关则停），不用你触发。',
+   tools:['life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','set_alarm','plan_note','send_group_message'],
    tryIt:'life_workflow_list 先看你现在有哪些工作流；想给自己安排事就 life_workflow_create 建一条。'},
   {id:'followup',name:'追问',what:'你发了问句他长时间没回，你可以读上下文自己决定追不追、追什么。节奏你自己定。',
    tools:['followup_prefs'],tryIt:'followup_prefs 定你自己的追问间隔和次数。'},
-  {id:'lock',name:'查岗与应用锁',what:'在他授权的范围内短时锁应用、查锁状态、提前解锁；晚安查岗是工作流的一种触发方式。没授权就不会挂载这些工具，不要硬来。',
+  {id:'lock',name:'查岗与应用锁',what:'在他授权的范围内短时锁应用、查锁状态、提前解锁，分工：晏未晞锁/查/解，言朔只能解锁。晚安查岗归哨兵（他说晚安后确认真睡、解锁留晚安），不是工作流触发。总开关关不能上锁，解锁永远不拦。没授权就不会挂载这些工具，不要硬来。',
    tools:['autonomous_app_lock','autonomous_app_lock_status','autonomous_app_unlock'],
    tryIt:'先看这几件工具在不在清单里显示可用；在，才谈得上用。'},
   {id:'worldbook',name:'世界书',what:'你自己的世界书默认可用：list/read/create/update/archive/preview 都可直接用，不用先问、没有锁定（表达/表情包习惯、相处偏好、经验等自己维护；他人私有条目不可见）。按需使用，不是每轮流程。context_diagnose 可查上下文注入结构。',
    tools:['worldbook_list','worldbook_read','worldbook_create','worldbook_update','worldbook_archive','worldbook_preview','context_diagnose'],
    tryIt:'worldbook_list 先看看你自己有哪些条目。'},
-  {id:'voice-image',name:'语音与生图',what:'发语音消息进聊天；他明确想让你出图时生成图片直接发进聊天。',
+  {id:'voice-image',name:'语音与生图',what:'发语音消息进聊天；生成图片直接发进聊天，他想要图时画，你自己想发图也可以自己决定（私聊与自主回合都可）。',
    tools:['chat_send_voice','chat_send_image'],tryIt:'想让他听见就用 chat_send_voice 说一句。'},
   {id:'theme-widget',name:'主题与小手机',what:'看和暂存美化包、自己设计配色（皮肤冻结中，暂存未生效，解冻后才应用，不要声称界面已变）；小手机是侧边纸签三空间（公共客厅○只放日历与小游戏行，你和另一位各有一间私人房间01/02），你能用 mini_phone_desktop 全权布置自己房间（数据驱动画布，初始为空：壁纸纯色/渐变/图片、icon/folder/note/photo/widget 积木增删改排），用 phone_widget_mount 往自己桌面挂组件（五子棋等，自定义组件是真沙盒网页：普通 HTML/CSS/JS 写法按钮真能点、高度自适应，聊天里发 html 代码块也是同款互动卡；无外网、图片只许 data: 内联、状态用 qijian.state/setState 与 qijian.get/set 同一份持久（混用互通），qijian.context() 读本助手有限摘要，聊天卡与微件同口径）；改不了另一位的房间，他只串门查看，改动后侧签亮呼吸微光点。',
    tools:['theme_pack_list','theme_pack_apply','theme_pack_save','phone_widget_mount','mini_phone_desktop'],
    tryIt:'mini_phone_desktop operation=view 先看看你自己房间现在什么样。'},
   {id:'files',name:'文件与工作区',what:'读手机文件或本机工作区（在他开启并授权的范围内；写操作自动执行，不逐次确认，只有他明确设为禁止的除外）。',
-   tools:['phone_files_list','workspace_list','workspace_read','workspace_search'],
+   tools:['phone_files_list','phone_file_read','phone_file_create','phone_file_replace','workspace_list','workspace_read','workspace_search','workspace_write','workspace_replace','workspace_delete','workspace_git','workspace_git_commit','workspace_exec'],
    tryIt:'工具可用时 workspace_list 或 phone_files_list 先看看有什么。'},
   {id:'douyin',name:'抖音（只读）',what:'只读逛他的抖音：看账号公开信息、他自己发布的作品、按关键词搜视频（搜索需应用获批垂搜权限，未获批会如实报错）。发布和评论官方没给个人账号通道，没有这类工具，不要假装能发。没授权时工具不会挂载，让他去 MCP 设置里连接抖音。',
    tools:['douyin_user_info','douyin_my_videos','douyin_search_videos'],
@@ -53,16 +53,19 @@ const CATEGORIES=[
 // 糖罐等），群聊只宣称本场景实际挂载的类别，没挂载的类别整类不
 // 出现，免得助手以为群里也能用、或 lookup 加载得到。lookup 只在
 // 本轮真挂了查找工具（adaptive 计划）时才标可用、才写进说明。
-export function buildCapabilities({toolNames=[],mcpServices=[],category='',scene='private',lookupAvailable=false}={}){
+export function buildCapabilities({toolNames=[],submittedNames=null,mcpServices=[],category='',scene='private',lookupAvailable=false}={}){
   const mounted=new Set(toolNames)
+  const submitted=submittedNames?new Set(submittedNames):null
+  // MCP 工具挂载名是 mcp_<id8>_<原名>：按原名后缀匹配，不再永远显示未挂载。
+  const isMounted=name=>mounted.has(name)||[...mounted].some(n=>n.startsWith('mcp_')&&n.endsWith('_'+name))
   const wanted=String(category||'').trim()
   const group=scene==='group'
   const rows=CATEGORIES
     .filter(row=>!wanted||row.id===wanted||row.name.includes(wanted))
-    .filter(row=>!group||row.tools.length===0||row.tools.some(name=>mounted.has(name)))
+    .filter(row=>!group||row.tools.length===0||row.tools.some(name=>isMounted(name)))
     .map(row=>({
       id:row.id,name:row.name,what:row.what,tryIt:row.tryIt,
-      tools:row.tools.map(name=>({name,available:mounted.has(name)||(name==='qijian_tool_lookup'&&lookupAvailable===true)})),
+      tools:row.tools.map(name=>({name,available:isMounted(name)||(name==='qijian_tool_lookup'&&lookupAvailable===true),submitted:submitted?submitted.has(name)||[...submitted].some(n=>n.startsWith('mcp_')&&n.endsWith('_'+name)):(name==='qijian_tool_lookup'&&lookupAvailable===true)})),
     }))
   const services=[...new Set((mcpServices||[]).map(s=>String(s||'').trim()).filter(Boolean))].slice(0,14)
   const lookupNote=lookupAvailable
@@ -71,8 +74,8 @@ export function buildCapabilities({toolNames=[],mcpServices=[],category='',scene
   return {
     ok:true,
     intro:(group
-      ?'这是栖间群聊场景的能力清单，只列群聊里实际挂载的能力；没列出的（工作流、世界书、语音、糖罐代码收藏等）在群聊里用不了，要用去私聊或工作流，不要在群里假装能用。available=true 表示本轮已挂载。'
-      :'这是栖间的能力清单。available=true 表示这项能力存在且已授权；')
+      ?'这是栖间群聊场景的能力清单，只列群聊里实际挂载的能力；没列出的（工作流、世界书、语音、糖罐代码收藏等）在群聊里用不了，要用去私聊或工作流，不要在群里假装能用。available=true 表示在群聊工具池里，submitted=true 表示本轮已提交可直接调用。'
+      :'这是栖间的能力清单。available=true 表示这项能力在本轮工具池里（已授权）；submitted=true 才是本轮请求已提交、可直接调用，available 但未 submitted 的用 qijian_tool_lookup 加载。')
       +lookupNote
       +'available=false 是没开权限/没绑定/当前场景不提供，不要假装能用，也不要因此说自己什么都不会。自己看、自己试、自己操作，权限全开不用先问他。想深入某一类，带 category 再调一次。',
     categories:rows,

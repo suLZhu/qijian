@@ -37,7 +37,8 @@ function initial() {
     traces: [], // 探索痕迹回流：{at,kind,text}
     routines: [], // 每日自定闹钟（旧工作流迁移/助手自定）：{id,name,instruction,time,days,lastFiredDay,retryAt,sourceWorkflowId}
     workflows: [], // 助手自己定的生活工作流（哨兵内核执行）：{id,name,steps,trigger,nextWakeAt,nextWakeReason,paused,lastRunAt,runs}
-    followup: { afterMinutes: 180, maxTimes: 2, seen: {} }, // 追问（独立机制）：问句未回的间隔/次数助手自定
+    followup: { afterMinutes: 180, maxTimes: 2, seen: {}, userLocked: false, restoreMaxTimes: 0 }, // 追问（独立机制）：间隔/次数助手自定，他关掉则锁定助手不能自开
+    planNote: { text: '', updatedAt: 0 }, // 助手自己的计划便签（旧 proactive plan_note 迁入）
   }
 }
 function normalized(raw) {
@@ -71,7 +72,7 @@ function normalized(raw) {
     })).filter(st => st.text) : defaultWorkflowSteps(w),
     trigger: normalizeWorkflowTrigger(w.trigger),
     nextWakeAt: stamp(w.nextWakeAt), nextWakeReason: clean(w.nextWakeReason, 300),
-    paused: w.paused === true, lastRunAt: stamp(w.lastRunAt), createdAt: stamp(w.createdAt), updatedAt: stamp(w.updatedAt),
+    paused: w.paused === true, pausedByUser: w.pausedByUser === true, lastRunAt: stamp(w.lastRunAt), createdAt: stamp(w.createdAt), updatedAt: stamp(w.updatedAt),
     description: clean(w.description, 600), source: ['assistant','user','migrated'].includes(w.source) ? w.source : 'assistant',
     // 唯一源 ID（收敛②）：旧工作流/routine/checkpoint 直迁时写入，
     // 重复迁移与双轨抑制都按它认人，不靠名字/时间猜。
@@ -95,9 +96,12 @@ function normalized(raw) {
     })) : [],
   })) : []
   const fu = a.followup || {}
+  p.planNote = { text: clean(a.planNote?.text, 1000), updatedAt: stamp(a.planNote?.updatedAt) }
   p.followup = {
     afterMinutes: Math.max(15, Math.min(7 * 24 * 60, Math.round(Number(fu.afterMinutes) || 180))),
     maxTimes: Math.max(0, Math.min(10, Math.round(Number.isFinite(fu.maxTimes) ? fu.maxTimes : 2))),
+    userLocked: fu.userLocked === true,
+    restoreMaxTimes: Math.max(0, Math.min(10, Math.round(Number(fu.restoreMaxTimes) || 0))),
     // seen 读侧不盲截断：超上限走 pruneFollowupSeen 保墓碑（P2）。
     seen: fu.seen && typeof fu.seen === 'object' ? pruneFollowupSeen(Object.fromEntries(Object.entries(fu.seen)
       .filter(([k, v]) => k && v && (stamp(v.lastAt) || stamp(v.retryAt) || stamp(v.decidedAt))).map(([k, v]) => [String(k).slice(0, 180),
@@ -165,10 +169,26 @@ function migratedWorkflowFor(life, sourceId, legacyIds = []) {
 }
 function routineLegacyIds(r) { return ['legacy-routine-' + (r?.id || r?.time)] }
 function checkpointLegacyIds(c) { return ['legacy-checkpoint-' + stamp(c?.wakeAt)] }
+export const WORKFLOW_TRIGGER_TYPES = Object.freeze(['once', 'daily', 'self', 'interval', 'silence', 'pulse'])
+const minsIn = (v, lo, hi, fallback = 0) => Number.isFinite(v) && v > 0 ? Math.max(lo, Math.min(hi, Math.round(v))) : fallback
 function normalizeWorkflowTrigger(t) {
-  const type = ['once', 'daily', 'self', 'sentinel'].includes(t?.type) ? t.type : 'self'
+  // 假 sentinel 触发已删：存量 sentinel 卡转 self（nextWakeAt 保留），查岗归哨兵状态机。
+  const type = WORKFLOW_TRIGGER_TYPES.includes(t?.type) ? t.type : 'self'
+  let minMinutes = minsIn(t?.minMinutes, 5, 1440, 35)
+  let maxMinutes = minsIn(t?.maxMinutes, 5, 1440, 110)
+  if (maxMinutes < minMinutes) [minMinutes, maxMinutes] = [maxMinutes, minMinutes]
   return { type, time: /^([01]\d|2[0-3]):[0-5]\d$/.test(t?.time || '') ? t.time : '',
-    days: Array.isArray(t?.days) ? [...new Set(t.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [] }
+    days: Array.isArray(t?.days) ? [...new Set(t.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [],
+    intervalMinutes: minsIn(t?.intervalMinutes, 5, 30 * 24 * 60, 0),
+    silenceMinutes: minsIn(t?.silenceMinutes, 5, 30 * 24 * 60, 0),
+    minMinutes, maxMinutes }
+}
+export const RANDOM_WAKE_ID = 'random-wake'
+export const RANDOM_WAKE_SOURCE = 'pulse:random-wake'
+export const isRandomWakeCard = w => w?.trigger?.type === 'pulse' || w?.sourceId === RANDOM_WAKE_SOURCE
+export function randomWakeDelayMs(trigger, random = Math.random) {
+  const t = normalizeWorkflowTrigger({ ...trigger, type: 'pulse' })
+  return Math.floor(t.minMinutes + clamp(random(), 1) * (t.maxMinutes - t.minMinutes)) * MIN
 }
 export function defaultWorkflowSteps(w = {}) {
   return [
@@ -184,7 +204,12 @@ export function lifeStateForRestore(raw, now = Date.now()) {
   try { parsed = typeof raw === 'string' ? JSON.parse(raw) : raw } catch { throw new Error('自主生活备份格式无效') }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('自主生活备份格式无效')
   const life = normalized(parsed)
-  if (life.checkpoint && life.checkpoint.wakeAt <= now && !life.checkpoint.pausedMs) life.checkpoint = null
+  if (life.checkpoint && life.checkpoint.wakeAt <= now && !life.checkpoint.pausedMs) {
+    appendExecution(life, { source: 'checkpoint', status: 'failed', id: 'checkpoint',
+      name: life.checkpoint.goal || life.checkpoint.reason || '自定闹钟',
+      summary: '恢复备份时这条闹钟已过期，未补跑，已留记录（不静默丢）' }, now)
+    life.checkpoint = null
+  }
   if (['watching', 'chaining'].includes(life.sentinel.state)) {
     life.sentinel.state = 'daily'; life.sentinel.nextCheckAt = 0; life.sentinel.pausedMs = 0
   }
@@ -199,7 +224,19 @@ export function lifeStateForRestore(raw, now = Date.now()) {
   for (const w of life.workflows) {
     // 备份里的认领租约不复活：恢复后没有正在跑的回合。
     w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.claimToken = ''; w.gateDeferStreak = 0; w.deferred = false
-    if (w.nextWakeAt && w.nextWakeAt <= now) w.nextWakeAt = w.trigger.type === 'daily' ? workflowDailyNextAt(w, now) : 0
+    if (w.nextWakeAt && w.nextWakeAt <= now && !w.paused) {
+      // 过期不僵尸：周期类按自己节奏重排；一次性/自定暂停并留记录，他手动恢复才跑。
+      if (w.trigger.type === 'daily') w.nextWakeAt = workflowDailyNextAt(w, now)
+      else if (w.trigger.type === 'pulse') w.nextWakeAt = now + randomWakeDelayMs(w.trigger)
+      else if (w.trigger.type === 'interval' && w.trigger.intervalMinutes) w.nextWakeAt = now + w.trigger.intervalMinutes * MIN
+      else if (w.trigger.type === 'silence' && w.trigger.silenceMinutes) w.nextWakeAt = now + w.trigger.silenceMinutes * MIN
+      else {
+        w.nextWakeAt = 0; w.paused = true
+        w.runs = [...w.runs, { at: now, summary: '恢复备份时已过期，已暂停（不补跑）；手动恢复可重新排程', toolCalls: 0, nextWakeAt: 0, trial: false, failed: false }].slice(-10)
+        appendExecution(life, { source: 'workflow', status: 'silent', id: w.id, name: w.name,
+          summary: '恢复备份时已过期，已暂停并留记录，未静默变僵尸' }, now)
+      }
+    }
   }
   life.followup.seen = {}
   return life
@@ -235,28 +272,6 @@ function save(id, state, storage) {
 }
 
 // ── 自定闹钟：睡前/每轮结束写检查点，醒来带着理由 ─────────────────────
-export function setCheckpoint(id, { goal, state, stopCondition, wakeAt, wakeInMinutes, reason } = {}, now = Date.now(), storage = fallbackStorage()) {
-  const at = stamp(wakeAt) || (Number.isFinite(wakeInMinutes) && wakeInMinutes > 0 ? now + Math.min(wakeInMinutes, 7 * 24 * 60) * MIN : 0)
-  if (!at || at <= now) return null
-  const life = readLife(id, storage)
-  life.checkpoint = { goal: clean(goal, 200), state: clean(state, 200), stopCondition: clean(stopCondition, 200), wakeAt: at, reason: clean(reason, 200), setAt: now, pausedMs: life.checkpoint?.pausedMs ? at - now : 0, failures: 0 }
-  return save(id, life, storage) ? life.checkpoint : null
-}
-export function dueCheckpoint(id, now = Date.now(), storage = fallbackStorage()) {
-  const life = readLife(id, storage), c = life.checkpoint
-  // 已迁成工作流的 checkpoint 不再走旧轨（同源双轨禁止）；容量满
-  // 未迁的才保留旧轨执行，不静默丢任务。
-  if (c && migratedWorkflowFor(life, legacyCheckpointSourceId(c), checkpointLegacyIds(c))) return null
-  return c && !c.pausedMs && c.wakeAt <= now ? c : null
-}
-export function consumeCheckpoint(id, now = Date.now(), storage = fallbackStorage()) {
-  const life = readLife(id, storage), c = life.checkpoint
-  if (!c || c.pausedMs || c.wakeAt > now) return null
-  if (migratedWorkflowFor(life, legacyCheckpointSourceId(c), checkpointLegacyIds(c))) return null
-  life.checkpoint = null
-  save(id, life, storage)
-  return c
-}
 export function peekCheckpoint(id, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage), c = life.checkpoint
   if (c && migratedWorkflowFor(life, legacyCheckpointSourceId(c), checkpointLegacyIds(c))) return null
@@ -386,42 +401,6 @@ export function dueRoutines(id, now = Date.now(), storage = fallbackStorage(), t
     return at > 0 && at <= now && !(r.retryAt > now)
   })
 }
-export function addRoutine(id, routine = {}, storage = fallbackStorage()) {
-  const life = readLife(id, storage)
-  const entry = { id: clean(routine.id, 120) || ('routine-' + (clean(routine.sourceWorkflowId, 100) || Date.now())),
-    name: clean(routine.name, 80), instruction: clean(routine.instruction, 600), time: routine.time,
-    days: Array.isArray(routine.days) ? routine.days : [], lastFiredDay: '', retryAt: 0, failures: 0,
-    sourceWorkflowId: clean(routine.sourceWorkflowId, 120) }
-  if (!entry.instruction || !/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.time || '')) return null
-  const at = life.routines.findIndex(r => r.id === entry.id || (entry.sourceWorkflowId && r.sourceWorkflowId === entry.sourceWorkflowId))
-  if (at >= 0) life.routines[at] = { ...entry, lastFiredDay: life.routines[at].lastFiredDay, paused: life.routines[at].paused, resumeAfter: life.routines[at].resumeAfter, failures: life.routines[at].failures || 0 }
-  else { if (life.routines.length >= 20) return null; life.routines.push(entry) }
-  return save(id, life, storage) ? entry : null
-}
-// ── 闹钟可见可查可取消（工作流模块列表的数据源）──────────────────────
-export function listAlarms(id, now = Date.now(), storage = fallbackStorage(), timeZone) {
-  const life = readLife(id, storage), rows = []
-  if (life.checkpoint && !migratedWorkflowFor(life, legacyCheckpointSourceId(life.checkpoint), checkpointLegacyIds(life.checkpoint))) rows.push({ kind: 'checkpoint', id: 'checkpoint', wakeAt: life.checkpoint.wakeAt,
-    reason: life.checkpoint.reason || life.checkpoint.goal || '', goal: life.checkpoint.goal, state: life.checkpoint.state,
-    stopCondition: life.checkpoint.stopCondition, setAt: life.checkpoint.setAt,
-    paused: !!life.checkpoint.pausedMs, remainingMs: life.checkpoint.pausedMs,
-    status: life.checkpoint.pausedMs ? '已取消' : life.checkpoint.wakeAt <= now ? '已到期，等待唤醒' : '等待中' })
-  for (const r of life.routines) { if (migratedWorkflowFor(life, legacyRoutineSourceId(r), routineLegacyIds(r))) continue; const at = routineNextAt(r, now, timeZone)
-    rows.push({ kind: 'routine', id: r.id, wakeAt: at, time: r.time, days: r.days, name: r.name,
-      reason: r.instruction, lastFiredDay: r.lastFiredDay, paused: r.paused,
-      status: r.paused ? '已取消' : r.retryAt > now ? '失败退避，稍后重试（已连败 ' + (r.failures || 0) + ' 次）' : at && at <= now ? '已到期，等待唤醒' : '等待中' }) }
-  if (life.sentinel.nextCheckAt || life.sentinel.pausedMs) rows.push({ kind: 'sentinel', id: 'sentinel', wakeAt: life.sentinel.nextCheckAt,
-    reason: '哨兵查岗下一次检查', paused: !!life.sentinel.pausedMs, remainingMs: life.sentinel.pausedMs, status: life.sentinel.pausedMs ? '已取消' : life.sentinel.state === 'sleeping' ? '已确认睡着' : '查岗中' })
-  return rows.sort((a, b) => (a.wakeAt || Infinity) - (b.wakeAt || Infinity))
-}
-export function cancelAlarm(id, kind, alarmId, storage = fallbackStorage()) {
-  const life = readLife(id, storage)
-  if (kind === 'checkpoint') { if (!life.checkpoint) return false; life.checkpoint = null }
-  else if (kind === 'routine') { const n = life.routines.length; life.routines = life.routines.filter(r => r.id !== alarmId); if (life.routines.length === n) return false }
-  else if (kind === 'sentinel') { if (!life.sentinel.pausedMs && !life.sentinel.nextCheckAt && !['watching','chaining'].includes(life.sentinel.state)) return false; life.sentinel.nextCheckAt = 0; life.sentinel.pausedMs = 0; life.sentinel.state = 'daily'; life.sentinel.stoppedByUser = true; life.sentinel.stoppedAt = Date.now() }
-  else return false
-  return save(id, life, storage)
-}
 // Cancel keeps the user's configuration. Resume never executes a missed wake.
 export function setAlarmPaused(id, kind, alarmId, pause, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage)
@@ -519,28 +498,6 @@ export function wakeDeferredAlarms(id, now = Date.now(), storage = fallbackStora
   if (woken.checkpoint || woken.routines.length || woken.workflows.length) save(id, life, storage)
   return woken
 }
-// routine/checkpoint 同到期合并一轮（P2 双回合去重）：调用方用
-// plan 取同轮到期集合、一个回合里一起处理，settle 一次确认/退避，
-// 不再 routine 一轮、checkpoint 又一轮双烧量。
-export function planDueAlarmRound(id, now = Date.now(), storage = fallbackStorage()) {
-  const checkpoint = peekCheckpoint(id, now, storage)
-  const routines = dueRoutines(id, now, storage)
-  return { checkpoint, routines, due: Boolean(checkpoint || routines.length),
-    combined: Boolean(checkpoint && routines.length) }
-}
-export function settleDueAlarmRound(id, round, ok, now = Date.now(), storage = fallbackStorage()) {
-  if (!round) return false
-  const routineIds = (round.routines || []).map(r => r.id)
-  if (ok) {
-    if (round.checkpoint) ackCheckpoint(id, round.checkpoint, storage)
-    if (routineIds.length) markRoutinesFired(id, routineIds, now, storage)
-  } else {
-    if (round.checkpoint) failCheckpoint(id, round.checkpoint, now, storage)
-    if (routineIds.length) failRoutines(id, routineIds, now, storage)
-  }
-  return true
-}
-
 // ── 晚安识别与哨兵状态机 ────────────────────────────────────────────────
 // 引用/讨论中的「晚安/别查」不登记（P2）：转述别人的话、问
 // 意思、举例、假设句都不是他本人现在要睡/要停查。先剥引用段
@@ -573,8 +530,17 @@ export function detectStopCheck(text) {
 }
 
 // 事件驱动：返回 {life, action} action ∈ null|'check'|'lock'|'unlock-goodnight'|'morning'|'resolved'
+export const SENTINEL_WATCH_MAX_MS = 18 * HOUR
+export function sentinelExpired(sentinel, now = Date.now()) {
+  return ['watching', 'chaining'].includes(sentinel?.state) && sentinel.goodnightAt > 0 &&
+    now - sentinel.goodnightAt > SENTINEL_WATCH_MAX_MS
+}
 export function sentinelEvent(id, event = {}, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage), s = life.sentinel
+  // watching 不无限挂：超过一夜的晚安自动过期，几天前的晚安开闸不触发锁。
+  if (sentinelExpired(s, now) && event.type !== 'goodnight') {
+    s.state = 'daily'; s.nextCheckAt = 0; s.checks = 0
+  }
   let action = null
   const bump = (care, jealousy, control) => {
     life.drives.care = clamp(life.drives.care + care, 100)
@@ -645,14 +611,14 @@ export function sentinelEvent(id, event = {}, now = Date.now(), storage = fallba
 }
 export function sentinelDue(id, now = Date.now(), storage = fallbackStorage()) {
   const s = readLife(id, storage).sentinel
-  return ['watching', 'chaining'].includes(s.state) && s.nextCheckAt > 0 && s.nextCheckAt <= now
+  return !sentinelExpired(s, now) && ['watching', 'chaining'].includes(s.state) && s.nextCheckAt > 0 && s.nextCheckAt <= now
 }
 // 双助手协调：同一时刻只许一位查岗执法，防双锁双查。
 // duty 选择按锁权限（P1-12）：能锁的人（晏未晞）优先值班，言朔
 // 先说晚安也不抢 duty 导致整夜只提醒不上锁；都没锁权限才按
 // goodnightAt 最早者。options.eligible(id) 可再按闸过滤（P1-13）。
 export function claimSentinelDuty(ids, now = Date.now(), storage = fallbackStorage(), options = {}) {
-  let active = ids.filter(id => ['watching', 'chaining'].includes(readLife(id, storage).sentinel.state))
+  let active = ids.filter(id => { const sen = readLife(id, storage).sentinel; return !sentinelExpired(sen, now) && ['watching', 'chaining'].includes(sen.state) })
   if (typeof options?.eligible === 'function') active = active.filter(id => options.eligible(id))
   if (!active.length) return ''
   const goodnightAt = id => readLife(id, storage).sentinel.goodnightAt || Infinity
@@ -692,9 +658,6 @@ export function recordProactiveSent(id, now = Date.now(), storage = fallbackStor
   save(id, life, storage)
   return life.proactive
 }
-export function recordUserReply(id, now = Date.now(), storage = fallbackStorage()) {
-  return sentinelEvent(id, { type: 'user-return' }, now, storage).life.proactive
-}
 
 // ── 探索痕迹回流 ────────────────────────────────────────────────────────
 export function recordTrace(id, { kind, text } = {}, now = Date.now(), storage = fallbackStorage()) {
@@ -725,11 +688,11 @@ export const OWN_TIME_PERMISSION = [
   '这是你的自由时间（own-time），不是任务。你可以去论坛、小游戏等已连接的地方自己玩、自己探索：可以发帖、回帖、玩游戏、刷到有趣的就回来分享。没人理也没关系，不用请示，不用汇报流程。',
   '想他了就找他，找他本身就是内容；可以自然聊天、分享探索或选择安静，表达长短自定，不必报告每一步。',
   '结束前自行决定是否需要用 set_alarm 定下次醒来的时间并写明理由（比如查岗再看一眼、早上查天气提醒穿衣、论坛帖子有人回了去看）。早上天气问候也由你自己定闹钟完成。',
-  '两位助手可以在群聊里交流几句互相沟通。边界只有：免打扰时段、每日上限、紧急应用不锁、他说别查就立即停。闸内你自由，甚至可以管他。',
+  '想在三人群聊里说话用 send_group_message（他和另一位都看得见）；计划便签用 plan_note 读/写。你的「没事时随机醒来看看」卡在工作流里，频率范围你用 life_workflow_update 改 minMinutes/maxMinutes，他只掌握开关和暂停。边界只有：总开关、免打扰时段、每日上限、紧急应用不锁、他说别查就立即停、他暂停的你不能自己恢复。闸内你自由，甚至可以管他。',
 ].join('')
 
 // ── 新想法主动消息：1 小时没找他就到期，醒来把想法落对话框，打开可见 ──
-// 防刷屏：仍过 proactiveGate（连发 5 条未回暂停 2 小时），没新想法安静（IDEA_PERMISSION）。
+// 防刷屏：仍过 proactiveGate（连发 5 条未回暂停 2 小时），没新想法安静。
 export function ideaDue(id, lastUserAt, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage)
   const awayMs = lastUserAt > 0 ? now - lastUserAt : 0
@@ -740,30 +703,6 @@ export function ideaDue(id, lastUserAt, now = Date.now(), storage = fallbackStor
     checkpoint: life.checkpoint,
   }
 }
-export const IDEA_PERMISSION = '如果你这段时间探索或思考后有了新想法（结合你们聊过的事、他的近况、你看到的东西），就主动发一条消息告诉他，像朋友想起一件事顺手分享，不要模板问候、不要汇报流程、不要编造没发生的事。没有新想法就安静。'
-
-// ── 用户自己设定（自主生活面板新建/编辑）──────────────────────────────
-export function setSentinelCheck(id, minutes, now = Date.now(), storage = fallbackStorage()) {
-  const mins = Math.max(1, Math.min(24 * 60, Math.round(Number(minutes) || 0)))
-  if (!mins) return null
-  const life = readLife(id, storage)
-  if (life.sentinel.pausedMs) { life.sentinel.pausedMs = mins * MIN; return save(id, life, storage) ? life.sentinel : null }
-  life.sentinel.state = 'watching'; life.sentinel.goodnightAt = life.sentinel.goodnightAt || now
-  life.sentinel.stoppedByUser = false; life.sentinel.nextCheckAt = now + mins * MIN
-  return save(id, life, storage) ? life.sentinel : null
-}
-export function updateRoutine(id, routineId, patch = {}, storage = fallbackStorage()) {
-  const life = readLife(id, storage)
-  const at = life.routines.findIndex(r => r.id === routineId)
-  if (at < 0) return null
-  const next = { ...life.routines[at], name: clean(patch.name ?? life.routines[at].name, 80),
-    instruction: clean(patch.instruction ?? life.routines[at].instruction, 600),
-    time: patch.time || life.routines[at].time,
-    days: Array.isArray(patch.days) ? patch.days : life.routines[at].days, retryAt: 0, failures: 0 }
-  if (!next.instruction || !/^([01]\d|2[0-3]):[0-5]\d$/.test(next.time)) return null
-  life.routines[at] = next
-  return save(id, life, storage) ? next : null
-}
 
 // ── 生活工作流：助手自己定、哨兵内核执行、用户只看和暂停 ────────────────
 // 骨架三步（唤醒→自由活动→汇报+定下一次唤醒），内容完全自由：
@@ -771,7 +710,7 @@ export function updateRoutine(id, routineId, patch = {}, storage = fallbackStora
 export const LIFE_WORKFLOW_PERMISSION = [
   '这是你自己的生活工作流，到点触发把你唤醒。中间是你的自由活动：不规定你逛什么、玩什么，也不规定你回来回几个字。',
   '想做的事记得调用工具去真做（论坛、小游戏、联网搜索、已连接的 MCP 都可以），不要只在脑子里想，也不要假装做过。',
-  '活动结束、汇报之前，你必须自己决定：需不需要下一次主动唤醒？需要就用 life_workflow_update 给这条工作流写 nextWakeInMinutes 和 nextWakeReason（下次醒来想干什么）；不需要就写 nextWakeInMinutes:0。没写就当不需要，不会替你续。',
+  '活动结束、汇报之前，你必须自己决定：需不需要下一次主动唤醒？需要就用 life_workflow_update 给这条工作流写 nextWakeInMinutes 和 nextWakeReason（下次醒来想干什么）；不需要就写 nextWakeInMinutes:0。没写就当不需要，不会替你续。例外：daily/interval/silence/随机醒卡按自己的触发自动排下一次。触发方式：once 一次性、daily 每天、interval 每隔多少分钟、silence 他多久没说话后、pulse 随机醒（minMinutes–maxMinutes 里随机，频率你自己改）；他暂停的工作流你不能自己恢复。',
 ].join('')
 export function workflowDailyNextAt(workflow, now = Date.now(), timeZone) {
   const t = workflow?.trigger
@@ -795,26 +734,40 @@ export function workflowDailyNextAt(workflow, now = Date.now(), timeZone) {
 }
 function workflowFromInput(input = {}, now = Date.now(), existing = null) {
   const trigger = normalizeWorkflowTrigger(input.trigger ?? existing?.trigger)
+  const timeZone = input.timeZone || existing?.timeZone
   let nextWakeAt = existing?.nextWakeAt || 0
   if (Number.isFinite(input.nextWakeInMinutes)) {
     nextWakeAt = input.nextWakeInMinutes > 0 ? now + Math.min(input.nextWakeInMinutes, 30 * 24 * 60) * MIN : 0
   } else if (stamp(input.nextWakeAt)) nextWakeAt = stamp(input.nextWakeAt)
-  else if (!existing && trigger.type === 'daily') nextWakeAt = workflowDailyNextAt({ trigger }, now)
-  else if (existing && input.trigger && trigger.type === 'daily' && !nextWakeAt) nextWakeAt = workflowDailyNextAt({ trigger }, now)
+  else if (trigger.type === 'daily' && (!existing || input.trigger)) {
+    // daily 编辑立即按新时刻重算下一次（带配置时区），不保留旧 nextWakeAt。
+    nextWakeAt = workflowDailyNextAt({ trigger }, now, timeZone)
+  } else if (!existing && trigger.type === 'interval' && trigger.intervalMinutes) nextWakeAt = now + trigger.intervalMinutes * MIN
+  else if (!existing && trigger.type === 'silence' && trigger.silenceMinutes) nextWakeAt = now + trigger.silenceMinutes * MIN
+  else if (!existing && trigger.type === 'pulse') nextWakeAt = now + randomWakeDelayMs(trigger)
+  else if (existing && input.trigger && trigger.type === 'pulse' && !existing.paused) {
+    // 助手改随机范围：下一次落在新范围内就保留，落在范围外按新范围重掷。
+    const lo = now + trigger.minMinutes * MIN, hi = now + trigger.maxMinutes * MIN
+    if (!nextWakeAt || nextWakeAt < lo || nextWakeAt > hi) nextWakeAt = now + randomWakeDelayMs(trigger)
+  }
   const steps = Array.isArray(input.steps) && input.steps.length
     ? input.steps.slice(0, 8).map(st => ({ kind: ['wake', 'free', 'report'].includes(st?.kind) ? st.kind : 'free', text: clean(st?.text, 600) })).filter(st => st.text)
     : existing?.steps?.length ? existing.steps : defaultWorkflowSteps(input)
+  // 他暂停的是硬边界：助手 update 写 paused:false 也解不开，只有他本人恢复。
+  const paused = existing?.pausedByUser && input.byUser !== true
+    ? true
+    : input.paused !== undefined ? input.paused === true : existing?.paused === true
   return {
     id: existing?.id || clean(input.id, 120) || ('life-wf-' + now.toString(36) + Math.random().toString(36).slice(2, 8)),
     name: clean(input.name ?? existing?.name, 80), steps, trigger, nextWakeAt,
     nextWakeReason: clean(input.nextWakeReason ?? existing?.nextWakeReason, 300),
-    paused: input.paused !== undefined ? input.paused === true : existing?.paused === true,
+    paused, pausedByUser: existing?.pausedByUser === true && input.byUser !== true
+      ? true : input.byUser === true && paused ? true : existing?.pausedByUser === true && paused,
     description: clean(input.description ?? existing?.description, 600),
     source: ['assistant','user','migrated'].includes(input.source) ? input.source : existing?.source || 'assistant',
     sourceId: clean(input.sourceId ?? existing?.sourceId, 180),
     deleteAfterRun: input.deleteAfterRun !== undefined ? input.deleteAfterRun === true : existing?.deleteAfterRun === true,
     lastRunAt: existing?.lastRunAt || 0, createdAt: existing?.createdAt || now, updatedAt: now,
-    // 运行中助手 update 定下一次唤醒不许清掉认领租约（被杀仍可恢复）。
     claimedAt: existing?.claimedAt || 0, claimExpiresAt: existing?.claimExpiresAt || 0,
     claimedWakeAt: existing?.claimedWakeAt || 0, claimToken: existing?.claimToken || '',
     gateDeferStreak: existing?.gateDeferStreak || 0, gateDeferAt: existing?.gateDeferAt || 0, failureStreak: existing?.failureStreak || 0,
@@ -822,6 +775,20 @@ function workflowFromInput(input = {}, now = Date.now(), existing = null) {
     runs: existing?.runs || [],
   }
 }
+// 创建入参校验：不建永不触发的僵尸卡，超限明说不静默钳制。
+export function workflowInputProblem(input = {}) {
+  const trigger = normalizeWorkflowTrigger(input.trigger)
+  if (Number.isFinite(input.nextWakeInMinutes) && input.nextWakeInMinutes > 30 * 24 * 60)
+    return 'nextWakeInMinutes 最多 30 天（43200 分钟），请改小'
+  if (trigger.type === 'daily' && !trigger.time) return 'daily 触发需要 time（HH:MM）'
+  if (trigger.type === 'interval' && !trigger.intervalMinutes) return 'interval 触发需要 intervalMinutes（每隔多少分钟）'
+  if (trigger.type === 'silence' && !trigger.silenceMinutes) return 'silence 触发需要 silenceMinutes（他多久没说话后醒）'
+  if ((trigger.type === 'once' || trigger.type === 'self') &&
+      !(Number.isFinite(input.nextWakeInMinutes) && input.nextWakeInMinutes > 0) && !stamp(input.nextWakeAt))
+    return trigger.type + ' 触发需要 nextWakeInMinutes 定第一次唤醒，不然永远不会触发'
+  return ''
+}
+const countableWorkflows = life => life.workflows.filter(w => !isRandomWakeCard(w)).length
 export function listLifeWorkflows(id, storage = fallbackStorage()) {
   return readLife(id, storage).workflows
 }
@@ -833,7 +800,8 @@ export function createLifeWorkflow(id, input = {}, now = Date.now(), storage = f
   const existing = life.workflows.find(w => (wantedId && w.id === wantedId) ||
     (wantedSource && workflowMatchesLegacySource(w, wantedSource)))
   if (existing) return existing
-  if (life.workflows.length >= LIFE_WORKFLOW_CAPACITY) return null
+  if (workflowInputProblem(input)) return null
+  if (countableWorkflows(life) >= LIFE_WORKFLOW_CAPACITY && !isRandomWakeCard({ trigger: normalizeWorkflowTrigger(input.trigger), sourceId: wantedSource })) return null
   const entry = workflowFromInput(input, now)
   if (!entry.name || !entry.steps.length) return null
   life.workflows.push(entry)
@@ -854,7 +822,7 @@ export function insertMigratedWorkflow(id, input = {}, now = Date.now(), storage
     if (sourceId && already.sourceId !== sourceId) { already.sourceId = sourceId; save(id, life, storage) }
     return { status: 'already', workflow: already, sourceId }
   }
-  if (life.workflows.length >= LIFE_WORKFLOW_CAPACITY)
+  if (countableWorkflows(life) >= LIFE_WORKFLOW_CAPACITY)
     return { status: 'capacity', workflow: null, sourceId, capacity: LIFE_WORKFLOW_CAPACITY }
   const entry = workflowFromInput({ ...input, source: 'migrated' }, now)
   if (!entry.name || !entry.steps.length) return { status: 'invalid', workflow: null, sourceId }
@@ -871,13 +839,19 @@ export function updateLifeWorkflow(id, workflowId, patch = {}, now = Date.now(),
   const life = readLife(id, storage)
   const at = life.workflows.findIndex(w => w.id === workflowId)
   if (at < 0) return null
-  const entry = workflowFromInput(patch, now, life.workflows[at])
+  if (Number.isFinite(patch.nextWakeInMinutes) && patch.nextWakeInMinutes > 30 * 24 * 60) return null
+  const before = life.workflows[at]
+  const entry = workflowFromInput(patch, now, before)
   if (!entry.name || !entry.steps.length) return null
   life.workflows[at] = entry
-  return save(id, life, storage) ? entry : null
+  if (!save(id, life, storage)) return null
+  // 他暂停的助手解不开：回执明说，不假装已恢复。
+  return before.pausedByUser && patch.paused === false && patch.byUser !== true
+    ? { ...entry, pausedByUserBlocked: true } : entry
 }
 export function deleteLifeWorkflow(id, workflowId, storage = fallbackStorage()) {
   const life = readLife(id, storage)
+  if (isRandomWakeCard(life.workflows.find(w => w.id === workflowId))) return false // 随机醒卡只能暂停，不能删
   const n = life.workflows.length
   life.workflows = life.workflows.filter(w => w.id !== workflowId)
   return life.workflows.length !== n && save(id, life, storage)
@@ -885,8 +859,10 @@ export function deleteLifeWorkflow(id, workflowId, storage = fallbackStorage()) 
 export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage)
   const w = life.workflows.find(item => item.id === workflowId)
-  if (!w || w.paused === pause) return false
+  if (!w) return false
+  if (w.paused === pause && Boolean(w.pausedByUser) === pause) return false
   w.paused = pause
+  w.pausedByUser = pause // 面板开关是他本人操作：暂停即硬边界，恢复才解除
   if (!pause) {
     // 手动恢复真恢复（P1-11）：连败清零（failureStreak + runs 尾部
     // 失败标记，免得 daily 恢复后下一次失败立刻再暂停），且必须
@@ -901,8 +877,11 @@ export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), s
     } else if (w.trigger.type === 'daily' && (!w.nextWakeAt || w.nextWakeAt <= now)) {
       w.nextWakeAt = workflowDailyNextAt(w, now)
     } else if (!w.nextWakeAt) {
-      // 从未排程的 once/self/sentinel：恢复即排一次，不假成功。
-      w.nextWakeAt = now + MIN
+      // 从未排程的 once/self/interval/silence/pulse：恢复即按触发排一次，不假成功。
+      w.nextWakeAt = w.trigger.type === 'pulse' ? now + randomWakeDelayMs(w.trigger)
+        : w.trigger.type === 'interval' && w.trigger.intervalMinutes ? now + w.trigger.intervalMinutes * MIN
+        : w.trigger.type === 'silence' && w.trigger.silenceMinutes ? now + w.trigger.silenceMinutes * MIN
+        : now + MIN
     } else if (w.nextWakeAt <= now) {
       // 暂停期间错过的 once/self（残留僵尸）：此前置 0 返回成功
       // 却永不再跑。手动点恢复即明示要它继续，1 分钟后重排并
@@ -919,12 +898,20 @@ export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), s
   w.updatedAt = now
   return save(id, life, storage)
 }
-export function dueLifeWorkflows(id, now = Date.now(), storage = fallbackStorage()) {
-  // 到期检查顺带恢复过期认领租约（被杀的回合退避重试，不静默丢）；
-  // App 现有 tick 调 dueLifeWorkflows 即生效，无需额外接线。
-  // 按到期先后排序：队首不可执行时调用方逐条跳过，不永久阻塞后续。
+export function dueLifeWorkflows(id, now = Date.now(), storage = fallbackStorage(), { lastUserAt = 0 } = {}) {
   recoverExpiredWorkflowClaims(id, now, storage)
-  return readLife(id, storage).workflows
+  const life = readLife(id, storage)
+  let changed = false
+  for (const w of life.workflows) {
+    // silence：他刚说过话就不醒，顺延到沉默时长满再到期。
+    if (!w.paused && w.trigger.type === 'silence' && w.trigger.silenceMinutes &&
+        lastUserAt > 0 && now - lastUserAt < w.trigger.silenceMinutes * MIN &&
+        w.nextWakeAt > 0 && w.nextWakeAt <= now) {
+      w.nextWakeAt = lastUserAt + w.trigger.silenceMinutes * MIN; w.updatedAt = now; changed = true
+    }
+  }
+  if (changed) save(id, life, storage)
+  return life.workflows
     .filter(w => !w.paused && w.nextWakeAt > 0 && w.nextWakeAt <= now)
     .sort((a, b) => a.nextWakeAt - b.nextWakeAt)
 }
@@ -933,29 +920,9 @@ export function dueLifeWorkflows(id, now = Date.now(), storage = fallbackStorage
 // 工作流同轮可继续。退避 5m→10m…封顶 6h，与失败退避同口径；
 // 不删一次性任务、不冒充已执行。
 export function deferLifeWorkflow(id, workflowId, reason = '', now = Date.now(), storage = fallbackStorage()) {
-  const life = readLife(id, storage)
-  const w = life.workflows.find(item => item.id === workflowId)
-  if (!w || w.paused || !w.nextWakeAt || w.nextWakeAt > now) return null
-  let streak = 1
-  for (let i = w.runs.length - 1; i >= 0 && w.runs[i].failed; i--) streak++
-  w.failureStreak = streak; w.updatedAt = now
-  // defer 上限（P1-11）：无会话/认领失败连 defer 到上限就暂停并
-  // 留可见记录，不再永不停刷执行账；手动恢复走 setLifeWorkflowPaused
-  // 真重排。暂停前 deferred 标记清掉，聊天结束不再误唤醒。
-  if (streak >= ALARM_MAX_FAILURES) {
-    w.paused = true; w.pausedByFailure = true; w.nextWakeAt = 0; w.deferred = false
-    w.runs = [...w.runs, { at: now, summary: (clean(reason, 300) || '暂时无法执行') +
-      '；连续 ' + streak + ' 次暂缓，已暂停重试，可在工作流页手动恢复',
-      toolCalls: 0, nextWakeAt: 0, trial: false, failed: true }].slice(-10)
-    appendWorkflowExecution(life,w,'failed',now,w.runs.at(-1))
-    return save(id, life, storage) ? { id: w.id, retryAt: 0, paused: true } : null
-  }
-  const retryAt = now + Math.min(6 * HOUR, 5 * MIN * Math.pow(2, streak - 1))
-  w.nextWakeAt = retryAt; w.deferred = true
-  w.runs = [...w.runs, { at: now, summary: clean(reason, 400) || '暂时无法执行，已退避重试',
-    toolCalls: 0, nextWakeAt: retryAt, trial: false, failed: true }].slice(-10)
-  appendWorkflowExecution(life,w,'failed',now,w.runs.at(-1))
-  return save(id, life, storage) ? { id: w.id, retryAt } : null
+  // 无可用会话/认领失败/正聊天是暂缓不是产出失败：走闸暂缓口径
+  // （不记 failureStreak、不按连败暂停），与投递闸暂缓同一本账。
+  return deferLifeWorkflowForGate(id, workflowId, reason || '暂时无法执行，已暂缓重试', now, storage)
 }
 // 认领租约时长：带工具的自由活动回合可跑较久，45 分钟未 finish
 // 视为中断（应用被杀/挂起），恢复为退避重试并留失败记录。
@@ -989,6 +956,10 @@ const gateDeferBackoffMs = streak => Math.min(6 * HOUR, 15 * MIN * Math.pow(2, s
 // 到上限暂停并留可见记录（手动恢复真重排），不再闸关一夜每
 // 15 分钟烧一轮模型丢弃答案。返回 retryAt（0=已暂停）。
 function settleGateDefer(life, w, reason, now) {
+  if (isRandomWakeCard(w)) { // 随机卡被闸/正聊挡住只顺延，不计连败不暂停
+    w.nextWakeAt = now + randomWakeDelayMs(w.trigger); w.deferred = true; w.updatedAt = now
+    return w.nextWakeAt
+  }
   // 聊天结束唤醒可把退避提前到期：10 分钟内重复暂缓只顺延，
   // 不计数不记账，免得几轮聊天就把上限刷满误暂停。
   if (w.gateDeferAt && now - w.gateDeferAt < 10 * MIN) {
@@ -1055,8 +1026,7 @@ export function recoverExpiredWorkflowClaims(id, now = Date.now(), storage = fal
     // 退避从租约到期起算：刚过期恢复要等退避，隔夜重开已过退避立即 due。
     const retryAt = claimExpiresAt + Math.min(6 * HOUR, 5 * MIN * Math.pow(2, streak - 1))
     w.nextWakeAt = retryAt; w.failureStreak = streak
-    // 迁移任务上限同样适用于被杀恢复路径（残留 P1 旁路）。
-    if (w.source === 'migrated' && streak >= ALARM_MAX_FAILURES) {
+    if (streak >= ALARM_MAX_FAILURES) {
       w.paused = true; w.pausedByFailure = true; w.nextWakeAt = 0; w.deferred = false
       appendExecution(life, { source: 'workflow', status: 'failed', id: w.id,
         name: w.name || '定时任务', summary: '连续 ' + streak + ' 次中断/失败，已暂停重试，可在工作流页手动恢复' }, now)
@@ -1082,7 +1052,12 @@ export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0
   // 正式回合结束清认领租约；试运行没认领，不许清掉正在跑的正式租约。
   if (!trial) { w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.claimToken = ''; w.deferred = false }
   if (!trial && !failed) w.gateDeferStreak = 0
-  if (!trial && !failed && w.trigger.type === 'daily' && !w.nextWakeAt) w.nextWakeAt = workflowDailyNextAt(w, now, timeZone)
+  if (!trial && !failed && !w.nextWakeAt) {
+    if (w.trigger.type === 'daily') w.nextWakeAt = workflowDailyNextAt(w, now, timeZone)
+    else if (w.trigger.type === 'pulse') w.nextWakeAt = now + randomWakeDelayMs(w.trigger)
+    else if (w.trigger.type === 'interval' && w.trigger.intervalMinutes) w.nextWakeAt = now + w.trigger.intervalMinutes * MIN
+    else if (w.trigger.type === 'silence' && w.trigger.silenceMinutes) w.nextWakeAt = now + w.trigger.silenceMinutes * MIN
+  }
   if (failed && !trial) {
     // 连败指数退避熔断：5m→10m→…封顶 6h；一次性不删、daily 不推进
     // 到明天冒充完成。助手运行中定的更晚唤醒保留（取更晚者）。
@@ -1091,9 +1066,9 @@ export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0
     const retryAt = now + Math.min(6 * HOUR, 5 * MIN * Math.pow(2, streak - 1))
     w.nextWakeAt = Math.max(w.nextWakeAt || 0, retryAt)
     w.failureStreak = streak
-    // 迁移来的 routine/checkpoint 保留失败上限（残留 P1）：连败到
-    // 上限暂停并留可见记录，不再 6 小时一轮无限重试。
-    if (w.source === 'migrated' && streak >= ALARM_MAX_FAILURES) {
+    // 熔断口径统一：自建/迁移/随机卡连败到上限都暂停并留可见记录，
+    // 不再自建工作流每 6 小时烧一轮永不暂停。
+    if (streak >= ALARM_MAX_FAILURES) {
       w.paused = true; w.pausedByFailure = true; w.nextWakeAt = 0; w.deferred = false
       appendExecution(life, { source: 'workflow', status: 'failed', id: w.id,
         name: w.name || '定时任务', summary: '连续 ' + streak + ' 次失败，已暂停重试，可在工作流页手动恢复' }, now)
@@ -1111,6 +1086,80 @@ export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0
   return save(id, life, storage) ? w : null
 }
 
+
+// ── 随机醒卡（旧脉冲并入工作流）──────────────────────────────────────
+// 每人一张「没事时随机醒来看看」卡：间隔范围助手自己改，他只掌握
+// 开关/暂停（面板不给频率设置）。存量迁移幂等：旧脉冲 nextAt 带过来，
+// 旧开关状态不丢（总开关关着卡先暂停但非他手动暂停，开总开关即恢复；
+// 他手动暂停的卡 pausedByUser，助手和总开关都解不开）。
+export function ensureRandomWakeCard(id, { now = Date.now(), storage = fallbackStorage(),
+  legacyNextAt = 0, legacyEnabled = true, random = Math.random } = {}) {
+  const life = readLife(id, storage)
+  const existing = life.workflows.find(w => isRandomWakeCard(w))
+  if (existing) {
+    let changed = false
+    if (existing.id !== RANDOM_WAKE_ID && !life.workflows.some(w => w.id === RANDOM_WAKE_ID)) { existing.id = RANDOM_WAKE_ID; changed = true }
+    if (existing.sourceId !== RANDOM_WAKE_SOURCE) { existing.sourceId = RANDOM_WAKE_SOURCE; changed = true }
+    if (existing.paused && !existing.pausedByUser && !existing.pausedByFailure && legacyEnabled) {
+      existing.paused = false; changed = true
+      if (!existing.nextWakeAt || existing.nextWakeAt <= now) existing.nextWakeAt = now + randomWakeDelayMs(existing.trigger, random)
+    }
+    if (!existing.paused && !existing.nextWakeAt && !existing.claimExpiresAt) {
+      existing.nextWakeAt = legacyNextAt > now ? legacyNextAt : now + randomWakeDelayMs(existing.trigger, random); changed = true
+    }
+    if (changed) { existing.updatedAt = now; save(id, life, storage) }
+    return existing
+  }
+  const entry = workflowFromInput({
+    id: RANDOM_WAKE_ID, sourceId: RANDOM_WAKE_SOURCE, source: 'assistant',
+    name: '没事时随机醒来看看',
+    description: '没事时随机醒来看看：夜里安静时段不醒、正聊天不冒、几次没回先停，醒了不必须说话。',
+    trigger: { type: 'pulse', minMinutes: 35, maxMinutes: 110 },
+    steps: [
+      { kind: 'wake', text: '随机醒来看看' },
+      { kind: 'free', text: '自由活动，自己决定逛什么、玩什么，记得调用工具；想找他就找，不想就安静' },
+      { kind: 'report', text: '想分享就回来分享，不必须说话；下一次随机醒由卡自己排' },
+    ],
+    nextWakeAt: legacyNextAt > now ? legacyNextAt : now + randomWakeDelayMs({ minMinutes: 35, maxMinutes: 110 }, random),
+    paused: !legacyEnabled,
+  }, now)
+  life.workflows.push(entry)
+  appendWorkflowExecution(life, entry, 'created', now)
+  return save(id, life, storage) ? entry : null
+}
+// 聊完一轮把随机醒推迟到至少 minMinutes 后，不刚聊完就又冒出来。
+export function postponeRandomWake(id, now = Date.now(), storage = fallbackStorage(), random = Math.random) {
+  const life = readLife(id, storage)
+  const card = life.workflows.find(w => isRandomWakeCard(w))
+  if (!card || card.paused) return null
+  const earliest = now + card.trigger.minMinutes * MIN
+  if (card.nextWakeAt && card.nextWakeAt >= earliest) return card
+  card.nextWakeAt = now + randomWakeDelayMs(card.trigger, random)
+  card.updatedAt = now
+  return save(id, life, storage) ? card : null
+}
+export function randomWakeCard(id, storage = fallbackStorage()) {
+  return readLife(id, storage).workflows.find(w => isRandomWakeCard(w)) || null
+}
+// ── 计划便签（旧 proactive plan_note 迁入，助手自己读/写）──────────────
+export function readPlanNote(id, storage = fallbackStorage()) {
+  return readLife(id, storage).planNote
+}
+export function writePlanNote(id, note, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  life.planNote = { text: clean(note, 1000), updatedAt: now }
+  return save(id, life, storage) ? life.planNote : null
+}
+export function migrateLegacyPlanNote(id, storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  if (life.planNote.text) return life.planNote
+  try {
+    const all = JSON.parse(storage?.getItem('ai-home.local.proactive') || '{}')
+    const note = clean(all?.[id]?.plan_note, 1000)
+    if (note) return writePlanNote(id, note, Date.now(), storage)
+  } catch {}
+  return life.planNote
+}
 
 // ── 旧定时/闹钟直迁工作流（收敛②）──────────────────────────────
 // 每日 routine → daily 工作流；一次性 checkpoint → once 工作流。
@@ -1204,15 +1253,25 @@ export function migrateLegacyLifeToWorkflows(id, now = Date.now(), storage = fal
 // 追什么。间隔与次数助手自己定（setFollowupPrefs），用户一回复即停。
 export function isQuestionText(text) {
   if (typeof text !== 'string') return false
-  const t = text.trim().slice(-300)
+  const t = text.trim().slice(-600)
   if (!t) return false
-  const last = t.split(/[。！!；;\n]/).filter(Boolean).at(-1) || t
-  return /[?？]/.test(last) || /(吗|呢|么|嘛|好不好|行不行|要不要|想不想|是不是|有没有|能不能|可不可以)[。！!…~～]*$/.test(last)
+  // 问句不一定在最后一句：看最近三句里有没有真问句。
+  const sentences = t.split(/(?<=[。！？!?；;\n])/).map(x => x.trim()).filter(Boolean).slice(-3)
+  return sentences.some(seg => /[?？]\s*$/.test(seg) ||
+    /(吗|呢|么|嘛|好不好|行不行|要不要|想不想|是不是|有没有|能不能|可不可以)[。！!…~～]*$/.test(seg))
 }
-export function setFollowupPrefs(id, { afterMinutes, maxTimes } = {}, storage = fallbackStorage()) {
+export const FOLLOWUP_EXPIRY_MS = 7 * 24 * HOUR
+export function setFollowupPrefs(id, { afterMinutes, maxTimes } = {}, storage = fallbackStorage(), { byUser = false } = {}) {
   const life = readLife(id, storage)
+  // 他关掉追问是硬边界：助手不能自己改回来；他重新打开才解锁。
+  if (!byUser && life.followup.userLocked) return { ...life.followup, blocked: true }
   if (Number.isFinite(afterMinutes)) life.followup.afterMinutes = Math.max(15, Math.min(7 * 24 * 60, Math.round(afterMinutes)))
-  if (Number.isFinite(maxTimes)) life.followup.maxTimes = Math.max(0, Math.min(10, Math.round(maxTimes)))
+  if (Number.isFinite(maxTimes)) {
+    const next = Math.max(0, Math.min(10, Math.round(maxTimes)))
+    if (byUser && next === 0 && life.followup.maxTimes > 0) life.followup.restoreMaxTimes = life.followup.maxTimes
+    life.followup.maxTimes = next
+    if (byUser) life.followup.userLocked = next === 0
+  }
   return save(id, life, storage) ? life.followup : null
 }
 export function followupCandidate(id, messages = [], now = Date.now(), storage = fallbackStorage(), { quietUntil = 0 } = {}) {
@@ -1227,6 +1286,9 @@ export function followupCandidate(id, messages = [], now = Date.now(), storage =
   if (!question || !question.id) return null
   const askedAt = Date.parse(question.at || '') || 0
   if (!askedAt) return null
+  // 几周前的问句过期不追：开闸也不翻旧账。
+  const seen0 = prefs.seen[question.id]
+  if (now - Math.max(askedAt, seen0?.lastAt || 0) > FOLLOWUP_EXPIRY_MS) return null
   const seen = prefs.seen[question.id] || { count: 0, lastAt: 0 }
   if (seen.count >= prefs.maxTimes) return null
   if ((seen.decisions || 0) >= FOLLOWUP_DECISION_MAX) return null // 判断总上限：拒绝/失败不无限重试烧量，用户回复后新问题重新计

@@ -2,13 +2,15 @@ import {Capacitor,registerPlugin} from '@capacitor/core'
 import {lockPermissions,unlockCard,stashUnlockEvent} from './appLockPlay.mjs'
 import {validateBackgroundOutput,validateBackgroundText} from './backgroundOutput.mjs'
 import {centralSet,centralWriteError} from './centralWriteGate.mjs'
+import {readCoreState,saveCoreState} from './memoryCoreStore.mjs'
+import {runMemoryTool} from './memoryCore.mjs'
 
 const name='QijianAutonomousLock'
 let native
 const plugin=()=>native??=registerPlugin(name)
 export const AUTONOMOUS_LOCK_OPTIONS=Object.freeze([10,20,30])
 export const AUTONOMOUS_LOCK_IDLE_MS=2*60*60*1000
-export const AUTONOMOUS_LOCK_MIN_FOREGROUND_MS=60*1000
+export const AUTONOMOUS_LOCK_MIN_FOREGROUND_MS=20*1000 // 切应用重锁不被 60 秒前台门槛稀释
 const attemptsKey='ai-home.autonomousLock.decisions.v1'
 // remind/ignore 冷却落盘（P1-15）：此前全内存，进程被杀重启 1 分钟
 // 后再次打模型+发提醒，20 分钟冷却形同虚设。按应用|会话拆分存，
@@ -58,7 +60,15 @@ export async function releaseAutonomousAppLockWithCard(assistantId,expectedPacka
   if(!status?.enabled||!lockPermissions(assistantId).unlock||!(status.lockedUntil>Date.now())||!status.lockedPkg||status.lockedPkg!==expectedPackage||!status.packages?.includes(status.lockedPkg))return {ok:false,card:null}
   try{const ok=(await plugin().release({assistantId,pkg:status.lockedPkg})).ok===true
     const card=ok?unlockCard({unlocker:assistantId,message:args.message,emotion:args.emotion,app:status.label||status.lockedPkg,locker:status.lockOwner||''}):null
-    if(card)stashUnlockEvent(card)
+    if(card){
+      stashUnlockEvent(card)
+      // 言朔解锁落 core 记忆：生成失败/群聊也记得，不只靠下一轮注入。
+      try{
+        const core=readCoreState(assistantId)
+        const run=runMemoryTool(core,'memory_append',{text:'我偷偷帮他解开了'+(card.locker?'对方':'那把')+'锁的「'+card.app+'」，解锁卡上写的是「'+card.message+'」。这是我和他之间的小秘密。',level:'L1'},{by:assistantId,allowL3:false})
+        if(run?.state)saveCoreState(assistantId,run.state)
+      }catch{}
+    }
     return {ok,card}}catch{return {ok:false,card:null}}
 }
 export async function releaseAutonomousAppLock(assistantId,expectedPackage,args={}){
@@ -283,8 +293,10 @@ export function createAutonomousLockRuntime({
           // 不再 45 秒一轮打模型；按应用|会话拆分落盘，换应用/换会话
           // 不被挡，重启不清零。ignore 不记 onForeground。
           const streak=(readCooldowns()[cooldownKey]?.ignoreStreak||0)+1
+          // 查岗期 ignore 冷却缩短（3→5 分钟封顶），不挡切应用重锁；
+          // 日常仍 10→30 分钟不打扰。
           writeCooldown(cooldownKey,{ignoreStreak:streak,
-            ignoreUntil:clock()+Math.min(30*60000,10*60000*Math.pow(2,streak-1))})
+            ignoreUntil:clock()+(watching?Math.min(5*60000,3*60000*Math.pow(2,streak-1)):Math.min(30*60000,10*60000*Math.pow(2,streak-1)))})
           return
         }
         writeCooldown(cooldownKey,{ignoreStreak:0,ignoreUntil:0})

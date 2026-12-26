@@ -1,6 +1,6 @@
 import { validateBackgroundOutput, validateBackgroundText } from './backgroundOutput.mjs'
 import { parseStoredJson, preserveCorruptRaw, preserveCorruptRawOk } from './corruptBackup.mjs'
-import { wakeDeferredAlarms } from './autonomyLife.mjs'
+import { wakeDeferredAlarms, postponeRandomWake, randomWakeCard } from './autonomyLife.mjs'
 import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 // Local affect and scheduling state. No network and no memory writes in this module.
 // A persisted claim gates a model decision; only the host can perform a whitelisted action.
@@ -10,7 +10,8 @@ export const PULSE_DRIVES = Object.freeze(['missing','sharing','curiosity','mood
 const ACTION_TYPES = ['status','game','message','call']
 const TRACE_KINDS = ['quiet','scored','decision','action','silent','failed','relief']
 const MIN = 60_000, HOUR = 60*MIN, DAY = 24*HOUR
-const LEASE = 180_000 // own-time 带工具探索（论坛发帖等）需要更长回合；40s 会系统性超时
+export const PULSE_LEASE_MS = 40*MIN // 与工作流认领 45 分钟、原生前台服务同量级对齐，长活动不被系统性 abort
+const LEASE = PULSE_LEASE_MS
 export const PULSE_CALL_COOLDOWN_MS = DAY
 const CALL_DUE_GRACE = 3*MIN
 const HIDDEN = Symbol('pulse-page-hidden')
@@ -31,15 +32,17 @@ const fallbackStorage = () => { try { return globalThis.localStorage } catch { r
 
 function initial(){
   return {enabled:false,allowMessages:false,allowCalls:false,callCooldownUntil:0,quietStart:'00:00',quietEnd:'00:00',quietConfigured:false,
-    drives:zeroDrives(),nextAt:0,windowStart:0,windowEnd:0,lastInteractionAt:0,
+    drives:zeroDrives(),legacyNextAt:0,lastInteractionAt:0,
     day:'',counts:zeroCounts(),dailyMessageCap:30,trace:[],scoredAt:0,emotionAt:0,dreamAt:0,lockAt:0,hourBand:'',unresolvedCount:0,
     relievedIds:[],sequence:0,runId:'',leaseUntil:0}
 }
 
 function normalized(raw){
   const p=initial(),a=raw&&typeof raw==='object'?raw:{}
-  p.enabled=a.enabled===true
-  p.allowMessages=a.allowMessages===true
+  // 双开关合并成一个总开关（存量迁移）：旧 enabled+allowMessages 都开才算开，
+  // 不因合并突然放行主动消息；allowMessages 只作同值镜像兼容旧读侧。
+  p.enabled=a.enabled===true&&a.allowMessages!==false
+  p.allowMessages=p.enabled
   p.allowCalls=a.allowCalls===true
   // This pair was once written to every record, not picked by the user.
   const legacyDefault=a.quietStart==='23:00'&&a.quietEnd==='08:00'&&a.quietConfigured!==true
@@ -50,7 +53,8 @@ function normalized(raw){
   }
   for(const d of PULSE_DRIVES) p.drives[d]=clamp(a.drives?.[d],100)
   for(const t of ACTION_TYPES) p.counts[t]=Math.floor(clamp(a.counts?.[t],Number.MAX_SAFE_INTEGER))
-  for(const field of ['nextAt','windowStart','windowEnd','callCooldownUntil','lastInteractionAt','scoredAt','emotionAt','dreamAt','lockAt','leaseUntil','sequence'])p[field]=stamp(a[field])
+  for(const field of ['callCooldownUntil','lastInteractionAt','scoredAt','emotionAt','dreamAt','lockAt','leaseUntil','sequence'])p[field]=stamp(a[field])
+  p.legacyNextAt=stamp(a.legacyNextAt||a.nextAt)
   p.unresolvedCount=Math.floor(clamp(a.unresolvedCount,3))
   p.dailyMessageCap=Number.isFinite(a.dailyMessageCap)?Math.floor(clamp(a.dailyMessageCap,200)):30
   p.hourBand=['dawn','day','dusk','night'].includes(a.hourBand)?a.hourBand:''
@@ -82,7 +86,7 @@ export function pulseStateForRestore(raw){
     typeof value.enabled!=='boolean'||typeof value.allowMessages!=='boolean'||
     !PULSE_DRIVES.every(d=>Number.isFinite(value.drives?.[d])&&value.drives[d]>=0&&value.drives[d]<=100))
     throw Error('自主生活脉冲备份格式无效')
-  return {...normalized(value),runId:'',leaseUntil:0,nextAt:0,windowStart:0,windowEnd:0,scoredAt:0}
+  return {...normalized(value),runId:'',leaseUntil:0,scoredAt:0,legacyNextAt:0}
 }
 export function notifyPulseChanged(assistantId){
   try{globalThis.window?.dispatchEvent(new CustomEvent(PULSE_EVENT,{detail:{assistantId}}))}catch{}
@@ -107,14 +111,17 @@ const push=(p,row)=>({...p,trace:[row,...p.trace].slice(0,10)})
 export function configurePulse(assistantId,patch={},storage=fallbackStorage()){
   const old=readPulse(assistantId,storage)
   const next={...old}
-  for(const key of ['enabled','allowMessages','allowCalls'])if(typeof patch[key]==='boolean')next[key]=patch[key]
+  // 一个总开关：enabled/allowMessages 任一写法都落到同一开关。
+  if(typeof patch.enabled==='boolean'){next.enabled=patch.enabled;next.allowMessages=patch.enabled}
+  else if(typeof patch.allowMessages==='boolean'){next.enabled=patch.allowMessages;next.allowMessages=patch.allowMessages}
+  if(typeof patch.allowCalls==='boolean')next.allowCalls=patch.allowCalls
   if(Number.isFinite(patch.dailyMessageCap))next.dailyMessageCap=Math.floor(clamp(patch.dailyMessageCap,200))
   for(const key of ['quietStart','quietEnd'])if(hhmm(patch[key])){next[key]=patch[key];next.quietConfigured=true}
   if(['enabled','allowMessages','allowCalls','quietStart','quietEnd','quietConfigured','dailyMessageCap'].every(k=>old[k]===next[k]))return old
   // Invalidation is durable even when toggles are changed from another page.
   next.runId='';next.leaseUntil=0
   if(old.enabled!==next.enabled||old.quietStart!==next.quietStart||old.quietEnd!==next.quietEnd){
-    next.nextAt=0;next.windowStart=0;next.windowEnd=0;next.scoredAt=0
+    next.scoredAt=0
   }
   return save(assistantId,next,storage)?next:old
 }
@@ -125,9 +132,7 @@ export function relievePulse(assistantId,{id,now=Date.now(),random=Math.random}=
   // A completed chat turn cancels any pending autonomous output. A disabled assistant
   // remembers only the latest interaction timestamp, not an inactive pulse timeline.
   // 聊完一轮把下一次随机唤醒推迟到至少 now+35~110 分钟随机处，不刚聊完就又来。
-  const pushed=old.enabled?now+Math.floor(35+clamp(random(),1)*75)*MIN:0
   let next={...old,lastInteractionAt:now,runId:'',leaseUntil:0,
-    ...(pushed&&old.nextAt<pushed?{nextAt:pushed,windowStart:now+35*MIN,windowEnd:now+110*MIN}:{}),
     relievedIds:[...old.relievedIds,id].slice(-20)}
   if(old.enabled){
     const missing=Math.max(0,old.drives.missing-50),sharing=Math.max(0,old.drives.sharing-45)
@@ -136,7 +141,7 @@ export function relievePulse(assistantId,{id,now=Date.now(),random=Math.random}=
   const saved=save(assistantId,next,storage)
   // 聊天结束唤醒退避（P2）：因忙/无会话被暂缓的闹钟/工作流在
   // 这轮聊完后立刻到期，不干等退避或调度上限。
-  try{wakeDeferredAlarms(assistantId,now,storage)}catch{}
+  try{wakeDeferredAlarms(assistantId,now,storage);if(old.enabled)postponeRandomWake(assistantId,now,storage,random)}catch{}
   return saved?next:old
 }
 
@@ -185,7 +190,7 @@ export function autonomyGateState(state,{now=Date.now(),timeZone}={}){
   // 「允许主动发消息」不只拦脉冲消息：工作流/追问/每日闹钟的投递同样
   // 是主动发消息，开关关时三条线暂缓（不烧整轮）；脉冲的状态/邀约
   // 等非消息动作不受影响。allowed 本身仍只管总开关/免打扰/上限。
-  const messagesAllowed=p.allowMessages===true
+  const messagesAllowed=p.enabled===true // 双开关已合并：总开关即允许主动消息
   if(!p.enabled)return {allowed:false,reason:'disabled',retryAt:0,usedToday,cap,messagesAllowed,
     message:'自主生活总开关已关：工作流、追问、查岗全部暂停'}
   if(quietAt(p,clock))return {allowed:false,reason:'quiet',retryAt:pulseQuietUntil(p,now,timeZone),usedToday,cap,messagesAllowed,
@@ -209,25 +214,22 @@ export function autonomyDeliveryGate(assistantId,{now=Date.now(),timeZone,storag
   if(manual)return {...gate,ok:true,deliveryReason:''}
   if(!gate.allowed)return {...gate,ok:false,deliveryReason:gate.reason}
   if(!gate.messagesAllowed)return {...gate,ok:false,deliveryReason:'messages-not-allowed',
-    message:'「允许主动发消息」已关：本次投递暂缓，不记失败'}
+    message:'自主生活总开关已关：本次投递暂缓，不记失败'}
   return {...gate,ok:true,deliveryReason:''}
 }
 // 工作流/追问/查岗真投递后记进同一每日账（脉冲消息由 runtime 预留计数，
 // 不走这里防双记）。失败返回 null，调用方明示不静默。
 export function pulseNextWakeAt(id,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
   const p=readPulse(id,storage), gate=autonomyGateState(p,{now,timeZone})
-  if(!p.enabled || !p.nextAt || (gate.reason==='daily-cap'&&gate.cap===0))return 0
-  return Math.max(p.nextAt,gate.retryAt||0,p.runId?p.leaseUntil:0)
+  const card=randomWakeCard(id,storage)
+  const nextAt=card&&!card.paused?card.nextWakeAt||0:0
+  if(!p.enabled || !nextAt || (gate.reason==='daily-cap'&&gate.cap===0))return 0
+  return Math.max(nextAt,gate.retryAt||0,p.runId?p.leaseUntil:0)
 }
 export function recordAutonomyMessage(assistantId,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
   const p=dayState(readPulse(assistantId,storage),now,timeZone)
   const next={...p,counts:{...p.counts,message:(p.counts.message||0)+1}}
   return save(assistantId,next,storage)?next.counts.message:null
-}
-function schedule(p,now,quiet,random){
-  const [a,b]=quiet?[120,240]:[35,110]
-  const n=clamp(random(),1)
-  return {...p,windowStart:now+a*MIN,windowEnd:now+b*MIN,nextAt:now+Math.floor(a+n*(b-a))*MIN}
 }
 const recent=(at,now,span)=>at>0&&at<=now&&now-at<=span
 function eventAt(at,now){const instant=stamp(at);return instant<=now?instant:0}
@@ -317,7 +319,7 @@ export function parsePulseDecision(raw,eligible=ACTION_TYPES){
 function eligibleActions(p,dominant,now,freshCall=true){
   // Numbers are descriptive, not requirements for ordinary life/chat.
   const types=['status','game']
-  if(p.allowMessages&&p.counts.message<(p.dailyMessageCap??30))types.push('message')
+  if(p.enabled&&p.counts.message<(p.dailyMessageCap??30))types.push('message')
   // Ringing remains separately authorized and interruptive; do not broaden it
   // as a side effect of making ordinary messages easier to send.
   if(freshCall&&p.allowCalls&&dominant==='missing'&&p.drives.missing>=95&&
@@ -343,36 +345,27 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
   globalThis.document?.addEventListener('visibilitychange',visibility)
   globalThis.window?.addEventListener(PULSE_EVENT,listen)
   globalThis.window?.addEventListener('storage',listen)
-  function prepare(id,environment,force=false,background=false){
+  function prepare(id,environment,force=false,background=false,pulseDueOpt){
     const started=now()
     let p=dayState(readPulse(id,storage),started,environment.timeZone)
     if((globalThis.document?.hidden&&!background)||!storage||!keyOf(id))return null
-    // 真闸：force 只绕随机排程，不绕总开关/免打扰/每日上限。
+    // 真闸：force 只绕排程，不绕总开关/免打扰/每日上限。
     const gate=autonomyGateState(p,{now:started,timeZone:environment.timeZone})
-    if(!gate.allowed){
-      if(gate.reason==='quiet')save(id,push(schedule({...p,scoredAt:started,runId:'',leaseUntil:0},started,true,random),{at:started,kind:'quiet'}),storage)
-      return null
-    }
+    if(!gate.allowed)return null
     if(p.runId&&p.leaseUntil>started)return null
-    const quiet=quietAt(p,localClock(started,environment.timeZone))
-    if(force){ /* 到期唤醒绕随机排程；开关/免打扰/上限已在上面真拦 */ }
-    else if(!p.nextAt||p.nextAt>started+4*HOUR){
-      save(id,schedule({...p,scoredAt:started,runId:'',leaseUntil:0},started,quiet,random),storage)
-      return null
-    }
-    if(!force&&p.nextAt>started)return null
+    // 随机醒只认工作流卡到期（旧脉冲排程已删，不双轨）。
+    const card=randomWakeCard(id,storage)
+    const pulseDue=pulseDueOpt!==undefined?!!pulseDueOpt
+      :!!(card&&!card.paused&&card.nextWakeAt>0&&card.nextWakeAt<=started)
+    if(!force&&!pulseDue)return null
     const next=scorePulse(p,environment,started)
     const dominant=PULSE_DRIVES.reduce((a,b)=>next.drives[a]>=next.drives[b]?a:b)
-    const eligible=eligibleActions(next,dominant,started,!p.runId&&started-p.nextAt<=CALL_DUE_GRACE)
+    const dueAt=card?(card.claimedWakeAt||card.nextWakeAt||0):0
+    const freshCall=pulseDue&&dueAt>0&&started-dueAt<=CALL_DUE_GRACE
+    const eligible=eligibleActions(next,dominant,started,freshCall)
     const delta=Math.round(next.drives[dominant]-p.drives[dominant])
     const canRun=typeof decide==='function'&&typeof apply==='function'
-    // force 唤醒（工作流/追问/查岗到期）不等于脉冲到期：脉冲没到期时
-    // 不重排它的随机窗口（否则查岗每 5 分钟把脉冲永远推后），并把
-    // pulseDue 交给 decide——查岗/暂缓追问只推进各自时钟，不跌落成
-    // 整轮 own-time 烧量。nextAt 为 0（从未排过）时照常首排。
-    const pulseDue=p.nextAt>0&&p.nextAt<=started
-    p=(pulseDue||!p.nextAt)?schedule({...next,runId:'',leaseUntil:0},started,false,random)
-      :{...next,runId:'',leaseUntil:0}
+    p={...next,runId:'',leaseUntil:0}
     if(!canRun){
       save(id,push(p,{at:started,kind:'scored',dominant,delta}),storage)
       return null
@@ -387,7 +380,7 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     if(stopped||(globalThis.document?.hidden&&!background)||active.has(id)||!keyOf(id))return false
     // Web Locks synchronize the short claim across tabs; do not hold one during network calls.
     const locks=globalThis.navigator?.locks
-    const claim=locks?await locks.request('qijian-pulse:'+id,()=>!stopped&&!active.has(id)?prepare(id,environment,options.force,background):null):prepare(id,environment,options.force,background)
+    const claim=locks?await locks.request('qijian-pulse:'+id,()=>!stopped&&!active.has(id)?prepare(id,environment,options.force,background,options.pulseDue):null):prepare(id,environment,options.force,background,options.pulseDue)
     if(!claim||stopped)return false
     const controller=new AbortController(),signal=controller.signal
     active.set(id,{claim:claim.claim,controller,background})
@@ -395,7 +388,7 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
       const latest=readPulse(id,storage)
       return !stopped&&(!globalThis.document?.hidden||background)&&!signal.aborted&&latest.enabled&&!quietAt(latest,localClock(now(),environment.timeZone))&&latest.runId===claim.claim&&latest.leaseUntil>now()?latest:null
     }
-    const timeout=setTimeout(()=>controller.abort(),LEASE)
+    const timeout=setTimeout(()=>controller.abort(),LEASE);timeout.unref?.()
     const untilAbort=(operation)=>new Promise((resolve,reject)=>{
       if(signal.aborted){reject(signal.reason);return}
       const abort=()=>reject(signal.reason)
@@ -405,20 +398,8 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     const release=(where,{reset=false,kind}={})=>{
       let latest=readPulse(id,storage)
       if(latest.runId!==claim.claim)return
-      // Persist the recurrence before awaiting the model for crash recovery; in the
-      // normal path anchor that same random interval to completion, not initiation.
-      const elapsed=claim.pulseDue?clamp(where-claim.started,LEASE):0
-      latest={...latest,runId:'',leaseUntil:0,nextAt:latest.nextAt+elapsed,
-        windowStart:latest.windowStart+elapsed,windowEnd:latest.windowEnd+elapsed}
+      latest={...latest,runId:'',leaseUntil:0}
       if(reset)latest={...latest,drives:{...latest.drives,[claim.dominant]:15}}
-      if(kind==='failed'){
-        // 坏产出/失败连败退避熔断：下次脉冲至少推后 10m→20m…封顶 6h，
-        // 不按原随机排程反复打模型烧量。
-        let streak=1
-        for(const row of latest.trace){if(row.kind==='failed')streak++;else break}
-        const retryAt=where+Math.min(6*HOUR,10*MIN*Math.pow(2,streak-1))
-        if(latest.nextAt<retryAt){latest.nextAt=retryAt;latest.windowStart=Math.max(latest.windowStart,retryAt);latest.windowEnd=Math.max(latest.windowEnd,retryAt+30*MIN)}
-      }
       if(kind)latest=push(latest,{at:where,kind,dominant:claim.dominant})
       save(id,latest,storage)
     }
@@ -448,7 +429,7 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
         try{
           const outcome=await untilAbort(()=>apply(action,{assistantId:id,dominant:claim.dominant,signal,turnId:claim.claim,
             quiet:quietAt(readPulse(id,storage),localClock(now(),environment.timeZone)),
-            canFallback:reserved.allowMessages}))
+            canFallback:reserved.enabled}))
           result=outcome!==false
           nudged=action.type==='call'&&outcome==='quiet-message'
         }

@@ -4,8 +4,8 @@ import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {WorkflowPanel} from '/src/WorkflowPanel.tsx'
 import {UiDialogHost} from '/src/UiDialogHost.tsx'
-import {saveWorkflow,readWorkflows,deleteWorkflow,WORKFLOW_STORAGE_KEY} from '/src/workflows.mjs'
-import {migrateWorkflowsToAlarms} from '/src/workflowRetirement.mjs'
+import {readWorkflows,WORKFLOW_STORAGE_KEY} from '/src/workflows.mjs'
+import {migrateWorkflowsToLifeWorkflows} from '/src/workflowRetirement.mjs'
 import {readHeavyLocal} from '/src/idbStateStore.mjs'
 import {readLife,LIFE_STORAGE_PREFIX,migrateLegacyLifeToWorkflows,listLifeWorkflows,createLifeWorkflow,claimLifeWorkflow,finishLifeWorkflow} from '/src/autonomyLife.mjs'
 import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
@@ -25,12 +25,12 @@ function Fixture(){
  React.createElement('button',{id:'to-a',onClick:()=>setScope('a')},'切回甲'),
  React.createElement(WorkflowPanel,{scope,people,defaultAssistant:'a',models:[{vendorId:'v',model:'m',label:'模型 M'}],
   widgets:[],workflows:rows,requestNew:0,
-  onSave:async draft=>{const row=saveWorkflow(draft);setRows(readWorkflows());return row},
+  onSave:async draft=>{setRows(readWorkflows());return draft},
   onRun:async()=>{throw Error('退役后不应运行旧工作流')},
-  onDelete:async id=>{deleteWorkflow(id);setRows(readWorkflows())},
+  onDelete:async id=>{const rows=readWorkflows().filter(r=>r.id!==id);localStorage.setItem(WORKFLOW_STORAGE_KEY,JSON.stringify(rows));setRows(rows)},
   onMigrate:async()=>{
    // ②直迁是 async：逐条落盘确认后才停用旧条目；容量满进 unmigrated 明示。
-   const {migrated,already,unmigrated,skipped}=await migrateWorkflowsToAlarms(readWorkflows())
+   const {migrated,already,unmigrated,skipped}=await migrateWorkflowsToLifeWorkflows(readWorkflows())
    const legacyUnmigrated=[...migrateLegacyLifeToWorkflows('a').unmigrated,...migrateLegacyLifeToWorkflows('b').unmigrated]
    setRows(readWorkflows())
    const done=[...migrated,...already],pending=[...unmigrated,...legacyUnmigrated]
@@ -49,21 +49,22 @@ try{
  root.render(React.createElement(Fixture))
  await until(()=>q('.workflow-list'),'缺少定时列表')
  if(!q('.workflow-panel').textContent.includes('工作流')||!q('[aria-label="新建工作流"]'))throw Error('缺少新建入口')
- if(![...document.querySelectorAll('.workflow-empty')].some(e=>e.textContent.includes('现在没有任何工作流')))throw Error('空列表没说明')
- if(!q('[aria-label="工作流"]')?.textContent.includes('现在没有任何工作流'))throw Error('工作流空状态没显示')
+ await until(()=>q('[aria-label="工作流"]')?.textContent.includes('没事时随机醒来看看'),'每人一张随机醒卡没显示')
  if(q('.workflow-panel').textContent.includes('已退役')||q('.workflow-panel').textContent.includes('只读'))throw Error('仍有退役只读文案')
  root.unmount()
 
  // Seed legacy rows: daily (a, enabled), interval (b, enabled), manual (a, enabled), disabled (b).
  const future=new Date(Date.now()+2*3600000)
  const dailyTime=String(future.getHours()).padStart(2,'0')+':'+String(future.getMinutes()).padStart(2,'0')
- saveWorkflow({id:'daily-a',assistantId:'a',name:'每日问候',enabled:true,trigger:{type:'daily',time:dailyTime,days:[]},
-  steps:[{id:'s1',type:'ai',prompt:'自然地问候近况',recent:true,context:true,notify:true}]})
- saveWorkflow({id:'interval-b',assistantId:'b',name:'每两天摘要',enabled:true,trigger:{type:'interval',amount:2,unit:'days'},
-  steps:[{id:'s2',type:'prompt',prompt:'生成日程摘要',output:'folded'}]})
- saveWorkflow({id:'manual-a',assistantId:'a',name:'手动整理',enabled:true,trigger:{type:'manual'},steps:[{id:'s3',type:'memory'}]})
- saveWorkflow({id:'off-b',assistantId:'b',name:'已停用旧任务',enabled:false,trigger:{type:'daily',time:'09:00',days:[]},
-  steps:[{id:'s4',type:'fixed',text:'旧固定文本',notify:false}]})
+ localStorage.setItem(WORKFLOW_STORAGE_KEY,JSON.stringify([
+  {id:'daily-a',assistantId:'a',name:'每日问候',enabled:true,trigger:{type:'daily',time:dailyTime,days:[]},
+   steps:[{id:'s1',type:'ai',prompt:'自然地问候近况',recent:true,context:true,notify:true}],createdAt:1,updatedAt:1},
+  {id:'interval-b',assistantId:'b',name:'每两天摘要',enabled:true,trigger:{type:'interval',amount:2,unit:'days'},
+   steps:[{id:'s2',type:'prompt',prompt:'生成日程摘要',output:'folded'}],createdAt:1,updatedAt:1},
+  {id:'manual-a',assistantId:'a',name:'手动整理',enabled:true,trigger:{type:'manual'},steps:[{id:'s3',type:'memory'}],createdAt:1,updatedAt:1},
+  {id:'off-b',assistantId:'b',name:'已停用旧任务',enabled:false,trigger:{type:'daily',time:'09:00',days:[]},
+   steps:[{id:'s4',type:'fixed',text:'旧固定文本',notify:false}],createdAt:1,updatedAt:1},
+ ]))
  const root2=createRoot(q('#app'));root2.render(React.createElement(Fixture))
  await until(()=>text('button','转成工作流'),'缺少旧工作流转入口')
  // One-click migration: daily->routine, interval->checkpoint, manual/disabled skipped, data kept.
@@ -77,15 +78,15 @@ try{
  const daily=listLifeWorkflows('a').find(w=>w.name==='每日问候')
  if(!daily||daily.trigger.type!=='daily'||daily.trigger.time!==dailyTime||!daily.steps.some(st=>st.text.includes('自然地问候')))throw Error('每日旧任务没有迁成工作流卡')
  if(readLife('a').routines.length)throw Error('迁移后旧 routine 还在')
- const once=listLifeWorkflows('b').find(w=>w.trigger.type==='once')
- // 直迁 once 不自删（deleteAfterRun=false）：跑完由助手给这条工作流定下一次，间隔语义不断。
- if(!once||once.nextWakeAt<=Date.now()||!once.steps.some(st=>st.text.includes('生成日程摘要'))||once.deleteAfterRun!==false)throw Error('间隔旧任务没有迁成一次性工作流')
+ const once=listLifeWorkflows('b').find(w=>w.trigger.type==='interval')
+ // interval 一等触发直迁：每 2 天=2880 分钟，不自删。
+ if(!once||once.trigger.intervalMinutes!==2880||once.nextWakeAt<=Date.now()||!once.steps.some(st=>st.text.includes('生成日程摘要'))||once.deleteAfterRun!==false)throw Error('间隔旧任务没有迁成间隔触发工作流')
  if(readLife('b').checkpoint)throw Error('直迁仍写了 checkpoint 中转')
   // Second migration is a no-op for convertible rows (manual remains, no duplicate routine).
  await until(()=>q('[aria-label="工作流"]')?.textContent.includes('每日问候')&&q('.life-workflow-card'),'迁移后工作流卡没显示')
  // 分人隔离：切到乙只看乙的卡（间隔迁成的一次性），切回甲恢复每日问候。
  await click(()=>text('button','过滤为乙'),'缺少分人切换')
- await until(()=>document.querySelectorAll('.life-workflow-card').length===1
+ await until(()=>document.querySelectorAll('.life-workflow-card').length===2
   &&!q('[aria-label="工作流"]').textContent.includes('每日问候'),'乙的工作流列表串了甲的卡')
  await click(()=>text('button','切回甲'),'缺少切回甲')
  await until(()=>q('[aria-label="工作流"]')?.textContent.includes('每日问候'),'切回甲后工作流卡没恢复')
@@ -104,7 +105,7 @@ try{
  await click(()=>text('button','删除'),'节点图没有删除')
  if(!listLifeWorkflows('a').some(w=>w.name==='每日问候'))throw Error('未确认就删除')
  await click(()=>q('.ui-dialog-ok'),'没有共享确认框')
- await until(()=>!listLifeWorkflows('a').some(w=>w.name==='每日问候')&&listLifeWorkflows('b').length===1,'删除未生效或误删其他助手')
+ await until(()=>!listLifeWorkflows('a').some(w=>w.name==='每日问候')&&listLifeWorkflows('b').length===2,'删除未生效或误删其他助手')
  // A newly completed one-shot disappears from active list but remains readable in this assistant's ledger.
  const at=Date.now(), finished=createLifeWorkflow('a',{name:'验收一次性',trigger:{type:'once'},nextWakeInMinutes:1,deleteAfterRun:true},at)
  claimLifeWorkflow('a',finished.id,at+60000)

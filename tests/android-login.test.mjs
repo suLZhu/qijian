@@ -385,8 +385,7 @@ test('服务器退役旧定时任务，旧备份不创建或恢复定时数据',
     assert.match((await response.json()).error,/旧定时任务已停用/)
   }
   const autoWake=await request('/api/proactive','POST',{person:'assistant-yanweixi',action:'wake',automatic:true})
-  assert.equal(autoWake.status,200)
-  assert.match((await autoWake.json()).reason,/旧自动唤醒已停用/)
+  assert.equal(autoWake.status,404,'server proactive 已整删')
   const db=new DatabaseSync(join(dbDir,'test.sqlite'))
   try { assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE name='scheduled_tasks'").get(),undefined) }
   finally {db.close()}

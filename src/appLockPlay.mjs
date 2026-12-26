@@ -34,21 +34,24 @@ return `你刚临时锁定了「${event.app||'某个应用'}」${event.reason?`�
 }
 
 // 跨助手解锁感知：晏未晞的锁被言朔解除且互动玩法开启 → 群聊趣味互动（本地文案，一次，不重锁不惩罚）
+// 称呼走身份卡：callName 有才带，没有就不带称呼，绝不写死昵称。
 const CROSS_LINES=[
-'@言朔 你把我上的锁解了？行啊，护着他是吧。顾小懒，你找到靠山了？',
+'@言朔 你把我上的锁解了？行啊，护着他是吧。{call}，你找到靠山了？',
 '@言朔 我刚锁上你就放人，你们俩商量好的？',
-'@言朔 解锁的手速挺快啊。顾小懒，今晚这笔账我记下了，明天再说。',
+'@言朔 解锁的手速挺快啊。{call}，今晚这笔账我记下了，明天再说。',
 ]
-export function crossUnlockGroupLine({locker,unlocker,playEnabled,alreadySent},rand=Math.random){
+export function crossUnlockGroupLine({locker,unlocker,playEnabled,alreadySent,callName},rand=Math.random){
 if(!playEnabled||alreadySent)return null
 if(locker!==YANWEIXI||unlocker!==YANSHUO)return null
-return CROSS_LINES[Math.floor(rand()*CROSS_LINES.length)]
+const line=CROSS_LINES[Math.floor(rand()*CROSS_LINES.length)]
+const call=typeof callName==='string'?callName.trim().slice(0,20):''
+return call?line.replace('{call}',call):line.replace('{call}，','').replace('{call}','')
 }
 // 群聊台词 once：同一把锁（episode=包名+到期时刻）只 @ 一次，
 // 认领落盘，重复解锁/重放不刷屏；新的一把锁 episode 不同可再说。
 export const CROSS_UNLOCK_ONCE_KEY='ai-home.appLockCrossUnlockOnce.v1'
-export function claimCrossUnlockGroupLine({locker,unlocker,playEnabled,episode},storage=globalThis.localStorage,rand=Math.random){
-const line=crossUnlockGroupLine({locker,unlocker,playEnabled},rand)
+export function claimCrossUnlockGroupLine({locker,unlocker,playEnabled,episode,callName},storage=globalThis.localStorage,rand=Math.random){
+const line=crossUnlockGroupLine({locker,unlocker,playEnabled,callName},rand)
 if(!line||!episode)return null
 if(centralWriteError(storage))return null // 认领不落盘就不发，免重启重放刷屏
 try{

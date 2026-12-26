@@ -69,7 +69,7 @@ public class AutonomyWakeService extends Service {
             return START_NOT_STICKY;
         }
         // 带超时 WakeLock（残留 P1）：锁屏后决策链不被 CPU 休眠打断，
-        // 90 秒停机时释放，漏释放系统超时自动收。
+        // 40 分钟停机时释放，漏释放系统超时自动收。进程被杀仍只留通知（已知上限，不宣称后台准点）。
         try {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             if (pm != null) {
@@ -78,7 +78,7 @@ public class AutonomyWakeService extends Service {
                     wakeLock.setReferenceCounted(false);
                 }
                 if (wakeLock.isHeld()) wakeLock.release();
-                wakeLock.acquire(120_000L);
+                wakeLock.acquire(41L * 60_000L); // 与认领租约 45 分钟/脉冲租约 40 分钟同量级，长活动不被系统性 abort
             }
         } catch (Exception ignored) {}
         // 只轻推 JS，不拉界面。通知点按才打开栖间。
@@ -104,7 +104,7 @@ public class AutonomyWakeService extends Service {
             }
             stopSelf();
         };
-        main.postDelayed(stopTask, 90_000L);
+        main.postDelayed(stopTask, 40L * 60_000L);
         return START_NOT_STICKY;
     }
 

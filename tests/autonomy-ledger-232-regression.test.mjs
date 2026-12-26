@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {configurePulse,readPulse,pulseNextWakeAt,parsePulseDecision,PULSE_STORAGE_PREFIX} from '../src/autonomyPulse.mjs'
-import {createLifeWorkflow,claimLifeWorkflow,finishLifeWorkflow,listLifeWorkflows,listLifeExecutions,recordLifeExecution,lifeStateForRestore,readLife} from '../src/autonomyLife.mjs'
+import {createLifeWorkflow,claimLifeWorkflow,finishLifeWorkflow,listLifeWorkflows,listLifeExecutions,recordLifeExecution,lifeStateForRestore,readLife,ensureRandomWakeCard} from '../src/autonomyLife.mjs'
 const store=()=>{const data=new Map();return {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,String(v))}}
 const now=Date.parse('2026-12-22T13:00:00Z')
 const min=60000
@@ -38,7 +38,7 @@ test('旧脉冲动作不再截断正常多段消息',()=>{
 test('后台唤醒时间考虑总开关、免打扰与每日上限，不用过期时刻重排死循环',()=>{
   const storage=store(), opts={now,timeZone:'UTC',storage}
   configurePulse('A',{enabled:true,allowMessages:true},storage)
-  storage.setItem(PULSE_STORAGE_PREFIX+'A',JSON.stringify({...readPulse('A',storage),nextAt:now-1000}))
+  ensureRandomWakeCard('A',{now:now-3600000,storage,legacyNextAt:now-1000,legacyEnabled:true,random:()=>0})
   assert.equal(pulseNextWakeAt('A',opts),now-1000)
   storage.setItem(PULSE_STORAGE_PREFIX+'A',JSON.stringify({...readPulse('A',storage),quietStart:'12:00',quietEnd:'14:00',quietConfigured:true}))
   assert.equal(pulseNextWakeAt('A',opts),now+60*min)

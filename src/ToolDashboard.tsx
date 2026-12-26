@@ -77,7 +77,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
   const { approvals, refresh: refreshApprovals } = useApprovals(person)
   const [deciding, setDeciding] = useState('')
   const [approvalError, setApprovalError] = useState('')
-  // 工具权限策略：auto 立即执行 / ask 每次审批 / deny 永久拒绝。
+  // 工具权限策略：auto 立即执行 / deny 永久拒绝（ask 假模式已删）。
   const [policies, setPolicies] = useState<Record<string, string>>({})
   const [policyError, setPolicyError] = useState('')
   const [policyCorrupt, setPolicyCorrupt] = useState(false)
@@ -206,7 +206,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
   async function handlePolicyRepair() {
     const ok = await confirmDialog({
       title: '修复工具权限？',
-      message: '工具权限数据已损坏，工具调用正被停止。修复会把损坏原文保留到本机备份键，再把全部工具权限重置为默认（自动执行）；之后可在这里逐项改回询问或禁止。也可以取消，改从备份恢复。',
+      message: '工具权限数据已损坏，工具调用正被停止。修复会把损坏原文保留到本机备份键，再把全部工具权限重置为默认（自动执行）；之后可在这里逐项改回禁止。也可以取消，改从备份恢复。',
       confirmLabel: '确认修复重置', danger: true,
     })
     if (!ok) return
@@ -225,9 +225,21 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
   }
 
   // 已知工具的策略编辑器（MCP 工具名按运行记录动态补充）。
-  const knownTools = ['memory_search', 'memory_append', 'worldbook_search','phone_widget_mount','chat_send_voice']
-  for (const log of logs) if (log.toolName && !knownTools.includes(log.toolName) && log.source !== 'mcp') knownTools.push(log.toolName)
-  const policyTools = [...new Set([...knownTools, ...Object.keys(policies)])].slice(0, 12)
+  // 可预先禁止的面补全：内置工具全量列出（含自主生活/联网/论坛类
+  // MCP 从日志补），不截断——没跑过也能先设禁止。
+  const knownTools = ['life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','set_alarm','followup_prefs','plan_note','send_group_message',
+    'web_search','web_read','open_web_page','get_weather','qijian_capabilities','qijian_tool_lookup',
+    'autonomous_app_lock','autonomous_app_lock_status','autonomous_app_unlock',
+    'chat_send_voice','chat_send_image','phone_widget_mount','mini_phone_desktop',
+    'memory_session_start','memory_search','memory_append','memory_supersede','memory_correct','memory_cleanup','memory_unresolved','memory_thread_close',
+    'worldbook_list','worldbook_read','worldbook_create','worldbook_update','worldbook_archive','worldbook_preview','context_diagnose',
+    'study_room','coread_shelf','coread_read','coread_progress','coread_annotate','coread_review',
+    'sugar_jar','candy_cabinet','candy_jar','candy_collect','candy_piece','candy_random','private_album',
+    'phone_files_list','phone_file_read','phone_file_create','phone_file_replace',
+    'workspace_list','workspace_read','workspace_search','workspace_write','workspace_replace','workspace_delete','workspace_git','workspace_git_commit','workspace_exec',
+    'theme_pack_list','theme_pack_apply','theme_pack_save']
+  for (const log of logs) if (log.toolName && !knownTools.includes(log.toolName)) knownTools.push(log.toolName)
+  const policyTools = [...new Set([...knownTools, ...Object.keys(policies)])]
 
   const counts = { active: 0, succeeded: 0, failed: 0, timedOut: 0 }
   for (const log of logs) {

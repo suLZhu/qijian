@@ -52,7 +52,7 @@ test('full JSON backup restores both assistant switches, exact pulse values and 
   assert.equal(readPulse(A,original).enabled,false)
   assert.equal(readPulseSurface(A,original).status,null)
   await restore(original,parseBackup(JSON.stringify(exported)))
-  assert.deepEqual(readPulse(A,original),{...before.a,runId:'',leaseUntil:0,scoredAt:0,nextAt:0,windowStart:0,windowEnd:0})
+  assert.deepEqual(readPulse(A,original),{...before.a,runId:'',leaseUntil:0,scoredAt:0,legacyNextAt:0})
   assert.deepEqual(readPulse(B,original),before.b)
   assert.deepEqual(readPulseSurface(A,original),before.aSurface)
   assert.deepEqual(readPulseSurface(B,original),before.bSurface)
@@ -66,7 +66,7 @@ test('full JSON backup restores both assistant switches, exact pulse values and 
     assert.equal(await runtime.tick(A,{timeZone:'Asia/Shanghai'}),false)
     assert.equal(calls,0)
     assert.deepEqual(readPulse(A,original).drives,before.a.drives)
-    assert.ok(readPulse(A,original).nextAt>=now+35*60*1000)
+    assert.equal(readPulse(A,original).legacyNextAt,0,'恢复不带可运行排程，随机卡另行迁移')
   }finally{runtime.stop()}
 })
 
@@ -123,7 +123,9 @@ test('committed restore refreshes the current tab, including a surface removed b
 test('restoring during an actual in-flight pulse cannot apply a stale model result',{timeout:3000},async()=>{
   const current=memoryStorage();seedKeys(current)
   const baseline=readPulse(A,current)
-  current.setItem(ownerKey(A),JSON.stringify({...baseline,allowMessages:true,nextAt:at-1,runId:'',leaseUntil:0,cooldownUntil:0,counts:{}}))
+  current.setItem(ownerKey(A),JSON.stringify({...baseline,allowMessages:true,runId:'',leaseUntil:0,counts:{}}))
+  const {ensureRandomWakeCard}=await import('../src/autonomyLife.mjs')
+  ensureRandomWakeCard(A,{now:at-60000,storage:current,legacyNextAt:at-1,legacyEnabled:true,random:()=>0})
   let start,reply,applied=0
   const started=new Promise(resolve=>{start=resolve}), answer=new Promise(resolve=>{reply=resolve})
   const runtime=createPulseRuntime({storage:current,now:()=>at,random:()=>0,

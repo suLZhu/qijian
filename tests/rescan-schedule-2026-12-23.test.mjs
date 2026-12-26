@@ -8,17 +8,24 @@ import {
   createLifeWorkflow, listLifeWorkflows, setLifeWorkflowPaused, dueLifeWorkflows,
   claimLifeWorkflow, finishLifeWorkflow, deferLifeWorkflow, claimSentinelDuty,
   pickGoodnightDuty, sentinelEvent, sentinelEventFromUserText, readLife,
-  setCheckpoint, addRoutine, planDueAlarmRound, settleDueAlarmRound,
+  peekCheckpoint, ackCheckpoint, dueRoutines, markRoutinesFired,
   wakeDeferredAlarms, deferCheckpoint, recordTrace, followupCandidate,
   recordFollowup, recordFollowupDecision, LIFE_STORAGE_PREFIX,
 } from '../src/autonomyLife.mjs'
 import { configurePulse, readPulse, relievePulse, autonomyDeliveryGate, PULSE_STORAGE_PREFIX } from '../src/autonomyPulse.mjs'
 import { createAutonomousLockRuntime, AUTONOMOUS_LOCK_COOLDOWN_KEY } from '../src/autonomousAppLock.mjs'
-import { saveWorkflow, readWorkflows, lastWorkflowWriteError, WORKFLOW_STORAGE_KEY } from '../src/workflows.mjs'
 import { runCandyTool } from '../src/candyCabinet.mjs'
 import { RESTORE_JOURNAL_KEY } from '../src/restoreWriteGate.mjs'
 import { idbDelete, __resetIdbStateForTests } from '../src/idbStateStore.mjs'
 
+
+// 存量种子直写（旧写入口已整删，测试只造存量形态）。
+const seedLife=(s,id,patch)=>s.setItem(LIFE_STORAGE_PREFIX+encodeURIComponent(id),JSON.stringify({...readLife(id,s),...patch}))
+const addRoutine=(id,r,s)=>seedLife(s,id,{routines:[...readLife(id,s).routines,
+  {id:r.id,name:r.name||'',instruction:r.instruction,time:r.time,days:r.days||[],lastFiredDay:'',retryAt:0,failures:0,sourceWorkflowId:r.sourceWorkflowId||'',paused:false,resumeAfter:0}]})
+const seedCheckpoint=(id,c,now,s)=>{const cp={goal:c.goal||'',state:'',stopCondition:'',
+  wakeAt:c.wakeAt||now+(c.wakeInMinutes||0)*60000,reason:c.reason||'',setAt:now,pausedMs:0,failures:0}
+  seedLife(s,id,{checkpoint:cp});return cp}
 const MIN = 60000, HOUR = 3600000
 const T0 = new Date('2026-12-23T22:00:00').getTime()
 const YAN = 'assistant-yanweixi', SHUO = 'assistant-yanshuo'
@@ -231,24 +238,14 @@ test('P1-15 remind 冷却落盘：重启不清零、换应用不全局挡', asyn
 })
 
 // ── P1-16 save / candy 落盘确认 ───────────────────────────────────
-test('P1-16 saveWorkflow 写失败不全局锁死：journal 解除后重试成功清账', async () => {
-  const {whenWorkflowWriteSettled}=await import('../src/workflows.mjs')
-  __resetIdbStateForTests()
-  await idbDelete('local:' + WORKFLOW_STORAGE_KEY)
-  __resetIdbStateForTests()
-  globalThis.localStorage = mem({ [RESTORE_JOURNAL_KEY]: JSON.stringify({ id: 'leftover', at: T0 }) })
-  saveWorkflow({ id: 'w-journal', assistantId: 'a', name: '恢复期保存', enabled: true,
-    trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'hi' }] })
-  await whenWorkflowWriteSettled()
-  assert.ok(lastWorkflowWriteError(), '落盘失败记账明示')
-  globalThis.localStorage.removeItem(RESTORE_JOURNAL_KEY)
-  // 此前 assert 在写之前：重试 save 自清不了、永久锁死。现在照常尝试。
-  saveWorkflow({ id: 'w-after', assistantId: 'a', name: '恢复后保存', enabled: true,
-    trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'yo' }] })
-  await whenWorkflowWriteSettled()
-  assert.equal(lastWorkflowWriteError(), null, '重试成功清账')
-  assert.ok(readWorkflows().some(r => r.id === 'w-after'))
-  __resetIdbStateForTests()
+test('P1-16 旧工作流写入口整删；journal 期间新工作流不落盘、解除后照常建', async () => {
+  const mod = await import('../src/workflows.mjs')
+  assert.equal('saveWorkflow' in mod, false)
+  assert.equal('whenWorkflowWriteSettled' in mod, false)
+  const s = mem({ [RESTORE_JOURNAL_KEY]: JSON.stringify({ id: 'leftover', at: T0 }) })
+  assert.equal(createLifeWorkflow('a', { name: '恢复期', trigger: { type: 'once' }, nextWakeInMinutes: 30 }, T0, s), null, 'journal 期间不落盘不假成功')
+  s.removeItem(RESTORE_JOURNAL_KEY)
+  assert.ok(createLifeWorkflow('a', { name: '恢复后', trigger: { type: 'once' }, nextWakeInMinutes: 30 }, T0, s), '解除后照常建，不全局锁死')
 })
 
 test('P1-16 糖果柜 save 返回 superseded/skipped-unwarmed 不报成功', async () => {
@@ -269,7 +266,7 @@ test('P1-2 autonomyLife/pulse 损坏原文保留失败时拒绝覆盖', () => {
   const s = mem({ [lifeKey]: '损坏{life', [pulseKey]: '损坏{pulse' })
   const realSet = s.setItem
   s.setItem = (k, v) => { if (k.endsWith('.corrupt-backup')) throw Error('quota'); realSet(k, v) }
-  assert.equal(setCheckpoint('a', { wakeInMinutes: 30, reason: 'x' }, T0, s), null)
+  assert.equal(createLifeWorkflow('a', { name: 'x', trigger: { type: 'once' }, nextWakeInMinutes: 30 }, T0, s), null)
   assert.equal(s.getItem(lifeKey), '损坏{life', 'life 原文不被抹')
   const before = readPulse('a', s)
   const after = configurePulse('a', { enabled: true }, s)
@@ -277,7 +274,7 @@ test('P1-2 autonomyLife/pulse 损坏原文保留失败时拒绝覆盖', () => {
   assert.equal(s.getItem(pulseKey), '损坏{pulse', 'pulse 原文不被抹')
   // 保留能成功时照常写（不锁死真配置）
   s.setItem = realSet
-  assert.ok(setCheckpoint('a', { wakeInMinutes: 30, reason: 'x' }, T0, s))
+  assert.ok(createLifeWorkflow('a', { name: 'x', trigger: { type: 'once' }, nextWakeInMinutes: 30 }, T0, s))
   assert.equal(s.getItem(lifeKey + '.corrupt-backup'), '损坏{life')
 })
 
@@ -288,8 +285,7 @@ test('P1-4 journal 残留期间 life/pulse/查岗冷却/工作流不落盘拼代
   assert.equal(s.getItem(LIFE_STORAGE_PREFIX + 'a'), null, 'life 不写')
   configurePulse('a', { enabled: true }, s)
   assert.equal(s.getItem(PULSE_STORAGE_PREFIX + 'a'), null, 'pulse 不写')
-  assert.throws(() => saveWorkflow({ id: 'w', assistantId: 'a', name: 'x', enabled: true,
-    trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'hi' }] }, s, T0), /恢复/)
+  assert.equal(createLifeWorkflow('a', { name: 'x', trigger: { type: 'once' }, nextWakeInMinutes: 30 }, T0, s), null, 'journal 期间工作流不落盘')
   // 查岗 remind 照常决策发布（消息通道不在本模块禁写范围），但冷却/决策账不落盘
   const counters = { requests: 0, applied: 0, published: [] }
   const clock = { now: T0 }
@@ -305,7 +301,7 @@ test('P2 退避聊天结束唤醒：relievePulse 立刻到期 deferred 工作流
   const w = createLifeWorkflow('a', { name: '暂缓的', trigger: { type: 'self' }, nextWakeInMinutes: 1 }, T0, s)
   deferLifeWorkflow('a', w.id, '助手正在聊天', T0 + MIN, s)
   assert.equal(dueLifeWorkflows('a', T0 + 2 * MIN, s).length, 0, '退避中未到期')
-  const cp = setCheckpoint('a', { wakeInMinutes: 1, reason: '闹钟' }, T0, s)
+  const cp = seedCheckpoint('a', { wakeInMinutes: 1, reason: '闹钟' }, T0, s)
   deferCheckpoint('a', cp, T0 + MIN, s)
   configurePulse('a', { enabled: true }, s)
   relievePulse('a', { id: 'msg-1', now: T0 + 2 * MIN, random: () => 0.5 }, s)
@@ -317,16 +313,18 @@ test('P2 退避聊天结束唤醒：relievePulse 立刻到期 deferred 工作流
   assert.ok(listLifeWorkflows('a', s).find(r => r.id === w2.id).nextWakeAt > T0 + 3 * MIN)
 })
 
-test('P2 routine/checkpoint 同到期合并一轮 settle', () => {
+test('P2 存量 routine/checkpoint 同到期一轮结算，不双回合', () => {
   const s = mem()
-  const at = new Date(T0); at.setHours(22, 0, 0, 0)
   addRoutine('a', { id: 'r1', name: '论坛', instruction: '逛论坛', time: '22:00', days: [] }, s)
-  setCheckpoint('a', { wakeAt: T0 - MIN, reason: '检查点' }, T0 - 2 * MIN, s)
-  const round = planDueAlarmRound('a', T0 + MIN, s)
-  assert.equal(round.combined, true, '同到期合并一轮')
-  settleDueAlarmRound('a', round, true, T0 + MIN, s)
+  seedCheckpoint('a', { wakeAt: T0 - MIN, reason: '检查点' }, T0 - 2 * MIN, s)
+  assert.equal(dueRoutines('a', T0 + MIN, s).length, 1)
+  const cp = peekCheckpoint('a', T0 + MIN, s)
+  assert.ok(cp, '同到期两边都到期，一轮里一起处理')
+  ackCheckpoint('a', cp, s)
+  markRoutinesFired('a', ['r1'], T0 + MIN, s)
   assert.equal(readLife('a', s).checkpoint, null)
-  assert.equal(planDueAlarmRound('a', T0 + 2 * MIN, s).due, false, 'settle 后不再双回合')
+  assert.equal(dueRoutines('a', T0 + 2 * MIN, s).length, 0, '结算后不再双回合')
+  assert.equal(peekCheckpoint('a', T0 + 2 * MIN, s), null)
 })
 
 test('P2 追问 decisions 成功投递不清零、seen 淘汰保墓碑、熔断账入口查', () => {
@@ -356,14 +354,13 @@ test('P2 追问 decisions 成功投递不清零、seen 淘汰保墓碑、熔断�
   assert.equal(after.tomb?.decisions, 6, '墓碑不被淘汰重新烧判断')
 })
 
-test('P2 投递复查闸含 messagesAllowed，manual 不拦', () => {
+test('P2 投递复查闸跟总开关，manual 不拦', () => {
   const s = mem()
-  configurePulse('a', { enabled: true, allowMessages: false }, s)
+  configurePulse('a', { allowMessages: false }, s) // 旧写法落到同一个总开关=关
   const gate = autonomyDeliveryGate('a', { now: T0, storage: s })
-  assert.equal(gate.allowed, true)
-  assert.equal(gate.ok, false, 'messagesAllowed 关投递不放行')
-  assert.equal(gate.deliveryReason, 'messages-not-allowed')
-  assert.equal(autonomyDeliveryGate('a', { now: T0, storage: s, manual: true }).ok, true)
-  configurePulse('a', { allowMessages: true }, s)
+  assert.equal(gate.allowed, false, '总开关关投递不放行')
+  assert.equal(gate.ok, false)
+  assert.equal(autonomyDeliveryGate('a', { now: T0, storage: s, manual: true }).ok, true, '手动试运行不拦')
+  configurePulse('a', { enabled: true }, s)
   assert.equal(autonomyDeliveryGate('a', { now: T0, storage: s }).ok, true)
 })

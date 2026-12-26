@@ -8,7 +8,7 @@ import {
   readHeavyLocal, readLocalState, stateStorageError, warmupIdbState,
   writeHeavyLocal, writeLocalState, __resetIdbStateForTests,
 } from '../src/idbStateStore.mjs'
-import { readWorkflows, saveWorkflow, WORKFLOW_STORAGE_KEY } from '../src/workflows.mjs'
+import { readWorkflows, WORKFLOW_STORAGE_KEY } from '../src/workflows.mjs'
 import { propagateDestroy } from '../src/destroyPropagation.mjs'
 import { blankMemoryState, appendRecord } from '../src/memoryCore.mjs'
 import { saveCoreState, readCoreState } from '../src/memoryCoreStore.mjs'
@@ -63,8 +63,9 @@ test('R1 冷启动建工作流：预热后旧工作流与新工作流都在', as
     trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'hi' }], createdAt: 1, updatedAt: 1 }]
   await seedIdb({ [WORKFLOW_STORAGE_KEY]: JSON.stringify(old) })
   assert.deepEqual(readWorkflows(), []) // 冷读空
-  saveWorkflow({ id: 'wf-new', assistantId: 'yan', name: '冷启动新工作流', enabled: true,
-    trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'yo' }] })
+  // 旧工作流写入口已删；冷写合并语义用重键直写验证（迁移停用旧条目走这条路）。
+  await writeHeavyLocal(WORKFLOW_STORAGE_KEY, JSON.stringify([{ id: 'wf-new', assistantId: 'yan', name: '冷启动新工作流', enabled: true,
+    trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'yo' }], createdAt: 2, updatedAt: 2 }]))
   await warmupIdbState() // 队列串行：合并写先落盘，预热随后
   assert.deepEqual(readWorkflows().map(r => r.id), ['wf-old', 'wf-new'])
 })
@@ -91,8 +92,8 @@ test('R1 首次创建不误拦：IDB 与本机都真没有时照常落盘', asyn
   assert.equal(idbStateWarmed(), false)
   assert.equal(await writeHeavyLocal(CIRCLE, JSON.stringify([msg('first', '第一条')])), 'local')
   assert.deepEqual(JSON.parse(localStorage.getItem(CIRCLE)).map(r => r.id), ['first'])
-  saveWorkflow({ id: 'wf-first', assistantId: 'yan', name: '第一个工作流', enabled: true,
-    trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'hi' }] })
+  await writeHeavyLocal(WORKFLOW_STORAGE_KEY, JSON.stringify([{ id: 'wf-first', assistantId: 'yan', name: '第一个工作流', enabled: true,
+    trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'hi' }], createdAt: 1, updatedAt: 1 }]))
   await warmupIdbState()
   assert.deepEqual(JSON.parse(readHeavyLocal(CIRCLE)).map(r => r.id), ['first'])
   assert.deepEqual(readWorkflows().map(r => r.id), ['wf-first'])

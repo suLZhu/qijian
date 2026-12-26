@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { migrateWorkflowsToLifeWorkflows } from '../src/workflowRetirement.mjs'
 import {
   readLife, listLifeWorkflows, createLifeWorkflow, dueLifeWorkflows, dueRoutines,
-  peekCheckpoint, nextWakeAt, addRoutine, setCheckpoint, migrateLegacyLifeToWorkflows,
+  peekCheckpoint, nextWakeAt, migrateLegacyLifeToWorkflows,
   LIFE_WORKFLOW_CAPACITY,
 } from '../src/autonomyLife.mjs'
 import { WORKFLOW_STORAGE_KEY } from '../src/workflows.mjs'
@@ -16,9 +16,16 @@ const interval = (id, amount, unit = 'hours') => ({
   trigger: { type: 'interval', amount, unit },
   steps: [{ id: 's', type: 'ai', prompt: '做' + id }],
 })
+
+// 存量种子直写（旧写入口已整删，测试只造存量形态）。
+const seedLife=(s,id,patch)=>s.setItem('qijian.autonomyLife.v1.'+id,JSON.stringify({...readLife(id,s),...patch}))
+const addRoutine=(id,r,s)=>seedLife(s,id,{routines:[...readLife(id,s).routines,
+  {id:r.id,name:r.name||'',instruction:r.instruction,time:r.time,days:r.days||[],lastFiredDay:'',retryAt:0,failures:0,sourceWorkflowId:r.sourceWorkflowId||'',paused:false,resumeAfter:0}]})
+const setCheckpoint=(id,c,now,s)=>seedLife(s,id,{checkpoint:{goal:c.goal||'',state:'',stopCondition:'',
+  wakeAt:c.wakeAt||now+(c.wakeInMinutes||0)*60000,reason:c.reason||'',setAt:now,pausedMs:0,failures:0}})
 const seedWorkflows = (s, n, assistantId = 'a') => {
   for (let i = 0; i < n; i++)
-    assert.ok(createLifeWorkflow(assistantId, { name: '已有' + i, trigger: { type: 'self' } }, at(9), s), '种子工作流 ' + i)
+    assert.ok(createLifeWorkflow(assistantId, { name: '已有' + i, trigger: { type: 'self' }, nextWakeInMinutes: 6000 }, at(9), s), '种子工作流 ' + i)
 }
 
 test('收敛② 两条旧间隔任务直迁：不经单槽 checkpoint 互覆，两条都在且各自到期', async () => {

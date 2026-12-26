@@ -50,7 +50,7 @@ test('未授权、总开关关、未绑定会话都不能触发',async()=>{
     setup();values.set('qijian.autonomyPulse.v1.a',JSON.stringify({enabled:false,allowMessages:true}))
     assert.match((await req('/api/hearing/event',{person:'a',text:'小晏'})).reason,/总开关/)
     setup();values.set('qijian.autonomyPulse.v1.a',JSON.stringify({enabled:true,allowMessages:false}))
-    assert.match((await req('/api/hearing/event',{person:'a',text:'小晏'})).reason,/允许主动发消息/)
+    assert.match((await req('/api/hearing/event',{person:'a',text:'小晏'})).reason,/总开关已关/)
     setup();values.set('ai-home.activeConversationIds',JSON.stringify({a:'missing'}))
     assert.match((await req('/api/hearing/event',{person:'a',text:'小晏'})).reason,/会话/)
     assert.equal(calls,0)

@@ -9,7 +9,7 @@ const LOOKUP={type:'function',function:{
   description:'需要工具但本轮没挂载时，按用途/服务名/工具名查找加载（只加载不执行，加载后本轮紧接着可调用）。不确定有没有工具先查，不要说没功能；纯闲聊不用查。',
   parameters:{type:'object',properties:{query:{type:'string',maxLength:120}},required:['query'],additionalProperties:false},
 }}
-export const CORE_TOOL_NAMES=['qijian_capabilities']
+export const CORE_TOOL_NAMES=['qijian_capabilities','set_alarm'] // set_alarm 核心常挂：纯闲聊也能定下次醒来
 // Direct, natural media requests should mount their tools on the first
 // round. Other conversational intentions remain discoverable via lookup.
 const imageIntent=/(?:生图|出图|画图|绘图|画(?:一|几|个|幅|张|只|对|点|一下|出来)|再(?:画|来|出)(?:一|张|个)|(?:来|发|画|做|生成|给|想要|要).{0,9}(?:合照|自拍|头像|图片|一张图|一对图)|生成.{0,6}(?:图|头像))|\b(?:image|draw)\b/i
@@ -29,13 +29,13 @@ const groups=[
   ['theme',/主题包|换主题|美化包|配色|\btheme\b/i],
   ['widget',/小手机|组件|微件|五子棋|桌面|壁纸|文件夹|便签|串门|记账本|倒数日|互动应用|\bwidget\b/i],
   ['file',/文件|目录|工作区|手机待办|\b(?:files?|workspace|directory)\b/i],
-  ['lock',/锁(?:定|住|一下)?(?:应用|软件|抖音)|应用锁|解锁|少刷|先别刷|暂停.{0,8}(?:应用|软件)|\b(?:app lock|unlock)\b/i],
+  ['lock',/查岗|晚安查岗|锁(?:定|住|一下)?(?:应用|软件|抖音)|应用锁|解锁|少刷|先别刷|暂停.{0,8}(?:应用|软件)|\b(?:app lock|unlock)\b/i],
   ['voice',voiceIntent],
   ['game',/玩游戏|小游戏|大富翁|开一局|\b(?:game|dice|monopoly)\b/i],
   ['profile',/怎么称呼我|给我起.{0,3}昵称|叫我.{1,20}|\b(?:nickname|call name)\b/i],
   ['image',imageIntent],
   ['study',/书房|共读|书架|批注|书评|读书笔记|上架|继续读|读.{0,4}章|日记|灵感|草稿|愿望清单|\b(?:study room|coread|bookshelf|annotation)\b/i],
-  ['sugar',/代码收藏|代码.{0,12}糖罐|糖罐.{0,12}(?:代码|源码)|源码.{0,12}糖罐|sugar jar/i],
+  ['sugar',/糖罐|代码收藏|代码.{0,12}糖罐|糖罐.{0,12}(?:代码|源码)|源码.{0,12}糖罐|sugar jar/i],
   ['candy',/糖果柜|糖罐|收藏.{0,6}糖|做成糖|摸一颗糖|糖纸|\b(?:candy cabinet|candy jar)\b/i],
   ['album',/相册|相册|存.{0,4}(?:图|照片)|收藏.{0,4}(?:图|照片)|照片.{0,4}(?:存|收藏|留)|\b(?:private album|photo album)\b/i],
 ]
@@ -45,7 +45,7 @@ function builtin(name){
   if(name==='set_alarm')return 'workflow'
   if(name==='get_weather')return 'weather'
   if(name==='web_search'||name==='web_read'||name==='open_web_page')return 'web'
-  if(name.startsWith('workflow_')||name.startsWith('life_workflow_')||name==='followup_prefs'||name==='proactive_plan_update')return 'workflow'
+  if(name.startsWith('life_workflow_')||name==='followup_prefs'||name==='plan_note'||name==='send_group_message')return 'workflow'
   if(name.startsWith('worldbook_')||name==='context_diagnose')return 'worldbook'
   if(name.startsWith('theme_pack_'))return 'theme'
   if(name==='phone_widget_mount'||name==='mini_phone_desktop')return 'widget'
@@ -214,7 +214,7 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),remember
     lookup(query){
       if(typeof query!=='string'||!query.trim()||query.length>120||lookups>=3)return {loaded:[],message:'查找已达上限或查询无效。请用已有信息回复。'}
       lookups++
-      const loaded=select(query,6,true)
+      const loaded=select(query,8,true) // 工作流一组 7 件，单次上限须装得下
       const services=[...new Set(entries.filter(row=>row.isMcp&&row.service).map(row=>row.service))].slice(0,8)
       return {loaded,message:loaded.length?'工具已加载：紧接着的下一次请求（同一条消息内）就能直接调用，不需要等用户再发消息，也不要回复说下一轮才能用。现在就调用需要的工具。尚未执行任何工具。'
         :'没有按这个说法匹配到新工具，不要猜测工具名，也不要说没功能。已连接的服务有：'+(services.join('、')||'（无）')+'。换个说法按用途再查，或直接用服务名查。'}

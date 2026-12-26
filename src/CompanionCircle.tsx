@@ -56,6 +56,8 @@ import {assetUrl} from './apiBase.mjs'
 import {circleDay,circleMonth,circleMonthDays} from './circleDates.mjs'
 import {readPulseSurface,PULSE_SURFACE_EVENT} from './pulseSurfaces.mjs'
 import './CompanionCircle.css'
+import {sentinelEventFromUserText} from './autonomyLife.mjs'
+import {relievePulse} from './autonomyPulse.mjs'
 
 // Keep standalone pictographs visually attached to the sender, not to an empty stitched bubble.
 const emojiOnly=/^@?\s*(?:(?:[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}|\p{Regional_Indicator})(?:[\uFE0E\uFE0F]|\p{Emoji_Modifier}|[\u{E0020}-\u{E007F}])*[\s\u200D]*)+$/u
@@ -649,6 +651,9 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   function acceptGroupUserMessage(userMessage:CircleMessage,delivery:ReturnType<typeof circleReplyTargets>){
     setGroupError('')
     if(!saveHistory(old=>[...old,userMessage]))return false
+    // 群聊登记：晚安/别查/回来对每位成员登记哨兵，回复清未回计数
+    // （与私聊同一口径，群里回了私聊不再追）。
+    for(const m of members){try{sentinelEventFromUserText(m.id,userMessage.text);relievePulse(m.id,{id:userMessage.id})}catch{}}
     scrolling.jump()
     if(delivery.lastSpeaker)savePrefs({...prefs,lastSpeaker:delivery.lastSpeaker})
     const fishRoundId=fishRoundToken(toolConversationId)
@@ -706,6 +711,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
         ...(transcript?{voiceTranscript:transcript}:{}),
         ...(failure?{voiceRecognitionFailure:failure}:{})}
       saveHistory(old=>old.map(row=>row.id===userMessage.id?{...row,attachments:[ready]}:row))
+      for(const m of members){try{sentinelEventFromUserText(m.id,transcript);relievePulse(m.id,{id:userMessage.id})}catch{}}
       const delivery=circleReplyTargets(members,transcript,prefs)
       if(delivery.targets.length&&!reply){setGroupError('聊天室未配置可用的对话服务。');return}
       if(delivery.lastSpeaker)savePrefs({...prefs,lastSpeaker:delivery.lastSpeaker})
@@ -772,6 +778,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     const job=queueRef.current.find(item=>item.status==='pending')
     if(!job){setBusy(false);return}
     groupRunning.current=true;setBusy(true)
+    ;(globalThis as any).__qijianCircleBusy=((globalThis as any).__qijianCircleBusy||0)+1
     persistQueue(patchCircleJob(queueRef.current,job.id,'running'))
     void (async()=>{
       try{await runGroupTurn(job)}
@@ -783,6 +790,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
           ?removeCircleJob(queueRef.current,job.id)
           :patchCircleJob(queueRef.current,job.id,'needs_review'))
         groupRunning.current=false
+        ;(globalThis as any).__qijianCircleBusy=Math.max(0,((globalThis as any).__qijianCircleBusy||1)-1)
         pumpQueue()
       }
     })()

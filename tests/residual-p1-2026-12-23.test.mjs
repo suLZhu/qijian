@@ -114,9 +114,9 @@ test('云端 PUT 校验：空覆盖拒绝 + baseUpdatedAt 乐观锁（源码断�
 
 test('调度空转与晚安双发（源码断言）', () => {
   const app = read('../src/App.tsx')
-  assert.ok(app.includes('earliest<=now?300000:15000'), '逾期被挡退避 5 分钟不 60 秒空转')
+  assert.ok(app.includes('earliest<=now?15000:15000'), '逾期 arm 15 秒补跑不干等')
   assert.ok(app.includes('earliestDue<=now?now+300000:now+1000'), '原生闹钟逾期不 60 秒循环')
-  assert.ok(app.includes("action==='unlock-goodnight'&&a.id===duty"), '晚安只值班者发一条')
+  assert.ok(app.includes("if(a.id!==duty||!gnGate?.allowed"), '晚安只值班者发一条、解锁不拦')
 })
 
 test('追问判断上限真落盘：连记 6 次 declined 后候选为空', async () => {

@@ -12,7 +12,7 @@ const tools=['search_history','web_search','open_web_page','life_workflow_list',
 
 test('纯闲聊只留极简核心；命中意图或助手 lookup 自开才挂联网/工作流',()=>{
   assert.deepEqual(names(createChatToolMountPlan(tools,{text:'晚安'}).schemas()),
-    ['qijian_capabilities','qijian_tool_lookup'])
+    ['set_alarm','qijian_capabilities','qijian_tool_lookup'],'纯闲聊核心含 set_alarm（补一等挂载）')
   const web=names(createChatToolMountPlan(tools,{text:'帮我联网查一下最新消息'}).schemas())
   assert(web.includes('web_search')&&web.includes('open_web_page'),web.join(','))
   const flow=names(createChatToolMountPlan(tools,{text:'帮我定个每天提醒我的工作流'}).schemas())

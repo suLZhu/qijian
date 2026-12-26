@@ -5,10 +5,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  ALARM_MAX_FAILURES, addRoutine, dueRoutines, failCheckpoint, failRoutines,
+  ALARM_MAX_FAILURES, dueRoutines, failCheckpoint, failRoutines,
   followupCandidate, followupEffectiveNextAt, listLifeExecutions,
   markRoutinesFired, peekCheckpoint, proactiveGate, readLife,
-  recordFollowupDecision, recordProactiveSent, setCheckpoint,
+  recordFollowupDecision, recordProactiveSent,
 } from '../src/autonomyLife.mjs'
 import {
   autonomyGate, configurePulse, createPulseRuntime, readPulse,
@@ -19,6 +19,13 @@ const mem = () => {
   return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }
 }
 const MIN = 60_000, HOUR = 60 * MIN
+
+// 存量种子直写（旧写入口已整删，测试只造存量形态）。
+const seedLife=(s,id,patch)=>s.setItem('qijian.autonomyLife.v1.'+id,JSON.stringify({...readLife(id,s),...patch}))
+const addRoutine=(id,r,s)=>seedLife(s,id,{routines:[...readLife(id,s).routines,
+  {id:r.id,name:r.name||'',instruction:r.instruction,time:r.time,days:r.days||[],lastFiredDay:'',retryAt:0,failures:0,sourceWorkflowId:r.sourceWorkflowId||'',paused:false,resumeAfter:0}]})
+const setCheckpoint=(id,c,now,s)=>seedLife(s,id,{checkpoint:{goal:c.goal||'',state:'',stopCondition:'',
+  wakeAt:c.wakeAt||now+(c.wakeInMinutes||0)*60000,reason:c.reason||'',setAt:now,pausedMs:0,failures:0}})
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8')
 
 test('追问失败连败落盘保留：退避逐档拉长，不每 15 分钟无限重试', () => {
@@ -100,13 +107,12 @@ test('routine 重试有界：连败到上限今天停、明天照常、成功清
   assert.equal(readLife('a', s).routines[0].failures, 0)
 })
 
-test('force 唤醒不等于脉冲到期：pulseDue 交给 decide，随机窗口不被推后', async () => {
+test('force 唤醒不等于随机卡到期：pulseDue 交给 decide，卡不被推后', async () => {
+  const { ensureRandomWakeCard, randomWakeCard } = await import('../src/autonomyLife.mjs')
   const s = mem(), noon = Date.parse('2026-12-23T12:00:00+08:00')
-  configurePulse('a', { enabled: true, allowMessages: true, quietStart: '00:00', quietEnd: '00:00' }, s)
-  // 脉冲排在 1 小时后；查岗/追问到期 force tick
-  const raw = JSON.parse(s.getItem('qijian.autonomyPulse.v1.a'))
-  raw.nextAt = noon + HOUR; raw.windowStart = noon + 35 * MIN; raw.windowEnd = noon + 110 * MIN
-  s.setItem('qijian.autonomyPulse.v1.a', JSON.stringify(raw))
+  configurePulse('a', { enabled: true, quietStart: '00:00', quietEnd: '00:00' }, s)
+  // 随机卡排在 1 小时后；查岗/追问到期 force tick
+  ensureRandomWakeCard('a', { now: noon, storage: s, legacyNextAt: noon + HOUR, legacyEnabled: true, random: () => 0 })
   const seen = []
   const rt = createPulseRuntime({
     storage: s, now: () => noon, random: () => 0,
@@ -114,44 +120,48 @@ test('force 唤醒不等于脉冲到期：pulseDue 交给 decide，随机窗口�
     apply: () => true,
   })
   await rt.tick('a', { timeZone: 'Asia/Shanghai' }, { force: true, background: true })
-  assert.deepEqual(seen, [false], '查岗/追问 force 时脉冲未到期')
-  assert.equal(readPulse('a', s).nextAt, noon + HOUR, '随机窗口不被 force tick 推后')
-  // 脉冲真到期时 pulseDue=true 且窗口重排
+  assert.deepEqual(seen, [false], '查岗/追问 force 时随机卡未到期')
+  assert.equal(randomWakeCard('a', s).nextWakeAt, noon + HOUR, '随机卡不被 force tick 推后')
+  // 卡真到期时 pulseDue=true（下一次由卡 finish 重排，不在 pulse 里）
+  const life = JSON.parse(s.getItem('qijian.autonomyLife.v1.a'))
+  life.workflows.find(w => w.id === 'random-wake').nextWakeAt = noon - MIN
+  s.setItem('qijian.autonomyLife.v1.a', JSON.stringify(life))
   const raw2 = JSON.parse(s.getItem('qijian.autonomyPulse.v1.a'))
-  raw2.nextAt = noon - MIN; raw2.runId = ''; raw2.leaseUntil = 0
+  raw2.runId = ''; raw2.leaseUntil = 0
   s.setItem('qijian.autonomyPulse.v1.a', JSON.stringify(raw2))
   await rt.tick('a', { timeZone: 'Asia/Shanghai' }, { force: true, background: true })
   assert.deepEqual(seen, [false, true])
-  assert.ok(readPulse('a', s).nextAt > noon, '脉冲到期后重排下一次随机窗口')
   rt.stop()
 })
 
-test('主动开关：gate 暴露 messagesAllowed，App 三条线都查它', () => {
+test('一个总开关：gate 的 messagesAllowed 与 enabled 同值，App 三条线都查它', () => {
   const s = mem(), noon = Date.parse('2026-12-23T12:00:00+08:00')
-  configurePulse('a', { enabled: true, allowMessages: false, quietStart: '00:00', quietEnd: '00:00' }, s)
+  configurePulse('a', { enabled: false, quietStart: '00:00', quietEnd: '00:00' }, s)
   const off = autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage: s })
-  assert.equal(off.allowed, true, '总开关/免打扰/上限本身放行')
-  assert.equal(off.messagesAllowed, false, '主动发消息开关关')
-  configurePulse('a', { allowMessages: true }, s)
-  assert.equal(autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage: s }).messagesAllowed, true)
+  assert.equal(off.allowed, false, '总开关关全停')
+  assert.equal(off.messagesAllowed, false)
+  configurePulse('a', { enabled: true }, s)
+  const on = autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage: s })
+  assert.equal(on.allowed, true)
+  assert.equal(on.messagesAllowed, true, '不再有第二个主动消息开关')
   const app = read('../src/App.tsx')
   assert.ok(app.includes('const messagesAllowed=gate.messagesAllowed'))
-  assert.ok(app.includes('dueWorkflows.length&&!pulseBusy(target)&&messagesAllowed'), '工作流查主动开关')
-  assert.ok(app.includes('messagesAllowed&&proactiveGate(target).allowed'), '追问查主动开关')
-  assert.ok(app.includes('routines.length&&!pulseBusy(target)&&messagesAllowed'), '每日闹钟查主动开关')
-  assert.ok(app.includes('messagesAllowed?peekCheckpoint(target):null'), '检查点查主动开关')
+  assert.ok(app.includes('dueWorkflows.length&&!pulseBusy(target)&&messagesAllowed'), '工作流查总开关')
+  assert.ok(app.includes('messagesAllowed&&proactiveGate(target).allowed'), '追问查总开关')
+  assert.ok(app.includes('routines.length&&!pulseBusy(target)&&!userChattingNow()&&messagesAllowed'), '每日闹钟查总开关+正聊不冒')
+  assert.ok(app.includes('messagesAllowed?peekCheckpoint(target):null'), '检查点查总开关')
 })
 
 test('整轮守卫：查岗/暂缓追问不跌落整轮，忙不消费检查点预算', () => {
   const app = read('../src/App.tsx')
   assert.ok(app.includes('if(!input.pulseDue&&!dueCheckpoint)return {actions:[]}'),
-    '脉冲未到期且无检查点到期时不跑整轮 own-time')
+    '随机卡未到期且无检查点到期时不跑整轮 own-time')
   const busyBranch = app.slice(app.indexOf("summary:'本轮没有可用会话或助手正在聊天'") - 400,
     app.indexOf("summary:'本轮没有可用会话或助手正在聊天'") + 200)
   assert.ok(!busyBranch.includes('failCheckpoint'), '忙/无会话是暂缓，不消费重试预算')
   assert.ok(app.includes('followupEffectiveNextAt(followCandidateFor(id,fc.messages),proactiveGate(id),now)'),
     '调度 arm 用追问有效时刻')
-  assert.ok(app.includes('earliest<=now?300000:15000'), '逾期被暂缓退避 5 分钟，不 60 秒空转')
+  assert.ok(app.includes('earliest<=now?15000:15000'), '逾期 arm 15 秒内补跑，不干等 5 分钟')
   assert.ok(app.includes('earliestDue<=now?now+300000:now+1000'), '原生闹钟逾期暂缓不 60 秒循环')
 })
 

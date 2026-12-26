@@ -25,7 +25,7 @@ import java.util.UUID;
 
 /** Local opt-in rules. Foreground observations are ephemeral and contain no window contents. */
 final class AutonomousAppLock {
-    static final long MIN_FOREGROUND = 60_000L;
+    static final long MIN_FOREGROUND = 20_000L; // 切应用重锁不被 60 秒门槛稀释
     private static final long COOLDOWN = 30 * 60_000L;
     private static final long DAY = 24 * 60 * 60_000L;
     private static final String KEYS = "aihome.applock.autonomy";
@@ -86,6 +86,9 @@ final class AutonomousAppLock {
         prefs(c).edit().putString("profile."+id+".name",clean(name,24)).putString("profile."+id+".avatar",avatar==null?"":avatar)
             .putString("profile."+id+".face",clean(face,8)).putString("profile."+id+".emotion",clean(emotion,16)).apply();
     }
+    // 称呼走身份卡同步下来；没给就不带称呼，绝不写死昵称。
+    static synchronized void setCallName(Context c,String callName){ prefs(c).edit().putString("callName",clean(callName,20)).apply(); }
+    static String callName(Context c){ return prefs(c).getString("callName",""); }
     static String profile(Context c,String id,String field){ return prefs(c).getString("profile."+id+"."+field,""); }
     static synchronized void setPlayEnabled(Context c,boolean on){ prefs(c).edit().putBoolean("playEnabled",on).apply(); }
     static synchronized int bumpPlayClicks(Context c){ int n=playClicks(c)+1; prefs(c).edit().putInt("playClicks",n).apply(); return n; }

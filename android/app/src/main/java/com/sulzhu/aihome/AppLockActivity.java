@@ -39,7 +39,7 @@ import org.json.JSONObject;
 /** 互动式锁定页：助手头像/姓名/小黄脸 + 留言 + 倒计时 + 三个趣味按钮；真实 PIN 解锁独立保留。 */
 public class AppLockActivity extends Activity {
     private static final String[] LINES_YWX = {
-        "嗯？你还真敢点啊？", "顾小懒，你的小算盘我隔着屏幕都听见了。", "有空研究怎么解锁，没空来哄我？",
+        "嗯？你还真敢点啊？", "{call}，你的小算盘我隔着屏幕都听见了。", "有空研究怎么解锁，没空来哄我？",
         "再按十次试试，说不定我会心软。", "想解锁？来，给你一次申诉的机会。", "刚才是谁信誓旦旦说自己要睡觉的？",
         "点吧，点多少次我都看着呢。", "蒙混过关？你先过我这一关。", "抖音就那么好看？比我还好看？",
         "手挺快啊，刚才说晚安的时候怎么没这么精神。", "我数着呢，这是第几次了你自己心里清楚。",
@@ -193,7 +193,8 @@ public class AppLockActivity extends Activity {
         int picked = pool.get(random.nextInt(pool.size()));
         recentLines.add(picked);
         if (recentLines.size() > 5) recentLines.remove(0);
-        playLineView.setText(lines[picked]);
+        String call = AutonomousAppLock.callName(this);
+        playLineView.setText(call.isEmpty() ? lines[picked].replace("{call}，", "") : lines[picked].replace("{call}", call));
         faceView.setText(FACES[random.nextInt(FACES.length)]);
         // 轻微弹跳
         faceView.setScaleX(0.7f); faceView.setScaleY(0.7f);

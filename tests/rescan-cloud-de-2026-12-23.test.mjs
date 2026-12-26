@@ -326,7 +326,7 @@ test('扩大·接线：投递闸/晚安文本/工作流落盘失败/PIN 节流�
   assert.match(app, /autonomyDeliveryGate\(target/, '投递复查接线')
   assert.match(app, /releaseLifeWorkflowClaim\(target,wf\.id/, '闸关释放认领不记失败')
   assert.match(app, /sentinelEventFromUserText\(target,text\)/, '用户晚安上屏即登记，失败回合也认')
-  assert.match(app, /recordUserNotice\('工作流保存失败：'/, '工作流落盘失败明示')
+  assert.match(app, /workflowInputProblem\(args\)/, '工作流入参问题明说不静默钳制')
   const store = readFileSync(join(ROOT, 'android/app/src/main/java/com/sulzhu/aihome/AppLockStore.java'), 'utf8')
   assert.match(store, /pinFailCount/, 'PIN 试错节流落盘')
   assert.match(store, /pinRetryAfterMs/, 'PIN 冷却可查')

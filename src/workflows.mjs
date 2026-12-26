@@ -1,18 +1,10 @@
-// 旧工作流定义的老格式解析与历史展示：执行器已退役（调度走 autonomyLife
-// 自定闹钟/哨兵），这里只保留读写、校验、摘要与恢复清洗。
-import {HEAVY_LOCAL_MERGED_EVENT,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
-import {centralSet,centralWriteError} from './centralWriteGate.mjs'
+// 旧工作流只作迁移源与历史展示：执行器/handler/写入口已整删，
+// 这里只保留读与恢复清洗；新工作流走 autonomyLife life.workflows。
+import {HEAVY_LOCAL_MERGED_EVENT,readHeavyLocal} from './idbStateStore.mjs'
 export const WORKFLOW_EVENT='qijian:workflows-updated'
 export const WORKFLOW_STORAGE_KEY='ai-home.workflows.v1'
-const DAY=86_400_000
-const MAX_WORKFLOWS=120
-const minuteUnits={minutes:60_000,hours:3_600_000,days:DAY}
 const text=(value,max)=>typeof value==='string'?value.trim().slice(0,max):''
-const clock=value=>typeof value==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(value)
-const millis=(value,fallback)=>typeof value==='number'&&Number.isFinite(value)&&value>=0?value:fallback
-const amount=(value,max)=>Number.isInteger(value)&&value>0&&value<=max
 const idOf=value=>text(value,120)
-const makeId=()=>globalThis.crypto.randomUUID()
 function invalid(message){throw Error(message)}
 function readRaw(storage){
   // 工作流历史超阈值时 spill 进 IndexedDB，预热缓存同步可读。
@@ -38,139 +30,6 @@ function changed(storage,id){
 if(typeof window!=='undefined')window.addEventListener(HEAVY_LOCAL_MERGED_EVENT,event=>{
   if(event.detail?.key===WORKFLOW_STORAGE_KEY)changed(globalThis.localStorage,undefined)
 })
-let lastWriteError=null
-let writeSeq=0
-let lastWriteSettled=Promise.resolve('local')
-export function lastWorkflowWriteError(){return lastWriteError}
-// 带序号的失败账：监听晚挂时补读、按 seq 去重不重复弹。
-export function lastWorkflowWriteErrorInfo(){
-  return lastWriteError?{error:lastWriteError,seq:writeSeq}:null
-}
-// 等最近一次落盘真正 settle（替代固定 sleep 猜时序，flaky 根源）。
-export function whenWorkflowWriteSettled(){return lastWriteSettled}
-function write(storage,rows,id){
-  const text=JSON.stringify(rows)
-  const seq=++writeSeq
-  if(storage===globalThis.localStorage){
-    const pending=writeHeavyLocal(WORKFLOW_STORAGE_KEY,text,storage)
-    lastWriteSettled=pending.then(()=> 'ok',()=> 'failed')
-    // 落盘失败不吞、也不乐观假成功（P1-16）：changed 广播等落盘
-    // 真完成才发（UI 不再先显示已保存、重启才丢）；失败记账 +
-    // 广播错误并 changed 让 UI 重读回滚后的真值。lastWriteError
-    // 只记账明示，不再全局锁死后续保存——下一次 save 照常尝试，
-    // 成功即清账（此前 assert 在写之前，重试 save 自清不了）。
-    // 写序守卫（flaky 定位）：旧写晚 settle 不许清掉/覆盖新写的
-    // 失败账，只有最新一次写的结果算数。
-    pending.then(()=>{if(seq===writeSeq)lastWriteError=null;changed(storage,id)},error=>{
-      if(seq===writeSeq){
-        lastWriteError=error
-        if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(WORKFLOW_EVENT,{detail:{id,error:String(error?.message||error),seq}}))
-      }
-      changed(storage,id)
-    })
-    return pending
-  }
-  // journal 禁写（P1-4）：非重键路径（自定义 storage）同样不拼代。
-  const blocked=centralWriteError(storage,'工作流写入')
-  if(blocked)throw blocked
-  centralSet(storage,WORKFLOW_STORAGE_KEY,text)
-  if(seq===writeSeq)lastWriteError=null
-  lastWriteSettled=Promise.resolve('local')
-  changed(storage,id)
-  return lastWriteSettled
-}
-function normalizeTrigger(raw){
-  if(raw?.type==='manual')return {type:'manual'}
-  if(raw?.type==='daily'){
-    if(!clock(raw.time)||!Array.isArray(raw.days)||raw.days.some(day=>!Number.isInteger(day)||day<0||day>6))invalid('请选择有效的时间和星期')
-    return {type:'daily',time:raw.time,days:[...new Set(raw.days)].sort()}
-  }
-  if(raw?.type==='interval'){
-    if(!Object.hasOwn(minuteUnits,raw.unit)||!amount(raw.amount,365*DAY/minuteUnits[raw.unit]))invalid('间隔须大于 0，且最长为 365 天')
-    return {type:'interval',amount:raw.amount,unit:raw.unit}
-  }
-  if(raw?.type==='silence'){
-    const quietStart=raw.quietStart||'',quietEnd=raw.quietEnd||''
-    if(!amount(raw.hours,24*365)||!!quietStart!==!!quietEnd||(quietStart&&(!clock(quietStart)||!clock(quietEnd))))invalid('请填写有效的沉默时长和免打扰时间')
-    return {type:'silence',hours:raw.hours,quietStart,quietEnd}
-  }
-  invalid('请选择工作流触发方式')
-}
-function normalizeSteps(raw){
-  if(!Array.isArray(raw)||raw.length<1||raw.length>16)invalid('一个工作流须有 1 至 16 个步骤')
-  const ids=new Set()
-  return raw.map((step,index)=>{
-    const id=idOf(step?.id)||makeId()
-    if(ids.has(id))invalid('步骤编号重复')
-    ids.add(id)
-    if(step?.type==='memory')return {id,type:'memory'}
-    if(step?.type==='report'){
-      if(raw[index-1]?.type!=='tools')invalid('生活化回话必须接在调用工具之后')
-      return {id,type:'report'}
-    }
-    if(step?.type==='task'&&(raw[index+1]?.type!=='tools'||raw[index+2]?.type!=='report'))invalid('三步任务依次是：任务说明、调用工具、生活化回话')
-    if(step?.type==='tools'&&(raw[index-1]?.type!=='task'||raw[index+1]?.type!=='report'))invalid('调用工具必须接在任务说明后，并接上生活化回话')
-
-    if(step?.type==='fixed'){
-      const content=text(step.text,12_000)
-      if(!content)invalid('第 '+(index+1)+' 步缺少消息')
-      return {id,type:'fixed',text:content,notify:step.notify===true}
-    }
-    const prompt=text(step?.prompt,12_000)
-    if(step.type==='task'){if(!prompt)invalid('请填写第一步的任务说明');return {id,type:'task',prompt}}
-    if(!prompt&&step.type!=='tools')invalid('第 '+(index+1)+' 步缺少指令')
-    if(step.type==='mcp'||step.type==='tools'){
-      const toolRows=step.tools??[]
-      if(!Array.isArray(toolRows)||toolRows.length>12)invalid('手动范围最多可选 12 个 MCP 工具')
-      const toolMode=step.toolMode==='auto'||(step.toolMode!=='manual'&&!toolRows.length)?'auto':'manual'
-      if(toolMode==='manual'&&!toolRows.length)invalid('手动范围需要至少一个 MCP 工具')
-      const refs=new Map()
-      for(const tool of toolRows){
-        const connectionId=typeof tool?.connectionId==='string'?tool.connectionId:''
-        const name=typeof tool?.name==='string'?tool.name:''
-        if(!connectionId||connectionId!==connectionId.trim()||connectionId.length>120||!name||name!==name.trim()||name.length>256||/[\u0000-\u001f]/.test(connectionId+name))invalid('MCP 工具选项无效')
-        refs.set(JSON.stringify([connectionId,name]),{connectionId,name})
-      }
-      return {id,type:step.type,...(step.type==='mcp'?{prompt}:{}),toolMode,tools:[...refs.values()]}
-    }
-    if(step.type==='prompt'&&['background','chat','folded'].includes(step.output)){
-      const widgetId=step.widgetId
-      if(widgetId!==undefined&&(typeof widgetId!=='string'||!/^[\w-]{1,80}$/.test(widgetId)))invalid('第 '+(index+1)+' 步的微件无效')
-      return {id,type:'prompt',prompt,output:step.output,...(widgetId?{widgetId}:{})}
-    }
-    if(step.type==='ai'){
-      const model=text(step.model?.model,512),vendorId=idOf(step.model?.vendorId)
-      if(!!model!==!!vendorId)invalid('请选择完整的供应商和模型')
-      return {id,type:'ai',prompt,recent:step.recent===true,context:step.context===true,notify:step.notify===true,...(model?{model:{vendorId,model}}:{})}
-    }
-    invalid('第 '+(index+1)+' 步类型无效')
-  })
-}
-export function saveWorkflow(draft,storage=globalThis.localStorage,now=Date.now(),createdBy){
-  // 上次落盘失败不锁死本次保存（P1-16）：照常尝试写，成功清账、
-  // 失败经 WORKFLOW_EVENT 明示，不再 assert 在写之前自清不了。
-  const rows=readRaw(storage),id=idOf(draft?.id)||makeId()
-  const previous=rows.find(row=>row?.id===id)
-  const assistantId=idOf(draft?.assistantId),name=text(draft?.name,160)
-  if(!assistantId||!name)invalid('请填写工作流名称并选择助手')
-  if(previous&&previous.assistantId!==assistantId)invalid('不可更换已有工作流的助手')
-  if(!previous&&rows.length>=MAX_WORKFLOWS)invalid('工作流数量已达上限')
-  const trigger=normalizeTrigger(draft.trigger),steps=normalizeSteps(draft.steps)
-  const row={...previous,id,assistantId,name,enabled:draft.enabled!==false,trigger,steps,createdAt:millis(previous?.createdAt,millis(draft.createdAt,now)),updatedAt:now}
-  if(!previous&&createdBy==='assistant')row.createdBy='assistant'
-  if(createdBy==='assistant'&&steps.some(step=>step.type==='mcp'||step.type==='tools'))invalid('助手不能为自己授予定时工具权限')
-  // Never accept lastRun/claim from the editor. A trigger change starts a new
-  // interval cadence; it does not reopen a slot already consumed that day.
-  if(previous&&(JSON.stringify(previous.trigger)!==JSON.stringify(trigger)||!previous.enabled&&row.enabled))row._triggerSince=now
-  write(storage,previous?rows.map(old=>old?.id===id?row:old):[...rows,row],id)
-  return show(row)
-}
-export function deleteWorkflow(id,storage=globalThis.localStorage){
-  const rows=readRaw(storage),next=rows.filter(row=>row?.id!==id)
-  if(next.length===rows.length)return false
-  write(storage,next,id)
-  return true
-}
 function alreadyClaimed(previous,slot){
   if(typeof previous!=='string')return false
   if(previous===slot)return true
@@ -184,17 +43,6 @@ function alreadyClaimed(previous,slot){
   }
   return false
 }
-export function workflowTriggerSummary(trigger){
-  if(trigger.type==='daily')return (trigger.days.length?'周'+trigger.days.map(d=>'日一二三四五六'[d]).join('、'):'每天')+' '+trigger.time
-  if(trigger.type==='interval')return '每 '+trigger.amount+' '+({minutes:'分钟',hours:'小时',days:'天'})[trigger.unit]
-  if(trigger.type==='silence')return '用户沉默 '+trigger.hours+' 小时后'+(trigger.quietStart?'（免打扰 '+trigger.quietStart+'–'+trigger.quietEnd+'）':'')
-  return '仅手动'
-}
-export function workflowStepsSummary(steps){
-  const labels={task:'任务说明',tools:'调用工具',report:'生活化回话',mcp:'调用 MCP 工具',ai:'AI 互动',fixed:'发送固定消息',memory:'整理记忆',prompt:'执行提示词'}
-  return steps.map(step=>labels[step.type]).filter(Boolean).join(' → ')
-}
-
 // 恢复旧备份时清洗运行认领：不重跑已执行时隙、不卡 running。
 // _automaticSlots 与本机现值逐触发取较新（alreadyClaimed 语义），_claim 一律去掉，
 // running 的 lastRun 标为中断失败。

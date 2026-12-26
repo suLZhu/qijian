@@ -12,17 +12,24 @@ import {
   createLifeWorkflow, listLifeWorkflows, claimLifeWorkflow, finishLifeWorkflow,
   releaseLifeWorkflowClaim, deferLifeWorkflowForGate, dueLifeWorkflows,
   sentinelEvent, sentinelEventFromUserText, detectGoodnight, detectStopCheck,
-  readLife, addRoutine, dueRoutines, deferRoutines, routineNextAt,
+  readLife, dueRoutines, deferRoutines, routineNextAt, LIFE_STORAGE_PREFIX,
   workflowDailyNextAt, dayKeyInZone, GATE_DEFER_MAX, ROUTINE_DEFER_MAX,
   setLifeWorkflowPaused, recordLifeExecution, listLifeExecutions,
 } from '../src/autonomyLife.mjs'
 import { createAutonomousLockRuntime, AUTONOMOUS_LOCK_COOLDOWN_KEY } from '../src/autonomousAppLock.mjs'
 import { emptyTokenLedger, ingestTokenEntries, pruneTokenLedgerSeen, TOKEN_LEDGER_SEEN_MAX } from '../src/tokenLedger.mjs'
 import { createChatDraftStore, validChatDraftsShape, CHAT_DRAFTS_KEY } from '../src/chatDrafts.mjs'
-import { saveWorkflow, readWorkflows, lastWorkflowWriteError, lastWorkflowWriteErrorInfo, whenWorkflowWriteSettled, WORKFLOW_STORAGE_KEY } from '../src/workflows.mjs'
 import { RESTORE_JOURNAL_KEY } from '../src/restoreWriteGate.mjs'
 import { idbDelete, __resetIdbStateForTests } from '../src/idbStateStore.mjs'
 
+
+// 存量种子直写（旧写入口已整删，测试只造存量形态）。
+const seedLife=(s,id,patch)=>s.setItem(LIFE_STORAGE_PREFIX+encodeURIComponent(id),JSON.stringify({...readLife(id,s),...patch}))
+const addRoutine=(id,r,s)=>seedLife(s,id,{routines:[...readLife(id,s).routines,
+  {id:r.id,name:r.name||'',instruction:r.instruction,time:r.time,days:r.days||[],lastFiredDay:'',retryAt:0,failures:0,sourceWorkflowId:r.sourceWorkflowId||'',paused:false,resumeAfter:0}]})
+const seedCheckpoint=(id,c,now,s)=>{const cp={goal:c.goal||'',state:'',stopCondition:'',
+  wakeAt:c.wakeAt||now+(c.wakeInMinutes||0)*60000,reason:c.reason||'',setAt:now,pausedMs:0,failures:0}
+  seedLife(s,id,{checkpoint:cp});return cp}
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const MIN = 60000, HOUR = 3600000
 const T0 = new Date('2026-12-23T22:00:00').getTime()
@@ -266,24 +273,15 @@ test('remind 冷却按助手|应用：换 session 不重置、双人不共享', 
   assert.ok(keys.includes(YAN + '|com.a') && keys.includes(SHUO + '|com.a'), '冷却键按助手|应用')
 })
 
-// ── saveWorkflow 写序/flaky ─────────────────────────────────────────
-test('saveWorkflow journal 失败记账、解除后重试清账（可等待 settle）', async () => {
-  __resetIdbStateForTests()
-  await idbDelete('local:' + WORKFLOW_STORAGE_KEY)
-  __resetIdbStateForTests()
-  globalThis.localStorage = mem({ [RESTORE_JOURNAL_KEY]: JSON.stringify({ id: 'leftover', at: T0 }) })
-  saveWorkflow({ id: 'w-journal2', assistantId: 'a', name: '恢复期保存', enabled: true,
-    trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'hi' }] })
-  assert.equal(await whenWorkflowWriteSettled(), 'failed', '等 settle 不靠固定 sleep')
-  assert.ok(lastWorkflowWriteError(), '落盘失败记账')
-  assert.ok(lastWorkflowWriteErrorInfo()?.seq > 0, '失败账带序号供晚挂监听补读')
-  globalThis.localStorage.removeItem(RESTORE_JOURNAL_KEY)
-  saveWorkflow({ id: 'w-after2', assistantId: 'a', name: '恢复后保存', enabled: true,
-    trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'yo' }] })
-  assert.equal(await whenWorkflowWriteSettled(), 'ok')
-  assert.equal(lastWorkflowWriteError(), null, '重试成功清账')
-  assert.ok(readWorkflows().some(r => r.id === 'w-after2'))
-  __resetIdbStateForTests()
+// ── 旧工作流写序已随写入口整删 ─────────────────────────────────────
+test('旧 saveWorkflow 写入口整删；journal 期间新工作流不落盘、解除后照常建', async () => {
+  const mod = await import('../src/workflows.mjs')
+  for (const name of ['saveWorkflow', 'deleteWorkflow', 'lastWorkflowWriteError', 'whenWorkflowWriteSettled'])
+    assert.equal(name in mod, false, name)
+  const s = mem({ [RESTORE_JOURNAL_KEY]: JSON.stringify({ id: 'leftover', at: T0 }) })
+  assert.equal(createLifeWorkflow('a', { name: '恢复期', trigger: { type: 'once' }, nextWakeInMinutes: 30 }, T0, s), null)
+  s.removeItem(RESTORE_JOURNAL_KEY)
+  assert.ok(createLifeWorkflow('a', { name: '恢复后', trigger: { type: 'once' }, nextWakeInMinutes: 30 }, T0, s))
 })
 
 // ── 执行账统一 id ───────────────────────────────────────────────────
@@ -305,7 +303,7 @@ test('接线：生成前闸/令牌/晚安生成/入队登记/冷读/备份/夜�
   assert.match(app, /晚安文案去写死/, '晚安用助手自己的话生成')
   assert.match(app, /sentinelEventFromUserText\(target,text\)\n\s+commitPending/, '缓发入队即登记晚安')
   assert.match(app, /clearColdReadMarkers\(\)/, '云模式清冷读标记接线')
-  assert.match(app, /lastWorkflowWriteErrorInfo\(\)/, 'workflow 失败账补读接线')
+  assert.doesNotMatch(app, /lastWorkflowWriteErrorInfo/, '旧工作流失败账已随写入口整删')
   assert.match(app, /claimSentinelDuty\(watchers\)/, 'claimSentinelDuty 真接线')
   assert.match(app, /ackAutonomyWake/, 'nudge 回执接线')
   assert.match(app, /挂载外检查/, '自动备份周期检查')

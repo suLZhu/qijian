@@ -71,7 +71,8 @@ test('清单2 队首退避不阻塞后续，due 按到期排序', () => {
   assert.ok(claimLifeWorkflow('a', w2.id, now, storage))
   const head = listLifeWorkflows('a', storage).find(w => w.id === w1.id)
   assert.match(head.runs.at(-1).summary, /退避/)
-  assert.equal(head.runs.at(-1).failed, true)
+  assert.equal(head.runs.at(-1).failed, false, '闸暂缓不记失败')
+  assert.equal(head.failureStreak, 0)
 })
 
 test('清单3 查岗 ignore 显著退避、不污染计数、真闸拦锁', async () => {

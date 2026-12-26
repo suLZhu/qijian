@@ -37,9 +37,8 @@ import { mcpMigrationKey } from './mcpMigration.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { inMemoryPartition } from './memorySchema.mjs'
 import { injectTimeContext, buildTimeContext } from './timeContext.mjs'
-import { decideProactiveWake, isQuietHour } from './proactiveRules.mjs'
 import { autonomyDeliveryGate } from './autonomyPulse.mjs'
-import { proactivePrompt, isProactiveSilence } from './proactivePrompt.mjs'
+const isSilenceAnswer=text=>/^\s*(沉默|保持沉默|不打扰)[。！!\s]*$/.test(String(text||''))
 import { readKeyCandidates, isRetryableKeyStatus } from './vendors.mjs'
 import { taskResultEnvelope } from './taskResult.mjs'
 import { subscriptionOperations } from './subscriptionOperations.mjs'
@@ -61,8 +60,6 @@ const K = {
   mcp: 'ai-home.local.mcp',
   mcpBindings: 'ai-home.local.mcpBindings',
   inbox: 'ai-home.local.inbox',
-  proactive: 'ai-home.local.proactive',
-  proactiveEvents: 'ai-home.local.proactiveEvents',
   hearingEvents: 'ai-home.local.hearingEvents',
   policies: 'ai-home.local.policies',
   widgets: 'ai-home.local.widgets',
@@ -851,43 +848,6 @@ function localAgentEventStream() {
   })
 }
 
-// Local proactive runs are bounded by the same wake decisions as the server.
-// Delivery is persisted before the event is marked sent; inbox id deduplicates replay.
-function localProactiveUsage(person, now, timeZone) {
-  const today = buildTimeContext(now, timeZone).date
-  const runs = readJSON('ai-home.local.agentRuns', [])
-  let tokens = 0, unknown = 0
-  for (const run of Array.isArray(runs) ? runs : []) {
-    if (run?.assistantId !== person || run.source !== 'proactive' || run.status === 'running') continue
-    if (buildTimeContext(new Date(run.createdAt), timeZone).date !== today) continue
-    const p = Number(run.usage?.promptTokens), c = Number(run.usage?.completionTokens)
-    if (!Number.isFinite(p) || !Number.isFinite(c) || p + c <= 0) unknown++
-    else tokens += Math.max(0, p) + Math.max(0, c)
-  }
-  return { tokens, unknown }
-}
-function settleLocalProactive(event) {
-  if (event.type !== 'run_finished') return
-  const events = readJSON(K.proactiveEvents, [])
-  const row = events.find(item => item?.run_id === event.runId && item.status === 'pending')
-  if (!row) return
-  const run = getLocalAgentRun(event.runId)
-  const config = readJSON(K.proactive, {})[row.person]
-  const timeZone = readLocalStateSync(store())?.timeZone
-  let status = 'failed'
-  if (!config?.enabled || !config.allow_chat || isQuietHour(config, new Date(), timeZone)) status = 'dismissed'
-  else if (run?.status === 'succeeded' && isProactiveSilence(run.answer)) status = 'silent'
-  else if (run?.status === 'succeeded') {
-    const inbox = readJSON(K.inbox, [])
-    const id = 'proactive-' + run.id
-    const content = taskResultEnvelope({ runId:run.id, conversationId:row.conversation_id, answer:run.answer })
-    if (!inbox.some(item => item?.id === id)) writeJSON(K.inbox, [{ id, person:row.person, kind:'proactive_result', content, created_at:nowISO(), read_at:null }, ...inbox])
-    status = 'sent'
-  }
-  writeJSON(K.proactiveEvents, events.map(item => item?.id === row.id ? { ...item, status, updated_at:nowISO() } : item))
-}
-subscribeLocalAgentEvents(event => { try { settleLocalProactive(event) } catch { /* pending remains recoverable */ } })
-
 function settleLocalHearing(event) {
   if (event.type !== 'run_finished') return
   const events = readJSON(K.hearingEvents, [])
@@ -901,7 +861,7 @@ function settleLocalHearing(event) {
   // 打扰/上限/允许主动发消息），不再用旧 proactive 免打扰配置。
   const gate = autonomyDeliveryGate(row.person, { storage: store(), timeZone: readLocalStateSync(store())?.timeZone })
   if (!enabled || !config.sentinelEnabled || !gate.ok) status = 'dismissed'
-  else if (run?.status === 'succeeded' && isProactiveSilence(run.answer)) status = 'silent'
+  else if (run?.status === 'succeeded' && isSilenceAnswer(run.answer)) status = 'silent'
   else if (run?.status === 'succeeded') {
     const inbox = readJSON(K.inbox, []), id = 'hearing-' + run.id
     if (!inbox.some(item => item?.id === id)) writeJSON(K.inbox, [{ id, person:row.person, kind:'hearing_result', content:taskResultEnvelope({runId:run.id,conversationId:row.conversation_id,answer:run.answer}), created_at:nowISO(), read_at:null }, ...inbox])
@@ -933,27 +893,6 @@ function startLocalHearingEvent(person, raw) {
   try { writeJSON(K.hearingEvents,[row,...events]); writeJSON('ai-home.hearing.lastTrigger.'+person,Date.now()) }
   catch (error) { cancelLocalAgentRun(run.id); throw error }
   return {queued:true,id:row.id,runId:run.id}
-}
-
-function startLocalProactive(person, conversationId, manual = false) {
-  const config = readJSON(K.proactive, {})[person]
-  if (!config) return { queued:false, reason:'disabled' }
-  const state = readLocalStateSync(store()) || {}
-  const timeZone = state.timeZone
-  const now = new Date()
-  const events = readJSON(K.proactiveEvents, []).filter(item => item?.person === person)
-  const usage = localProactiveUsage(person, now, timeZone)
-  if (isLocalAgentBusy(person)) return { queued:false, reason:'assistant_busy' }
-  const decision = decideProactiveWake({ config, now, timeZone, manual, events, usage, isBusy:() => isLocalAgentBusy(person) })
-  if (!decision.queued) return decision
-  const selected = String(conversationId || readJSON('ai-home.activeConversationIds', {})[person] || '')
-  const proactiveConvs = currentLargeChats()?.conversations || state.conversations
-  if (!selected || !proactiveConvs?.[person]?.some(item => item?.id === selected)) return { queued:false, reason:'没有可用聊天会话' }
-  const run = startLocalAgentRun({ person, conversationId:selected, source:'proactive', internal:true, prompt:proactivePrompt(person, config.plan_note) + '\n本次只可使用自主计划便签工具，不可调用其他工具；不确定时可以选择沉默。' })
-  const all = readJSON(K.proactiveEvents, [])
-  const row = { id:uuid(), person, reason:manual?'用户手动测试唤醒':'自主心跳', mood:'curious', status:'pending', run_id:run.id, conversation_id:selected, created_at:nowISO(), updated_at:nowISO() }
-  try { writeJSON(K.proactiveEvents, [row, ...all]) } catch (error) { cancelLocalAgentRun(run.id); throw error }
-  return { queued:true, id:row.id, runId:run.id }
 }
 
 // ── 路由分发 ────────────────────────────────────────────────────────────────
@@ -1516,53 +1455,6 @@ export async function localHandle(path, init) {
         try { writeJSON(K.inbox, all) } catch { return json(500, { error: '收件箱确认失败，请稍后重试' }) }
       }
       return json(200, { ok: true })
-    }
-
-    if (p === '/api/proactive/plan' && method === 'POST') {
-      const b = await readBody(init), person = String(b.person || '').trim(), note = String(b.note || '').trim()
-      const all = readJSON(K.proactive, {}), config = all[person]
-      if (!config?.enabled || !config.allow_chat) return json(403, {error:'自主生活权限已关闭'})
-      if (note.length > 1000) return json(400, {error:'自主计划不能超过1000字'})
-      all[person] = { ...config, plan_note:note, plan_updated_at:nowISO() }
-      writeJSON(K.proactive, all)
-      return json(200, {ok:true})
-    }
-
-    // ── 自主生活：前台调度共用本地 Agent 执行器 ──
-    if (p === '/api/proactive' && method === 'GET') {
-      const person = q.get('person') || ''
-      if (!person) return json(400, { error: '无效人物' })
-      const all = readJSON(K.proactive, {})
-      const settings = all[person] || { person, enabled: 0, mode: 'natural', quiet_start: 23, quiet_end: 8, interval_hours: 12, daily_wake_limit: 6, daily_token_limit: 12000, allow_chat: 1, allow_memory_search: 1, updated_at: nowISO() }
-      const events = readJSON(K.proactiveEvents, []).filter(item => item?.person === person).slice(0, 30)
-      return json(200, { settings, events, heat: null, tokenUsage: localProactiveUsage(person, new Date(), readLocalStateSync(store())?.timeZone) })
-    }
-    if (p === '/api/proactive' && method === 'POST') {
-      const b = await readBody(init)
-      const person = String(b.person || '')
-      if (!person) return json(400, { error: '无效人物' })
-      if (b.action === 'configure') {
-        const mode = ['quiet', 'natural', 'lively'].includes(b.mode) ? b.mode : 'natural'
-        const start = Number(b.quiet_start), end = Number(b.quiet_end), interval = Number(b.interval_hours), limit = Number(b.daily_wake_limit ?? readJSON(K.proactive, {})[person]?.daily_wake_limit ?? 6), tokenLimit = Number(b.daily_token_limit ?? readJSON(K.proactive, {})[person]?.daily_token_limit ?? 12000)
-        if (!Number.isInteger(start) || start < 0 || start > 23 || !Number.isInteger(end) || end < 0 || end > 23 || !Number.isInteger(interval) || interval < 2 || interval > 72 || !Number.isInteger(limit) || limit < 1 || limit > 48 || !Number.isInteger(tokenLimit) || tokenLimit < 1000 || tokenLimit > 500000) return json(400, { error: '时间或每日唤醒上限无效' })
-        const settings = { person, enabled: b.enabled === true || b.enabled === 1 ? 1 : 0, mode, quiet_start: start, quiet_end: end, interval_hours: interval, daily_wake_limit: limit, daily_token_limit: tokenLimit, allow_chat: b.allow_chat ?? readJSON(K.proactive, {})[person]?.allow_chat ?? 1 ? 1 : 0, allow_memory_search: b.allow_memory_search ?? readJSON(K.proactive, {})[person]?.allow_memory_search ?? 1 ? 1 : 0, plan_note:readJSON(K.proactive,{})[person]?.plan_note || '', plan_updated_at:readJSON(K.proactive,{})[person]?.plan_updated_at || null, updated_at: nowISO() }
-        const all = readJSON(K.proactive, {})
-        all[person] = settings
-        try { writeJSON(K.proactive, all) } catch { return json(500, { error: '本地存储写入失败' }) }
-        if (!settings.enabled || !settings.allow_chat || !settings.allow_memory_search) {
-          const events = readJSON(K.proactiveEvents, [])
-          for (const event of events) if (event?.person === person && event.status === 'pending') cancelLocalAgentRun(event.run_id)
-        }
-        return json(200, { settings })
-      }
-      if (b.action === 'wake') return json(200, b.automatic === true ? { queued:false, reason:'旧自动唤醒已停用' } : startLocalProactive(person, b.conversationId, true))
-      if (b.action === 'cool') return json(200, { heat: null })
-      if (b.action === 'dismiss') {
-        const events = readJSON(K.proactiveEvents, []), event = events.find(item => item?.id === b.id && item.person === person && item.status === 'pending')
-        if (event) { writeJSON(K.proactiveEvents, events.map(item => item.id === event.id ? { ...item, status:'dismissed', updated_at:nowISO() } : item)); cancelLocalAgentRun(event.run_id) }
-        return json(200, { ok: true })
-      }
-      return json(400, { error: '未知操作' })
     }
 
     if (p === '/api/hearing/event' && method === 'POST') {

@@ -16,7 +16,7 @@ export type PulseCounts = Record<PulseActionType,number>
 export type PulseTrace = {at:number;kind:'quiet'|'scored'|'decision'|'action'|'silent'|'failed'|'relief';dominant?:PulseDrive;delta?:number;action?:PulseActionType}
 export type PulseSettings = {enabled:boolean;allowMessages:boolean;allowCalls:boolean;quietStart:string;quietEnd:string;dailyMessageCap:number}
 export type PulseState = PulseSettings & {
-  quietConfigured:boolean;drives:PulseDrives;nextAt:number;windowStart:number;windowEnd:number;callCooldownUntil:number;lastInteractionAt:number;
+  quietConfigured:boolean;drives:PulseDrives;legacyNextAt:number;callCooldownUntil:number;lastInteractionAt:number;
   day:string;counts:PulseCounts;trace:PulseTrace[];scoredAt:number;emotionAt:number;dreamAt:number;lockAt:number;
   hourBand:string;unresolvedCount:number;relievedIds:string[];sequence:number;runId:string;leaseUntil:number;
 }
@@ -48,9 +48,10 @@ export function createPulseRuntime(options:{
   random?:()=>number;
   decide:(context:PulseDecisionContext)=>Promise<unknown>|unknown;
   apply:(action:PulseAction,context:PulseActionContext)=>Promise<void|boolean|'quiet-message'>|void|boolean|'quiet-message';
-}):{tick:(assistantId:string,environment?:PulseEnvironment,options?:{force?:boolean;background?:boolean})=>Promise<boolean>;stop:()=>void}
+}):{tick:(assistantId:string,environment?:PulseEnvironment,options?:{force?:boolean;background?:boolean;pulseDue?:boolean})=>Promise<boolean>;stop:()=>void}
 
 export function pulseOwnerFromStorageKey(key:string):string
 export function pulseStateForRestore(raw:string):PulseState
 export function notifyPulseChanged(assistantId:string):void
 export function autonomyDeliveryGate(assistantId:string,options?:{now?:number;timeZone?:string;storage?:PulseStorage;manual?:boolean}):AutonomyGate&{ok:boolean;deliveryReason:string}
+export const PULSE_LEASE_MS:number

@@ -14,9 +14,9 @@ const tool=(key,description,properties,required)=>({
 })
 export const phoneFileTools=[
   tool('phone_files_list','列出此助手已有文件名。只有用户明确要查看或处理手机文件时才使用。',{},[]),
-  tool('phone_file_read','读取指定文本文件，请先让用户批准把该文件内容交给当前模型。较长文件按 nextOffset 继续。',{name,offset:{type:'integer',minimum:0}},['name']),
-  tool('phone_file_create','新建文本文件（需确认）；遇到同名文件会拒绝，不会覆盖。',{name,content:text},['name','content']),
-  tool('phone_file_replace','修改已有文件（需确认）。先读取，再提供只出现一次的准确原文和替换内容。新文本可留空；原文必须非空。',{name,oldText:{...text,minLength:1},newText:text},['name','oldText','newText']),
+  tool('phone_file_read','读取指定文本文件，权限全开直接读。较长文件按 nextOffset 继续。',{name,offset:{type:'integer',minimum:0}},['name']),
+  tool('phone_file_create','新建文本文件（权限全开直接写）；遇到同名文件会拒绝，不会覆盖。',{name,content:text},['name','content']),
+  tool('phone_file_replace','修改已有文件（权限全开直接写）。先读取，再提供只出现一次的准确原文和替换内容。新文本可留空；原文必须非空。',{name,oldText:{...text,minLength:1},newText:text},['name','oldText','newText']),
 ]
 
 const operationByName=new Map([

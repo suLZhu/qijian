@@ -20,7 +20,7 @@ import {
   abandonRestoreJournal, restoreJournalStatus,
 } from '../src/restoreWriteGate.mjs'
 import { migrateLocalStorage } from '../src/assistantIdentity.ts'
-import { enqueueWorkflowDelivery } from '../src/workflowDelivery.ts'
+import { createLifeWorkflow } from '../src/autonomyLife.mjs'
 import {
   runBackupPlan, verifyCompleteBackupFile, saveVerifiedBackupFile,
   splitFullPayload, buildBundle, BACKUP_PLAN_STATE_KEY,
@@ -192,7 +192,7 @@ test('P1-3 恢复进行中/提交待刷新/残留 journal 三窗口都拦普通�
       migrateLocalStorage()
       assert.equal(globalThis.localStorage.getItem('ai-home.memory'), JSON.stringify({ '晏未晞': '记忆甲' }),
         '恢复进行中迁移写被拦')
-      assert.throws(() => enqueueWorkflowDelivery({ id: 'd1', assistantId: 'a', conversationId: 'c', text: 't', at: 1, notify: false }))
+      assert.equal(createLifeWorkflow('a', { name: '恢复期', trigger: { type: 'once' }, nextWakeInMinutes: 30 }), null, '恢复进行中工作流写被拦')
       assert.throws(() => assertNoLeftoverRestoreJournal(globalThis.localStorage, '订阅登录任务保存'))
     } finally { release() }
     migrateLocalStorage()

@@ -7,7 +7,7 @@ export function writeLockPlay(patch:Partial<{enabled:boolean;groupKey:string}>,s
 export function lockEventContext(event:any):string
 export function crossUnlockGroupLine(input:{locker:string;unlocker:string;playEnabled:boolean;alreadySent?:boolean},rand?:()=>number):string|null
 export const CROSS_UNLOCK_ONCE_KEY:string
-export function claimCrossUnlockGroupLine(input:{locker:string;unlocker:string;playEnabled:boolean;episode:string},storage?:Storage,rand?:()=>number):string|null
+export function claimCrossUnlockGroupLine(input:{locker:string;unlocker:string;playEnabled:boolean;episode:string;callName?:string},storage?:Storage,rand?:()=>number):string|null
 export const UNLOCK_CARD_LINES:readonly string[]
 export const UNLOCK_CARD_FACES:readonly string[]
 export function unlockCard(input?:{unlocker?:string;message?:string;emotion?:string;app?:string;locker?:string},rand?:()=>number):any

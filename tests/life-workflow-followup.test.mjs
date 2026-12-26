@@ -5,7 +5,7 @@ import {
   createLifeWorkflow, updateLifeWorkflow, deleteLifeWorkflow, listLifeWorkflows,
   dueLifeWorkflows, claimLifeWorkflow, finishLifeWorkflow, setLifeWorkflowPaused,
   nextWakeAt, isQuestionText, followupCandidate, recordFollowup, setFollowupPrefs,
-  lifeStateForRestore, LIFE_WORKFLOW_PERMISSION, addRoutine, setCheckpoint, listAlarms, migrateLegacyLifeToWorkflows,
+  lifeStateForRestore, LIFE_WORKFLOW_PERMISSION, migrateLegacyLifeToWorkflows, readLife, LIFE_STORAGE_PREFIX,
 } from '../src/autonomyLife.mjs'
 
 const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) } }
@@ -110,7 +110,7 @@ test('接线：助手工具、哨兵执行、追问投递、卡片 UI', () => {
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
   for (const name of ['life_workflow_list', 'life_workflow_create', 'life_workflow_update', 'life_workflow_delete', 'followup_prefs'])
     assert.match(app, new RegExp(name))
-  assert.match(app, /dueLifeWorkflows\(target\)/)
+  assert.match(app, /dueLifeWorkflows\(target,Date\.now\(\),localStorage,\{lastUserAt:/)
   assert.match(app, /claimLifeWorkflow\(target,wf\.id\)/)
   assert.match(app, /finishLifeWorkflow\(target,wf\.id/)
   assert.match(app, /followCandidateFor\(target,conversation\.messages\)/)
@@ -131,8 +131,9 @@ test('接线：助手工具、哨兵执行、追问投递、卡片 UI', () => {
 
 test('196 旧定时/闹钟迁成工作流卡：数据不丢、幂等、一次性跑完自删', () => {
   const s = store(), now = new Date('2026-12-16T21:00:00').getTime()
-  addRoutine('a', { id: 'r1', name: '逛花园', instruction: '去花园论坛逛一圈，记得调用工具', time: '10:00', days: [] }, s)
-  setCheckpoint('a', { goal: '查天气', reason: '早上提醒穿衣', wakeInMinutes: 60 }, now, s)
+  s.setItem(LIFE_STORAGE_PREFIX + 'a', JSON.stringify({ ...readLife('a', s),
+    routines: [{ id: 'r1', name: '逛花园', instruction: '去花园论坛逛一圈，记得调用工具', time: '10:00', days: [], lastFiredDay: '', retryAt: 0, failures: 0, sourceWorkflowId: '', paused: false, resumeAfter: 0 }],
+    checkpoint: { goal: '查天气', state: '', stopCondition: '', wakeAt: now + 60 * 60000, reason: '早上提醒穿衣', setAt: now, pausedMs: 0, failures: 0 } }))
   const { migrated } = migrateLegacyLifeToWorkflows('a', now, s)
   assert.equal(migrated.length, 2)
   const rows = listLifeWorkflows('a', s)
@@ -143,7 +144,8 @@ test('196 旧定时/闹钟迁成工作流卡：数据不丢、幂等、一次性
   const once = rows.find(w => w.trigger.type === 'once')
   assert.equal(once.deleteAfterRun, true)
   assert.equal(once.nextWakeAt, now + 60 * 60000)
-  assert.equal(listAlarms('a', now, s).length, 0, '旧入口数据已清，只剩工作流')
+  assert.equal(readLife('a', s).checkpoint, null, '旧检查点已迁走')
+  assert.equal(readLife('a', s).routines.length, 0, '旧 routine 已迁走，只剩工作流')
   assert.deepEqual(migrateLegacyLifeToWorkflows('a', now, s).migrated, [], '幂等不重复迁')
   assert.equal(listLifeWorkflows('a', s).length, 2)
   // 一次性跑成功且没定下一次 -> 自行删掉；失败保留重试

@@ -8,6 +8,7 @@ import {
   PULSE_CALL_COOLDOWN_MS,PULSE_STORAGE_PREFIX,
 } from '../src/autonomyPulse.mjs'
 import {dispatchPulseCall} from '../src/pulseCallDispatch.mjs'
+import {ensureRandomWakeCard} from '../src/autonomyLife.mjs'
 import {collectBackupLocal,localKeysForRestore,makeBackupEnvelope} from '../src/backups.mjs'
 import {executeBackupRestore} from '../src/backupRestore.mjs'
 
@@ -18,8 +19,15 @@ function memory(){
     setItem:(k,v)=>rows.set(k,String(v)),removeItem:k=>rows.delete(k)}
 }
 function seed(storage,patch={}){
-  storage.setItem(key,JSON.stringify({...readPulse(id,storage),enabled:true,allowCalls:true,
-    quietStart:'00:00',quietEnd:'00:00',nextAt:now-1,scoredAt:now,drives:{missing:99,sharing:0,curiosity:0,moodSwing:0},...patch}))
+  const {nextAt,...rest}=patch
+  storage.setItem(key,JSON.stringify({...readPulse(id,storage),enabled:true,allowMessages:true,allowCalls:true,
+    quietStart:'00:00',quietEnd:'00:00',scoredAt:now,drives:{missing:99,sharing:0,curiosity:0,moodSwing:0},...rest}))
+  // 随机醒只认卡到期；nextAt 补丁表示卡到期时刻（过期太久不打电话）。
+  ensureRandomWakeCard(id,{now:now-3600000,storage,legacyNextAt:nextAt??now-1,legacyEnabled:true,random:()=>0})
+  const lifeKey='qijian.autonomyLife.v1.'+encodeURIComponent(id)
+  const life=JSON.parse(storage.getItem(lifeKey))
+  life.workflows.find(w=>w.id==='random-wake').nextWakeAt=nextAt??now-1
+  storage.setItem(lifeKey,JSON.stringify(life))
 }
 const choice={actions:[{type:'message',text:'不要同轮重复触达'},{type:'call',number:'not-a-number',timeoutMs:450}]}
 
@@ -86,7 +94,7 @@ test('cooldown is backed up, restored lease is inert, and rescheduling does not 
     applyIndexed:async()=>async()=>{},syncServer:async()=>{}})
   const restoredState=readPulse(id,restored)
   assert.equal(restoredState.allowCalls,true);assert.equal(restoredState.callCooldownUntil,now+PULSE_CALL_COOLDOWN_MS)
-  assert.equal(restoredState.runId,'');assert.equal(restoredState.nextAt,0)
+  assert.equal(restoredState.runId,'');assert.equal(restoredState.legacyNextAt,0)
   assert.equal(pulseStateForRestore(JSON.stringify({...restoredState,allowCalls:undefined})).allowCalls,false)
   simulatePageReload()
   let decisions=0

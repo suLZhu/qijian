@@ -1,9 +1,6 @@
 export const LIFE_EVENT:string
 export const OWN_TIME_PERMISSION:string
 export function readLife(id:string,storage?:any):any
-export function setCheckpoint(id:string,cp:any,now?:number,storage?:any):any
-export function dueCheckpoint(id:string,now?:number,storage?:any):any
-export function consumeCheckpoint(id:string,now?:number,storage?:any):any
 export function nextWakeAt(id:string,now?:any,storage?:any,timeZone?:string):number
 export function detectGoodnight(text:unknown):boolean
 export function detectStopCheck(text:unknown):boolean
@@ -12,24 +9,17 @@ export function sentinelDue(id:string,now?:number,storage?:any):boolean
 export function claimSentinelDuty(ids:string[],now?:number,storage?:any,options?:{eligible?:(id:string)=>boolean}):string
 export function proactiveGate(id:string,now?:number,storage?:any):any
 export function recordProactiveSent(id:string,now?:number,storage?:any):any
-export function recordUserReply(id:string,now?:number,storage?:any):any
 export function recordTrace(id:string,trace:any,now?:number,storage?:any):any
 export function wakeReason(id:string,ctx?:any,storage?:any):string
 export function isNeverLockApp(label?:string,pkg?:string):boolean
-export const IDEA_PERMISSION:string
 export function peekCheckpoint(id:string,now?:number,storage?:any):any
 export function ackCheckpoint(id:string,cp:any,storage?:any):boolean
 export function failCheckpoint(id:string,cp:any,now?:number,storage?:any):any
 export function ideaDue(id:string,lastUserAt:number,now?:number,storage?:any):any
 export function routineNextAt(routine:any,now?:number,timeZone?:string):number
 export function dueRoutines(id:string,now?:number,storage?:any,timeZone?:string):any[]
-export function addRoutine(id:string,routine:any,storage?:any):any
 export function markRoutinesFired(id:string,ids:string[],now?:number,storage?:any,timeZone?:string):boolean
 export function failRoutines(id:string,ids:string[],now?:number,storage?:any,timeZone?:string):boolean
-export function listAlarms(id:string,now?:number,storage?:any,timeZone?:string):any[]
-export function cancelAlarm(id:string,kind:string,alarmId:string,storage?:any):boolean
-export function setSentinelCheck(id:string,minutes:number,now?:number,storage?:any):any
-export function updateRoutine(id:string,routineId:string,patch:any,storage?:any):any
 export function setAlarmPaused(id:string,kind:string,alarmId:string,pause:boolean,now?:number,storage?:any):boolean
 
 export function lifeStateForRestore(raw:any,now?:number):any
@@ -41,7 +31,7 @@ export function createLifeWorkflow(id:string,input?:any,now?:number,storage?:any
 export function updateLifeWorkflow(id:string,workflowId:string,patch?:any,now?:number,storage?:any):any
 export function deleteLifeWorkflow(id:string,workflowId:string,storage?:any):boolean
 export function setLifeWorkflowPaused(id:string,workflowId:string,pause:boolean,now?:number,storage?:any):boolean
-export function dueLifeWorkflows(id:string,now?:number,storage?:any):any[]
+export function dueLifeWorkflows(id:string,now?:number,storage?:any,options?:{lastUserAt?:number}):any[]
 export function claimLifeWorkflow(id:string,workflowId:string,now?:number,storage?:any):any
 export function releaseLifeWorkflowClaim(id:string,workflowId:string,reason?:string,now?:number,storage?:any,claimToken?:string):{id:string;retryAt:number;paused?:boolean}|null
 export function deferLifeWorkflowForGate(id:string,workflowId:string,reason?:string,now?:number,storage?:any):{id:string;retryAt:number;paused?:boolean}|null
@@ -54,7 +44,7 @@ export const WORKFLOW_CLAIM_LEASE_MS:number
 export function recoverExpiredWorkflowClaims(id:string,now?:number,storage?:any):Array<{id:string;name:string;retryAt:number;claimedWakeAt?:number;rescheduled?:boolean}>
 export function finishLifeWorkflow(id:string,workflowId:string,result?:any,now?:number,storage?:any):any
 export function isQuestionText(text:unknown):boolean
-export function setFollowupPrefs(id:string,prefs?:any,storage?:any):any
+export function setFollowupPrefs(id:string,prefs?:any,storage?:any,options?:{byUser?:boolean}):any
 export function followupCandidate(id:string,messages?:any[],now?:number,storage?:any,options?:{quietUntil?:number}):any
 export function followupEffectiveNextAt(candidate:any,proactive:any,now?:number):number
 export const ALARM_MAX_FAILURES:number
@@ -77,5 +67,18 @@ export const FOLLOWUP_DECISION_MAX:number
 export function pickGoodnightDuty(ids:string[],gateOf:(id:string)=>{allowed:boolean;messagesAllowed:boolean}|null|undefined):string
 export function sentinelEventFromUserText(id:string,text:string,now?:number,storage?:any):{life:any;action:string|null;saved:boolean}
 export function wakeDeferredAlarms(id:string,now?:number,storage?:any):{checkpoint:boolean;routines:string[];workflows:string[]}
-export function planDueAlarmRound(id:string,now?:number,storage?:any):{checkpoint:any;routines:any[];due:boolean;combined:boolean}
-export function settleDueAlarmRound(id:string,round:any,ok:boolean,now?:number,storage?:any):boolean
+export const WORKFLOW_TRIGGER_TYPES:readonly string[]
+export const RANDOM_WAKE_ID:string
+export const RANDOM_WAKE_SOURCE:string
+export function isRandomWakeCard(w:any):boolean
+export function randomWakeDelayMs(trigger:any,random?:()=>number):number
+export function workflowInputProblem(input?:any):string
+export function ensureRandomWakeCard(id:string,options?:{now?:number;storage?:any;legacyNextAt?:number;legacyEnabled?:boolean;random?:()=>number}):any
+export function postponeRandomWake(id:string,now?:number,storage?:any,random?:()=>number):any
+export function randomWakeCard(id:string,storage?:any):any
+export function readPlanNote(id:string,storage?:any):{text:string;updatedAt:number}
+export function writePlanNote(id:string,note:string,now?:number,storage?:any):any
+export function migrateLegacyPlanNote(id:string,storage?:any):any
+export const SENTINEL_WATCH_MAX_MS:number
+export function sentinelExpired(sentinel:any,now?:number):boolean
+export const FOLLOWUP_EXPIRY_MS:number

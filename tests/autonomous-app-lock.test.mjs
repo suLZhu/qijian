@@ -9,7 +9,7 @@ const good={enabled:true,assistantId:'assistant-yanweixi',owners:['assistant-yan
 test('requires user opt-in, two hours of inactivity and eligible selected foreground use',()=>{
   assert.equal(autonomousLockContext(good,before,now).idleMinutes,121)
   assert.equal(autonomousLockContext(good,before,now).foregroundMinutes,2)
-  for(const patch of [{enabled:false},{packages:[]},{pkg:'com.fixture.no'},{hasPin:false},{accessibility:false},{eligible:false},{session:''},{foregroundSince:now-20000},{lockedUntil:now+1}]){
+  for(const patch of [{enabled:false},{packages:[]},{pkg:'com.fixture.no'},{hasPin:false},{accessibility:false},{eligible:false},{session:''},{foregroundSince:now-10000},{lockedUntil:now+1}]){
     assert.equal(autonomousLockContext({...good,...patch},before,now),null)
   }
   assert.equal(autonomousLockContext(good,now-119*60000,now),null)
