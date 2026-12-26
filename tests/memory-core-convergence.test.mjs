@@ -134,3 +134,62 @@ test('Latent harvest 解析保 L3/锚点',()=>{
   assert.ok(records.some(r=>r.text==='云端事实'&&r.level==='L3'&&r.anchor.messageId==='m1'))
   assert.ok(records.some(r=>r.text.includes('另一条')))
 })
+
+test('超过旧6000记录/400线索/便条/未解决容量：真实迁移完整落盘才清旧源',async()=>{
+  const key='ai-home.local.memoryRecords',count=6001
+  const entries=Array.from({length:count},(_,i)=>({id:'legacy-'+i,person:'a',content:'独立事实 '+i,createdAt:new Date(1700000000000+i*1000).toISOString(),lifecycle:'active'}))
+  const summaries=Array.from({length:401},(_,i)=>({text:'摘要 '+i,date:'2026-12-24'}))
+  const storage=fakeStorage({[key]:JSON.stringify(entries),'ai-home.midTermMemory.a':JSON.stringify(summaries)})
+  const result=await migrateLegacyMemoryOnce(['a'],{storage,db:null})
+  const saved=readCoreState('a',storage)
+  assert.equal(result.reports.a.records,count)
+  assert.deepEqual(new Set(saved.records.map(r=>r.legacyId)),new Set(entries.map(r=>r.id)))
+  assert.equal(saved.threads.length,401)
+  assert.equal(storage.getItem(key),null)
+  assert.ok(C.searchRecords(saved,{query:'独立事实 0',includeHistory:true}).some(r=>r.text==='独立事实 0'))
+  const extra={...saved,notes:Array.from({length:201},(_,i)=>({id:'n'+i,text:'便条 '+i,status:'pending'})),
+    unresolved:Array.from({length:301},(_,i)=>({id:'u'+i,text:'未解决 '+i,status:'open'}))}
+  const next=saveCoreState('a',extra,storage)
+  assert.equal(next.records.length,count);assert.equal(next.notes.length,201);assert.equal(next.unresolved.length,301)
+  assert.equal(next.threads.length,401)
+})
+
+test('迁移回读同条数但内容被改写或读失败：拒绝成功，旧源保持',async()=>{
+  const key='ai-home.local.memoryRecords',raw=JSON.stringify([{id:'retain',person:'a',content:'真实事实'}])
+  for(const fault of ['same-count','read-error','quota']){
+    const storage=fakeStorage({[key]:raw}),set=storage.setItem,get=storage.getItem
+    let wrote=false
+    storage.setItem=(k,v)=>{
+      if(k===coreKey('a')){
+        if(fault==='quota')throw new Error('QuotaExceededError')
+        wrote=true
+        if(fault==='same-count'){const parsed=JSON.parse(v);parsed.records[0].text='被篡改';return set(k,JSON.stringify(parsed))}
+      }
+      set(k,v)
+    }
+    storage.getItem=k=>{if(k===coreKey('a')&&wrote&&fault==='read-error')throw new Error('readback unavailable');return get(k)}
+    await assert.rejects(migrateLegacyMemoryOnce(['a'],{storage,db:null}))
+    assert.equal(get(key),raw,fault)
+  }
+})
+
+test('模型与面板数字精确、全角归一、多段浮现仍隔离L3和冷却',()=>{
+  const now=Date.now(),createdAtMs=now-3*86400000
+  const s=C.normalizeMemoryState({records:[
+    {id:'exact',text:'昨天取件码 48291',state:'current',level:'L1',createdAtMs},
+    {id:'substring',text:'今天取件码 1482910',state:'current',level:'L1',createdAtMs},
+    {id:'near',text:'订单号 48292',state:'current',level:'L1',createdAtMs},
+    {id:'wide',text:'备用数字 ７３１８８',state:'current',level:'L1',createdAtMs},
+    {id:'private',text:'私密数字 48291',state:'current',level:'L3',createdAtMs}
+  ]})
+  assert.deepEqual(C.searchRecords(s,{query:'48291',vectorScores:{substring:1,near:1,private:1}}).map(x=>x.id),['exact'])
+  assert.deepEqual(C.searchRecords(s,{query:'７３１８８'}).map(x=>x.id),['wide'])
+  assert.deepEqual(C.searchRecords(s,{query:'73188'}).map(x=>x.id),['wide'])
+  assert.deepEqual(C.searchRecords(s,{query:'昨天取件码 48291'}).map(x=>x.id),['exact'])
+  assert.equal(C.memoryTextMatches('48291','1482910'),false)
+  assert.equal(C.memoryTextMatches('73188','７３１８８'),true)
+  const surfaced=C.surfaceRecords(s,{queries:['48291','73188','48291'],at:now})
+  assert.deepEqual(surfaced.surfaced.map(x=>x.id),['exact','wide'])
+  assert.equal(Object.keys(s.surfaced).length,0,'不提前修改旧冷却账')
+  assert.equal(C.surfaceRecords(surfaced.state,{queries:['48291','73188'],at:now}).surfaced.length,0)
+})

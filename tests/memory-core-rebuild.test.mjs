@@ -60,9 +60,11 @@ test('迁移映射：摘要转线索、画像转候选、冲突列出',()=>{
   assert.equal(state.unresolved.length,1)
 })
 test('大库检索与纠正追源',()=>{
-  let s=C.blankMemoryState()
-  for(let i=0;i<3051;i++){s=C.appendRecord(s,{text:`第${i}件日常小事 吃饭散步聊天`,at:Date.now()-86400000}).state}
-  s=C.appendRecord(s,{text:'先生说工资到账了',at:Date.now()-86400000}).state
+  // 大库夹具走产品的批量导入主口径；单条 append 已在前面单独覆盖。
+  const at=Date.now()-86400000
+  let s=C.appendRecordsBatch(C.blankMemoryState(),Array.from({length:3051},(_,i)=>({text:`第${i}件日常小事 吃饭散步聊天`,at}))).state
+  assert.equal(s.records.length,3051)
+  s=C.appendRecord(s,{text:'先生说工资到账了',at}).state
   const t0=Date.now();const hits=C.searchRecords(s,{query:'工资到账'});assert.ok(Date.now()-t0<2000)
   assert.ok(hits.length>=1)
   const card=C.banCallName(C.blankIdentityCard(),'先生').card

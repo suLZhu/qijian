@@ -85,13 +85,9 @@ function writeGuarded(storage, key, value, validate) {
   }
   const raw = JSON.stringify(value)
   centralSet(store, key, raw)
+  // 唯一回读口：整包字节等同才成功，读取异常也不得吞掉或提前污染缓存。
+  if (store?.getItem(key) !== raw) throw new Error('记忆落盘回读校验失败（' + key + '）')
   cache.set(key, { raw, value })
-  // 回读校验：落盘原文与写入一致才算成功
-  try {
-    if (store?.getItem(key) !== raw) throw new Error('记忆落盘回读校验失败（' + key + '）')
-  } catch (error) {
-    if (error?.message?.includes('回读校验')) throw error
-  }
   try { globalThis.dispatchEvent?.(new CustomEvent(CORE_EVENT, { detail: key })) } catch { /* node 测试无 window */ }
 }
 export const readIdentityCard = (storage) => readGuarded(storage, IDENTITY_KEY, validIdentityShape, normalizeIdentityCard)
@@ -444,14 +440,8 @@ export async function migrateLegacyMemoryOnce(people, { storage, db, openDb } = 
       tombstones: b.tombstones, destroyedPrints: b.destroyedPrints,
       existing: readCoreState(person, store),
     })
-    const saved = saveCoreState(person, state, store)
-    // 回读校验：绕缓存读落盘原文，记录/墓碑数一致才算成功
-    cache.delete(coreKey(person))
-    let back = null
-    try { back = JSON.parse(store?.getItem(coreKey(person)) || 'null') } catch { back = null }
-    if (!back || !Array.isArray(back.records) || back.records.length !== saved.records.length ||
-        (back.tombstones || []).length !== saved.tombstones.length)
-      throw new Error('记忆迁移回读校验失败（' + person + '），旧数据未清理')
+    // saveCoreState 已逐字回读所有字段；任何异常中止整批，下面绝不清旧源。
+    saveCoreState(person, state, store)
     reports[person] = report
     migratedPeople.add(person)
     try { centralSet(store, CORE_MIGRATED_PREFIX + person, JSON.stringify(report)) } catch { /* 报告键失败不挡迁移 */ }

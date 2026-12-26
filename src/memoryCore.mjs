@@ -873,8 +873,8 @@ export function normalizeMemoryState(rawInput){
   // norm-only 墓碑也是墓碑（口径统一）：canonical 全形态认
   s.tombstones=canonicalTombstones(raw.tombstones)
   const surfaced=parseMaybeJson(raw.surfaced)
-  s.surfaced=surfaced&&typeof surfaced==='object'&&!Array.isArray(surfaced)?surfaced:{}
-  s.rejected=canonicalStringList(raw.rejected).slice(-5000)
+  s.surfaced=surfaced&&typeof surfaced==='object'&&!Array.isArray(surfaced)?{...surfaced}:{}
+  s.rejected=canonicalStringList(raw.rejected)
   s.migratedAt=typeof raw.migratedAt==='string'?raw.migratedAt:null
   s.migrationReport=raw.migrationReport&&typeof raw.migrationReport==='object'?raw.migrationReport:null
   return s
@@ -1065,7 +1065,7 @@ function unresolvedOpRaw(s,{action,text='',id='',by='',at,level='L1'}={}){
 // ---------- 会话线索 ----------
 export function threadClose(state,opts={}){return threadCloseRaw(normalizeMemoryState(state),opts)}
 function threadCloseRaw(s,{text,at,level='L1'}={}){const body=stripPrivateMarkersInText(str(text));if(!body)throw new Error('线索不能为空')
-  const thread={id:newMemoryId('thread'),text:body,level:(hasPrivateLineMarker(text)||hasEmbeddedObjectLevel(text)||yamlRecordRows(text))?'L3':levelOfLegacy({level}),at:nowIso(at)};s.threads.push(thread);s.threads=s.threads.slice(-400)
+  const thread={id:newMemoryId('thread'),text:body,level:(hasPrivateLineMarker(text)||hasEmbeddedObjectLevel(text)||yamlRecordRows(text))?'L3':levelOfLegacy({level}),at:nowIso(at)};s.threads.push(thread)
   return{state:s,thread}
 }
 
@@ -1080,52 +1080,69 @@ export function replyNote(state,id,{reply,applied=false,at}={}){
   n.status='replied';if(hasPrivateLineMarker(reply)||hasEmbeddedObjectLevel(reply)||yamlRecordRows(reply))n.level='L3';n.reply=stripPrivateMarkersInText(str(reply));n.applied=!!applied;n.repliedAt=nowIso(at);return{state:s,note:n}
 }
 
-// ---------- 检索：字面+bigram，向量只作辅助且有下限 ----------
-const bigrams=t=>{const s=str(t).replace(/\s+/g,'');const out=new Set();for(let i=0;i<s.length-1;i++)out.add(s.slice(i,i+2));return out}
-export function lexicalScore(query,text){
-  const q=str(query),t=str(text);if(!q||!t)return 0
-  if(t.includes(q))return 1
-  const qb=bigrams(q),tb=bigrams(t);if(!qb.size)return 0
-  let hit=0;for(const b of qb)if(tb.has(b))hit++
-  return hit/qb.size
+// ---------- 检索：一次归一化、每条正文一次分词；数字必须完整命中 ----------
+const searchText=t=>str(t).normalize('NFKC').toLowerCase()
+const numericTokens=t=>t.match(/[0-9]+/g)||[]
+const bigrams=t=>{const s=t.replace(/\s+/g,'');const out=new Set();for(let i=0;i<s.length-1;i++)out.add(s.slice(i,i+2));return out}
+const prepareQuery=q=>{const text=searchText(q),numbers=numericTokens(text);return {text,numbers,onlyNumber:/^[0-9]+$/.test(text),grams:bigrams(text)}}
+const exactNumbers=(tokens,numbers)=>tokens.every(number=>numbers.has(number))
+// 面板的字面筛选与模型检索共享完整数字/全角归一口径。
+export function memoryTextMatches(query,text){
+  const q=searchText(query),t=searchText(text)
+  return !!q&&t.includes(q)&&exactNumbers(numericTokens(q),new Set(numericTokens(t)))
 }
-export function searchRecords(state,{query='',limit=8,includeHistory=false,allowL3=false,vectorScores=null,vectorFloor=0.55}={}){
-  const s=normalizeMemoryState(state)
-  const pool=s.records.filter(r=>(includeHistory?['current','superseded','archived'].includes(r.state):r.state==='current')&&(allowL3||r.level!=='L3'))
-  const scored=pool.map(r=>{
-    const lex=lexicalScore(query,r.text+' '+r.summary+' '+r.currentState)
-    const vec=vectorScores?.[r.id]
-    // 向量不沾边不递：低于下限的向量分不计入
-    const vecOk=typeof vec==='number'&&vec>=vectorFloor?vec:0
-    const score=Math.max(lex,vecOk)*(1+Math.min(r.hits||0,10)*0.02) // 用进不废退，无时间衰减
-    return{record:r,score,lex,vec:vecOk}
-  }).filter(x=>x.score>=0.18).sort((a,b)=>((b.record.state==='current')-(a.record.state==='current'))||b.score-a.score).slice(0,Math.max(1,Math.min(limit,20)))
-  return scored.map(x=>({id:x.record.id,text:x.record.text,currentState:x.record.currentState,level:x.record.level,anchor:x.record.anchor,score:+x.score.toFixed(3),
-    ...(includeHistory&&x.record.chain?.length?{history:x.record.chain}:{})}))
+function rankRecords(s,queries,{limit=8,includeHistory=false,allowL3=false,vectorScores=null,vectorFloor=0.55}={}){
+  const prepared=queries.map(prepareQuery),groups=prepared.map(()=>[])
+  for(const r of s.records){
+    if(!(includeHistory?['current','superseded','archived'].includes(r.state):r.state==='current')||(!allowL3&&r.level==='L3'))continue
+    const t=searchText([r.text,r.summary,r.currentState].filter(Boolean).join(' '))
+    let words,numbers
+    for(let i=0;i<prepared.length;i++){
+      const q=prepared[i]
+      if(!q.text)continue
+      // 数字查不到时不让近似字串、模糊向量冒充证据；混合查询也必须满足完整数字。
+      if(q.numbers.length&&!exactNumbers(q.numbers,numbers??=new Set(numericTokens(t))))continue
+      let lex=0
+      if(t.includes(q.text)||q.onlyNumber)lex=1
+      else if(q.grams.size){
+        words??=bigrams(t)
+        let hit=0;for(const gram of q.grams)if(words.has(gram))hit++
+        lex=hit/q.grams.size
+      }
+      const vec=vectorScores?.[r.id]
+      const vecOk=typeof vec==='number'&&vec>=vectorFloor?vec:0
+      const score=Math.max(lex,vecOk)*(1+Math.min(r.hits||0,10)*0.02)
+      if(score>=0.18)groups[i].push({record:r,score})
+    }
+  }
+  const count=Math.max(1,Math.min(limit,20))
+  return groups.map(scored=>scored.sort((a,b)=>((b.record.state==='current')-(a.record.state==='current'))||b.score-a.score).slice(0,count)
+    .map(({record:r,score})=>({id:r.id,text:r.text,currentState:r.currentState,level:r.level,anchor:r.anchor,score:+score.toFixed(3),
+      ...(includeHistory&&r.chain?.length?{history:r.chain}:{})})))
+}
+export function searchRecords(state,opts={}){
+  return rankRecords(normalizeMemoryState(state),[opts.query||''],opts)[0]
 }
 // 自动浮现：够格才递，留空优先；当天新事静默；一本冷却账
 export function surfaceRecords(state,{query='',queries=null,at,allowL3=false,vectorScores=null,floor=0.35,silenceMinutes=120,cooldownHours=24}={}){
   const s=normalizeMemoryState(state);const t=at??Date.now()
-  // 自主回合短段分别查（工作流名/理由/每步各一段）：整段长提示词当
-  // 查询词会把相关性分数稀释到地板下，旧事永远浮现不了。每段单独
-  // 打分、同一条取最高，门槛/静默/冷却只算一次。
+  // 短段分别计分，保留每段原顶6的语义，但不再为每段重扫/归一化整库。
   const generic=new Set(['他','她','今天','明天','昨天','现在','看看','提醒','自由活动','随机醒来看看','没事时随机醒来看看'])
   const segments=(Array.isArray(queries)?queries:[]).map(q=>str(q).trim()).filter(q=>q.length>=2&&!generic.has(q)).slice(0,8)
-  const hits=segments.length
-    ?[...new Map(segments.flatMap(q=>searchRecords(s,{query:q,limit:6,allowL3,vectorScores}))
-        .reduce((m,h)=>{const prev=m.get(h.id);if(!prev||h.score>prev.score)m.set(h.id,h);return m},new Map()))
-        .values()].sort((a,b)=>b.score-a.score)
-    :searchRecords(s,{query,limit:6,allowL3,vectorScores})
-  const out=[]
+  const groups=rankRecords(s,segments.length?segments:[query],{limit:6,allowL3,vectorScores})
+  const best=new Map()
+  for(const h of groups.flat()){const prev=best.get(h.id);if(!prev||h.score>prev.score)best.set(h.id,h)}
+  const hits=[...best.values()].sort((a,b)=>b.score-a.score)
+  const byId=new Map(s.records.map(r=>[r.id,r])),out=[]
   for(const h of hits){
     if(h.score<floor)continue
-    const r=s.records.find(x=>x.id===h.id)
+    const r=byId.get(h.id)
     if(r?.createdAtMs&&t-r.createdAtMs<silenceMinutes*60000)continue
     const last=s.surfaced[h.id]||0
     if(t-last<cooldownHours*3600000)continue
     out.push(h);if(out.length>=2)break
   }
-  if(out.length){for(const h of out){s.surfaced[h.id]=t;const r=s.records.find(x=>x.id===h.id);if(r)r.hits=(r.hits||0)+1}}
+  if(out.length){for(const h of out){s.surfaced[h.id]=t;const r=byId.get(h.id);if(r)r.hits=(r.hits||0)+1}}
   return{state:s,surfaced:out}
 }
 // 换窗召回：未回便条+未解决+上次线索+新近记录。
@@ -1678,9 +1695,9 @@ export function scrubDestroyed(state){
   for(const id of Object.keys(s.surfaced))if(!alive.has(id))delete s.surfaced[id]
   return s
 }
-// 容量上限/归档：整包 localStorage 不无限涨。超限最旧 current(L1优先)→archived，
-// 仍可 history 检索；回收站/已闭未解决/已回便条/线索/冷却账各有上限。
-export const CORE_CAPS={records:6000,current:4000,unresolvedOpen:300,unresolvedClosed:200,notesPending:200,notesReplied:100,threads:400,surfaced:2000,textChars:8000}
+// 当前记录过多改为归档（可历史检索），不按条数永久删除任何记忆、便条、未解决或线索。
+// 真实存储配额不足由唯一保存入口拒绝，旧库/旧备份保持不动；只有可重建冷却账限量。
+export const CORE_CAPS={current:4000,surfaced:2000}
 export function enforceCoreCaps(state){
   const s=normalizeMemoryState(state)
   const current=s.records.filter(r=>r.state==='current')
@@ -1688,17 +1705,6 @@ export function enforceCoreCaps(state){
     const sorted=[...current].sort((a,b)=>(LEVEL_RANK[a.level||'L1']-LEVEL_RANK[b.level||'L1'])||((a.createdAtMs||0)-(b.createdAtMs||0)))
     for(const r of sorted.slice(0,current.length-CORE_CAPS.current))r.state='archived'
   }
-  if(s.records.length>CORE_CAPS.records){
-    const dropRank={trashed:0,rejected:0,candidate:1,archived:2,superseded:3,retracted:4,current:5}
-    const sorted=[...s.records].sort((a,b)=>((dropRank[a.state]??5)-(dropRank[b.state]??5))||((a.createdAtMs||0)-(b.createdAtMs||0)))
-    const drop=new Set(sorted.slice(0,s.records.length-CORE_CAPS.records).map(r=>r.id))
-    s.records=s.records.filter(r=>!drop.has(r.id))
-  }
-  const open=s.unresolved.filter(u=>u.status==='open'),closed=s.unresolved.filter(u=>u.status!=='open')
-  s.unresolved=[...open.slice(-CORE_CAPS.unresolvedOpen),...closed.slice(-CORE_CAPS.unresolvedClosed)]
-  const pending=s.notes.filter(n=>n.status==='pending'),replied=s.notes.filter(n=>n.status!=='pending')
-  s.notes=[...pending.slice(-CORE_CAPS.notesPending),...replied.slice(-CORE_CAPS.notesReplied)]
-  s.threads=s.threads.slice(-CORE_CAPS.threads)
   const surfaced=Object.entries(s.surfaced).sort((a,b)=>b[1]-a[1]).slice(0,CORE_CAPS.surfaced)
   s.surfaced=Object.fromEntries(surfaced)
   return s
@@ -1708,7 +1714,7 @@ export function mergeCoreStates(a,b){
   const left=normalizeMemoryState(a),right=normalizeMemoryState(b)
   let s={...blankMemoryState(),
     tombstones:mergeTombstones([...left.tombstones,...right.tombstones]),
-    rejected:[...new Set([...left.rejected,...right.rejected])].slice(-5000),
+    rejected:[...new Set([...left.rejected,...right.rejected])],
     migratedAt:right.migratedAt||left.migratedAt,migrationReport:right.migrationReport||left.migrationReport}
   const byKey=new Map()
   for(const r of [...left.records,...right.records]){

@@ -23,6 +23,7 @@ export declare function unresolvedOp(state:any,opts:any):any
 export declare function threadClose(state:any,opts:any):any
 export declare function addNote(state:any,opts:any):any
 export declare function replyNote(state:any,id:string,opts:any):any
+export declare function memoryTextMatches(query:string,text:string):boolean
 export declare function searchRecords(state:any,opts?:any):any[]
 export declare function surfaceRecords(state:any,opts?:any):any
 export declare function sessionStart(state:any,opts?:any):any

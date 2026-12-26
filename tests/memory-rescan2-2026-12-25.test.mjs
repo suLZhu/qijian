@@ -55,7 +55,7 @@ test('P0 Latent完整判据：分页/截断/总数/判不准一律不完整，�
   assert.match(backend, /assessLatentExport\(raw\)/)
   assert.match(backend, /parseLatentHarvest\(\[value\]\)\.length > 0/)
   assert.match(backend, /导出不完整/)
-  assert.match(panel, /countLatentLanded\(parsed\.records,back\)/)
+  assert.match(panel, /countLatentLanded\(parsed\.records,saved\)/)
   assert.doesNotMatch(panel, /totalImported\+=parsed\.records\.length/)
 })
 

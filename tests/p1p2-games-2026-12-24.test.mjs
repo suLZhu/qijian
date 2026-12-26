@@ -261,3 +261,20 @@ test('P1-1 Android 接线：连击/上次重建时刻落盘、健康清零、超
   assert.equal(gameWriteBudget(s,SNACKS_KEY,1536*1024,200,true),Infinity,'终局转换容差内豁免')
   assert.ok(gameWriteBudget(s,SNACKS_KEY,1536*1024,100000,false)>=1024,'增长写预算不低于空状态下限')
 })
+
+test('正常新命中不能抢掉存储故障时先到的结算（双向）',()=>{
+  for(const firstRole of ['user','assistant']){
+    const s=quotaStorage()
+    const round=startFishRound({pond:'浪漫',target:'月光',conversationId:'c1',players:['a','b']},s,100).round
+    const event=(role,messageId,assistantId)=>({roundId:round.id,conversationId:'c1',assistantId,role,messageId,text:'月光'})
+    s.setFailKeys([FISH_KEY])
+    assert.equal(recordFishMessage(event(firstRole,'first','a'),s,101),null)
+    assert.deepEqual(fishPendingSettlements(s).map(x=>x.messageId),['first'])
+    s.setFailKeys([])
+    const record=recordFishMessage(event(firstRole==='user'?'assistant':'user','later','b'),s,102)
+    assert.equal(record?.messageId,'first')
+    assert.equal(record?.result,firstRole==='user'?'escaped':'caught')
+    assert.deepEqual(readFishState(s).records.map(r=>r.messageId),['first'])
+    assert.equal(fishPendingSettlements(s).length,0)
+  }
+})

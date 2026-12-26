@@ -9,11 +9,11 @@ import { readVectorConfig, writeVectorConfig } from './vectorRecall.mjs'
 import {
   setIdentityField, banCallName, revertIdentityField, decideProposal,
   unresolvedOp, addNote, cleanupRecord, restoreRecord, fingerprint,
-  migrateLegacyToCore, parseLatentHarvest, enforceCoreCaps, countLatentLanded,
+  migrateLegacyToCore, parseLatentHarvest, memoryTextMatches, countLatentLanded,
 } from './memoryCore.mjs'
 import {
   readIdentityCard, saveIdentityCard, readCoreState, saveCoreState,
-  migrateLegacyMemoryOnce, coreCorruptNotice, coreKey, resetCorruptCore,
+  migrateLegacyMemoryOnce, coreCorruptNotice, resetCorruptCore,
 } from './memoryCoreStore.mjs'
 import { propagateDestroy } from './destroyPropagation.mjs'
 import { warmupLocalMemory } from './memoryDatabase.mjs'
@@ -60,9 +60,9 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
 
   const fail=(e:unknown)=>setError(e instanceof Error?e.message:String(e))
   const updCard=(c:any)=>{ try{ setCard(c); saveIdentityCard(c) }catch(e){ fail(e); setCard(readIdentityCard()) } }
-  const updState=(s:any)=>{ try{ const next=enforceCoreCaps(s); setState(next); saveCoreState(person,next) }catch(e){ fail(e); setState(readCoreState(person)) } }
+  const updState=(s:any)=>{ try{ const next=saveCoreState(person,s); setState(next); return next }catch(e){ fail(e); setState(readCoreState(person)); return null } }
 
-  const records=state.records.filter((r:any)=>!query.trim()||r.text.includes(query.trim())||(r.summary||'').includes(query.trim()))
+  const records=state.records.filter((r:any)=>!query.trim()||memoryTextMatches(query,[r.text,r.summary,r.currentState].filter(Boolean).join(' ')))
   const byState=(name:string)=>records.filter((r:any)=>r.state===name)
 
   const confirmCandidate=(id:string)=>{
@@ -98,12 +98,12 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
     try{
       const result=await migrateLegacyMemoryOnce(assistants.map(a=>a.id),{openDb:()=>warmupLocalMemory()})
       setState(readCoreState(person))
-      setNotice(result.migrated?'旧记忆已全量迁移进新库，旧表/旧键已清理。报告：'+JSON.stringify(result.reports):'没有待迁移的旧记忆（已迁移过）。')
+      setNotice(result.migrated?'本次记忆已完整回读校验；只清理已核验的旧源。'+(result.idbError||result.problems?.length||result.retained?'仍有旧数据保留待处理。':'')+'报告：'+JSON.stringify(result.reports):result.problems?.length?'旧记忆存在未能解析的内容，原文仍保留。':'没有待迁移的旧记忆（已迁移过）。')
     }catch(e){ fail(e) } finally{ setBusy('') }
   }
   const runCleanup=()=>{
-    updState(enforceCoreCaps(state))
-    setNotice('已按上限归档/清理：当前 '+state.records.filter((r:any)=>r.state==='current').length+' 条，回收站 '+byState('trashed').length+' 条。')
+    const next=updState(state)
+    if(next)setNotice('已整理归档，未按条数删除记忆：当前 '+next.records.filter((r:any)=>r.state==='current').length+' 条，回收站 '+next.records.filter((r:any)=>r.state==='trashed').length+' 条。')
   }
 
   // Latent 一次性导入：harvest 是拼凑检索，可能不全，任何
@@ -128,14 +128,8 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
         const before=readCoreState(personId)
         const migrated=migrateLegacyToCore({latentRecords:parsed.records,existing:before})
         const saved=saveCoreState(personId,migrated.state)
-        // 回读落盘原文校验（绕缓存）
-        let back:any=null
-        try{ back=JSON.parse(localStorage.getItem(coreKey(personId))||'null') }catch{ back=null }
-        if(!back||!Array.isArray(back.records)||back.records.length!==saved.records.length)
-          throw new Error('导入落盘回读校验失败（'+personId+'），连接未删除')
-        // 计数按实际落 core 条数：噪声行已剔，被墓碑/rejected
-        // 拦截或 scrub 掉的不算导入，不绕 0 条守卫。
-        const landed=countLatentLanded(parsed.records,back)
+        // saveCoreState 已经完整回读校验；沿用实际验证后的内容计算落地数。
+        const landed=countLatentLanded(parsed.records,saved)
         totalImported+=landed
         reports.push({person:personId,imported:landed,parsed:parsed.records.length,conflicts:migrated.conflicts||[]})
       }
