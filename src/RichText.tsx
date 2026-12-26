@@ -127,12 +127,13 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
   // 链接在栖间内置浏览器打开（花园论坛等不跳外部浏览器），关闭即返回聊天。
   const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const save=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-sugar-block]')
-    if(save&&owner){
+    if(save&&owner&&scope?.canFavorite!==false){
       event.preventDefault();event.stopPropagation()
       const block=save.closest('.qj-rich-copy-block')
       const source=block?.querySelector('pre code')?.textContent||''
       const language=block?.querySelector('pre')?.getAttribute('data-lang')||undefined
       try{saveUserFavorite(localStorage,{kind:language==='html'||language==='htm'?'html':'code',source,language,authorName:scope?.authorName,
+        ...(scope?.private?{private:true}:{}),
         anchor:scope?.conversationId&&scope?.messageId?{conversationId:scope.conversationId,messageId:scope.messageId,assistantId:owner,...(scope.source?{source:scope.source}:{})}:undefined})
         save.textContent='已收藏';save.title='已收藏到糖罐'}
       catch(error){save.textContent='保存失败';save.title=error instanceof Error?error.message:'保存失败'}

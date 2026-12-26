@@ -197,3 +197,11 @@ test('24 沙盒洪泛限流不误杀心跳，height 限频',()=>{
   assert.equal(gate.admit('heartbeat',1101),'accept')
   assert.match(src('SandboxCard.tsx'),/createSandboxFloodGate\(\)/)
 })
+
+test('23b RichText 代码块收藏同 L3 口径：标 private、canFavorite 守卫',()=>{
+  const rich=src('RichText.tsx')
+  assert.match(rich,/scope\?\.canFavorite!==false/)
+  assert.match(rich,/\.\.\.\(scope\?\.private\?\{private:true\}:\{\}\)/)
+  // 全部 saveUserFavorite 表面都带 private 口径（气泡经 planFavoriteCards）
+  for(const f of ['RichText.tsx','ChatHtmlPreview.tsx'])assert.match(src(f),/private:true/)
+})
