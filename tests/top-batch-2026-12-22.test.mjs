@@ -31,7 +31,7 @@ function memStorage(entries = {}) {
 }
 const noon = Date.parse('2026-12-22T12:00:00+08:00')
 
-test('Top1 真闸矩阵：关开关/免打扰/上限0/达上限全拦，开闸照常', async () => {
+test('Top1 真闸矩阵：关开关/免打扰全拦；上限撞顶只停随机消息不连带', async () => {
   const storage = memStorage()
   configurePulse('a', { enabled: false, allowMessages: true, dailyMessageCap: 30 }, storage)
   assert.equal(autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage }).reason, 'disabled')
@@ -39,13 +39,15 @@ test('Top1 真闸矩阵：关开关/免打扰/上限0/达上限全拦，开闸�
   const quiet = autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage })
   assert.equal(quiet.reason, 'quiet'); assert.ok(quiet.retryAt > noon)
   configurePulse('a', { quietStart: '00:00', quietEnd: '00:00', dailyMessageCap: 0 }, storage)
-  assert.equal(autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage }).reason, 'daily-cap')
+  const cap0 = autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage })
+  assert.equal(cap0.allowed, true, '上限0不连带工作流追问查岗')
+  assert.equal(cap0.capReached, true); assert.equal(cap0.randomAllowed, false)
   configurePulse('a', { dailyMessageCap: 2 }, storage)
   assert.equal(autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage }).allowed, true)
   recordAutonomyMessage('a', { now: noon, timeZone: 'Asia/Shanghai', storage })
   recordAutonomyMessage('a', { now: noon, timeZone: 'Asia/Shanghai', storage })
   const capped = autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage })
-  assert.equal(capped.reason, 'daily-cap'); assert.equal(capped.usedToday, 2)
+  assert.equal(capped.allowed, true); assert.equal(capped.capReached, true); assert.equal(capped.randomAllowed, false); assert.equal(capped.usedToday, 2)
   // force 不绕闸：关开关时到期唤醒不决策
   configurePulse('a', { enabled: false }, storage)
   let decided = 0

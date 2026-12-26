@@ -143,7 +143,7 @@ function LifeStatus({person,wake}:{person:{id:string;name:string};wake:any}){
       <dt>下次检查</dt><dd>{watching&&gate.allowed?fmtAt(sen.nextCheckAt):'—'}</dd>
       <dt>下次随机醒</dt><dd>{fmtAt(pulseNextWakeAt(person.id,{timeZone:configuredTimeZone(person.id)}))}</dd>
       <dt>上次主动</dt><dd>{fmtAt(life.proactive.lastSentAt)}</dd>
-      <dt>主动消息</dt><dd>{gate.usedToday}/{gate.cap} · {!p.enabled?'总开关已关':!gate.allowed?'暂停':!proactive.allowed?'未回复暂缓':'可发送'}</dd>
+      <dt>主动消息</dt><dd>{gate.usedToday}/{gate.cap} · {!p.enabled?'总开关已关':!gate.allowed?'暂停':gate.capReached?'随机消息已达上限':!proactive.allowed?'未回复暂缓':'可发送'}</dd>
       <dt>精确闹钟</dt><dd>{wake==null?'检查中':!wake.available?'此环境不支持':wake.exact?'已授权':'未授权'}</dd>
     </dl>
     <details className="workflow-receipt life-execution-ledger">
@@ -198,8 +198,10 @@ function WorkflowCard({w,onOpen,onToggle}:{w:any;onOpen:()=>void;onToggle:()=>vo
   const done=counted.filter((r:any)=>!r.failed).length
   const rate=counted.length?Math.round(done/counted.length*100):null
   const random=isRandomWakeCard(w)
+  const quiet=random?readPulse(w.assistantId):null
+  const quietText=quiet?(quiet.quietStart===quiet.quietEnd?'安静时段：已关，夜里照常醒':'安静时段 '+quiet.quietStart+'–'+quiet.quietEnd+'：不醒'):''
   const desc=random
-    ?'隔多久：'+(w.trigger.minMinutes||35)+'–'+(w.trigger.maxMinutes||110)+' 分钟里随机 · 夜里安静时段：不醒 · 你正聊天时：不冒出来 · 几次没回：先停一停。醒了不必说话：想找你就发消息，不想就继续睡，等下一次随机醒。频率他自己改，你只掌握开关/暂停。'
+    ?'隔多久：'+(w.trigger.minMinutes||35)+'–'+(w.trigger.maxMinutes||110)+' 分钟里随机 · '+quietText+' · 你正聊天时：不冒出来 · 几次没回：先停一停。醒了不必说话：想找你就发消息，不想就继续睡，等下一次随机醒。频率他自己改，你只掌握开关/暂停。'
     :w.description||w.steps?.find((st:any)=>st.kind==='free')?.text||''
   const CategoryIcon=w.kind==='sentinel'?IconMoon:w.trigger?.type==='daily'?IconClock:IconWorkflow
   // 回执正文已反馈到聊天窗口，卡片只写结果：成功只写执行成功，失败写原因。

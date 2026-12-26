@@ -31,7 +31,7 @@ export function pulseOwnerFromStorageKey(key){
 const fallbackStorage = () => { try { return globalThis.localStorage } catch { return undefined } }
 
 function initial(){
-  return {enabled:false,allowMessages:false,allowCalls:false,callCooldownUntil:0,quietStart:'00:00',quietEnd:'00:00',quietConfigured:false,
+  return {enabled:false,allowMessages:false,allowCalls:false,callCooldownUntil:0,quietStart:'23:00',quietEnd:'08:00',quietConfigured:false,
     drives:zeroDrives(),legacyNextAt:0,lastInteractionAt:0,
     day:'',counts:zeroCounts(),dailyMessageCap:30,trace:[],scoredAt:0,emotionAt:0,dreamAt:0,lockAt:0,hourBand:'',unresolvedCount:0,
     relievedIds:[],sequence:0,runId:'',leaseUntil:0}
@@ -44,12 +44,12 @@ function normalized(raw){
   p.enabled=a.enabled===true&&a.allowMessages!==false
   p.allowMessages=p.enabled
   p.allowCalls=a.allowCalls===true
-  // This pair was once written to every record, not picked by the user.
-  const legacyDefault=a.quietStart==='23:00'&&a.quietEnd==='08:00'&&a.quietConfigured!==true
-  if(!legacyDefault){
-    if(hhmm(a.quietStart))p.quietStart=a.quietStart
-    if(hhmm(a.quietEnd))p.quietEnd=a.quietEnd
-    p.quietConfigured=a.quietConfigured===true
+  // 安静时段默认夜里开（23:00–08:00）：没设过的存量也生效；
+  // 明确设过/关过的（quietConfigured=true，起止相同=关）原样保留，
+  // 不强开。旧版未配置的真实时段（老用户手设）同样保留。
+  p.quietConfigured=a.quietConfigured===true
+  if(hhmm(a.quietStart)&&hhmm(a.quietEnd)&&(p.quietConfigured||a.quietStart!==a.quietEnd)){
+    p.quietStart=a.quietStart;p.quietEnd=a.quietEnd
   }
   for(const d of PULSE_DRIVES) p.drives[d]=clamp(a.drives?.[d],100)
   for(const t of ACTION_TYPES) p.counts[t]=Math.floor(clamp(a.counts?.[t],Number.MAX_SAFE_INTEGER))
@@ -191,17 +191,32 @@ export function autonomyGateState(state,{now=Date.now(),timeZone}={}){
   // 是主动发消息，开关关时三条线暂缓（不烧整轮）；脉冲的状态/邀约
   // 等非消息动作不受影响。allowed 本身仍只管总开关/免打扰/上限。
   const messagesAllowed=p.enabled===true // 双开关已合并：总开关即允许主动消息
-  if(!p.enabled)return {allowed:false,reason:'disabled',retryAt:0,usedToday,cap,messagesAllowed,
+  // 每日上限撞顶只停随机消息，不连带工作流/追问/查岗：allowed
+  // 只管总开关+免打扰，capReached 单独给随机醒那条线看。
+  const capReached=usedToday>=cap
+  const capRetryAt=capReached?now+((24*60-(clock.hour*60+clock.minute))*MIN):0
+  const capFields={capReached,capRetryAt,randomAllowed:p.enabled===true&&!quietAt(p,clock)&&!capReached}
+  if(!p.enabled)return {allowed:false,reason:'disabled',retryAt:0,usedToday,cap,messagesAllowed,...capFields,randomAllowed:false,
     message:'自主生活总开关已关：工作流、追问、查岗全部暂停'}
-  if(quietAt(p,clock))return {allowed:false,reason:'quiet',retryAt:pulseQuietUntil(p,now,timeZone),usedToday,cap,messagesAllowed,
+  if(quietAt(p,clock))return {allowed:false,reason:'quiet',retryAt:pulseQuietUntil(p,now,timeZone),usedToday,cap,messagesAllowed,...capFields,randomAllowed:false,
     message:'免打扰时段（'+p.quietStart+'–'+p.quietEnd+'）：工作流、追问、查岗全部暂停'}
-  if(usedToday>=cap)return {allowed:false,reason:'daily-cap',
-    retryAt:now+((24*60-(clock.hour*60+clock.minute))*MIN),usedToday,cap,messagesAllowed,
-    message:'今日主动消息已达上限（'+usedToday+'/'+cap+'）：工作流、追问、查岗暂停到明天'}
-  return {allowed:true,reason:'',retryAt:0,usedToday,cap,messagesAllowed,message:''}
+  return {allowed:true,reason:'',retryAt:0,usedToday,cap,messagesAllowed,...capFields,
+    message:capReached?'今日主动消息已达上限（'+usedToday+'/'+cap+'）：随机消息暂停到明天，工作流、追问、查岗照常':''}
+}
+// 安静时段结束补跑错开：按助手+日期确定性抖动 0–24 分钟，两人
+// 不在同一分钟一起醒；只推迟排程，闸本身仍在结束时刻打开。
+// autonomyGateState 是纯函数被反复调用，不能在里面随机。
+export function quietRetryStaggerMs(assistantId,retryAt){
+  if(!retryAt)return 0
+  const seed=String(assistantId||'')+'|'+new Date(retryAt).toISOString().slice(0,10)
+  let h=0;for(let i=0;i<seed.length;i++)h=(h*31+seed.charCodeAt(i))>>>0
+  return (h%25)*MIN
 }
 export function autonomyGate(assistantId,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
-  return autonomyGateState(readPulse(assistantId,storage),{now,timeZone})
+  const gate=autonomyGateState(readPulse(assistantId,storage),{now,timeZone})
+  if(gate.reason==='quiet'&&gate.retryAt)
+    return {...gate,retryAt:gate.retryAt+quietRetryStaggerMs(assistantId,gate.retryAt)}
+  return gate
 }
 // 投递复查闸（P2）：长回合生成完投递前复查，不只查 allowed
 // （总开关/免打扰/上限），「允许主动发消息」关了同样不投递——
@@ -223,8 +238,12 @@ export function pulseNextWakeAt(id,{now=Date.now(),timeZone,storage=fallbackStor
   const p=readPulse(id,storage), gate=autonomyGateState(p,{now,timeZone})
   const card=randomWakeCard(id,storage)
   const nextAt=card&&!card.paused?card.nextWakeAt||0:0
-  if(!p.enabled || !nextAt || (gate.reason==='daily-cap'&&gate.cap===0))return 0
-  return Math.max(nextAt,gate.retryAt||0,p.runId?p.leaseUntil:0)
+  if(!p.enabled || !nextAt)return 0
+  // 每日上限撞顶只停随机消息：随机醒排到明天（上限 0 就是永不随机醒），
+  // 工作流/追问/查岗不受影响。
+  if(gate.capReached)return gate.cap===0?0:Math.max(nextAt,gate.capRetryAt||0)
+  const retryAt=gate.reason==='quiet'&&gate.retryAt?gate.retryAt+quietRetryStaggerMs(id,gate.retryAt):gate.retryAt||0
+  return Math.max(nextAt,retryAt,p.runId?p.leaseUntil:0)
 }
 export function recordAutonomyMessage(assistantId,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
   const p=dayState(readPulse(assistantId,storage),now,timeZone)
@@ -322,7 +341,7 @@ function eligibleActions(p,dominant,now,freshCall=true){
   if(p.enabled&&p.counts.message<(p.dailyMessageCap??30))types.push('message')
   // Ringing remains separately authorized and interruptive; do not broaden it
   // as a side effect of making ordinary messages easier to send.
-  if(freshCall&&p.allowCalls&&dominant==='missing'&&p.drives.missing>=95&&
+  if(freshCall&&p.allowCalls&&p.counts.message<(p.dailyMessageCap??30)&&dominant==='missing'&&p.drives.missing>=95&&
     now>=p.callCooldownUntil&&p.counts.call<1)types.push('call')
   return types
 }
@@ -352,6 +371,8 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     // 真闸：force 只绕排程，不绕总开关/免打扰/每日上限。
     const gate=autonomyGateState(p,{now:started,timeZone:environment.timeZone})
     if(!gate.allowed)return null
+    // 上限撞顶只停随机醒（不打模型白烧）；工作流到期 force 照常跑。
+    if(gate.capReached&&!force)return null
     if(p.runId&&p.leaseUntil>started)return null
     // 随机醒只认工作流卡到期（旧脉冲排程已删，不双轨）。
     const card=randomWakeCard(id,storage)

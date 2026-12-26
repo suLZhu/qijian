@@ -347,7 +347,7 @@ export function failCheckpoint(id, checkpoint, now = Date.now(), storage = fallb
   save(id, life, storage)
   return life.checkpoint
 }
-export function nextWakeAt(id, now = Date.now(), storage = fallbackStorage(), timeZone) {
+export function nextWakeAt(id, now = Date.now(), storage = fallbackStorage(), timeZone, { excludeRandomWake = false } = {}) {
   // 兼容旧调用 nextWakeAt(id, storage)：第二参是 storage 对象时当 storage 用。
   if (now && typeof now === 'object') { storage = now; now = Date.now() }
   const life = readLife(id, storage)
@@ -357,7 +357,7 @@ export function nextWakeAt(id, now = Date.now(), storage = fallbackStorage(), ti
     ...life.routines.filter(r => !migratedWorkflowFor(life, legacyRoutineSourceId(r), routineLegacyIds(r)))
       .map(r => routineNextAt(r, now, timeZone)),
     // 认领租约到期也要唤醒来恢复被杀的回合（P1-6）。
-    ...life.workflows.filter(w => !w.paused).flatMap(w => [w.nextWakeAt, w.claimExpiresAt])].filter(t => t > 0)
+    ...life.workflows.filter(w => !w.paused && !(excludeRandomWake && isRandomWakeCard(w))).flatMap(w => [w.nextWakeAt, w.claimExpiresAt])].filter(t => t > 0)
   return times.length ? Math.min(...times) : 0
 }
 
@@ -1386,7 +1386,7 @@ export function followupCandidate(id, messages = [], now = Date.now(), storage =
   return { messageId: question.id, question: question.content.trim().slice(0, 600), askedAt,
     count: seen.count, maxTimes: prefs.maxTimes, afterMinutes: prefs.afterMinutes,
     nextAt, due: now >= nextAt, circuitRetryAt,
-    context: rows.slice(-8).map(m => ({ role: m.role, content: m.content.trim().slice(0, 400) })) }
+    context: rows.filter(m => m.id !== question.id).slice(-8).map(m => ({ role: m.role, content: m.content.trim().slice(0, 400) })) }
 }
 // 追问已到期但被暂缓（连发未回暂停等）时，下一次调度取暂缓解除时刻，
 // 不让调度器每 15 秒空转、更不跌落成整轮脉冲烧量。proactive 为

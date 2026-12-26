@@ -2189,7 +2189,7 @@ export default function App() {
     }
   }
 
-  async function sendTurn(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[]; continuePrefix?: string }; quote?: ChatQuote | null; pendingId?: string; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; trial?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string } } = {}): Promise<'ok'|'fail'|'noop'> {
+  async function sendTurn(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[]; continuePrefix?: string }; quote?: ChatQuote | null; pendingId?: string; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; trial?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string; surfaceQueries?: string[] } } = {}): Promise<'ok'|'fail'|'noop'> {
     const text = textInput.trim()
     const target = options.assistantId ?? person
     // agent 回合默认不写对话（结果由调用方另行投递）；定时任务/试运行显式
@@ -2431,7 +2431,7 @@ export default function App() {
     const identityCard=ensureIdentityMigrated(userSettings,roomName)
     const realUserTurn=!options.agent&&!options.onAnswer&&!regen
     const correction=(()=>{try{if(!realUserTurn)return{card:identityCard,applied:null};const c=applyIdentityCorrection(identityCard,text);if(c.applied)saveIdentityCard(c.card);return c}catch{return{card:identityCard,applied:null}}})()
-    const coreSurface=(()=>{try{if(!memoryAllowed)return[];const r=surfaceRecords(coreState,{query:text,allowL3:privateTurn});if(r.surfaced.length)saveCoreState(target,r.state);return r.surfaced}catch{return[]}})()
+    const coreSurface=(()=>{try{if(!memoryAllowed)return[];const r=options.agent?.trial?{surfaced:[]}:surfaceRecords(coreState,{query:text,queries:options.agent?(options.agent.surfaceQueries||[]):null,allowL3:privateTurn});if(r.surfaced.length)saveCoreState(target,r.state);return r.surfaced}catch{return[]}})()
     const memoryHistoryReady=true
     const worldHistory=recallSafeHistory.filter(m=>coreHistoryAllowed(coreState,m,{historyQuery:wantsFactHistory}))
     const matched=worldEntries.filter(entry=>isWorldEntryBound(entry,target)&&!entry.archivedAt&&worldEntryMatches(entry,options.agent?'':text,worldHistory))
@@ -2481,7 +2481,7 @@ export default function App() {
       ...systemWorld.slice(1)
     ].filter(Boolean).join('\n\n')
     const lookupQuery=directMemoryTurn&&!asksForDream?chooseChatLookupQuery(text,recallSafeHistory):''
-    const recallQuery=lookupQuery||text
+    const recallQuery=lookupQuery||(options.agent?.surfaceQueries?.filter(Boolean).join(' ')||text)
     let hasTopicMemory=coreSurface.length>0
     // 消息历史向量（记忆向量路已整删）：查询向量只服务历史原文预检，
     // 敏感查询不外发；私密轮不外发。
@@ -3223,7 +3223,7 @@ export default function App() {
               const groupText=String(args.text||'').trim()
               if(!groupText)throw new Error('发群聊需要 text')
               const gate=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone})
-              if(options.agent&&(!gate.allowed||!proactiveGate(target).allowed))throw new Error('自主生活总开关/未回暂停中，本次不发群聊')
+              if(options.agent&&(!gate.allowed||!proactiveGate(target).allowed||(gate.capReached&&String(options.agent.id||'').startsWith('pulse-'))))throw new Error(gate.capReached?'今日随机消息已达上限，本次不发群聊':'自主生活总开关/未回暂停中，本次不发群聊')
               const member=assistantsRef.current.find(a=>a.id===target)
               await appendCircleRow(assistantsRef.current,{id:crypto.randomUUID(),at:new Date().toISOString(),authorId:target,authorName:member?.name||target,text:groupText})
               if(options.agent)recordAutonomySent(target)
@@ -4114,9 +4114,11 @@ export default function App() {
   groupLastUserAtRef.current=groupLastUserAt
   // 未回计数+每日账一处记：所有自主投递（工作流/追问/随机/查岗/
   // 晚安/群聊@/来电提示）都走这里，口径统一不漏记。
-  const recordAutonomySent=(target:string)=>{
+  // 随机消息的每日账已由 runtime 预留记过（失败自动回滚），投递后
+  // 只记未回计数，不再记第二份；其余自主投递在这里记每日账。
+  const recordAutonomySent=(target:string,opts:{countDaily?:boolean}={})=>{
     recordProactiveSent(target)
-    recordAutonomyMessage(target,{timeZone:loadChatInjection(target,timeZone).timeZone})
+    if(opts.countDaily!==false)recordAutonomyMessage(target,{timeZone:loadChatInjection(target,timeZone).timeZone})
   }
   const callInterruptsUser=()=>{
     if(Object.values(sendingRef.current).some(Boolean))return true
@@ -4285,7 +4287,7 @@ export default function App() {
           try{
             const taskDetails='工作流「'+wf.name+'」触发\n'+wf.steps.map((st:any)=>'· '+st.text).join('\n')
             const status=await sendRef.current(prompt,[],{assistantId:target,conversationId:conversation.id,insertUser:false,preserveDraft:true,
-              agent:{id:runId,messageId:runId+'-reply',signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,taskDetails:'工作流「'+wf.name+'」触发\n'+wf.steps.map((st:any)=>'· '+st.text).join('\n'),contextNote:'自主生活',onResult:(value:any)=>{result=value}}})
+              agent:{id:runId,messageId:runId+'-reply',signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,taskDetails:'工作流「'+wf.name+'」触发\n'+wf.steps.map((st:any)=>'· '+st.text).join('\n'),surfaceQueries:[wf.name,wf.nextWakeReason,...wf.steps.map((st:any)=>st.text)].filter(Boolean),contextNote:'自主生活',onResult:(value:any)=>{result=value}}})
             // 校验前移：生成不上屏，校验过才投递 cleaned；失败不投递、
             // 撤回残留，走下面 catch 的失败退避（不删一次性任务）。
             const wfChecked=status==='ok'
@@ -4383,7 +4385,7 @@ export default function App() {
             // 的工具轨迹里展开（原工作流通知形态）；失败不投递、撤回残留。
             const taskDetails=routineTaskDetails(routines)
             const status=await sendRef.current(prompt,[],{assistantId:target,conversationId:conversation.id,insertUser:false,preserveDraft:true,
-              agent:{id:runId,messageId:runId+'-reply',signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,taskDetails,contextNote:'工作流',onResult:(value:any)=>{result=value}}})
+              agent:{id:runId,messageId:runId+'-reply',signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,taskDetails,surfaceQueries:routines.flatMap((r:any)=>[r.name,r.instruction]).filter(Boolean),contextNote:'工作流',onResult:(value:any)=>{result=value}}})
             const routineChecked=status==='ok'
               ?await deliverValidatedTaskReply(target,conversation.id,runId,taskDetails,'工作流',String(result?.answer||''),result?.usage,false,result?.attachments||[])
               :(withdrawTaskReply(target,conversation.id,runId),{ok:false,status:'send-failed',reason:'回合未完成',cleaned:[],text:'',delivered:false})
@@ -4449,7 +4451,7 @@ export default function App() {
       let result:LocalAgentResult|undefined
       try{
         const status=await sendRef.current(prompt,[],{assistantId:target,conversationId:conversation.id,insertUser:false,preserveDraft:true,
-          agent:{id:runId,messageId:runId,signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,onResult:value=>{result=value}}})
+          agent:{id:runId,messageId:runId,signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,surfaceQueries:dueCheckpoint?[dueCheckpoint.reason,dueCheckpoint.goal].filter(Boolean):[],onResult:value=>{result=value}}})
         if(status!=='ok'||!result)throw Error('自主回合未完成')
         signal.throwIfAborted()
         const output=String(result.finalText??result.answer??'')
@@ -4494,7 +4496,7 @@ export default function App() {
       const dropStaged=()=>{if(action.type==='message'&&round?.attachments?.length)discardStagedAttachments(round.attachments)}
       if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||hiddenBlocked(target)||!assistantsRef.current.some(a=>a.id===target)){dropStaged();return false}
       // 投递复检：决定到投递之间闸门关了（总开关/免打扰/上限）就不投。
-      const applyGate=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone});if(!applyGate.allowed||((action.type==='message'||action.type==='call')&&!applyGate.messagesAllowed)){dropStaged();return false}
+      const applyGate=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone});if(!applyGate.allowed||applyGate.capReached||((action.type==='message'||action.type==='call')&&!applyGate.messagesAllowed)){dropStaged();return false}
       const audit=(ok:boolean,summary:string)=>{recordLifeExecution(target,{source:'pulse',status:ok?'delivered':'cancelled',id,name:'随机自主活动',summary,toolCalls:round?.toolCalls||0});return ok}
       if(action.type!=='message'&&action.type!=='call')return audit(!pulseBusy(target)&&!quiet&&publishPulseSurface(target,action,turnId),action.type==='game'?'游戏邀约':'主页状态')
       const conversation=round?conversationsRef.current[target]?.find(c=>c.id===round.conversationId):workflowConversation(conversationsRef.current[target]||[],activeConversationIdsRef.current[target])
@@ -4516,10 +4518,10 @@ export default function App() {
       }
       if(action.type==='call'){const outcome=dispatchPulseCall({quiet:quiet||document.hidden,interrupting:callInterruptsUser()||document.hidden,canFallback,
         ring:()=>requestIncomingAssistantCall({assistantId:target,conversationId}),
-        nudge:()=>{const sent=deliver('想跟你说会儿话。你有空再来找我就好。',false);if(sent)recordAutonomySent(target);return sent}});audit(outcome!==false,'来电或轻提示');return outcome}
+        nudge:()=>{const sent=deliver('想跟你说会儿话。你有空再来找我就好。',false);if(sent)recordAutonomySent(target,{countDaily:false});return sent}});audit(outcome!==false,'来电或轻提示');return outcome}
       const ok=!quiet&&!pulseBusy(target)&&!userChattingNow()&&!pulseMessageTooSoon(lastPulseUserAt(target))&&proactiveGate(target).allowed&&(!round||round.since===lastPulseUserAt(target))&&deliver(action.text,true,true)
       if(!ok&&round?.attachments?.length)discardStagedAttachments(round.attachments)
-      if(ok)recordAutonomySent(target)
+      if(ok)recordAutonomySent(target,{countDaily:false})
       if(ok)recordTrace(target,{kind:'explore',text:action.text.slice(0,200)})
       return audit(ok,ok?(action.text||'已发送语音/图片'):'投递前门限变化，未发消息')
     },
@@ -4543,7 +4545,7 @@ export default function App() {
       if(!alive||ticking)return
       const wakeToken=pendingWakeToken;pendingWakeToken=0
       // 后台同样跑到期随机主动窗口，主页短语仍留在前台。
-      if(document.hidden&&!assistantsRef.current.some(({id})=>{const c=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id]);const randomAt=pulseNextWakeAt(id,{timeZone:loadChatInjection(id,timeZone).timeZone});return (nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone)>0&&nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone)<=Date.now())||!!(c&&followCandidateFor(id,c.messages)?.due)||randomAt>0&&randomAt<=Date.now()})){
+      if(document.hidden&&!assistantsRef.current.some(({id})=>{const c=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id]);const randomAt=pulseNextWakeAt(id,{timeZone:loadChatInjection(id,timeZone).timeZone});const capHit=autonomyGate(id,{timeZone:loadChatInjection(id,timeZone).timeZone}).capReached;const lifeAt=nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone,{excludeRandomWake:capHit});return (lifeAt>0&&lifeAt<=Date.now())||!!(c&&followCandidateFor(id,c.messages)?.due)||randomAt>0&&randomAt<=Date.now()})){
         void finishAutonomyWake(wakeToken) // 闸关/无到期：立刻停原生服务，不挂 WakeLock
         return
       }
@@ -4552,7 +4554,7 @@ export default function App() {
       try{
         await Promise.all(assistantsRef.current.map(async({id})=>{
           const state=readPulse(id)
-          const followConv=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id]);const followDue=followConv?followCandidateFor(id,followConv.messages):null;const followActionable=!!followDue?.due&&proactiveGate(id).allowed;ensureRandomWakeCard(id,{legacyNextAt:state.legacyNextAt,legacyEnabled:state.enabled});migrateLegacyPlanNote(id);const lifeDue=state.enabled&&((nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone)>0&&nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone)<=Date.now())||followActionable)
+          const followConv=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id]);const followDue=followConv?followCandidateFor(id,followConv.messages):null;const followActionable=!!followDue?.due&&proactiveGate(id).allowed;ensureRandomWakeCard(id,{legacyNextAt:state.legacyNextAt,legacyEnabled:state.enabled});migrateLegacyPlanNote(id);const capHit=autonomyGate(id,{timeZone:loadChatInjection(id,timeZone).timeZone}).capReached;const lifeAt=nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone,{excludeRandomWake:capHit});const lifeDue=state.enabled&&((lifeAt>0&&lifeAt<=Date.now())||followActionable)
           const randomAt=pulseNextWakeAt(id,{timeZone:loadChatInjection(id,timeZone).timeZone})
           const randomDue=randomAt>0&&randomAt<=Date.now(),backgroundDue=lifeDue||randomDue
           if(document.hidden&&!backgroundDue)return
@@ -4595,7 +4597,7 @@ export default function App() {
           const gate=autonomyGate(id,{timeZone:loadChatInjection(id,timeZone).timeZone})
           // 闸内到期任务不 15 秒空转：下次醒来取闸解除时刻（免打扰
           // 结束/次日）；总开关关时靠开关事件唤醒，不排定时空转。
-          const lifeNext=gate.allowed&&gate.messagesAllowed?Math.min(nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone)||Infinity,fn):gate.allowed?Infinity:(gate.retryAt>now?gate.retryAt:Infinity)
+          const lifeNext=gate.allowed&&gate.messagesAllowed?Math.min(nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone,{excludeRandomWake:gate.capReached})||Infinity,fn):gate.allowed?Infinity:(gate.retryAt>now?gate.retryAt:Infinity)
           return [...[Math.min(pulse.enabled&&gate.allowed?(pulseNextWakeAt(id,{now,timeZone:loadChatInjection(id,timeZone).timeZone})||Infinity):Infinity,lifeNext)].filter(Number.isFinite),...(Number.isFinite(phrases)?[pulseBusy(id)?Math.max(now+60000,phrases):phrases]:[])]
         })
         // One scheduler: random pulse wakes and infrequent phrase batch refreshes.
@@ -4639,10 +4641,10 @@ export default function App() {
           pulseScheduleSeen.current.set(a.id,randomAt)
           recordLifeExecution(a.id,{source:'pulse',status:'created',name:'没事时随机醒来看看',nextWakeAt:randomAt})
         }
-        if(!gate.allowed&&!gate.retryAt||gate.cap===0)return []
+        if(!gate.allowed&&!gate.retryAt)return []
         const c=workflowConversation(conversationsRef.current[a.id]||[],activeConversationIdsRef.current[a.id])
         const followAt=c?followupEffectiveNextAt(followCandidateFor(a.id,c.messages),proactiveGate(a.id),now):0
-        const due=(gate.messagesAllowed?[nextWakeAt(a.id,now,localStorage,tz),randomAt,followAt]:[randomAt]).filter(at=>at>0)
+        const due=(gate.messagesAllowed?[nextWakeAt(a.id,now,localStorage,tz,{excludeRandomWake:gate.capReached}),randomAt,followAt]:[randomAt]).filter(at=>at>0)
         if(!due.length)return []
         const earliestDue=Math.min(...due)
         const wakeAt=Math.max(earliestDue,gate.retryAt||0,earliestDue<=now?now+300000:now+1000)
@@ -5611,7 +5613,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     // 失败不投递、撤回残留，试运行不消费正式调度。
     const status=await sendRef.current(prompt,[],{assistantId:target,conversationId:conversation.id,insertUser:false,preserveDraft:true,
       agent:{id:runId,messageId:runId+'-reply',signal:new AbortController().signal,source:'own-time',trial:true,allowTools:true,allowMemorySearch:true,
-        toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,taskDetails,contextNote:'工作流',onResult:(value:any)=>{result=value}}})
+        toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,taskDetails,surfaceQueries:row.kind==='workflow'?[row.name,...(row.steps||[]).map((st:any)=>st.text)].filter(Boolean):[row.name,row.reason,row.goal].filter(Boolean),contextNote:'工作流',onResult:(value:any)=>{result=value}}})
     const trialChecked=status==='ok'
       ?await deliverValidatedTaskReply(target,conversation.id,runId,taskDetails,'工作流',String(result?.answer||''),result?.usage,true,result?.attachments||[])
       :(withdrawTaskReply(target,conversation.id,runId),{ok:false,status:'send-failed',reason:'回合未完成',cleaned:[],text:'',delivered:false})

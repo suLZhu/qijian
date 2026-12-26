@@ -1104,9 +1104,18 @@ export function searchRecords(state,{query='',limit=8,includeHistory=false,allow
     ...(includeHistory&&x.record.chain?.length?{history:x.record.chain}:{})}))
 }
 // 自动浮现：够格才递，留空优先；当天新事静默；一本冷却账
-export function surfaceRecords(state,{query='',at,allowL3=false,vectorScores=null,floor=0.35,silenceMinutes=120,cooldownHours=24}={}){
+export function surfaceRecords(state,{query='',queries=null,at,allowL3=false,vectorScores=null,floor=0.35,silenceMinutes=120,cooldownHours=24}={}){
   const s=normalizeMemoryState(state);const t=at??Date.now()
-  const hits=searchRecords(s,{query,limit:6,allowL3,vectorScores})
+  // 自主回合短段分别查（工作流名/理由/每步各一段）：整段长提示词当
+  // 查询词会把相关性分数稀释到地板下，旧事永远浮现不了。每段单独
+  // 打分、同一条取最高，门槛/静默/冷却只算一次。
+  const generic=new Set(['他','她','今天','明天','昨天','现在','看看','提醒','自由活动','随机醒来看看','没事时随机醒来看看'])
+  const segments=(Array.isArray(queries)?queries:[]).map(q=>str(q).trim()).filter(q=>q.length>=2&&!generic.has(q)).slice(0,8)
+  const hits=segments.length
+    ?[...new Map(segments.flatMap(q=>searchRecords(s,{query:q,limit:6,allowL3,vectorScores}))
+        .reduce((m,h)=>{const prev=m.get(h.id);if(!prev||h.score>prev.score)m.set(h.id,h);return m},new Map()))
+        .values()].sort((a,b)=>b.score-a.score)
+    :searchRecords(s,{query,limit:6,allowL3,vectorScores})
   const out=[]
   for(const h of hits){
     if(h.score<floor)continue

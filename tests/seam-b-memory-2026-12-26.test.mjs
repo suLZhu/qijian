@@ -124,7 +124,7 @@ test('P1-11 L3 回合挂记忆工具且 allowL3 可达，非 L3 不召回 L3', (
 
 test('P1-12 allow_memory_search 关：工具+浮现+session 不进，身份卡保留', () => {
   assert.match(appSrc, /const memoryAllowed=options\.agent\?\.allowMemorySearch!==false/)
-  assert.match(appSrc, /if\(!memoryAllowed\)return\[\];const r=surfaceRecords/)
+  assert.match(appSrc, /if\(!memoryAllowed\)return\[\];const r=options\.agent\?\.trial\?\{surfaced:\[\]\}:surfaceRecords/)
   assert.match(appSrc, /memoryAllowed\?sessionStartContext\(coreState/)
   assert.match(appSrc, /memoryAllowed\?MEMORY_TOOLS\.map/)
   assert.match(appSrc, /if\(!memoryAllowed\)throw Error\('本轮 allow_memory_search 已关/)

@@ -112,12 +112,20 @@ test('completed chat lowers drives, cancels the old decision and pushes next wak
   r.stop()
 })
 
-test('legacy built-in quiet window is not a user preference; an explicitly saved window still applies',()=>{
+test('安静时段默认夜里开；明确关过的不强开',()=>{
   const storage=store()
+  // 没设过（含旧版写死的 23–08、被剥成 00–00 的存量）默认夜里开
   seed(storage,'A',{quietStart:'23:00',quietEnd:'08:00'})
-  assert.equal(readPulse('A',storage).quietEnd,'00:00')
-  configurePulse('A',{quietStart:'23:00',quietEnd:'08:00'},storage)
   assert.equal(readPulse('A',storage).quietEnd,'08:00')
+  seed(storage,'B',{quietStart:'00:00',quietEnd:'00:00',quietConfigured:false})
+  assert.deepEqual([readPulse('B',storage).quietStart,readPulse('B',storage).quietEnd],['23:00','08:00'])
+  assert.deepEqual([readPulse('C',storage).quietStart,readPulse('C',storage).quietEnd],['23:00','08:00'],'全新默认夜里开')
+  // 明确关过（起止相同且 configured）不强开
+  configurePulse('A',{quietStart:'00:00',quietEnd:'00:00'},storage)
+  assert.equal(readPulse('A',storage).quietEnd,'00:00')
+  // 明确设过的时段原样保留
+  configurePulse('A',{quietStart:'22:30',quietEnd:'07:30'},storage)
+  assert.deepEqual([readPulse('A',storage).quietStart,readPulse('A',storage).quietEnd],['22:30','07:30'])
 })
 
 test('decision parser permits only eligible structured actions and strips injected fields and controls',()=>{

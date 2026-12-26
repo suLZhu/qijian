@@ -1,7 +1,7 @@
 export const LIFE_EVENT:string
 export const OWN_TIME_PERMISSION:string
 export function readLife(id:string,storage?:any):any
-export function nextWakeAt(id:string,now?:any,storage?:any,timeZone?:string):number
+export function nextWakeAt(id:string,now?:any,storage?:any,timeZone?:string,options?:{excludeRandomWake?:boolean}):number
 export function detectGoodnight(text:unknown):boolean
 export function detectStopCheck(text:unknown):boolean
 export function sentinelEvent(id:string,event:any,now?:number,storage?:any):{life:any;action:string|null;saved:boolean}
