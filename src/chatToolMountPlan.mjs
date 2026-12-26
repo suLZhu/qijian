@@ -9,7 +9,7 @@ const LOOKUP={type:'function',function:{
   description:'需要工具但本轮没挂载时，按用途/服务名/工具名查找加载（只加载不执行，加载后本轮紧接着可调用）。不确定有没有工具先查，不要说没功能；纯闲聊不用查。',
   parameters:{type:'object',properties:{query:{type:'string',maxLength:120}},required:['query'],additionalProperties:false},
 }}
-export const CORE_TOOL_NAMES=['qijian_capabilities','set_alarm'] // set_alarm 核心常挂：纯闲聊也能定下次醒来
+export const CORE_TOOL_NAMES=['qijian_capabilities','set_alarm','chat_send_voice','chat_send_image'] // set_alarm 常挂定醒来；语音/生图常挂（只在已配置/已开启时进池），自己想发不用先绕 lookup 被意图词卡
 // Direct, natural media requests should mount their tools on the first
 // round. Other conversational intentions remain discoverable via lookup.
 const imageIntent=/(?:生图|出图|画图|绘图|画(?:一|几|个|幅|张|只|对|点|一下|出来)|再(?:画|来|出)(?:一|张|个)|(?:来|发|画|做|生成|给|想要|要).{0,9}(?:合照|自拍|头像|图片|一张图|一对图)|生成.{0,6}(?:图|头像))|\b(?:image|draw)\b/i
@@ -59,6 +59,8 @@ function builtin(name){
   if(name==='sugar_jar')return 'sugar'
   if(name.startsWith('candy_'))return 'candy'
   if(name==='private_album')return 'album'
+  if(name==='schedule_incoming_call'||name==='incoming_call')return 'workflow'
+  if(name==='builtin_game_start')return 'game'
   return ''
 }
 // 记忆自主维护工具（dbeadd7）是维护面、不是召回面：普通「记得/上次」
@@ -103,7 +105,7 @@ function rank(query,entry,fromIndex){
     :query.includes(serviceText))
   const codeJar=/代码收藏|代码.{0,12}糖罐|糖罐.{0,12}(?:代码|源码)|源码.{0,12}糖罐/.test(query)
   if(!fromIndex&&category==='candy'&&codeJar&&!/糖果柜|糖纸/.test(query))return 0
-  const relevant=intent&&groups.some(([key,re])=>category===key&&re.test(query))
+  const relevant=intent&&(groups.some(([key,re])=>category===key&&re.test(query))||(fromIndex&&category==='weather'&&/联网|上网/.test(query)))
   if(!exact&&!serviceHit&&!relevant&&descHits<2)return 0
   // 维护工具不占召回轮次的意图位（lookup 主动查时不受限）。
   if(!fromIndex&&MEMORY_MAINTAIN_TOOLS.has(name)&&!memoryMaintainIntent.test(query))return 0
@@ -128,7 +130,8 @@ function rank(query,entry,fromIndex){
   return score
 }
 
-export function createChatToolMountPlan(tools,{text='',routes=new Map(),remembered=[]}={}){
+export function createChatToolMountPlan(tools,{text='',routes=new Map(),remembered=[],deniedNames=null}={}){
+  const lookupDenied=!!deniedNames?.has?.(TOOL_LOOKUP)
   const entries=[]
   for(const tool of tools){
     const id=tool?.function?.name
@@ -210,10 +213,11 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),remember
     },
     schemas(includeLookup=true){
       const result=entries.filter(row=>selected.has(row.id)).map(row=>row.tool)
-      if(includeLookup&&lookups<3&&selected.size<20&&entries.some(row=>!selected.has(row.id)))result.push(LOOKUP)
+      if(includeLookup&&!lookupDenied&&lookups<3&&selected.size<20&&entries.some(row=>!selected.has(row.id)))result.push(LOOKUP)
       return result
     },
     lookup(query){
+      if(lookupDenied)return {loaded:[],message:'查找工具已被用户在工具权限里禁止，本轮不能用它加载新工具；用已挂载的工具或如实说明。'}
       if(typeof query!=='string'||!query.trim()||query.length>120||lookups>=3)return {loaded:[],message:'查找已达上限或查询无效。请用已有信息回复。'}
       lookups++
       const loaded=select(query,8,true) // 工作流一组 7 件，单次上限须装得下

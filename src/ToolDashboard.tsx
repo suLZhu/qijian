@@ -5,9 +5,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import './ToolDashboard.css'
 import { apiFetch } from './apiBase.mjs'
 import {
-  useAgentRuns, useAgentRunDetail, useApprovals, startRun, cancelRun, decideApproval, subscribeAgentEvents,
+  useAgentRuns, useAgentRunDetail, startRun, cancelRun, subscribeAgentEvents,
   RUN_STATUS_LABEL, RUN_SOURCE_LABEL, isRunActive, type AgentRun,
 } from './agentRuns'
+import {qualifiedToolKey} from './chatToolPolicy.mjs'
 import { IconActivity, QjChevron } from './icons'
 // P1-8：权限页面显示中文化；内部 mode / 工具 ID 不变。
 import { POLICY_MODES, policyLabel, toolPurpose } from './toolPolicyLabels.mjs'
@@ -73,12 +74,39 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
   const [openRun, setOpenRun] = useState<string | null>(null)
-  // 审批（policy=ask）：待确认的工具调用在这里由用户放行或拒绝。
-  const { approvals, refresh: refreshApprovals } = useApprovals(person)
-  const [deciding, setDeciding] = useState('')
-  const [approvalError, setApprovalError] = useState('')
   // 工具权限策略：auto 立即执行 / deny 永久拒绝（ask 假模式已删）。
   const [policies, setPolicies] = useState<Record<string, string>>({})
+  const [mcpPolicyTools, setMcpPolicyTools] = useState<{key:string;label:string}[]>([])
+  const [mcpPolicyError, setMcpPolicyError] = useState('')
+  // MCP 工具可预先禁止：拉已绑定服务的工具目录（没跑过也列），策略键
+  // 带服务身份，同名工具不同服务互不误伤。
+  useEffect(() => {
+    let alive = true
+    queueMicrotask(() => { void (async () => {
+      try {
+        const [bindRes, catRes] = await Promise.all([
+          apiFetch('/api/mcp/bindings?person=' + encodeURIComponent(person), { credentials: 'include' }),
+          apiFetch('/api/mcp', { credentials: 'include' }),
+        ])
+        const bind = await bindRes.json().catch(() => ({}))
+        const cat = await catRes.json().catch(() => ({}))
+        if (!bindRes.ok || !catRes.ok || !Array.isArray(bind.connectionIds) || !Array.isArray(cat.connections))
+          throw Error('读取 MCP 绑定/目录失败，MCP 工具预禁列表未加载')
+        const bound = cat.connections.filter((c: any) => bind.connectionIds.includes(c.id) && c.provider !== 'latent')
+        const rows = await Promise.all(bound.map(async (c: any) => {
+          const r = await apiFetch('/api/mcp/' + encodeURIComponent(c.id) + '/tools', {
+            method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ person }),
+          })
+          const d = await r.json().catch(() => ({}))
+          if (!r.ok || !Array.isArray(d.tools)) return [{ key: '', label: (c.name || 'MCP') + '（目录拉取失败，工具未列出）' }]
+          return d.tools.map((t: any) => ({ key: qualifiedToolKey(c.id, t.name), label: (c.name || 'MCP') + ' / ' + t.name }))
+        }))
+        if (alive) { setMcpPolicyTools(rows.flat().filter(r => r.key)); setMcpPolicyError(rows.flat().some(r => !r.key) ? '有服务的工具目录拉取失败，未列出的工具暂时不能预禁，稍后重开本页重试。' : '') }
+      } catch (e) { if (alive) setMcpPolicyError(e instanceof Error ? e.message : 'MCP 工具预禁列表加载失败') }
+    })() })
+    return () => { alive = false }
+  }, [person])
   const [policyError, setPolicyError] = useState('')
   const [policyCorrupt, setPolicyCorrupt] = useState(false)
 
@@ -177,14 +205,6 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
     return () => { alive = false }
   }, [person])
 
-  async function handleDecision(logId: string, decision: 'approve' | 'reject') {
-    if (deciding) return
-    setDeciding(logId)
-    setApprovalError('')
-    try { await decideApproval(logId, decision); refreshApprovals(); refreshRuns() }
-    catch (e) { setApprovalError(e instanceof Error ? e.message : '审批操作失败') }
-    finally { setDeciding('') }
-  }
 
   async function handlePolicyChange(tool: string, mode: string) {
     setPolicyError('')
@@ -230,7 +250,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
   const knownTools = ['life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','set_alarm','followup_prefs','plan_note','send_group_message',
     'web_search','web_read','open_web_page','get_weather','qijian_capabilities','qijian_tool_lookup',
     'autonomous_app_lock','autonomous_app_lock_status','autonomous_app_unlock',
-    'chat_send_voice','chat_send_image','phone_widget_mount','mini_phone_desktop',
+    'chat_send_voice','chat_send_image','schedule_incoming_call','incoming_call','builtin_game_start','phone_widget_mount','mini_phone_desktop',
     'memory_session_start','memory_search','memory_append','memory_supersede','memory_correct','memory_cleanup','memory_unresolved','memory_thread_close',
     'worldbook_list','worldbook_read','worldbook_create','worldbook_update','worldbook_archive','worldbook_preview','context_diagnose',
     'study_room','coread_shelf','coread_read','coread_progress','coread_annotate','coread_review',
@@ -239,7 +259,8 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
     'workspace_list','workspace_read','workspace_search','workspace_write','workspace_replace','workspace_delete','workspace_git','workspace_git_commit','workspace_exec',
     'theme_pack_list','theme_pack_apply','theme_pack_save']
   for (const log of logs) if (log.toolName && !knownTools.includes(log.toolName)) knownTools.push(log.toolName)
-  const policyTools = [...new Set([...knownTools, ...Object.keys(policies)])]
+  const policyTools = [...new Set([...knownTools, ...mcpPolicyTools.map(r => r.key), ...Object.keys(policies)])]
+  const policyLabelOf = (tool: string) => mcpPolicyTools.find(r => r.key === tool)?.label || tool
 
   const counts = { active: 0, succeeded: 0, failed: 0, timedOut: 0 }
   for (const log of logs) {
@@ -268,38 +289,15 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
     </div>
 
 
-    {/* ── 待审批：policy=ask 的工具调用在这里放行/拒绝 ── */}
-    {approvals.length > 0 && <section className="tool-dash-approvals" aria-label="待审批的工具调用">
-      <header className="tool-dash-runs-head">
-        <div><b>待审批</b><small>工具调用等待确认。</small></div>
-      </header>
-      {approvalError && <p className="tool-dash-error" role="alert">{approvalError}</p>}
-      <ul className="tool-dash-approval-list">{approvals.map(item =>
-        <li className="tool-dash-approval" key={item.logId}>
-          <div className="tool-dash-item-top">
-            <span className="tool-dash-badge running">等待确认</span>
-            <code>{item.serverName ? item.serverName + ' / ' + item.tool : item.tool}</code>
-            <span className="tool-dash-item-meta">{formatTime(item.startedAt)}</span>
-          </div>
-          <p className="tool-dash-args">参数：{brief(item.arguments, 200)}</p>
-          {!item.pending && <p className="tool-dash-result is-error">审批已失效（服务已重启），只能清理，不会补执行。</p>}
-          <div className="tool-dash-approval-actions">
-            <button type="button" className="tool-dash-approve" disabled={!!deciding || !item.pending}
-              onClick={() => void handleDecision(item.logId, 'approve')}>{deciding === item.logId ? '处理中…' : '批准执行'}</button>
-            <button type="button" className="tool-dash-reject" disabled={!!deciding || !item.pending}
-              onClick={() => void handleDecision(item.logId, 'reject')}>拒绝</button>
-          </div>
-        </li>)}</ul>
-    </section>}
-
     {/* ── 工具权限策略 ── */}
     <details className="tool-dash-policies" aria-label="工具权限策略"><summary><span className="qj-disclosure-label">工具权限</span><QjChevron/></summary>
       {policyError && <p className="tool-dash-error" role="alert">{policyError}</p>}
+      {mcpPolicyError && <p className="tool-dash-error" role="alert">{mcpPolicyError}</p>}
       {policyCorrupt && <button type="button" className="tool-dash-chip" onClick={() => void handlePolicyRepair()}>修复工具权限（保留原文后重置）</button>}
       <ul className="tool-dash-policy-list">{policyTools.map(tool => {
         const mode = policies[tool] || 'auto'
         return <li className="tool-dash-policy" key={tool}>
-          <div className="tool-dash-policy-name"><code>{tool}</code><small>{toolPurpose(tool)||'扩展工具，按当前权限策略执行。'}</small></div>
+          <div className="tool-dash-policy-name"><code>{policyLabelOf(tool)}</code><small>{tool.startsWith('mcp:')?'MCP 工具，可预先禁止；只禁这个服务的这个工具。':toolPurpose(tool)||'扩展工具，按当前权限策略执行。'}</small></div>
           <div className="tool-dash-chip-row" role="group" aria-label={tool + ' 的权限设置'}>
             {POLICY_MODES.map(m =>
               <button type="button" key={m} className={'tool-dash-chip' + (mode === m ? ' active' : '')}

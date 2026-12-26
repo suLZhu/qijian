@@ -309,8 +309,7 @@ test('接线：生成前闸/令牌/晚安生成/入队登记/冷读/备份/夜�
   assert.match(app, /挂载外检查/, '自动备份周期检查')
   assert.match(app, /夜梦后台/, '夜梦后台运行')
   const backend = src('src/localBackend.mjs')
-  assert.match(backend, /autonomyDeliveryGate\(person/, '听觉哨兵跟总开关')
-  assert.doesNotMatch(backend, /isQuietHour\(quiet/, '听觉不再用旧免打扰配置')
+  assert.doesNotMatch(backend, /hearing\/event|settleLocalHearing/, '听觉哨兵已整删')
 })
 
 test('原生：PIN 清计数/落盘/衰减、missed 上限、legacy 超限、nudge ack', () => {

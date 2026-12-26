@@ -1,22 +1,14 @@
 import {buildOptionalChatContext} from '../src/chatInjectionContext.mjs'
-import { ensureMcpSchema } from '../src/server/mcpStore.mjs'
 // 动态时间上下文验收套件。
 // 覆盖：跨日、时区换算、上午/下午/深夜边界、非法时区回退、
 // 独立 system 消息注入（不覆盖原有 system）、Runner 每轮携带当前时间、
 // 用户配置时区在 Runner 生效、不注入天气/位置信息。
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { DatabaseSync } from 'node:sqlite'
 import {
   DEFAULT_TIME_ZONE, normalizeTimeZone, partOfDayOf,
   buildTimeContext, timeContextText, injectTimeContext,
 } from '../src/timeContext.mjs'
-import { initAgentRuns, createAgentRun } from '../src/server/agent/AgentRunStore.mjs'
-import { AgentEventBus } from '../src/server/agent/AgentEventBus.mjs'
-import { AgentRunner } from '../src/server/agent/AgentRunner.mjs'
-import { initToolLogs } from '../src/toolLog.mjs'
-import { initToolPolicies } from '../src/server/agent/ToolPolicy.mjs'
-import { initInbox } from '../src/inbox.mjs'
 
 const realFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = realFetch })
@@ -123,103 +115,6 @@ test('时间上下文文案含星期、时段与「补觉/上夜班以对话为�
   assert.doesNotMatch(text, /°C|摄氏|humidity|温度|经度|纬度|坐标/)
   // 明确上午 9 点不是睡觉时间的示例
   assert.match(text, /上午 9 点/)
-})
-
-// --- Runner 集成：每轮请求携带当前时间 -------------------------------------
-
-function makeDb(timeZonePayload) {
-  const db = new DatabaseSync(':memory:')
-  db.exec(`
-    CREATE TABLE app_state (id INTEGER PRIMARY KEY CHECK (id=1), payload TEXT NOT NULL, updated_at TEXT NOT NULL);
-    CREATE TABLE ledger_entries (id TEXT PRIMARY KEY, kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, currency TEXT NOT NULL,
-      category TEXT NOT NULL, note TEXT NOT NULL, entry_date TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
-    CREATE TABLE ledger_operations (request_id TEXT PRIMARY KEY, entry_id TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL);
-    CREATE TABLE mcp_connections (id TEXT PRIMARY KEY, person TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL,
-      transport TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, token_enc TEXT NOT NULL, updated_at TEXT NOT NULL);
-  `)
-  db.prepare('INSERT INTO app_state (id,payload,updated_at) VALUES (1,?,?)')
-    .run(JSON.stringify(timeZonePayload || {}), new Date().toISOString())
-  ensureMcpSchema(db)
-  initAgentRuns(db)
-  initToolLogs(db)
-  initToolPolicies(db)
-  initInbox(db)
-  return db
-}
-
-function makeCtx(db) {
-  return {
-    db,
-    bus: new AgentEventBus(),
-    providerFor: () => ({ endpoint: 'https://fake.test/v1', apiKey: 'sk-test', model: 'fake-model' }),
-    displayNameFor: () => '测试助手',
-    mcpList: () => [],
-    mcpCall: () => { throw new Error('no mcp in this suite') },
-  }
-}
-
-const usage = { prompt_tokens: 10, completion_tokens: 5 }
-
-function installModel(script) {
-  const queue = [...script]
-  const requests = []
-  globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(init.body))
-    const next = queue.shift()
-    if (!next) throw new Error('model script exhausted')
-    return new Response(JSON.stringify(next), { status: 200, headers: { 'content-type': 'application/json' } })
-  }
-  return requests
-}
-
-test('Runner 每一轮请求都带独立时间 system 消息，历史里不累积重复', async () => {
-  const db = makeDb()
-  const runner = new AgentRunner(makeCtx(db))
-  const run = createAgentRun(db, { assistantId: 'assistant-yanweixi', prompt: '查一下账本' })
-  const requests = installModel([
-    { choices: [{ message: { content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'ledger_list', arguments: '{}' } }] } }], usage },
-    { choices: [{ message: { content: '账本为空。' } }], usage },
-  ])
-  const finished = await runner.start(run).promise
-  assert.equal(finished.status, 'succeeded')
-  assert.equal(requests.length, 2)
-  for (const req of requests) {
-    const timeMsgs = req.messages.filter(m => m.role === 'system' && String(m.content).includes('【当前时间上下文】'))
-    assert.equal(timeMsgs.length, 1, '每轮恰好一条时间上下文消息')
-    assert.match(timeMsgs[0].content, /\d{4}-\d{2}-\d{2}/)
-  }
-  // 角色 system 消息保留，且不再含旧的【执行日期】行
-  assert.match(requests[0].messages[0].content, /当前扮演角色/)
-  assert.doesNotMatch(requests[0].messages[0].content, /【执行日期】/)
-  // 第二轮历史包含工具往返，但时间消息仍只有一条（不随轮次累积）
-  assert.ok(requests[1].messages.some(m => m.role === 'tool'))
-})
-
-test('Runner 使用用户在 app_state 配置的时区', async () => {
-  const db = makeDb({ timeZone: 'America/New_York' })
-  const runner = new AgentRunner(makeCtx(db))
-  const run = createAgentRun(db, { assistantId: 'assistant-yanweixi', prompt: '现在几点' })
-  const requests = installModel([
-    { choices: [{ message: { content: '现在是当地时间下午。' } }], usage },
-  ])
-  await runner.start(run).promise
-  const timeMsg = requests[0].messages.find(m => m.role === 'system' && String(m.content).includes('【当前时间上下文】'))
-  assert.ok(timeMsg)
-  assert.match(timeMsg.content, /America\/New_York/)
-  // 纽约比上海慢 12/13 小时：UTC 12:00 时纽约是 08:00（冬令时）——只断言格式与非上海时区即可
-  assert.doesNotMatch(timeMsg.content, /Asia\/Shanghai（/)
-})
-
-test('app_state 时区非法时 Runner 回退默认时区', async () => {
-  const db = makeDb({ timeZone: 'Nowhere/Land' })
-  const runner = new AgentRunner(makeCtx(db))
-  const run = createAgentRun(db, { assistantId: 'assistant-yanweixi', prompt: '你好' })
-  const requests = installModel([
-    { choices: [{ message: { content: '你好。' } }], usage },
-  ])
-  await runner.start(run).promise
-  const timeMsg = requests[0].messages.find(m => m.role === 'system' && String(m.content).includes('【当前时间上下文】'))
-  assert.match(timeMsg.content, /Asia\/Shanghai/)
 })
 
 test('相邻两轮请求刷新分钟时间，不把旧时间永久写入会话', () => {

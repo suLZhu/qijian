@@ -17,11 +17,7 @@ import { createRollingBackup } from './server/backup.mjs'
 import { initToolLogs, createToolLog, finishToolLog, listToolLogs } from './toolLog.mjs'
 import { migrateDatabase, migrateSnapshot, isValidAssistantId } from './server/identity.mjs'
 import { migrateLegacyToCore, createCoreHistoryFilter } from './memoryCore.mjs'
-import { initAgentRuns, createAgentRun, getAgentRun, listAgentRuns } from './server/agent/AgentRunStore.mjs'
-import { AgentEventBus } from './server/agent/AgentEventBus.mjs'
-import { AgentRunner } from './server/agent/AgentRunner.mjs'
-import { initToolPolicies, setPolicy, listPolicies } from './server/agent/ToolPolicy.mjs'
-import { decideApproval, isPending } from './server/agent/ApprovalGate.mjs'
+import { initToolPolicies, setPolicy, listPolicies } from './server/toolPolicy.mjs'
 import { createChatActivity } from './server/chatActivity.mjs'
 import { initWorkspace, readWorkspaceConfig, saveWorkspaceConfig, runWorkspaceAction } from './server/workspace.mjs'
 import { handleSubscriptionChat } from './server/subscriptionChat.mjs'
@@ -144,7 +140,7 @@ export function cloudStateCounts(state) {
   // bindings/characters/modelConfig 空读快照自带默认空壳，数键数
   // 看不出自定义被清掉；只数「有实际内容」的份数，1 份被清也拦。
   if (isPlainObj(state.bindings)) for (const v of Object.values(state.bindings))
-    if (isPlainObj(v) && (v.modelProfileId || v.keyId || (Array.isArray(v.mcpIds) && v.mcpIds.length))) counts.bindings += 1
+    if (isPlainObj(v) && (v.modelProfileId || v.keyId)) counts.bindings += 1
   if (isPlainObj(state.characters)) {
     // name 与助手显示名一致是默认卡自带、不算自定义；改过的名字、
     // 头像、语言与描述/定义/开场/备注/标签任一非空都算有内容——
@@ -424,7 +420,6 @@ initMemoryIndex(db)
 // server proactive 整删（自主生活只剩本地工作流）；旧表数据不动，只删代码。
 initInbox(db)
 initToolLogs(db)
-initAgentRuns(db)
 initToolPolicies(db)
 initWorkspace(db)
 initWidgets(db)
@@ -652,50 +647,6 @@ function getClientKey(req) {
   return String(forwarded || req.socket.remoteAddress || 'unknown').split(',')[0].trim()
 }
 
-// Agent run context. Provider credentials are resolved server-side from the
-// saved snapshot (endpoint/model) and api_keys (encrypted key) — the request
-// body only names *who* is running, never *how* to authenticate.
-const agentEvents = new AgentEventBus()
-function providerFor(person) {
-  const row = db.prepare('SELECT payload FROM app_state WHERE id=1').get()
-  let endpoint = '', model = ''
-  try {
-    const state = migrateSnapshot(JSON.parse(row?.payload || 'null')) || JSON.parse(row?.payload || 'null')
-    const cfg = state?.modelConfig?.[person]
-    endpoint = String(cfg?.endpoint || '').trim()
-    model = String(cfg?.model || '').trim()
-  } catch { /* no snapshot yet */ }
-  let apiKey = ''
-  const keyRow = db.prepare('SELECT key_enc FROM api_keys WHERE person=?').get(person)
-  if (keyRow) { try { apiKey = decryptSecret(keyRow.key_enc) } catch { /* undecryptable */ } }
-  return { endpoint, apiKey, model }
-}
-function displayNameFor(person) {
-  try {
-    const row = db.prepare('SELECT payload FROM app_state WHERE id=1').get()
-    const state = JSON.parse(row?.payload || 'null')
-    const found = Array.isArray(state?.assistants) ? state.assistants.find(a => a?.id === person) : null
-    if (found?.name) return String(found.name)
-  } catch { /* fall through */ }
-  return person
-}
-const chatActivity = createChatActivity()
-const agentRunner = new AgentRunner({
-  db,
-  bus: agentEvents,
-  providerFor,
-  displayNameFor,
-  // Run-level deadline: a hung upstream aborts as timed_out, never as a
-  // silent success. Tools (30s) and approvals (5min) keep their own limits.
-  runTimeoutMs: 5 * 60 * 1000,
-  mcpList: row => withMcpClient(row, async client => {
-    const tools = await listMcpToolCatalog(params=>client.listTools(params))
-    return tools.map(t => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema }))
-  }),
-  mcpCall: (row, name, args) => withMcpClient(row, client => client.callTool({ name, arguments: args })),
-})
-// Timer-task results land in the same inbox too (kind='task_result'), keyed by
-// runId so replays can never duplicate a delivered answer.
 
 const apiServer = createServer(async (req, res) => {
   const url = new URL(req.url || '/', 'http://localhost')
@@ -1434,68 +1385,8 @@ const apiServer = createServer(async (req, res) => {
       return send(res, outcome.status, outcome.body)
     } catch (error) { return send(res, error.status || 400, { error: error.message || '保存失败' }) }
   }
-  // ---- Agent Runner: start / query / cancel runs, live SSE, tool policy ----
-  if (url.pathname === '/api/agent/runs' && req.method === 'POST') {
-    try {
-      const body = await readBody(req)
-      const person = body.person
-      if (!isValidAssistantId(person)) return send(res, 400, { error: '人物身份无效' })
-      const prompt = String(body.prompt || '').trim()
-      if (!prompt || prompt.length > 20000) return send(res, 400, { error: '任务内容需为 1 至 20000 字' })
-      const source = ['manual', 'scheduled', 'chat'].includes(body.source) ? body.source : 'manual'
-      const conversationId = typeof body.conversationId === 'string' && body.conversationId.length <= 120 ? body.conversationId : null
-      // Same idempotency key -> the ORIGINAL run is returned, never a second loop.
-      const idempotencyKey = typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim() ? body.idempotencyKey.trim().slice(0, 120) : null
-      const run = createAgentRun(db, { assistantId: person, source, conversationId, prompt, idempotencyKey })
-      if (run.reused) return send(res, 200, { run, reused: true })
-      agentEvents.publish({ type: 'run_created', runId: run.id, assistantId: person, source })
-      const handle = agentRunner.start(run)
-      handle.promise.catch(() => { /* terminal state already persisted */ })
-      return send(res, 201, { run })
-    } catch (error) { return send(res, error.status || 400, { error: error.message || '创建运行失败' }) }
-  }
-  if (url.pathname === '/api/agent/runs' && req.method === 'GET') {
-    try {
-      const query = Object.fromEntries(url.searchParams)
-      if (query.person && !isValidAssistantId(query.person)) return send(res, 400, { error: '人物身份无效' })
-      return send(res, 200, { runs: listAgentRuns(db, query) })
-    } catch (error) { return send(res, error.status || 400, { error: error.message || '读取运行记录失败' }) }
-  }
-  const agentRunMatch = url.pathname.match(/^\/api\/agent\/runs\/([0-9a-f-]{36})$/)
-  if (agentRunMatch && req.method === 'GET') {
-    const run = getAgentRun(db, agentRunMatch[1])
-    if (!run) return send(res, 404, { error: '运行记录不存在' })
-    const logs = listToolLogs(db, { runId: run.id, limit: 100 })
-    return send(res, 200, { run, logs })
-  }
-  const agentCancelMatch = url.pathname.match(/^\/api\/agent\/runs\/([0-9a-f-]{36})\/cancel$/)
-  if (agentCancelMatch && req.method === 'POST') {
-    const cancelled = agentRunner.cancel(agentCancelMatch[1])
-    const run = getAgentRun(db, agentCancelMatch[1])
-    if (!run) return send(res, 404, { error: '运行记录不存在' })
-    return send(res, 200, { ok: true, accepted: cancelled || run.status !== 'running', status: run.status })
-  }
-
-  // Live run events for the dashboard. Reconnect-safe: clients recover state
-  // from /api/agent/runs after a gap, this stream only carries the deltas.
-  if (url.pathname === '/api/agent/events' && req.method === 'GET') {
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-store',
-      'Connection': 'keep-alive',
-      'X-Accel-Buffering': 'no',
-      // 跨源 EventSource（Android WebView）：实际响应也要带 CORS 头，浏览器才收流。
-      ...(res.corsHeaders || {}),
-    })
-    const write = (event) => { try { res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`) } catch { /* client gone */ } }
-    for (const event of agentEvents.recent()) write(event)
-    const unsubscribe = agentEvents.subscribe(write)
-    const heartbeat = setInterval(() => { try { res.write(': ping\n\n') } catch { /* client gone */ } }, 25000)
-    req.on('close', () => { clearInterval(heartbeat); unsubscribe() })
-    return
-  }
-
-  // Tool permission policy (auto / ask / deny), evaluated server-side only.
+  // 工具权限策略（auto/deny）：服务器第二轨 agent 执行器已删，本地模式
+  // 的运行/事件由 localBackend 应答；这里只留策略表供聊天路现读。
   if (url.pathname === '/api/agent/policies' && req.method === 'GET') {
     const person = url.searchParams.get('person')
     if (!isValidAssistantId(person)) return send(res, 400, { error: '人物身份无效' })
@@ -1506,49 +1397,10 @@ const apiServer = createServer(async (req, res) => {
       const body = await readBody(req)
       if (!isValidAssistantId(body.person)) return send(res, 400, { error: '人物身份无效' })
       const tool = String(body.tool || '').trim()
-      if (!tool || tool.length > 200) return send(res, 400, { error: '工具名无效' })
+      if (!tool || tool.length > 300) return send(res, 400, { error: '工具名无效' })
       const saved = setPolicy(db, body.person, tool, body.mode)
       return send(res, 200, { policy: saved })
     } catch (error) { return send(res, error.status || 400, { error: error.message || '保存策略失败' }) }
-  }
-
-  // Approval queue for policy=ask tool calls. The run stays `running` while
-  // parked; approving resumes it, rejecting feeds a refusal back to the model.
-  if (url.pathname === '/api/agent/approvals' && req.method === 'GET') {
-    const person = url.searchParams.get('person')
-    if (!isValidAssistantId(person)) return send(res, 400, { error: '人物身份无效' })
-    const rows = listToolLogs(db, { person, status: 'awaiting_confirmation', limit: 50 })
-    return send(res, 200, {
-      approvals: rows.map(row => ({
-        logId: row.id, runId: row.runId, tool: row.toolName, serverName: row.serverName,
-        arguments: row.arguments, startedAt: row.startedAt, conversationId: row.conversationId,
-        pending: isPending(row.id),
-      })),
-    })
-  }
-  const approvalMatch = url.pathname.match(/^\/api\/agent\/approvals\/([0-9a-f-]{36})$/)
-  if (approvalMatch && req.method === 'POST') {
-    try {
-      const body = await readBody(req)
-      const decision = body.decision === 'approve' ? 'approve' : body.decision === 'reject' ? 'reject' : null
-      if (!decision) return send(res, 400, { error: 'decision 需为 approve 或 reject' })
-      const outcome = decideApproval(approvalMatch[1], decision)
-      if (outcome !== 'stale') {
-        agentEvents.publish({ type: 'approval_decided', logId: approvalMatch[1], decision: outcome })
-        return send(res, 200, { ok: true, decision: outcome })
-      }
-      // No live waiter (server restarted or timeout already fired): the parked
-      // row can only be cleaned up, never executed — approvals don't replay.
-      const row = db.prepare('SELECT id, status FROM tool_call_logs WHERE id=?').get(approvalMatch[1])
-      if (!row) return send(res, 404, { error: '审批记录不存在' })
-      if (row.status !== 'awaiting_confirmation') return send(res, 200, { ok: true, decision: row.status, already: true })
-      finishToolLog(db, row.id, {
-        status: 'cancelled', errorCode: 'APPROVAL_STALE',
-        errorMessage: decision === 'approve' ? '审批已失效（服务重启后不允许补执行）' : '审批已失效，已按拒绝处理',
-      })
-      agentEvents.publish({ type: 'approval_decided', logId: row.id, decision: 'stale' })
-      return send(res, 200, { ok: true, decision: 'stale' })
-    } catch (error) { return send(res, error.status || 400, { error: error.message || '审批操作失败' }) }
   }
 
   return send(res, 404, { error: 'not found' })

@@ -7,6 +7,7 @@ import type {SubscriptionAccount} from './subscriptionChannels.mjs'
 import type {Vendor} from './vendors.mjs'
 import type {RouteAggregate} from './routeState.mjs'
 import {SoftSelect} from './SoftSelect'
+import {recordMediaUsage,usageSite} from './usageLedger.mjs'
 import {QjChevron} from './icons'
 
 type Props={vendors:Vendor[];allVendors:Vendor[];subscriptions:SubscriptionAccount[];aggregates?:RouteAggregate[];assistantId?:string}
@@ -47,7 +48,9 @@ export function ImageSettingsForm({vendors,allVendors,subscriptions,aggregates=[
     active.current=controller
     setBusy(true);setResult('');setDimensions('');setNotice('正在生成…')
     try{
-      const result=await generateConfiguredImage(prompt,sources,controller.signal,cfg)
+      const result=await generateConfiguredImage(prompt,sources,controller.signal,cfg,attempt=>{
+        if(assistantId)try{recordMediaUsage(localStorage,assistantId,{at:new Date().toISOString(),model:attempt.model,vendorId:attempt.vendorId,vendor:attempt.vendorName,site:usageSite(attempt.endpoint||''),subscription:false,failed:!attempt.ok,trial:true})}catch{}
+      })
       if(active.current!==controller)return
       setResult('data:'+result.mime+';base64,'+result.base64)
       setNotice('已收到生成结果')

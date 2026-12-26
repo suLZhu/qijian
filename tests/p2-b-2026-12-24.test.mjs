@@ -17,7 +17,7 @@ import {
 import {
   createChatStreamEndTracker, runWithPipelineTimeout,
 } from '../src/chatSendState.mjs'
-import { synthesizeSpeech } from '../src/speechProtocol.mjs'
+import { synthesizeConfiguredSpeech } from '../src/speechProtocol.mjs'
 
 const mem = (seed = {}) => {
   const m = new Map(Object.entries(seed))
@@ -247,10 +247,10 @@ test('P2-6c 管线正常完成与调用方主动停止语义不变', async () =>
 
 test('P2-6c 语音合成接口挂死按时超时，不吊住 busy', async () => {
   const vendor = { id: 'v1', name: 'V', endpoint: 'https://example.invalid/v1', keys: [{ value: 'k', enabled: true }] }
-  const config = { model: 'tts-1', voice: 'alloy', path: 'audio/speech' }
+  const config = { provider:'compatible', source:'vendor', vendor:'v1', model: 'tts-1', voice: 'alloy', path: 'audio/speech' }
   let fetchSignal
   await assert.rejects(
-    synthesizeSpeech({ vendor, config, text: '你好', timeoutMs: 60,
+    synthesizeConfiguredSpeech({ vendors:[vendor], settings:config, text: '你好', timeoutMs: 60,
       fetchImpl: (url, init) => { fetchSignal = init?.signal; return new Promise(() => {}) } }),
     /语音合成超时/,
   )

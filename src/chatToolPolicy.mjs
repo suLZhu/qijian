@@ -23,19 +23,29 @@ export async function readChatToolPolicies({person,signal,fetchPolicy}) {
   return data.policies
 }
 
-export async function authorizeChatTool({ person, tool, signal, fetchPolicy, confirm }) {
-  const load = async () => {
-    const items=await readChatToolPolicies({person,signal,fetchPolicy})
-    const item = items.find(policy => policy?.tool === tool)
-    // 权限全开（顾惟定：权限都给他们，不设限）：所有工具默认自动，包括 Notion/Gmail/Latent 写操作，
-    // 不逐次弹窗询问。只有他自己在工具权限里明确设为 deny 的才拦，ask 也按自动放行。
-    const mode = item?.mode ?? 'auto'
-    if (!['auto', 'ask', 'deny'].includes(mode)) throw new Error('工具权限数据无效，已停止调用')
-    return mode
-  }
-  let mode = await load()
+// deny 带服务身份：MCP 工具的策略键是 mcp:<服务id>:<工具名>，同名工具
+// 不同服务互不误伤；旧的裸工具名 deny 仍生效（兼容存量，禁全部同名）。
+export function qualifiedToolKey(serviceId,tool){
+  return serviceId?'mcp:'+serviceId+':'+tool:String(tool||'')
+}
+export function deniedToolNames(rows){
+  return new Set((Array.isArray(rows)?rows:[]).filter(row=>row?.mode==='deny').map(row=>row.tool))
+}
+export function isToolDenied(denied,name,route){
+  if(!denied||!denied.size)return false
+  if(denied.has(name))return true
+  // route 是 MCP 路由 {id,name}：按服务限定键再查一次。
+  if(route?.id&&route?.name&&denied.has(qualifiedToolKey(route.id,route.name)))return true
+  return false
+}
+
+export async function authorizeChatTool({ person, tool, serviceId, signal, fetchPolicy }) {
+  const items=await readChatToolPolicies({person,signal,fetchPolicy})
   signal?.throwIfAborted()
-  if (mode === 'deny') throw new Error('工具权限策略禁止了这次调用')
-  // ask 不再弹窗：权限全开，直接放行（confirm 参数保留兼容调用方，不再使用）。
-  void confirm
+  // 权限全开（顾惟定：权限都给他们，不设限）：所有工具默认自动，包括
+  // Notion/Gmail 写操作，不逐次弹窗询问（ask 假模式已删，存量 ask 行
+  // 按自动放行）。只有他明确设为 deny 的才拦：裸名或带服务键任一命中。
+  const denied=deniedToolNames(items)
+  if (denied.has(tool)||(serviceId&&denied.has(qualifiedToolKey(serviceId,tool))))
+    throw new Error('工具权限策略禁止了这次调用')
 }

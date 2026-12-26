@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   restoreModelConfigs, emptyBinding, normalizeProfiles, normalizeBindings, resolveModelConfig,
-  resolveMcpConnections, isWorldEntryBound, toggleWorldEntryBinding, toggleMcpId,
+  isWorldEntryBound, toggleWorldEntryBinding,
   normalizePool, isInPool, togglePool, poolLabel,
 } from '../src/resourceBindings.mjs'
 import {
@@ -37,11 +37,11 @@ test('normalizeProfiles 过滤坏数据并保留供应商分组字段', () => {
 
 test('normalizeBindings 对旧快照（完全缺省）生成兼容绑定', () => {
   const out = normalizeBindings(null, PEOPLE)
-  assert.deepEqual(out[A], { modelProfileId: '', mcpIds: null, keyId: '' })
+  assert.deepEqual(out[A], { modelProfileId: '', keyId: '' })
   assert.deepEqual(out[B], emptyBinding())
   const partial = normalizeBindings({ [A]: { modelProfileId: 'p1', mcpIds: ['x', 3, 'y'], keyId: 'k2' } }, PEOPLE)
   assert.equal(partial[A].modelProfileId, 'p1')
-  assert.deepEqual(partial[A].mcpIds, ['x', 'y'])
+  assert.equal('mcpIds' in partial[A], false, '死绑定轨读入丢弃')
   assert.equal(partial[A].keyId, 'k2')
   assert.deepEqual(partial[B], emptyBinding())
 })
@@ -55,19 +55,6 @@ test('resolveModelConfig 优先预设，未绑定或预设缺失时回退旧配�
   })
   assert.equal(resolveModelConfig('', profiles, fallback), fallback)
   assert.equal(resolveModelConfig('deleted', profiles, fallback), fallback)
-})
-
-test('resolveMcpConnections：null = 全部启用（老数据），空数组 = 全部停用', () => {
-  const list = [
-    { id: 'a', name: 'A', enabled: true },
-    { id: 'b', name: 'B', enabled: false },
-    { id: 'c', name: 'C', enabled: true },
-  ]
-  assert.deepEqual(resolveMcpConnections(list, null).map(c => c.id), ['a', 'c'])
-  assert.deepEqual(resolveMcpConnections(list, { ...emptyBinding() }).map(c => c.id), ['a', 'c'])
-  assert.deepEqual(resolveMcpConnections(list, { ...emptyBinding(), mcpIds: [] }), [])
-  assert.deepEqual(resolveMcpConnections(list, { ...emptyBinding(), mcpIds: ['c', 'ghost'] }).map(c => c.id), ['c'])
-  assert.deepEqual(resolveMcpConnections(null, null), [])
 })
 
 test('世界书绑定只影响当前助手，不影响同条目的其他绑定', () => {
@@ -86,24 +73,14 @@ test('世界书绑定只影响当前助手，不影响同条目的其他绑定',
   assert.deepEqual(toggleWorldEntryBinding(rebound, A, 'w1', true)[0].boundCharacters, [B, A], '重复勾选不产生重复项')
 })
 
-test('toggleMcpId 首次取消时固化完整列表，避免误变成只启用一项', () => {
-  const allIds = ['a', 'b', 'c']
-  const unset = emptyBinding()
-  const afterUncheck = toggleMcpId(unset, 'b', false, allIds)
-  assert.deepEqual(afterUncheck.mcpIds, ['a', 'c'])
-  assert.deepEqual(toggleMcpId(afterUncheck, 'b', true, allIds).mcpIds, ['a', 'c', 'b'])
-  assert.deepEqual(toggleMcpId(unset, 'b', true, allIds).mcpIds, ['a', 'b', 'c'], '已启用项重复勾选不改变顺序也不重复')
-  assert.equal(toggleMcpId(unset, 'x', true, []).mcpIds.length, 1)
-})
-
 // ── 设置页勾选池：只有勾进池里的 001 / 002 条目才出现在聊天窗口 ──
 test('勾选池：未配置时全部可见，第一次勾选会固化完整清单', () => {
   const all = ['w1', 'w2', 'w3']
   const pool = normalizePool(null)
-  assert.deepEqual(pool, { worldIds: null, mcpIds: null })
+  assert.deepEqual(pool, { worldIds: null })
   assert.equal(isInPool(pool, 'worldIds', 'w2', all), true)
   const after = togglePool(pool, 'worldIds', 'w2', false, all)
-  assert.deepEqual(after, { worldIds: ['w1', 'w3'], mcpIds: null })
+  assert.deepEqual(after, { worldIds: ['w1', 'w3'] })
   assert.equal(isInPool(after, 'worldIds', 'w2', all), false)
   assert.equal(isInPool(after, 'worldIds', 'w1', all), true)
   assert.deepEqual(togglePool(after, 'worldIds', 'w2', true, all).worldIds, ['w1', 'w3', 'w2'])
@@ -113,9 +90,8 @@ test('勾选池：未配置时全部可见，第一次勾选会固化完整清�
 
 test('勾选池：显式清单为空就是一项都不放出来，坏数据会被过滤', () => {
   const empty = normalizePool({ worldIds: [], mcpIds: ['m1', 7] })
-  assert.deepEqual(empty, { worldIds: [], mcpIds: ['m1'] })
+  assert.deepEqual(empty, { worldIds: [] })
   assert.equal(isInPool(empty, 'worldIds', 'w1', ['w1']), false)
-  assert.deepEqual(togglePool(empty, 'mcpIds', 'm1', false, ['m1']).mcpIds, [])
 })
 
 // ── 供应商中心：预置、多选模型、多 KEY ──

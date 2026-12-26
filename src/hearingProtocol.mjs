@@ -68,15 +68,11 @@ export async function recognizeAudio({ vendor, config, file, signal, onAttempt, 
   const url = hearingUrl(vendor,config.path)
   const key = orderedKeys(vendor.keys).find(k => k.value)?.value
   if (!key) throw new Error('请先配置识别供应商的 API Key')
+  if (config.mode === 'understand') throw new Error('音频理解模式已退役，请在听觉设置改用转写模式')
+  if (config.mode !== 'transcribe') throw new Error('不支持的听觉模式')
   let options
-  if (config.mode === 'understand') {
-    const ext = file.name.split('.').pop()?.toLowerCase()
-    if (ext !== 'wav' && ext !== 'mp3') throw new Error('此音频理解协议仅支持 WAV 或 MP3，请上传对应格式')
-    const bytes = new Uint8Array(await file.arrayBuffer())
-    let raw = ''
-    for (let i=0;i<bytes.length;i+=8192) raw += String.fromCharCode(...bytes.subarray(i,i+8192))
-    options = { method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:config.model,messages:[{role:'user',content:[{type:'text',text:'请客观描述音频中的语音、环境声音及可辨识事件。不确定的内容请注明，不要猜测。'},{type:'input_audio',input_audio:{data:btoa(raw),format:ext}}]}],modalities:['text'],stream:false}),signal }
-  } else if (config.mode === 'transcribe') {
+  {
+
     const form = new FormData()
     const model = String(config.model).trim()
     const language = typeof config.language === 'string' ? config.language.trim().toLowerCase() : ''
@@ -90,7 +86,7 @@ export async function recognizeAudio({ vendor, config, file, signal, onAttempt, 
     form.append('file',file,'audio.'+(file.name.split('.').pop()?.replace(/[^a-z0-9]/gi,'')||'wav'))
     const request = new Request(url,{method:'POST',body:form})
     options = { method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':request.headers.get('Content-Type')},body:await request.arrayBuffer(),signal }
-  } else throw new Error('不支持的听觉模式')
+  }
   signal?.throwIfAborted()
   const timeoutMs = 120000
   const controller = new AbortController()
@@ -112,7 +108,7 @@ export async function recognizeAudio({ vendor, config, file, signal, onAttempt, 
       throw new Error('识别接口返回了无效数据')
     }
     controller.signal.throwIfAborted()
-    const text = config.mode === 'understand' ? data?.choices?.[0]?.message?.content : data?.text
+    const text = data?.text
     if (typeof text !== 'string' || !text.trim()) throw Object.assign(new Error('接口未返回识别文字'),{code:'HEARING_EMPTY_TRANSCRIPT'})
     return { text, usage:data?.usage || null, status:response.status }
   } catch(error) {

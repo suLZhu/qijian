@@ -423,7 +423,7 @@ export function mergeCloudSnapshot({ base, local, cloud, cloudWins = false } = {
   }
   const empties = {
     memory: () => '', prompt: () => '', worldbook: () => '',
-    bindings: () => ({ modelProfileId: '', mcpIds: null, keyId: '' }),
+    bindings: () => ({ modelProfileId: '', keyId: '' }),
     characters: () => ({ name: '', avatar: '', description: '', definition: '', greeting: '', language: '', tags: [], notes: '', temperature: '' }),
     modelConfig: () => ({ endpoint: '', model: '', inputPrice: '', outputPrice: '', cachedInputPrice: '', usdToCny: '7.2' }),
     userSettings: () => ({ callName: '', userName: '', pronoun: '', identity: '', relationship: '', preferences: '', notes: '', avatar: '' }),

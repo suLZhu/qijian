@@ -130,65 +130,6 @@ export async function cancelRun(runId: string): Promise<void> {
 
 // ------------------------------------------------------------------ 审批（policy=ask）
 
-export type Approval = {
-  logId: string
-  runId: string
-  tool: string
-  serverName: string
-  arguments: unknown
-  startedAt: string
-  conversationId: string
-  pending: boolean // false = 服务重启后失效，只能清理不能执行
-}
-
-export async function fetchApprovals(person: string): Promise<Approval[]> {
-  const data = await getJson('/api/agent/approvals?person=' + encodeURIComponent(person))
-  return Array.isArray(data.approvals) ? data.approvals : []
-}
-
-export async function decideApproval(logId: string, decision: 'approve' | 'reject'): Promise<string> {
-  const data = await getJson('/api/agent/approvals/' + encodeURIComponent(logId), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ decision }),
-  })
-  return String(data.decision || '')
-}
-
-// 待审批列表：挂载即拉，SSE 的 tool_awaiting / approval_decided 事件触发刷新。
-export function useApprovals(person: string): { approvals: Approval[]; refresh: () => void } {
-  const [approvals, setApprovals] = useState<Approval[]>([])
-  const [tick, setTick] = useState(0)
-
-  useEffect(() => {
-    let alive = true
-    queueMicrotask(() => {
-      if (!alive) return
-      fetchApprovals(person)
-        .then(list => { if (alive) setApprovals(list) })
-        .catch(() => { /* 审批列表失败不打断看板 */ })
-    })
-    return () => { alive = false }
-  }, [person, tick])
-
-  useEffect(() => {
-    let timer = 0
-    let disposed = false
-    const unsubscribe = subscribeAgentEvents(event => {
-      if (event.type !== 'tool_awaiting' && event.type !== 'approval_decided' && event.type !== 'tool_finished') return
-      if (event.person && event.person !== person) return
-      if (disposed || timer) return
-      timer = window.setTimeout(() => { timer = 0; if (!disposed) setTick(n => n + 1) }, 300)
-    })
-    return () => { disposed = true; if (timer) window.clearTimeout(timer); unsubscribe() }
-  }, [person])
-
-  return { approvals, refresh: () => setTick(n => n + 1) }
-}
-
-// ------------------------------------------------------------------ React hooks
-
-// 订阅某助手的运行列表。挂载即拉全量，SSE 事件只做“有变化→重拉”的节流提示。
 export function useAgentRuns(person: string): { runs: AgentRun[]; error: string; refresh: () => void } {
   const [runs, setRuns] = useState<AgentRun[]>([])
   const [error, setError] = useState('')

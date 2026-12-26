@@ -47,7 +47,7 @@ function getJson(fetcher,path,init,signal,limit){
 
 export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2500,toolTimeoutMs=3500,matchConnection=()=>true,matchTool=()=>true,context}={}){
   const tools=[],routes=new Map()
-  const stats={status:'loaded',bound:0,unavailable:0,empty:0,limited:0,mounted:0}
+  const stats={status:'loaded',bound:0,unavailable:0,empty:0,limited:0,mounted:0,timedOutServices:[],retiredServices:[]}
   // Read the same authoritative binding store as the assistant's checkboxes.
   // The plain catalog is global in both local and server modes.
   const ids=await getJson(fetcher,'/api/mcp/bindings?person='+encodeURIComponent(person),
@@ -65,9 +65,12 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2
   // Binding lookup fails closed; never enumerate or call an unbound service.
   const active=new Map()
   for(const connection of catalog.data.connections){
-    if(connection&&boundIds.has(connection.id)&&connection.enabled!==false&&connection.enabled!==0&&matchConnection(connection.name,connection.id))active.set(connection.id,connection)
+    if(!connection||!boundIds.has(connection.id))continue
+    // Latent 已退役：不挂载、不冒充「暂时连不上」，明示去记忆一次性导入。
+    if(connection.provider==='latent'){stats.retiredServices.push(connection.name||'Latent');continue}
+    if(connection.enabled!==false&&connection.enabled!==0&&matchConnection(connection.name,connection.id))active.set(connection.id,connection)
   }
-  stats.unavailable=stats.bound-active.size
+  stats.unavailable=stats.bound-active.size-stats.retiredServices.length
   const loaded=await Promise.all([...active.values()].map(async connection=>{
     const key=cacheKey(connection,context),cached=catalogCache.get(key)
     let rawTools=cached&&Date.now()-cached.at<CATALOG_TTL_MS?cached.tools:null
@@ -75,7 +78,7 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2
       const list=await getJson(fetcher,'/api/mcp/'+encodeURIComponent(connection.id)+'/tools',
         {method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(context?{person,context}:{person})},signal,toolTimeoutMs)
       if(list.ok&&Array.isArray(list.data?.tools)){rawTools=list.data.tools;catalogCache.set(key,{at:Date.now(),tools:rawTools})}
-      else if(cached)rawTools=cached.tools // 拉取失败/超时：旧目录兜底，不让助手整轮看不到工具
+      else if(cached){rawTools=cached.tools;stats.timedOutServices.push(connection.name||'MCP')} // 拉取失败/超时：旧目录兜底并明示，不让助手整轮看不到工具
       else if(!catalogPending.has(key)){
         // 冷启动慢服务不拖住本轮聊天：后台续拉目录，下一条消息就能挂上。
         catalogPending.add(key)
@@ -85,7 +88,7 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2
           .finally(()=>catalogPending.delete(key))
       }
     }
-    if(!rawTools){stats.unavailable++;return null}
+    if(!rawTools){stats.unavailable++;stats.timedOutServices.push(connection.name||'MCP');return null}
     const available=[...new Map(rawTools.filter(tool=>typeof tool?.name==='string'&&tool.name.trim()&&matchTool(tool.name,connection.id,connection.name)).map(tool=>[tool.name,tool])).values()]
     if(!available.length){stats.empty++;return null}
     return {connection,available}
@@ -135,6 +138,8 @@ export function formatChatMcpMount(stats) {
   if(stats.status==='catalog-unavailable')return '已绑定 '+stats.bound+' 个 MCP 服务，但本轮未能读取服务目录。'
   if(!stats.bound)return '当前助手没有绑定 MCP 服务。'
   return '已绑定 '+stats.bound+' 个服务，随请求提交 '+stats.mounted+' 个 MCP 工具'
+    +(stats.retiredServices?.length?'；'+stats.retiredServices.join('、')+' 已退役不挂载（去设置→记忆一次性导入后删除连接）':'')
+    +(stats.timedOutServices?.length?'；'+[...new Set(stats.timedOutServices)].join('、')+' 目录拉取超时（冷启动），本轮 lookup 也加载不到，后台正在续拉，下一条消息再试，不要说没绑定':'')
     +(stats.unavailable?'；'+stats.unavailable+' 个服务停用、未就绪或超时':'')
     +(stats.empty?'；'+stats.empty+' 个服务没有返回工具':'')
     +(stats.limited?'；'+stats.limited+' 个工具因定义或请求预算限制未提交':'')+'。'

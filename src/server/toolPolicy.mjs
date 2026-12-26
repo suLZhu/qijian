@@ -1,17 +1,16 @@
-// Tool permission policy: per-person, per-tool mode of auto / ask / deny.
-// Stage 2 ships the storage and decision path with a safe default (auto for
-// everything); the approval queue and the ask-flow are wired in the next
-// stage. Decisions are always made server-side — the model never sees or
-// sets this table.
+// Tool permission policy: per-person, per-tool mode of auto / deny only
+// (ask 假模式已删；存量 ask 行按 auto 读). Decisions are always made
+// server-side — the model never sees or sets this table. MCP 工具键带
+// 服务身份 mcp:<服务id>:<工具名>，同名不同服务互不误伤。
 
-const MODES = ['auto', 'ask', 'deny']
+const MODES = ['auto', 'deny']
 
 export function initToolPolicies(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS tool_policies (
       person TEXT NOT NULL,
       tool TEXT NOT NULL,
-      mode TEXT NOT NULL CHECK(mode IN ('auto','ask','deny')),
+      mode TEXT NOT NULL CHECK(mode IN ('auto','deny')),
       updated_at TEXT NOT NULL,
       PRIMARY KEY (person, tool)
     );
@@ -20,7 +19,7 @@ export function initToolPolicies(db) {
 
 export function getPolicy(db, person, tool) {
   const row = db.prepare('SELECT mode FROM tool_policies WHERE person=? AND tool=?').get(String(person), String(tool))
-  return MODES.includes(row?.mode) ? row.mode : 'auto'
+  return row?.mode === 'deny' ? 'deny' : 'auto'
 }
 
 export function setPolicy(db, person, tool, mode) {
@@ -35,5 +34,5 @@ export function setPolicy(db, person, tool, mode) {
 
 export function listPolicies(db, person) {
   return db.prepare('SELECT person, tool, mode, updated_at FROM tool_policies WHERE person=? ORDER BY tool').all(String(person))
-    .map(r => ({ person: r.person, tool: r.tool, mode: r.mode, updatedAt: r.updated_at }))
+    .map(r => ({ person: r.person, tool: r.tool, mode: r.mode === 'deny' ? 'deny' : 'auto', updatedAt: r.updated_at }))
 }

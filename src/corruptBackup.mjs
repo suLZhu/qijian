@@ -250,7 +250,6 @@ const KNOWN_KEY_SHAPES = {
   'ai-home.local.mcp': Array.isArray,
   'ai-home.local.inbox': Array.isArray,
   'ai-home.local.proactiveEvents': Array.isArray,
-  'ai-home.local.hearingEvents': Array.isArray,
   'ai-home.local.widgets': Array.isArray,
   'ai-home.local.agentRuns': Array.isArray,
   'ai-home.local.policies': Array.isArray,

@@ -210,14 +210,14 @@ export function generatedImageType(base64:string){
 // 无视 abort 信号挂死，busy 仍停在输出中；现在到期 race 拒绝
 // 调用方走失败收尾，迟到结果丢弃不落聊天。预算与内层 abort
 // 定时器同口径（订阅 310s / 直连 150s，含多候选重试总时长）。
-export async function generateConfiguredImage(text:string,sources:Sources,signal?:AbortSignal,config=loadImageConfig()){
+export async function generateConfiguredImage(text:string,sources:Sources,signal?:AbortSignal,config=loadImageConfig(),onAttempt?:(attempt:any)=>void){
   const candidates=imageCandidates(config,sources)
   const budget=candidates[0]?.account?310000:150000
   return runWithPipelineTimeout(
-    pipelineSignal=>generateConfiguredImageInner(text,sources,pipelineSignal,config),
+    pipelineSignal=>generateConfiguredImageInner(text,sources,pipelineSignal,config,onAttempt),
     {timeoutMs:budget,signal,label:'生图'})
 }
-async function generateConfiguredImageInner(text:string,sources:Sources,signal?:AbortSignal,config=loadImageConfig()){
+async function generateConfiguredImageInner(text:string,sources:Sources,signal?:AbortSignal,config=loadImageConfig(),onAttempt?:(attempt:any)=>void){
   const prompt=text.trim()
   if(!prompt||prompt.length>3000)throw Error('请提供 1–3000 字的生图描述')
   const candidates=imageCandidates(config,sources)
@@ -245,13 +245,13 @@ async function generateConfiguredImageInner(text:string,sources:Sources,signal?:
           response=await directModelFetch(url!,options)
         }
       }catch(error){
-        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:0,latencyMs:Date.now()-startedAt})
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:0,latencyMs:Date.now()-startedAt});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:0,latencyMs:Date.now()-startedAt})}catch{}
         if(controller.signal.aborted)throw controller.signal.reason
         lastError=error
         continue
       }
       if(!response.ok){
-        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt})
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt})}catch{}
         lastError=new Error(friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:account?'订阅生图接口':'生图接口',includeHint:false}))
         continue
       }
@@ -260,10 +260,10 @@ async function generateConfiguredImageInner(text:string,sources:Sources,signal?:
         const base64=typeof output?.b64_json==='string'?output.b64_json:await downloadImage(output?.url,controller.signal)
         controller.signal.throwIfAborted()
         const format=generatedImageType(base64)
-        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:true,status:response.status,latencyMs:Date.now()-startedAt})
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:true,status:response.status,latencyMs:Date.now()-startedAt});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:true,status:response.status,latencyMs:Date.now()-startedAt})}catch{}
         return {...format,base64,model,vendor,account,attempts}
       }catch(error){
-        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt})
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt})}catch{}
         if(controller.signal.aborted)throw controller.signal.reason
         lastError=error
       }

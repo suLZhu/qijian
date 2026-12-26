@@ -1,12 +1,13 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {apiFetch} from './apiBase.mjs'
+import {clearChatMcpCatalogCache} from './chatMcpMount.mjs'
 
-export type McpLibraryItem={id:string;name:string;url:string;transport:string;enabled:boolean;provider?:'notion'|'gmail'|'latent'|'douyin';updatedAt?:string;updated_at?:string}
-type Health={identity:string; status:'ok'|'fail'|'unbound'|'disabled'; count?:number}
+export type McpLibraryItem={id:string;name:string;url:string;transport:string;enabled:boolean;provider?:'notion'|'gmail'|'latent'|'douyin';updatedAt?:string;updated_at?:string;hasToken?:boolean;headerNames?:string[]}
+type Health={identity:string; status:'ok'|'fail'|'unbound'|'disabled'|'retired'; count?:number; detail?:string}
 type Snapshot={connections:McpLibraryItem[];checks:Record<string,Health>;error:string;loading:boolean}
 const empty:Snapshot={connections:[],checks:{},error:'',loading:false}
 const bindingsChanged='qijian:mcp-settings-bindings-changed'
-export function announceMcpBindingChange(){window.dispatchEvent(new Event(bindingsChanged))}
+export function announceMcpBindingChange(){clearChatMcpCatalogCache();window.dispatchEvent(new Event(bindingsChanged))}
 
 export function useMcpSettings(scope:string,people:string[]){
   const peopleKey=JSON.stringify([...new Set(people.filter(Boolean))].sort())
@@ -67,20 +68,28 @@ export function useMcpSettings(scope:string,people:string[]){
         return {person,ids:data.connectionIds as string[]}
       })):[]
       const checks=Object.fromEntries(await Promise.all(connections.map(async (row):Promise<[string,Health]>=>{
+        if(row.provider==='latent')return [row.id,{identity:'',status:'retired',detail:'已退役，去设置→记忆一次性导入'}]
         if(row.enabled===false)return [row.id,{identity:'',status:'disabled'}]
-        const bound=bindings.find(entry=>entry.ids.includes(row.id))
-        if(!bound)return [row.id,{identity:'',status:'unbound'}]
-        const identity=JSON.stringify([row.url,row.transport,row.updatedAt??row.updated_at??'',bound.person])
+        // 健康检查查全部绑定助手（不只第一个）：任一绑定拉不到目录都明示，
+        // 未绑定如实显示未绑定，不冒充未挂载状态。
+        const boundPeople=bindings.filter(entry=>entry.ids.includes(row.id)).map(entry=>entry.person)
+        if(!boundPeople.length)return [row.id,{identity:'',status:'unbound'}]
+        const identity=JSON.stringify([row.url,row.transport,row.updatedAt??row.updated_at??'',boundPeople])
         const known=session.data.checks[row.id]
         if(!(force&&(!only||only===row.id))&&known?.identity===identity)return [row.id,known]
-        try{
-          const r=await apiFetch('/api/mcp/'+encodeURIComponent(row.id)+'/tools',{
-            method:'POST',credentials:'include',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({person:bound.person}),
-          })
-          const data=await r.json().catch(()=>({}))
-          if(r.ok&&Array.isArray(data.tools))return [row.id,{identity,status:'ok',count:data.tools.length}]
-          return [row.id,{identity,status:r.status===404?'unbound':'fail'}]
-        }catch{return [row.id,{identity,status:'fail'}]}
+        const results=await Promise.all(boundPeople.map(async person=>{
+          try{
+            const r=await apiFetch('/api/mcp/'+encodeURIComponent(row.id)+'/tools',{
+              method:'POST',credentials:'include',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({person}),
+            })
+            const data=await r.json().catch(()=>({}))
+            return r.ok&&Array.isArray(data.tools)?{person,ok:true,count:data.tools.length}:{person,ok:false,count:0}
+          }catch{return {person,ok:false,count:0}}
+        }))
+        const failed=results.filter(r=>!r.ok)
+        if(!failed.length)return [row.id,{identity,status:'ok',count:results[0]?.count}]
+        return [row.id,{identity,status:'fail',count:results.find(r=>r.ok)?.count,
+          detail:failed.length+'/'+results.length+' 位绑定助手目录拉取失败'}]
       })))
       show({connections,checks,error:'',loading:false})
     }catch(error){
@@ -91,7 +100,7 @@ export function useMcpSettings(scope:string,people:string[]){
     }
   },[scope,peopleKey])
   const ensure=useCallback(()=>load(),[load])
-  const refresh=useCallback((id?:string)=>load(true,id),[load])
+  const refresh=useCallback((id?:string)=>{clearChatMcpCatalogCache();return load(true,id)},[load])
   const setError=useCallback((error:string)=>{
     const session=current.current
     if(session.scope!==scope)return

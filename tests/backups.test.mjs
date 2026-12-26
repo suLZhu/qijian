@@ -113,7 +113,7 @@ test('世界书、MCP 单独备份，互不覆盖聊天和模型配置', () => {
   const world = collectBackupLocal(storage, 'world')
   const mcp = collectBackupLocal(storage, 'mcp')
   assert.deepEqual(Object.keys(world).sort(), ['ai-home.worldEntries', 'ai-home.worldbook'])
-  assert.deepEqual(Object.keys(mcp).sort(), ['ai-home.local.mcp', 'ai-home.local.mcpBindings', 'ai-home.mcpConnections'])
+  assert.deepEqual(Object.keys(mcp).sort(), ['ai-home.local.mcp', 'ai-home.local.mcpBindings'])
   assert.equal(backupFileName('world', new Date(2026, 10, 16)).startsWith('栖间-世界书-'), true)
   assert.equal(kindFromFileName('栖间-MCP-2026-11-16-211900.json'), 'mcp')
   const full = makeBackupEnvelope('full', {...world,...mcp,'ai-home.messages':'{}'})
@@ -124,10 +124,11 @@ test('世界书、MCP 单独备份，互不覆盖聊天和模型配置', () => {
 test('分类恢复拒绝备份文件中夹带的其它类别设置', () => {
   const malicious = makeBackupEnvelope('mcp', {
     'ai-home.mcpConnections': '{"p":[]}',
+    'ai-home.local.mcpBindings': '{"p":[]}',
     'ai-home.vendors': '[{"name":"overwritten"}]',
     'ai-home.sessionToken':'do-not-restore',
   })
-  assert.deepEqual(localKeysForRestore(malicious,'mcp'), {'ai-home.mcpConnections':'{"p":[]}'})
+  assert.deepEqual(localKeysForRestore(malicious,'mcp'), {'ai-home.local.mcpBindings':'{"p":[]}'})
   assert.throws(() => localKeysForRestore(malicious,'world'), /类型不匹配/)
 })
 

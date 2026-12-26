@@ -1,18 +1,19 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {generatedVoiceFile, synthesizeSpeech} from '../src/speechProtocol.mjs'
-const vendor={endpoint:'https://example.com/v1',keys:[{value:'secret',enabled:true}],modelsPath:''}
-const config={model:'tts-1',voice:'alloy',path:'audio/speech'}
+import {generatedVoiceFile, synthesizeConfiguredSpeech} from '../src/speechProtocol.mjs'
+const vendor={id:'v1',name:'V',endpoint:'https://example.com/v1',keys:[{value:'secret',enabled:true}],modelsPath:''}
+const config={provider:'compatible',source:'vendor',vendor:'v1',model:'tts-1',voice:'alloy',path:'audio/speech'}
+const synth=async({config:cfg,text,fetchImpl})=>{const r=await synthesizeConfiguredSpeech({vendors:[vendor],settings:cfg,text,fetchImpl});return r.audio}
 test('语音合成发送已配置模型并返回真实音频',async()=>{
   let sent
-  const audio=await synthesizeSpeech({vendor,config,text:'你好',fetchImpl:async(url,options)=>{sent={url,options};return new Response(new Uint8Array([1,2]),{headers:{'content-type':'audio/mpeg'}})}})
+  const audio=await synth({config,text:'你好',fetchImpl:async(url,options)=>{sent={url,options};return new Response(new Uint8Array([1,2]),{headers:{'content-type':'audio/mpeg'}})}})
   assert.equal(sent.url,'https://example.com/v1/audio/speech')
   assert.deepEqual(JSON.parse(sent.options.body),{model:'tts-1',voice:'alloy',input:'你好'})
   assert.equal(audio.size,2)
 })
 test('拒绝外站接口和空音频',async()=>{
-  await assert.rejects(()=>synthesizeSpeech({vendor,config:{...config,path:'https://other.example/speech'},text:'你好'}),/接口路径/)
-  await assert.rejects(()=>synthesizeSpeech({vendor,config,text:'你好',fetchImpl:async()=>new Response(null)}),/没有返回音频/)
+  await assert.rejects(()=>synth({config:{...config,path:'https://other.example/speech'},text:'你好'}),/接口路径/)
+  await assert.rejects(()=>synth({config,text:'你好',fetchImpl:async()=>new Response(null)}),/没有返回音频/)
 })
 
 test('生成语音按音频格式保存，通用二进制响应识别 WAV 容器', async () => {
@@ -37,12 +38,12 @@ test('清理动作、嵌套中英文括号、音乐装饰与组合表情，保�
   assert.equal(cleanSpeechText('＊抬起头＊晚上好。(叹气) 好好休息吧？'),'晚上好。 好好休息吧？')
   assert.equal(cleanSpeechText('**晚安**，明天再聊（未闭合动作'),'晚安，明天再聊')
   let sent
-  await synthesizeSpeech({vendor,config,text:input,fetchImpl:async(_url,options)=>{
+  await synth({config,text:input,fetchImpl:async(_url,options)=>{
     sent=JSON.parse(options.body).input
     return new Response('binary',{headers:{'content-type':'audio/mpeg'}})
   }})
   assert.equal(sent,cleanSpeechText(input))
-  await assert.rejects(synthesizeSpeech({vendor,config,text:'*笑* （挥手） 👨‍👩‍👧‍👦 ☆ …',fetchImpl:()=>{throw Error('must not call provider')}}),/没有可朗读/)
+  await assert.rejects(synth({config,text:'*笑* （挥手） 👨‍👩‍👧‍👦 ☆ …',fetchImpl:()=>{throw Error('must not call provider')}}),/没有可朗读/)
 })
 
 function fakeStorage(initial={}) {

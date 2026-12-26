@@ -156,7 +156,6 @@ export function parseDuckDuckGoLiteResults(html, limit = 8) {
 }
 
 // 兼容旧名
-export const parseSearchResults = parseDuckDuckGoResults
 
 export const SEARCH_SOURCES = [
   {

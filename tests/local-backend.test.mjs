@@ -306,7 +306,7 @@ test('旧 MCP 升级按凭据及启用状态保留服务，同名服务可以独
   assert.deepEqual(await ids('C'), ['aa'])
   assert.deepEqual(await ids('E'), ['aa'])
   assert.deepEqual(await ids('B'), ['bb'])
-  assert.deepEqual(await ids('D'), [])
+  assert.deepEqual(await ids('D'), ['dd'], '停用不丢绑定')
   assert.equal((await body('/api/mcp/bb', { method: 'PUT', body: JSON.stringify({ name: 'B Garden' }) })).status, 200)
   assert.equal((await body('/api/mcp/aa', { method: 'DELETE' })).status, 200)
   const saved = JSON.parse(localStorage.getItem(catalog))

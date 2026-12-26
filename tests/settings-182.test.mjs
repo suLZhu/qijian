@@ -144,5 +144,5 @@ test('220 Notion/Gmail/抖音像普通MCP：行内无下拉，编辑里只选给
   assert.match(app, /setMcpOwnerEdit\(\{id:service\.id,name:service\.name,provider:service\.provider,owner\}\)/)
   assert.match(app, /\{value:'none',label:'未绑定'\}/)
   assert.match(app, /if\(!target\.owner\)return/)
-  assert.doesNotMatch(app, /status==='unbound'\?'未绑定'/)
+  assert.match(app, /status==='unbound'\?'未绑定'/, '未绑定如实标，不冒充未挂载')
 })

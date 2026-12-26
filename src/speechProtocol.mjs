@@ -273,15 +273,6 @@ async function postCompatibleSpeech({vendor,config,text,signal,fetchImpl}) {
 // 并拒绝调用方走失败收尾。60s 对 2000 字合成足够宽裕。
 export const SPEECH_SYNTHESIS_TIMEOUT_MS = 60000
 
-/** Legacy OpenAI-compatible path, retained for existing configurations. */
-export async function synthesizeSpeech({vendor,config,text,signal,fetchImpl=directModelFetch,timeoutMs}) {
-  signal?.throwIfAborted()
-  const spoken = requireSpokenText(text)
-  return runWithPipelineTimeout(
-    pipelineSignal => postCompatibleSpeech({vendor,config,text:spoken,signal:pipelineSignal,fetchImpl}),
-    { timeoutMs: timeoutMs ?? SPEECH_SYNTHESIS_TIMEOUT_MS, signal, label: '语音合成' })
-}
-
 // Translate known provider codes without echoing the response, which can contain credentials.
 const elevenLabsErrorMessages = new Map([
   ['voice_not_found','找不到这个音色。请在 ElevenLabs 的 My Voices 核对 Voice ID 和账号。'],

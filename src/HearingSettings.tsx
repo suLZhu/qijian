@@ -5,6 +5,7 @@ import {SoftSelect} from './SoftSelect'
 import {DEFAULT_HEARING_PATH,HEARING_PROMPT_MAX,hearingModelPresets,hearingProviderDefaults,hearingUrl,recognizeAudio,validateHearingConfig} from './hearingProtocol.mjs'
 import {type Vendor} from './vendors.mjs'
 import {centralSet} from './centralWriteGate.mjs'
+import {recordMediaUsage,usageSite} from './usageLedger.mjs'
 
 const hearingKey=(person:string)=>'ai-home.hearing.'+person
 const LANGUAGES=[
@@ -79,6 +80,7 @@ function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
   async function runTest(file:File,signal:AbortSignal){
     if(!selected)throw new Error('请选择识别供应商')
     const result=await recognizeAudio({vendor:selected,config:draft(),file,signal})
+    try{recordMediaUsage(localStorage,person,{at:new Date().toISOString(),model:draft().model,vendorId:selected.id,vendor:selected.name,site:usageSite(selected.endpoint),subscription:false,trial:true,promptTokens:result.usage?.prompt_tokens,completionTokens:result.usage?.completion_tokens})}catch{}
     return result.text
   }
   return <form className="settings-form media-settings hearing-settings" aria-label="听觉设置" onSubmit={save}>

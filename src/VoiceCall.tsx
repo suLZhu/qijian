@@ -3,6 +3,7 @@ import {IconClose} from './icons'
 import {PhoneCallControls} from './PhoneCallControls'
 import {createVoiceTiming,saveVoiceTiming,vadSilenceMs,vadThreshold} from './voicePipeline.mjs'
 import {openRealtimeTranscription,pcm16Base64} from './hearingRealtime.mjs'
+import {recordUserNotice} from './safeMode.mjs'
 
 export type VoiceTurnHooks={
   transcript?:string
@@ -144,7 +145,12 @@ export function VoiceCall({onTurn,onClose,autoStart=false,onConnected,onStopped,
             setPhase('正在识别语音并等待回复')
             let transcript:string|undefined
             if(realtime){
-              try{transcript=await realtime.commit()}catch{transcript=undefined}
+              try{transcript=await realtime.commit()}catch(error){
+                // realtime 识别失败不静默：记诊断，明示改走文件识别（可能重复计费）。
+                transcript=undefined
+                recordUserNotice('实时识别失败，已改用文件识别（可能重复计费）：'+(error instanceof Error?error.message:String(error)),'语音通话')
+                if(id===run.current)setPhase('实时识别失败，改用文件识别…')
+              }
               realtime.close()
               if(transcript)timing.mark('asrFinal')
             }

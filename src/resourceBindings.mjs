@@ -3,16 +3,15 @@
 // 兼容原则：旧快照没有 modelProfiles / bindings 时，行为与改造前完全一致。
 
 export function emptyBinding() {
-  return { modelProfileId: '', mcpIds: null, keyId: '' }
+  return { modelProfileId: '', keyId: '' }
 }
 
-// 「设置页勾选池」：只有被勾进池里的世界书 / MCP 条目才会在聊天窗口的图标面板出现。
-// null = 尚未配置过（老数据），此时默认全部可见；数组 = 显式清单，空数组 = 一项都不放出来。
+// 「设置页勾选池」只剩世界书：MCP 绑定真源是 /api/mcp/bindings，
+// 旧 chatPool.mcpIds 死轨已删（读入丢弃）。null = 未配置默认全可见。
 export function normalizePool(raw) {
   const o = raw && typeof raw === 'object' ? raw : {}
   return {
     worldIds: Array.isArray(o.worldIds) ? o.worldIds.filter((x) => typeof x === 'string') : null,
-    mcpIds: Array.isArray(o.mcpIds) ? o.mcpIds.filter((x) => typeof x === 'string') : null,
   }
 }
 
@@ -75,8 +74,6 @@ export function normalizeBindings(raw, people) {
     const v = raw && typeof raw === 'object' ? raw[id] : null
     out[id] = {
       modelProfileId: v && typeof v.modelProfileId === 'string' ? v.modelProfileId : '',
-      // null = 未设置（老数据，全部启用）；数组 = 显式选择，空数组表示全部停用。
-      mcpIds: v && Array.isArray(v.mcpIds) ? v.mcpIds.filter((x) => typeof x === 'string') : null,
       // 多 KEY：助手选用供应商里的哪一把 Key；空串 = 回退旧的「每助手一份」Key。
       keyId: v && typeof v.keyId === 'string' ? v.keyId : '',
     }
@@ -113,15 +110,6 @@ export function resolveModelConfig(profileId, profiles, fallback, vendors = []) 
   }
 }
 
-// MCP 保持服务端按 person 的隔离边界；这里只在客户端再按绑定做一层启用过滤。
-export function resolveMcpConnections(connections, binding) {
-  const list = (Array.isArray(connections) ? connections : []).filter((c) => c && c.enabled)
-  const ids = binding && Array.isArray(binding.mcpIds) ? binding.mcpIds : null
-  if (ids === null) return list
-  const set = new Set(ids)
-  return list.filter((c) => set.has(c.id))
-}
-
 // 世界书的绑定真源仍是 worldEntries[].boundCharacters（原本就是全局池 + 每条目绑定）。
 export function isWorldEntryBound(entry, person) {
   return !!(entry && Array.isArray(entry.boundCharacters) && entry.boundCharacters.includes(person))
@@ -138,17 +126,4 @@ export function toggleWorldEntryBinding(entries, person, entryId, checked) {
         : bound.filter((x) => x !== person),
     }
   })
-}
-
-// allIds 用于「从未设置过绑定」的首次勾选：此时 null 代表全部启用，
-// 取消其中一项必须先固化成完整 id 列表，否则会误变成只启用一项。
-export function toggleMcpId(binding, connectionId, checked, allIds = []) {
-  const base = binding || emptyBinding()
-  const current = Array.isArray(base.mcpIds)
-    ? base.mcpIds
-    : (Array.isArray(allIds) ? allIds.slice() : [])
-  const next = checked
-    ? (current.includes(connectionId) ? current.slice() : [...current, connectionId])
-    : current.filter((x) => x !== connectionId)
-  return { ...base, mcpIds: next }
 }

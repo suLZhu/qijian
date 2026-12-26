@@ -4,6 +4,7 @@ import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react'
 import type {Vendor} from './vendors.mjs'
 import {orderedKeys} from './vendors.mjs'
 import {SoftSelect} from './SoftSelect'
+import {recordMediaUsage} from './usageLedger.mjs'
 import {SPEECH_COMPATIBLE_PRESETS,DEFAULT_ELEVENLABS_MODEL,ELEVENLABS_ENDPOINT,ELEVENLABS_MODELS,elevenLabsSupportsSpeed,availableSpeechVoices,normalizeSpeechEndpoint,readAssistantSpeechKey,readAssistantSpeechSettings,saveAssistantSpeechSettings,speechVoiceId,speechVoiceScope,synthesizeConfiguredSpeech,generatedVoiceFile,withSpeechVoiceId,type SpeechSettings} from './speechProtocol.mjs'
 import {VoiceMessage} from './VoiceMessage'
 import {readClipboardText} from './nativeSystem.mjs'
@@ -90,7 +91,8 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
     const timer=setTimeout(()=>{timedOut=true;controller.abort()},45000)
     setBusy(true);setResult('');setNotice('正在生成试听…')
     try{
-      const {audio}=await synthesizeConfiguredSpeech({assistantId,vendors,settings:draft,apiKey:independent?key:undefined,text:sample,signal:controller.signal})
+      const {audio,model,vendorId,vendor}=await synthesizeConfiguredSpeech({assistantId,vendors,settings:draft,apiKey:independent?key:undefined,text:sample,signal:controller.signal})
+      if(assistantId)try{recordMediaUsage(localStorage,assistantId,{at:new Date().toISOString(),model,vendorId,vendor,subscription:false,trial:true})}catch{}
       const file=await generatedVoiceFile(audio)
       controller.signal.throwIfAborted()
       setResult(URL.createObjectURL(file))

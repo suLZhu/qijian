@@ -1,5 +1,5 @@
 // B 域接缝 P1-8~14 回归（2026-12-26）：锚点/销毁抑制/提议称呼/
-// L3 工具/allow_memory_search/session 瘦身/server 记忆表面对齐。
+// L3 工具/allow_memory_search/session 瘦身/server 第二轨已删。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -12,12 +12,7 @@ import {
 } from '../src/memoryCore.mjs'
 import { dreamMaterialPool } from '../src/nightDream.mjs'
 import { buildCapabilities } from '../src/capabilities.mjs'
-import { createToolRegistry } from '../src/server/agent/ToolRegistry.mjs'
-import { AgentRunner } from '../src/server/agent/AgentRunner.mjs'
-import { AgentEventBus } from '../src/server/agent/AgentEventBus.mjs'
-import { initAgentRuns, createAgentRun } from '../src/server/agent/AgentRunStore.mjs'
 import { initToolLogs } from '../src/toolLog.mjs'
-import { initToolPolicies } from '../src/server/agent/ToolPolicy.mjs'
 import { ensureMcpSchema } from '../src/server/mcpStore.mjs'
 
 const appSrc = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
@@ -166,43 +161,3 @@ function makeDb() {
   ensureMcpSchema(db); initAgentRuns(db); initToolLogs(db); initToolPolicies(db)
   return db
 }
-
-test('P1-14 server agent 记忆表面与本地同口径：search 形状/身份卡/session/纠正', async () => {
-  const db = makeDb()
-  let core = appendRecord(blankMemoryState(),
-    { text: '他喜欢在江边散步看晚霞', anchor: { conversationId: 'c1', messageId: 'm1' } }).state
-  core = appendRecord(core, { text: '私密约定周五看星星', level: 'L3' }).state
-  core = unresolvedOp(core, { action: 'add', text: '悬着的 server 事' }).state
-  let card = setIdentityField(blankIdentityCard(), 'callName', '阿惟').card
-  db.prepare('INSERT INTO app_state (id,payload,updated_at) VALUES (1,?,?)')
-    .run(JSON.stringify({ memoryCore: { 'assistant-a': core }, identityCard: card }), new Date().toISOString())
-  const reg = await createToolRegistry({ db, person: 'assistant-a', mcpList: () => [], mcpCall: () => {} })
-  const hit = await reg.invoke('memory_search', { query: '江边散步' })
-  assert.ok(Array.isArray(hit.data))
-  assert.equal(hit.data[0].anchor.messageId, 'm1')
-  const l3 = await reg.invoke('memory_search', { query: '周五看星星' })
-  assert.equal(l3.data.length, 0) // server 无私密回合，L3 不召回
-  // AgentRunner system prompt 带身份卡+session，纠正句落卡
-  const requests = []
-  const realFetch = globalThis.fetch
-  globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(init.body))
-    return new Response(JSON.stringify({ choices: [{ message: { content: '好' } }], usage: {} }),
-      { status: 200, headers: { 'content-type': 'application/json' } })
-  }
-  try {
-    const runner = new AgentRunner({
-      db, bus: new AgentEventBus(),
-      providerFor: () => ({ endpoint: 'http://x/v1', apiKey: 'k', model: 'm' }),
-      displayNameFor: () => '助手A', mcpList: () => [], mcpCall: () => {},
-    })
-    const run = createAgentRun(db, { assistantId: 'assistant-a', source: 'manual', prompt: '以后叫我小惟吧' })
-    await runner.start(run).promise
-  } finally { globalThis.fetch = realFetch }
-  const system = requests[0].messages[0].content
-  assert.match(system, /身份卡/)
-  assert.match(system, /悬着的 server 事/)
-  assert.match(system, /纠正回执/)
-  const saved = JSON.parse(db.prepare('SELECT payload FROM app_state WHERE id=1').get().payload)
-  assert.equal(saved.identityCard.fields.callName, '小惟')
-})
