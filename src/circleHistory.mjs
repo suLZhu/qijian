@@ -9,7 +9,7 @@
 // 才读 legacy 重键（迁移前兼容读，首次群聊写入即收进专库并清旧键）。
 export const CIRCLE_CHAT_KEY='ai-home.companionCircle.chat.v1'
 import {readHeavyLocal} from './idbStateStore.mjs'
-import {currentGroupChat,isGroupConversationId,saveGroupChat} from './largeChatStore.mjs'
+import {currentGroupChat,isGroupConversationId,mutateGroupChat} from './largeChatStore.mjs'
 import {circleRowContextText} from './circleAttachments.mjs'
 
 export function circleGroupKey(assistants){
@@ -61,19 +61,26 @@ circleCache={key:conversationId,rows,raw,value}
 return value
 }catch{return null}
 }
-// 群聊追加（查岗趣味行等旁路写入统一走这里）：读新源、追加、
-// 写专库；legacy 记录在此一并收进专库（id 原样捕获）。
+// 群聊追加（查岗趣味行等旁路写入统一走这里）：串行队列内执行时
+// 读最新专库记录追加（接缝 P1-2），不拿调用时的旧快照整行覆盖
+// 并发保存；legacy 记录在此一并收进专库（id 原样捕获）。同 id
+// 重试幂等不重复追加。专库损坏时 mutate 明示拒绝，不覆盖原文。
 export async function appendCircleRow(assistants,row){
+const memberIds=(Array.isArray(assistants)?assistants:[]).slice(0,2).map(a=>a?.id).filter(Boolean)
+const saved=await mutateGroupChat(group=>{
+if(group){
+if(group.messages.some(existing=>existing.id===row.id))return null
+return {...group,memberIds,messages:[...group.messages,row]}
+}
 const {rows,conversationId,legacyGroupKey}=readCircleRows(assistants)
-const group=currentGroupChat()
-await saveGroupChat({
+return {
 id:conversationId,
-legacyGroupKey:group?.legacyGroupKey||legacyGroupKey,
-memberIds:(Array.isArray(assistants)?assistants:[]).slice(0,2).map(a=>a?.id).filter(Boolean),
-...(group?.replyPrefs?{replyPrefs:group.replyPrefs}:{}),
-messages:[...rows,row],
+legacyGroupKey,
+memberIds,
+messages:rows.some(existing=>existing.id===row.id)?rows:[...rows,row],
+}
 })
-return conversationId
+return saved?.id||circleConversationId(assistants)
 }
 // 私聊会话 + 群聊合成会话；调用方仍按隐私规则过滤（私密会话/消息不进索引）。
 export function conversationsWithCircle(conversations,assistants,storage){

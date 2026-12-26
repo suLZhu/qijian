@@ -17,7 +17,7 @@ import { createRollingBackup } from './server/backup.mjs'
 import { initToolLogs, createToolLog, finishToolLog, listToolLogs } from './toolLog.mjs'
 import { initProactive, settings as proactiveSettings, events as proactiveEvents, configure as configureProactive, proactiveTokenUsage, wake as wakeProactive, dismiss as dismissProactive } from './proactive.mjs'
 import { migrateDatabase, migrateSnapshot, isValidAssistantId } from './server/identity.mjs'
-import { migrateLegacyToCore } from './memoryCore.mjs'
+import { migrateLegacyToCore, createCoreHistoryFilter } from './memoryCore.mjs'
 import { initAgentRuns, createAgentRun, getAgentRun, listAgentRuns } from './server/agent/AgentRunStore.mjs'
 import { AgentEventBus } from './server/agent/AgentEventBus.mjs'
 import { AgentRunner } from './server/agent/AgentRunner.mjs'
@@ -1267,7 +1267,12 @@ const apiServer = createServer(async (req, res) => {
     const exclude = url.searchParams.get('exclude') || ''
     if (!isValidAssistantId(person)) return send(res, 400, { error: '无效人物' })
     if (query.length < 2 || query.length > 160) return send(res, 400, { error: '搜索内容长度应为 2 至 160 字' })
+    // 销毁抑制同口径：已销毁事实的改写版原文不经此端点带回。
+    let core = null
+    try { core = JSON.parse(db.prepare('SELECT payload FROM app_state WHERE id=1').get()?.payload || '{}').memoryCore?.[person] || null } catch { core = null }
+    const allowed = core ? createCoreHistoryFilter(core) : null
     const results = searchMemoryIndex(db, { person, query, exclude, limit: 5 })
+      .filter(r => !allowed || allowed({ content: r.content }))
     return send(res, 200, { results })
   }
 

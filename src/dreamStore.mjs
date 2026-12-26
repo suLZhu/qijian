@@ -1,7 +1,7 @@
-import { journalStore, journalStores } from './memoryJournal.mjs'
 import { warmupLocalMemory } from './memoryDatabase.mjs'
 import { MEMORY_SCOPE, memoryScope } from './memorySchema.mjs'
 import { literaryNote, DREAM_MAX_DAILY_ATTEMPTS } from './dreamRules.mjs'
+import { centralAssertNoLeftover } from './centralWriteGate.mjs'
 
 // 夜梦存储：只剩 dreamJobs/dreamNotes。画像/关系/旧记忆表已退役，
 // 旧表数据由 memoryCoreStore 一次性迁移进 core 后清理，停写停读。
@@ -9,11 +9,15 @@ export const DREAM_TABLES = ['dreamJobs','dreamNotes']
 const partitionFields = scope => Object.fromEntries(MEMORY_SCOPE.map((name,index)=>[name,scope[index]]))
 
 export async function dreamTransaction(person, names, operation, db, partition) {
+  // 写闸（接缝 P1-5）：夜梦写入口（claim/queue/complete/销毁擦除）
+  // 与相册等 IDB 域一致，恢复三窗口期间明示拒绝不拼代；只读
+  // operation 为空不拦，恢复自身走 restoreDreamData 不受此拦。
+  if (operation) centralAssertNoLeftover(typeof localStorage !== 'undefined' ? localStorage : null, '夜梦写入')
   db ??= await warmupLocalMemory()
   const scope = memoryScope(person,partition)
   return new Promise((resolve,reject)=>{
-    const tx=db.transaction(operation ? journalStores(names) : names,operation ? 'readwrite' : 'readonly')
-    const tables=Object.fromEntries(names.map(name=>[name,operation ? journalStore(tx,name) : tx.objectStore(name)]))
+    const tx=db.transaction(names,operation ? 'readwrite' : 'readonly')
+    const tables=Object.fromEntries(names.map(name=>[name,tx.objectStore(name)]))
     const data={}
     let waiting=names.length, result, failed
     for (const [name,table] of Object.entries(tables)) {
@@ -121,12 +125,11 @@ export async function restoreDreamData(data, db, { replace = false } = {}) {
   db ??= await warmupLocalMemory()
   function change(rows,rollback) {
     return new Promise((resolve,reject)=>{
-      // 恢复写入走 journal（P1），目录副本不拼代（同 emotionStore）。
-      const tx=db.transaction(journalStores(DREAM_TABLES),'readwrite')
+      const tx=db.transaction(DREAM_TABLES,'readwrite')
       const changed=[]
       let failure
       for (const entry of rows) {
-        const table=journalStore(tx,entry.name)
+        const table=tx.objectStore(entry.name)
         const read=table.get(entry.key)
         read.onsuccess=()=>{
           const current=read.result
@@ -151,7 +154,7 @@ export async function restoreDreamData(data, db, { replace = false } = {}) {
     const presentTables = new Set(entries.map(entry => entry.name))
     for (const name of DREAM_TABLES) if (Object.hasOwn(data, name)) presentTables.add(name)
     const deletions = await new Promise((resolve,reject)=>{
-      const tx=db.transaction(journalStores(DREAM_TABLES),'readwrite')
+      const tx=db.transaction(DREAM_TABLES,'readwrite')
       const changed=[]; let failure
       const incomingKeys=new Set(entries.map(entry=>entry.name+'\0'+JSON.stringify(entry.key)))
       for (const name of presentTables) {
@@ -161,7 +164,7 @@ export async function restoreDreamData(data, db, { replace = false } = {}) {
             const key=[...MEMORY_SCOPE,'id'].map(field=>row[field])
             if (incomingKeys.has(name+'\0'+JSON.stringify(key))) continue
             changed.push({name,key,row:undefined,previous:row})
-            journalStore(tx,name).delete(key)
+            tx.objectStore(name).delete(key)
           }
         }
       }

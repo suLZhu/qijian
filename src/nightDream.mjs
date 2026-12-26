@@ -5,6 +5,7 @@
 import { claimDreamJob, completeNightDreamNote, queueDreamJob } from './dreamStore.mjs'
 import { DREAM_RETRY_MS, dreamScheduledDay } from './dreamRules.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
+import { createCoreHistoryFilter } from './memoryCore.mjs'
 const isRefusalText = text => /^(?:抱歉|对不起|我无法|我不能|无法完成|不能完成)/u.test(String(text||'').trim())
 import { validateBackgroundOutput, validateBackgroundText } from './backgroundOutput.mjs'
 import {centralSet,centralWriteError} from './centralWriteGate.mjs'
@@ -19,13 +20,17 @@ function clip(text, limit) {
 
 // 素材池：对话（用户+助手，含群聊合成会话）与长期记忆。
 // 私密等级、虚构/任务消息、敏感内容、已删除记忆一律不进梦。
-export function dreamMaterialPool(conversations, memories, now) {
+// memoryState（该助手 core）套墓碑/prints 过滤：已销毁事实的改写版
+// 原文与记忆副本都不进梦，不靠梦把销毁带回来。
+export function dreamMaterialPool(conversations, memories, now, { memoryState } = {}) {
   const pool = []
+  const historyAllowed = memoryState ? createCoreHistoryFilter(memoryState) : null
   for (const session of conversations || []) {
     if (!session?.id || isPrivateMemory(session)) continue
     for (const row of session.messages || []) {
       if (!row?.id || !['user', 'assistant'].includes(row.role) || row.taskRunId || row.nonFactual ||
         isPrivateMemory(row) || typeof row.content !== 'string') continue
+      if (historyAllowed && !historyAllowed(row)) continue
       const at = Date.parse(row.at || row.createdAt || '')
       if (!Number.isFinite(at) || at > now) continue
       const text = clip(row.content, 240)
@@ -41,6 +46,7 @@ export function dreamMaterialPool(conversations, memories, now) {
     if (row.lifecycle && row.lifecycle !== 'active') continue
     const text = clip([row.title, row.summary || row.content || row.text].filter(Boolean).join('：'), 240)
     if (!text || sensitive.test(text)) continue
+    if (historyAllowed && !historyAllowed({ id: row.id, content: [row.text, row.content, row.summary, row.currentState].filter(Boolean).join(' ') })) continue
     const at = Date.parse(row.occurredAt || row.updatedAt || row.createdAt || '') || Number(row.createdAtMs) || Number(row.createdAt) || NaN
     pool.push({ kind: 'memory', id: String(row.id || row.legacyId || ('memory-' + index)), at: Number.isFinite(at) ? at : now - 90 * DAY, text })
   }
@@ -187,7 +193,7 @@ export function dreamTraceContext(notes, now = Date.now()) {
 }
 
 export async function runNightDream({ person, conversations, memories, schedule, manual = false,
-  generate, name, persona, userContext, readCurrentConversations, db, partition, now = Date.now, random }) {
+  generate, name, persona, userContext, readCurrentConversations, db, partition, now = Date.now, random, memoryState }) {
   if (!person || typeof generate !== 'function') return null
   const started = now()
   const day = manual ? null : dreamScheduledDay(schedule, started)
@@ -199,7 +205,7 @@ export async function runNightDream({ person, conversations, memories, schedule,
   if (!job) return null
   try {
     const material = selectDreamMaterial(
-      dreamMaterialPool(conversations, memories, started), started, random)
+      dreamMaterialPool(conversations, memories, started, { memoryState }), started, random)
     const messages = buildDreamMessages({ name, persona, userContext, material, day })
     const reply = parseDreamReply(await generate(messages))
     if (!reply) throw Error('梦产出为空/拒绝/截断/残片，已拒绝落盘')
@@ -207,7 +213,7 @@ export async function runNightDream({ person, conversations, memories, schedule,
     // 但关联只保留仍存在的素材，断言可核对。
     let refs = material
     if (readCurrentConversations) {
-      const current = new Set(dreamMaterialPool(readCurrentConversations(), memories, started)
+      const current = new Set(dreamMaterialPool(readCurrentConversations(), memories, started, { memoryState })
         .filter(row => row.kind === 'chat').map(row => row.sessionId + ':' + row.id))
       refs = material.filter(row => row.kind !== 'chat' || current.has(row.sessionId + ':' + row.id))
     }

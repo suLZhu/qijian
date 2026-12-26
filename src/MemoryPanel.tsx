@@ -213,7 +213,7 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
       {card.migrationConflicts?.length>0&&<details open><summary>身份迁移冲突（请确认）</summary>
         {card.migrationConflicts.map((c:any,i:number)=><p key={i}>{c.field}：{JSON.stringify(c.values||c)}</p>)}
       </details>}
-      {card.proposals.filter((p:any)=>p.status==='pending').map((p:any)=><p key={p.id}>助手提议{p.field}改为「{p.value}」
+      {card.proposals.filter((p:any)=>p.status==='pending').map((p:any)=><p key={p.id}>{assistants.find(a=>a.id===p.by)?.name||'助手'}提议把{FIELDS.find(([f])=>f===p.field)?.[1]||p.field}改为「{p.value}」（确认前仍用现值）
         <button type="button" onClick={()=>updCard(decideProposal(card,p.id,true).card)}>确认</button>
         <button type="button" onClick={()=>updCard(decideProposal(card,p.id,false).card)}>不用</button></p>)}
     </section>
@@ -229,7 +229,7 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
             {r.chain?.length>0&&<details><summary>变迁链</summary>{r.chain.map((c:any,i:number)=><p key={i}>{c.text||c.currentState||JSON.stringify(c)}</p>)}</details>}
             {name==='candidate'&&<><button type="button" onClick={()=>confirmCandidate(r.id)}>确认记下</button>
               <button type="button" onClick={()=>rejectCandidate(r.id)}>不用记</button></>}
-            {r.anchor?.sessionId&&onJumpToSource&&<button type="button" onClick={()=>onJumpToSource(r.anchor.sessionId,r.anchor.messageId)}>跳回原话</button>}
+            {(r.anchor?.conversationId||r.anchor?.sessionId)&&onJumpToSource&&<button type="button" onClick={()=>onJumpToSource(r.anchor.conversationId||r.anchor.sessionId,r.anchor.messageId)}>跳回原话</button>}
             {name!=='trashed'&&<button type="button" onClick={()=>updState(cleanupRecord(state,r.id,{}).state)}>进回收站</button>}
           </article>)}
         </div>)}

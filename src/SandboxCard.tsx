@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
-import {buildSandboxDocument,clampInlineHeight,parseSandboxMessage,sandboxStateKey,SANDBOX_CHANNEL,SANDBOX_MAX_INLINE_HEIGHT,widgetHttpsUrl} from './sandboxCard.mjs'
+import {buildSandboxDocument,clampInlineHeight,createSandboxFloodGate,parseSandboxMessage,planCommandFlush,sandboxStateKey,SANDBOX_CHANNEL,SANDBOX_MAX_INLINE_HEIGHT,widgetHttpsUrl} from './sandboxCard.mjs'
 import {centralSet} from './centralWriteGate.mjs'
 import {openExternalUrl,openWidgetBrowser} from './nativeSystem.mjs'
 import {alertDialog,confirmDialog} from './uiDialog'
@@ -194,16 +194,21 @@ export function SandboxCard(props:SandboxCardProps){
 
   // 宿主指令队列（realtime widget_update）逐条转发进卡；ready 前到达的
   // 在 ready 时按序补发，两条指令同批到达也不丢前一条。
+  // generation/contentKey 是游标边界：卡重载或内容更新后新一代没收到
+  // 过旧指令，按 key 重发最新状态（planCommandFlush），不丢状态。
   const pushThemeRef=useRef<(()=>void)|null>(null)
   const commandsRef=useRef<unknown[]>([])
   const sentCommandsRef=useRef(0)
+  const commandBoundaryRef=useRef('')
   const flushCommands=useCallback(()=>{
     if(!readyRef.current)return
-    while(sentCommandsRef.current<commandsRef.current.length){
-      send({kind:'command',command:commandsRef.current[sentCommandsRef.current]})
-      sentCommandsRef.current++
-    }
-  },[send])
+    const boundary=contentKey+':'+generation
+    const plan=planCommandFlush(commandsRef.current,sentCommandsRef.current,
+      commandBoundaryRef.current!==boundary)
+    commandBoundaryRef.current=boundary
+    sentCommandsRef.current=plan.sentCount
+    for(const command of plan.send)send({kind:'command',command})
+  },[send,contentKey,generation])
   useEffect(()=>{
     commandsRef.current=props.commands||[]
     if(sentCommandsRef.current>commandsRef.current.length)sentCommandsRef.current=0
@@ -216,15 +221,32 @@ export function SandboxCard(props:SandboxCardProps){
   }),[prepared,css,js,token,initialTheme,realtime])
 
   useEffect(()=>{
-    let active=true,flood=0,floodTick=Date.now(),askingLink=false
+    let active=true,askingLink=false
+    const gate=createSandboxFloodGate()
+    let pendingHeight:number|null=null,heightTimer=0
+    const applyHeight=(value:number)=>{
+      const next=clampInlineHeight(value)
+      heightCache.set(contentKey,next)
+      setHeight(next);setCapped(value>SANDBOX_MAX_INLINE_HEIGHT)
+    }
     const listen=(event:MessageEvent)=>{
       const target=frame.current?.contentWindow
       if(!target)return
       const message=parseSandboxMessage(event,target,token)
       if(!message)return
-      if(Date.now()-floodTick>10000){floodTick=Date.now();flood=0}
-      if(++flood>400)return
+      // 心跳不计洪泛、永不丢（活跃动画卡不被误判死循环）；height
+      // 限频但尾随最新值，其余消息才走总量闸。
+      const verdict=gate.admit(message.kind)
+      if(verdict==='drop')return
       beatRef.current=Date.now()
+      if(verdict==='height-throttled'&&message.kind==='height'){
+        pendingHeight=message.height
+        if(!heightTimer)heightTimer=window.setTimeout(()=>{
+          heightTimer=0
+          if(active&&pendingHeight!==null){applyHeight(pendingHeight);pendingHeight=null}
+        },120)
+        return
+      }
       switch(message.kind){
         case 'ready':
           readyRef.current=true
@@ -233,11 +255,7 @@ export function SandboxCard(props:SandboxCardProps){
           send({kind:'mode',mode:fullscreen?'fullscreen':'inline'})
           break
         case 'heartbeat': break
-        case 'height':{
-          const next=clampInlineHeight(message.height)
-          heightCache.set(contentKey,next)
-          setHeight(next);setCapped(message.height>SANDBOX_MAX_INLINE_HEIGHT)
-          break}
+        case 'height': pendingHeight=null;applyHeight(message.height);break
         case 'error':
           setErrors(old=>old.includes(message.message)?old:[...old,message.message].slice(-3))
           break
@@ -275,7 +293,7 @@ export function SandboxCard(props:SandboxCardProps){
       }
     }
     window.addEventListener('message',listen)
-    return ()=>{active=false;window.removeEventListener('message',listen)}
+    return ()=>{active=false;window.clearTimeout(heightTimer);window.removeEventListener('message',listen)}
   },[token,contentKey,prepared.links,send,fullscreen,flushCommands])
 
   // 武装登记：挂载登记、卸载注销；心跳节拍顺带刷新名单时间。

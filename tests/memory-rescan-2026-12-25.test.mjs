@@ -80,7 +80,7 @@ test('P1-1 L3：sessionStart默认关、便条/未解决/线索带level、嵌套
   assert.equal(migrated.threads[0].level, 'L3')
   assert.doesNotMatch(C.sessionStartContext(migrated), /私密/)
   const app = src('App.tsx')
-  assert.equal((app.match(/sessionStartContext\(readCoreState\([^)]*\),\{allowL3:false\}\)/g) || []).length, 3,
+  assert.equal((app.match(/sessionStartContext\(readCoreState\([^)]*\),\{allowL3:false,lean:true\}\)/g) || []).length, 3,
     '追问/查岗/晚安显式allowL3=false')
 })
 
@@ -298,7 +298,7 @@ test('P1-6 夜梦core素材池不丢id', () => {
   assert.equal(pool.length, 2)
   assert.ok(pool.some(r => r.id === 'r1' && r.text.includes('冰灯')))
   const app = src('App.tsx')
-  assert.match(app, /memories=readCoreState\(target\)\.records[\s\S]{0,200}id:r\.id/)
+  assert.match(app, /memories=dreamCore\.records[\s\S]{0,200}id:r\.id/)
 })
 
 test('服务器旧表蛇形锚点链映射', () => {

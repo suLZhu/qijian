@@ -2,6 +2,9 @@
 // 糖罐里他的收藏，一次扫完不静默少搜；结果带 conversationId+messageId
 // 锚点跳回原处。纯函数，调用方喂内存里已有的全量数据（与历史索引
 // 同一全量假设），大库形状下线性扫描、命中即截断返回上限并明示总数。
+// L3/私密口径与收藏/引用一致：私密消息、私密会话、私密收藏不进
+// 普通搜索结果，引用快照标了 private 也不拿来命中。
+import { isPrivateMemory } from './memoryPrivacy.mjs'
 
 const MAX_HITS = 100
 
@@ -53,10 +56,14 @@ export function searchChatHistory({
     if (!Array.isArray(conversations)) continue
     for (const conversation of conversations) {
       if (!conversation || !Array.isArray(conversation.messages)) continue
+      if (isPrivateMemory(conversation)) continue
       for (const message of conversation.messages) {
         if (!message?.id || typeof message.content !== 'string') continue
-        // 多词可分落在正文与引用快照里，合并判定，不要求同处一字段。
-        if (!matches(message.content + ' ' + (message.quote?.text || ''))) continue
+        if (isPrivateMemory(message)) continue
+        // 多词可分落在正文与引用快照里，合并判定，不要求同处一字段；
+        // 私密引用快照不参与命中。
+        const quoteText = message.quote?.private ? '' : (message.quote?.text || '')
+        if (!matches(message.content + ' ' + quoteText)) continue
         push({
           kind: 'private',
           assistantId,
@@ -66,14 +73,16 @@ export function searchChatHistory({
           messageId: message.id,
           authorName: message.role === 'user' ? '我' : nameOf(assistantId),
           at: message.at || '',
-          snippet: snippet(terms.some(term => message.content.toLowerCase().includes(term)) ? message.content : message.quote.text, terms),
+          snippet: snippet(terms.some(term => message.content.toLowerCase().includes(term)) ? message.content : quoteText, terms),
         })
       }
     }
   }
   for (const row of Array.isArray(groupMessages) ? groupMessages : []) {
     if (!row?.id || typeof row.text !== 'string') continue
-    if (!matches(row.text + ' ' + (row.quote?.text || ''))) continue
+    if (isPrivateMemory(row)) continue
+    const quoteText = row.quote?.private ? '' : (row.quote?.text || '')
+    if (!matches(row.text + ' ' + quoteText)) continue
     push({
       kind: 'group',
       assistantId: row.authorId || '',
@@ -83,11 +92,12 @@ export function searchChatHistory({
       messageId: row.id,
       authorName: row.authorId === null ? '我' : (row.authorName || '助手'),
       at: row.at || '',
-      snippet: snippet(terms.some(term => row.text.toLowerCase().includes(term)) ? row.text : row.quote.text, terms),
+      snippet: snippet(terms.some(term => row.text.toLowerCase().includes(term)) ? row.text : quoteText, terms),
     })
   }
   for (const card of Array.isArray(favorites) ? favorites : []) {
     if (!card?.id || typeof card.source !== 'string') continue
+    if (card.private) continue
     if (!matches((card.title || '') + ' ' + card.source)) continue
     push({
       kind: 'favorite',

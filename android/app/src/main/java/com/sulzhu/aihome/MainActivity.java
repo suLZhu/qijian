@@ -309,7 +309,6 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         current = new WeakReference<>(this);
-        registerPlugin(MemoryDirectoryPlugin.class);
         registerPlugin(ChatLocationPlugin.class);
         registerPlugin(PhoneFilesPlugin.class);
         registerPlugin(ChatThumbnailPlugin.class);

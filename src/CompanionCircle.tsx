@@ -2,12 +2,12 @@ import {FishRoundStatus} from './GameHouse'
 import {fishRoundToken,recordFishMessage} from './fishpond.mjs'
 import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
 import {circleConversationId,readCircleRows} from './circleHistory.mjs'
-import {currentGroupChat,saveGroupChat,GROUP_CHAT_EVENT} from './largeChatStore.mjs'
+import {currentGroupChat,largeChatGroupWarmupError,saveGroupChat,GROUP_CHAT_EVENT} from './largeChatStore.mjs'
 import {messageVersionCount,messageVersionIndex,switchMessageVersion,withNewMessageVersion} from './messageVersions.mjs'
 import {HEAVY_LOCAL_MERGED_EVENT,isHeavyLocalKey,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
 import {MessageBubbleMenu,type BubbleMenuItem} from './MessageBubbleMenu'
 import {IconCopy,IconEdit,IconFile,IconList,IconQuote,IconRefresh,IconStar,IconStop,IconTrash} from './icons'
-import {makeQuote,extractCodeBlocks,type ChatQuote} from './chatQuote.mjs'
+import {makeQuote,planFavoriteCards,type ChatQuote} from './chatQuote.mjs'
 import {saveUserFavorite} from './sugarJar.mjs'
 import {getChatDraft,setChatDraft} from './chatDrafts.mjs'
 import {RichText} from './RichText'
@@ -238,7 +238,9 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   libraryStickerSources?:ReadonlySet<string>;worldbookStickerSources?:ReadonlyMap<string,ReadonlySet<string>>
   transcribe?:(file:File,signal:AbortSignal)=>Promise<string>
 }){
-  const [groupError,setGroupError]=useState('')
+  // 群聊专库损坏被隔离时打开即明示（空历史不是真空，保存会被拒绝
+  // 不覆盖损坏原文）；预热未完成时保存路径会再查并明示。
+  const [groupError,setGroupError]=useState(()=>{const error=largeChatGroupWarmupError();return error instanceof Error?error.message:''})
   const members=assistants.slice(0,2)
   const authorStickerSources=useMemo(()=>{
     const scoped=new Map<string,Set<string>>()
@@ -266,11 +268,13 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   // 落盘/撤下都等它确认，避免「任务已落盘、消息没落盘」恢复时
   // 任务被当孤儿丢弃，或「回复没落盘、任务已撤」刷新后回复消失。
   const groupPersistRef=useRef<Promise<boolean>>(Promise.resolve(true))
-  function persistGroup(rows:CircleMessage[],nextPrefs=prefsRef.current){
+  function persistGroup(rows:CircleMessage[],nextPrefs=prefsRef.current,baseRows:CircleMessage[]=rows){
+    // baseRows=本次编辑前的行集：落盘时并发旁路追加的行并回不丢，
+    // 本次删除的行照删。保存失败明示真实原因（损坏/写闸不吞）。
     const pending=saveGroupChat({id:toolConversationId,legacyGroupKey,
-      memberIds:members.map(member=>member.id),replyPrefs:nextPrefs,messages:rows})
+      memberIds:members.map(member=>member.id),replyPrefs:nextPrefs,messages:rows},{baseMessages:baseRows})
       .then(()=>true)
-      .catch(()=>{setGroupError('这台设备未能保存群聊记录，刷新后可能消失；原有记录没有更改。');return false})
+      .catch((error:unknown)=>{setGroupError('群聊记录未能保存：'+(error instanceof Error?error.message:'这台设备未能保存群聊记录')+'；原有记录没有更改。');return false})
     groupPersistRef.current=pending
     return pending
   }
@@ -280,8 +284,9 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       return false
     }
     try{
-      const next=transform(historyRef.current)
-      historyRef.current=next;setHistory(next);persistGroup(next)
+      const before=historyRef.current
+      const next=transform(before)
+      historyRef.current=next;setHistory(next);persistGroup(next,prefsRef.current,before)
       return true
     }catch{setGroupError('这台设备未能保存内容，原有记录没有更改。');return false}
   }
@@ -357,7 +362,6 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     const existing=groupDraft.slice(mention.start+1,mention.end)
     const after=groupDraft.slice(alias.startsWith(existing)?mention.end:mentionCaret).replace(/^ /,'')
     const next=groupDraft.slice(0,mention.start)+selected+after
-    if(next.length>4000)return
     setGroupDraft(next);setMentionCaret(null)
     requestAnimationFrame(()=>{
       if(!input||field.current!==input)return
@@ -477,17 +481,11 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     const anchor={conversationId:toolConversationId,messageId:row.id,source:'group' as const,assistantId:row.authorId||undefined}
     const authorName=row.authorId===null?(userName||'我'):row.authorName
     try{
-      const blocks=actionSelectedText?[]:extractCodeBlocks(plain)
-      if(blocks.length){
-        for(const block of blocks)
-          saveUserFavorite(localStorage,{kind:block.kind,source:block.code,language:block.language||undefined,authorName,anchor})
-        setNotice(blocks.length>1?'已收藏 '+blocks.length+' 段代码到糖罐':'已收藏代码到糖罐')
-      }else{
-        const text=(actionSelectedText||plain).trim()
-        if(!text)return
-        saveUserFavorite(localStorage,{kind:'text',source:text,authorName,partial:!!actionSelectedText&&actionSelectedText.trim()!==plain.trim(),anchor})
-        setNotice('已收藏到糖罐')
-      }
+      // 整条收藏统一口径：正文+代码都存并明示（planFavoriteCards）。
+      const plan=planFavoriteCards({plain,selectedText:actionSelectedText,authorName,anchor})
+      if(!plan.cards.length)return
+      for(const card of plan.cards)saveUserFavorite(localStorage,card)
+      setNotice(plan.notice)
     }catch(error){const text=error instanceof Error?error.message:'收藏失败';setGroupError(text);recordUserNotice(text,'短暂提示 · 收藏')}
   }
   function jumpToGroupQuote(quote:ChatQuote){
@@ -509,7 +507,9 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     const src=chatPhoto.sources[0]
     setChatPhoto(null)
     try{
-      const response=await fetch(src)
+      // 群聊附件字节只在本机：与私聊存相册同口径读原件，不裸 fetch
+      // 相对路径（本地模式没有后端、必失败）。
+      const response=src.startsWith('/api/attachments/')?await localHandle(src,{method:'GET'}):await fetch(assetUrl(src))
       if(!response.ok)throw Error('无法读取图片原件')
       const blob=await response.blob()
       const native=(globalThis as any).AiHomeSystem
@@ -601,7 +601,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   function toggleTray(next:Tray){setTray(current=>current===next?null:next)}
   function insertDraft(value:string){
     const start=field.current?.selectionStart??groupDraft.length,end=field.current?.selectionEnd??start
-    setGroupDraft((groupDraft.slice(0,start)+value+groupDraft.slice(end)).slice(0,4000));setTray(null)
+    setGroupDraft(groupDraft.slice(0,start)+value+groupDraft.slice(end));setTray(null)
     requestAnimationFrame(()=>{field.current?.focus({preventScroll:true});field.current?.setSelectionRange(start+value.length,start+value.length)})
   }
   async function pickGroupFiles(files:FileList|File[]){
@@ -957,7 +957,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
                   :<p data-circle-bare={bare||undefined}>{bubbleContent}</p>)}
                 {photos.map(a=><img key={a.assetId} className="qj-circle-chat-image" data-chat-photo-open="" role="button" aria-haspopup="dialog" tabIndex={0}
                   draggable={false} src={localAttachmentUrl(chatMediaPath(a.assetId!))} alt={a.name||'聊天图片'}
-                  onClick={event=>{if(suppressPhoto.current&&event.detail!==0){suppressPhoto.current=false;return}event.currentTarget.focus({preventScroll:true});setChatPhoto({alt:a.name||'聊天图片',sources:[chatMediaPath(a.assetId!)]})}}
+                  onClick={event=>{if(suppressPhoto.current&&event.detail!==0){suppressPhoto.current=false;return}event.currentTarget.focus({preventScroll:true});setChatPhoto({alt:a.name||'聊天图片',sources:[chatMediaPath(a.assetId!)],localOnly:true})}}
                   onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.currentTarget.click()}}}/>)}
                 {row.incomplete&&row.authorId&&messages.at(-1)?.id===row.id&&!busy&&
                   <div className="qj-continue-row"><button type="button" className="qj-continue-button"
@@ -993,7 +993,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
             <div><small>{live.member.name}</small><div className={'qj-circle-bubble'+(liveCalls.length?' qj-circle-tool-bubble':'')}>
               {showReasoning&&live.reasoning&&<MessageReasoning source={live.reasoning}/>}
               {liveCalls.length>0&&<MessageToolTrace calls={liveCalls}/>}
-              {live.text&&<SugarJarScopeContext.Provider value={null}>
+              {live.text&&<SugarJarScopeContext.Provider value={{assistantId:live.member.id,conversationId:toolConversationId,messageId:live.messageId,authorName:live.member.name,source:'group',canFavorite:false}}>
                 <TagletMessageText text={live.text} streaming disabled
                   renderText={segment=><RichText text={segment} previewHtml stickerSources={authorStickerSources.get(live.member.id)} softWrap/>}/>
                 </SugarJarScopeContext.Provider>}
@@ -1049,7 +1049,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
         onUse={text=>insertDraft((groupDraft?'\n':'')+text)}/>:<div className="qj-composer">
         <PaperFooterPrint slot="circle-chat"/>
         <div className="qj-compose-box">
-          <ExpandableTextarea textareaRef={field} className="qj-compose-input" value={groupDraft} rows={3} maxLength={4000}
+          <ExpandableTextarea textareaRef={field} className="qj-compose-input" value={groupDraft} rows={3}
             placeholder="输入消息…" aria-label="群聊消息" aria-autocomplete="list"
             aria-controls={mentionOpen?mentionListId:undefined} aria-activedescendant={mentionOpen?mentionListId+'-'+selectedMention:undefined}
             onChange={e=>{dismissedMention.current=null;setGroupDraft(e.target.value);setMentionIndex(0);syncMention(e.currentTarget)}}
@@ -1079,7 +1079,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
             {onOpenSearch&&<button type="button" className="qj-icon" data-circle-tray-button aria-label="搜历史" title="搜历史" onClick={onOpenSearch}><IconSearch size={18}/></button>}
             <ChatNotebookButton panelHost={()=>notebookHost.current}
               beforeOpen={()=>{setTray(null);setMentionCaret(null)}}
-              insert={(text,inline)=>{setGroupDraft(current=>(inline?current+text:[current,text].filter(Boolean).join('\n')).slice(0,4000));requestAnimationFrame(()=>field.current?.focus({preventScroll:true}))}}/>
+              insert={(text,inline)=>{setGroupDraft(current=>inline?current+text:[current,text].filter(Boolean).join('\n'));requestAnimationFrame(()=>field.current?.focus({preventScroll:true}))}}/>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="表情" aria-expanded={tray==='emoji'} onClick={()=>toggleTray('emoji')}><IconEmoji size={19}/></button>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="语音条" onClick={()=>toggleTray('voice')}><IconMic size={19}/></button>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="添加图片或动图" disabled={readingMedia||groupAttachments.length>=8} onClick={()=>{setTray(null);imagePicker.current?.click()}}><IconPhoto size={18}/></button>

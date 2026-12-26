@@ -66,7 +66,7 @@ import { ChatPoster } from './ChatPoster'
 import { ChatDraftAttachment } from './ChatDraftAttachment'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
 import {readCircleConversation,readCircleRows} from './circleHistory.mjs'
-import {makeQuote,extractCodeBlocks,type ChatQuote} from './chatQuote.mjs'
+import {makeQuote,planFavoriteCards,type ChatQuote} from './chatQuote.mjs'
 import {saveUserFavorite,readUserFavorites} from './sugarJar.mjs'
 import {searchChatHistory,type ChatSearchHit} from './chatSearch.mjs'
 import {stripTagletCards} from './tagletCards.mjs'
@@ -477,10 +477,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     return ()=>window.clearTimeout(timer)
   },[albumNotice])
   function openChatPhoto(attachment:Attachment,trigger:HTMLElement,message?:MessageView,index=0){
+    // 原始引用交给查看器统一解析（assetUrl），本地附件未就绪时
+    // 先占位、就绪广播后自动换真图。
     const sources=Array.from(new Set([
       attachment.assetId?'/api/attachments/'+encodeURIComponent(attachment.assetId):'',
       attachment.dataUrl,attachment.preview,
-    ].filter(Boolean).map(url=>assetUrl(url))))
+    ].filter(Boolean) as string[]))
     if(!sources.length)return
     trigger.focus({preventScroll:true})
     setMessageAction(null)
@@ -887,7 +889,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     const quote=makeQuote({conversationId:activeConversation?.id||'',messageId:message.id||'',
       authorName:message.role==='user'?(props.userName||'我'):displayName(person),
       text:message.role==='assistant'?stripTagletCards(cleanupMessageText(message.content)):message.content,
-      selectedText,assistantId:person})
+      selectedText,assistantId:person,
+      // L3 来源引用标 private：本回合可用，之后普通回合不带入上下文。
+      private:isPrivateMemory(message)||isPrivateMemory(activeConversation)})
     setMessageAction(null)
     if(!quote)return
     setPendingQuote({scope,quote})
@@ -901,17 +905,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       ?{conversationId:activeConversation.id,messageId:message.id,assistantId:person}:undefined
     const authorName=message.role==='user'?(props.userName||'我'):displayName(person)
     try{
-      const blocks=selectedText?[]:extractCodeBlocks(plain)
-      if(blocks.length){
-        for(const block of blocks)
-          saveUserFavorite(localStorage,{kind:block.kind,source:block.code,language:block.language||undefined,authorName,anchor})
-        setAlbumNotice({scope,text:blocks.length>1?'已收藏 '+blocks.length+' 段代码到糖罐':'已收藏代码到糖罐'})
-      }else{
-        const text=(selectedText||plain).trim()
-        if(!text)return
-        saveUserFavorite(localStorage,{kind:'text',source:text,authorName,partial:!!selectedText&&selectedText.trim()!==plain.trim(),anchor})
-        setAlbumNotice({scope,text:'已收藏到糖罐'})
-      }
+      // 整条收藏统一口径：正文+代码都存并明示；L3 标 private 进
+      // 自己的罐、普通搜索不命中（与卡收藏同口径）。
+      const plan=planFavoriteCards({plain,selectedText,authorName,anchor,
+        private:isPrivateMemory(message)||isPrivateMemory(activeConversation)})
+      if(!plan.cards.length)return
+      for(const card of plan.cards)saveUserFavorite(localStorage,card)
+      setAlbumNotice({scope,text:plan.notice})
     }catch(error){const text=error instanceof Error?error.message:'收藏失败';setAlbumNotice({scope,text,failed:true});recordUserNotice(text,'短暂提示 · 收藏')}
   }
   function jumpToAnchor(target:{assistantId?:string;conversationId:string;messageId:string;source?:string}){

@@ -1,11 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import {addAlbumPhoto,editAlbumPhoto,listAlbum,albumAsset,albumPath,fetchAlbumOriginal,publishAlbumOriginals} from '../src/albumStore.mjs'
+import {addAlbumPhoto,editAlbumPhoto,listAlbum,albumAsset} from '../src/albumStore.mjs'
 import {albumChatContext,handleWidgetRequest,widgetMessage,widgetStorageKey} from '../src/widgetContext.mjs'
 import {buildSandboxDocument,normalizeSandboxConfig} from '../src/sandboxCard.mjs'
 import {warmupLocalMemory} from '../src/memoryDatabase.mjs'
-import {OUTBOX,DIRECTORY_STATE_KEY} from '../src/memoryJournal.mjs'
 // 测试夹具：普通网页写法（不再从生产代码借旧 data-action 协议样本）。
 const sampleWidget=Object.freeze({
   html:'<p>便利贴</p><textarea id="note" aria-label="便签"></textarea><button id="save">保存</button><small id="status"></small>',
@@ -33,24 +32,17 @@ test('相册原件、元数据与助手隔离，回收站可恢复，近期批�
   assert.equal((await albumAsset(row)).size,png.size)
 })
 
-test('SAF 写入图片原件并校验回读，增量只写元数据',async()=>{
-  values.set(DIRECTORY_STATE_KEY,JSON.stringify({binding:'test',epoch:crypto.randomUUID()}))
+test('固定目录退役后相册写入不再进 outbox（接缝 P1-7）',async()=>{
+  values.set('ai-home.fixedMemoryDirectory',JSON.stringify({binding:'test',epoch:crypto.randomUUID()}))
   const row=await addAlbumPhoto('c',png)
   const db=await warmupLocalMemory()
   const events=await new Promise(resolve=>{
-    const read=db.transaction(OUTBOX).objectStore(OUTBOX).getAll()
+    const read=db.transaction('memoryOutbox').objectStore('memoryOutbox').getAll()
     read.onsuccess=()=>resolve(read.result)
   })
-  assert.equal(events.at(-1).table,'albums')
-  assert.equal(events.at(-1).value.digest,row.digest)
-  assert.ok(!('blob' in events.at(-1).value))
-  const path=await albumPath(row),files=new Map()
-  const bridge={hasBinary:async(_,path)=>files.has(path),writeBinary:async(_,path,data)=>files.set(path,data),readBinary:async(_,path)=>files.get(path)}
-  await publishAlbumOriginals(bridge,'test',[row],db)
-  assert.match(path,/^albums\/assistant-[0-9a-f]{32}\/[a-f0-9-]+\.png$/)
-  assert.deepEqual(await (await fetchAlbumOriginal(bridge,'test',row)).arrayBuffer(),await png.arrayBuffer())
-  files.set(path,btoa('damaged'))
-  await assert.rejects(fetchAlbumOriginal(bridge,'test',row),/校验/)
+  assert.ok(!events.some(event=>event.value?.id===row.id),'退役后不写 journal outbox')
+  assert.equal((await albumAsset(row)).size,png.size)
+  values.delete('ai-home.fixedMemoryDirectory')
 })
 
 test('微件消息来源和授权必须匹配，KV 按实例与助手隔离并限额',async()=>{

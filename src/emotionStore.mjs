@@ -1,8 +1,13 @@
-import { journalStore, journalStores } from './memoryJournal.mjs'
 import { DREAM_TABLES } from './dreamStore.mjs'
 import { warmupLocalMemory, memoryTombstoneOf } from './memoryDatabase.mjs'
 import { MEMORY_SCOPE, memoryScope, memoryIdempotencyKey } from './memorySchema.mjs'
 import { normalizeEmotionState, decayedEmotion } from './emotionState.mjs'
+import { centralAssertNoLeftover } from './centralWriteGate.mjs'
+
+// 写闸（接缝 P1-5）：与相册等 IDB 域一致，恢复三窗口期间迟到
+// 写入明示拒绝不拼代；恢复自身走 restoreTurnEmotions 不受此拦。
+const assertEmotionWritable = action =>
+  centralAssertNoLeftover(typeof localStorage !== 'undefined' ? localStorage : null, action)
 
 export const EMOTION_UPDATED = 'aihome:emotion-updated'
 
@@ -11,6 +16,7 @@ export function emotionTurnId(sessionId, assistantMessageId) {
 }
 
 export async function saveTurnEmotion(input, db) {
+  assertEmotionWritable('回合情绪保存')
   const {assistantId, sessionId, assistantMessageId, turnOrder, partition} = input
   const id = emotionTurnId(sessionId,assistantMessageId)
   const state = normalizeEmotionState(input.state)
@@ -19,9 +25,9 @@ export async function saveTurnEmotion(input, db) {
   const scope = memoryScope(assistantId,partition)
   const key = [...scope,id]
   return new Promise((resolve,reject)=>{
-    const tx = db.transaction(journalStores(['emotionStates','items','memoryControls']),'readwrite')
-    const store = journalStore(tx,'emotionStates')
-    const items = journalStore(tx,'items')
+    const tx = db.transaction(['emotionStates','items','memoryControls'],'readwrite')
+    const store = tx.objectStore('emotionStates')
+    const items = tx.objectStore('items')
     let saved = false
     const policy = tx.objectStore('memoryControls').get([...scope,'source:'+sessionId])
     policy.onsuccess = () => {
@@ -131,11 +137,9 @@ export async function restoreTurnEmotions(rows, db, { replace = false } = {}) {
     return {key,row:{...row,state}}
   })
   db ??= await warmupLocalMemory()
-  // 恢复写入走 journal（P1）：固定目录/Latent 副本靠 outbox 同步，
-  // 直写绕过 journal 会让副本停在恢复前一代拼代。
   const transaction = (entries,apply) => new Promise((resolve,reject)=>{
-    const tx = db.transaction(journalStores(['emotionStates']),'readwrite')
-    const store = journalStore(tx,'emotionStates')
+    const tx = db.transaction(['emotionStates'],'readwrite')
+    const store = tx.objectStore('emotionStates')
     const changes = []
     let failure
     for (const entry of entries) {
@@ -157,8 +161,8 @@ export async function restoreTurnEmotions(rows, db, { replace = false } = {}) {
   if (replace) {
     const incomingKeys = new Set(incoming.map(entry => JSON.stringify(entry.key)))
     const deletions = await new Promise((resolve,reject)=>{
-      const tx = db.transaction(journalStores(['emotionStates']),'readwrite')
-      const store = journalStore(tx,'emotionStates')
+      const tx = db.transaction(['emotionStates'],'readwrite')
+      const store = tx.objectStore('emotionStates')
       const read = store.getAll(); const changed = []
       read.onsuccess=()=>{
         for (const row of read.result||[]) {

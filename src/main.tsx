@@ -6,10 +6,9 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import StartupErrorBoundary from './StartupErrorBoundary'
 import { API_BASE_STORAGE_KEY, resolveApiBase, setApiBase, isLocalMode } from './apiBase.mjs'
-import { checkpointBeforeMemoryUpgrade, FIXED_RESTORE_PENDING, resumeFixedRestore } from './fixedMemoryDirectory.mjs'
 import { warmupLocalAttachments } from './localBackend.mjs'
 import { gateMemoryDatabase, warmupLocalMemory } from './memoryDatabase.mjs'
-import { enterSafeMode, recordBootAttempt, recordCrash, safeModeState } from './safeMode.mjs'
+import { enterSafeMode, recordBootAttempt, recordCrash, recordUserNotice, safeModeState } from './safeMode.mjs'
 
 // 统一 API Base URL 启动初始化。
 // 优先级：开发者设置里的运行时覆盖（localStorage）> 构建期 VITE_API_BASE_URL > 空。
@@ -41,7 +40,7 @@ try {
 } catch { /* 存储不可用时正常启动 */ }
 
 if (!safeMode && isLocalMode()) {
-  gateMemoryDatabase(warmupLargeChats().then(()=>checkpointBeforeMemoryUpgrade()).then(()=>bootLog('memory-checkpoint-done')))
+  gateMemoryDatabase(warmupLargeChats().then(()=>bootLog('memory-gate-done')))
   void warmupLocalMemory().then(()=>bootLog('memory-warmup-done')).catch(error => console.warn('[startup] memory migration failed',error))
 }
 
@@ -68,10 +67,15 @@ function renderFatal(error: any) {
   if (root) root.textContent='本机数据暂时无法打开，未覆盖原记录。请保留备份并重新打开栖间。'+(error?.message || '')
 }
 
-let recovering=false
-try { recovering=!!localStorage.getItem(FIXED_RESTORE_PENDING) } catch { /* private mode */ }
+// 固定目录已退役（接缝 P1-7）：不再 checkpoint/resume 拼代恢复；
+// 旧恢复未完成标记只明示进诊断，目录文件与标记保留未删，请从
+// 备份中心用普通备份恢复。
+try {
+  if (localStorage.getItem('ai-home.fixedRestorePending'))
+    recordUserNotice('检测到旧固定目录恢复未完成：固定目录已退役，不再自动补完恢复以免拼代；目录文件保留未删，请从备份中心用普通备份恢复','固定目录退役')
+} catch { /* private mode */ }
 if (safeMode) void renderSafeMode().catch(renderFatal)
-else if (recovering||largeChatEnabled()) {
+else if (largeChatEnabled()) {
   // App 主包（JS+皮肤 CSS 约 1.9MB）与 IndexedDB 预热并行加载/解析，
   // 不等预热完才开始下载解析——假大库 4x 节流实测串行时 render-app
   // 后还要等约 1.0–1.2s 才到 initial-conversations。模块求值不读
@@ -82,11 +86,9 @@ else if (recovering||largeChatEnabled()) {
   // 0.6–1.3s）不再挡首屏：主题/助手/会话已同步可读，GET /api/state
   // 内部仍等预热完成才返回，applySnapshot 水合语义不变；镜像键在
   // 预热完成前读到空值的窗口与非大聊天路径一致，镜像写回有首写
-  // 跳过保护，不会把空值盖回去。恢复流程仍等全部预热。
-  const idbWarmup = warmupIdbState()
-  void (recovering ? Promise.allSettled([warmupLargeChats(),idbWarmup]) : Promise.allSettled([warmupLargeChats()])).then(async()=>{
-  if(recovering)await resumeFixedRestore()
-}).then(renderApp,renderFatal)
+  // 跳过保护，不会把空值盖回去。
+  void warmupIdbState().catch(()=>{})
+  void Promise.allSettled([warmupLargeChats()]).then(renderApp,renderFatal)
 }
 else {
   // 后台预热 IndexedDB 状态并自动迁移旧 localStorage 大快照
@@ -101,7 +103,7 @@ else {
   void warmupLargeChats().catch(()=>{})
   void renderApp().catch(renderFatal)
 }
-bootLog('main-eval-done',`large=${largeChatEnabled()} recovering=${recovering} safeMode=${safeMode}`)
+bootLog('main-eval-done',`large=${largeChatEnabled()} safeMode=${safeMode}`)
 if (!safeMode) {
   // Rehydrate attachment preview object URLs asynchronously. A delayed/failed
   // attachment database must never block navigation or the Android back button.

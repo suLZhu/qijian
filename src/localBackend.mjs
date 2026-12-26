@@ -9,7 +9,8 @@ import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot,
 import {markStateReadDelivered, readLocalState, readLocalStateSync, stripMirroredHeavyFields, writeLocalState} from './idbStateStore.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { readDestroyedIntercept, interceptDestroyedResult } from './destroyPropagation.mjs'
-import { parseLatentHarvest, assessLatentExport } from './memoryCore.mjs'
+import { parseLatentHarvest, assessLatentExport, createCoreHistoryFilter } from './memoryCore.mjs'
+import { readCoreState } from './memoryCoreStore.mjs'
 import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
 import { normalizeMcpHeaders } from './mcpCredentials.mjs'
 import { startLocalAgentRun, listLocalAgentRuns, getLocalAgentRun, cancelLocalAgentRun, subscribeLocalAgentEvents, isLocalAgentBusy } from './localAgentRuns.mjs'
@@ -609,6 +610,9 @@ function searchLocalMemory({ person, query, exclude, limit = 5 }) {
   if (!terms.length) return []
 
   const convs = loadConversationsForSearch()
+  // 销毁抑制同口径：已销毁事实的改写版原文不经检索端点带回。
+  let historyAllowed=null
+  try{historyAllowed=createCoreHistoryFilter(readCoreState(person,store()))}catch{historyAllowed=null}
   const rows = []
   for (const rawKey of Object.keys(convs)) {
     if (toAssistantId(rawKey) !== person) continue
@@ -618,6 +622,7 @@ function searchLocalMemory({ person, query, exclude, limit = 5 }) {
       const title = conversation.messages.some(isPrivateMemory) ? '历史会话' : String(conversation.title || '未命名会话').slice(0, 120)
       conversation.messages.forEach((message, index) => {
         if (!message || message.nonFactual || isPrivateMemory(message) || (message.role !== 'user' && message.role !== 'assistant')) return
+        if (historyAllowed && !historyAllowed(message)) return
         const content = typeof message.content === 'string' ? message.content.trim() : ''
         if (content.length < 2) return
         const normalized = content.toLowerCase()

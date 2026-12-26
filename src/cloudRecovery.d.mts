@@ -1,6 +1,6 @@
 // 云端恢复决策层的类型声明（与 cloudRecovery.mjs 对应）。
 export type CloudLoadErrorLike = { status?: number } | null | undefined
-export type CloudLoadAction = 'sign-out' | 'offline-keep-local' | 'apply-cloud' | 'upload-local'
+export type CloudLoadAction = 'sign-out' | 'offline-keep-local' | 'apply-cloud' | 'upload-local' | 'future-version'
 
 export interface RecoveryMessageLike {
   id?: string
@@ -25,6 +25,9 @@ export interface RecoveryBackup {
 }
 
 export declare const RECOVERY_BACKUP_KEY: string
+export declare const CLOUD_SNAPSHOT_VERSION: number
+export declare function cloudSnapshotFutureVersion(state: unknown): number
+export declare function cloudFutureVersionError(version: number): Error
 export declare function classifyCloudLoadError(status: number | undefined): 'auth' | 'network'
 export declare function conversationsHaveData(convs: ConversationsMap | null | undefined): boolean
 export declare function countConversationMessages(convs: ConversationsMap | null | undefined): number

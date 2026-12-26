@@ -56,3 +56,7 @@ export declare function textMatchesDestroyedPrints(text:string,prints:Set<string
 export declare function destroyedPrintsForTexts(texts:string[]):string[]
 export declare function collectLegacyMemoryEntries(value:any,opts?:any):{entries:{person:string,row:any}[],warnings:string[],unresolved:boolean}
 export declare function parseStructuredJsonText(text:any):any
+export declare function normalizeAnchor(anchor:any):any
+export declare function isDestroyedText(state:any,text:string):boolean
+export declare function createCoreHistoryFilter(state:any,opts?:any):(message:any)=>boolean
+export const SESSION_CAPS:any

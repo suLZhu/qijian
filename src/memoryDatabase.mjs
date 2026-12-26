@@ -1,4 +1,3 @@
-import { OUTBOX, JOURNAL_META } from './memoryJournal.mjs'
 import { MEMORY_PARTITION, MEMORY_SCOPE } from './memorySchema.mjs'
 // Independent local memory database. Legacy localStorage remains untouched.
 export const MEMORY_DATABASE = 'qijian-memory-v1'
@@ -102,8 +101,10 @@ export function openMemoryDatabase(indexed = globalThis.indexedDB) {
         db.createObjectStore('albumAssets',{keyPath:[...MEMORY_SCOPE,'id']})
       }
       if (event.oldVersion < 5) {
-        db.createObjectStore(OUTBOX,{keyPath:'seq',autoIncrement:true})
-        db.createObjectStore(JOURNAL_META)
+        // 固定目录已退役（接缝 P1-7）：旧 outbox/journal 表只保留
+        // schema 兼容（存量数据不删、降级旧版不砖），不再有新写入。
+        db.createObjectStore('memoryOutbox',{keyPath:'seq',autoIncrement:true})
+        db.createObjectStore('memoryJournalMeta')
       }
     }
     let blocked = false

@@ -416,8 +416,8 @@ test('11 助手之间完全隔离', async () => {
     .run(JSON.stringify({ memoryCore: { 'assistant-yanweixi': coreA } }), new Date().toISOString())
   const searchA = await regA.invoke('memory_search', { query: '秘密约定' })
   const searchB = await regB.invoke('memory_search', { query: '秘密约定' })
-  assert.equal(searchA.data.records.length, 1)
-  assert.equal(searchB.data.records.length, 0)
+  assert.equal(searchA.data.length, 1) // 与本地 memory_search 同口径：直接返命中数组
+  assert.equal(searchB.data.length, 0)
 
   // 运行记录：按 assistantId 隔离
   createAgentRun(db, { assistantId: 'assistant-yanshuo', source: 'manual', prompt: 'B 的任务' })

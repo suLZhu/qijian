@@ -70,8 +70,23 @@ export function cloudStateShapeValid(state) {
   return true
 }
 
+// 云快照版本（接缝 P1-6）：本版写 version 3。未来版快照旧版
+// apply 后会降级重存 version:3 抹掉新版语义——明示拒绝、保留
+// 本机且关云写入，等升级栖间再同步，绝不降级重存。
+export const CLOUD_SNAPSHOT_VERSION = 3
+export function cloudSnapshotFutureVersion(state) {
+  const version = plainObject(state) ? state.version : undefined
+  return Number.isInteger(version) && version > CLOUD_SNAPSHOT_VERSION ? version : 0
+}
+export function cloudFutureVersionError(version) {
+  const error = new Error('云端数据来自更新版本的栖间（快照版本 ' + version + '），当前版本无法读取，已保留本机数据且未上传覆盖云端；请先升级栖间再同步')
+  error.code = 'CLOUD_SNAPSHOT_FUTURE_VERSION'
+  return error
+}
+
 export function decideCloudLoadAction({ error, cloudState, _localHasData }) {
   if (error) return classifyCloudLoadError(error.status) === 'auth' ? 'sign-out' : 'offline-keep-local'
+  if (cloudSnapshotFutureVersion(cloudState)) return 'future-version'
   // 云端明确无快照（null/undefined）：上传本机（新设备首次迁移 /
   // 服务器空）。空云端本来就没有可覆盖的数据，本机即使是初始空
   // 状态也无害。

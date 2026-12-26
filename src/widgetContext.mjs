@@ -6,7 +6,7 @@ import { readLatestEmotion } from './emotionStore.mjs'
 import { normalizeEmotionState } from './emotionState.mjs'
 import { readDreamDashboard } from './dreamStore.mjs'
 import { listAlbum } from './albumStore.mjs'
-import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
+import {centralSet,centralRemove,centralAssertNoLeftover} from './centralWriteGate.mjs'
 
 export const widgetStorageKey=(person,id,partition)=>'ai-home.widgetContext.'+encodeURIComponent(JSON.stringify([...memoryScope(person,partition),id]))
 const safeKey=key=>typeof key==='string'&&/^[a-zA-Z0-9_-]{1,40}$/.test(key)&&!['__proto__','constructor','prototype'].includes(key)
@@ -41,7 +41,32 @@ export function widgetMessage(event,source,token){
   return source&&event.source===source&&event.origin==='null'&&data?.channel==='qijian-sandbox-v2'&&data.kind==='request'&&data.token===token &&
     typeof data.id==='number'&&Number.isSafeInteger(data.id)&&['context','get','set'].includes(data.op) ? data : null
 }
-export async function handleWidgetRequest(message,{person,id,storage=localStorage,read=readWidgetContext,approved=false,partition}){
+// 单一状态源：桶里只存一份 qijianState 快照对象，qijian.state/
+// setState 与 qijian.get/set 读写同一份（桥内 state 与此快照同步）。
+// 旧桶顶层键（旧 get/set 直写）兼容读：快照优先、顶层兜底，下一次
+// 写入时并入快照并整桶只留快照，旧形态不复活。
+const plainObject=value=>!!value&&typeof value==='object'&&!Array.isArray(value)
+function bucketState(saved){
+  if(!plainObject(saved))return {}
+  const {qijianState,...rest}=saved
+  return {...rest,...(plainObject(qijianState)?qijianState:{})}
+}
+function readBucket(storage,person,id,partition){
+  const raw=storage.getItem(widgetStorageKey(person,id,partition))
+  if(raw==null)return {}
+  const saved=JSON.parse(raw)
+  if(!plainObject(saved))throw Error('Invalid widget store')
+  return saved
+}
+// 初值：当前桶为准，旧分叉桶（流式/L3/糖罐曾写的 shared-preview 桶）
+// 兼容读垫底——同一张卡任何表面打开都是同一份状态。旧桶在首次
+// 写入时折叠进当前桶并删除（见 handleWidgetRequest 的 legacy）。
+export function readWidgetInitialState(storage,person,id,legacy){
+  const read=(p,i)=>{try{return bucketState(readBucket(storage,p,i))}catch{return {}}}
+  const legacyState=legacy?read(legacy.person,legacy.id):{}
+  return {...legacyState,...read(person,id)}
+}
+export async function handleWidgetRequest(message,{person,id,storage=localStorage,read=readWidgetContext,approved=false,partition,legacy}){
   if(message.op==='context'){
     if(!approved)throw Error('未授权微件读取私人上下文')
     const {emotion,memories,dream}=await read(person,partition)
@@ -50,22 +75,36 @@ export async function handleWidgetRequest(message,{person,id,storage=localStorag
   if(!['get','set'].includes(message.op)||!safeKey(message.key))throw Error('微件键无效')
   if(typeof person!=='string'||!person.trim()||typeof id!=='string'||!id.trim())throw Error('缺少微件存储范围')
   const storageKey=widgetStorageKey(person,id,partition)
-  let saved
-  try{
-    saved=JSON.parse(storage.getItem(storageKey)??'{}')
-    if(!saved||typeof saved!=='object'||Array.isArray(saved))throw Error('Invalid widget store')
-  }catch{throw Error('微件存档无法读取，原数据已保留')}
-  if(message.op==='get')return Object.hasOwn(saved,message.key)?saved[message.key]:null
+  let saved,legacySaved={}
+  try{saved=readBucket(storage,person,id,partition)}
+  catch{throw Error('微件存档无法读取，原数据已保留')}
+  if(legacy){
+    // 旧分叉桶读坏不挡当前桶：保留原文不折叠、不删除。
+    try{legacySaved=readBucket(storage,legacy.person,legacy.id)}catch{legacySaved=null}
+  }
+  const state={...(legacySaved?bucketState(legacySaved):{}),...bucketState(saved)}
+  if(message.op==='get')
+    return message.key==='qijianState'?state:Object.hasOwn(state,message.key)?state[message.key]:null
   centralAssertNoLeftover(storage,'微件存档写入')
   if(message.value===undefined)throw Error('值必须可序列化为 JSON')
   let value
   try{value=JSON.stringify(message.value)}catch{throw Error('值必须可序列化为 JSON')}
   if(value===undefined)throw Error('值必须可序列化为 JSON')
   if(bytes(value)>VALUE_BYTES)throw Error('微件单项数据最多 64 KB')
-  const next={...saved,[message.key]:JSON.parse(value)}
-  const raw=JSON.stringify(next)
+  const parsed=JSON.parse(value)
+  let next
+  if(message.key==='qijianState'){
+    if(!plainObject(parsed))throw Error('微件状态必须是对象')
+    next=parsed
+  }else next={...state,[message.key]:parsed}
+  const raw=JSON.stringify({qijianState:next})
   if(Object.keys(next).length>30||bytes(raw)>WIDGET_BYTES)throw Error('微件存储已满（最多 160 KB）')
   try{centralSet(storage,storageKey,raw)}catch{throw Error('本地存储空间不足，原存档未改动')}
+  // 旧分叉桶已折叠进当前桶：删旧桶，状态不再分叉。删失败不回滚
+  // 已落盘的当前桶（兼容读仍以当前桶为准）。
+  if(legacy&&legacySaved&&Object.keys(legacySaved).length){
+    try{centralRemove(storage,widgetStorageKey(legacy.person,legacy.id))}catch{/* 旧桶残留只作垫底读 */ }
+  }
   return true
 }
 export async function albumChatContext(person,lastSeen,db,partition){

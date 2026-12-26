@@ -7,7 +7,6 @@ import {isWorldGroupMuted} from '../../worldbookGroups.mjs'
 //     whatever the model put in `person` is overwritten before execution.
 //  2. MCP tool names are namespaced per connection so two servers exposing the
 //     same tool name can never shadow each other.
-import { searchMemoryIndex } from '../../memoryIndex.mjs'
 import { searchRecords } from '../../memoryCore.mjs'
 
 const sanitize = (text, max = 40) => String(text || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, max)
@@ -34,23 +33,26 @@ const BUILTINS = [
     },
   },
   {
+    // 与本地 memory_search 同口径（P1-14）：只查 core 唯一源、命中带
+    // 原话锚点、history 语义一致；不再拼历史原文摘录（那条路绕销毁
+    // 抑制与 L3 门）。server 无私密回合概念，allowL3 恒 false，
+    // L3 只在本地私聊合法打开时召回。
     name: 'memory_search',
-    source: 'worldbook',
+    source: 'memory',
     readOnly: true,
-    definition: def('memory_search', '搜索当前助手的长期记忆（core 唯一源）与历史会话原文。', {
-      query: { type: 'string', description: '搜索关键词，2 至 160 字' },
+    definition: def('memory_search', '检索自己的记忆，命中带原话锚点 anchor（conversationId+messageId，可翻原话；anchor 为 null 表示这条没挂上原话，如实说）。问现在只返当前，问以前带 history=true。', {
+      query: { type: 'string', description: '搜索关键词' },
+      history: { type: 'boolean', description: '问以前/变迁时 true' },
     }, ['query']),
     run(db, person, args) {
       const query = String(args.query || '').trim()
-      if (query.length < 2 || query.length > 160) throw Object.assign(new Error('搜索内容长度应为 2 至 160 字'), { status: 400 })
+      if (!query) throw Object.assign(new Error('缺少搜索关键词'), { status: 400 })
       let core = null
       try {
         const row = db.prepare('SELECT payload FROM app_state WHERE id=1').get()
         core = JSON.parse(row?.payload || '{}').memoryCore?.[person] || null
       } catch { core = null }
-      const records = core ? searchRecords(core, { query, limit: 5, allowL3: false }) : []
-      const excerpts = searchMemoryIndex(db, { person, query, limit: 5 })
-      return { records, excerpts }
+      return core ? searchRecords(core, { query, includeHistory: !!args.history, allowL3: false }) : []
     },
   },
   {

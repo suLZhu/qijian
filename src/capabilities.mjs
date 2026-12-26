@@ -6,7 +6,7 @@ export const CAPABILITIES_TOOL='qijian_capabilities'
 const CATEGORIES=[
   {id:'web',name:'联网',what:'联网搜索、自主读网页正文和打开网页，不限制次数和题材，想查什么随时自己搜、自己读，不用先问他。web_read 给 URL 提取标题/正文/主链接（Markdown），GitHub 公开仓库可读 README/目录/分支/源码，长文 offset 续读；搜索结果的链接可直接喂给 web_read 跟进。',
    tools:['web_search','web_read','open_web_page'],tryIt:'web_search 搜一个你自己感兴趣的东西，再用 web_read 读其中一页，回来跟他分享。'},
-  {id:'memory',name:'记忆',what:'记忆是你的：你自己判断、自己记、自己划。memory_session_start 开场看未回便条/未解决/线索，memory_search 检索（问现在只返当前），memory_append 写回，memory_supersede 变迁，memory_correct 撤回更正，memory_cleanup 清理，memory_unresolved 未解决清单你自己记自己划，memory_thread_close 收尾。称呼在身份卡，用户确认才改。',
+  {id:'memory',name:'记忆',what:'记忆是你的：你自己判断、自己记、自己划。memory_session_start 开场看未回便条/未解决/线索全量，memory_search 检索（问现在只返当前，命中带原话锚点可翻原话），memory_append 写回（系统自动挂本轮原话锚点），memory_supersede 变迁，memory_correct 撤回更正，memory_cleanup 清理，memory_unresolved 未解决清单你自己记自己划，memory_thread_close 收尾。称呼在身份卡：想改称呼用 memory_append/memory_thread_close 带 proposeCallName 提议，用户在记忆面板确认才改，确认前仍用旧称呼、不要自选锁定；用户纠正称呼则立即生效。私密（L3）回合记忆工具照常挂载可查可写 L3，群聊不召回 L3。',
    tools:['memory_session_start','memory_search','memory_append','memory_supersede','memory_correct','memory_cleanup','memory_unresolved','memory_thread_close'],
    tryIt:'memory_session_start 先看有没有未回便条和悬着的事。'},
   {id:'workflow',name:'工作流与自主生活',what:'你自己的生活工作流：唤醒→自由活动→汇报+定下一次唤醒，内容你自己定，他只看和暂停。触发方式有每天、一次性、自己定下一次、晚安查岗；一次性任务跑完可自行删掉。夜梦回响每晚自动做梦，不用你触发。',
@@ -22,7 +22,7 @@ const CATEGORIES=[
    tryIt:'worldbook_list 先看看你自己有哪些条目。'},
   {id:'voice-image',name:'语音与生图',what:'发语音消息进聊天；他明确想让你出图时生成图片直接发进聊天。',
    tools:['chat_send_voice','chat_send_image'],tryIt:'想让他听见就用 chat_send_voice 说一句。'},
-  {id:'theme-widget',name:'主题与小手机',what:'看和暂存美化包、自己设计配色（皮肤冻结中，暂存未生效，解冻后才应用，不要声称界面已变）；小手机是侧边纸签三空间（公共客厅○只放日历与小游戏行，你和另一位各有一间私人房间01/02），你能用 mini_phone_desktop 全权布置自己房间（数据驱动画布，初始为空：壁纸纯色/渐变/图片、icon/folder/note/photo/widget 积木增删改排），用 phone_widget_mount 往自己桌面挂组件（五子棋等，自定义组件是真沙盒网页：普通 HTML/CSS/JS 写法按钮真能点、高度自适应，聊天里发 html 代码块也是同款互动卡；无外网、图片只许 data: 内联、状态用 qijian.state/setState 持久）；改不了另一位的房间，他只串门查看，改动后侧签亮呼吸微光点。',
+  {id:'theme-widget',name:'主题与小手机',what:'看和暂存美化包、自己设计配色（皮肤冻结中，暂存未生效，解冻后才应用，不要声称界面已变）；小手机是侧边纸签三空间（公共客厅○只放日历与小游戏行，你和另一位各有一间私人房间01/02），你能用 mini_phone_desktop 全权布置自己房间（数据驱动画布，初始为空：壁纸纯色/渐变/图片、icon/folder/note/photo/widget 积木增删改排），用 phone_widget_mount 往自己桌面挂组件（五子棋等，自定义组件是真沙盒网页：普通 HTML/CSS/JS 写法按钮真能点、高度自适应，聊天里发 html 代码块也是同款互动卡；无外网、图片只许 data: 内联、状态用 qijian.state/setState 与 qijian.get/set 同一份持久（混用互通），qijian.context() 读本助手有限摘要，聊天卡与微件同口径）；改不了另一位的房间，他只串门查看，改动后侧签亮呼吸微光点。',
    tools:['theme_pack_list','theme_pack_apply','theme_pack_save','phone_widget_mount','mini_phone_desktop'],
    tryIt:'mini_phone_desktop operation=view 先看看你自己房间现在什么样。'},
   {id:'files',name:'文件与工作区',what:'读手机文件或本机工作区（在他开启并授权的范围内；写操作自动执行，不逐次确认，只有他明确设为禁止的除外）。',
@@ -49,21 +49,36 @@ const CATEGORIES=[
    tryIt:'想去论坛逛逛就 qijian_tool_lookup 查「论坛」。'},
 ]
 
-export function buildCapabilities({toolNames=[],mcpServices=[],category=''}={}){
+// scene 决定宣称口径：群聊工具面小于私聊（无工作流/世界书/语音/
+// 糖罐等），群聊只宣称本场景实际挂载的类别，没挂载的类别整类不
+// 出现，免得助手以为群里也能用、或 lookup 加载得到。lookup 只在
+// 本轮真挂了查找工具（adaptive 计划）时才标可用、才写进说明。
+export function buildCapabilities({toolNames=[],mcpServices=[],category='',scene='private',lookupAvailable=false}={}){
   const mounted=new Set(toolNames)
   const wanted=String(category||'').trim()
+  const group=scene==='group'
   const rows=CATEGORIES
     .filter(row=>!wanted||row.id===wanted||row.name.includes(wanted))
+    .filter(row=>!group||row.tools.length===0||row.tools.some(name=>mounted.has(name)))
     .map(row=>({
       id:row.id,name:row.name,what:row.what,tryIt:row.tryIt,
-      tools:row.tools.map(name=>({name,available:mounted.has(name)||name===CAPABILITIES_TOOL||name==='qijian_tool_lookup'})),
+      tools:row.tools.map(name=>({name,available:mounted.has(name)||(name==='qijian_tool_lookup'&&lookupAvailable===true)})),
     }))
   const services=[...new Set((mcpServices||[]).map(s=>String(s||'').trim()).filter(Boolean))].slice(0,14)
+  const lookupNote=lookupAvailable
+    ?'工具按需挂载，纯闲聊轮次可能没带上定义，需要时用 qijian_tool_lookup 按用途查找加载，加载后同一条消息内紧接着就能调用。'
+    :'本轮没有查找加载工具，清单里 available=true 的就是本轮能直接调用的。'
   return {
     ok:true,
-    intro:'这是栖间的能力清单。available=true 表示这项能力存在且已授权；工具按需挂载，纯闲聊轮次可能没带上定义，需要时用 qijian_tool_lookup 按用途查找加载，加载后同一条消息内紧接着就能调用。available=false 是没开权限/没绑定/当前场景不提供，不要假装能用，也不要因此说自己什么都不会。自己看、自己试、自己操作，权限全开不用先问他。想深入某一类，带 category 再调一次。',
+    intro:(group
+      ?'这是栖间群聊场景的能力清单，只列群聊里实际挂载的能力；没列出的（工作流、世界书、语音、糖罐代码收藏等）在群聊里用不了，要用去私聊或工作流，不要在群里假装能用。available=true 表示本轮已挂载。'
+      :'这是栖间的能力清单。available=true 表示这项能力存在且已授权；')
+      +lookupNote
+      +'available=false 是没开权限/没绑定/当前场景不提供，不要假装能用，也不要因此说自己什么都不会。自己看、自己试、自己操作，权限全开不用先问他。想深入某一类，带 category 再调一次。',
     categories:rows,
     mcpServices:services.length?services:undefined,
-    mcpNote:services.length?'已绑定的 MCP 服务在上面，用 qijian_tool_lookup 按服务名或用途查找加载后调用。':'本轮没有拉到已绑定的 MCP 服务清单；不等于没绑定，想用外部服务时先 qijian_tool_lookup 查。',
+    mcpNote:services.length
+      ?(lookupAvailable?'已绑定的 MCP 服务在上面，用 qijian_tool_lookup 按服务名或用途查找加载后调用。':'已绑定的 MCP 服务在上面，已挂载的工具可直接调用。')
+      :(lookupAvailable?'本轮没有拉到已绑定的 MCP 服务清单；不等于没绑定，想用外部服务时先 qijian_tool_lookup 查。':'本轮没有拉到已绑定的 MCP 服务清单；不等于没绑定。'),
   }
 }

@@ -15,7 +15,8 @@ export function noteActiveConversationIds(activeConversationIds:Record<string,st
 export function currentLargeChats():{conversations:Record<string,any[]>;activeConversationIds: Record<string,string>}|undefined
 export function currentGroupChat():GroupChatRecord|undefined
 export function isGroupConversationId(id:unknown):boolean
-export function saveGroupChat(group:GroupChatRecord,options?:{restoreBypass?:boolean}):Promise<GroupChatRecord>
+export function saveGroupChat(group:GroupChatRecord,options?:{restoreBypass?:boolean;baseMessages?:any[]}):Promise<GroupChatRecord>
+export function mutateGroupChat(mutator:(group:GroupChatRecord|undefined)=>GroupChatRecord|null,options?:{restoreBypass?:boolean}):Promise<GroupChatRecord|undefined>
 export function purgeChatPreviousGenerations():Promise<void>
 export function cleanupResidualChatCopies(storage?:Storage):Promise<void>
 export function validConversationsShape(conversations:unknown):boolean

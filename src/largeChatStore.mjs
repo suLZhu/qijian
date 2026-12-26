@@ -320,18 +320,30 @@ async function runSaveJob(current){
 // ── 群聊记录：与私聊同库独立记录、独立双代，保存只克隆群聊行，
 // 不整包克隆私聊。id 首次迁移原样捕获合成 id，之后键与成员解耦：
 // 换成员不换 id、不成孤儿，存量锚点双认（isGroupConversationId）。
+// 群聊保存串行队列（接缝 P1-1/2）：不再 latest-wins 合并——旧合并
+// 把排队中的整行换掉，旁路追加与整份保存互相覆盖且 waiter 仍
+// resolve 假成功。现每个 job FIFO 独立落盘、resolve 实际写入行；
+// 旁路追加走 mutateGroupChat 在执行时读最新缓存读-改-写；整行
+// 保存带 baseMessages（调用方编辑前的行集）时，执行时把缓存里
+// base 之后并发追加的行并回（base 里有、incoming 里没有 = 调用方
+// 删除，照删不复活）。恢复 bypass 权威替换不合并。
 export function saveGroupChat(group,options={}){
   if(!validGroupShape(group))return Promise.reject(new Error('群聊数据格式无效，未写入'))
   const gated=chatGateError(options)
   if(gated)return Promise.reject(gated)
+  return enqueueGroupSave({group,baseMessages:Array.isArray(options?.baseMessages)?options.baseMessages:null,
+    bypass:!!options?.restoreBypass})
+}
+export function mutateGroupChat(mutator,options={}){
+  if(typeof mutator!=='function')return Promise.reject(new Error('群聊修改无效，未写入'))
+  const gated=chatGateError(options)
+  if(gated)return Promise.reject(gated)
+  return enqueueGroupSave({mutator,bypass:!!options?.restoreBypass})
+}
+function enqueueGroupSave(job){
   return new Promise((resolve,reject)=>{
-    const job={group,waiters:[{resolve,reject}],bypass:!!options?.restoreBypass}
-    if(groupSaving){
-      const tail=groupSaveQueue[groupSaveQueue.length-1]
-      if(tail&&tail.bypass===job.bypass){tail.group=group;tail.waiters.push(...job.waiters)}
-      else groupSaveQueue.push(job)
-      return
-    }
+    job.waiters=[{resolve,reject}]
+    if(groupSaving){groupSaveQueue.push(job);return}
     void runGroupSaveJob(job)
   })
 }
@@ -340,7 +352,28 @@ async function runGroupSaveJob(current){
   try{
     const gatedNow=chatGateError({restoreBypass:current.bypass})
     if(gatedNow)throw gatedNow
-    if(!groupLoaded)await warmupLargeChats()
+    if(!groupLoaded){
+      // 预热：群聊双槽损坏时 warmup 只隔离群聊不抛（私聊照常），
+      // 这里必须查 lastGroupWarmupError 明示拒绝，绝不拿界面空
+      // 历史整份覆盖损坏原文。恢复 bypass 是权威修复路，放行。
+      // 私聊损坏抛错但群聊已装载时不连坐群聊保存。
+      try{await warmupLargeChats()}
+      catch(error){if(!groupLoaded)throw lastGroupWarmupError||error}
+      if(lastGroupWarmupError&&!current.bypass)throw lastGroupWarmupError
+    }
+    if(current.mutator){
+      const next=current.mutator(groupCache)
+      if(next==null){for(const w of current.waiters)w.resolve(groupCache);return}
+      if(!validGroupShape(next))throw new Error('群聊数据格式无效，未写入')
+      current.group=next
+    }else if(!current.bypass&&current.baseMessages&&groupCache&&groupCache.id===current.group.id){
+      const baseIds=new Set(current.baseMessages.map(row=>row?.id))
+      const incomingIds=new Set(current.group.messages.map(row=>row.id))
+      const concurrent=groupCache.messages.filter(row=>!baseIds.has(row.id)&&!incomingIds.has(row.id))
+      if(concurrent.length)current.group={...current.group,
+        messages:[...current.group.messages,...concurrent]
+          .sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')))}
+    }
     const generation=Math.max(lastGroupGeneration,generationOf(groupCache))+1
     const row={...current.group,version:2,generation}
     if(!validGroupShape(row))throw new Error('群聊数据格式无效，未写入')

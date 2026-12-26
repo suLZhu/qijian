@@ -82,6 +82,44 @@ export function sandboxStateKey(owner,source){
   return 'ai-home.sandboxCard.'+encodeURIComponent(String(owner||'shared'))+'.'+a.toString(16)+'-'+b.toString(16)+'-'+text.length
 }
 
+// realtime 指令游标：generation/contentKey 是边界。卡重载或内容更新
+// 后新一代 iframe 没收到过旧 widget_update，必须重发状态——按 key
+// 只重发每键最新一条（状态语义，不重放过期中间值）；无 key 的指令
+// 原样重发。边界内新指令按序逐条发，不丢不重。
+export function planCommandFlush(commands,sentCount,boundaryChanged){
+  const list=Array.isArray(commands)?commands:[]
+  if(!boundaryChanged){
+    const from=Math.max(0,Math.min(Number(sentCount)||0,list.length))
+    return {send:list.slice(from),sentCount:list.length}
+  }
+  const latestByKey=new Map()
+  list.forEach((command,index)=>{
+    const key=command&&typeof command==='object'&&typeof command.key==='string'?'k:'+command.key:'i:'+index
+    latestByKey.set(key,{command,index})
+  })
+  const send=[...latestByKey.values()].sort((a,b)=>a.index-b.index).map(row=>row.command)
+  return {send,sentCount:list.length}
+}
+
+// 洪泛限流：心跳/ready 是存活信号，永不计洪泛、永不被丢——活跃
+// 动画卡靠心跳证明没死循环，丢心跳会误判死。height 单独限频
+// （动画每帧改高不算洪泛），其余消息才走总量闸。
+export function createSandboxFloodGate({limit=400,windowMs=10000,heightIntervalMs=100}={}){
+  let flood=0,windowStart=0,lastHeightAt=-Infinity
+  return {
+    admit(kind,now=Date.now()){
+      if(kind==='heartbeat'||kind==='ready')return 'accept'
+      if(kind==='height'){
+        if(now-lastHeightAt<heightIntervalMs)return 'height-throttled'
+        lastHeightAt=now
+        return 'accept'
+      }
+      if(now-windowStart>windowMs){windowStart=now;flood=0}
+      return ++flood>limit?'drop':'accept'
+    },
+  }
+}
+
 const encode=value=>JSON.stringify(value).replace(/</g,'\\u003c')
 const escapeAttr=value=>String(value||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')
 const THEME_VAR=/^--(ink|surface|panel|accent|line|field|muted|font-family|radius|widget-page-background|text-primary|text-secondary|bg-surface|bg-subtle|surface-elevated|accent-color|border-color|divider-color|scheme)$/
@@ -110,12 +148,16 @@ document.addEventListener('securitypolicyviolation',function(e){
   post('blocked',{message:'已拦截外部资源/联网（'+(e.violatedDirective||'csp')+'），卡片只能用内联内容与 data: 图片'});
 });
 // 高度：整体展开、无框内滚动；宿主按上报高度撑开 iframe。
-var lastHeight=0;
+var lastHeight=0,lastHeightAt=0,heightTimer=0;
 var measure=function(){
   var body=document.body;if(!body)return;
   var cs=getComputedStyle(body);
   var h=body.getBoundingClientRect().height+(parseFloat(cs.marginTop)||0)+(parseFloat(cs.marginBottom)||0);
-  if(h&&Math.abs(h-lastHeight)>1){lastHeight=h;post('height',{height:h});}
+  if(!h||Math.abs(h-lastHeight)<=1)return;
+  // 动画每帧改高时限频上报（尾随最新值），不刷爆宿主洪泛闸。
+  var now=Date.now(),wait=100-(now-lastHeightAt);
+  if(wait>0){clearTimeout(heightTimer);heightTimer=setTimeout(measure,wait);return;}
+  lastHeight=h;lastHeightAt=now;post('height',{height:h});
 };
 var schedule=function(){requestAnimationFrame(measure);};
 if(window.ResizeObserver){var ro=new ResizeObserver(schedule);ro.observe(document.documentElement);}
@@ -144,6 +186,7 @@ var dialog=function(kind,message,initial){return new Promise(function(resolve){
 });};
 // 状态快照：宿主注入初值，setState 合并后防抖回存，重开恢复。
 var state=${encode(initialState&&typeof initialState==='object'?initialState:{})};
+delete state.qijianState;
 var stateTimer=0;
 var persistState=function(){clearTimeout(stateTimer);stateTimer=setTimeout(function(){
   request('set','qijianState',state).catch(function(){});
@@ -167,9 +210,25 @@ var themeVars={};
 window.qijian=Object.freeze({
   get theme(){return themeVars;},
   state:state,
-  setState:function(patch){if(patch&&typeof patch==='object')for(var k in patch)state[k]=patch[k];persistState();schedule();},
-  get:function(key){return request('get',key);},
-  set:function(key,value){return request('set',key,value);},
+  // 单一状态源：state/setState 与 get/set 是同一份状态，混用互通。
+  setState:function(patch){if(patch&&typeof patch==='object')for(var k in patch){if(patch[k]===undefined)delete state[k];else state[k]=patch[k];}persistState();schedule();},
+  get:function(key){
+    if(key==='qijianState')return Promise.resolve(Object.assign({},state));
+    if(Object.prototype.hasOwnProperty.call(state,key))return Promise.resolve(state[key]);
+    return request('get',key).then(function(v){if(v!==null&&v!==undefined)state[key]=v;return v;});
+  },
+  set:function(key,value){
+    if(key==='qijianState'){
+      if(value&&typeof value==='object'&&!Array.isArray(value)){
+        for(var k in state)delete state[k];
+        for(var k2 in value)state[k2]=value[k2];
+      }
+      persistState();schedule();return Promise.resolve(true);
+    }
+    if(value===undefined)delete state[key];else state[key]=value;
+    schedule();
+    return request('set',key,value);
+  },
   context:function(){return request('context');},
   alert:function(message){return dialog('alert',message);},
   confirm:function(message){return dialog('confirm',message);},

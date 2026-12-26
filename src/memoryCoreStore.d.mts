@@ -11,6 +11,7 @@ export declare function readCoreState(person:string,storage?:any):any
 export declare function saveCoreState(person:string,state:any,storage?:any):any
 export declare function coreCorruptNotice(person:string,storage?:any):string
 export declare function ensureIdentityMigrated(userSettings:any,roomName?:string,storage?:any):any
+export declare function identityMigratedBeforeMirrorWrite(userSettings:any,roomName?:string,storage?:any):boolean
 export declare function dreamScheduleKey(person:string):string
 export declare function normalizeDreamSchedule(raw:any):any
 export declare function readDreamSchedule(person:string,storage?:any):any

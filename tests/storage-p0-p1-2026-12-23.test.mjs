@@ -21,7 +21,6 @@ import {
   writeStoredCustomAssets, __resetAssetStoreForTests,
 } from '../src/assetStore.mjs'
 import { RESTORE_JOURNAL_KEY, clearRestoreCommittedForTests } from '../src/restoreWriteGate.mjs'
-import { DIRECTORY_STATE_KEY, OUTBOX } from '../src/memoryJournal.mjs'
 import { warmupLocalMemory } from '../src/memoryDatabase.mjs'
 import { restoreDreamData } from '../src/dreamStore.mjs'
 import { emotionTurnId, restoreTurnEmotions } from '../src/emotionStore.mjs'
@@ -192,9 +191,9 @@ test('P1 恢复 journal：成功/回滚清 journal，残留 journal 禁写禁备
   await writeLocalState({ version: 2, themePrefs: { theme: 'paper' } }, storage)
 })
 
-test('P1 恢复 journal 同步：梦记/情绪/相册恢复写进 outbox，目录副本不拼代', async () => {
+test('P1 固定目录退役：梦记/情绪/相册恢复照常落盘且不再写 outbox', async () => {
   const storage = resetAll(memStorage())
-  storage.setItem(DIRECTORY_STATE_KEY, JSON.stringify({ binding: 'test', epoch: crypto.randomUUID() }))
+  storage.setItem('ai-home.fixedMemoryDirectory', JSON.stringify({ binding: 'test', epoch: crypto.randomUUID() }))
   const db = await warmupLocalMemory()
   const scope = { workspaceId: 'local', userId: 'local', assistantId: 'assistant-journal', personaVersion: '1' }
   await restoreDreamData({ dreamJobs: [{ ...scope, id: 'job-journal-1', status: 'queued' }] }, db)
@@ -214,16 +213,13 @@ test('P1 恢复 journal 同步：梦记/情绪/相册恢复写进 outbox，目�
     assets: [{ ...scope, id: row.id, data: Buffer.from(png).toString('base64') }],
   }, {}, db)
   const events = await new Promise((resolve, reject) => {
-    const tx = db.transaction(OUTBOX, 'readonly')
-    const req = tx.objectStore(OUTBOX).getAll()
+    const tx = db.transaction('memoryOutbox', 'readonly')
+    const req = tx.objectStore('memoryOutbox').getAll()
     tx.oncomplete = () => resolve(req.result || [])
     tx.onabort = () => reject(tx.error)
   })
-  const tables = new Set(events.map(event => event.table))
-  assert.ok(tables.has('dreamJobs'), '梦记恢复进 journal')
-  assert.ok(tables.has('emotionStates'), '情绪恢复进 journal')
-  assert.ok(tables.has('albums'), '相册恢复进 journal')
-  storage.removeItem(DIRECTORY_STATE_KEY)
+  assert.ok(!events.some(event => event.value?.id === 'job-journal-1'), '退役后恢复不写 outbox')
+  storage.removeItem('ai-home.fixedMemoryDirectory')
 })
 
 test('P1 备份收集原子：收集期间变化重收集，持续变化拒绝出包', async () => {

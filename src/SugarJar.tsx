@@ -1,6 +1,7 @@
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useState,useEffect,type FormEvent} from 'react'
 import {ChatHtmlPreview} from './ChatHtmlPreview'
+import {SugarJarScopeContext} from './sugarJarContext'
 import {writeClipboardText} from './nativeSystem.mjs'
 import {
   readSugarJar,removeSugarCard,saveSugarCard,readUserFavorites,removeUserFavorite,
@@ -99,7 +100,7 @@ export function SugarJar({owner,assistants,onOpenChat,messageExists,userName='�
         {card.authorName?' · '+card.authorName:''}
         {card.partial?' · 选中的一句':''}
         {target&&!exists?' · 原消息已删除，快照还留着':''}</p>
-      {card.kind==='html'?<ChatHtmlPreview source={card.source}/>
+      {card.kind==='html'?<SugarJarScopeContext.Provider value={{assistantId:card.anchor?.assistantId||selected,authorName:card.authorName,canFavorite:false,private:card.private}}><ChatHtmlPreview source={card.source}/></SugarJarScopeContext.Provider>
         :card.kind==='text'?<p className="qj-sugar-text">{card.source}</p>
         :<pre><code>{card.source}</code></pre>}
     </article>})():cards.length?<ul className="qj-sugar-cards">{cards.map(row=><li key={row.id}>

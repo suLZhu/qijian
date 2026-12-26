@@ -305,7 +305,7 @@ test('P1-4 App 接线：exact 墓碑落 state/未知字段 extras/祖先只记�
   assert.match(app, /setChatPool\(normalizePool\(data\.chatPool \?\? null\)\)/, 'chatPool null 落默认池')
   assert.match(app, /if \(exact \|\| 'timeZone' in data\) setTimeZone\(normalizeTimeZone/, 'timeZone 缺席 exact 回默认')
   assert.match(app, /cloudExtrasRef\.current = Object\.fromEntries/, '未知字段收进 extras')
-  assert.match(app, /\{\s*\.\.\.cloudExtrasRef\.current, version: 3,/, 'getSnapshot 带回未知字段且 version 3')
+  assert.match(app, /\{\s*\.\.\.cloudExtrasRef\.current, version: CLOUD_SNAPSHOT_VERSION,/, 'getSnapshot 带回未知字段且 version 为当前快照版')
   assert.match(app, /rememberCloudBase\(repairState\)/, 'repair 祖先记实际 payload')
   assert.match(app, /rememberCloudBase\(uploadState\)/, '首次迁移祖先记实际 payload')
   assert.doesNotMatch(app, /rememberCloudBase\(latestSnapshot\.current\)/, '不再拿 ack 时最新状态当祖先')

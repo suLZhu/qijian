@@ -1,9 +1,8 @@
 import {localDayKey} from './timeContext.mjs'
 import { warmupLocalMemory } from './memoryDatabase.mjs'
 import { MEMORY_SCOPE, memoryScope } from './memorySchema.mjs'
-import { journalStore,journalStores } from './memoryJournal.mjs'
 import {centralAssertNoLeftover} from './centralWriteGate.mjs'
-// journal 禁写（rescan P1-4）：相册普通写入口统一检查；恢复走
+// 写闸（rescan P1-4）：相册普通写入口统一检查；恢复走
 // restoreAlbumSnapshot（恢复自身通道）不受此拦。
 const assertAlbumWritable=action=>centralAssertNoLeftover(typeof localStorage!=='undefined'?localStorage:null,action)
 export const ALBUM_UPDATED='aihome:album-updated'
@@ -81,8 +80,8 @@ export async function addAlbumPhoto(person,blob,{note='',date=localDayKey(),pinn
   if(!validAlbumRow(row))throw Error('照片日期或索引无效')
   db ??= await warmupLocalMemory()
   await new Promise((resolve,reject)=>{
-    const tx=db.transaction(journalStores(['albums','albumAssets']),'readwrite')
-    journalStore(tx,'albums').add(row)
+    const tx=db.transaction(['albums','albumAssets'],'readwrite')
+    tx.objectStore('albums').add(row)
     tx.objectStore('albumAssets').add({...scoped(person,partition),id:row.id,blob})
     tx.oncomplete=resolve
     tx.onabort=()=>reject(tx.error || Error('保存照片失败'))
@@ -94,8 +93,8 @@ export async function editAlbumPhoto(person,id,patch,db,partition){
   assertAlbumWritable('相册编辑')
   db ??= await warmupLocalMemory()
   await new Promise((resolve,reject)=>{
-    const tx=db.transaction(journalStores(['albums']),'readwrite')
-    const store=journalStore(tx,'albums')
+    const tx=db.transaction(['albums'],'readwrite')
+    const store=tx.objectStore('albums')
     const read=store.get([...memoryScope(person,partition),id])
     let failure
     read.onsuccess=()=>{
@@ -122,8 +121,8 @@ export async function purgeAlbumPhoto(person,id,db,partition){
   assertAlbumWritable('相册彻底删除')
   db ??= await warmupLocalMemory()
   await new Promise((resolve,reject)=>{
-    const tx=db.transaction(journalStores(['albums','albumAssets']),'readwrite')
-    const store=journalStore(tx,'albums')
+    const tx=db.transaction(['albums','albumAssets'],'readwrite')
+    const store=tx.objectStore('albums')
     const key=[...memoryScope(person,partition),id]
     const read=store.get(key)
     let failure
@@ -139,37 +138,13 @@ export async function purgeAlbumPhoto(person,id,db,partition){
   })
   notify(person)
 }
-export async function albumPath(row){
-  const scope=JSON.stringify(MEMORY_SCOPE.map(key=>row[key]))
-  return 'albums/assistant-'+(await digestAlbum(new TextEncoder().encode(scope))).slice(0,32)+'/'+row.id+'-'+row.digest+'.'+types[row.mime]
-}
 function encode(bytes){
   let text=''
   for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192))
   return btoa(text)
 }
-export async function fetchAlbumOriginal(bridge,binding,row){
-  const path=await albumPath(row)
-  const encoded=await bridge.readBinary(binding,path)
-  if(!encoded || encoded.length>Math.ceil(ALBUM_LIMIT/3)*4)throw Error('相册原件缺失')
-  const bytes=Uint8Array.from(atob(encoded),char=>char.charCodeAt(0))
-  if(bytes.length!==row.bytes || await digestAlbum(bytes)!==row.digest || !verifiedType(bytes,row.mime))throw Error('相册原件校验失败')
-  return new Blob([bytes],{type:row.mime})
-}
-export async function publishAlbumOriginals(bridge,binding,rows,db){
-  for(const row of new Map(rows.map(row=>[JSON.stringify(MEMORY_SCOPE.map(key=>row[key]).concat(row.id)),row])).values()){
-    const path=await albumPath(row)
-    if(await bridge.hasBinary(binding,path))continue
-    const blob=await albumAsset(row,db)
-    if(!blob)throw Error('私有相册原件不可用')
-    const bytes=new Uint8Array(await blob.arrayBuffer())
-    if(await digestAlbum(bytes)!==row.digest)throw Error('私有相册原件校验失败')
-    await bridge.writeBinary(binding,path,encode(bytes),row.digest)
-  }
-}
-
 // ── 普通完整备份：相册行 + 原件 base64 随整体备份走 ──────────────────
-// 旧实现相册只在固定目录里，普通备份恢复换机整表丢。导出全部行
+// 导出全部行
 // （含回收站 deletedAt 标记，恢复不复活已删照片）与对应原件；
 // 任一原件缺失/校验不过直接抛错，绝不生成缺相册的「完整」备份。
 export async function exportAlbumSnapshot(db){
@@ -243,10 +218,8 @@ export async function restoreAlbumSnapshot(snapshot,{replace=false}={},db){
   }
   db ??= await warmupLocalMemory()
   const run=apply=>new Promise((resolve,reject)=>{
-    // 恢复写入走 journal（P1）：albums 行进 outbox 同步目录副本，
-    // 直写会让副本停在恢复前一代拼代（albumAssets 本地原件不 journal）。
-    const tx=db.transaction(journalStores(['albums','albumAssets']),'readwrite')
-    const albums=journalStore(tx,'albums'),assets=tx.objectStore('albumAssets')
+    const tx=db.transaction(['albums','albumAssets'],'readwrite')
+    const albums=tx.objectStore('albums'),assets=tx.objectStore('albumAssets')
     const readRows=albums.getAll(),readAssets=assets.getAll()
     let result,failure,pending=2
     const start=()=>{

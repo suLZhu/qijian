@@ -131,6 +131,22 @@ export function coreCorruptNotice(person, storage) {
 }
 
 // 身份迁移：已有卡不丢弃迁移其他字段，冲突留清单，标记与卡同类备份
+const IDENTITY_SOURCE_FIELDS = ['callName', 'userName', 'pronoun', 'identity', 'relationship', 'preferences', 'notes']
+function mergeIdentitySources(...sources) {
+  // 按助手逐字段合并多个旧存量源（传入值/镜像键原文/快照字段），
+  // 先到源的非空值优先，后到源只补缺——任一源独有的旧身份字段不丢。
+  const out = {}
+  for (const source of sources) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) continue
+    for (const [person, value] of Object.entries(source)) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+      const row = out[person] ||= {}
+      for (const field of IDENTITY_SOURCE_FIELDS)
+        if (!row[field] && typeof value[field] === 'string' && value[field]) row[field] = value[field]
+    }
+  }
+  return out
+}
 export function ensureIdentityMigrated(userSettings, roomName = '', storage) {
   const store = storageOf(storage)
   const existing = readIdentityCard(store)
@@ -138,11 +154,12 @@ export function ensureIdentityMigrated(userSettings, roomName = '', storage) {
   try { marker = store?.getItem(IDENTITY_MIGRATED_KEY) } catch { marker = null }
   if (marker === '2') return existing
   // userSettings 已冻结为头像兼容层：身份字段从旧存量原文读，避免归一化后丢失。
-  let source = userSettings || {}
-  const hasIdentity = Object.values(source).some(v => v && typeof v === 'object' && (v.callName || v.userName || v.pronoun || v.identity || v.relationship || v.preferences || v.notes))
-  if (!hasIdentity) {
-    try { source = JSON.parse(store?.getItem('ai-home.userSettings') || 'null') || source } catch { /* 保持原样 */ }
-  }
+  // 三源合并：传入值（云快照等未归一化原文）、镜像键原文、本地快照
+  // userSettings 字段——只有其中一份存量时也不丢（接缝 P1-3）。
+  let mirrorRaw = null, snapshotRaw = null
+  try { mirrorRaw = JSON.parse(store?.getItem('ai-home.userSettings') || 'null') } catch { /* 损坏原文保留，迁移不覆盖 */ }
+  try { snapshotRaw = JSON.parse(store?.getItem('ai-home.local.state') || 'null')?.userSettings } catch { /* 同上 */ }
+  const source = mergeIdentitySources(userSettings, mirrorRaw, snapshotRaw)
   const migrated = migrateIdentityFromUserSettings(source, roomName)
   const { card } = mergeIdentityCards(existing, migrated.card)
   let saved
@@ -154,6 +171,23 @@ export function ensureIdentityMigrated(userSettings, roomName = '', storage) {
   }
   try { centralSet(store, IDENTITY_MIGRATED_KEY, '2') } catch { /* 下次再迁，合并幂等 */ }
   return saved
+}
+
+// 镜像写回守卫（接缝 P1-3）：avatar-only 兼容层写回旧键之前先迁移；
+// 迁移未完成（身份卡损坏/写闸拒绝，标记未立）且旧键原文仍带身份
+// 字段时返回 false，调用方不得写回抹掉唯一存量。迁移完成或旧键
+// 本无身份字段时返回 true 照常写。
+export function identityMigratedBeforeMirrorWrite(userSettings, roomName = '', storage) {
+  const store = storageOf(storage)
+  try { ensureIdentityMigrated(userSettings, roomName, store) } catch { /* 下面按标记判定 */ }
+  let marker = null
+  try { marker = store?.getItem(IDENTITY_MIGRATED_KEY) } catch { marker = null }
+  if (marker === '2') return true
+  let raw = null
+  try { raw = JSON.parse(store?.getItem('ai-home.userSettings') || 'null') } catch { return false }
+  const hasIdentity = raw && typeof raw === 'object' && Object.values(raw).some(v =>
+    v && typeof v === 'object' && IDENTITY_SOURCE_FIELDS.some(field => typeof v[field] === 'string' && v[field]))
+  return !hasIdentity
 }
 
 // 夜梦排程搬家：memoryAuto 寄生 → 独立键，旧值迁移一次

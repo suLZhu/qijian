@@ -40,6 +40,8 @@ function tidy(raw){
     ...(typeof raw?.language==='string'&&raw.language?{language:raw.language.slice(0,32)}:{}),
     ...(typeof raw?.authorName==='string'&&raw.authorName?{authorName:raw.authorName.slice(0,80)}:{}),
     ...(raw?.partial?{partial:true}:{}),
+    // L3 来源收藏：只进顾惟自己的罐，普通搜索不命中（chatSearch）。
+    ...(raw?.private?{private:true}:{}),
     ...(anchor?{anchor}:{})}
 }
 export function readSugarJar(storage,owner){

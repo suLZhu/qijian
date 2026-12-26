@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
-import {handleWidgetRequest,widgetStorageKey} from '../widgetContext.mjs'
+import {handleWidgetRequest,readWidgetInitialState,widgetStorageKey} from '../widgetContext.mjs'
 import {normalizeSandboxConfig} from '../sandboxCard.mjs'
 import {normalizeWidgetCommand,normalizeWidgetState,runWidgetJob,type WidgetBridge,type WidgetEventKind,type WidgetJson,type WidgetUpdateCommand} from '../phoneWidgetBridge.mjs'
 import {centralSet} from '../centralWriteGate.mjs'
@@ -20,14 +20,7 @@ function readInteraction(key:string,config:string):CachedInteraction|null{
     return {config,opened:true,at:value.at,command:normalizeWidgetCommand(value.command,'custom')||undefined}
   }catch{return null}
 }
-function readInitialState(person:string,id:string):Record<string,unknown>{
-  try{
-    const saved=JSON.parse(localStorage.getItem(widgetStorageKey(person,id))||'{}')
-    if(!saved||typeof saved!=='object'||Array.isArray(saved))return {}
-    const snapshot=saved.qijianState&&typeof saved.qijianState==='object'&&!Array.isArray(saved.qijianState)?saved.qijianState:{}
-    return {...saved,...snapshot}
-  }catch{return {}}
-}
+const readInitialState=(person:string,id:string)=>readWidgetInitialState(localStorage,person,id)
 
 type WidgetProps={person:string;id:string;state:Record<string,unknown>;onEvent?:WidgetBridge}
 export function CustomSandboxWidget(props:WidgetProps){

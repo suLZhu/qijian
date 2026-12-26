@@ -66,10 +66,13 @@ async function collectBackupPayloadOnce(kindId, people, options = {}) {
     const local=collectBackupLocal(storage,kindId)
     // 冷热分离后大字段在 IndexedDB：导出时叠回完整快照与大镜像键，
     // 备份文件格式与迁移前 100% 同构。读取失败即终止，不出缺项备份。
-    if(localMode&&(kindId==='full'||kindId==='world'||kindId==='chat')) await overlayIdbBackupLocal(local,storage,{allowLeftoverJournal:!!options.allowLeftoverJournal})
-    // overlay 叠的是全部重镜像+完整快照：分项（世界书/聊天）裁回本类，
-    // 文件不夹带聊天/记忆明文（完整备份不裁）。
-    if(kindId==='world'||kindId==='chat'){
+    // 记忆分项同样叠镜像（接缝 P1-4）：旧记忆镜像 spill 到 IDB 后
+    // 只读 localStorage 会静默缺项；快照里的 core/身份分片也靠
+    // overlay 叠回完整快照再裁。按助手记忆备份走同一收集路。
+    if(localMode&&(kindId==='full'||kindId==='world'||kindId==='chat'||kindId==='memory')) await overlayIdbBackupLocal(local,storage,{allowLeftoverJournal:!!options.allowLeftoverJournal})
+    // overlay 叠的是全部重镜像+完整快照：分项（世界书/聊天/记忆）裁回本类，
+    // 文件不夹带其他类明文（完整备份不裁）。
+    if(kindId==='world'||kindId==='chat'||kindId==='memory'){
       const cropped=cropBackupLocalToKind(local,kindId)
       for(const key of Object.keys(local)) if(!Object.hasOwn(cropped,key)) delete local[key]
       Object.assign(local,cropped)

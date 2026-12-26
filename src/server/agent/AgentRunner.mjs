@@ -17,12 +17,45 @@ import { settings as proactiveSettings } from '../../proactive.mjs'
 import { executeToolCall } from './ToolExecutor.mjs'
 import { getAgentRun, finishAgentRun } from './AgentRunStore.mjs'
 import { buildTimeContext, timeContextText, normalizeTimeZone, DEFAULT_TIME_ZONE } from '../../timeContext.mjs'
+import { identityContext, sessionStartContext, applyIdentityCorrection, normalizeIdentityCard } from '../../memoryCore.mjs'
 
 export const MAX_ROUNDS = 5
 
-function buildSystemPrompt(run, displayName) {
+// 与本地同契约（P1-14）：身份卡常驻 + session 简报（lean 封顶，
+// allowL3=false，server 无私密回合）从快照唯一源读；不再是第二套
+// 无身份卡/无 session 的记忆表面。栖间以本地模式为主，server agent
+// 只做任务执行，记忆写回仍走本地 8 工具。
+function readSnapshot(db) {
+  try {
+    const row = db.prepare('SELECT payload FROM app_state WHERE id=1').get()
+    const state = JSON.parse(row?.payload || '{}')
+    return state && typeof state === 'object' ? state : {}
+  } catch { return {} }
+}
+function buildSystemPrompt(run, displayName, db) {
+  const snapshot = db ? readSnapshot(db) : {}
+  let card = normalizeIdentityCard(snapshot.identityCard)
+  let correctionReceipt = ''
+  // 纠正同口径：用户任务文本里的日常纠正句落身份卡并回写快照，
+  // 与本地私聊一致；主动回合的 prompt 不是用户原话，不应用。
+  if (db && run.source !== 'proactive' && typeof run.prompt === 'string') {
+    try {
+      const c = applyIdentityCorrection(card, run.prompt)
+      if (c.applied) {
+        card = c.card; correctionReceipt = c.applied.receipt
+        snapshot.identityCard = card
+        db.prepare('UPDATE app_state SET payload=?,updated_at=? WHERE id=1')
+          .run(JSON.stringify(snapshot), new Date().toISOString())
+      }
+    } catch { /* 纠正落卡失败不阻塞任务，身份卡仍按旧值注入 */ }
+  }
+  const core = snapshot.memoryCore?.[run.assistantId]
+  const session = core ? sessionStartContext(core, { allowL3: false, lean: true }) : ''
   return [
     `【当前扮演角色】你是 ${displayName}（服务端身份 ID：${run.assistantId}）。你正在通过工具助手执行用户交给你的任务，而不是普通闲聊。`,
+    identityContext(card),
+    ...(correctionReceipt ? [`【纠正回执】${correctionReceipt}立即按新称呼，不要再犯。`] : []),
+    ...(session ? [session] : []),
     '【工具使用规则】',
     '1. 只在确实需要时调用工具；每次工具调用会真实执行并被记录，不要编造工具结果。',
     '2. 工具返回 [错误] 时可以换一种方式重试一次，仍失败就如实告诉用户。',
@@ -35,14 +68,9 @@ function buildSystemPrompt(run, displayName) {
 // 用户配置的 IANA 时区存在 app_state 快照的 timeZone 字段；
 // 读取失败或非法时回退到默认 Asia/Shanghai。
 function readTimeZone(db) {
-  try {
-    const row = db.prepare('SELECT payload FROM app_state WHERE id=1').get()
-    const state = JSON.parse(row?.payload || '{}')
-    const tz = typeof state?.timeZone === 'string' ? state.timeZone : ''
-    return tz ? normalizeTimeZone(tz) : DEFAULT_TIME_ZONE
-  } catch {
-    return DEFAULT_TIME_ZONE
-  }
+  const state = readSnapshot(db)
+  const tz = typeof state?.timeZone === 'string' ? state.timeZone : ''
+  return tz ? normalizeTimeZone(tz) : DEFAULT_TIME_ZONE
 }
 
 function usageTotal(target, src) {
@@ -105,7 +133,7 @@ export async function runAgent(ctx, run, { signal, timedOut } = {}) {
       mcpCall: (row, name, args) => ctx.mcpCall(row, name, args),
     })
     const messages = [
-      { role: 'system', content: buildSystemPrompt(run, displayName) },
+      { role: 'system', content: buildSystemPrompt(run, displayName, db) },
       { role: 'user', content: run.prompt },
     ]
     const timeZone = readTimeZone(db)
