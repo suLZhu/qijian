@@ -4032,16 +4032,25 @@ export default function App() {
       }
       deadline.signal.throwIfAborted()
       const messages=buildGameReplyMessages({assistantName:member.name,persona:style,request,recent})
-      // 游戏回复关思考（DeepSeek/MiMo 等）：不让推理链烧满 max_tokens 截断后重试再烧；
-      // 家族参数不被接受（400）时去掉重试一次，与整理生成同一口径。
+      // 与群聊/普通聊天复用流式协议：不要给游戏另塞固定输出预算或采样温度，
+      // 部分订阅/推理网关不支持这些参数，或者推理先耗尽固定预算。
+      // 已知家族的关思考参数不被接受（400）时只去掉该参数重试一次。
       const gameModel=resolveModelConfig(bindings[target]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[target]||{endpoint:'',model:''},vendors)
       const thinkingOff=noThinkingParams(gameModel.model||'')
       const gameTrigger='游戏屋 · '+({travel:'童话旅行',questions:'默契五十问',snacks:'零食铺'}[request.kind])
-      let response=await requestAuxiliaryModel(target,{stream:false,temperature:0.75,max_tokens:1200,...thinkingOff,messages},undefined,gameTrigger,deadline.signal,{timeZone,timeEnabled:false})
+      let response=await requestAuxiliaryModel(target,{stream:true,...thinkingOff,messages},undefined,gameTrigger,deadline.signal,{timeZone,timeEnabled:false})
       if(response.status===400&&Object.keys(thinkingOff).length)
-        response=await requestAuxiliaryModel(target,{stream:false,temperature:0.75,max_tokens:1200,messages},undefined,gameTrigger,deadline.signal,{timeZone,timeEnabled:false})
+        response=await requestAuxiliaryModel(target,{stream:true,messages},undefined,gameTrigger,deadline.signal,{timeZone,timeEnabled:false})
       if(!response.ok)throw Error('游戏回复失败（HTTP '+response.status+'），可以重试')
-      const payload=await response.json();deadline.signal.throwIfAborted()
+      // 部分网关忽略 stream:true 仍回 JSON；保持原 JSON 校验，
+      // SSE 则与聊天共用读取器，保持截断/工具调用等不可落盘。
+      const payload=await (response.headers.get('Content-Type')?.includes('application/json')
+        ?response.json()
+        :readChatStream(response).then(parsed=>{
+          if(!parsed.finishReason)throw Error('游戏回复未完整结束，未记录，请重试')
+          return {choices:[{finish_reason:parsed.finishReason,message:{content:parsed.content,tool_calls:parsed.toolCalls}}]}
+        }))
+      deadline.signal.throwIfAborted()
       if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(localStorage))throw Error('恢复中，游戏回复未记录')
       if(!assistantsRef.current.some(a=>a.id===target))throw Error('助手已移除，游戏回复未记录')
       return extractGameReply(payload)

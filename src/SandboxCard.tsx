@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
-import {buildSandboxDocument,clampInlineHeight,createSandboxFloodGate,parseSandboxMessage,planCommandFlush,sandboxStateKey,SANDBOX_CHANNEL,SANDBOX_MAX_INLINE_HEIGHT,widgetHttpsUrl} from './sandboxCard.mjs'
+import {buildSandboxContainer,clampInlineHeight,createSandboxFloodGate,parseSandboxMessage,planCommandFlush,sandboxStateKey,SANDBOX_CHANNEL,SANDBOX_MAX_INLINE_HEIGHT,widgetHttpsUrl} from './sandboxCard.mjs'
 import {centralSet} from './centralWriteGate.mjs'
 import {openExternalUrl,openWidgetBrowser} from './nativeSystem.mjs'
 import {alertDialog,confirmDialog} from './uiDialog'
@@ -94,14 +94,14 @@ const heightCache=new Map<string,number>()
 // 普通重开/手动刷新无标记，不误伤。
 const BOOT_ID=crypto.randomUUID()
 const ARMED_KEY='ai-home.sandboxArmed'
-const armedCards=new Map<string,number>()
+const armedCards=new Map<string,{at:number;count:number}>()
 let suspectKeys:Set<string>|null=null
 let lastArmPersist=0
-function persistArmed(){
+function persistArmed(force=false){
   const now=Date.now()
-  if(now-lastArmPersist<3000)return
+  if(!force&&now-lastArmPersist<3000)return
   lastArmPersist=now
-  try{centralSet(localStorage,ARMED_KEY,JSON.stringify({boot:BOOT_ID,cards:Object.fromEntries(armedCards)}))}catch{/* 名单写失败只丢隔离，不挡卡片 */}
+  try{centralSet(localStorage,ARMED_KEY,JSON.stringify({boot:BOOT_ID,cards:Object.fromEntries([...armedCards].map(([key,value])=>[key,value.at]))}))}catch{/* 名单写失败只丢隔离，不挡卡片 */}
 }
 function loadSuspects():Set<string>{
   if(suspectKeys)return suspectKeys
@@ -138,13 +138,14 @@ export function SandboxCard(props:SandboxCardProps){
   const frame=useRef<HTMLIFrameElement>(null)
   const [generation,setGeneration]=useState(0)
   const token=useMemo(()=>crypto.randomUUID(),[contentKey,generation])
-  const [height,setHeight]=useState(()=>heightCache.get(contentKey)||180)
+  const armKey=useMemo(()=>sandboxStateKey('',contentKey),[contentKey])
+  const [height,setHeight]=useState(()=>heightCache.get(armKey)||180)
   const [capped,setCapped]=useState(false)
   const [errors,setErrors]=useState<string[]>([])
   const [blocked,setBlocked]=useState<string|null>(null)
   const [dead,setDead]=useState(false)
-  const armKey=useMemo(()=>sandboxStateKey('',contentKey),[contentKey])
   const [paused,setPaused]=useState(()=>loadSuspects().has(armKey))
+  const [armedKey,setArmedKey]=useState<string|null>(null)
   const [fullscreen,setFullscreen]=useState(false)
   const [fill,setFill]=useState(props.fill===true)
   const readyRef=useRef(false)
@@ -156,7 +157,7 @@ export function SandboxCard(props:SandboxCardProps){
   initialStateRef.current=props.initialState
 
   // 内容变化 = 新卡：重置高度/错误/熔断，旧代 token 作废。
-  useEffect(()=>{setHeight(heightCache.get(contentKey)||180);setCapped(false);setErrors([]);setBlocked(null);setDead(false);readyRef.current=false;beatRef.current=Date.now()},[contentKey])
+  useEffect(()=>{setHeight(heightCache.get(armKey)||180);setCapped(false);setErrors([]);setBlocked(null);setDead(false);readyRef.current=false;beatRef.current=Date.now()},[contentKey,armKey])
 
   useLayoutEffect(()=>{
     if(props.fill!==undefined){setFill(props.fill);return}
@@ -215,7 +216,7 @@ export function SandboxCard(props:SandboxCardProps){
     flushCommands()
   },[props.commands,flushCommands])
 
-  const srcDoc=useMemo(()=>buildSandboxDocument({
+  const srcDoc=useMemo(()=>buildSandboxContainer({
     prepared,css,js,token,theme:initialTheme,
     initialState:initialStateRef.current||{},realtime,
   }),[prepared,css,js,token,initialTheme,realtime])
@@ -226,7 +227,8 @@ export function SandboxCard(props:SandboxCardProps){
     let pendingHeight:number|null=null,heightTimer=0
     const applyHeight=(value:number)=>{
       const next=clampInlineHeight(value)
-      heightCache.set(contentKey,next)
+      heightCache.delete(armKey);heightCache.set(armKey,next)
+      if(heightCache.size>100)heightCache.delete(heightCache.keys().next().value!)
       setHeight(next);setCapped(value>SANDBOX_MAX_INLINE_HEIGHT)
     }
     const listen=(event:MessageEvent)=>{
@@ -294,15 +296,18 @@ export function SandboxCard(props:SandboxCardProps){
     }
     window.addEventListener('message',listen)
     return ()=>{active=false;window.clearTimeout(heightTimer);window.removeEventListener('message',listen)}
-  },[token,contentKey,prepared.links,send,fullscreen,flushCommands])
+  },[token,contentKey,armKey,prepared.links,send,fullscreen,flushCommands])
 
   // 武装登记：挂载登记、卸载注销；心跳节拍顺带刷新名单时间。
-  useEffect(()=>{
-    if(paused)return
-    armedCards.set(armKey,Date.now());persistArmed()
-    const timer=setInterval(()=>{armedCards.set(armKey,Date.now());persistArmed()},5000)
-    return ()=>{clearInterval(timer);armedCards.delete(armKey);lastArmPersist=0;persistArmed()}
-  },[armKey,paused])
+  useLayoutEffect(()=>{
+    if(paused||dead){setArmedKey(null);return}
+    // 先真正登记再挂载 iframe；相同卡同时出现时一个卸载不抹掉另一个。
+    const current=armedCards.get(armKey)
+    armedCards.set(armKey,{at:Date.now(),count:(current?.count||0)+1});persistArmed(true)
+    setArmedKey(armKey)
+    const timer=setInterval(()=>{const row=armedCards.get(armKey);if(row){row.at=Date.now();persistArmed()}},5000)
+    return ()=>{clearInterval(timer);const row=armedCards.get(armKey);if(row&&--row.count<=0)armedCards.delete(armKey);persistArmed(true)}
+  },[armKey,paused,dead])
 
   // 死循环熔断（进程隔离时）：可见时心跳停 >7s 判定卡死，卸载 iframe。
   // 同进程冻死由原生看门狗重载 + 上面的隔离名单兜底。
@@ -350,9 +355,9 @@ export function SandboxCard(props:SandboxCardProps){
         <p>这张卡无响应（可能陷入死循环），已暂停以免耗电。</p>
         <button type="button" onClick={reload}>重新加载</button>
       </div>
-      :<iframe key={generation} ref={frame} title={title||'互动卡片'} sandbox="allow-scripts"
+      :armedKey===armKey?<iframe key={generation} ref={frame} title={title||'互动卡片'} sandbox="allow-scripts"
         referrerPolicy="no-referrer" srcDoc={srcDoc}
-        style={fill||fullscreen?undefined:{height}}/>}
+        style={fill||fullscreen?undefined:{height}}/>:null}
     {capped&&!fullscreen&&!fill&&<button type="button" className="qj-sandbox-expand" onClick={()=>setFullscreen(true)}>
       内容较长，全屏展开查看
     </button>}

@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { strict as assert } from 'node:assert'
 import puppeteer from 'puppeteer-core'
-import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'
+import {installSandboxProxy,isSandboxChrome,sandboxAuthorFrame} from './sandbox-proxy.mjs'
 
 // Deterministic local OpenAI-compatible endpoint. The app still uses its
 // real composer, model transport, streaming tool loop and desktop storage.
@@ -315,7 +315,7 @@ try {
   await back()
   await page.click('.mini-canvas-grid button[aria-label="便签联调"]')
   const iframe=await page.waitForSelector(inPhone+' iframe')
-  const sandbox=await iframe.contentFrame()
+  const sandbox=await sandboxAuthorFrame(iframe)
   await sandbox.waitForSelector('[data-input=note]')
   await sandbox.type('[data-input=note]','沙盒照常使用')
   await sandbox.click('[data-action=save]')

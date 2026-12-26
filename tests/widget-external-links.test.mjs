@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {widgetHttpsUrl,widgetLinkMessage} from '../src/sandboxCard.mjs'
+import {widgetHttpsUrl,parseSandboxMessage} from '../src/sandboxCard.mjs'
 
 test('external widget destinations require an absolute standard HTTPS URL without credentials',()=>{
   assert.equal(widgetHttpsUrl('https://example.test:443/login?q=test'), 'https://example.test/login?q=test')
@@ -11,9 +11,11 @@ test('external widget destinations require an absolute standard HTTPS URL withou
 test('widget messages can reference declared destinations only from the current sandbox',()=>{
   const source={},token='test',urls=['https://example.test/login']
   const data={channel:'qijian-sandbox-v2',kind:'link',token,index:0,url:'https://other.test/'}
-  assert.equal(widgetLinkMessage({source,origin:'null',data},source,token,urls),urls[0])
-  assert.equal(widgetLinkMessage({source:{},origin:'null',data},source,token,urls),null)
-  assert.equal(widgetLinkMessage({source,origin:'https://app.test',data},source,token,urls),null)
-  assert.equal(widgetLinkMessage({source,origin:'null',data:{...data,token:'wrong'}},source,token,urls),null)
-  for(const index of [-1,1,'0',0.5])assert.equal(widgetLinkMessage({source,origin:'null',data:{...data,index}},source,token,urls),null)
+  assert.deepEqual(parseSandboxMessage({source,origin:'null',data},source,token),{kind:'link',index:0})
+  assert.equal(urls[parseSandboxMessage({source,origin:'null',data},source,token).index],urls[0])
+  assert.equal(parseSandboxMessage({source:{},origin:'null',data},source,token),null)
+  assert.equal(parseSandboxMessage({source,origin:'https://app.test',data},source,token),null)
+  assert.equal(parseSandboxMessage({source,origin:'null',data:{...data,token:'wrong'}},source,token),null)
+  assert.equal(urls[parseSandboxMessage({source,origin:'null',data:{...data,index:1}},source,token).index],undefined)
+  for(const index of [-1,24,'0',0.5])assert.equal(parseSandboxMessage({source,origin:'null',data:{...data,index}},source,token),null)
 })

@@ -47,6 +47,10 @@
 .rich-text .qj-syntax-string{color:var(--qj-mood-ok,var(--ok))}
 .rich-text .qj-syntax-number{color:var(--qj-mood-warning,var(--warning))}
 .qj-html-preview{margin-block:var(--space-2);min-inline-size:0;color:var(--text-primary)}
+/* 纯卡片不需要第二圈消息描边；带普通文字/思考/工具的气泡仍按主题显示。 */
+:is(.qj-chat .qj-message.from .qj-ai-bubble,.qj-circle-message:not(.is-mine)>div>.qj-circle-bubble):has(>.qj-html-only:only-child){padding:0;border:0;outline:0;background:transparent;box-shadow:none}
+.qj-html-only>.qj-html-preview:first-child{margin-block-start:0}
+.qj-html-only>.qj-html-preview:last-child{margin-block-end:0}
 .qj-html-preview-foot{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;margin-block-start:2px}
 .qj-html-preview-foot>button{border:0;background:transparent;color:var(--text-secondary);font:inherit;font-size:var(--type-caption);cursor:pointer;padding:4px 2px}
 .rich-text .qj-html-preview details{padding:0;margin:0;background-color:var(--transparent);border:0;border-radius:var(--radius-none)}

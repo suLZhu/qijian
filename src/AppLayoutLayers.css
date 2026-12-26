@@ -219,8 +219,8 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 
 
 /* Theme packs may paint stitching without changing bubble geometry or hit areas. */
-:is(.qj-chat:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only),
-    .qj-circle-message:not(.is-mine)>div>:is(p,.qj-circle-tool-bubble,.qj-circle-bubble):not([data-circle-bare]),.qj-chat .qj-message.from .qj-voice-only .qj-voice-button){
+:is(.qj-chat:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(>.qj-html-only:only-child)),
+    .qj-circle-message:not(.is-mine)>div>:is(p,.qj-circle-tool-bubble,.qj-circle-bubble):not([data-circle-bare]):not(:has(>.qj-html-only:only-child)),.qj-chat .qj-message.from .qj-voice-only .qj-voice-button){
   outline:var(--border-width) var(--bubble-stitch,none) var(--bubble-stitch-ai,var(--divider-color));
   outline-offset:calc(-1 * var(--space-1));
 }
@@ -248,13 +248,13 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 .qj-preview[data-theme-paper=profile]{--page-paper:var(--paper-profile)}
 
 /* Two ink stitches, opt-in and independent of bubble fill. No marks on attachments. */
-.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(img)) {
+.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(>.qj-html-only:only-child)):not(:has(img)) {
   --stitch-ink:var(--bubble-stitch-ai,var(--divider-color)); position:relative;
 }
 :is(.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine :is(.qj-message-content>:is(p,.qj-user-sticker-bubble),.qj-user-voice-text)) {
   --stitch-ink:var(--bubble-stitch-me,var(--divider-color)); position:relative;
 }
-:is(.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(img)),
+:is(.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(>.qj-html-only:only-child)):not(:has(img)),
     .qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine :is(.qj-message-content>:is(p,.qj-user-sticker-bubble),.qj-user-voice-text))::after {
   content:"";position:absolute;pointer-events:none;inline-size:var(--space-3);block-size:var(--border-width);
   inset-block-start:0;inset-inline-start:var(--space-1);background:linear-gradient(90deg,var(--stitch-ink) 0 38%,transparent 38% 61%,var(--stitch-ink) 61%);transform:rotate(-12deg);

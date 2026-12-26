@@ -4,6 +4,7 @@ import {spawn} from 'node:child_process'
 import {setTimeout as delay} from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
+import {sandboxAuthorFrame} from './sandbox-proxy.mjs'
 
 const port=4196
 const origin='http://127.0.0.1:'+port
@@ -81,7 +82,7 @@ try{
   assert.equal(await page.$$eval('.qj-message.mine',rows=>rows.length),1)
   await send('显示一份网页、表格和高亮')
   await page.waitForSelector(iframe)
-  const frame=await (await page.$(iframe)).contentFrame()
+  const frame=await sandboxAuthorFrame(await page.$(iframe))
   await frame.waitForSelector('h1')
   assert.equal(await frame.$eval('h1',el=>el.textContent),'可视化卡片')
   assert.equal(await frame.$eval('h1',el=>getComputedStyle(el).color),'rgb(0, 128, 128)')

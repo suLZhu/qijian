@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {buildSandboxDocument,clampInlineHeight,normalizeSandboxConfig,parseSandboxMessage,sandboxStateKey,SANDBOX_MAX_INLINE_HEIGHT} from '../src/sandboxCard.mjs'
+import {buildSandboxContainer,buildSandboxDocument,clampInlineHeight,normalizeSandboxConfig,parseSandboxMessage,sandboxStateKey,SANDBOX_MAX_INLINE_HEIGHT} from '../src/sandboxCard.mjs'
 
 const prepared={html:'<button onclick="go()">点我</button>',styles:[],scripts:[{code:'function go(){}',type:''}],links:[]}
 
@@ -50,4 +50,14 @@ test('微件配置限额放宽到普通小应用量级，损坏仍抛错不冒�
   assert.equal(config.js.length,15000)
   assert.throws(()=>normalizeSandboxConfig(null))
   assert.throws(()=>normalizeSandboxConfig({html:'<p>x</p>',js:'x'.repeat(20001)}))
+})
+
+test('外层可信沙盒禁止子卡自行导航，并保持消息来源隔离',()=>{
+  const doc=buildSandboxContainer({prepared,token:'tok',theme:{},initialState:{}})
+  assert.ok(doc.includes("frame-src 'none'"))
+  assert.ok(doc.includes('sandbox="allow-scripts"'))
+  assert.ok(doc.includes('e.source===child.contentWindow&&e.origin==="null"'))
+  assert.ok(doc.includes('e.source===parent'))
+  assert.ok(doc.includes('m.token!==token'))
+  assert.ok(!doc.includes('<button onclick="go()">'))
 })

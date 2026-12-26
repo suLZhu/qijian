@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {setTimeout as delay} from 'node:timers/promises'
 import puppeteer from 'puppeteer-core'
-import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'
+import {installSandboxProxy,isSandboxChrome,sandboxAuthorFrame} from './sandbox-proxy.mjs'
 const port=4198
 const origin='http://127.0.0.1:'+port
 const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:'inherit'})
@@ -95,7 +95,7 @@ try{
   assert.equal((await page.$$('#phone .qj-gomoku-bar button')).length,1)
   assert.notEqual(await page.evaluate(()=>window.widgetFixture.cache().gomokuV1.whiteFailed),true)
 
-  const customFrame=async()=> (await (await page.waitForSelector('#sandbox iframe')).contentFrame())
+  const customFrame=async()=> sandboxAuthorFrame(await page.waitForSelector('#sandbox iframe'))
   let sandbox=await customFrame()
   await sandbox.click('[data-action=tap]')
   assert.equal((await events()).filter(row=>row.game==='custom').length,0,'No private payload may be forwarded before scoped consent')

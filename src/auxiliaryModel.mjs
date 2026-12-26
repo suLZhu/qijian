@@ -1,3 +1,4 @@
+import {observeChatStreamUsage} from './chatStream.mjs'
 import {routeInfoFromError,readHttpErrorDetail} from './chatHttpError.mjs'
 // 为非流式辅助模型请求记录真实回包用量；诊断只保留角色与参数，不保存对话或记忆正文。
 import { summarizeRouteReport } from './routeFallback.mjs'
@@ -30,12 +31,18 @@ export async function observeAuxiliaryRequest({ storage, person, trigger, body, 
     response = await request()
     const actual = identify(response)
     if (response.ok && actual.known !== false) {
-      const data = await response.clone().json().catch(() => null)
-      const usage = data?.usage || {}
-      recordMediaUsage(storage, person, { at:new Date().toISOString(), model:actual.model || '', vendorId:actual.vendorId || '', vendor:actual.vendor || '', site:actual.site || '', subscription:!!actual.subscription, promptTokens:usage.prompt_tokens ?? usage.input_tokens, completionTokens:usage.completion_tokens ?? usage.output_tokens, kind:/整理|画像/.test(trigger||'')?'organize':/夜梦/.test(trigger||'')?'dream':'auxiliary', trigger:trigger||'', cachedTokens:usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens ?? usage.cached_tokens ?? usage.prompt_cache_hit_tokens ?? usage.cache_hit_tokens ?? usage.cached_input_tokens, cacheReadTokens:usage.cache_read_input_tokens })
+      const record=usage=>recordMediaUsage(storage, person, { at:new Date().toISOString(), model:actual.model || '', vendorId:actual.vendorId || '', vendor:actual.vendor || '', site:actual.site || '', subscription:!!actual.subscription, promptTokens:usage.prompt_tokens ?? usage.input_tokens, completionTokens:usage.completion_tokens ?? usage.output_tokens, kind:/整理|画像/.test(trigger||'')?'organize':/夜梦/.test(trigger||'')?'dream':'auxiliary', trigger:trigger||'', cachedTokens:usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens ?? usage.cached_tokens ?? usage.prompt_cache_hit_tokens ?? usage.cache_hit_tokens ?? usage.cached_input_tokens, cacheReadTokens:usage.cache_read_input_tokens })
+      if(body.stream&&/text\/event-stream/i.test(response.headers?.get?.('Content-Type')||'')){
+        // 真流式由既有 readChatStream 在接收实际 usage 帧后统一入账，
+        // 不等待另一个 clone 到 EOF，否则未关连接的代理会一直卡住入口。
+        observeChatStreamUsage(response,record)
+      }else{
+        const data=await response.clone().json().catch(()=>null)
+        record(data?.usage||{})
+      }
     }
     try {
-      const log = buildDiagSnapshot({assistantId:person,trigger,provider:actual.vendor,submittedToolCount:Array.isArray(body.tools)?body.tools.length:undefined,requestBody:{model:actual.model || '',stream:false,messages:body.messages.map(m=>({role:m.role}))}})
+      const log = buildDiagSnapshot({assistantId:person,trigger,provider:actual.vendor,submittedToolCount:Array.isArray(body.tools)?body.tools.length:undefined,requestBody:{model:actual.model || '',stream:!!body.stream,messages:body.messages.map(m=>({role:m.role}))}})
       log.elapsedMs = Date.now() - started
       log.outcome = response.ok ? '成功' : '失败'
       if(actual.routeTrace)log.routeTrace=actual.routeTrace
@@ -57,7 +64,7 @@ export async function observeAuxiliaryRequest({ storage, person, trigger, body, 
     return response
   } catch (error) {
     try {
-      const log = buildDiagSnapshot({assistantId:person,trigger,requestBody:{model:'',stream:false,messages:body.messages.map(m=>({role:m.role}))}})
+      const log = buildDiagSnapshot({assistantId:person,trigger,requestBody:{model:'',stream:!!body.stream,messages:body.messages.map(m=>({role:m.role}))}})
       log.elapsedMs = Date.now() - started
       log.outcome = '失败'
       log.error = '网络或响应异常'

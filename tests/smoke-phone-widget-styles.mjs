@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {setTimeout as sleep} from 'node:timers/promises'
 import puppeteer from 'puppeteer-core'
-import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'
+import {installSandboxProxy,isSandboxChrome,sandboxAuthorFrame} from './sandbox-proxy.mjs'
 
 const port=process.env.CHROME_WIDGET_PORT||'5208'
 const origin='http://127.0.0.1:'+port
@@ -26,7 +26,7 @@ try{
       const element=await page.waitForSelector('.phone-custom-widget iframe')
       assert.equal(await element.evaluate(e=>e.getAttribute('sandbox')),'allow-scripts')
       assert.equal(await element.evaluate(e=>e.contentDocument),null)
-      const frame=await element.contentFrame()
+      const frame=await sandboxAuthorFrame(element)
       await frame.waitForSelector('h2.title',{timeout:7000})
       const styles=await frame.evaluate(()=>{
         const style=(selector,pseudo)=>getComputedStyle(document.querySelector(selector),pseudo)
@@ -42,7 +42,7 @@ try{
       await frame.waitForFunction(()=>document.querySelector('[data-output="saved"]').textContent==='甲的数据')
       await page.evaluate(()=>window.switchWidgetOwner())
       const nextElement=await page.waitForSelector('.phone-custom-widget iframe')
-      const nextFrame=await nextElement.contentFrame()
+      const nextFrame=await sandboxAuthorFrame(nextElement)
       await nextFrame.waitForFunction(()=>document.querySelector('[data-output="saved"]')?.textContent==='乙的数据')
       assert.notEqual(frame,nextFrame,'同 ID 同样式也不能跨助手复用沙盒')
       console.log('Phone widget styles and isolated per-assistant worker: PASS at',width)

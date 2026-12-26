@@ -57,13 +57,6 @@ export function parseSandboxMessage(event,source,token){
   }
 }
 
-// 链接消息只带序号，微件运行时永远拿不到/给不出 URL；打开前宿主确认。
-export function widgetLinkMessage(event,source,token,links){
-  const message=parseSandboxMessage(event,source,token)
-  if(!message||message.kind!=='link'||message.index>=links.length)return null
-  return links[message.index]
-}
-
 export function clampInlineHeight(height){
   if(!Number.isFinite(height))return SANDBOX_MIN_HEIGHT
   return Math.max(SANDBOX_MIN_HEIGHT,Math.min(Math.ceil(height),SANDBOX_MAX_INLINE_HEIGHT))
@@ -353,4 +346,21 @@ export function buildSandboxDocument({prepared,css='',js='',token,theme={},initi
     +(prepared?.html||'')
     +scripts+widgetJs
     +'</body></html>'
+}
+
+// 可信容器只做浏览器强制的导航边界，不保存任何业务数据。
+// frame-src 'none' 允许初始 srcdoc，却阻断其后该子框自行导航到网络地址；
+// 普通网页浏览器仍可使用独立 WebBrowser，不受此局部 CSP 影响。
+export function buildSandboxContainer(input){
+  const content=buildSandboxDocument(input),token=encode(input.token),channel=encode(SANDBOX_CHANNEL)
+  return '<!doctype html><html><head><meta charset="utf-8">'
+    +'<meta http-equiv="Content-Security-Policy" content="'+CSP+'">'
+    +'<style>html,body,iframe{margin:0;width:100%;height:100%;padding:0;border:0;overflow:hidden}iframe{display:block}</style></head>'
+    +'<body><iframe title="卡片内容" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe><script>(function(){'
+    +'var child=document.querySelector("iframe"),token='+token+',channel='+channel+';'
+    +'window.addEventListener("message",function(e){var m=e.data;if(!m||m.channel!==channel||m.token!==token)return;'
+    +'if(e.source===child.contentWindow&&e.origin==="null")parent.postMessage(m,"*");'
+    +'else if(e.source===parent)child.contentWindow.postMessage(m,"*");});'
+    +'document.addEventListener("securitypolicyviolation",function(e){if(e.violatedDirective==="frame-src")parent.postMessage({channel:channel,token:token,kind:"blocked",message:"已拦截卡片自行导航；外部网页必须经宿主确认。"},"*");});'
+    +'child.srcdoc='+encode(content)+';})();</script></body></html>'
 }

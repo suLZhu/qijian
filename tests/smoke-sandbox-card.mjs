@@ -6,7 +6,7 @@ import {spawn} from 'node:child_process'
 import {mkdirSync} from 'node:fs'
 import {setTimeout as delay} from 'node:timers/promises'
 import puppeteer from 'puppeteer-core'
-import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'
+import {installSandboxProxy,isSandboxChrome,sandboxAuthorFrame} from './sandbox-proxy.mjs'
 
 const origin='http://127.0.0.1:5217'
 const vite=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5217','--strictPort'],{stdio:'inherit'})
@@ -29,7 +29,7 @@ try{
     const element=await page.waitForSelector(selector+' iframe')
     assert.equal(await element.evaluate(node=>node.getAttribute('sandbox')),'allow-scripts','只给 allow-scripts')
     assert.equal(await element.evaluate(node=>node.contentDocument),null,'不透明源，宿主也读不进')
-    return element.contentFrame()
+    return sandboxAuthorFrame(element)
   }
   await page.goto(origin+'/tests/browser/sandbox-card.html',{waitUntil:'load'})
 
@@ -122,6 +122,27 @@ try{
     await page.screenshot({path:dir+'flower-error.png'})
     console.log('SHOTS',dir)
   }
+
+  // 双助手同一 HTML：换助手必须重建卡片，不能继续前一个助手的 JS 状态。
+  await page.click('#switch-owner')
+  frame=await frameOf('#ordinary-card')
+  await frame.waitForFunction(()=>document.querySelector('#count')?.textContent==='0')
+  await frame.click('#patrol')
+  await frame.waitForFunction(()=>document.querySelector('#count')?.textContent==='1')
+  await delay(600)
+  await page.click('#switch-owner')
+  frame=await frameOf('#ordinary-card')
+  await frame.waitForFunction(()=>document.querySelector('#count')?.textContent==='2')
+  console.log('PASS assistant scope isolation')
+
+  // 作者 iframe 自行导航不得发出请求，目标是本地的无敏感数据探针。
+  const navRequests=[]
+  page.on('request',request=>{if(request.url().includes('/__qj_local_nav_probe'))navRequests.push(request.url())})
+  frame=await frameOf('#navigation-card')
+  await frame.click('#nav')
+  await page.waitForFunction(()=>document.querySelector('#navigation-card .qj-sandbox-blocked')?.textContent.includes('已拦截'))
+  assert.deepEqual(navRequests,[])
+  console.log('PASS author iframe navigation blocked before network')
 
   // 8 看门狗重载隔离：模拟原生标记，上一代武装卡先暂停、点运行才跑
   await page.goto(origin+'/tests/browser/sandbox-card.html',{waitUntil:'load'})

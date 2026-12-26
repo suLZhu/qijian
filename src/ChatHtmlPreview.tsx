@@ -15,9 +15,15 @@ import {QjChevron} from './icons'
 export function ChatHtmlPreview({source}:{source:string}){
   const scope=useContext(SugarJarScopeContext)
   const owner=scope?.assistantId||null
+  const id=useMemo(()=>sandboxStateKey(owner,source),[owner,source])
+  // 与自定义微件一样，换助手/内容必须换 React 实例和 iframe，不能复用旧 JS 状态。
+  return <ChatHtmlCard key={id} source={source} id={id}/>
+}
+function ChatHtmlCard({source,id}:{source:string;id:string}){
+  const scope=useContext(SugarJarScopeContext)
+  const owner=scope?.assistantId||null
   const [saved,setSaved]=useState<{source:string;message:string}|null>(null)
   const person=owner||'shared-preview'
-  const id=useMemo(()=>sandboxStateKey(owner,source),[owner,source])
   const legacy=useMemo(()=>owner?{person:'shared-preview',id:sandboxStateKey(null,source)}:undefined,[owner,source])
   const initialState=useMemo(()=>readWidgetInitialState(localStorage,person,id,legacy),[person,id,legacy])
   const code=useMemo(()=>highlightedCode(source,'html'),[source])

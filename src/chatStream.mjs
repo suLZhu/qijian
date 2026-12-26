@@ -8,6 +8,12 @@ import {readStreamChunkWithIdleTimeout,BACKGROUND_STREAM_IDLE_MS} from './backgr
 
 export const STREAM_PAINT_MS = 90
 
+// 辅助模型响应与同一条读流路径共用实际 usage 帧，不 clone 提前耗尽 SSE。
+const streamUsageObservers=new WeakMap()
+export function observeChatStreamUsage(response, onUsage){
+  streamUsageObservers.set(response,onUsage)
+}
+
 // 90ms 节流上屏：高频增量只记最新值，到点刷一次；flush 立即刷
 // （流结束/停止时把尾巴补上），cancel 丢弃待刷（回合已收尾）。
 export function createStreamPainter(flush,{
@@ -77,6 +83,10 @@ function jsonFrame(data){
  */
 export async function readChatStream(response,{onDelta,onChunk}={}){
   if(!response?.body)throw new Error('当前浏览器未提供流式响应读取能力')
+  const usageObserver=streamUsageObservers.get(response)
+  streamUsageObservers.delete(response)
+  let usage={}
+  try {
   const contentCleanup=createStreamCleanup()
   const reasoningCleanup=createStreamCleanup()
   const streamEnd=createChatStreamEndTracker()
@@ -86,6 +96,7 @@ export async function readChatStream(response,{onDelta,onChunk}={}){
   const calls={}
   const applyChunk=chunk=>{
     if(chunk?.error)throw new Error(typeof chunk.error==='string'?chunk.error:chunk.error.message||'模型输出中断')
+    if(usageObserver&&chunk?.usage&&typeof chunk.usage==='object')usage={...usage,...chunk.usage}
     onChunk?.(chunk)
     const finish=chunk.choices?.[0]?.finish_reason??chunk.choices?.[0]?.finishReason
     if(typeof finish==='string'&&finish)finishReason=finish
@@ -173,4 +184,7 @@ export async function readChatStream(response,{onDelta,onChunk}={}){
   }
   const toolCalls=Object.keys(calls).map(k=>calls[Number(k)]).filter(c=>c.id&&c.function.name)
   return {content,reasoning,toolCalls,finishReason}
+  } finally {
+    try{usageObserver?.(usage)}catch{/* 用量落盘不影响回复 */}
+  }
 }

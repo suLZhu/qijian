@@ -58,6 +58,7 @@ const tall='<title>长卡样本</title><p>长内容整体展开，不在框内�
   +Array.from({length:30},(_,i)=>'<p>第 '+(i+1)+' 行巡逻记录，狐狸路过花园、厨房和窗台，一切安好。</p>').join('')
 
 function App(){
+  const [owner,setOwner]=React.useState('fox-owner')
   if(params.get('loop'))return React.createElement('div',{className:'qj-preview',style:{...vars,padding:12,background:'var(--page-bg)',minHeight:'100dvh'}},
     React.createElement(UiDialogHost),
     React.createElement('div',{id:'loop-card'},React.createElement(ChatHtmlPreview,{source:loop})))
@@ -67,16 +68,18 @@ function App(){
     React.createElement(UiDialogHost),
     React.createElement('header',{style:{display:'flex',alignItems:'center',gap:10,padding:'12px 16px',borderBottom:'1px solid var(--divider)'}},
       React.createElement('b',{style:{fontSize:16}},'晏未晞'),
-      React.createElement('span',{style:{color:'var(--text-secondary)',fontSize:12}},'值班中')),
+      React.createElement('span',{style:{color:'var(--text-secondary)',fontSize:12}},'值班中'),
+      React.createElement('button',{id:'switch-owner',onClick:()=>setOwner(o=>o==='fox-owner'?'other-owner':'fox-owner')},'切换助手')),
     React.createElement('main',{style:{padding:'14px 14px 90px',display:'grid',gap:14,maxWidth:560,margin:'0 auto'}},
       React.createElement('div',{style:{justifySelf:'end',background:'var(--bubble-user)',borderRadius:20,padding:'9px 14px',maxWidth:'80%'}},'给我弄个能点的值班室'),
       React.createElement('div',null,'好，这次按钮是真的能点的，状态也会记着。'),
-      React.createElement(SugarJarScopeContext.Provider,{value:'fox-owner'},
+      React.createElement(SugarJarScopeContext.Provider,{value:{assistantId:owner}},
         React.createElement('div',{id:'ordinary-card'},React.createElement(RichText,{text:ordinary,previewHtml:true}))),
       React.createElement('div',null,'旧的那张双按钮签到卡也不用改，照样活：'),
       React.createElement('div',{id:'legacy-card',className:'chat-widget',open:true,style:{inlineSize:'100%'}},
         React.createElement(CustomSandboxWidget,{person:'fox-owner',id:'duty-legacy',state:{title:'值班签到',...legacy}})),
       React.createElement('div',{id:'broken-card'},React.createElement(ChatHtmlPreview,{source:broken})),
+      React.createElement('div',{id:'navigation-card'},React.createElement(ChatHtmlPreview,{source:`<button id="nav" onclick="location.href='/__qj_local_nav_probe?marker=FAKE_ONLY'">导航探针</button>`})),
       React.createElement('div',{id:'tall-card'},React.createElement(ChatHtmlPreview,{source:tall})),
     ),
     React.createElement('footer',{style:{position:'fixed',left:0,right:0,bottom:0,padding:'10px 14px calc(10px + env(safe-area-inset-bottom))',background:'var(--page-bg)'}},

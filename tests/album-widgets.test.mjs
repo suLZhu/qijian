@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
 import {addAlbumPhoto,editAlbumPhoto,listAlbum,albumAsset} from '../src/albumStore.mjs'
-import {albumChatContext,handleWidgetRequest,widgetMessage,widgetStorageKey} from '../src/widgetContext.mjs'
-import {buildSandboxDocument,normalizeSandboxConfig} from '../src/sandboxCard.mjs'
+import {albumChatContext,handleWidgetRequest,widgetStorageKey} from '../src/widgetContext.mjs'
+import {buildSandboxDocument,normalizeSandboxConfig,parseSandboxMessage} from '../src/sandboxCard.mjs'
 import {warmupLocalMemory} from '../src/memoryDatabase.mjs'
 // 测试夹具：普通网页写法（不再从生产代码借旧 data-action 协议样本）。
 const sampleWidget=Object.freeze({
@@ -48,10 +48,10 @@ test('固定目录退役后相册写入不再进 outbox（接缝 P1-7）',async(
 test('微件消息来源和授权必须匹配，KV 按实例与助手隔离并限额',async()=>{
   const frame={},other={}
   const data={channel:'qijian-sandbox-v2',kind:'request',token:'token',id:1,op:'context'}
-  assert.equal(widgetMessage({source:frame,origin:'null',data},frame,'token'),data)
-  assert.equal(widgetMessage({source:other,origin:'null',data},frame,'token'),null)
-  assert.equal(widgetMessage({source:frame,origin:'https://other.test',data},frame,'token'),null)
-  assert.equal(widgetMessage({source:frame,origin:'null',data},frame,'different'),null)
+  assert.equal(parseSandboxMessage({source:frame,origin:'null',data},frame,'token'),data)
+  assert.equal(parseSandboxMessage({source:other,origin:'null',data},frame,'token'),null)
+  assert.equal(parseSandboxMessage({source:frame,origin:'https://other.test',data},frame,'token'),null)
+  assert.equal(parseSandboxMessage({source:frame,origin:'null',data},frame,'different'),null)
   const a={person:'a',id:'first'}
   await assert.rejects(handleWidgetRequest(data,a),/未授权/)
   const read=async()=>({emotion:null,memories:['摘要'],dream:{nonFactual:true},album:{secret:true}})

@@ -36,11 +36,6 @@ export async function readWidgetContext(person,partition){
 const encoder=new TextEncoder()
 const bytes=text=>encoder.encode(text).byteLength
 const VALUE_BYTES=64*1024, WIDGET_BYTES=160*1024
-export function widgetMessage(event,source,token){
-  const data=event.data
-  return source&&event.source===source&&event.origin==='null'&&data?.channel==='qijian-sandbox-v2'&&data.kind==='request'&&data.token===token &&
-    typeof data.id==='number'&&Number.isSafeInteger(data.id)&&['context','get','set'].includes(data.op) ? data : null
-}
 // 单一状态源：桶里只存一份 qijianState 快照对象，qijian.state/
 // setState 与 qijian.get/set 读写同一份（桥内 state 与此快照同步）。
 // 旧桶顶层键（旧 get/set 直写）兼容读：快照优先、顶层兜底，下一次

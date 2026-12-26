@@ -166,4 +166,4 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
 
 export const RichText=memo(function RichText({text,previewHtml=false,stickerSources,softWrap}:StickerTextProps&{previewHtml?:boolean}){
   const parts=useMemo(()=>previewHtml?partitionHtmlPreviews(text):[{kind:'markdown',text}],[text,previewHtml])
-  return <div className="rich-text">{parts.map(({kind,text},index)=>kind==='preview'?<ChatHtmlPreview key={index} source={text}/>:<MarkdownFragment key={index} text={text} stickerSources={stickerSources} softWrap={softWrap}/>)}</div>})
+  return <div className={'rich-text'+(parts.every(part=>part.kind==='preview')?' qj-html-only':'')}>{parts.map(({kind,text},index)=>kind==='preview'?<ChatHtmlPreview key={index} source={text}/>:<MarkdownFragment key={index} text={text} stickerSources={stickerSources} softWrap={softWrap}/>)}</div>})

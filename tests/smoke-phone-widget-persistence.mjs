@@ -3,7 +3,7 @@ import {strict as assert} from 'node:assert'
 import {spawn} from 'node:child_process'
 import {setTimeout as delay} from 'node:timers/promises'
 import puppeteer from 'puppeteer-core'
-import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'
+import {installSandboxProxy,isSandboxChrome,sandboxAuthorFrame} from './sandbox-proxy.mjs'
 
 const origin='http://127.0.0.1:5211'
 const vite=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5211','--strictPort'],{stdio:'inherit'})
@@ -28,7 +28,7 @@ try{
   const opaqueFrame=async()=>{
     const element=await page.waitForSelector('.phone-custom-widget iframe')
     assert.equal(await element.evaluate(node=>node.contentDocument),null)
-    return await element.contentFrame()
+    return sandboxAuthorFrame(element)
   }
   const waitOutput=async(frame,key,value)=>{
     try{await frame.waitForFunction((key,value)=>document.querySelector('[data-output="'+key+'"]')?.textContent===value,{timeout:5000},key,value)}
