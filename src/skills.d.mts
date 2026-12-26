@@ -15,3 +15,7 @@ export function saveSkills(person: string, list: unknown, storage?: Storage | nu
 export function parseSkillMarkdown(text: string): { name: string; description: string; instructions: string }
 export function enabledSkillsBlock(list: unknown, budget?: number): string
 export declare const validSkillsShape: (value: unknown) => boolean
+
+export const SKILL_READ_TOOL:string
+export function skillReadSchema():{type:string;function:{name:string;description:string;parameters:unknown}}
+export function readEnabledSkill(list:unknown,args?:Record<string,unknown>):any

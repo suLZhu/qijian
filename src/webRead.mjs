@@ -149,8 +149,9 @@ export async function fetchPublic(rawUrl, { fetchImpl, resolveHost, signal, acce
   let url = assertPublicUrl(rawUrl)
   for (let hop = 0; hop <= 5; hop++) {
     if (resolveHost && !isIpLiteral(url.hostname)) {
-      const ips = await resolveHost(url.hostname).catch(() => null)
-      if (Array.isArray(ips) && ips.some(ip => isPrivateIp(ip))) {
+      const ips = await resolveHost(url.hostname).catch(() => {throw new Error('网页域名解析失败，已停止读取')})
+      if (!Array.isArray(ips)||!ips.length) throw new Error('网页域名解析无结果，已停止读取')
+      if (ips.some(ip => isPrivateIp(ip))) {
         throw new Error('已拦截：' + url.hostname + ' 解析到内网地址 ' + ips.join(','))
       }
     }
@@ -163,26 +164,42 @@ export async function fetchPublic(rawUrl, { fetchImpl, resolveHost, signal, acce
     try {
       response = await fetchImpl(url.href, {
         method: 'GET', redirect: 'manual', signal: linked ? linked.signal : controller.signal,
-        headers: { accept, 'user-agent': 'Mozilla/5.0 (compatible; QijianReader/1.0)', 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' },
+        credentials:'omit', headers: { accept, 'user-agent': 'Mozilla/5.0 (compatible; QijianReader/1.0)', 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' },
       })
-    } finally { clearTimeout(timer); linked?.dispose() }
     const location = response.headers?.get?.('location')
     if (response.status >= 300 && response.status < 400 && location) {
+      await response.body?.cancel().catch(()=>{})
       if (hop === 5) throw new Error('重定向次数过多，已停止')
       url = assertPublicUrl(new URL(location, url).href) // 重定向跳内网在这里拦
       continue
     }
     // 底层通道若自动跟随了重定向，终点地址同样复检。
-    if (response.url && response.url !== url.href) assertPublicUrl(response.url)
-    if (!response.ok) throw new Error('网页读取失败：HTTP ' + response.status + '（' + url.hostname + '）')
+    if (response.url && response.url !== url.href) throw new Error('网页网络通道自动跳转，无法逐跳校验，已停止')
+    if (!response.ok) {await response.body?.cancel().catch(()=>{});throw new Error('网页读取失败：HTTP ' + response.status + '（' + url.hostname + '）')}
     const type = String(response.headers?.get?.('content-type') || '').toLowerCase()
     if (type && !/(text\/|application\/(json|xml|xhtml)|\+json|\+xml)/.test(type)) {
+      await response.body?.cancel().catch(()=>{})
       throw new Error('该地址不是可读文本（' + type.split(';')[0] + '），已跳过')
     }
-    let text = await response.text()
-    const truncated = text.length > MAX_BYTES
-    if (truncated) text = text.slice(0, MAX_BYTES)
+    let text='',truncated=false
+    const reader=response.body?.getReader()
+    if(reader){
+      const decoder=new TextDecoder()
+      let total=0
+      try{
+        for(;;){
+          signal?.throwIfAborted()
+          const {done,value}=await reader.read()
+          if(done)break
+          total+=value.byteLength
+          if(total>MAX_BYTES){text+=decoder.decode(value.subarray(0,MAX_BYTES-(total-value.byteLength)),{stream:true});truncated=true;await reader.cancel();break}
+          text+=decoder.decode(value,{stream:true})
+        }
+        text+=decoder.decode()
+      }finally{reader.releaseLock()}
+    }
     return { url: url.href, status: response.status, contentType: type, text, truncated }
+    } finally { clearTimeout(timer); linked?.dispose() }
   }
   throw new Error('重定向次数过多，已停止')
 }

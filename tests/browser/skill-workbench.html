@@ -6,7 +6,7 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
 import {SkillWorkbench} from '/src/SkillWorkbench.tsx'
-import {enabledSkillsBlock,loadSkills} from '/src/skills.mjs'
+import {enabledSkillsBlock,loadSkills,readEnabledSkill} from '/src/skills.mjs'
 import '/src/index.css'
 import '/src/base-ui.css'
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -54,7 +54,7 @@ try{
  file.files=files.files
  file.dispatchEvent(new Event('change',{bubbles:true}))
  await until(()=>loadSkills('a').length===2,'导入未保存')
- if(!enabledSkillsBlock(loadSkills('a')).includes('归纳今天的路线。'))throw Error('导入技能未按既有逻辑启用')
+ if(!enabledSkillsBlock(loadSkills('a')).includes('旅行日志')||readEnabledSkill(loadSkills('a'),{name:'旅行日志'}).instructions!=='归纳今天的路线。'||enabledSkillsBlock(loadSkills('a')).includes('归纳今天的路线。'))throw Error('导入技能未按既有逻辑启用')
  setText(q('.skill-search input'),'散步')
  await until(()=>document.querySelectorAll('.skill-record').length===1,'搜索没有过滤')
  switcher.click()

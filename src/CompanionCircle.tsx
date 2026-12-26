@@ -67,7 +67,7 @@ const TODOS='ai-home.companionCircle.todos.v1'
 type Member={id:string;name:string;avatar?:string}
 type Todo={id:string;day:string;text:string;done:boolean}
 export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;attachments?:CircleAttachment[];reasoning?:string;incomplete?:boolean;stickerId?:string;imageId?:string;tagletChoices?:TagletResolutions;quote?:ChatQuote;versions?:Record<string,unknown>[];versionIndex?:number}
-export type CircleReplyResult={text:string;reasoning?:string;incomplete?:boolean}
+export type CircleReplyResult={text:string;reasoning?:string;incomplete?:boolean;attachments?:CircleAttachment[];warnings?:string[]}
 export type CircleReply=(target:string,history:CircleMessage[],signal:AbortSignal,binding:{conversationId:string;messageId:string},options?:{onDelta?:(delta:{text:string;reasoning:string})=>void;continuePrefix?:string})=>Promise<CircleReplyResult>
 type DraftAttachment=CircleAttachment&{dataUrl?:string;preview?:string}
 type LiveReply={member:Member;messageId:string;text:string;reasoning:string}
@@ -560,10 +560,11 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       const result=await reply(member.id,recent,controller.signal,
         {conversationId:toolConversationId,messageId:row.id},
         {onDelta:liveRun.onDelta,...(mode==='continue'?{continuePrefix:row.text}:{})})
-      if(!result.text.trim())throw Error('模型没有返回可显示的文字')
+      if(!result.text.trim()&&!result.attachments?.length)throw Error('模型没有返回可显示的文字或媒体')
       if(saveHistory(old=>old.map(item=>item.id===row.id
-        ?withNewMessageVersion(item,{text:result.text,reasoning:result.reasoning||undefined,incomplete:result.incomplete||undefined,at:iso()}):item))&&fishRoundId)
+        ?withNewMessageVersion(item,{text:result.text,attachments:mode==='continue'?[...circleAttachments(item),...(result.attachments||[])]:result.attachments,reasoning:result.reasoning||undefined,incomplete:result.incomplete||undefined,at:iso()}):item))&&await groupPersistRef.current&&fishRoundId)
         recordFishMessage({roundId:fishRoundId,conversationId:toolConversationId,assistantId:member.id,messageId:row.id,role:'assistant',text:result.text})
+      if(result.warnings?.length)setGroupError(member.name+'：'+result.warnings.join('；'))
     }catch(error){
       const partial=liveRef.current
       if(partial&&partial.text.trim()&&partial.text!==row.text)
@@ -741,11 +742,13 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
         try{
           const result=await reply(target.id,recent.slice(-18),controller.signal,
             {conversationId:toolConversationId,messageId},{onDelta:liveRun.onDelta})
-          if(!result.text.trim()){failed.push(target.name+'：模型没有返回可显示的文字');continue}
+          if(!result.text.trim()&&!result.attachments?.length){failed.push(target.name+'：模型没有返回可显示的文字或媒体');continue}
+          if(result.warnings?.length)failed.push(target.name+'：'+result.warnings.join('；'))
           const row:CircleMessage={id:messageId,at:iso(),authorId:target.id,authorName:target.name,text:result.text,
+            ...(result.attachments?.length?{attachments:result.attachments}:{}),
             ...(result.reasoning?{reasoning:result.reasoning}:{}),
             ...(result.incomplete?{incomplete:true}:{})}
-          if(!saveHistory(old=>[...old,row]))break
+          if(!saveHistory(old=>[...old,row])||!await groupPersistRef.current)break
           if(job.fishRoundId)recordFishMessage({roundId:job.fishRoundId,conversationId:toolConversationId,assistantId:target.id,messageId:userMessage.id,role:'user',text:userMessage.text})
           if(job.fishRoundId)recordFishMessage({roundId:job.fishRoundId,conversationId:toolConversationId,assistantId:target.id,messageId:row.id,role:'assistant',text:row.text})
           recent.push(row)

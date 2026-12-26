@@ -1,0 +1,95 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {openGroup} from './openSettings.js'
+import {readCircleRows} from '/src/circleHistory.mjs'
+import {saveImageConfig} from '/src/chatImage.ts'
+import {saveAssistantSpeechSettings} from '/src/speechProtocol.mjs'
+import {saveSkills} from '/src/skills.mjs'
+import {saveChatDisplay} from '/src/chatDisplayPrefs.mjs'
+import {localHandle} from '/src/localBackend.mjs'
+const A='assistant-yanweixi',B='assistant-yanshuo',people=[{id:A,name:'助手甲'},{id:B,name:'助手乙'}]
+const base=location.origin+'/circle-media-fixture',png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv9sAAAAASUVORK5CYII='
+const q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms)),check=(ok,msg)=>{if(!ok)throw Error(msg)}
+const until=async(fn,msg)=>{for(let i=0;i<250;i++){const x=fn();if(x)return x;await wait(30)}throw Error(msg+' '+(q('.qj-circle-chat-error')?.textContent||''))}
+const oldFetch=window.fetch,requests=[],media=[],root=createRoot(q('#app'))
+let id=0
+const sse=(delta,finish='stop')=>new Response('data: '+JSON.stringify({choices:[{delta,finish_reason:finish}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}})
+const call=(name,args)=>sse({tool_calls:[{index:0,id:'c'+(++id),type:'function',function:{name,arguments:JSON.stringify(args)}}]},'tool_calls')
+const rows=()=>readCircleRows(people).rows
+try{
+ for(const [key,value] of Object.entries({assistants:people,vendors:[{id:'mock',name:'mock',endpoint:base+'/chat/v1',apiProtocol:'openai',keys:[{id:'k',value:'mock'}],models:[{id:'mock-chat',selected:true,tools:true}]}],modelProfiles:[{id:'p',name:'p',vendorId:'mock',endpoint:base+'/chat/v1',model:'mock-chat',tools:true}],defaultModel:'p',bindings:{[A]:{modelProfileId:'p',keyId:'k'},[B]:{modelProfileId:'p',keyId:'k'}},chatDisplay:{toolsEnabled:true,timeEnabled:false,toolMountMode:'full'}}))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ for(const [person,key] of [[A,'A'],[B,'B']]){
+  saveAssistantSpeechSettings(person,{provider:'compatible',source:'independent',endpoint:base+'/'+key+'/v1',model:'tts-'+key,voice:'voice-'+key},{apiKey:'speech-'+key})
+  saveImageConfig(person,{apiSource:'custom',baseUrl:base+'/'+key+'/v1',apiKey:'image-'+key,model:'gpt-image-2'})
+ }
+ saveSkills(A,[{id:'sa',name:'甲技能',instructions:'A_SKILL_SECRET_BODY',enabled:true}])
+ saveSkills(B,[{id:'sb',name:'乙技能',instructions:'B_SKILL_SECRET_BODY',enabled:true}])
+ window.fetch=async(url,init={})=>{
+  if(!String(url).startsWith(base+'/'))return oldFetch(url,init)
+  const path=new URL(url).pathname,body=JSON.parse(init.body)
+  if(path.endsWith('/audio/speech')){
+   media.push({path,token:new Headers(init.headers).get('Authorization'),body})
+   return new Response(new Uint8Array([255,251,144,100,0,0,0,0,0,0]),{headers:{'Content-Type':'audio/mpeg'}})
+  }
+  if(path.endsWith('/images/generations')){
+   media.push({path,token:new Headers(init.headers).get('Authorization'),body})
+   return Response.json({data:[{b64_json:png}]})
+  }
+  requests.push(body)
+  const names=body.tools?.map(t=>t.function.name)||[], system=String(body.messages[0]?.content)
+  const transcript=String(body.messages.find(m=>m.role==='user')?.content)
+  const tail=body.messages.at(-1)
+  if(tail?.role==='tool'){
+   const result=JSON.parse(tail.content)
+   if(tail.tool_call_id==='none')return sse({content:'未执行'})
+   if(result.staged)return sse({}) // media-only reply
+   if(result.instructions){check(result.instructions==='A_SKILL_SECRET_BODY','错误技能/泄露');return sse({content:'读完甲技能'})}
+   return sse({content:'工具未成功 '+(result.error||result.message||'')})
+  }
+  if(transcript.includes('执行甲技能')&&transcript.lastIndexOf('执行甲技能')>Math.max(transcript.lastIndexOf('发图'),transcript.lastIndexOf('停用语音'))){
+   check(system.includes('甲技能')&&!system.includes('A_SKILL_SECRET_BODY')&&!system.includes('B_SKILL_SECRET_BODY'),'技能目录正文或异助手串入')
+   check(names.includes('skill_read'),'skill_read 未提交')
+   return call('skill_read',{id:'sa'})
+  }
+  if(transcript.includes('停用语音')&&transcript.lastIndexOf('停用语音')>transcript.lastIndexOf('执行甲技能')){
+   check(!names.includes('chat_send_voice'),'deny 语音仍在群聊提交')
+   return sse({content:'语音禁用有效'})
+  }
+  if(transcript.lastIndexOf('发图')>transcript.lastIndexOf('发语音')){
+   check(names.includes('chat_send_image'),'群聊图工具未提交')
+   return call('chat_send_image',{prompt:'一颗星星'})
+  }
+  check(names.includes('chat_send_voice'),'群聊语音工具未提交')
+  return call('chat_send_voice',{text:'测试语音'})
+ }
+ root.render(React.createElement(App))
+ await openGroup()
+ const field=await until(()=>q('.qj-circle-chat textarea.qj-compose-input'),'无群聊输入')
+ async function send(text){
+  await until(()=>!globalThis.__qijianCircleBusy,'前一轮尚未完成')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,text)
+  field.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await until(()=>q('.qj-circle-chat .qj-send:not(:disabled)'),'不能发送')).click()
+ }
+ await send('@助手甲 发语音')
+ const audio=await until(()=>rows().find(r=>r.authorId===A&&r.attachments?.some(a=>a.type.startsWith('audio/'))),'语音没有实际落盘')
+ check(audio.attachments[0].voiceTranscript==='测试语音','语音转写遗漏')
+ check((await localHandle('/api/attachments/'+audio.attachments[0].assetId)).ok,'实际语音附件缺失')
+ await send('@助手乙 发图')
+ const photo=await until(()=>rows().find(r=>r.authorId===B&&r.attachments?.some(a=>a.type.startsWith('image/'))),'图片没有实际落盘')
+ check((await localHandle('/api/attachments/'+photo.attachments[0].assetId)).ok,'实际图附件缺失')
+ check(media.length===2&&media[0].token==='Bearer speech-A'&&media[1].token==='Bearer image-B','媒体请求归属或次数错误')
+ await send('@助手甲 执行甲技能')
+ await until(()=>rows().some(r=>r.authorId===A&&r.text==='读完甲技能'),'技能未读取')
+ await localHandle('/api/agent/policies',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:B,tool:'chat_send_voice',mode:'deny'})})
+ await send('@助手乙 停用语音')
+ await until(()=>rows().some(r=>r.authorId===B&&r.text==='语音禁用有效'),'权限未生效')
+ check(media.length===2,'拒绝后媒体又调用')
+ q('#result').textContent='PASS '+JSON.stringify({requests:requests.length,media:media.length,rows:rows().length})
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount();window.fetch=oldFetch}
+</script></body></html>

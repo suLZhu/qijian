@@ -1,6 +1,6 @@
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
-import { subscriptionFetch, directFetch } from './server/outboundFetch.mjs'
+import { subscriptionFetch, directFetch, publicWebFetch } from './server/outboundFetch.mjs'
 import { createServer } from 'node:http'
 import { randomBytes, createHash, timingSafeEqual, createCipheriv, createDecipheriv, randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
@@ -1165,7 +1165,7 @@ const apiServer = createServer(async (req, res) => {
       const target = String(body?.url || '').trim()
       if (!target) return send(res, 400, { error: '缺少网页 URL' })
       const data = await readWebPage(target, { offset: Number(body.offset) || 0, limit: Number(body.limit) || 6000,
-        path: String(body.path || ''), ref: String(body.ref || ''), fetchImpl: fetch,
+        path: String(body.path || ''), ref: String(body.ref || ''), fetchImpl: publicWebFetch,
         resolveHost: async host => (await dnsLookup(host, { all: true })).map(r => r.address) })
       return send(res, 200, data)
     } catch (error) { return send(res, 502, { error: error.message || '网页读取失败' }) }

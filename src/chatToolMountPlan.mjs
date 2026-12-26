@@ -9,7 +9,7 @@ const LOOKUP={type:'function',function:{
   description:'需要工具但本轮没挂载时，按用途/服务名/工具名查找加载（只加载不执行，加载后本轮紧接着可调用）。不确定有没有工具先查，不要说没功能；纯闲聊不用查。',
   parameters:{type:'object',properties:{query:{type:'string',maxLength:120}},required:['query'],additionalProperties:false},
 }}
-export const CORE_TOOL_NAMES=['qijian_capabilities','set_alarm'] // set_alarm 核心常挂：纯闲聊也能定下次醒来
+export const CORE_TOOL_NAMES=['qijian_capabilities','set_alarm','skill_read'] // set_alarm 核心常挂：纯闲聊也能定下次醒来
 // Direct, natural media requests should mount their tools on the first
 // round. Other conversational intentions remain discoverable via lookup.
 const imageIntent=/(?:生图|出图|画图|绘图|画(?:一|几|个|幅|张|只|对|点|一下|出来)|再(?:画|来|出)(?:一|张|个)|(?:来|发|画|做|生成|给|想要|要).{0,9}(?:合照|自拍|头像|图片|一张图|一对图)|生成.{0,6}(?:图|头像))|\b(?:image|draw)\b/i
@@ -126,7 +126,7 @@ function rank(query,entry,fromIndex){
   return score
 }
 
-export function createChatToolMountPlan(tools,{text='',routes=new Map(),remembered=[]}={}){
+export function createChatToolMountPlan(tools,{text='',routes=new Map(),remembered=[],allowLookup=true}={}){
   const entries=[]
   for(const tool of tools){
     const id=tool?.function?.name
@@ -208,11 +208,11 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),remember
     },
     schemas(includeLookup=true){
       const result=entries.filter(row=>selected.has(row.id)).map(row=>row.tool)
-      if(includeLookup&&lookups<3&&selected.size<20&&entries.some(row=>!selected.has(row.id)))result.push(LOOKUP)
+      if(allowLookup&&includeLookup&&lookups<3&&selected.size<20&&entries.some(row=>!selected.has(row.id)))result.push(LOOKUP)
       return result
     },
     lookup(query){
-      if(typeof query!=='string'||!query.trim()||query.length>120||lookups>=3)return {loaded:[],message:'查找已达上限或查询无效。请用已有信息回复。'}
+      if(!allowLookup||typeof query!=='string'||!query.trim()||query.length>120||lookups>=3)return {loaded:[],message:'查找已达上限或查询无效。请用已有信息回复。'}
       lookups++
       const loaded=select(query,8,true) // 工作流一组 7 件，单次上限须装得下
       const services=[...new Set(entries.filter(row=>row.isMcp&&row.service).map(row=>row.service))].slice(0,8)

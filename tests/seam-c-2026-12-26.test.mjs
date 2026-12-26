@@ -79,8 +79,8 @@ test('19 群聊 capabilities 只宣称实际挂载，lookup 真挂才标可用',
   assert.equal(priv.categories.find(r=>r.id==='workflow').tools[0].available,false)
   const app=src('App.tsx')
   assert.doesNotMatch(app,/群聊调用外部工具需用户确认/)
-  assert.match(app,/scene:'group',lookupAvailable:!!circlePlan/)
-  assert.match(app,/scene:options\.agent\?'autonomous':'private',lookupAvailable:!!adaptivePlan/)
+  assert.match(app,/scene:'group',lookupAvailable:submittedNames\.includes\(TOOL_LOOKUP\)/)
+  assert.match(app,/scene:options\.agent\?'autonomous':'private',lookupAvailable:submittedTools\.has\(TOOL_LOOKUP\)/)
 })
 
 test('20 卡状态桶同一身份：旧分叉桶兼容读、首次写入折叠迁移',async()=>{

@@ -154,6 +154,13 @@ final class SystemBridge {
         modelHttpInternal(id, policy, method, url, headersJson, body, true);
     }
 
+    @JavascriptInterface
+    public void publicWebHttp(String id, String url, String headersJson) {
+        modelHttpInternal(id, "public-web", "GET", url, headersJson, "", false);
+    }
+
+    private final java.util.concurrent.ConcurrentHashMap<String, okhttp3.Call> publicWebCalls = new java.util.concurrent.ConcurrentHashMap<>();
+
     private void modelHttpInternal(String id, String policy, String method, String url, String headersJson, String body, boolean binary) {
         if (id == null || id.isEmpty()) return;
         // Publish a cancellation flag before starting the worker, including while resolving the proxy.
@@ -164,6 +171,27 @@ final class SystemBridge {
         new Thread(() -> {
             java.net.HttpURLConnection conn = null;
             try {
+                if ("public-web".equals(policy)) {
+                    if (!"GET".equals(method) || binary || !body.isEmpty()) throw new java.io.IOException("只读公开网页");
+                    okhttp3.Call call = PublicWebNetwork.open(url, headersJson);
+                    publicWebCalls.put(id, call);
+                    if (cancelled.get()) { call.cancel(); return; }
+                    try (okhttp3.Response response = call.execute()) {
+                        JSONObject responseHeaders = new JSONObject();
+                        for (String key : response.headers().names())
+                            responseHeaders.put(key, android.text.TextUtils.join(", ", response.headers(key)));
+                        emitHttpStream(id, new JSONObject().put("type", "start").put("status", response.code()).put("headers", responseHeaders));
+                        // JS validates Location before starting the next independent request.
+                        if (response.code() < 300 || response.code() >= 400) {
+                            okhttp3.ResponseBody payload = response.body();
+                            if (payload != null) try (InputStream in = payload.byteStream()) {
+                                emitModelBody(id, in, cancelled, mailbox, 2_500_001);
+                            }
+                        }
+                        if (!cancelled.get()) emitHttpStream(id, new JSONObject().put("type", "done"));
+                    }
+                    return;
+                }
                 if (!"POST".equals(method) && !"GET".equals(method)) throw new java.io.IOException("不支持的模型请求方法");
                 java.net.URL target = new java.net.URL(url);
                 conn = ModelNetwork.open(target, policy);
@@ -197,12 +225,7 @@ final class SystemBridge {
                 emitHttpStream(id, new JSONObject().put("type", "start").put("status", status).put("headers", responseHeaders));
                 try (InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream()) {
                     if (in != null) {
-                        byte[] buf = new byte[8192];
-                        int n;
-                        while (!cancelled.get() && !mailbox.isTerminal() && (n = in.read(buf)) != -1) {
-                            String bytes = android.util.Base64.encodeToString(buf, 0, n, android.util.Base64.NO_WRAP);
-                            emitHttpStream(id, new JSONObject().put("type", "chunk").put("bytes", bytes));
-                        }
+                        emitModelBody(id, in, cancelled, mailbox, Long.MAX_VALUE);
                     }
                 }
                 if (!cancelled.get()) emitHttpStream(id, new JSONObject().put("type", "done"));
@@ -214,6 +237,7 @@ final class SystemBridge {
                 } catch (Exception ignored) { }
             } finally {
                 streams.remove(id);
+                publicWebCalls.remove(id);
                 pendingModelRequests.remove(id);
                 if (conn != null) conn.disconnect();
                 // A renderer can navigate/reload and abandon a mailbox without
@@ -225,12 +249,26 @@ final class SystemBridge {
         }, "aihome-model-http").start();
     }
 
+    private void emitModelBody(String id, InputStream in, java.util.concurrent.atomic.AtomicBoolean cancelled,
+            ModelStreamBuffer mailbox, long remaining) throws Exception {
+        byte[] buf = new byte[8192];
+        int n;
+        while (remaining > 0 && !cancelled.get() && !mailbox.isTerminal()
+                && (n = in.read(buf,0,(int)Math.min(buf.length,remaining))) != -1) {
+            remaining -= n;
+            String bytes = android.util.Base64.encodeToString(buf, 0, n, android.util.Base64.NO_WRAP);
+            emitHttpStream(id, new JSONObject().put("type", "chunk").put("bytes", bytes));
+        }
+    }
+
     @JavascriptInterface
     public void httpStreamCancel(String id) {
         try {
             modelEvents.remove(id);
             java.util.concurrent.atomic.AtomicBoolean cancelled = pendingModelRequests.get(id);
             if (cancelled != null) cancelled.set(true);
+            okhttp3.Call publicCall = publicWebCalls.remove(id);
+            if (publicCall != null) publicCall.cancel();
             java.net.HttpURLConnection conn = streams.remove(id);
             if (conn != null) conn.disconnect();
         } catch (Exception ignored) { }

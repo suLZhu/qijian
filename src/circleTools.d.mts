@@ -14,12 +14,14 @@ export function runCircleToolTurn(spec:{
   messages:CircleRequestPart['messages']
   tools:NonNullable<CircleRequestPart['tools']>
   request:(body:CircleRequestPart)=>Promise<Response>
-  execute:(name:string,args:Record<string,unknown>)=>Promise<unknown>
+  execute:(name:string,args:Record<string,unknown>,submittedNames:string[])=>Promise<unknown>
   signal?:AbortSignal
   roundLimit?:number
   maxCalls?:number
   plan?:ChatToolMountPlan
   formatToolResult?:(result:unknown)=>string
   continueAfterText?:()=>boolean
+  authorizeLookup?:()=>Promise<unknown>
+  canFinishWithoutText?:()=>boolean
   onDelta?:(delta:{text:string;reasoning:string})=>void
 }):Promise<{text:string;reasoning:string;incomplete:boolean;finishReason:string}>

@@ -11,7 +11,7 @@ import {fitWebReadPayloadText} from './webRead.mjs'
 // onDelta 把累计正文+本轮思考推给气泡节流上屏。回复不再有
 // max_tokens/字数截断口径，防失控靠流式 idle 超时、单轮字符
 // 上限与工具预算。返回 {text,reasoning,incomplete,finishReason}。
-export async function runCircleToolTurn({messages,tools,request,execute,signal,roundLimit=3,maxCalls=4,plan,formatToolResult,continueAfterText,onDelta}){
+export async function runCircleToolTurn({messages,tools,request,execute,signal,roundLimit=3,maxCalls=4,plan,formatToolResult,continueAfterText,authorizeLookup,canFinishWithoutText,onDelta}){
   const budget=createToolExecutionBudget({roundLimit:Math.min(20,Math.max(1,Math.floor(Number(roundLimit)||1))),maxCalls:Math.min(12,Math.max(1,Math.floor(Number(maxCalls)||4)))})
   const rows=[...messages]
   const executed=new Set()
@@ -21,7 +21,7 @@ export async function runCircleToolTurn({messages,tools,request,execute,signal,r
   let reasoning=''
   let finishReason=''
   const finish=()=>{
-    if(!text.trim())throw new CircleReplyError('模型没有返回可显示的文字，请查看诊断与维护')
+    if(!text.trim()&&!canFinishWithoutText?.())throw new CircleReplyError('模型没有返回可显示的文字，请查看诊断与维护')
     return {text,reasoning,incomplete:finishReason==='length',finishReason}
   }
   for(let round=0;round<budget.roundLimit;round++){
@@ -70,7 +70,9 @@ export async function runCircleToolTurn({messages,tools,request,execute,signal,r
         if(executed.has(key))throw Error('本轮已用相同参数调用过该工具，未重复执行')
         if(!budget.tryStartTool())throw Error('本轮工具达到上限')
         executed.add(key)
-        const result=name===TOOL_LOOKUP&&plan?plan.lookup(args.query):await execute(name,args)
+        if(name===TOOL_LOOKUP&&plan)await authorizeLookup?.()
+        const result=name===TOOL_LOOKUP&&plan?plan.lookup(args.query):await execute(name,args,[...exposed])
+        if(result?.isError===true||result?.ok===false)throw Error(String(result.error||result.content?.[0]?.text||'工具返回失败'))
         content=formatToolResult?formatToolResult(result):JSON.stringify(result??null)
       }catch(error){
         signal?.throwIfAborted()

@@ -45,6 +45,11 @@ export function directModelFetch(url, options = {}) {
   return bridge() ? fetchThroughBridge('direct', url, options) : fetch(url, options)
 }
 
+export function publicWebFetch(url,options={}){
+  if(typeof bridge()?.publicWebHttp!=='function')throw Error('当前网络桥无法安全读取公开网页，请更新 APK 或连接配置的栖间服务器')
+  return fetchThroughBridge('public-web',url,options)
+}
+
 export function subscriptionModelFetch(url, options = {}) {
   return fetchThroughBridge('subscription', url, options)
 }
@@ -117,7 +122,8 @@ async function fetchThroughBridge(policy, url, { method = 'GET', headers, body, 
     if(typeof b.takeModelStreamEvents==='function')armModelMailboxPoll()
     try {
       const args = [id, policy, method, String(url), JSON.stringify(Object.fromEntries(new Headers(headers))), payload]
-      if (binary) b.modelHttpBinary(...args)
+      if(policy==='public-web')b.publicWebHttp(id,String(url),JSON.stringify(Object.fromEntries(new Headers(headers))))
+      else if (binary) b.modelHttpBinary(...args)
       else b.modelHttp(...args)
     } catch (error) { fail(error) }
   })

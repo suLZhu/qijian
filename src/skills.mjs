@@ -61,22 +61,35 @@ export function parseSkillMarkdown(text) {
   return { name, description, instructions: body.trim() }
 }
 
-// 启用技能拼成 system 片段；超出预算时截断并注明，避免把提示词撑爆。
-export function enabledSkillsBlock(list, budget = SKILL_BUDGET_CHARS) {
-  const enabled = normalizeSkills(list).filter((s) => s.enabled)
-  if (!enabled.length) return ''
-  const head = '【已启用技能】用户启用了以下技能。遇到匹配的场景时按技能里的步骤执行；不匹配就不要硬套。'
-  const parts = enabled.map((s) => {
-    const intro = s.description ? '简介：' + s.description + '\n' : ''
-    return '### ' + s.name + '\n' + intro + s.instructions
-  })
-  let body = ''
-  for (const part of parts) {
-    if (body.length + part.length + 2 > budget) {
-      body += '\n\n（技能内容超出长度上限，后面的技能已省略）'
-      break
-    }
-    body += (body ? '\n\n' : '') + part
+// 只注入目录，不把全部技能正文常驻。每个助手的启用列表独立；
+// 长技能分页读取，不因一个大条目导致后面的技能消失。
+export function enabledSkillsBlock(list,budget=SKILL_BUDGET_CHARS){
+  const enabled=normalizeSkills(list).filter(s=>s.enabled)
+  if(!enabled.length)return ''
+  const head='【已启用技能目录】按实际需要使用 skill_read 读取技能正文，未读不得声称已执行。'
+  let body=head
+  for(const skill of enabled){
+    const row='\n- '+(skill.id?'['+skill.id+'] ':'')+skill.name+(skill.description?'：'+skill.description:'')
+    if(body.length+row.length<=budget)body+=row
   }
-  return head + '\n\n' + body
+  return body+'\n目录按预算展示；可用 skill_read 不传名称查看启用技能完整列表。'
+}
+export const SKILL_READ_TOOL='skill_read'
+export function skillReadSchema(){
+  return {type:'function',function:{name:SKILL_READ_TOOL,description:'读取当前助手已启用的 SKILL 技能正文，按名称或 ID 精确匹配，不填列出目录。长文按 offset 继续读。',parameters:{type:'object',properties:{name:{type:'string'},id:{type:'string'},offset:{type:'integer',minimum:0}},additionalProperties:false}}}
+}
+export function readEnabledSkill(list,args={}){
+  const enabled=normalizeSkills(list).filter(s=>s.enabled)
+  const offset=Math.max(0,Math.floor(Number(args.offset)||0))
+  if(!args.id&&!args.name){
+    const rows=enabled.slice(offset,10).map(({id,name,description})=>({id,name,description:description.slice(0,150)}))
+    return {ok:true,skills:rows,nextOffset:offset+rows.length,hasMore:offset+rows.length<enabled.length}
+  }
+  const matches=enabled.filter(s=>args.id?s.id===args.id:s.name===args.name)
+  if(matches.length!==1)return {ok:false,error:matches.length?'技能名称不唯一，请用 ID':'没有找到已启用的技能'}
+  const row=matches[0]
+  let content=row.instructions.slice(offset,offset+2200)
+  const result=()=>({ok:true,id:row.id,name:row.name,instructions:content,nextOffset:offset+content.length,hasMore:offset+content.length<row.instructions.length})
+  while(content.length>1&&JSON.stringify(result()).length>3500)content=content.slice(0,Math.floor(content.length/2))
+  return result()
 }

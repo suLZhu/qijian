@@ -46,7 +46,7 @@ import { fetchProviderModels } from './providerModels.mjs'
 import { runRouteChat } from './chatRouteRunner.mjs'
 import { routeTraceHeader } from './routeFallback.mjs'
 import { subscriptionChatResponse } from './subscriptionChatResponse.mjs'
-import { directModelFetch, subscriptionModelFetch, nativeHttpStreamAvailable } from './nativeSystem.mjs'
+import { directModelFetch, publicWebFetch, subscriptionModelFetch, nativeHttpStreamAvailable } from './nativeSystem.mjs'
 import { runWebSearch } from './webSearch.mjs'
 import { readWebPage } from './webRead.mjs'
 import { WIDGET_TYPES, WIDGET_TITLES, defaultConfig, normalizeConfig } from './server/widgets.mjs'
@@ -1099,15 +1099,14 @@ export async function localHandle(path, init) {
       }
     }
 
-    // ── AI 自主网页阅读：只读公开网、不带登录态；本地模式无 DNS 解析通道，
-    // 主机名解析到内网的校验在服务端模式做，本地靠字面地址+重定向复检。
+    // ── AI 自主网页阅读：逐跳交独立原生通道校验 DNS 和实际连接。
     if (p === '/api/web/read' && method === 'POST') {
       const body = await readBody(init).catch(() => null)
       const url = String(body?.url || '').trim()
       if (!url) return json(400, { error: '缺少网页 URL' })
       try {
         const data = await readWebPage(url, { offset: Number(body.offset) || 0, limit: Number(body.limit) || 6000,
-          path: String(body.path || ''), ref: String(body.ref || ''), fetchImpl: directModelFetch, signal: init?.signal })
+          path: String(body.path || ''), ref: String(body.ref || ''), fetchImpl: publicWebFetch, signal: init?.signal })
         return json(200, data)
       } catch (error) {
         return json(502, { error: error?.message || '网页读取失败' })
