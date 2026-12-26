@@ -162,7 +162,7 @@ function quietAt(p,c){
   const a=hhmmToMinutes(p.quietStart),b=hhmmToMinutes(p.quietEnd),m=c.hour*60+c.minute
   return a===b?false:a<b?m>=a&&m<b:m>=a||m<b
 }
-// quiet 时段结束时刻（不在 quiet 内返回 0）；追问等机制顺延用。
+// quiet 时段结束时刻（不在 quiet 内返回 0）；随机醒补跑排程用。
 export function pulseQuietUntil(state,now=Date.now(),timeZone){
   const clock=localClock(now,timeZone)
   if(!quietAt(state,clock))return 0
@@ -178,30 +178,31 @@ export function pulseMessageTooSoon(lastUserAt,now=Date.now()){
 export function pulseActivityCounts(state,timeZone,now=Date.now()){
   return state.day===localClock(now,timeZone).day?{...state.counts}:zeroCounts()
 }
-// 自主生活真闸（顾惟 2026-12-22 拍板）：总开关关 = 工作流/追问/查岗全停；
-// 免打扰与每日主动消息上限同样管住三条线，force（到期唤醒）只绕排程、
-// 不绕 enabled/quiet/cap。上限 0 就是 0。usedToday 含脉冲消息与
-// 工作流/追问/查岗投递（recordAutonomyMessage 统一记账）。
+// 自主生活真闸：总开关关 = 工作流/追问/查岗全停（顾惟 2026-12-22）；
+// 安静时段只管随机醒（2026-12-26 拆开：查岗本来就是夜里的事，
+// 晚安/工作流/追问夜里照常），每日上限同样只停随机消息。
+// allowed 只认总开关；quiet/capReached 单独给随机醒那条线看
+// （randomAllowed）。force（到期唤醒）只绕排程，不绕总开关，
+// 也不把随机醒带进安静时段。上限 0 就是 0。
 export function autonomyGateState(state,{now=Date.now(),timeZone}={}){
   const p=state||initial()
   const clock=localClock(now,timeZone)
   const usedToday=p.day===clock.day?(p.counts?.message||0):0
   const cap=Number.isFinite(p.dailyMessageCap)?p.dailyMessageCap:30
-  // 「允许主动发消息」不只拦脉冲消息：工作流/追问/每日闹钟的投递同样
-  // 是主动发消息，开关关时三条线暂缓（不烧整轮）；脉冲的状态/邀约
-  // 等非消息动作不受影响。allowed 本身仍只管总开关/免打扰/上限。
   const messagesAllowed=p.enabled===true // 双开关已合并：总开关即允许主动消息
-  // 每日上限撞顶只停随机消息，不连带工作流/追问/查岗：allowed
-  // 只管总开关+免打扰，capReached 单独给随机醒那条线看。
   const capReached=usedToday>=cap
   const capRetryAt=capReached?now+((24*60-(clock.hour*60+clock.minute))*MIN):0
-  const capFields={capReached,capRetryAt,randomAllowed:p.enabled===true&&!quietAt(p,clock)&&!capReached}
+  const quiet=quietAt(p,clock)
+  const quietRetryAt=quiet?pulseQuietUntil(p,now,timeZone):0
+  const capFields={capReached,capRetryAt,quiet,quietRetryAt,
+    randomAllowed:p.enabled===true&&!quiet&&!capReached}
   if(!p.enabled)return {allowed:false,reason:'disabled',retryAt:0,usedToday,cap,messagesAllowed,...capFields,randomAllowed:false,
     message:'自主生活总开关已关：工作流、追问、查岗全部暂停'}
-  if(quietAt(p,clock))return {allowed:false,reason:'quiet',retryAt:pulseQuietUntil(p,now,timeZone),usedToday,cap,messagesAllowed,...capFields,randomAllowed:false,
-    message:'免打扰时段（'+p.quietStart+'–'+p.quietEnd+'）：工作流、追问、查岗全部暂停'}
+  const notes=[]
+  if(quiet)notes.push('安静时段（'+p.quietStart+'–'+p.quietEnd+'）：随机醒暂停，查岗、晚安、工作流、追问照常')
+  if(capReached)notes.push('今日主动消息已达上限（'+usedToday+'/'+cap+'）：随机消息暂停到明天，工作流、追问、查岗照常')
   return {allowed:true,reason:'',retryAt:0,usedToday,cap,messagesAllowed,...capFields,
-    message:capReached?'今日主动消息已达上限（'+usedToday+'/'+cap+'）：随机消息暂停到明天，工作流、追问、查岗照常':''}
+    message:notes.join('；')}
 }
 // 安静时段结束补跑错开：按助手+日期确定性抖动 0–24 分钟，两人
 // 不在同一分钟一起醒；只推迟排程，闸本身仍在结束时刻打开。
@@ -214,12 +215,12 @@ export function quietRetryStaggerMs(assistantId,retryAt){
 }
 export function autonomyGate(assistantId,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
   const gate=autonomyGateState(readPulse(assistantId,storage),{now,timeZone})
-  if(gate.reason==='quiet'&&gate.retryAt)
-    return {...gate,retryAt:gate.retryAt+quietRetryStaggerMs(assistantId,gate.retryAt)}
+  if(gate.quiet&&gate.quietRetryAt)
+    return {...gate,quietRetryAt:gate.quietRetryAt+quietRetryStaggerMs(assistantId,gate.quietRetryAt)}
   return gate
 }
-// 投递复查闸（P2）：长回合生成完投递前复查，不只查 allowed
-// （总开关/免打扰/上限），「允许主动发消息」关了同样不投递——
+// 投递复查闸（P2）：长回合生成完投递前复查 allowed（只认总开关，
+// 安静时段/上限只管随机消息不在这里拦），「允许主动发消息」关了同样不投递——
 // 此前 deliver 只查 allowed，messagesAllowed 关着照样投递记账，
 // 且投递失败记 failure streak、关几次闸可暂停迁移任务。返回
 // gate 全字段 + ok/reason，调用方 ok=false 时撤回残留且不要按
@@ -242,7 +243,7 @@ export function pulseNextWakeAt(id,{now=Date.now(),timeZone,storage=fallbackStor
   // 每日上限撞顶只停随机消息：随机醒排到明天（上限 0 就是永不随机醒），
   // 工作流/追问/查岗不受影响。
   if(gate.capReached)return gate.cap===0?0:Math.max(nextAt,gate.capRetryAt||0)
-  const retryAt=gate.reason==='quiet'&&gate.retryAt?gate.retryAt+quietRetryStaggerMs(id,gate.retryAt):gate.retryAt||0
+  const retryAt=gate.quiet&&gate.quietRetryAt?gate.quietRetryAt+quietRetryStaggerMs(id,gate.quietRetryAt):0
   return Math.max(nextAt,retryAt,p.runId?p.leaseUntil:0)
 }
 export function recordAutonomyMessage(assistantId,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
@@ -368,11 +369,11 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     const started=now()
     let p=dayState(readPulse(id,storage),started,environment.timeZone)
     if((globalThis.document?.hidden&&!background)||!storage||!keyOf(id))return null
-    // 真闸：force 只绕排程，不绕总开关/免打扰/每日上限。
+    // 真闸：force 只绕排程，不绕总开关；安静/上限只停随机醒，
+    // 工作流/追问到期 force 夜里照常跑。
     const gate=autonomyGateState(p,{now:started,timeZone:environment.timeZone})
     if(!gate.allowed)return null
-    // 上限撞顶只停随机醒（不打模型白烧）；工作流到期 force 照常跑。
-    if(gate.capReached&&!force)return null
+    if((gate.capReached||gate.quiet)&&!force)return null
     if(p.runId&&p.leaseUntil>started)return null
     // 随机醒只认工作流卡到期（旧脉冲排程已删，不双轨）。
     const card=randomWakeCard(id,storage)
@@ -407,7 +408,8 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     active.set(id,{claim:claim.claim,controller,background})
     const current=()=>{
       const latest=readPulse(id,storage)
-      return !stopped&&(!globalThis.document?.hidden||background)&&!signal.aborted&&latest.enabled&&!quietAt(latest,localClock(now(),environment.timeZone))&&latest.runId===claim.claim&&latest.leaseUntil>now()?latest:null
+      // 安静时段只掐随机回合；force 的工作流/追问回合跨进夜里照常跑完。
+      return !stopped&&(!globalThis.document?.hidden||background)&&!signal.aborted&&latest.enabled&&(options.force||!quietAt(latest,localClock(now(),environment.timeZone)))&&latest.runId===claim.claim&&latest.leaseUntil>now()?latest:null
     }
     const timeout=setTimeout(()=>controller.abort(),LEASE);timeout.unref?.()
     const untilAbort=(operation)=>new Promise((resolve,reject)=>{
@@ -440,7 +442,7 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
         if(!latest)break
         latest=dayState(latest,now(),environment.timeZone)
         const at=now(), quiet=quietAt(latest,localClock(at,environment.timeZone))
-        if(!eligibleActions(latest,claim.dominant,at).includes(action.type)||quiet)continue
+        if(!eligibleActions(latest,claim.dominant,at).includes(action.type)||(quiet&&!options.force))continue
         // Persist the attempt before applying. The claim prevents duplicate delivery;
         // only the simulated call has an independent limit.
         const reserved={...latest,counts:{...latest.counts,[action.type]:latest.counts[action.type]+1},

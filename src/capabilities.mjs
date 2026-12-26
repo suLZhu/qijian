@@ -9,7 +9,7 @@ const CATEGORIES=[
   {id:'memory',name:'记忆',what:'记忆是你的：你自己判断、自己记、自己划。memory_session_start 开场看未回便条/未解决/线索全量，memory_search 检索（问现在只返当前，命中带原话锚点可翻原话），memory_append 写回（系统自动挂本轮原话锚点），memory_supersede 变迁，memory_correct 撤回更正，memory_cleanup 清理，memory_unresolved 未解决清单你自己记自己划，memory_thread_close 收尾。称呼在身份卡：想改称呼用 memory_append/memory_thread_close 带 proposeCallName 提议，用户在记忆面板确认才改，确认前仍用旧称呼、不要自选锁定；用户纠正称呼则立即生效。私密（L3）回合记忆工具照常挂载可查可写 L3，群聊不召回 L3。',
    tools:['memory_session_start','memory_search','memory_append','memory_supersede','memory_correct','memory_cleanup','memory_unresolved','memory_thread_close'],
    tryIt:'memory_session_start 先看有没有未回便条和悬着的事。'},
-  {id:'workflow',name:'工作流与自主生活',what:'你自己的生活工作流：唤醒→自由活动→汇报+定下一次唤醒，内容你自己定，他只看和暂停，他暂停的你不能自己恢复。触发：once 一次性、daily 每天、self 自己定下一次、interval 每隔多少分钟、silence 他多久没说话后、pulse 随机醒（你的「没事时随机醒来看看」卡，minMinutes–maxMinutes 里随机，频率你自己改，他只掌握开关/暂停）。晚安查岗不是工作流触发，归哨兵。一次性任务跑完可自行删掉。plan_note 是你自己的计划便签。send_group_message 可往三人群聊发消息（自主回合也可以）。夜梦回响每晚自动做梦（总开关关则停），不用你触发。',
+  {id:'workflow',name:'工作流与自主生活',what:'你自己的生活工作流：唤醒→自由活动→汇报+定下一次唤醒，内容你自己定，他只看和暂停，他暂停的你不能自己恢复。触发：once 一次性、daily 每天、self 自己定下一次、interval 每隔多少分钟、silence 他多久没说话后、pulse 随机醒（你的「没事时随机醒来看看」卡，minMinutes–maxMinutes 里随机，频率你自己改，他只掌握开关/暂停）。安静时段只管随机醒，查岗/晚安/工作流/追问夜里照常。晚安查岗不是工作流触发，归哨兵。一次性任务跑完可自行删掉。plan_note 是你自己的计划便签。send_group_message 可往三人群聊发消息（自主回合也可以）。夜梦回响每晚自动做梦（总开关关则停），不用你触发。',
    tools:['life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','set_alarm','plan_note','send_group_message'],
    tryIt:'life_workflow_list 先看你现在有哪些工作流；想给自己安排事就 life_workflow_create 建一条。'},
   {id:'followup',name:'追问',what:'你发了问句他长时间没回，你可以读上下文自己决定追不追、追什么。节奏你自己定。',

@@ -45,7 +45,7 @@ export function recoverExpiredWorkflowClaims(id:string,now?:number,storage?:any)
 export function finishLifeWorkflow(id:string,workflowId:string,result?:any,now?:number,storage?:any):any
 export function isQuestionText(text:unknown):boolean
 export function setFollowupPrefs(id:string,prefs?:any,storage?:any,options?:{byUser?:boolean}):any
-export function followupCandidate(id:string,messages?:any[],now?:number,storage?:any,options?:{quietUntil?:number}):any
+export function followupCandidate(id:string,messages?:any[],now?:number,storage?:any):any
 export function followupEffectiveNextAt(candidate:any,proactive:any,now?:number):number
 export const ALARM_MAX_FAILURES:number
 export function recordFollowup(id:string,messageId:string,now?:number,storage?:any):any

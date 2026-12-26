@@ -255,11 +255,11 @@ export function createAutonomousLockRuntime({
         const cooldown=readCooldowns()[cooldownKey]||{}
         if(cooldown.remindAt&&clock()-cooldown.remindAt<AUTONOMOUS_REMIND_COOLDOWN_MS)return
         if(cooldown.ignoreUntil&&clock()<cooldown.ignoreUntil)return
-        // 自主生活真闸：总开关关/免打扰/达每日上限时查岗全停，不打模型、
-        // 不记 foreground；闸开后照常（分工语义不变）。
+        // 自主生活真闸：只有总开关关才停查岗（安静时段只管随机醒，
+        // 查岗本来就是夜里的事），不打模型、不记 foreground。
         const gate=autonomyGate?.(dutyId)
         // 总开关关（retryAt=0）不设退避：他一打开总开关，下一 tick 立刻
-        // 恢复查岗，不被 5 分钟退避压住；免打扰/达上限才退到闸开时刻。
+        // 恢复查岗，不被 5 分钟退避压住。
         if(gate&&!gate.allowed){if(gate.retryAt>clock())retryAfter=Math.max(retryAfter,gate.retryAt);return}
         // messagesAllowed 关且 duty 不能锁（只能提醒）时，决策结果
         // 必然被吞——决策前退避不打模型（P1-14），不再 watching 期

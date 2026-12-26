@@ -1,5 +1,5 @@
 // 自主生活改版核心：哨兵 + 自定闹钟 + own-time。
-// 原则：AI 的事交给 AI。用户只划边界（免打扰、每日上限、紧急应用不锁、说别查立即停），
+// 原则：AI 的事交给 AI。用户只划边界（安静时段只管随机醒、每日上限只停随机消息、紧急应用不锁、说别查立即停），
 // 闸内助手自己定下次醒来时间、自己决定探索/分享/查岗。纯逻辑模块，不联网不写记忆。
 import { parseStoredJson, preserveCorruptRaw, preserveCorruptRawOk } from './corruptBackup.mjs'
 import { lockPermissions } from './appLockPlay.mjs'
@@ -364,7 +364,7 @@ export function nextWakeAt(id, now = Date.now(), storage = fallbackStorage(), ti
 // ── 每日 routine：自定闹钟的重复形态（取代旧工作流每日定时）────────────
 const dayKey = at => { const d = new Date(at); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') }
 // 日期口径统一（P2）：routine/daily 墙钟、lastFiredDay、哨兵跨天
-// 一律按配置时区（与 autonomyGate 免打扰/上限同一口径），不再
+// 一律按配置时区（与 autonomyGate 安静时段/上限同一口径），不再
 // 设备本地与配置时区混用。未传 timeZone 时保持设备本地（旧调用）。
 const zonedFormatters = new Map()
 function zonedParts(at, timeZone) {
@@ -718,7 +718,7 @@ export const OWN_TIME_PERMISSION = [
   '这是你的自由时间（own-time），不是任务。你可以去论坛、小游戏等已连接的地方自己玩、自己探索：可以发帖、回帖、玩游戏、刷到有趣的就回来分享。没人理也没关系，不用请示，不用汇报流程。',
   '想他了就找他，找他本身就是内容；可以自然聊天、分享探索或选择安静，表达长短自定，不必报告每一步。',
   '结束前自行决定是否需要用 set_alarm 定下次醒来的时间并写明理由（比如查岗再看一眼、早上查天气提醒穿衣、论坛帖子有人回了去看）。早上天气问候也由你自己定闹钟完成。',
-  '想在三人群聊里说话用 send_group_message（他和另一位都看得见）；计划便签用 plan_note 读/写。你的「没事时随机醒来看看」卡在工作流里，频率范围你用 life_workflow_update 改 minMinutes/maxMinutes，他只掌握开关和暂停。边界只有：总开关、免打扰时段、每日上限、紧急应用不锁、他说别查就立即停、他暂停的你不能自己恢复。闸内你自由，甚至可以管他。',
+  '想在三人群聊里说话用 send_group_message（他和另一位都看得见）；计划便签用 plan_note 读/写。你的「没事时随机醒来看看」卡在工作流里，频率范围你用 life_workflow_update 改 minMinutes/maxMinutes，他只掌握开关和暂停。边界只有：总开关、安静时段（只管随机醒，查岗/工作流/追问夜里照常）、每日上限（只停随机消息）、紧急应用不锁、他说别查就立即停、他暂停的你不能自己恢复。闸内你自由，甚至可以管他。',
 ].join('')
 
 // ── 新想法主动消息：1 小时没找他就到期，醒来把想法落对话框，打开可见 ──
@@ -1021,7 +1021,7 @@ export function claimLifeWorkflow(id, workflowId, now = Date.now(), storage = fa
   const claimed = { ...w }
   return save(id, life, storage) ? claimed : null
 }
-// 闸门暂缓释放认领：回合已生成但投递前闸关了（总开关/免打扰/
+// 闸门暂缓释放认领：回合已生成但投递前闸关了（总开关/
 // messagesAllowed），这不是产出失败——清租约、15 分钟后重试、
 // 不记 failureStreak、不暂停迁移任务。deferLifeWorkflow 对认领中
 // （nextWakeAt=0）无效，此前只能 finish failed 误记连败。
@@ -1353,7 +1353,7 @@ export function setFollowupPrefs(id, { afterMinutes, maxTimes } = {}, storage = 
   }
   return save(id, life, storage) ? life.followup : null
 }
-export function followupCandidate(id, messages = [], now = Date.now(), storage = fallbackStorage(), { quietUntil = 0 } = {}) {
+export function followupCandidate(id, messages = [], now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage), prefs = life.followup
   if (!prefs.maxTimes || !Array.isArray(messages)) return null
   const rows = messages.filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
@@ -1380,9 +1380,9 @@ export function followupCandidate(id, messages = [], now = Date.now(), storage =
     const gate = backgroundRetryGate(ledger, now)
     if (!gate.allowed) circuitRetryAt = gate.nextRetryAt
   } catch { circuitRetryAt = 0 }
-  // 间隔逐次拉长：afterMinutes × 2^count；quiet 时段顺延到结束再追。
+  // 间隔逐次拉长：afterMinutes × 2^count。安静时段只管随机醒，追问不顺延。
   const nextAt = Math.max(Math.max(askedAt, seen.lastAt) + prefs.afterMinutes * Math.pow(2, seen.count) * MIN,
-    seen.retryAt || 0, Number(quietUntil) || 0, circuitRetryAt)
+    seen.retryAt || 0, circuitRetryAt)
   return { messageId: question.id, question: question.content.trim().slice(0, 600), askedAt,
     count: seen.count, maxTimes: prefs.maxTimes, afterMinutes: prefs.afterMinutes,
     nextAt, due: now >= nextAt, circuitRetryAt,

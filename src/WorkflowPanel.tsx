@@ -143,7 +143,7 @@ function LifeStatus({person,wake}:{person:{id:string;name:string};wake:any}){
       <dt>下次检查</dt><dd>{watching&&gate.allowed?fmtAt(sen.nextCheckAt):'—'}</dd>
       <dt>下次随机醒</dt><dd>{fmtAt(pulseNextWakeAt(person.id,{timeZone:configuredTimeZone(person.id)}))}</dd>
       <dt>上次主动</dt><dd>{fmtAt(life.proactive.lastSentAt)}</dd>
-      <dt>主动消息</dt><dd>{gate.usedToday}/{gate.cap} · {!p.enabled?'总开关已关':!gate.allowed?'暂停':gate.capReached?'随机消息已达上限':!proactive.allowed?'未回复暂缓':'可发送'}</dd>
+      <dt>主动消息</dt><dd>{gate.usedToday}/{gate.cap} · {!p.enabled?'总开关已关':!gate.allowed?'暂停':gate.quiet?'安静时段随机暂停':gate.capReached?'随机消息已达上限':!proactive.allowed?'未回复暂缓':'可发送'}</dd>
       <dt>精确闹钟</dt><dd>{wake==null?'检查中':!wake.available?'此环境不支持':wake.exact?'已授权':'未授权'}</dd>
     </dl>
     <details className="workflow-receipt life-execution-ledger">

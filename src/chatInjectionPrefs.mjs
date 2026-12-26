@@ -44,7 +44,7 @@ export function saveChatInjection(assistantId,value,storage){
 }
 
 // 面板闸门与 App 同口径：读全局 ai-home.timeZone 再叠助手自己的注入时区，
-// 不再面板按设备时区、App 按配置时区各算一份免打扰/今日计数。
+// 不再面板按设备时区、App 按配置时区各算一份安静时段/今日计数。
 export function configuredTimeZone(assistantId,storage){
   const store=storage??globalThis.localStorage
   let legacy=''

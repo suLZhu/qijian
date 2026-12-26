@@ -34,7 +34,7 @@ export const PULSE_MESSAGE_MIN_GAP_MS:number
 export function pulseMessageTooSoon(lastUserAt:number,now?:number):boolean
 export function pulseQuietUntil(state:PulseState,now?:number,timeZone?:string):number
 export function pulseActivityCounts(state:PulseState,timeZone?:string,now?:number):PulseCounts
-export type AutonomyGate={allowed:boolean;reason:''|'disabled'|'quiet';retryAt:number;usedToday:number;cap:number;messagesAllowed:boolean;capReached:boolean;capRetryAt:number;randomAllowed:boolean;message:string}
+export type AutonomyGate={allowed:boolean;reason:''|'disabled';retryAt:number;usedToday:number;cap:number;messagesAllowed:boolean;capReached:boolean;capRetryAt:number;quiet:boolean;quietRetryAt:number;randomAllowed:boolean;message:string}
 export function quietRetryStaggerMs(assistantId:string,retryAt:number):number
 export function autonomyGateState(state:PulseState,options?:{now?:number;timeZone?:string}):AutonomyGate
 export function autonomyGate(assistantId:string,options?:{now?:number;timeZone?:string;storage?:PulseStorage}):AutonomyGate

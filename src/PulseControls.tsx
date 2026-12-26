@@ -65,11 +65,11 @@ export function MoodPulseControls({person}:{person:string}){
     <label className="qj-switch-row"><span className="qj-switch-row-label">追问</span><input type="checkbox" className="ui-switch" checked={followupMax>0} onChange={e=>toggleFollowup(e.target.checked)}/></label>
     <label className="qj-switch-row"><span className="qj-switch-row-label">允许应用内模拟来电</span><input type="checkbox" className="ui-switch" checked={pulse.allowCalls} onChange={e=>configure({allowCalls:e.target.checked})}/></label>
     <p>情绪分数仅供参考。巡检时可能调用当前助手模型，即使最后没有发消息也可能消耗 Token。</p>
-    <div className="qj-field-row"><span className="qj-field-row-label">免打扰开始</span><TimeSelect label="免打扰开始" value={pulse.quietStart} onChange={quietStart=>configure({quietStart})}/></div>
-    <div className="qj-field-row"><span className="qj-field-row-label">免打扰结束</span><TimeSelect label="免打扰结束" value={pulse.quietEnd} onChange={quietEnd=>configure({quietEnd})}/></div>
+    <div className="qj-field-row"><span className="qj-field-row-label">安静时段开始</span><TimeSelect label="安静时段开始" value={pulse.quietStart} onChange={quietStart=>configure({quietStart})}/></div>
+    <div className="qj-field-row"><span className="qj-field-row-label">安静时段结束</span><TimeSelect label="安静时段结束" value={pulse.quietEnd} onChange={quietEnd=>configure({quietEnd})}/></div>
     <label className="qj-field-row"><span className="qj-field-row-label">每日主动消息上限</span><input type="number" min={0} max={200} value={pulse.dailyMessageCap??30} onChange={e=>configure({dailyMessageCap:Number(e.target.value)})}/></label>
-    <p>边界由你划，闸内他自己定闹钟、自己探索、自己查岗。免打扰起止相同表示不免打扰。</p>
-    <p>只有一个总开关：关了工作流、追问、查岗、主页短语、夜梦全部暂停，已上的应用锁会解除，解锁永远不拦。免打扰时段内同样暂停（默认夜里 23:00–08:00，起止设成相同就是关掉免打扰）。今日主动消息达上限只停随机消息，工作流、追问、查岗照常（上限填 0 就是随机消息一条都不发）。{(()=>{const gate=autonomyGateState(pulse,{timeZone:configuredTimeZone(person)});return !gate.allowed?'现在被拦：'+gate.message+'。':gate.capReached?'现在'+gate.message+'。':'现在三条线可运行，今日已发 '+gate.usedToday+'/'+gate.cap+'。'})()}</p>
+    <p>边界由你划，闸内他自己定闹钟、自己探索、自己查岗。安静时段起止相同表示关掉安静时段。</p>
+    <p>只有一个总开关：关了工作流、追问、查岗、主页短语、夜梦全部暂停，已上的应用锁会解除，解锁永远不拦。安静时段只管随机醒（默认夜里 23:00–08:00 随机不醒，查岗、晚安、工作流、追问夜里照常；起止设成相同就是关掉安静时段）。今日主动消息达上限只停随机消息，工作流、追问、查岗照常（上限填 0 就是随机消息一条都不发）。{(()=>{const gate=autonomyGateState(pulse,{timeZone:configuredTimeZone(person)});return !gate.allowed?'现在被拦：'+gate.message+'。':gate.message?'现在'+gate.message+'。':'现在三条线可运行，今日已发 '+gate.usedToday+'/'+gate.cap+'。'})()}</p>
     <label className="qj-switch-row"><span className="qj-switch-row-label">自动更新主页短语</span><input type="checkbox" className="ui-switch" checked={phraseDeck.enabled} onChange={e=>setPhraseSettings({enabled:e.target.checked})}/></label>
     {phraseDeck.enabled&&<div className="pulse-phrase-settings">
       <div className="qj-field-row"><span className="qj-field-row-label">换批间隔</span>

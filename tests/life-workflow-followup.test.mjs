@@ -93,9 +93,8 @@ test('追问：问句未回才候选，用户回复即停，次数间隔助手�
   const s2=store();recordFollowup('d','a1',now,s2)
   assert.equal(followupCandidate('d',msgs,now+3*H,s2).due,false,'第二次间隔翻倍未到')
   assert.equal(followupCandidate('d',msgs,now+6*H,s2).due,true,'翻倍间隔到点')
-  // quiet 顺延
-  assert.equal(followupCandidate('e',msgs,now,s2,{quietUntil:now+2*H}).due,false,'quiet时段顺延')
-  assert.equal(followupCandidate('e',msgs,now+2*H,s2,{quietUntil:now+2*H}).due,true)
+  // 安静时段只管随机醒，追问不顺延
+  assert.equal(followupCandidate('e',msgs,now,s2).due,true,'追问夜里照常到期')
 })
 
 test('备份恢复：过期工作流不补跑，追问记录清掉', () => {

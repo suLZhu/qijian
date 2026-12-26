@@ -50,7 +50,7 @@ test('quiet range crosses midnight in configured time zone and never calls model
   configurePulse('A',{quietStart:'23:00',quietEnd:'08:00'},storage)
   surge(storage,{missing:100,sharing:100})
   const r=createPulseRuntime({storage,now:()=>morning,random:()=>0.5,decide:()=>assert.fail('quiet LLM'),apply:()=>assert.fail('effect')})
-  assert.equal(await r.tick('A',{timeZone:'Asia/Shanghai'}),false,'安静时段总闸拦下，不烧模型')
+  assert.equal(await r.tick('A',{timeZone:'Asia/Shanghai'}),false,'安静时段随机醒拦下，不烧模型')
   const p=readPulse('A',storage)
   assert.equal(p.drives.missing,100)
   assert.deepEqual(p.counts,{status:0,game:0,message:0,call:0})

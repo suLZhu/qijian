@@ -154,7 +154,7 @@ test('一个总开关：gate 的 messagesAllowed 与 enabled 同值，App 三条
 
 test('整轮守卫：查岗/暂缓追问不跌落整轮，忙不消费检查点预算', () => {
   const app = read('../src/App.tsx')
-  assert.ok(app.includes('if(!input.pulseDue&&!dueCheckpoint)return {actions:[]}'),
+  assert.ok(app.includes('if(!randomDueNow&&!dueCheckpoint)return {actions:[]}'),
     '随机卡未到期且无检查点到期时不跑整轮 own-time')
   const busyBranch = app.slice(app.indexOf("summary:'本轮没有可用会话或助手正在聊天'") - 400,
     app.indexOf("summary:'本轮没有可用会话或助手正在聊天'") + 200)

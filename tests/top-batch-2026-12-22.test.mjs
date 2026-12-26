@@ -31,13 +31,13 @@ function memStorage(entries = {}) {
 }
 const noon = Date.parse('2026-12-22T12:00:00+08:00')
 
-test('Top1 真闸矩阵：关开关/免打扰全拦；上限撞顶只停随机消息不连带', async () => {
+test('Top1 真闸矩阵：关开关全拦；安静/上限只停随机不连带', async () => {
   const storage = memStorage()
   configurePulse('a', { enabled: false, allowMessages: true, dailyMessageCap: 30 }, storage)
   assert.equal(autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage }).reason, 'disabled')
   configurePulse('a', { enabled: true, quietStart: '11:00', quietEnd: '13:00' }, storage)
   const quiet = autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage })
-  assert.equal(quiet.reason, 'quiet'); assert.ok(quiet.retryAt > noon)
+  assert.equal(quiet.allowed, true, '安静时段查岗工作流追问照常'); assert.equal(quiet.quiet, true); assert.equal(quiet.randomAllowed, false); assert.ok(quiet.quietRetryAt > noon)
   configurePulse('a', { quietStart: '00:00', quietEnd: '00:00', dailyMessageCap: 0 }, storage)
   const cap0 = autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage })
   assert.equal(cap0.allowed, true, '上限0不连带工作流追问查岗')

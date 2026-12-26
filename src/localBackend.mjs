@@ -857,8 +857,8 @@ function settleLocalHearing(event) {
   const enabled = store()?.getItem('ai-home.hearing.enabled.' + row.person) === 'true'
   const run = getLocalAgentRun(event.runId)
   let status = 'failed'
-  // 听觉哨兵跟总开关（P2）：投递复查自主生活真闸（总开关/免
-  // 打扰/上限/允许主动发消息），不再用旧 proactive 免打扰配置。
+  // 听觉哨兵跟总开关（P2）：投递复查自主生活真闸（只认总开关，
+  // 安静时段只管随机醒不拦听觉），不再用旧 proactive 配置。
   const gate = autonomyDeliveryGate(row.person, { storage: store(), timeZone: readLocalStateSync(store())?.timeZone })
   if (!enabled || !config.sentinelEnabled || !gate.ok) status = 'dismissed'
   else if (run?.status === 'succeeded' && isSilenceAnswer(run.answer)) status = 'silent'
@@ -876,7 +876,7 @@ function startLocalHearingEvent(person, raw) {
   const text = String(raw || '').trim().slice(0,2000), trigger = String(config.trigger || '').trim().slice(0,100)
   if (!text || !trigger || !text.toLocaleLowerCase().includes(trigger.toLocaleLowerCase())) return {queued:false,reason:'未匹配触发词'}
   const state = readLocalStateSync(store()) || {}
-  // 生成前查真闸：总开关关/免打扰/达上限不打模型（P2 跟总开关）。
+  // 生成前查真闸：总开关关不打模型（安静只管随机醒，听觉照常）。
   const gate = autonomyDeliveryGate(person, { storage: store(), timeZone: state.timeZone })
   if (!gate.ok) return {queued:false,reason:gate.message || '自主生活闸门已关闭'}
   const seconds = Math.max(60,Math.min(3600,Number(config.triggerIntervalSeconds)||120))

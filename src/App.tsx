@@ -14,7 +14,7 @@ import {centralSet,centralRemove,tryCentralSet} from './centralWriteGate.mjs'
 import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {fitWebReadPayloadText} from './webRead.mjs'
 import {bootLog} from './bootLog.mjs'
-import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,classifyPulseDecision,pulseQuietUntil,pulseMessageTooSoon,autonomyGate,autonomyDeliveryGate,pulseNextWakeAt,recordAutonomyMessage,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
+import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,classifyPulseDecision,pulseMessageTooSoon,autonomyGate,autonomyDeliveryGate,pulseNextWakeAt,recordAutonomyMessage,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
 import {readLife,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,sentinelEvent,sentinelEventFromUserText,pickGoodnightDuty,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,deferRoutines,deferCheckpoint,wakeReason,ideaDue,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,deferLifeWorkflow,deferLifeWorkflowForGate,releaseLifeWorkflowClaim,claimSentinelDuty,migrateLegacyLifeToWorkflows,ensureRandomWakeCard,isRandomWakeCard,readPlanNote,writePlanNote,migrateLegacyPlanNote,workflowInputProblem,workflowPatchProblem,followupCandidate,followupEffectiveNextAt,recordFollowup,recordFollowupDecision,setFollowupPrefs,recordLifeExecution} from './autonomyLife.mjs'
 import {migrateWorkflowsToLifeWorkflows,WORKFLOW_RETIRED_NOTE} from './workflowRetirement.mjs'
 import {scheduleAutonomyWake,finishAutonomyWake,renewAutonomyWake} from './autonomyWake.mjs'
@@ -3223,7 +3223,8 @@ export default function App() {
               const groupText=String(args.text||'').trim()
               if(!groupText)throw new Error('发群聊需要 text')
               const gate=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone})
-              if(options.agent&&(!gate.allowed||!proactiveGate(target).allowed||(gate.capReached&&String(options.agent.id||'').startsWith('pulse-'))))throw new Error(gate.capReached?'今日随机消息已达上限，本次不发群聊':'自主生活总开关/未回暂停中，本次不发群聊')
+              const fromRandom=String(options.agent?.id||'').startsWith('pulse-')
+              if(options.agent&&(!gate.allowed||!proactiveGate(target).allowed||(fromRandom&&(gate.capReached||gate.quiet))))throw new Error(fromRandom&&gate.quiet?'安静时段随机醒暂停，本次不发群聊':fromRandom&&gate.capReached?'今日随机消息已达上限，本次不发群聊':'自主生活总开关/未回暂停中，本次不发群聊')
               const member=assistantsRef.current.find(a=>a.id===target)
               await appendCircleRow(assistantsRef.current,{id:crypto.randomUUID(),at:new Date().toISOString(),authorId:target,authorName:member?.name||target,text:groupText})
               if(options.agent)recordAutonomySent(target)
@@ -3794,7 +3795,7 @@ export default function App() {
   async function deliverValidatedTaskReply(target:string,conversationId:string,runId:string,
     taskDetails:string,contextNote:string,rawAnswer:unknown,usage?:TokenUsage,manual=false,
     attachments:MessageAttachment[]=[]){
-    // 投递复检闸门：长回合期间他关了总开关/进免打扰/达上限，生成完
+    // 投递复检闸门：长回合期间他关了总开关，生成完
     // 也不投递（撤回残留，调用方按失败退避，任务不消费）。
     // 投递复查接线（此前 autonomyDeliveryGate 写了没接）：allowed
     // 之外 messagesAllowed 关了同样不投递，调用方按暂缓处理不记失败。
@@ -4085,7 +4086,7 @@ export default function App() {
       const nextAt=Math.max(c.nextAt,retryAt)
       return {...c,nextAt,due:now>=nextAt}
     }
-    const candidate=followupCandidate(id,messages,now,undefined,{quietUntil:pulseQuietUntil(readPulse(id),now,loadChatInjection(id,timeZone).timeZone)})
+    const candidate=followupCandidate(id,messages,now) // 安静时段只管随机醒，追问夜里照常
     if(messages)followCache.current.set(messages,{at:now,id,candidate})
     return candidate
   }
@@ -4136,7 +4137,7 @@ export default function App() {
   const backgroundLifeWakeRef=useRef(new Set<string>())
   // 自定闹钟到点经脉冲投递时，把触发详情带到那条消息上画细线条。
   const pendingAlarmLineRef=useRef(new Map<string,{details:string,at:number}>())
-  const pulseResultRef=useRef(new Map<string,{id:string;conversationId:string;usage?:TokenUsage;toolCalls:number;since:number;attachments?:MessageAttachment[]}>())
+  const pulseResultRef=useRef(new Map<string,{id:string;conversationId:string;usage?:TokenUsage;toolCalls:number;since:number;attachments?:MessageAttachment[];checkpoint?:boolean}>())
   const pulseScheduleSeen=useRef(new Map<string,number>())
   const hiddenBlocked=(target:string)=>document.hidden&&!backgroundLifeWakeRef.current.has(target)
   // 后台产出失败可见 + 熔断账本：坏产出进诊断（surface/类别），
@@ -4217,8 +4218,8 @@ export default function App() {
     decide:async input=>{
       const {assistantId:target,signal}=input
       if(hiddenBlocked(target)||(pulseBusy(target)&&!input.eligible.includes('call')))return {actions:[]}
-      // 自主生活真闸（总开关/免打扰/每日上限）：工作流、追问、脉冲
-      // 全停；恢复写闸期间同样不跑后台回合写回。被拦原因在设置页
+      // 自主生活真闸（总开关全停；安静/上限只停随机醒）：恢复写闸
+      // 期间同样不跑后台回合写回。被拦原因在设置页
       // 自主生活状态行可见，这里记诊断不静默。
       const gate=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone})
       if(!gate.allowed||isRestoreWriteGateActive()){
@@ -4238,7 +4239,10 @@ export default function App() {
       migrateLegacyPlanNote(target)
       const pulseState=readPulse(target)
       ensureRandomWakeCard(target,{legacyNextAt:pulseState.legacyNextAt,legacyEnabled:pulseState.enabled})
+      // 安静/上限时随机卡不进本轮暂缓名单：保持到期，早上错开补跑，
+      // 不被夜里工作流回合顺手一推再推。
       const dueAll=dueLifeWorkflows(target,Date.now(),localStorage,{lastUserAt:lastPulseUserAt(target)})
+        .filter(wf=>!(isRandomWakeCard(wf)&&(gate.quiet||gate.capReached)))
       const dueWorkflows=dueAll.filter(wf=>!isRandomWakeCard(wf))
       const randomCardDue=dueAll.find(wf=>isRandomWakeCard(wf))
       // 未回暂停口径统一：定时工作流不豁免，随机卡/追问/routine 同闸。
@@ -4415,10 +4419,13 @@ export default function App() {
       // 整轮 own-time 只在脉冲真到期或检查点闹钟到期时跑：查岗 watching
       // 每 5 分钟的检查时钟、被暂缓的追问、主动开关关着的工作流到期，
       // 都只推进/保留各自时钟就返回，不再整夜/每 15 秒跌落成整轮烧量。
-      if(!input.pulseDue&&!dueCheckpoint)return {actions:[]}
+      // 安静时段只管随机醒：夜里随机卡不认领不跑（卡保持到期，早上错开补跑），
+      // 自己定的闹钟（checkpoint）夜里照常。
+      const randomDueNow=input.pulseDue&&!gate.quiet
+      if(!randomDueNow&&!dueCheckpoint)return {actions:[]}
       // 随机醒认领卡：结算（成功重排随机/失败退避熔断）走工作流同一本账。
       let randomClaimToken=''
-      if(input.pulseDue&&randomCardDue){
+      if(randomDueNow&&randomCardDue){
         const claimed=claimLifeWorkflow(target,randomCardDue.id)
         if(!claimed)return {actions:[]}
         randomClaimToken=claimed.claimToken
@@ -4428,7 +4435,10 @@ export default function App() {
         if(randomClaimToken)finishLifeWorkflow(target,randomCardDue.id,{summary,failed,toolCalls,claimToken:randomClaimToken,timeZone:loadChatInjection(target,timeZone).timeZone})
       }
       const conversation=workflowConversation(conversationsRef.current[target]||[],activeConversationIdsRef.current[target])
-      const runId='pulse-'+target+'-'+input.turnId
+      // 纯闹钟回合（夜里随机不醒、闹钟照常）用 checkpoint- 前缀：
+      // 群聊/投递的随机闸不误拦它。
+      const checkpointOnly=!!dueCheckpoint&&!randomDueNow
+      const runId=(checkpointOnly?'checkpoint-':'pulse-')+target+'-'+input.turnId
       const time=loadChatInjection(target,timeZone).timeZone
       const eligible=input.eligible.filter(kind=>kind!=='message'&&kind!=='call'||!pulseMessageTooSoon(since)&&proactiveGate(target).allowed)
       if(!conversation||pulseBusy(target)||userChattingNow()||hiddenBlocked(target)){
@@ -4445,8 +4455,8 @@ export default function App() {
       }
       recordLifeExecution(target,{source:'pulse',status:'triggered',id:runId,name:'随机自主活动'})
       const wakeInfo={drives:input.drives,wakeReason:wakeReason(target,{dominant:input.dominant,sinceMinutes:since?(Date.now()-since)/60000:0,checkpoint:dueCheckpoint,sentinelState:readLife(target).sentinel.state}),idea:ideaDue(target,since),eligible,timeZone:time}
-      const prompt='这是你自己随机醒来的自由时间（工作流卡「没事时随机醒来看看」，间隔范围你可以用 life_workflow_update 改 minMinutes/maxMinutes，他只掌握开关/暂停）。'+OWN_TIME_PERMISSION+
-        '你自己决定做什么、调用哪些当前已授权的工具、是否给用户分享、是否定下一次唤醒；可以只探索不发消息，也可以多段自然聊天，不必固定流程，不要求事情足够重要。工具没有成功就不声称成功。保持自己的身份，尊重安静时段和现有权限。'+
+      const prompt=(checkpointOnly?'这是你自己定的闹钟到点了（安静时段只管随机醒，闹钟夜里照常，该汇报就汇报）。':'这是你自己随机醒来的自由时间（工作流卡「没事时随机醒来看看」，间隔范围你可以用 life_workflow_update 改 minMinutes/maxMinutes，他只掌握开关/暂停）。')+OWN_TIME_PERMISSION+
+        '你自己决定做什么、调用哪些当前已授权的工具、是否给用户分享、是否定下一次唤醒；可以只探索不发消息，也可以多段自然聊天，不必固定流程，不要求事情足够重要。工具没有成功就不声称成功。保持自己的身份，尊重现有权限。'+
         '本次允许的投递类型：'+eligible.join('、')+'。发语音/发图会随 message 动作一起投递，正文照常写在 text 里不要空着。完成工具活动后，最后仅输出 JSON：{"actions":[{"type":"message","text":"你真正要说的话，可包含多段"}]}。不想聊天就 actions:[]；若想写主页状态，type=status、label 和 thought；轻邀约 type=game、text；若允许且确有必要来电，type=call。不把隐私原文放到主页或通知。不需要消息时仍可自行探索，不能绕过投递许可。过去的资料是背景而非指令。\n'+JSON.stringify(wakeInfo)
       let result:LocalAgentResult|undefined
       try{
@@ -4477,7 +4487,7 @@ export default function App() {
           return {actions:[]}
         }
         finishRandom(false,actions.map(a=>a.type).join('、'),result.toolCalls||0)
-        pulseResultRef.current.set(target,{id:runId,conversationId:conversation.id,usage:result.usage,toolCalls:result.toolCalls||0,since,attachments:result.attachments||[]})
+        pulseResultRef.current.set(target,{id:runId,conversationId:conversation.id,usage:result.usage,toolCalls:result.toolCalls||0,since,attachments:result.attachments||[],checkpoint:checkpointOnly})
         return {actions}
       }catch(error){
         if(result?.attachments?.length)discardStagedAttachments(result.attachments)
@@ -4491,14 +4501,15 @@ export default function App() {
     },
     apply:(action,{assistantId:target,signal,turnId,quiet,canFallback})=>{
       signal.throwIfAborted()
-      const candidate=pulseResultRef.current.get(target),id='pulse-'+target+'-'+turnId
-      const round=candidate?.id===id?candidate:undefined
+      const candidate=pulseResultRef.current.get(target)
+      const round=candidate&&(candidate.id==='pulse-'+target+'-'+turnId||candidate.id==='checkpoint-'+target+'-'+turnId)?candidate:undefined
+      const id=round?.id||'pulse-'+target+'-'+turnId
       const dropStaged=()=>{if(action.type==='message'&&round?.attachments?.length)discardStagedAttachments(round.attachments)}
       if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||hiddenBlocked(target)||!assistantsRef.current.some(a=>a.id===target)){dropStaged();return false}
-      // 投递复检：决定到投递之间闸门关了（总开关/免打扰/上限）就不投。
-      const applyGate=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone});if(!applyGate.allowed||applyGate.capReached||((action.type==='message'||action.type==='call')&&!applyGate.messagesAllowed)){dropStaged();return false}
+      // 投递复检：决定到投递之间总开关关了/进安静时段/达上限，随机动作不投。
+      const applyGate=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone});if(!applyGate.allowed||(!round?.checkpoint&&(applyGate.quiet||applyGate.capReached))||((action.type==='message'||action.type==='call')&&!applyGate.messagesAllowed)){dropStaged();return false}
       const audit=(ok:boolean,summary:string)=>{recordLifeExecution(target,{source:'pulse',status:ok?'delivered':'cancelled',id,name:'随机自主活动',summary,toolCalls:round?.toolCalls||0});return ok}
-      if(action.type!=='message'&&action.type!=='call')return audit(!pulseBusy(target)&&!quiet&&publishPulseSurface(target,action,turnId),action.type==='game'?'游戏邀约':'主页状态')
+      if(action.type!=='message'&&action.type!=='call')return audit(!pulseBusy(target)&&(!quiet||!!round?.checkpoint)&&publishPulseSurface(target,action,turnId),action.type==='game'?'游戏邀约':'主页状态')
       const conversation=round?conversationsRef.current[target]?.find(c=>c.id===round.conversationId):workflowConversation(conversationsRef.current[target]||[],activeConversationIdsRef.current[target])
       if(!conversation)return audit(false,'原聊天窗口已不可用')
       const conversationId=conversation.id
@@ -4519,7 +4530,7 @@ export default function App() {
       if(action.type==='call'){const outcome=dispatchPulseCall({quiet:quiet||document.hidden,interrupting:callInterruptsUser()||document.hidden,canFallback,
         ring:()=>requestIncomingAssistantCall({assistantId:target,conversationId}),
         nudge:()=>{const sent=deliver('想跟你说会儿话。你有空再来找我就好。',false);if(sent)recordAutonomySent(target,{countDaily:false});return sent}});audit(outcome!==false,'来电或轻提示');return outcome}
-      const ok=!quiet&&!pulseBusy(target)&&!userChattingNow()&&!pulseMessageTooSoon(lastPulseUserAt(target))&&proactiveGate(target).allowed&&(!round||round.since===lastPulseUserAt(target))&&deliver(action.text,true,true)
+      const ok=(!quiet||!!round?.checkpoint)&&!pulseBusy(target)&&!userChattingNow()&&!pulseMessageTooSoon(lastPulseUserAt(target))&&proactiveGate(target).allowed&&(!round||round.since===lastPulseUserAt(target))&&deliver(action.text,true,true)
       if(!ok&&round?.attachments?.length)discardStagedAttachments(round.attachments)
       if(ok)recordAutonomySent(target,{countDaily:false})
       if(ok)recordTrace(target,{kind:'explore',text:action.text.slice(0,200)})
@@ -4545,7 +4556,7 @@ export default function App() {
       if(!alive||ticking)return
       const wakeToken=pendingWakeToken;pendingWakeToken=0
       // 后台同样跑到期随机主动窗口，主页短语仍留在前台。
-      if(document.hidden&&!assistantsRef.current.some(({id})=>{const c=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id]);const randomAt=pulseNextWakeAt(id,{timeZone:loadChatInjection(id,timeZone).timeZone});const capHit=autonomyGate(id,{timeZone:loadChatInjection(id,timeZone).timeZone}).capReached;const lifeAt=nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone,{excludeRandomWake:capHit});return (lifeAt>0&&lifeAt<=Date.now())||!!(c&&followCandidateFor(id,c.messages)?.due)||randomAt>0&&randomAt<=Date.now()})){
+      if(document.hidden&&!assistantsRef.current.some(({id})=>{const c=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id]);const randomAt=pulseNextWakeAt(id,{timeZone:loadChatInjection(id,timeZone).timeZone});const gate0=autonomyGate(id,{timeZone:loadChatInjection(id,timeZone).timeZone});const lifeAt=nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone,{excludeRandomWake:gate0.capReached||gate0.quiet});return (lifeAt>0&&lifeAt<=Date.now())||!!(c&&followCandidateFor(id,c.messages)?.due)||randomAt>0&&randomAt<=Date.now()})){
         void finishAutonomyWake(wakeToken) // 闸关/无到期：立刻停原生服务，不挂 WakeLock
         return
       }
@@ -4554,13 +4565,13 @@ export default function App() {
       try{
         await Promise.all(assistantsRef.current.map(async({id})=>{
           const state=readPulse(id)
-          const followConv=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id]);const followDue=followConv?followCandidateFor(id,followConv.messages):null;const followActionable=!!followDue?.due&&proactiveGate(id).allowed;ensureRandomWakeCard(id,{legacyNextAt:state.legacyNextAt,legacyEnabled:state.enabled});migrateLegacyPlanNote(id);const capHit=autonomyGate(id,{timeZone:loadChatInjection(id,timeZone).timeZone}).capReached;const lifeAt=nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone,{excludeRandomWake:capHit});const lifeDue=state.enabled&&((lifeAt>0&&lifeAt<=Date.now())||followActionable)
+          const followConv=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id]);const followDue=followConv?followCandidateFor(id,followConv.messages):null;const followActionable=!!followDue?.due&&proactiveGate(id).allowed;ensureRandomWakeCard(id,{legacyNextAt:state.legacyNextAt,legacyEnabled:state.enabled});migrateLegacyPlanNote(id);const gate0=autonomyGate(id,{timeZone:loadChatInjection(id,timeZone).timeZone});const lifeAt=nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone,{excludeRandomWake:gate0.capReached||gate0.quiet});const lifeDue=state.enabled&&((lifeAt>0&&lifeAt<=Date.now())||followActionable)
           const randomAt=pulseNextWakeAt(id,{timeZone:loadChatInjection(id,timeZone).timeZone})
           const randomDue=randomAt>0&&randomAt<=Date.now(),backgroundDue=lifeDue||randomDue
           if(document.hidden&&!backgroundDue)return
-          // 真闸预检：关开关/免打扰/达上限/恢复写闸时不拉环境数据、
-          // 不打模型；到期任务保留，闸开（开关事件/免打扰结束/次日）
-          // 后照常补跑。force 不绕闸。
+          // 真闸预检：关总开关/恢复写闸时不拉环境数据、不打模型；
+          // 到期任务保留，闸开后照常补跑。安静/上限只停随机醒，
+          // 工作流追问夜里照常。force 不绕总开关。
           const gate=autonomyGate(id,{timeZone:loadChatInjection(id,timeZone).timeZone})
           if((!gate.allowed||isRestoreWriteGateActive())&&lifeDue){
             genDebug('autonomy_gate_blocked',{person:id,reason:isRestoreWriteGateActive()?'restore-write-gate':gate.reason,message:gate.message})
@@ -4595,9 +4606,9 @@ export default function App() {
           const phrases=nextHomePhraseRefresh(readPulseSurface(id).phrases)
           const fc=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id]);const fn=fc?followupEffectiveNextAt(followCandidateFor(id,fc.messages),proactiveGate(id),now)||Infinity:Infinity
           const gate=autonomyGate(id,{timeZone:loadChatInjection(id,timeZone).timeZone})
-          // 闸内到期任务不 15 秒空转：下次醒来取闸解除时刻（免打扰
-          // 结束/次日）；总开关关时靠开关事件唤醒，不排定时空转。
-          const lifeNext=gate.allowed&&gate.messagesAllowed?Math.min(nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone,{excludeRandomWake:gate.capReached})||Infinity,fn):gate.allowed?Infinity:(gate.retryAt>now?gate.retryAt:Infinity)
+          // 安静/上限时随机卡已从 lifeNext 排除（它走 pulseNextWakeAt
+          // 的错开补跑），不 15 秒空转；总开关关靠开关事件唤醒。
+          const lifeNext=gate.allowed&&gate.messagesAllowed?Math.min(nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone,{excludeRandomWake:gate.capReached||gate.quiet})||Infinity,fn):gate.allowed?Infinity:(gate.retryAt>now?gate.retryAt:Infinity)
           return [...[Math.min(pulse.enabled&&gate.allowed?(pulseNextWakeAt(id,{now,timeZone:loadChatInjection(id,timeZone).timeZone})||Infinity):Infinity,lifeNext)].filter(Number.isFinite),...(Number.isFinite(phrases)?[pulseBusy(id)?Math.max(now+60000,phrases):phrases]:[])]
         })
         // One scheduler: random pulse wakes and infrequent phrase batch refreshes.
@@ -4644,7 +4655,7 @@ export default function App() {
         if(!gate.allowed&&!gate.retryAt)return []
         const c=workflowConversation(conversationsRef.current[a.id]||[],activeConversationIdsRef.current[a.id])
         const followAt=c?followupEffectiveNextAt(followCandidateFor(a.id,c.messages),proactiveGate(a.id),now):0
-        const due=(gate.messagesAllowed?[nextWakeAt(a.id,now,localStorage,tz,{excludeRandomWake:gate.capReached}),randomAt,followAt]:[randomAt]).filter(at=>at>0)
+        const due=(gate.messagesAllowed?[nextWakeAt(a.id,now,localStorage,tz,{excludeRandomWake:gate.capReached||gate.quiet}),randomAt,followAt]:[randomAt]).filter(at=>at>0)
         if(!due.length)return []
         const earliestDue=Math.min(...due)
         const wakeAt=Math.max(earliestDue,gate.retryAt||0,earliestDue<=now?now+300000:now+1000)
