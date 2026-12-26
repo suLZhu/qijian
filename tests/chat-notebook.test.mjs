@@ -73,7 +73,7 @@ test('clipboard list: split words, multi-select delete, no common-phrases or cro
   const circle=readFileSync(new URL('../src/CompanionCircle.tsx',import.meta.url),'utf8')
   const layout=readFileSync(new URL('../src/AppLayout.tsx',import.meta.url),'utf8')
   assert.match(composer,/aria-label="搜历史" title="搜历史" onClick=\{props\.onOpenSearch\}/)
-  assert.match(circle,/aria-label="搜历史" title="搜历史" onClick=\{onOpenSearch\}/)
+  assert.match(circle,/aria-label="搜历史" title="搜历史" onClick=\{\(\)=>\{if\(canSwitchTray\(\)\)/)
   assert.match(layout,/view==='circle-chat'\)&&searchOpen/)
   // 糖罐文字类已加且入口在小手机公共区，不另起收藏夹
   const jar=readFileSync(new URL('../src/SugarJar.tsx',import.meta.url),'utf8')

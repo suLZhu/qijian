@@ -6,7 +6,7 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
 import {SkillWorkbench} from '/src/SkillWorkbench.tsx'
-import {buildSkillsInjection,enabledSkillsBlock,loadSkills,readEnabledSkill} from '/src/skills.mjs'
+import {buildSkillsInjection,loadSkills,readEnabledSkill} from '/src/skills.mjs'
 import '/src/index.css'
 import '/src/base-ui.css'
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -56,7 +56,7 @@ try{
  await until(()=>loadSkills('a').length===2,'导入未保存')
  if(buildSkillsInjection(loadSkills('a'),{text:'今天好累'}).loadedBlock.includes('归纳今天的路线。'))throw Error('闲聊加载了技能全文')
  if(!buildSkillsInjection(loadSkills('a'),{text:'帮我写旅行日志'}).loadedBlock.includes('归纳今天的路线。'))throw Error('导入技能命中未加载全文')
- if(!enabledSkillsBlock(loadSkills('a')).includes('旅行日志')||readEnabledSkill(loadSkills('a'),{name:'旅行日志'}).instructions!=='归纳今天的路线。'||enabledSkillsBlock(loadSkills('a')).includes('归纳今天的路线。'))throw Error('导入技能未按既有逻辑启用')
+ if(!buildSkillsInjection(loadSkills('a')).catalog.includes('旅行日志')||readEnabledSkill(loadSkills('a'),{name:'旅行日志'}).instructions!=='归纳今天的路线。'||buildSkillsInjection(loadSkills('a')).catalog.includes('归纳今天的路线。'))throw Error('导入技能未按既有逻辑启用')
  setText(q('.skill-search input'),'散步')
  await until(()=>document.querySelectorAll('.skill-record').length===1,'搜索没有过滤')
  switcher.click()

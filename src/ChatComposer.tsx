@@ -50,7 +50,8 @@ export type ChatComposerProps = {
   onToggleEmoji: () => void
   notebook?: {
     panelHost: () => HTMLElement | null
-    beforeOpen: () => void
+    open: boolean
+    onOpenChange: (open:boolean)=>void
     insert: InsertChatNote
   } | null
   modelLabel?: string
@@ -140,7 +141,7 @@ export function ChatComposer(props: ChatComposerProps) {
         <span className="qj-compose-spacer" aria-hidden="true"/>
         {props.onOpenSearch && <button type="button" className="qj-icon" aria-label="搜历史" title="搜历史" onClick={props.onOpenSearch}><IconSearch size={18}/></button>}
         {props.notebook && <ChatNotebookButton key={scope} panelHost={props.notebook.panelHost}
-          beforeOpen={props.notebook.beforeOpen}
+          open={props.notebook.open} onOpenChange={props.notebook.onOpenChange}
           insert={props.notebook.insert}/>}
         <button ref={props.emojiButtonRef} type="button" className="qj-icon" aria-label="表情" aria-expanded={props.emojiOpen} onClick={props.onToggleEmoji}><IconEmoji size={19}/></button>
         {props.voiceMode && props.voiceReady ? <button type="button" className="qj-icon" aria-label="切换键盘" onClick={props.onShowKeyboard}><IconEdit size={19}/></button>
@@ -155,7 +156,6 @@ export function ChatComposer(props: ChatComposerProps) {
           <ChatQuickToolTile kind="file" label="文件" onClick={props.onPickFile}><IconFile size={21}/></ChatQuickToolTile>
           {props.hasBinding && <ChatQuickToolTile kind="tools" label="工具" onClick={props.onOpenBinding}><IconPlug size={21}/></ChatQuickToolTile>}
           <ChatQuickToolTile kind="token" label="用量" accessibleLabel="Token 明细" onClick={props.onOpenTokens}><IconChart size={21}/></ChatQuickToolTile>
-          {props.onOpenSearch && <ChatQuickToolTile kind="search" label="搜历史" onClick={props.onOpenSearch}><IconSearch size={21}/></ChatQuickToolTile>}
         </div>
         {props.hasModelPicker && <div className="qj-compose-secondary">
           <button type="button" className="qj-compose-model qj-compose-model-in-tools" aria-label={'选择模型' + (props.modelLabel ? '：' + props.modelLabel : '')} title={props.modelLabel || '选择模型'} onClick={props.onOpenModel}><IconGrid size={17}/><span>{props.modelLabel || '选择模型'}</span></button>

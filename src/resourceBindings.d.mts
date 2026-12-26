@@ -35,9 +35,6 @@ export type WorldEntryLike = { id: string; boundCharacters?: string[]; [key: str
 
 export declare function emptyBinding(): PersonBinding
 export declare function normalizePool(raw: unknown): ChatPool
-export declare function isInPool(pool: ChatPool | null | undefined, kind: 'worldIds', id: string, allIds?: string[]): boolean
-export declare function togglePool(pool: ChatPool | null | undefined, kind: 'worldIds', id: string, checked: boolean, allIds?: string[]): ChatPool
-export declare function poolLabel(index: number): string
 export declare function normalizeProfiles(raw: unknown): ModelProfile[]
 export declare function normalizeBindings(raw: unknown, people: string[]): Record<string, PersonBinding>
 export declare function resolveModelConfig(profileId: string, profiles: unknown, fallback: ModelConfigLike, vendors?: import('./vendors.mjs').Vendor[]): ModelConfigLike

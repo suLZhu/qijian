@@ -80,18 +80,16 @@ test('默认不再套像素黑白硬边皮肤，Mist 是开箱基础主题', () 
   // 225：App 只在真 idle 且无交互时逐包预载内置包（夜白），不默认套任何皮肤
   assert.match(app, /waitForQuietIdle[\s\S]{0,300}BUILTIN_THEME_PACKS|BUILTIN_THEME_PACKS[\s\S]{0,300}waitForQuietIdle/)
   assert.match(read('src/ThemeSettings.tsx'), /loadThemePacks/ )
-  const mist = read('src/mist.css')
-  assert.match(mist, /\.shell \.fullscreen-chat \.compose-box \.send-button/, '发送按钮规则需压过旧的 4 类选择器')
+  assert.match(read('src/AppLayoutBase.css'), /\.qj-send\{/)
 })
 
 test('聊天顶栏头像 + 助手名靠左上，不再三等分居中', () => {
-  const css = read('src/mist.css')
-  assert.match(css, /\.shell \.fullscreen-chat \.chat-header \{[\s\S]*?display:flex;align-items:center;justify-content:space-between/)
-  assert.match(css, /\.shell \.fullscreen-chat \.chat-header-spacer \{ display:none; \}/)
-  assert.match(css, /\.shell \.fullscreen-chat \.chat-header-title \{[\s\S]*?justify-content:flex-start/)
-  assert.match(css, /\.shell \.fullscreen-chat \.chat-header-title>b \{ flex:0 1 auto;text-align:left; \}/)
-  assert.match(css, /\.shell \.fullscreen-chat \.chat-header-actions \{ flex:0 0 auto/)
-  assert.match(css, /\.shell \.fullscreen-chat \.chat-header-subline \{ text-align:left!important; \}/)
+  const css=read('src/AppTopBar.css')
+  assert.match(css,/\.qj-chat-identity\{display:flex;align-items:center;.*flex:1;min-width:0/)
+  assert.match(css,/\.qj-chat-header-actions\{display:flex;align-items:center;gap:0;flex:none/)
+  assert.match(css,/\.qj-chat-identity \.qj-chat-title-line\{display:flex;flex-flow:row nowrap/)
+  assert.match(read('src/AppTopBar.tsx'), /qj-chat-identity.*qj-profile-avatar/)
+
 })
 
 test('Android 不再全局禁止系统字体缩放，改为 WebView textZoom 承载', () => {
@@ -106,16 +104,16 @@ test('Android 不再全局禁止系统字体缩放，改为 WebView textZoom 承
   const indexCss = read('src/index.css')
   assert.doesNotMatch(indexCss, /-webkit-text-size-adjust:100%\s*[;}]/, '不应残留禁用字体缩放的声明（注释里提到不算）')
   assert.match(indexCss, /-webkit-text-size-adjust:auto/)
-  const mist = read('src/mist.css')
-  assert.match(mist, /溢出|overflow-wrap:anywhere/)
-  assert.match(mist, /min-height:36px/)
+  assert.match(read('src/ChatMessageList.css'), /overflow-wrap:anywhere/)
+  assert.match(read('src/ChatComposer.css'), /min-block-size:35px/)
+
 })
 
 test('Mist 顶栏保留 Android 状态栏安全区与可点击热区', () => {
-  const mist = read('src/mist.css')
-  assert.match(mist, /\.shell \.chat-header \{[^}]*padding-top:max\(8px,calc\(var\(--app-safe-top\) \+ 6px\)\)!important/)
-  assert.match(mist, /\.shell \.fullscreen-chat \.chat-header \{[\s\S]*?padding-top:max\(8px,calc\(var\(--app-safe-top\) \+ 6px\)\)!important/)
-  assert.match(mist, /\.shell \.chat-header-actions button::after \{[^}]*inset:-5px/)
+  const css=read('src/AppTopBar.css')
+  assert.match(css,/--qj-header-safe:var\(--app-safe-top,env\(safe-area-inset-top,0px\)\)/)
+  assert.match(css,/padding:var\(--qj-header-safe\)/)
+  assert.match(css,/--qj-action-height:max\(44px,var\(--ui-control-height\)\)/)
   const appCss = read('src/AppGlobal.css')
   assert.match(appCss, /--app-safe-top:max\(env\(safe-area-inset-top/)
 })
@@ -174,7 +172,7 @@ test('世界书与 MCP 合并为聊天工具入口', () => {
   assert.match(layout, /<ChatQuickToolTile kind="tools" label="工具"/)
   assert.doesNotMatch(layout, /<ChatQuickToolTile kind="world"|<ChatQuickToolTile kind="mcp"/)
   assert.match(layout, /props\.renderBinding\?\.\(\)/)
-  assert.match(layout, /setBindingPanel\('tools'\)/)
+  assert.match(layout, /openChatPanel\('binding'\)/)
 })
 
 test('正式输入栏附件入口可选择图片文件与拍照', () => {
@@ -188,10 +186,10 @@ test('正式输入栏附件入口可选择图片文件与拍照', () => {
 test('世界书 / MCP 页面保留完整的新增与编辑入口', () => {
   const app = read('src/App.tsx')
   // 两栏勾选清单之外，必须继续渲染资源库（世界书 / MCP 两个 tab），否则没地方添加。
-  assert.match(app, /renderResource=\{\(kind,worldAssistant\)=> <ResourceLibrary key=\{kind\} only=\{kind\} worldAssistant=\{worldAssistant\}/)
+  assert.match(app, /renderResource=\{\(kind,worldAssistant\)=> <ResourceLibrary key=\{kind\} tab=\{kind\} worldAssistant=\{worldAssistant\}/)
   assert.match(app, /function ResourceLibrary/)
-  assert.match(app, /tabs\?: Array<'model'\|'world'\|'mcp'>/)
-  assert.match(app, /\.filter\(\(\[key\]\)=>allowedTabs\.includes\(key\)\)/)
+  assert.match(app, /tab:'world'\|'mcp'/)
+  assert.doesNotMatch(app,/tab==='model'/);assert.match(app, /tab==='world' && <div className="resource-world"/)
 })
 
 test('世界书编辑器：去掉粘滞/冷却/延迟，数字可清空，绑定角色改下拉', () => {
@@ -204,7 +202,7 @@ test('世界书编辑器：去掉粘滞/冷却/延迟，数字可清空，绑定
   assert.match(wb, /<SoftSelect ariaLabel="绑定角色"/)
   // 设置页只保留资源库，不再渲染两列勾选
   const app = read('src/App.tsx')
-  assert.match(app, /<ResourceLibrary key=\{kind\} only=\{kind\}/)
+  assert.match(app, /<ResourceLibrary key=\{kind\} tab=\{kind\}/)
   assert.doesNotMatch(app, /section==='bind'&&<><WorldMcpMatrix mode="pool"/)
   // 世界书复用全局方形勾选框，旧胶囊不得给这个页面单独加宽。
   assert.doesNotMatch(read('src/WorldbookEditor.css'), /\.world-switch-row input/)
@@ -319,9 +317,9 @@ test('工具面板：世界书与 MCP 合并入口、分组总览、标题管理
   const app = read('src/App.tsx')
   assert.match(layout, /打开世界书和 MCP 管理/)
   assert.match(layout, /qj-binding-gear/)
-  assert.match(app, /wm-col-world/)
-  assert.match(app, /wm-col-mcp/)
-  assert.match(app, /wm-col-skill/)
+  assert.match(app, /wm-group" aria-label="世界书"/ )
+  assert.match(app, /wm-group" aria-label="MCP 服务"/ )
+  assert.match(app, /wm-group" aria-label="自主技能"/ )
   assert.match(app, /binding-light/)
   assert.doesNotMatch(app, /wm-manage-dot/)
   assert.doesNotMatch(app, /给谁用：|MCP 给谁用/)
@@ -330,5 +328,5 @@ test('工具面板：世界书与 MCP 合并入口、分组总览、标题管理
   assert.match(app, /连接 Notion|linkNotion/)
   assert.match(app, /连接 Gmail|linkGmail/)
   assert.doesNotMatch(app, />Latent 长期记忆</)
-  assert.match(read('src/McpSettings.css'), /--mcp-action-size:36px/)
+  assert.match(read('src/McpSettings.css'), /--mcp-action-size:28px/)
 })

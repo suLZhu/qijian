@@ -1183,15 +1183,6 @@ body .qj-preview .mini-space-tabs button.mini-space-tab.is-active{
   color:var(--skin-text-primary)!important;font-weight:700;
 }
 body .qj-preview .mini-space-canvas{padding:16px}
-body .shell .mobile-menu-toggle.sidebar-edge-handle{
-  inline-size:18px!important;block-size:38px!important;
-  min-inline-size:18px!important;min-block-size:38px!important;
-  inset-inline-start:0;padding:0!important;opacity:.82!important;
-  border:1px solid var(--skin-line-color)!important;border-inline-start:0!important;
-  border-radius:0 4px 4px 0!important;
-  background:color-mix(in srgb,var(--skin-bg-overlay) 78%,transparent)!important;
-  color:var(--skin-text-secondary)!important;box-shadow:none!important;
-}
 body.qj-base .qj-quick-surface{--qj-rail-grip-size:18px;--qj-rail-grip-height:38px}
 body.qj-base .qj-quick-surface button.qj-shade-handle{
   inline-size:18px;block-size:38px;padding:0;opacity:.85;

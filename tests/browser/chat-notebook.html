@@ -51,6 +51,14 @@ try{
  assert(panel.getBoundingClientRect().top>=field.getBoundingClientRect().bottom,'没有嵌在输入框下方')
  await click('新建便签','.qj-notebook')
  setText(await until(()=>q('.qj-notebook textarea'),'没有便签编辑区'),note)
+ // 未保存便签必须阻挡所有其他快捷弹层，而且不能清空原文。
+ for(const label of ['聊天工具','表情','搜历史']){
+   await click(label)
+   await new Promise(r=>setTimeout(r,35))
+   assert(q('.qj-notebook textarea')?.value===note,'切换'+label+'丢失未保存便签')
+   assert(!q('.qj-emoji-tray,.qj-tools-panel,.qj-chat-search'),'便签与'+label+'同时打开')
+ }
+
  await click('放大编辑便签内容','.qj-notebook')
  const full=await until(()=>q('.qj-long-text-expanded'),'没有全屏编辑器')
  full.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))
@@ -59,6 +67,18 @@ try{
  ;(await until(()=>[...q('.qj-long-text-screen').querySelectorAll('button')].find(b=>b.textContent==='保存便签'&&!b.disabled),'全屏页不可直接保存')).click()
  await until(()=>readChatNotes(localStorage)[0]?.text===note,'便签未落盘')
  await until(()=>!q('.qj-long-text-expanded')&&q('.qj-notebook-list'),'全屏保存后没有回到便签列表')
+ await click('表情')
+ await until(()=>q('.qj-emoji-tray')&&!q('.qj-notebook'),'表情未独占面板')
+ await click('搜历史')
+ await until(()=>q('.qj-chat-search')&&!q('.qj-emoji-tray'),'搜索与表情未互斥')
+ await click('聊天工具')
+ await until(()=>q('.qj-tools-panel')&&!q('.qj-chat-search'),'工具与搜索未互斥')
+ assert(!q('.qj-tools-panel [aria-label="搜历史"]'),'加号面板仍重复搜历史')
+ await click('Token 明细','.qj-tools-panel')
+ await until(()=>q('.qj-turn-tokens')&&!q('.qj-tools-panel'),'Token 明细与工具未互斥')
+ await click('记事本')
+ await until(()=>q('.qj-notebook')&&!q('.qj-turn-tokens'),'记事本与 Token 明细未互斥')
+
  const previews=await until(()=>q('.qj-notebook-list li:nth-child(2)')&&[...document.querySelectorAll('.qj-notebook-preview')],'未显示两条便签')
  const types=getComputedStyle(previews[0]), snippet=previews[0].querySelector('.qj-notebook-snippet span')
  assert(types.fontSize===getComputedStyle(previews[0].closest('.qj-notebook')).getPropertyValue('--type-caption').trim() || parseFloat(types.fontSize)<=14,'列表字号不够紧凑')

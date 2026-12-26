@@ -291,7 +291,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   useEffect(()=>{if(view==='chat'&&sharedWidget)setSharedWidget(null)},[view,sharedWidget])
   useEffect(()=>{setPhoneApp(null);setPhoneNotice('');setSharedWidget(null)},[person])
   const [memoryTab,setMemoryTab]=useState<MemorySpaceTab>('memory')
-  const [modelOpen,setModelOpen]=useState(false)
+
   const [conversationPins,setConversationPins]=useState(readConversationPins)
   useEffect(()=>{
     const onPins=(event:Event)=>{
@@ -312,19 +312,25 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [subsection,setSubsection]=useState(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){sessionStorage.removeItem('ai-home.afterRestoreSection');return ''}}catch{}return ''})
   const [cloudReconnect,setCloudReconnect]=useState(0)
   const [quickWorkflow,setQuickWorkflow]=useState(false)
-  const [toolsOpen, setToolsOpen] = useState(false)
-  const [voiceScope,setVoiceScope]=useState<string|null>(null)
+  type ChatPanel='tools'|'voice'|'emoji'|'tokens'|'binding'|'model'|'search'|'notebook'
+  const [chatPanel,setChatPanel]=useState<ChatPanel|null>(null)
+  const toolsOpen=chatPanel==='tools',emojiOpen=chatPanel==='emoji',tokensOpen=chatPanel==='tokens',modelOpen=chatPanel==='model',searchOpen=chatPanel==='search'
+  const bindingPanel=chatPanel==='binding'
+  const notebookHost=useRef<HTMLDivElement>(null)
+  const openChatPanel=(next:ChatPanel|null)=>{
+    // 正在新建便签时保留未保存原文，不让其他快捷入口挤掉它。
+    if(chatPanel==='notebook'&&next!=='notebook'&&notebookHost.current?.querySelector('.qj-notebook textarea'))return false
+    setChatPanel(next);return true
+  }
   const [voiceMode,setVoiceMode]=useState(false)
   const [voiceStopSignal,setVoiceStopSignal]=useState(0)
-  const [emojiOpen,setEmojiOpen]=useState(false)
-  const [tokensOpen,setTokensOpen]=useState(false)
   const emojiTray=useRef<HTMLDivElement>(null)
   const emojiButton=useRef<HTMLButtonElement>(null)
   useEffect(()=>{
     if(!emojiOpen)return
     const outside=(e:PointerEvent)=>{
       if(e.target instanceof Node&&(emojiTray.current?.contains(e.target)||emojiButton.current?.contains(e.target)))return
-      setEmojiOpen(false)
+      setChatPanel(current=>current==='emoji'?null:current)
     }
     document.addEventListener('pointerdown',outside,true)
     return ()=>document.removeEventListener('pointerdown',outside,true)
@@ -332,7 +338,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
 
   const composeRef=useRef<HTMLTextAreaElement>(null)
   const [pendingEdit,setPendingEdit]=useState<{scope:string;text:string}|null>(null)
-  const [bindingPanel,setBindingPanel]=useState<'tools'|null>(null)
   const quickPanelRef=useRef<HTMLDivElement>(null)
   const attachmentActionsRef=useRef<HTMLDivElement>(null)
   const toolsButton=useRef<HTMLButtonElement>(null)
@@ -341,7 +346,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(!quickPanelOpen||view!=='chat')return
     const outside=(event:PointerEvent)=>{
       if(event.target instanceof Node&&(quickPanelRef.current?.contains(event.target)||attachmentActionsRef.current?.contains(event.target)||toolsButton.current?.contains(event.target)))return
-      setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
+      setChatPanel(null)
     }
     document.addEventListener('pointerdown',outside,true)
     return ()=>document.removeEventListener('pointerdown',outside,true)
@@ -352,8 +357,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setShadeOpen(false)
     setView('chat')
     setSection(null)
-    setToolsOpen(false)
-    setBindingPanel(null)
+    setChatPanel(null)
   }, [props.openChatSignal])
   useEffect(() => {
     if (!props.openSettingsSignal) return
@@ -363,8 +367,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setSection('备份')
     setSubsection('')
     setCloudReconnect(props.openSettingsSignal)
-    setToolsOpen(false)
-    setBindingPanel(null)
+    setChatPanel(null)
   }, [props.openSettingsSignal])
   useEffect(() => {
     if (!props.openDiagnosticsSignal) return
@@ -373,15 +376,14 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setView('settings')
     setSection('诊断')
     setSubsection('')
-    setToolsOpen(false)
-    setBindingPanel(null)
+    setChatPanel(null)
   }, [props.openDiagnosticsSignal])
   useEffect(()=>{
     if(!props.openSubscriptionSignal)return
     setShadeOpen(false)
     settingsReturn.current='home'
     setView('settings');setSection('模型管理');setSubsection('供应商')
-    setToolsOpen(false);setModelOpen(false);setBindingPanel(null)
+    setChatPanel(null)
   },[props.openSubscriptionSignal])
   const [conversation, setConversation] = useState<{assistantId:string;id:string}|null>(null)
   const availableConversations = data.conversations[person] || []
@@ -389,8 +391,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const activeConversationId=(props.onConversationChange&&data.activeIds[person])||chosenId||data.activeIds[person]
   const activeConversation=availableConversations.find(c=>!c.archived&&c.id===activeConversationId)||availableConversations.find(c=>!c.archived)
   const scope=JSON.stringify([person,activeConversation?.id||''])
+  const voiceScope=chatPanel==='voice'?scope:null
   const toolCalls=useToolCalls(view==='chat'?activeConversation?.id||'':'')
-  useEffect(()=>{setVoiceScope(null);setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)},[scope,view])
+  useLayoutEffect(()=>{setChatPanel(null)},[scope,view])
   const phoneCalls=usePhoneCalls({
     canCall:!!props.onVoiceTurn,
     hasAssistant:id=>people.includes(id),
@@ -399,13 +402,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       const available=(data.conversations[id]||[]).filter(item=>!item.archived)
       return available.find(item=>item.id===preferred)?.id||available.find(item=>item.id===data.activeIds[id])?.id||available[0]?.id||null
     },
-    onOpening:()=>{setShadeOpen(false);setToolsOpen(false);setVoiceScope(null);setEmojiOpen(false);setModelOpen(false)},
+    onOpening:()=>{setShadeOpen(false);setChatPanel(null)},
   })
   const [attachmentDrafts,setAttachmentDrafts]=useState<Record<string,Attachment[]>>({})
   const attachments=attachmentDrafts[scope]||[]
   const [messageAction,setMessageAction]=useState<{scope:string;id:string;photo?:number;selectedText?:string}|null>(null)
   const [pendingQuote,setPendingQuote]=useState<{scope:string;quote:ChatQuote}|null>(null)
-  const [searchOpen,setSearchOpen]=useState(false)
   const [searchQuery,setSearchQuery]=useState('')
   const [messageEdit,setMessageEdit]=useState<{scope:string;id:string;text:string;canResend:boolean}|null>(null)
   const [chatPhoto,setChatPhoto]=useState<(ChatPhotoView&{scope:string;attachment:Attachment;message:MessageView;index:number})|null>(null)
@@ -537,7 +539,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const cameraPicker=useRef<HTMLInputElement>(null)
   async function addSticker(url:string){
     if(readingFiles||attachments.length>=8)return
-    setReadingFiles(true);setAttachmentError(null);setEmojiOpen(false)
+    setReadingFiles(true);setAttachmentError(null);setChatPanel(current=>current==='emoji'?null:current)
     try{
       const {base64:_,...sticker}=stickerAttachment(url)
       const saved=await persistChatMedia(sticker)
@@ -588,7 +590,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const chatRenderScope=useRef('')
   if(view==='chat'&&chatRenderScope.current!==scope){chatRenderScope.current=scope;bootLog('chat-render-start',`messages=${actualMessages.length}`)}
   useEffect(()=>{if(view==='chat')bootLog('chat-first-render')},[view,scope])
-  const notebookHost=useRef<HTMLDivElement>(null)
   const submitLock=useRef<symbol|null>(null)
   const mainRef = useRef<HTMLElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
@@ -689,12 +690,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(next==='phone'&&view!=='phone-call'&&view!=='album'&&view!=='memory-space')phoneReturn.current=view==='chat'?'chat':'home'
     setPhoneApp(null);setPhoneNotice('')
     if (next === 'profile' && view !== 'profile') profileReturn.current = view
-    setModelOpen(false)
+    setChatPanel(null)
     setView(next)
     setSection(null)
-    setToolsOpen(false)
-    setEmojiOpen(false)
-    setBindingPanel(null)
   }
   goRef.current = go
   function openShadeDestination(next:ShadeDestination){
@@ -714,8 +712,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     }
   }
   function openChatShade(){
-    setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false)
-    setShadeOpen(true)
+    if(openChatPanel(null))setShadeOpen(true)
   }
   function openHearingSetup() {
     go('settings')
@@ -780,17 +777,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const backState = useRef<()=>boolean>(()=>false)
   useLayoutEffect(()=>{ backState.current=()=>{
     if(phoneCalls.dismiss())return true
-    if(modelOpen){setModelOpen(false);return true}
     if(messageEdit){setMessageEdit(null);return true}
-    if(searchOpen){setSearchOpen(false);return true}
     if(messageAction){setMessageAction(null);return true}
     if(selection){setSelection(null);return true}
     if(pendingEdit){setPendingEdit(null);return true}
-    if(bindingPanel){setBindingPanel(null);return true}
-    if(voiceScope===scope){setVoiceScope(null);return true}
-    if(emojiOpen){setEmojiOpen(false);return true}
-    if(tokensOpen){setTokensOpen(false);return true}
-    if(toolsOpen){setToolsOpen(false);return true}
+    if(chatPanel){setChatPanel(null);return true}
     if(section){
       if(section==='生活日常'&&quickWorkflow&&quickWorkflowReturn.current!=='settings'){go(quickWorkflowReturn.current);return true}
       setSection(null);return true
@@ -931,7 +922,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {detail:{person:owner,conversationId:target.conversationId,messageId:target.messageId}})),350)
   }
   function openSearchHit(hit:ChatSearchHit){
-    setSearchOpen(false)
+    setChatPanel(current=>current==='search'?null:current)
     if(hit.kind==='group'){jumpToAnchor({conversationId:hit.conversationId,messageId:hit.messageId,source:'group'});return}
     if(hit.conversationId&&hit.messageId){
       jumpToAnchor({assistantId:hit.assistantId||undefined,conversationId:hit.conversationId,messageId:hit.messageId,source:hit.source})
@@ -961,12 +952,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     continueMessage:id=>{void messageLatest.current.props.onContinueMessage?.(id)},
     confirmDeleteMessage:id=>{void messageLatest.current.confirmDeleteMessages([id])},
     editMessage:message=>{
-      setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
+      setChatPanel(null)
       setMessageEdit({scope:messageLatest.current.scope,id:message.id!,text:message.content,canResend:message.role==='user'});setMessageAction(null)
     },
     selectMessage:id=>{setSelection({scope:messageLatest.current.scope,ids:[id]});setMessageAction(null)},
     regenerateMessage:id=>{
-      setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
+      setChatPanel(null)
       setMessageAction(null);void messageLatest.current.props.onRegenerateMessage?.(id)
     },
     switchVersion:(id,index)=>{messageLatest.current.props.onSwitchMessageVersion?.(id,index)},
@@ -1066,7 +1057,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view==='circle-chat'&&<CompanionCircle key={view+circleKey}
         assistants={data.assistants} avatarFrameTheme={props.avatarFrameTheme} avatarFrameRound={display.avatarShape!=='square'} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} showToolCalls={display.showToolCalls} showReasoning={display.showReasoning} streamOutput={display.streamOutput}
         libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources}
-        chatOpen onBack={handleBack} onOpenSearch={()=>setSearchOpen(true)}
+        chatOpen onBack={handleBack} onOpenSearch={()=>openChatPanel('search')} onCloseSearch={()=>setChatPanel(current=>current==='search'?null:current)}
         transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}
       {view==='home'&&<WindowHome
         sceneTheme={sceneTheme} scrapbook={scrapbook} radio={radio} gingerbread={gingerbread} windowArt={props.homeWindowArt} clawArt={props.clawArt} main={mainOwner} onPin={pinWindow}
@@ -1201,7 +1192,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         return {name:a.name,sticker,src:image?(stable||preview):undefined,fallbackSrc:stable&&preview!==stable?preview:undefined}
       })
     }))} assistantName={displayName(person)} userName={props.userName||'我'} assistantAvatar={assetUrl(avatarSource(person)||'')} userAvatar={assetUrl(props.userAvatar||'')} stickerSources={stickerSources} onClose={()=>setPosterOpen(false)}/>}
-    {view === 'chat' && modelOpen && <Suspense fallback={<div className="qj-tool-tray assistant-theme-scope" style={activeChatStyle} role="status">正在加载模型…</div>}><div className="qj-picker-scope assistant-theme-scope" style={activeChatStyle}>{props.renderModelPicker?.(()=>setModelOpen(false))}</div></Suspense>}
+    {view === 'chat' && modelOpen && <Suspense fallback={<div className="qj-tool-tray assistant-theme-scope" style={activeChatStyle} role="status">正在加载模型…</div>}><div className="qj-picker-scope assistant-theme-scope" style={activeChatStyle}>{props.renderModelPicker?.(()=>setChatPanel(current=>current==='model'?null:current))}</div></Suspense>}
     {view === 'chat' && props.pending && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送消息"><span>{props.pending.status==='needs_review'?'等待确认':'待发送'}：{props.pending.text||'附件'}{props.pending.attachments?.map(a=>' · '+(a.name||'附件')).join('')}<button onClick={()=>setPendingEdit({scope,text:props.pending?.text||''})}>编辑</button><button onClick={()=>{setPendingEdit(null);props.onCancelPending?.()}}>撤回</button>{props.pending.status==='needs_review'&&<button disabled={props.sending} onClick={props.onConfirmPending}>发送</button>}</span></div>}
     {view === 'chat' && props.pending && pendingEdit?.scope===scope && <div className="qj-pending-edit assistant-theme-scope" style={activeChatStyle}><ExpandableTextarea aria-label="编辑待发送消息" value={pendingEdit.text} onChange={e=>setPendingEdit({scope,text:e.target.value})}/><button onClick={()=>{if(props.onEditPending?.(pendingEdit.text))setPendingEdit(null)}} disabled={!pendingEdit.text.trim()&&!props.pending.attachments?.length}>保存</button><button onClick={()=>setPendingEdit(null)}>取消</button></div>}
     {view === 'chat' && attachments.length>0 && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送附件">{attachments.map((a,i)=><ChatDraftAttachment key={a.assetId||i} name={a.name} src={a.type?.startsWith('image/')?assetUrl(a.dataUrl||a.preview||(a.assetId?'/api/attachments/'+encodeURIComponent(a.assetId):'')):undefined} onRemove={()=>setAttachments(old=>old.filter((_,j)=>i!==j))}/>)}</div>}
@@ -1213,7 +1204,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <input ref={filePicker} hidden type="file" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={cameraPicker} hidden type="file" accept="image/*" capture="environment" onChange={e=>void addFiles(e.target.files)}/>
     {(view==='chat'||view==='circle-chat')&&searchOpen&&<div className="qj-chat-search assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="搜历史">
-      <header><strong>搜历史</strong><button type="button" className="qj-icon" aria-label="关闭搜索" onClick={()=>setSearchOpen(false)}><IconClose size={16}/></button></header>
+      <header><strong>搜历史</strong><button type="button" className="qj-icon" aria-label="关闭搜索" onClick={()=>setChatPanel(current=>current==='search'?null:current)}><IconClose size={16}/></button></header>
       <input autoFocus value={searchQuery} onChange={e=>setSearchQuery(e.target.value)}
         placeholder="搜私聊、群聊和收藏里的话…" aria-label="搜索关键词"/>
       {searchQuery.trim()&&searchResult&&<>
@@ -1226,20 +1217,20 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       </>}
     </div>}
     {view==='chat'&&selection?.scope!==scope&&voiceScope===scope&&activeConversation?.id&&props.onSendVoice&&<ComposerVoiceRecorder key={scope} stopSignal={voiceStopSignal}
-      onClose={()=>setVoiceScope(null)} sending={props.sending}
+      onClose={()=>setChatPanel(current=>current==='voice'?null:current)} sending={props.sending}
       onSend={file=>props.onSendVoice!(person,activeConversation.id,file,'')}
       onTranscribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}
-      onUse={text=>{writeDraft([readDraft(),text].filter(Boolean).join('\n'));setVoiceScope(null);setVoiceMode(false);requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))}}/>}
+      onUse={text=>{writeDraft([readDraft(),text].filter(Boolean).join('\n'));setChatPanel(current=>current==='voice'?null:current);setVoiceMode(false);requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))}}/>}
     {view==='chat'&&readingThisHistory&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button data-icon-action="" type="button" className="qj-action" aria-label="回到最新" title="回到最新" onClick={jumpToLatest}><IconArrowBottom size={16}/></button></div>}
-    {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,current=readDraft(),start=field?.selectionStart??current.length,end=field?.selectionEnd??start;writeDraft(current.slice(0,start)+emoji+current.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>void addSticker(url)}/></div>}
+    {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setChatPanel(current=>current==='emoji'?null:current)} onEmoji={emoji=>{const field=composeRef.current,current=readDraft(),start=field?.selectionStart??current.length,end=field?.selectionEnd??start;writeDraft(current.slice(0,start)+emoji+current.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>void addSticker(url)}/></div>}
     {view==='chat'&&(bindingPanel||tokensOpen)&&<div ref={quickPanelRef} className="qj-chat-quick-panels">
     {bindingPanel&&<div className="qj-tool-tray qj-binding-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="工具">
-      <header className="qj-binding-head"><strong className="qj-binding-title">工具</strong><span className="qj-binding-actions"><button type="button" className="qj-icon qj-binding-gear" aria-label="打开世界书和 MCP 管理" title="管理世界书和 MCP" onClick={()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书');setSettingsAssistant(person)}}><IconGear size={18}/></button><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></span></header>
+      <header className="qj-binding-head"><strong className="qj-binding-title">工具</strong><span className="qj-binding-actions"><button type="button" className="qj-icon qj-binding-gear" aria-label="打开世界书和 MCP 管理" title="管理世界书和 MCP" onClick={()=>{setChatPanel(current=>current==='binding'?null:current);go('settings');settingsReturn.current='chat';openSection('世界书');setSettingsAssistant(person)}}><IconGear size={18}/></button><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setChatPanel(current=>current==='binding'?null:current)}><IconClose size={18}/></button></span></header>
       {!display.toolsEnabled&&<p role="status">工具调用总开关已关闭；已勾选的 MCP 暂不会随对话发送。</p>}
       <div className="qj-binding-body">{props.renderBinding?.()}</div>
     </div>}
     {tokensOpen&&<section className="qj-tool-tray qj-turn-tokens assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="最近 5 条 Token 用量">
-      <header><strong>最近 5 条 Token 用量</strong><button type="button" className="qj-icon" aria-label="关闭 Token 明细" onClick={()=>setTokensOpen(false)}><IconClose size={16}/></button></header>
+      <header><strong>最近 5 条 Token 用量</strong><button type="button" className="qj-icon" aria-label="关闭 Token 明细" onClick={()=>setChatPanel(current=>current==='tokens'?null:current)}><IconClose size={16}/></button></header>
       <div className="qj-token-window-total">本窗累计总量：{windowTokenTotal}
         <small>本窗各轮实际输入+输出之和，不是当前上下文长度；最近一轮实际输入：{latestWindowInput??'--'}</small></div>
       <TokenUsageList records={tokenRows.slice(0,RECENT_TOKEN_LIMIT)} currentModel={props.modelLabel}/>
@@ -1250,17 +1241,17 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       controlledDraft={props.draft} onControlledDraftChange={props.onDraftChange}
       sending={props.sending} attachments={attachments} setAttachments={setAttachments} readingFiles={readingFiles}
       voiceMode={voiceMode} voiceReady={voiceReady} voiceScopeActive={voiceScope===scope}
-      onVoicePressStart={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceScope(scope)}}
+      onVoicePressStart={()=>{openChatPanel('voice')}}
       onVoicePressEnd={()=>setVoiceStopSignal(n=>n+1)}
-      onShowKeyboard={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(false);requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))}}
-      onShowVoice={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(true)}}
+      onShowKeyboard={()=>{if(!openChatPanel(null))return;setVoiceMode(false);requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))}}
+      onShowVoice={()=>{if(openChatPanel(null))setVoiceMode(true)}}
       toolsOpen={toolsOpen} emojiOpen={emojiOpen}
       toolsButtonRef={toolsButton} emojiButtonRef={emojiButton} attachmentActionsRef={attachmentActionsRef}
-      onToggleTools={()=>{setBindingPanel(null);setVoiceScope(null);setEmojiOpen(false);setTokensOpen(false);setToolsOpen(!toolsOpen)}}
-      onToggleEmoji={()=>{setToolsOpen(false);setBindingPanel(null);setVoiceScope(null);setTokensOpen(false);setEmojiOpen(v=>!v)}}
+      onToggleTools={()=>{openChatPanel(toolsOpen?null:'tools')}}
+      onToggleEmoji={()=>{openChatPanel(emojiOpen?null:'emoji')}}
       notebook={activeConversation?.id?{
         panelHost:()=>notebookHost.current,
-        beforeOpen:()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false)},
+        open:chatPanel==='notebook',onOpenChange:open=>{if(open)openChatPanel('notebook');else setChatPanel(current=>current==='notebook'?null:current)},
         insert:(text,inline)=>{
           writeDraft(inline?readDraft()+text:[readDraft(),text].filter(Boolean).join('\n'))
           setVoiceMode(false)
@@ -1268,15 +1259,15 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         },
       }:null}
       modelLabel={props.modelLabel} hasModelPicker={Boolean(props.renderModelPicker)} hasBinding={Boolean(props.renderBinding)}
-      onPickCamera={()=>{setToolsOpen(false);cameraPicker.current?.click()}}
-      onPickAlbum={()=>{setToolsOpen(false);imagePicker.current?.click()}}
-      onPickFile={()=>{setToolsOpen(false);filePicker.current?.click()}}
-      onOpenBinding={()=>{setToolsOpen(false);setTokensOpen(false);setBindingPanel('tools')}}
-      onOpenTokens={()=>{setToolsOpen(false);setBindingPanel(null);setTokensOpen(true)}}
-      onOpenModel={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false);setModelOpen(true)}}
+      onPickCamera={()=>{if(openChatPanel(null))cameraPicker.current?.click()}}
+      onPickAlbum={()=>{if(openChatPanel(null))imagePicker.current?.click()}}
+      onPickFile={()=>{if(openChatPanel(null))filePicker.current?.click()}}
+      onOpenBinding={()=>{openChatPanel('binding')}}
+      onOpenTokens={()=>{openChatPanel('tokens')}}
+      onOpenModel={()=>{openChatPanel('model')}}
       quote={pendingQuote?.scope===scope?pendingQuote.quote:null}
       onClearQuote={()=>setPendingQuote(null)}
-      onOpenSearch={()=>{setToolsOpen(false);setSearchOpen(true)}}
+      onOpenSearch={()=>{openChatPanel('search')}}
       onSend={(text,attachments,onAccepted,preserveDraft)=>{
         const quote=pendingQuote?.scope===scope?pendingQuote.quote:null
         return props.onSend?.(text,attachments,()=>{setPendingQuote(current=>current?.quote===quote?null:current);onAccepted?.()},preserveDraft,quote)

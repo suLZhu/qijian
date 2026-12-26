@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   restoreModelConfigs, emptyBinding, normalizeProfiles, normalizeBindings, resolveModelConfig,
   isWorldEntryBound, toggleWorldEntryBinding,
-  normalizePool, isInPool, togglePool, poolLabel,
+  normalizePool,
 } from '../src/resourceBindings.mjs'
 import {
   BUILTIN_VENDORS, normalizeVendors, vendorModelProfileId, syncVendorProfiles,
@@ -73,25 +73,10 @@ test('世界书绑定只影响当前助手，不影响同条目的其他绑定',
   assert.deepEqual(toggleWorldEntryBinding(rebound, A, 'w1', true)[0].boundCharacters, [B, A], '重复勾选不产生重复项')
 })
 
-// ── 设置页勾选池：只有勾进池里的 001 / 002 条目才出现在聊天窗口 ──
-test('勾选池：未配置时全部可见，第一次勾选会固化完整清单', () => {
-  const all = ['w1', 'w2', 'w3']
-  const pool = normalizePool(null)
-  assert.deepEqual(pool, { worldIds: null })
-  assert.equal(isInPool(pool, 'worldIds', 'w2', all), true)
-  const after = togglePool(pool, 'worldIds', 'w2', false, all)
-  assert.deepEqual(after, { worldIds: ['w1', 'w3'] })
-  assert.equal(isInPool(after, 'worldIds', 'w2', all), false)
-  assert.equal(isInPool(after, 'worldIds', 'w1', all), true)
-  assert.deepEqual(togglePool(after, 'worldIds', 'w2', true, all).worldIds, ['w1', 'w3', 'w2'])
-  assert.equal(poolLabel(0), '001')
-  assert.equal(poolLabel(12), '013')
-})
-
-test('勾选池：显式清单为空就是一项都不放出来，坏数据会被过滤', () => {
-  const empty = normalizePool({ worldIds: [], mcpIds: ['m1', 7] })
-  assert.deepEqual(empty, { worldIds: [] })
-  assert.equal(isInPool(empty, 'worldIds', 'w1', ['w1']), false)
+test('旧勾选池兼容：保留已存世界书清单及空值，不再参与界面执行', () => {
+  assert.deepEqual(normalizePool(null),{worldIds:null})
+  assert.deepEqual(normalizePool({worldIds:['w1',7,'w3'],mcpIds:['m1']}),{worldIds:['w1','w3']})
+  assert.deepEqual(normalizePool({worldIds:[]}),{worldIds:[]})
 })
 
 // ── 供应商中心：预置、多选模型、多 KEY ──

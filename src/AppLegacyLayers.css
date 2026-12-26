@@ -4,7 +4,6 @@
 /* 只做位移不做透明度：淡入期间整块半透明会把下面的输入栏透出来，看着像重叠。 */
 @keyframes modelSheetUp{from{transform:translateY(18px)}to{transform:translateY(0)}}
 /* 面板打开时贴边把手不再从遮罩里透出来 */
-html:has(.model-sheet-backdrop) .shell .mobile-menu-toggle.sidebar-edge-handle{opacity:0!important;pointer-events:none!important}
 
 
 
@@ -21,7 +20,6 @@ html[data-keyboard="open"] .shell .fullscreen-chat .compose.compose-box{margin:3
 html[data-keyboard="open"] .shell .fullscreen-chat .compose-box .compose-text{min-height:34px!important;max-height:68px!important}
 html[data-keyboard="open"] .shell .fullscreen-chat .compose-tray{max-height:24dvh}
 html[data-keyboard="open"] .shell .fullscreen-chat .emoji-panel{max-height:24dvh}
-html[data-keyboard="open"] .shell .mobile-menu-toggle.sidebar-edge-handle{opacity:0!important;pointer-events:none!important}
 html[data-keyboard="open"] .chat-config-backdrop{bottom:var(--app-keyboard-height,0px)}
 /* Android 11+ edge-to-edge：窗口不随 IME 缩小，键盘高度来自原生 --native-ime-bottom。
    此时不重设整体高度（window 未缩小），只在聊天锁底部留出键盘高度，把输入区顶到键盘上沿。
@@ -203,7 +201,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .chat-config-panel .wm-col .tray-option{margin:0}
 
 /* 设置页顶部留白收一档 */
-.shell .settings-screen{padding-top:calc(var(--app-safe-top,0px) + 46px)!important}
 .shell .settings-heading{padding-top:0!important;margin-bottom:8px!important}
 .shell .settings-heading h2{margin:2px 0 4px!important}
 
@@ -321,120 +318,26 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .settings-data-rows .settings-logout{margin-top:2px}
 
 /* 侧边栏整体收紧 + 助手工具小卡片 */
-.shell .app-sidebar .sidebar-scroll{padding:6px 9px!important}
-.shell .sidebar-section{margin:0 0 7px!important;padding:0!important}
-.shell .sidebar-section-head{margin:0 0 4px!important;padding:0 2px!important}
-.shell .sidebar-section-head b{font-size:12.5px!important}
-.shell .sidebar-section-head small{font-size:9px!important}
-.shell .sidebar-conv-row{margin:2px 0!important;padding:5px 8px!important;border-radius:2px!important}
-.shell .sidebar-conv-name{font-size:12.5px!important}
-.shell .sidebar-conv-new{margin-top:4px!important;padding:6px 8px!important;font-size:12px!important;border-radius:2px!important}
-.shell .sidebar-links{gap:2px!important}
-.shell .sidebar-link{padding:6px 8px!important;border-radius:2px!important}
-.shell .sidebar-link b{font-size:12.5px!important}
-.shell .sidebar-link small{font-size:9px!important}
-.shell .sidebar-assistant-card{display:flex;flex-direction:column;gap:2px;padding:5px;border:none;border-radius:2px;background:var(--card,#fffdf9);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-.shell .sidebar-assistant-tool{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;border-radius:2px;background-color:transparent;text-align:left;color:var(--ink,#302c37)}
-.shell .sidebar-assistant-tool>span{font-size:14px}
-.shell .sidebar-assistant-tool>b{font-weight:500;font-size:12.5px}
-.shell .sidebar-assistant-tool>small{margin-left:auto;font-size:9.5px;color:var(--muted,#8a7d6d)}
 
 /* 侧边栏再收紧一档 */
-.shell .app-sidebar .sidebar-scroll{padding:4px 8px!important}
-.shell .sidebar-section{margin:0 0 6px!important}
-.shell .sidebar-conv-row{padding:4px 7px!important;margin:1px 0!important}
-.shell .sidebar-conv-name{font-size:11.5px!important}
-.shell .sidebar-conv-new{padding:5px 7px!important;font-size:11px!important;margin-top:3px!important}
-.shell .sidebar-link{padding:4px 7px!important}
-.shell .sidebar-link b{font-size:11.5px!important}
-.shell .sidebar-link small{font-size:8.5px!important}
-.shell .sidebar-assistant-tool{padding:5px 7px!important}
-.shell .sidebar-assistant-tool>b{font-size:11.5px!important}
-.shell .sidebar-section-head b{font-size:11.5px!important}
-.shell .sidebar-section-head small{font-size:8.5px!important}
 
 /* 历史聊天 + 助手工具合成一个模块，内部行更小 */
-.shell .sidebar-combined{margin:0 0 6px!important}
-.shell .sidebar-combined-card{border:none;border-radius:2px;background:var(--card,#fffdf9);padding:5px 6px;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-.shell .sidebar-combined-head{display:flex;justify-content:space-between;align-items:center;margin:2px 2px 3px;color:var(--muted,#8a7d6d);font-size:10px}
-.shell .sidebar-combined-head b{font-size:11px;font-weight:600;color:var(--ink,#302c37)}
-.shell .sidebar-combined-head small{font-size:8.5px}
-.shell .sidebar-combined-sep{height:1px;background:var(--line,#e6ded2);margin:5px 2px}
-.shell .sidebar-combined .sidebar-conv-row{padding:3px 6px!important;margin:0!important;border-radius:2px!important}
-.shell .sidebar-combined .sidebar-conv-row.active{background-color:transparent!important}
-.shell .sidebar-combined .sidebar-conv-name{font-size:11px!important}
-.shell .sidebar-combined .sidebar-conv-new{padding:4px 6px!important;font-size:10.5px!important;margin-top:2px!important;border-radius:2px!important}
-.shell .sidebar-combined .sidebar-assistant-card{border:0!important;padding:0!important;background-color:transparent!important;gap:0!important}
-.shell .sidebar-combined .sidebar-assistant-tool{padding:4px 6px!important}
-.shell .sidebar-combined .sidebar-assistant-tool>b{font-size:11px!important}
-.shell .sidebar-combined .sidebar-assistant-tool>small{font-size:8.5px!important}
 
 /* 侧边栏再窄一点 */
-.shell .app-sidebar{width:min(256px,76vw)!important;padding-left:10px!important;padding-right:10px!important}
-.shell .app-sidebar .sidebar-brand{padding-left:2px!important;padding-right:2px!important}
 
 /* 侧边栏 = 屏幕 1/3，按窄屏再收一轮 */
-.shell .app-sidebar{width:33.33vw!important;min-width:0!important;padding-left:6px!important;padding-right:6px!important}
-.shell .app-sidebar .sidebar-brand{gap:8px;padding:2px 2px 6px!important}
-.shell .app-sidebar .sidebar-brand .sidebar-logo{width:28px!important;height:28px!important;font-size:14px!important}
-.shell .app-sidebar .sidebar-brand small{display:none!important}
-.shell .app-sidebar .sidebar-brand b{font-size:12.5px!important}
-.shell .app-sidebar .sidebar-section-head small{font-size:8px!important}
-.shell .app-sidebar .sidebar-link small{display:none!important}
-.shell .app-sidebar .sidebar-assistant-tool small{font-size:8px!important}
-.shell .app-sidebar .sidebar-scroll{padding:4px 5px!important}
-.shell .app-sidebar .sidebar-conv-row{gap:2px}
-.shell .app-sidebar .sidebar-conv-edit,.shell .app-sidebar .sidebar-conv-del{padding:0 2px!important}
 
 /* 1/3 宽度下的窄屏排版：不换行、次要文字隐藏 */
-.shell .app-sidebar{font-size:11px}
-.shell .app-sidebar .sidebar-combined-head,.shell .app-sidebar .sidebar-section-head{white-space:nowrap;overflow:hidden;gap:4px}
-.shell .app-sidebar .sidebar-combined-head b,.shell .app-sidebar .sidebar-section-head b{font-size:10.5px!important;flex:0 0 auto}
-.shell .app-sidebar .sidebar-combined-head small,.shell .app-sidebar .sidebar-section-head small{font-size:7px!important;max-width:40px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.shell .app-sidebar .sidebar-section-head small.sidebar-head-treasure{display:none!important}
-.shell .app-sidebar .sidebar-assistant-tool>small{display:none!important}
-.shell .app-sidebar .sidebar-assistant-tool>b{font-size:10.5px!important;white-space:nowrap}
-.shell .app-sidebar .sidebar-conv-name{font-size:10px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.shell .app-sidebar .sidebar-link b{font-size:10.5px!important;white-space:nowrap}
-.shell .app-sidebar .sidebar-link{padding:4px 4px!important}
-.shell .app-sidebar .sidebar-brand b{font-size:11px!important}
-.shell .app-sidebar .sidebar-conv-new{font-size:9.5px!important}
 
 /* 1/3 宽度：百宝箱隐藏英文标题，会话行隐藏重命名按钮，名字能多显示几个字 */
-.shell .app-sidebar .sidebar-treasure .sidebar-section-head small{display:none!important}
-.shell .app-sidebar .sidebar-conv-edit{display:none!important}
-.shell .app-sidebar .sidebar-conv-row{gap:4px}
 
 /* 侧边栏 = 屏幕 1/2，宽度回来后恢复次要信息 */
-.shell .app-sidebar{width:50vw!important;padding-left:8px!important;padding-right:8px!important}
-.shell .app-sidebar .sidebar-conv-edit{display:inline-flex!important}
-.shell .app-sidebar .sidebar-link small{display:block!important;font-size:8.5px!important}
-.shell .app-sidebar .sidebar-treasure .sidebar-section-head small{display:inline!important}
-.shell .app-sidebar .sidebar-assistant-tool>small{display:block!important;font-size:8.5px!important}
-.shell .app-sidebar .sidebar-combined-head small,.shell .app-sidebar .sidebar-section-head small{max-width:72px}
 
 /* 侧边栏会话行压成窄长条 */
-.shell .app-sidebar .sidebar-conv-row{height:24px!important;min-height:24px!important;padding:2px 5px!important;border-radius:2px!important}
-.shell .app-sidebar .sidebar-conv-name{padding:0!important;font-size:10.5px!important;line-height:1.1!important}
-.shell .app-sidebar .sidebar-conv-edit,.shell .app-sidebar .sidebar-conv-del{width:16px!important;height:16px!important;min-height:16px!important;font-size:10px!important;padding:0!important}
-.shell .app-sidebar .sidebar-conv-new{height:24px!important;min-height:24px!important;padding:2px 6px!important;font-size:10px!important;border-radius:2px!important}
 
 /* 百宝箱：标题居中、去掉英文；条目压成窄长条并隐藏「娱乐房模块」 */
-.shell .app-sidebar .sidebar-treasure .sidebar-section-head{justify-content:center!important;text-align:center;margin-bottom:4px!important}
-.shell .app-sidebar .sidebar-treasure .sidebar-section-head small{display:none!important}
-.shell .app-sidebar .sidebar-links{gap:2px!important}
-.shell .app-sidebar .sidebar-link{height:28px!important;min-height:28px!important;padding:2px 8px!important;border-radius:2px!important;gap:8px!important;align-items:center!important}
-.shell .app-sidebar .sidebar-link>span:last-child{display:flex;align-items:center;min-width:0}
-.shell .app-sidebar .sidebar-link small{display:none!important}
-.shell .app-sidebar .sidebar-link b{font-size:12px!important;line-height:1!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.shell .app-sidebar .sidebar-link-icon{font-size:14px!important;width:18px!important;flex:0 0 18px;text-align:center}
-.shell .app-sidebar .sidebar-assistant-tool{height:28px!important;min-height:28px!important;padding:2px 8px!important;border-radius:2px!important}
-.shell .app-sidebar .sidebar-assistant-tool>b{font-size:12px!important}
-.shell .app-sidebar .sidebar-assistant-tool>small{font-size:9px!important}
 
 /* 百宝箱作为标题：字更大、与上边线拉开距离 */
-.shell .app-sidebar .sidebar-treasure .sidebar-section-head{padding:10px 0 7px!important;margin:0 0 6px!important;justify-content:center!important}
-.shell .app-sidebar .sidebar-treasure .sidebar-section-head b{font-size:15px!important;font-weight:600!important;letter-spacing:.12em;line-height:1.2}
 
 /* 数据与管理：备份按钮与导入标签 */
 .settings-import-label{display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 12px;border:none;border-radius:2px;background:var(--card,#fffdf9);font-size:11.5px;color:var(--ink,#302c37);cursor:pointer;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
@@ -585,9 +488,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 /* 底部导航：悬浮胶囊 */
 
 /* 左上「百宝箱」按钮：从贴边细把手换成带文字的胶囊 */
-.shell .mobile-menu-toggle{border-radius:2px;background-color:transparent;color:var(--ink,#403b35);border:1px solid var(--line,#ddd5c7);box-shadow:0 4px 14px #38273b0f;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:8px 12px;gap:6px;font-size:12px}
-.shell .mobile-menu-toggle span{font-size:15px;line-height:1}
-.shell .mobile-menu-toggle b{font-size:12px;font-weight:500}
 
 /* 「百宝箱」悬浮按钮出现后，房间 / 工具 / 设置 / 娱乐房要给顶部让位，
    否则左上角按钮会压住返回按钮和标题。聊天页不受影响。 */
@@ -770,16 +670,10 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .app-lock-name{display:flex;flex-direction:column;min-width:0;flex:1}
 .app-lock-name b{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .app-lock-name small{font-size:9.5px;color:var(--muted,#8a7d6d);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.shell .sidebar-settings{display:flex;align-items:center;justify-content:center;gap:8px;margin:6px 2px 0;height:42px;border:1px solid var(--line,#e2d9cc);border-radius:2px;background:var(--card,#fffdf9);font-size:12.5px;color:var(--ink,#302c37)}
-.shell .sidebar-settings b{font-weight:500}
 
 /* 助手切换按钮显示文字，不再空圆 */
 
 /* 侧边栏占 2/3 屏；设置固定在底部 */
-.shell .app-sidebar{width:66.67vw!important;max-width:360px}
-.shell .sidebar-settings{flex:0 0 auto;margin:6px 2px 8px!important}
-.shell .app-sidebar{display:flex;flex-direction:column}
-.shell .app-sidebar .sidebar-scroll{flex:1 1 auto;min-height:0}
 
 /* 设置二级横向 pills */
 .settings-tabs{display:flex;flex-direction:column;gap:6px;margin:2px 0 12px}
@@ -897,12 +791,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell .app-lock-list{max-height:132px!important}
 
 /* 抽屉顶部 主页 / 房间 入口 */
-.shell .sidebar-nav{display:flex;flex-direction:column;gap:4px;margin:0 0 8px}
-.shell .sidebar-nav-row{display:flex;align-items:center;gap:8px;height:38px;padding:0 10px;border:none;border-radius:2px;background:var(--card,#fffdf9);color:var(--ink,#403b35);font-size:12px;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-.shell .sidebar-nav-row b{font-weight:600}
-.shell .sidebar-nav-row small{margin-left:auto;font-size:9.5px;color:var(--muted,#8a7d6d)}
-.shell .sidebar-nav-row.active{background:var(--accent,#8a79aa);--bc-color:transparent;color:var(--bg-surface)}
-.shell .sidebar-nav-row.active small{color:rgba(255,255,255,.75)}
 
 /* 聊天回到底部按钮 */
 
@@ -1574,8 +1462,6 @@ body.has-pack .fullscreen-chat .compose.compose-box.compose-wechat{
 .shell .fullscreen-chat .cw-row{min-height:38px}
 
 /* 贴边把手：稍微大一点、看得见，但仍不挡内容 */
-.shell .mobile-menu-toggle.sidebar-edge-handle{width:18px!important;height:56px!important;min-height:56px!important;opacity:.55!important;border-radius:0 10px 10px 0!important;padding:0!important}
-.shell .mobile-menu-toggle.sidebar-edge-handle span{font-size:13px!important}
 /* ── 美化包：整机皮肤（页面背景 / 侧边栏 / 设置卡片 / 线条）─────────────
    之前只有聊天窗口吃包里的背景和气泡，侧边栏、设置页还是写死的浅色。
    这里把包的底色、线条、强调色铺到整机：外壳透明 + 包背景铺底，侧边栏和卡片半透明。 */
@@ -1583,11 +1469,6 @@ body.has-pack{background:var(--surface,#f5f0e6)}
 body.has-pack .shell{background-color:transparent}
 body.has-pack .shell::before{content:'';position:absolute;inset:0;z-index:-1;background:var(--pack-chat-bg,none) center/cover no-repeat;opacity:var(--pack-bg-opacity,1);pointer-events:none}
 body.has-pack .screen{background-color:transparent}
-body.has-pack .app-sidebar{background-color:transparent;border-right:1px solid var(--line,#e2d9e5);color:var(--ink,#3f3743);backdrop-filter:none;-webkit-backdrop-filter:none}
-body.has-pack .sidebar-brand b,body.has-pack .sidebar-link b{color:var(--ink,#3f3743)}
-body.has-pack .sidebar-link.active{background-color:transparent}
-body.has-pack .sidebar-link-icon{background-color:transparent;color:var(--accent,#6b557c)}
-body.has-pack .sidebar-conv-row.active{background-color:transparent}
 body.has-pack .settings-screen,body.has-pack .settings-detail,body.has-pack .settings-groups{background-color:transparent}
 body.has-pack .settings-screen .settings-flat-list .settings-row-list{background-color:transparent!important;border:0!important;box-shadow:none;border-radius:0!important;overflow:visible!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 body.has-pack .settings-row{background-color:transparent!important;border-bottom-color:var(--line,#eee7dc)!important}
@@ -1595,7 +1476,6 @@ body.has-pack .setting-card,body.has-pack .settings-inner-card{background-color:
 body.has-pack .settings-heading h2,body.has-pack .setting-card b{color:var(--ink,#403b35)}
 body.has-pack .settings-back{background-color:transparent!important;border-color:var(--line,#e6ded2)!important;color:var(--ink,#403b35)!important}
 /* 侧边栏打开时收起菜单胶囊，避免压住抽屉标题 */
-.shell:has(.app-sidebar.sidebar-open) .mobile-menu-toggle{opacity:0;pointer-events:none;transition:opacity .18s ease}
 /* 统一页顶：标题不再叠加自己的上边距，所有一级页面都从 safe+46 开始 */
 .shell .settings-heading{padding-top:0!important}
 /* 美化包：列表行改成「气泡描边 + 间隔」的独立卡片 */
@@ -1632,12 +1512,6 @@ body.has-pack .shell .home-person,body.has-pack .shell .home-today-row{
 }
 body.has-pack .shell .vendor-kelivo-provider-row{border-bottom:1px solid var(--line,#d7c4a9)!important;padding:12px 2px!important}
 /* 侧边栏不要蒙一层白：直接透出背景 */
-body.has-pack .shell .app-sidebar{background-color:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;border-right:1px solid var(--line,#d7c4a9)!important}
-body.has-pack .shell .sidebar-nav-row,body.has-pack .shell .sidebar-combined-card{background-color:transparent!important;border:0!important;border-radius:0!important;box-shadow:none}
-body.has-pack .shell .sidebar-nav-row{border-bottom:1px solid var(--line,#d7c4a9)!important;padding:13px 4px!important}
-body.has-pack .shell .sidebar-nav-row.active{background-color:transparent!important;color:var(--accent,#80604b)!important;font-weight:600}
-body.has-pack .shell .sidebar-conv-row{border-bottom:1px solid var(--line,#d7c4a9)!important}
-body.has-pack .shell .sidebar-conv-row.active{background-color:transparent!important;color:var(--accent,#80604b)!important}
 /* 旧书信那种纸感：用渐变叠出纤维纹理，不用额外图片资源 */
 body.has-pack .shell::before{
   background-image:
@@ -1786,7 +1660,6 @@ body.has-pack .shell .ap-avatar-bar button{background-color:transparent!importan
 
 /* Functional icons are sized by the shared bitmap component. */
 .shell .settings-row-icon,
-.shell .sidebar-logo,
 .shell .vendor-kelivo-provider-icon,
 .shell .model-sheet-route-toggle,
 .shell .compose-tray-config{
@@ -1888,25 +1761,6 @@ body.has-pack .settings-screen{
 
 /* ── 5.1 旧组件主题收口 ──────────────────────────────────────────────
    把历史上写死的米白/绿/紫色重新接回全局主题 token。 */
-.shell .mobile-menu-toggle{background-color:transparent!important;border-color:var(--line,#e8e2ee)!important;color:var(--icon,var(--ink,#302c37))!important;box-shadow:var(--shadow-sm)!important}
-.shell .app-sidebar{
-  background:color-mix(in srgb,var(--surface,#fff) 96%,transparent)!important;
-  border-right-color:var(--line,#e8e2ee)!important;
-  color:var(--ink,#302c37)!important;
-}
-.shell .sidebar-brand small,
-.shell .sidebar-caption,
-.shell .sidebar-footer,
-.shell .sidebar-nav-row small,
-.shell .sidebar-conv-row small{
-  color:var(--muted,#8b8494)!important;
-}
-.shell .sidebar-nav-row,
-.shell .sidebar-conv-row{
-  color:var(--ink,#302c37)!important;
-}
-.shell .sidebar-nav-row.active,
-.shell .sidebar-conv-row.active{background-color:transparent!important;color:var(--accent,#8a79aa)!important}
 
 /* 聊天：顶栏与输入区像系统组件一样从当前主题取色。 */
 .shell .fullscreen-chat .chat-header{background-color:transparent!important;border-bottom-color:var(--line,#e8e2ee)!important;color:var(--ink,#302c37)!important}

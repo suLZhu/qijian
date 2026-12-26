@@ -210,7 +210,6 @@ import { beginRestoreJournal, clearRestoreJournal } from '../src/restoreWriteGat
 import { buildBackupPayload, savePreRestoreBackup } from '../src/backupService.mjs'
 import { saveSpeechSettings, setAssistantSpeechVoice } from '../src/speechProtocol.mjs'
 import { writeAssistantVoiceId, readAssistantVoiceId } from '../src/assistantVoice.mjs'
-import { recordRelayCalls, readRelayCalls } from '../src/relayMonitor.mjs'
 import { publishPulseSurface, readPulseSurface } from '../src/pulseSurfaces.mjs'
 import { saveDesktopPlayers, desktopPlayers } from '../src/phoneDesktopSharing.mjs'
 
@@ -258,8 +257,8 @@ test('深探 残留 journal：语音设置/音色/中转调用记录/生活面/�
   assert.throws(() => setAssistantSpeechVoice('yan', 'voice-1', s), /恢复未完成/)
   assert.throws(() => writeAssistantVoiceId('yan', 'voice-1', s), /恢复未完成/)
   assert.equal(readAssistantVoiceId('yan', s), '')
-  assert.deepEqual(recordRelayCalls(s, [{ at: new Date().toISOString(), vendor: 'v', model: 'm', ok: true }]), [])
-  assert.deepEqual(readRelayCalls(s), [])
+  recordMediaUsage(s,'yan',{at:new Date().toISOString(),vendor:'v',model:'m',ok:true})
+  assert.deepEqual(readMediaUsage(s,'yan'), [])
   assert.equal(publishPulseSurface('yan', { type: 'status', label: '在', thought: '想' }, 'turn-1', Date.now(), s), false)
   assert.equal(readPulseSurface('yan', s).status, null)
   assert.throws(() => saveDesktopPlayers(s, 'yan', 'w1', ['yan', 'shuo'], true), /恢复未完成/)

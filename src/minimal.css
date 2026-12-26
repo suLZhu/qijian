@@ -85,7 +85,6 @@ html,body,#root{
 .shell .compose-plus-panel,
 .shell .compose-tray,
 .shell .emoji-panel,
-.shell .app-sidebar,
 .shell .model-sheet,
 .shell .widget-sheet,
 .shell .tool-panel,
@@ -99,56 +98,6 @@ html,body,#root{
 }
 
 /* 手机菜单：实白、不透底；打开时隐藏入口按钮，避免与菜单内容重叠。 */
-.shell .mobile-menu-toggle{top:calc(var(--app-safe-top,0px) + 8px)!important;left:12px!important;min-width:36px!important;height:36px!important;padding:0 10px!important;border:1px solid var(--minimal-line-strong)!important;border-radius:2px!important;background:var(--surface)!important;color:#222!important;box-shadow:none!important}
-.shell .mobile-menu-toggle.moved{
-  opacity:0!important;
-  pointer-events:none!important;
-}
-.shell .sidebar-scrim{
-  background:rgba(0,0,0,.12)!important;
-}
-.shell .app-sidebar{
-  width:min(320px,88vw)!important;
-  padding:calc(var(--app-safe-top,0px) + 16px) 16px 16px!important;
-  background:var(--surface)!important;
-  border-right:1px solid var(--minimal-line-strong)!important;
-  color:#222!important;
-}
-.shell .sidebar-brand{
-  padding:0 0 14px!important;
-  border-bottom:1px solid var(--minimal-line)!important;
-}
-.shell .sidebar-logo{
-  width:34px!important;height:34px!important;
-  border:0!important;border-radius:0!important;background:var(--surface)!important;
-}
-.shell .sidebar-section,
-.shell .sidebar-combined-card,
-.shell .sidebar-assistant-card{background:var(--surface)!important;border:0!important;border-radius:0!important;box-shadow:none;padding:0!important}
-.shell .sidebar-nav-row,
-.shell .sidebar-conv-row,
-.shell .sidebar-assistant-tool{
-  min-height:46px!important;
-  padding:10px 2px!important;
-  border:0!important;
-  border-bottom:1px solid var(--minimal-line)!important;
-  border-radius:0!important;
-  background:var(--surface)!important;
-  color:#222!important;
-}
-.shell .sidebar-nav-row.active,
-.shell .sidebar-conv-row.active{
-  background:var(--surface)!important;
-  color:#000!important;
-  font-weight:600!important;
-}
-.shell .sidebar-settings{
-  border:0!important;
-  border-top:1px solid var(--minimal-line-strong)!important;
-  border-radius:0!important;
-  background:var(--surface)!important;
-  box-shadow:none!important;
-}
 
 /* 全局去卡片：只保留行与分隔线。 */
 .shell .setting-card,
@@ -395,7 +344,6 @@ html,body,#root{
 
 /* 不再显示“主题色块式”图标底座。 */
 .shell .settings-row-icon,
-.shell .sidebar-link-icon,
 .shell .vendor-model-brand,
 .shell .account-mark{width:auto!important;height:auto!important;min-width:22px!important;padding:0!important;background:var(--surface)!important;border:0!important;border-radius:0!important;box-shadow:none}
 
@@ -573,63 +521,8 @@ html,body{
 }
 
 /* 内页只留一条很窄的边缘把手。 */
-.shell .mobile-menu-toggle.sidebar-edge-handle{
-  width:10px!important;
-  min-width:10px!important;
-  height:54px!important;
-  padding:0!important;
-  opacity:.38!important;
-  border:0!important;
-  border-radius:0 5px 5px 0!important;
-  background:#ededed!important;
-  box-shadow:none!important;
-}
-.shell .mobile-menu-toggle.sidebar-edge-handle .ui-icon-image{
-  display:none!important;
-}
 
 /* 抽屉整体和前三个导航都收窄，不再横跨整块侧栏。 */
-@media(max-width:700px){
-  .shell .app-sidebar{
-    width:min(252px,72vw)!important;
-    padding:calc(var(--app-safe-top,0px) + 10px) 12px 12px!important;
-  }
-}
-.shell .sidebar-nav{
-  width:calc(100% - 20px)!important;
-  margin:0 10px 8px!important;
-  gap:0!important;
-}
-.shell .sidebar-nav-row{
-  display:grid!important;
-  grid-template-columns:18px minmax(0,1fr) auto!important;
-  align-items:center!important;
-  gap:7px!important;
-  width:100%!important;
-  height:40px!important;
-  min-height:40px!important;
-  padding:0 2px!important;
-  border:0!important;
-  border-bottom:1px solid var(--minimal-line)!important;
-  border-radius:0!important;
-  background:var(--surface)!important;
-}
-.shell .sidebar-nav-row b{
-  margin:0!important;
-  font-size:12.5px!important;
-  line-height:1!important;
-}
-.shell .sidebar-nav-row small{
-  margin:0!important;
-  font-size:9px!important;
-  line-height:1!important;
-  color:var(--minimal-muted)!important;
-  white-space:nowrap!important;
-}
-.shell .sidebar-nav-row.active{
-  background:var(--surface)!important;
-  color:#000!important;
-}
 
 
 /* 6.4 主题页验收修正：彻底打平旧主题卡片，修复手机横向溢出。 */

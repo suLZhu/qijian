@@ -1,3 +1,4 @@
+import {createSubscriptionUsage,mergeSubscriptionUsage} from '../subscriptionUsage.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from '../chatHttpError.mjs'
 import {CODEX_CLIENT_USER_AGENT} from '../codexClientVersion.mjs'
 import {STREAM_MAX_DELTA_CHARS,assertToolArgsWithinCap} from '../chatSendState.mjs'
@@ -290,7 +291,7 @@ function createToolArgsBudget(maxToolArgsChars) {
 
 function createSink(res, streaming, model) {
   let text = ''
-  const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, prompt_tokens_details: { cached_tokens: 0 }, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+  const usage = createSubscriptionUsage()
   let finish = 'stop'
   let tools = []
   return {
@@ -309,18 +310,7 @@ function createSink(res, streaming, model) {
       if (!streaming || !tools.length) return
       res.write(sse({ choices: [{ index: 0, delta: { tool_calls: tools.map((tool, i) => toolCallChunk(tool, i)) } }] }))
     },
-    setUsage(value) {
-      if (!value) return
-      if (value.prompt_tokens != null) usage.prompt_tokens = Number(value.prompt_tokens) || 0
-      if (value.completion_tokens != null) usage.completion_tokens = Number(value.completion_tokens) || 0
-      if (value.cached_tokens != null) usage.prompt_tokens_details.cached_tokens = Number(value.cached_tokens) || 0
-      if (value.cache_creation_input_tokens != null) usage.cache_creation_input_tokens = Number(value.cache_creation_input_tokens) || 0
-      if (value.cache_read_input_tokens != null) {
-        usage.cache_read_input_tokens = Number(value.cache_read_input_tokens) || 0
-        usage.prompt_tokens_details.cached_tokens = usage.cache_read_input_tokens
-      }
-      usage.total_tokens = value.total_tokens != null ? (Number(value.total_tokens) || 0) : usage.prompt_tokens + usage.completion_tokens
-    },
+    setUsage(value) { mergeSubscriptionUsage(usage,value) },
     finish() {
       if (!streaming) return
       const reason = tools.length ? 'tool_calls' : finish

@@ -29,7 +29,6 @@
 }
 .qj-preview .resource-library .mcp-notion-status { margin:var(--space-1) 0; }
 .qj-preview .resource-library .mcp-tool-picker .mcp-card-row{--mcp-action-size:28px;column-gap:2px}
-.qj-preview .mcp-card-row :is(.mcp-card-edit,.mcp-card-delete) .ui-icon-image{inline-size:14px;block-size:14px}
 .mcp-owner-field{display:flex;align-items:center;gap:var(--space-2)}
 .mcp-owner-field>span{flex:none}
 .qj-preview .resource-library .mcp-tool-picker .mcp-card-row{--qj-utility-target:28px;--qj-utility-glyph:14px}
@@ -47,7 +46,6 @@
   border:none;border-radius:2px;background-color:transparent;
   min-block-size:var(--ui-row-height);box-sizing:border-box;
 }
-.qj-preview .mcp-card-row :is(.mcp-card-edit,.mcp-card-delete) .ui-icon-image{inline-size:16px;block-size:16px}
 .mcp-list-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block-end:6px}
 .mcp-list-head .mcp-notion-link{min-block-size:var(--ui-control-height)}
 

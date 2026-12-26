@@ -88,25 +88,6 @@ export function gomokuWhiteCell(moves,command){
   return validCell(cell)&&!cells[cell]?cell:null
 }
 
-export function chooseOfflineWhiteMove(moves){
-  const {turn,winner,draw,cells}=gomokuPosition(moves)
-  if(winner||draw||turn!=='white')return null
-  let block=null,best=null,bestScore=-Infinity
-  for(let cell=0;cell<capacity;cell++){
-    if(cells[cell])continue
-    if(winningMove(cells,cell,'white'))return cell
-    if(block===null&&winningMove(cells,cell,'black'))block=cell
-    const x=cell%GOMOKU_SIZE,y=Math.floor(cell/GOMOKU_SIZE)
-    let score=-(Math.abs(x-7)+Math.abs(y-7))*.15
-    for(const [dx,dy] of directions)for(const sign of [-1,1])for(let radius=1;radius<=2;radius++){
-      const neighbor=cells[cellAt(x+dx*sign*radius,y+dy*sign*radius)]
-      score+=(neighbor==='black'?5:neighbor==='white'?4:0)/radius
-    }
-    if(score>bestScore){best=cell;bestScore=score}
-  }
-  return block??best
-}
-
 function legacyCell(value){
   if(validCell(value))return value
   if(Array.isArray(value)&&value.length===2)return cellAt(value[0],value[1])

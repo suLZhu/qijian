@@ -9,13 +9,14 @@ import './ChatNotebook.css'
 
 // inline=true 是拆字选入：直接接在输入框现有文字后面，不另起一行。
 export type InsertChatNote=(text:string,inline?:boolean)=>void
-type Props={insert:InsertChatNote;beforeOpen:()=>void;panelHost:()=>HTMLElement|null}
+type Props={insert:InsertChatNote;open:boolean;onOpenChange:(open:boolean)=>void;panelHost:()=>HTMLElement|null}
 
 export function ChatNotebookButton(props:Props){
-  const [open,setOpen]=useState(false)
+  const {open,onOpenChange:setOpen}=props
+  const [creating,setCreating]=useState<string|null>(null)
   const trigger=useRef<HTMLButtonElement>(null)
   const host=open?props.panelHost():null
-  const close=()=>setOpen(false)
+  const close=()=>{setCreating(null);setOpen(false)}
   useEffect(()=>{
     if(!host)return
     const unregister=pushBackHandler(()=>{setOpen(false);return true})
@@ -30,19 +31,19 @@ export function ChatNotebookButton(props:Props){
     document.addEventListener('pointerdown',dismiss,true)
     host.addEventListener('keydown',escape)
     return ()=>{unregister();document.removeEventListener('pointerdown',dismiss,true);host.removeEventListener('keydown',escape)}
-  },[host])
+  },[host,setOpen])
   return <>
     <button ref={trigger} type="button" className="qj-icon qj-notebook-trigger" aria-label="记事本" title="记事本"
       aria-expanded={open} onClick={()=>{
         if(open){close();return}
         if(document.activeElement instanceof HTMLTextAreaElement)document.activeElement.blur()
-        props.beforeOpen();setOpen(true)
+        setOpen(true)
       }}><IconBook size={18}/></button>
-    {host&&createPortal(<ChatNotebook {...props} close={close}/>,host)}
+    {host&&createPortal(<ChatNotebook {...props} close={close} creating={creating} setCreating={setCreating}/>,host)}
   </>
 }
 
-function ChatNotebook({insert,close}:Props&{close:()=>void}){
+function ChatNotebook({insert,close,creating,setCreating}:Props&{close:()=>void;creating:string|null;setCreating:(value:string|null)=>void}){
   const [initial]=useState(()=>{
     try{return {rows:readChatNotes(localStorage),error:''}}
     catch{return {rows:[],error:'暂时无法读取记事本，原内容未改动。'}}
@@ -50,7 +51,6 @@ function ChatNotebook({insert,close}:Props&{close:()=>void}){
   const [notes,setNotes]=useState(initial.rows)
   const [error,setError]=useState(initial.error)
   // 只新建、不编辑已有便签（顾惟 2026-12-19：编辑功能清除，改下括号展开看全文）。
-  const [creating,setCreating]=useState<string|null>(null)
   const [expandedId,setExpandedId]=useState<string|null>(null)
   const [splitId,setSplitId]=useState<string|null>(null)
   const [selecting,setSelecting]=useState(false)

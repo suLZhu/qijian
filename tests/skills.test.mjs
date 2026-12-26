@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeSkills, parseSkillMarkdown, buildSkillsInjection, enabledSkillsBlock, readEnabledSkill, runSkillTool } from '../src/skills.mjs'
+import { normalizeSkills, parseSkillMarkdown, buildSkillsInjection, readEnabledSkill, runSkillTool } from '../src/skills.mjs'
 
 test('SKILL.md：解析 frontmatter 名称与描述', () => {
   const p = parseSkillMarkdown('---\nname: 旅行整理\ndescription: 把行程整理成清单\n---\n第一步：收集截图\n第二步：按天分组')
@@ -41,11 +41,11 @@ test('只注入已启用技能目录，命中才加载全文，超预算明示�
 
 test('启用技能只注入目录；长技能不挡短技能，正文分页可恢复',()=>{
   const list=[{id:'a',name:'长技能',instructions:'正文'.repeat(3100)},{id:'b',name:'短技能',instructions:'短正文'},{id:'c',name:'停用',instructions:'秘密',enabled:false}]
-  const block=enabledSkillsBlock(list,5000)
+  const block=buildSkillsInjection(list,{budget:5000}).catalog
   assert.match(block,/长技能/)
   assert.match(block,/短技能/)
   assert.doesNotMatch(block,/短正文|正文正文|秘密/)
-  assert.equal(enabledSkillsBlock([list[2]]),'')
+  assert.equal(buildSkillsInjection([list[2]]).catalog,'')
   let text='',offset=0
   do {
     const page=readEnabledSkill(list,{id:'a',offset})

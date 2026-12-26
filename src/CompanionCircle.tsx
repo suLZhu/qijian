@@ -229,14 +229,14 @@ const replyModes=[
   {id:'sequence',title:'两位依次',description:'第二位能接着第一位说'},
   {id:'mention',title:'仅 @点名',description:'没点名就不抢话'},
 ] as const
-type Tray='modes'|'emoji'|'voice'
+type Tray='modes'|'emoji'|'voice'|'notebook'
 function chatTime(at:string){
   const timestamp=new Date(at)
   return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
 }
 
-export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=true,userAvatar,userName,reply,showToolCalls=true,showReasoning=true,streamOutput=true,chatOpen,onBack,onOpenSearch,transcribe,libraryStickerSources,worldbookStickerSources}:{
-  assistants:Member[];avatarFrameTheme?:AvatarFrameTheme;avatarFrameRound?:boolean;userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;showReasoning?:boolean;streamOutput?:boolean;chatOpen:boolean;onBack:()=>void;onOpenSearch?:()=>void
+export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=true,userAvatar,userName,reply,showToolCalls=true,showReasoning=true,streamOutput=true,chatOpen,onBack,onOpenSearch,onCloseSearch,transcribe,libraryStickerSources,worldbookStickerSources}:{
+  assistants:Member[];avatarFrameTheme?:AvatarFrameTheme;avatarFrameRound?:boolean;userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;showReasoning?:boolean;streamOutput?:boolean;chatOpen:boolean;onBack:()=>void;onOpenSearch?:()=>void;onCloseSearch?:()=>void
   libraryStickerSources?:ReadonlySet<string>;worldbookStickerSources?:ReadonlyMap<string,ReadonlySet<string>>
   transcribe?:(file:File,signal:AbortSignal)=>Promise<string>
 }){
@@ -592,7 +592,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     if(restoreFocus&&tray==='modes')trayFocus.current?.focus({preventScroll:true})
   }
   useEffect(()=>{
-    if(!chatOpen||!tray)return
+    if(!chatOpen||!tray||tray==='notebook')return
     const off=pushBackHandler(()=>{dismissTray(true);return true})
     const dismiss=(e:PointerEvent)=>{
       if(e.target instanceof Element&&!e.target.closest('[data-circle-tray],[data-circle-tray-button]')&&tray!=='voice')dismissTray()
@@ -601,7 +601,8 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     if(tray==='modes')document.querySelector<HTMLButtonElement>('.qj-circle-mode[aria-checked=true]')?.focus({preventScroll:true})
     return ()=>{off();document.removeEventListener('pointerdown',dismiss)}
   },[chatOpen,tray])
-  function toggleTray(next:Tray){setTray(current=>current===next?null:next)}
+  function canSwitchTray(){return !(tray==='notebook'&&notebookHost.current?.querySelector('.qj-notebook textarea'))}
+  function toggleTray(next:Tray){if(canSwitchTray()){onCloseSearch?.();setTray(current=>current===next?null:next)}}
   function insertDraft(value:string){
     const start=field.current?.selectionStart??groupDraft.length,end=field.current?.selectionEnd??start
     setGroupDraft(groupDraft.slice(0,start)+value+groupDraft.slice(end));setTray(null)
@@ -1087,14 +1088,14 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
           </div>}
           <div className="qj-compose-actions">
             <div className="qj-compose-spacer"/>
-            {onOpenSearch&&<button type="button" className="qj-icon" data-circle-tray-button aria-label="搜历史" title="搜历史" onClick={onOpenSearch}><IconSearch size={18}/></button>}
+            {onOpenSearch&&<button type="button" className="qj-icon" data-circle-tray-button aria-label="搜历史" title="搜历史" onClick={()=>{if(canSwitchTray()){setTray(null);onOpenSearch()}}}><IconSearch size={18}/></button>}
             <ChatNotebookButton panelHost={()=>notebookHost.current}
-              beforeOpen={()=>{setTray(null);setMentionCaret(null)}}
+              open={tray==='notebook'} onOpenChange={open=>{if(open){onCloseSearch?.();setTray('notebook');setMentionCaret(null)}else setTray(current=>current==='notebook'?null:current)}}
               insert={(text,inline)=>{setGroupDraft(current=>inline?current+text:[current,text].filter(Boolean).join('\n'));requestAnimationFrame(()=>field.current?.focus({preventScroll:true}))}}/>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="表情" aria-expanded={tray==='emoji'} onClick={()=>toggleTray('emoji')}><IconEmoji size={19}/></button>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="语音条" onClick={()=>toggleTray('voice')}><IconMic size={19}/></button>
-            <button type="button" className="qj-icon" data-circle-tray-button aria-label="添加图片或动图" disabled={readingMedia||groupAttachments.length>=8} onClick={()=>{setTray(null);imagePicker.current?.click()}}><IconPhoto size={18}/></button>
-            <button type="button" className="qj-icon" data-circle-tray-button aria-label="添加文件" disabled={readingMedia||groupAttachments.length>=8} onClick={()=>{setTray(null);filePicker.current?.click()}}><IconFile size={18}/></button>
+            <button type="button" className="qj-icon" data-circle-tray-button aria-label="添加图片或动图" disabled={readingMedia||groupAttachments.length>=8} onClick={()=>{if(canSwitchTray()){setTray(null);onCloseSearch?.();imagePicker.current?.click()}}}><IconPhoto size={18}/></button>
+            <button type="button" className="qj-icon" data-circle-tray-button aria-label="添加文件" disabled={readingMedia||groupAttachments.length>=8} onClick={()=>{if(canSwitchTray()){setTray(null);onCloseSearch?.();filePicker.current?.click()}}}><IconFile size={18}/></button>
             {busy&&<button type="button" className="qj-send qj-stop" data-circle-tray-button aria-label="停止生成" onClick={stopGroupReply}><IconStop size={16}/></button>}
             <button type="button" className="qj-send" data-circle-tray-button aria-label="发送群聊消息" disabled={readingMedia||(!groupDraft.trim()&&!ime.active&&!groupAttachments.length)||!members.length} onPointerDown={ime.preserveFocus} onClick={()=>void sendGroup()}><IconSend size={17}/></button>
           </div>

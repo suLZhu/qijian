@@ -6,34 +6,13 @@ export function emptyBinding() {
   return { modelProfileId: '', keyId: '' }
 }
 
-// 「设置页勾选池」只剩世界书：MCP 绑定真源是 /api/mcp/bindings，
+// 旧勾选池仅作快照兼容，正式世界书走条目绑定：MCP 绑定真源是 /api/mcp/bindings，
 // 旧 chatPool.mcpIds 死轨已删（读入丢弃）。null = 未配置默认全可见。
 export function normalizePool(raw) {
   const o = raw && typeof raw === 'object' ? raw : {}
   return {
     worldIds: Array.isArray(o.worldIds) ? o.worldIds.filter((x) => typeof x === 'string') : null,
   }
-}
-
-export function isInPool(pool, kind, id, allIds = []) {
-  const list = pool && pool[kind]
-  if (Array.isArray(list)) return list.includes(id)
-  return (Array.isArray(allIds) ? allIds : []).includes(id)
-}
-
-// 第一次点勾选时，把「当前全部条目」固化成显式清单，再增删，避免 null 语义下取消一项就只剩一项。
-export function togglePool(pool, kind, id, checked, allIds = []) {
-  const base = normalizePool(pool)
-  const current = Array.isArray(base[kind])
-    ? base[kind].slice()
-    : (Array.isArray(allIds) ? allIds : []).filter((x) => typeof x === 'string')
-  const next = checked ? (current.includes(id) ? current : [...current, id]) : current.filter((x) => x !== id)
-  return { ...base, [kind]: next }
-}
-
-// 编号 001 / 002 / 003……：设置页与聊天面板共用，用户说的「001 的世界书」就是它。
-export function poolLabel(index) {
-  return String(index + 1).padStart(3, '0')
 }
 
 export function normalizeProfiles(raw) {

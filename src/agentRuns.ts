@@ -1,13 +1,6 @@
-// Frontend binding for server-side agent runs.
-//
-// The server owns the truth (agent_runs + tool_call_logs); this module only
-// mirrors it: it opens one shared SSE stream to /api/agent/events, keeps a
-// bounded in-memory list per assistant, and exposes React hooks. Every SSE
-// delta triggers a refetch of the affected run — the stream is a hint, the
-// REST response is the state — so a dropped connection degrades to the
-// existing polling instead of freezing cards.
-import { useEffect, useState } from 'react'
-import { apiFetch, apiUrl, getSessionToken, isLocalMode } from './apiBase.mjs'
+// 本机 Agent 运行的前端接线；云端 Runner 已退役，保留本机真实执行器。
+import { useCallback, useEffect, useState } from 'react'
+import { apiFetch, isLocalMode } from './apiBase.mjs'
 import { subscribeLocalAgentEvents } from './localAgentRuns.mjs'
 
 export type AgentRunStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'timed_out'
@@ -53,47 +46,8 @@ export const RUN_SOURCE_LABEL: Record<string, string> = {
   manual: '手动', scheduled: '定时', proactive: '主动', chat: '聊天', memory: '记忆整理',
 }
 
-// ------------------------------------------------------------------ SSE 共享流
-
-const listeners = new Set<(event: AgentEvent) => void>()
-let source: EventSource | null = null
-let refCount = 0
-
-function dispatch(raw: string) {
-  let event: AgentEvent
-  try { event = JSON.parse(raw) } catch { return }
-  if (!event || typeof event.type !== 'string') return
-  for (const listener of [...listeners]) {
-    try { listener(event) } catch { /* 单个订阅者异常不影响其他订阅 */ }
-  }
-}
-
-// 订阅一次共享连接；最后一个订阅者离开时关闭（避免看板卸载后仍挂长连接）。
 export function subscribeAgentEvents(listener: (event: AgentEvent) => void): () => void {
-  if (isLocalMode()) return subscribeLocalAgentEvents(listener)
-  listeners.add(listener)
-  refCount++
-  // 云端使用共享 SSE；本地事件由同进程执行器直接分发。
-  if (!source && !isLocalMode()) {
-    try {
-      // EventSource 无法设置 Authorization 头：跨源（Android 局域网）时凭证走 ?token= 查询参数，
-      // 同源（Web）时 token 留空、继续走 Cookie。
-      const eventsUrl = apiUrl('/api/agent/events')
-      const token = getSessionToken()
-      const withToken = token ? eventsUrl + (eventsUrl.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token) : eventsUrl
-      source = new EventSource(withToken, { withCredentials: true })
-      const types = ['run_created', 'run_finished', 'round_started', 'tool_started', 'tool_awaiting', 'tool_finished', 'approval_decided']
-      for (const type of types) source.addEventListener(type, e => dispatch((e as MessageEvent<string>).data))
-      source.onmessage = e => dispatch((e as MessageEvent<string>).data)
-      // 断线由 EventSource 自动重连；重连后服务端会补发最近事件缓冲。
-      source.onerror = () => { /* 交给浏览器重连策略 */ }
-    } catch { source = null }
-  }
-  return () => {
-    listeners.delete(listener)
-    refCount--
-    if (refCount <= 0 && source) { source.close(); source = null; refCount = 0 }
-  }
+  return isLocalMode()?subscribeLocalAgentEvents(listener):()=>{}
 }
 
 // ------------------------------------------------------------------ REST 拉取
@@ -128,14 +82,15 @@ export async function cancelRun(runId: string): Promise<void> {
   await getJson('/api/agent/runs/' + encodeURIComponent(runId) + '/cancel', { method: 'POST' })
 }
 
-// ------------------------------------------------------------------ 审批（policy=ask）
+// ------------------------------------------------------------------ 本机运行列表
 
-export function useAgentRuns(person: string): { runs: AgentRun[]; error: string; refresh: () => void } {
+export function useAgentRuns(person: string, enabled: boolean): { runs: AgentRun[]; error: string; refresh: () => void } {
   const [runs, setRuns] = useState<AgentRun[]>([])
   const [error, setError] = useState('')
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
+    if(!enabled)return
     let alive = true
     queueMicrotask(() => {
       if (!alive) return
@@ -144,21 +99,10 @@ export function useAgentRuns(person: string): { runs: AgentRun[]; error: string;
         .catch(e => { if (alive) setError(e instanceof Error ? e.message : '读取运行记录失败') })
     })
     return () => { alive = false }
-  }, [person, tick])
+  }, [person, tick, enabled])
 
-  useEffect(() => {
-    let timer = 0
-    let disposed = false
-    const unsubscribe = subscribeAgentEvents(event => {
-      // 只关心当前助手的事件；节流 400ms 合并连续事件，避免每个工具事件都打一次 REST。
-      if (event.assistantId && event.assistantId !== person) return
-      if (disposed || timer) return
-      timer = window.setTimeout(() => { timer = 0; if (!disposed) setTick(n => n + 1) }, 400)
-    })
-    return () => { disposed = true; if (timer) window.clearTimeout(timer); unsubscribe() }
-  }, [person])
-
-  return { runs, error, refresh: () => setTick(n => n + 1) }
+  const refresh=useCallback(()=>{if(enabled)setTick(n=>n+1)},[enabled])
+  return { runs:enabled?runs:[], error:enabled?error:'', refresh }
 }
 
 // 展开单个运行时拉详情（工具时间线 + 答案）。

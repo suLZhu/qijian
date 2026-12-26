@@ -189,7 +189,7 @@ import { backupBeforeCloudApply, syncRestoredSnapshot, restoreConversationLists,
 // 资源库绑定层：设置区一次性添加模型/MCP/世界书，聊天窗口按助手选择由哪个使用。
 import { createToolExecutionBudget, ownTimeRoundLimit } from './toolExecutionBudget.mjs'
 import { clipContextText, takeWithinBudget, guardRequestBudget } from './contextBudget.mjs'
-import { restoreModelConfigs, emptyBinding, normalizeProfiles, normalizeBindings, normalizePool, isInPool, togglePool, resolveModelConfig, isWorldEntryBound, toggleWorldEntryBinding, type ModelProfile, type PersonBinding, type ChatPool } from './resourceBindings.mjs'
+import { restoreModelConfigs, emptyBinding, normalizeProfiles, normalizeBindings, normalizePool, resolveModelConfig, isWorldEntryBound, toggleWorldEntryBinding, type ModelProfile, type PersonBinding, type ChatPool } from './resourceBindings.mjs'
 // 供应商中心：预置服务商 + 模型多选 + 多 KEY；勾选结果同步进模型预设池。
 import { normalizeVendors, resolveChatAccess, chatRequestUrl, providerProtocolOf, orderedKeys, type Vendor } from './vendors.mjs'
 // 订阅账号：本地持久化归一化；极简账号登录面板单独放一个文件。
@@ -254,7 +254,6 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
     return [id,{...card,name:label||card.name||DEFAULT_DISPLAY_NAMES[id]||id}]
   })) as Record<Person,CharacterCard>
 }
-type Tool = '人物设置' | '世界书' | '记忆面板' | '工作流' | '自主生活' | 'MCP' | '模型设置' | 'SKILL 技能库' | '工具调用看板' | '助手档案'
 type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure }
 type TokenUsage = { rounds?: LedgerRound[]; ledgerId?: string; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; reasoningTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
 type ChatMessage = { toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number;cachedTokens?:number;reasoningTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string; tagletChoices?: TagletResolutions; quote?: ChatQuote; incomplete?: boolean; versions?: Record<string,unknown>[]; versionIndex?: number }
@@ -938,7 +937,7 @@ export default function App() {
     const activateConversation = (personId: string, conversationId: string) => {
       const target = conversationId ? (conversationsRef.current[personId] || []).find(c => c.id === conversationId) : null
       if (conversationId && !target) { setChatError('通知对应的会话已不存在'); return }
-      setPerson(personId); setPage('phone'); setChatOpen(true); setActiveTool(''); setToast(null)
+      setPerson(personId); setPage('phone'); setChatOpen(true); setToast(null)
       setOpenChatSignal(value => value + 1)
       if (!target) return
       const prevActive = activeConversationIdsRef.current[personId]
@@ -1008,9 +1007,8 @@ export default function App() {
     const listener = CapApp.addListener('backButton', () => {
       if (cancelled) return
       if (runBackStack()) return           // 临时层消费了本次返回
-      if (activeToolRef.current) { const fromSettings = toolReturnRef.current; setActiveTool(''); if (fromSettings) { setPage('settings'); setToolReturnToSettings(false) } return }
       if (chatOpenRef.current) { setChatOpen(false); return } // 聊天页 → 房间
-      if (pageRef.current !== 'home') { setPage('home'); setActiveTool(''); return } // 任何页 → 主页
+      if (pageRef.current !== 'home') { setPage('home'); return } // 任何页 → 主页
       void CapApp.exitApp()                // 根页面 → 退出
     })
     return () => { cancelled = true; void listener.then(h => h.remove()).catch(() => {}) }
@@ -1026,12 +1024,11 @@ export default function App() {
     pendingSendsRef.current = next
     setPendingSends(next)
   }
-  const [activeTool, setActiveTool] = useState<Tool | ''>('')
   // 页面/房间/聊天之间切换时记住各自的窗口滚动位置，返回不再弹回顶部。
   const navScrollRef=useRef<Record<string,number>>({})
   const navKeyRef=useRef('')
   useEffect(()=>{
-    const key=[page,activeTool,chatOpen?'chat':'main',person].join('|')
+    const key=[page,chatOpen?'chat':'main',person].join('|')
     if(navKeyRef.current&&navKeyRef.current!==key){
       navScrollRef.current[navKeyRef.current]=window.scrollY
       const y=navScrollRef.current[key]||0
@@ -1044,12 +1041,7 @@ export default function App() {
       return ()=>{cancelled=true;cancelAnimationFrame(raf);window.clearTimeout(t1);window.clearTimeout(t2)}
     }
     navKeyRef.current=key
-  },[page,activeTool,chatOpen,person])
-  const [toolReturnToSettings, setToolReturnToSettings] = useState(false)
-  const activeToolRef = useRef<Tool | ''>(activeTool)
-  const toolReturnRef = useRef(false)
-  useEffect(() => { activeToolRef.current = activeTool }, [activeTool])
-  useEffect(() => { toolReturnRef.current = toolReturnToSettings }, [toolReturnToSettings])
+  },[page,chatOpen,person])
   useEffect(()=>{ (window as any).AiHomeGuide=GUIDE_MARKDOWN; return ()=>{ delete (window as any).AiHomeGuide } },[])
   // 199：备份按时间计划跑，安装/更新不自动备份，更新不再被备份卡住。
   useEffect(()=>{ void notifyAppReady() },[])
@@ -1142,10 +1134,6 @@ export default function App() {
     window.addEventListener('aihome:theme-pack',on)
     return ()=>{disposed=true;window.removeEventListener('aihome:theme-pack',on)}
   },[])
-  // 工具/设置之间的返回：从设置页打开的工具，关闭后回到设置；其余回到房间。
-  // 注意：这两个 effect 必须留在 App 顶层，不能写进上面的抽屉 effect 里（会触发 Invalid hook call）。
-  useEffect(() => { if (!activeTool && toolReturnToSettings) { setPage('settings'); setToolReturnToSettings(false) } }, [activeTool, toolReturnToSettings])
-  useEffect(() => { if (!activeTool) return; const un = pushBackHandler(() => { const fromSettings = toolReturnToSettings; setActiveTool(''); if (fromSettings) { setPage('settings'); setToolReturnToSettings(false) } return true }); return un }, [activeTool, toolReturnToSettings])
   // 云端凭证失效后自动切回本地模式的一次性横幅文案（非空即显示，可手动关闭）。
   const [fallbackNotice, setFallbackNotice] = useState('')
   // 35：常驻横幅类失败提示也记入应用报错，关掉后诊断页还能回看原文。
@@ -1205,7 +1193,7 @@ export default function App() {
       return
     }
     setOpenChatSignal(value => value + 1)
-    setPerson(message.person);setPage('phone');setChatOpen(true);setActiveTool('');setToast(null)
+    setPerson(message.person);setPage('phone');setChatOpen(true);setToast(null)
     if (['proactive_result','hearing_result'].includes(message.kind)) {
       // 任务结果：跳到绑定会话供查看；已读确认交给「持久化成功后 ack」的管线，
       // 点击本身绝不提前确认——否则可能确认一条尚未落盘的消息。
@@ -5693,7 +5681,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     }
     setPerson(owner)
     setChatError('')
-    if(openChat){setPage('phone');setActiveTool('');setChatOpen(true)}
+    if(openChat){setPage('phone');setChatOpen(true)}
   }
   function drawerSwitch(id:string,owner=person){
     const target=conversationsRef.current[owner]?.find(c=>c.id===id&&!c.archived)
@@ -6048,7 +6036,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
             setActiveConversationIds(old=>({...old,[target]:conv.id}))
             setMessages(old=>({...old,[target]:conv.messages||[]}))
           }
-          setPerson(target);setPage('phone');setChatOpen(true);setActiveTool('');setToast(null)
+          setPerson(target);setPage('phone');setChatOpen(true);setToast(null)
           setOpenChatSignal(value=>value+1)
           if(messageId&&!(conv.messages||[]).some(m=>m.id===messageId))setChatError('已打开来源会话，但那句原话已不在记录里')
           else if(messageId)window.setTimeout(()=>window.dispatchEvent(new CustomEvent('qijian:jump-message',{detail:{person:target,conversationId:conv.id,messageId}})),350)
@@ -6092,7 +6080,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
         }
         return {added, skipped}
       }} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}/>}
-    renderResource={(kind,worldAssistant)=> <ResourceLibrary key={kind} only={kind} worldAssistant={worldAssistant} mcp={mcpSettings} people={assistants.map(a=>a.id)} worldEntries={worldEntries} setWorldEntries={setWorldEntries} modelProfiles={modelProfiles} setModelProfiles={setModelProfiles} bindings={bindings} setBindings={setBindings} displayName={displayName}/>}
+    renderResource={(kind,worldAssistant)=> <ResourceLibrary key={kind} tab={kind} worldAssistant={worldAssistant} mcp={mcpSettings} people={assistants.map(a=>a.id)} worldEntries={worldEntries} setWorldEntries={setWorldEntries} displayName={displayName}/>}
     renderWorkflow={(scope,defaultAssistant)=><WorkflowPanel scope={scope} defaultAssistant={defaultAssistant}
       people={assistants.map(a=>({id:a.id,name:displayName(a.id)}))}
       workflows={workflows}
@@ -6124,7 +6112,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     onDeleteMessages={deleteMessages}
     onRegenerateMessage={regenerateMessage} onContinueMessage={continueMessage} onSwitchMessageVersion={switchMessageVersionAt}
     onConfirmPending={()=>void flushPending(person,activeConversationIds[person]||'',true)}
-    renderBinding={()=><WorldMcpMatrix key={person} mode="bind" person={person} people={assistants.map(a=>a.id)} personLabel={displayName} worldEntries={worldEntries} setWorldEntries={setWorldEntries}/>}
+    renderBinding={()=><WorldMcpMatrix key={person} person={person} worldEntries={worldEntries} setWorldEntries={setWorldEntries}/>}
   />
     {unlockCardView&&<div className="unlock-card" role="status"><div className="unlock-card-head">{characters[unlockCardView.assistantId]?.avatar?<img src={characters[unlockCardView.assistantId].avatar} alt=""/>:<span className="unlock-card-initial">{displayName(unlockCardView.assistantId).slice(0,1)}</span>}<b>{displayName(unlockCardView.assistantId)}</b><span className="unlock-card-face">{unlockCardView.face}</span></div><div className="unlock-card-title">已解锁</div><p>{unlockCardView.message}</p>{unlockCardView.app&&<small>「{unlockCardView.app}」已放行</small>}<button type="button" onClick={()=>setUnlockCardView(null)}>知道了，别告诉他</button></div>}
     {toast&&(()=>{const env=['proactive_result','hearing_result'].includes(toast.kind)?parseTaskEnvelope(toast.content):null;return <div className="inbox-toast" role="status"><button type="button" className="inbox-toast-main" onClick={()=>openInboxMessage(toast)}><b><IconMail className="ui-icon-inline" size={14}/> {displayName(toast.person)} · {env?(toast.kind==='hearing_result'?'听觉消息':'主动消息'):toast.kind==='test'?'通知测试':'新消息'}</b><span>{env?env.answer||'（任务已完成，无文字总结）':toast.content}</span><small>{env?'点击查看结果会话':'点击打开聊天'}</small></button><button data-icon-action="" type="button" aria-label="收起消息" className="inbox-toast-dismiss" onClick={()=>setToast(null)}><IconClose size={15}/></button></div>})()}
@@ -6347,7 +6335,7 @@ function readContextLimits() {
 
 
 // ── 资源库：设置区一次性添加模型 / 世界书 / MCP，聊天窗口按助手选用 ──────────
-function useMcpLibrary(enabled=true) {
+function useMcpLibrary() {
   const [connections, setConnections] = useState<McpLibraryItem[]>([])
   const [error, setError] = useState('')
   const refresh = useCallback(async () => {
@@ -6359,22 +6347,16 @@ function useMcpLibrary(enabled=true) {
       setError('')
     } catch (error) { setError(error instanceof Error ? error.message : '读取 MCP 服务失败') }
   }, [])
-  useEffect(() => { if(enabled)void refresh() }, [enabled,refresh])
+  useEffect(() => { void refresh() }, [refresh])
   return { connections, error, setError, refresh }
 }
 
-const EMPTY_PROFILE = { id: '', name: '', endpoint: '', model: '', inputPrice: '', outputPrice: '', cachedInputPrice: '', usdToCny: '7.2' }
-
-export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setChatPool,worldEntries,setWorldEntries,only}:{
-  only?:'world'|'mcp'
-  mode:'pool'|'bind'; person?:Person; people?:Person[]; personLabel?:(person:Person)=>string
-  chatPool?:ChatPool; setChatPool?:React.Dispatch<React.SetStateAction<ChatPool>>
+export function WorldMcpMatrix({person,worldEntries,setWorldEntries}:{
+  person:Person
   worldEntries:WorldEntry[]; setWorldEntries:React.Dispatch<React.SetStateAction<WorldEntry[]>>
-  bindings?:Record<Person,PersonBinding>; setBindings?:React.Dispatch<React.SetStateAction<Record<Person,PersonBinding>>>
 }) {
-  const mcp=useMcpLibrary(only!=='world')
+  const mcp=useMcpLibrary()
   const [serverMcpIds,setServerMcpIds]=useState<string[]>([])
-  const [mcpOwners,setMcpOwners]=useState<Record<string,string[]>>({})
   const [mcpBindingError,setMcpBindingError]=useState('')
   const [bindingBusy,setBindingBusy]=useState(false)
   const [bindingLoaded,setBindingLoaded]=useState(false)
@@ -6383,15 +6365,13 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
   const [skills,setSkills]=useState<any[]>(()=>person?loadSkills(person):[])
   useEffect(()=>{if(person)setSkills(loadSkills(person))},[person])
   useEffect(()=>{
-    if(mode!=='bind'||!person||only==='world')return
     let active=true
     setBindingLoaded(false)
     void apiFetch('/api/mcp/bindings?person='+encodeURIComponent(person),{credentials:'include'})
       .then(async response=>{const data=await response.json();if(!response.ok||!Array.isArray(data.connectionIds))throw new Error(data.error||'读取 MCP 绑定失败');if(active){setServerMcpIds(data.connectionIds);setBindingLoaded(true)}})
       .catch(error=>{if(active)setMcpBindingError(String(error.message||error))})
-    void Promise.all(people.filter(id=>id!==person).map(async id=>{const response=await apiFetch('/api/mcp/bindings?person='+encodeURIComponent(id),{credentials:'include'});if(!response.ok)throw Error('读取助手绑定失败');const data=await response.json();return [id,Array.isArray(data.connectionIds)?data.connectionIds:[]] as const})).then(entries=>{if(active)setMcpOwners(Object.fromEntries(entries))}).catch(()=>{if(active){setMcpOwners({});setMcpBindingError('其他助手的 MCP 分组读取失败')}})
     return ()=>{active=false}
-  },[mode,person,only,people.join('\0')])
+  },[person])
   const saveMcpBinding=async(id:string,enabled:boolean)=>{
     if(!person||!bindingLoaded||bindingBusyRef.current)return
     bindingBusyRef.current=true;setBindingBusy(true)
@@ -6407,7 +6387,6 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
     finally{bindingBusyRef.current=false;setBindingBusy(false)}
   }
   useEffect(()=>{
-    if(mode!=='bind'||!person||only==='world')return
     let active=true
     const controller=new AbortController()
     const timer=window.setTimeout(()=>controller.abort(),10000)
@@ -6416,84 +6395,42 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
       try{const response=await apiFetch('/api/mcp/'+encodeURIComponent(c.id)+'/tools',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person}),signal:controller.signal});if(!response.ok)return null;const data=await response.json();return Array.isArray(data.tools)?[c.id,data.tools.length] as const:null}catch{return null}
     })).then(items=>{if(active)setBindingCounts(Object.fromEntries(items.filter((v):v is readonly [string,number]=>v!==null)))})
     return ()=>{active=false;clearTimeout(timer);controller.abort()}
-  },[mode,person,only,mcp.connections,serverMcpIds])
-  const pool=chatPool||{worldIds:null}
-  const worldAll=worldEntries.map(e=>e.id)
-  const mineMine=mcp.connections
-
-  const toolsPanel=mode==='bind'&&Boolean(person)&&!only
+  },[person,mcp.connections,serverMcpIds])
   // 210 工具面板：当前助手已挂载总览 + 快捷开关。世界书/MCP/技能统一
   // 断角行（完整名称不截断 + 连接状态点 + 44×24 开关），开关复用原
   // 绑定/启停逻辑：世界书解绑、MCP 绑/解绑、技能启停，数据语义不变。
-  const row=(id:string,label:string,sub:string,checked:boolean,onChange:(v:boolean)=>void,_kind:'world'|'mcp'|'skill',disabled=false,status:'ok'|'warn'|'bad'|'off'='ok')=>
-    <label className={'binding-row'+(toolsPanel?' binding-tag ui-broken-box':'')} key={id} title={label+(sub?' · '+sub:'')}><span className="binding-label">{label}{toolsPanel&&sub&&<small>{sub}</small>}</span><span className={'binding-light is-'+status} role="img" aria-label={status==='ok'?'正常':status==='warn'?'需留意':status==='bad'?'有问题':'已停用'} title={sub||(status==='ok'?'正常':'有问题')}/><input type="checkbox" className="tray-switch binding-switch" disabled={disabled} aria-label={(checked?'取消绑定 ':'绑定 ')+label} checked={checked} onChange={e=>onChange(e.target.checked)}/></label>
-  const grouped=<T,>(items:T[], owners:(item:T)=>string[], render:(item:T)=>React.ReactNode)=>{
-    const groups=new Map<string,T[]>()
-    for(const item of items){const ids=owners(item);const group=person&&ids.includes(person)?person:ids.length===1?ids[0]:ids.length?'多个助手':'其他';groups.set(group,[...(groups.get(group)||[]),item])}
-    const order=[...(person?[person]:[]),...people.filter(id=>id!==person),'多个助手','其他']
-    return order.filter(group=>groups.has(group)).map(group=><div className="binding-group" key={group} data-current-assistant={group===person||undefined}><h4>{group==='其他'||group==='多个助手'?group:personLabel?.(group)||group}</h4>{groups.get(group)!.map(render)}</div>)
-  }
-  const bindMode=mode==='bind'&&person
-  const visibleWorld=bindMode?worldEntries.filter(e=>isWorldEntryBound(e,person)):worldEntries
-  if(toolsPanel&&person){
-    const visibleMcp=mineMine.filter(c=>serverMcpIds.includes(c.id)||people.every(id=>id===person?serverMcpIds.includes(c.id):(mcpOwners[id]||[]).includes(c.id)))
+  const row=(id:string,label:string,sub:string,checked:boolean,onChange:(v:boolean)=>void,disabled=false,status:'ok'|'warn'|'bad'|'off'='ok')=>
+    <label className="binding-row binding-tag ui-broken-box" key={id} title={label+(sub?' · '+sub:'')}><span className="binding-label">{label}{sub&&<small>{sub}</small>}</span><span className={'binding-light is-'+status} role="img" aria-label={status==='ok'?'正常':status==='warn'?'需留意':status==='bad'?'有问题':'已停用'} title={sub||(status==='ok'?'正常':'有问题')}/><input type="checkbox" className="tray-switch binding-switch" disabled={disabled} aria-label={(checked?'取消绑定 ':'绑定 ')+label} checked={checked} onChange={e=>onChange(e.target.checked)}/></label>
+  const visibleWorld=worldEntries.filter(e=>isWorldEntryBound(e,person))
+    const visibleMcp=mcp.connections.filter(c=>serverMcpIds.includes(c.id))
     return <div className="world-mcp-matrix binding-list is-tools-panel">
       <section className="wm-group" aria-label="世界书">
         <h4 className="wm-group-title">世界书</h4>
         {visibleWorld.length===0&&<p className="muted tray-empty">还没有挂载的条目，去管理里绑定。</p>}
-        {visibleWorld.map(e=>row(e.id,e.title||'未命名条目',isWorldGroupMuted(e)?'分组已停用':e.enabled?'已挂载':'条目已停用',true,v=>setWorldEntries(old=>toggleWorldEntryBinding(old,person,e.id,v)),'world',false,isWorldGroupMuted(e)?'warn':e.enabled?'ok':'off'))}
+        {visibleWorld.map(e=>row(e.id,e.title||'未命名条目',isWorldGroupMuted(e)?'分组已停用':e.enabled?'已挂载':'条目已停用',true,v=>setWorldEntries(old=>toggleWorldEntryBinding(old,person,e.id,v)),false,isWorldGroupMuted(e)?'warn':e.enabled?'ok':'off'))}
       </section>
       <section className="wm-group" aria-label="MCP 服务">
         <h4 className="wm-group-title">MCP 服务</h4>
         {(mcp.error||mcpBindingError)&&<p className="mcp-error">{mcp.error||mcpBindingError}</p>}
         {!bindingLoaded&&<p className="muted tray-empty">正在读取绑定…</p>}
         {bindingLoaded&&visibleMcp.length===0&&<p className="muted tray-empty">还没有挂载的服务，去管理里绑定。</p>}
-        {visibleMcp.map(c=>{const bound=serverMcpIds.includes(c.id);const count=bindingCounts[c.id];const status=c.enabled===false?'off':!bound?'warn':count!==undefined?'ok':'warn';const sub=c.enabled===false?'服务已停用':!bound?'公用服务，未挂载到当前助手':count!==undefined?count+' 个工具 · 已连通':'已挂载，工具数量未知';return row(c.id,c.name,sub,bound,v=>void saveMcpBinding(c.id,v),'mcp',bindingBusy||!bindingLoaded,status)})}
+        {visibleMcp.map(c=>{const count=bindingCounts[c.id];const status=c.enabled===false?'off':count!==undefined?'ok':'warn';const sub=c.enabled===false?'服务已停用':count!==undefined?count+' 个工具 · 已连通':'已挂载，工具数量未知';return row(c.id,c.name,sub,true,v=>void saveMcpBinding(c.id,v),bindingBusy||!bindingLoaded,status)})}
       </section>
       <section className="wm-group" aria-label="自主技能">
         <h4 className="wm-group-title">自主技能 (Skill)</h4>
         {skills.length===0&&<p className="muted tray-empty">还没有技能。</p>}
-        {skills.map((skill:any)=>row(skill.id||skill.name,skill.name,skill.enabled?'已启用':'已停用',skill.enabled,v=>{const next=skills.map((x:any)=>x===skill?{...x,enabled:v}:x);setSkills(saveSkills(person,next))},'skill',false,skill.enabled?'ok':'off'))}
+        {skills.map((skill:any)=>row(skill.id||skill.name,skill.name,skill.enabled?'已启用':'已停用',skill.enabled,v=>{const next=skills.map((x:any)=>x===skill?{...x,enabled:v}:x);setSkills(saveSkills(person,next))},false,skill.enabled?'ok':'off'))}
       </section>
     </div>
-  }
-  return <div className={'world-mcp-matrix binding-list'+(bindMode?' is-tools-panel':'')}>
-    {only!=='mcp'&&<section className="wm-col wm-col-world" aria-label="世界书"><div className="wm-col-body">
-      {visibleWorld.length===0&&<p className="muted tray-empty">还没有条目。</p>}
-      {bindMode?visibleWorld.map(e=>row(e.id,e.title||'未命名条目',isWorldGroupMuted(e)?'分组已停用':e.enabled?'正常':'已停用',true,v=>setWorldEntries(old=>toggleWorldEntryBinding(old,person,e.id,v)),'world',false,isWorldGroupMuted(e)?'warn':e.enabled?'ok':'off'))
-      :grouped(worldEntries,e=>people.filter(id=>isWorldEntryBound(e,id)),e=>row(e.id,e.title||'未命名条目',isWorldGroupMuted(e)?'分组已停用':e.enabled?'':'已停用',isInPool(pool,'worldIds',e.id,worldAll),v=>setChatPool?.(old=>togglePool(old,'worldIds',e.id,v,worldAll)),'world',false,isWorldGroupMuted(e)?'warn':e.enabled?'ok':'off'))}
-      </div><footer className="wm-col-label">世界书</footer>
-    </section>}
-    {only!=='world'&&<section className="wm-col wm-col-mcp" aria-label="MCP"><div className="wm-col-body">
-      {(mcp.error||mcpBindingError)&&<p className="mcp-error">{mcp.error||mcpBindingError}</p>}
-      {mineMine.length===0&&<p className="muted tray-empty">还没有服务。</p>}
-      {bindMode?mineMine.map(c=>{const bound=serverMcpIds.includes(c.id);const count=bindingCounts[c.id];const status=c.enabled===false?'off':!bound?'warn':count!==undefined?'ok':'warn';const sub=c.enabled===false?'服务已停用':!bound?'未绑定':count!==undefined?count+' 个工具':'工具数量未知';return row(c.id,c.name,sub,bound,v=>void saveMcpBinding(c.id,v),'mcp',bindingBusy||!bindingLoaded,status)})
-      :grouped(mineMine,c=>people.filter(id=>id===person?serverMcpIds.includes(c.id):(mcpOwners[id]||[]).includes(c.id)),c=>row(c.id,c.name,c.enabled===false?'服务已停用（绑定保留）':'',serverMcpIds.includes(c.id),v=>void saveMcpBinding(c.id,v),'mcp',bindingBusy||!bindingLoaded,c.enabled===false?'off':'ok'))}
-      </div><footer className="wm-col-label">MCP</footer>
-    </section>}
-    {bindMode&&<section className="wm-col wm-col-skill" aria-label="skill"><div className="wm-col-body">
-      {skills.length===0&&<p className="muted tray-empty">还没有技能。</p>}
-      {skills.map((skill:any)=>row(skill.id||skill.name,skill.name,skill.enabled?'正常':'已停用',skill.enabled,v=>{const next=skills.map((x:any)=>x===skill?{...x,enabled:v}:x);setSkills(saveSkills(person,next))},'skill',false,skill.enabled?'ok':'off'))}
-      </div><footer className="wm-col-label">skill</footer>
-    </section>}
-  </div>
 }
 
 // 聊天工具或设置：直接打开「世界书 / MCP」两栏设置（不再跳到模型那一页）。
-function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, worldEntries, setWorldEntries, modelProfiles, setModelProfiles, bindings, setBindings, displayName, mcp }: {
-  initialTab?: 'model'|'world'|'mcp'; only?: 'model'|'world'|'mcp'; people: Person[]; worldAssistant?: Person
-  // 只显示指定几个 tab（世界书 / MCP 合并页只留 world + mcp，不重复暴露模型预设）。
-  tabs?: Array<'model'|'world'|'mcp'>
-  worldEntries: WorldEntry[]; setWorldEntries: React.Dispatch<React.SetStateAction<WorldEntry[]>>
-  modelProfiles: ModelProfile[]; setModelProfiles: React.Dispatch<React.SetStateAction<ModelProfile[]>>
-  bindings: Record<Person,PersonBinding>; setBindings: React.Dispatch<React.SetStateAction<Record<Person,PersonBinding>>>
-  displayName: (p: Person) => string
+function ResourceLibrary({tab,people,worldAssistant,worldEntries,setWorldEntries,displayName,mcp}: {
+  tab:'world'|'mcp'; people:Person[]; worldAssistant?:Person
+  worldEntries:WorldEntry[]; setWorldEntries:React.Dispatch<React.SetStateAction<WorldEntry[]>>
+  displayName:(p:Person)=>string
   mcp:ReturnType<typeof useMcpSettings>
 }) {
-  // 直达某个 tab 靠父层给的 key 重新挂载，初始 state 直接取 initialTab，不必在 effect 里 setState。
-  const allowedTabs = tabs && tabs.length ? tabs : (['model','world','mcp'] as const)
-  const [tab, setTab] = useState<'model'|'world'|'mcp'>(initialTab&&allowedTabs.includes(initialTab)?initialTab:(only||allowedTabs[0]))
-  const [draft, setDraft] = useState({ ...EMPTY_PROFILE })
   const [mcpDraft, setMcpDraft] = useState({ name: '', url: '', token: '', owner: 'all', headers: '', clearToken: false, clearHeaders: false })
   const [mcpBusy, setMcpBusy] = useState(false)
   const notionNative = isLocalMode() && notionAvailable()
@@ -6668,20 +6605,6 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
   const ensureMcp=mcp.ensure
   useEffect(()=>{if(tab==='mcp')void ensureMcp()},[tab,ensureMcp])
 
-  const saveProfile = (e: FormEvent) => {
-    e.preventDefault()
-    if (!draft.name.trim() || !draft.endpoint.trim() || !draft.model.trim()) return
-    const next: ModelProfile = { ...draft, id: draft.id || crypto.randomUUID(), name: draft.name.trim(), endpoint: draft.endpoint.trim(), model: draft.model.trim() }
-    setModelProfiles(old => draft.id ? old.map(p => p.id === draft.id ? next : p) : [next, ...old])
-    setDraft({ ...EMPTY_PROFILE })
-  }
-  const removeProfile = (id: string) => {
-    void confirmDialog({ title:'删除模型预设', message:'删除这套模型预设？已选用它的助手会回退到工作区里的旧模型配置。', confirmLabel:'删除', danger:true }).then(ok => {
-      if (!ok) return
-      setModelProfiles(old => old.filter(p => p.id !== id))
-      setBindings(old => Object.fromEntries(Object.keys(old).map(p => [p, old[p]?.modelProfileId === id ? { ...(old[p] || emptyBinding()), modelProfileId: '' } : (old[p] || emptyBinding())])) as Record<Person,PersonBinding>)
-    })
-  }
   const parseMcpHeadersDraft=()=>{
     const out:Record<string,string>={}
     for(const line of mcpDraft.headers.split('\n')){const t=line.trim();if(!t)continue
@@ -6777,23 +6700,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
     </article>
   }
   return <div className="resource-library">
-    {!only&&<div className="library-filter-tabs resource-tabs">
-      {([['model','模型预设'],['world','世界书'],['mcp','MCP 服务']] as const).filter(([key])=>allowedTabs.includes(key)).map(([key,label]) => <button type="button" key={key} className={tab===key?'active':''} onClick={()=>setTab(key)}>{label}<small>{key==='model'?modelProfiles.length:key==='world'?worldEntries.length:mcp.connections.length}</small></button>)}
-    </div>}
-    <p className="resource-hint">{only==='world'?'在这里管理世界书条目，并在聊天窗口为助手选择。':only==='mcp'?'在这里管理 MCP 服务，并在聊天窗口为助手选择。':only==='model'?'把服务商的模型预设、接口地址加进来；默认供应商在「供应商 → 添加供应商」，聊天窗口只负责选用。':'世界书 / MCP 在这里配置；聊天里按助手开关。'}</p>
-    {tab==='model' && <>
-      <div className="resource-list">
-        {modelProfiles.length===0 && <p className="muted">还没有模型预设。添加一套后，聊天窗口里所有助手都能直接选用。</p>}
-        {modelProfiles.map(p => <article className="resource-row" key={p.id}><div><b>{p.name}</b><small>{p.model} · {p.endpoint}</small><small>使用者：{people.filter(x=>bindings[x]?.modelProfileId===p.id).map(displayName).join('、')||'暂未分配（聊天窗口可选用）'}</small></div><div className="resource-row-actions"><button type="button" onClick={()=>setDraft({...p})}>编辑</button><button type="button" className="resource-remove" onClick={()=>removeProfile(p.id)}>删除</button></div></article>)}
-      </div>
-      <form className="resource-form" onSubmit={saveProfile}><h4>{draft.id?'编辑模型预设':'新增模型预设'}</h4>
-        <label>预设名称<input value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})} placeholder="例如：日常聊天 · 便宜档" required/></label>
-        <label>API 地址<input value={draft.endpoint} onChange={e=>setDraft({...draft,endpoint:e.target.value})} placeholder="https://你的中转站/v1" required/></label>
-        <label>模型名称<input value={draft.model} onChange={e=>setDraft({...draft,model:e.target.value})} placeholder="例如 gpt-4o-mini" required/></label>
-        <div className="resource-form-actions"><button type="submit">{draft.id?'保存修改':'添加预设'}</button>{draft.id&&<button type="button" onClick={()=>setDraft({...EMPTY_PROFILE})}>取消编辑</button>}</div>
-        <small>价格与汇率不用填。API Key 在「供应商 → 订阅账号」按助手填写，或填在供应商卡片的多 KEY 里；只存本机，不上传云端快照。</small>
-      </form>
-    </>}
+    <p className="resource-hint">{tab==='world'?'在这里管理世界书条目，并在聊天窗口为助手选择。':'在这里管理 MCP 服务，并在聊天窗口为助手选择。'}</p>
     {tab==='world' && <div className="resource-world"><WorldbookEditor entries={worldEntries} onChange={setWorldEntries} personLabel={displayName} people={people} viewedPerson={worldAssistant}/></div>}
     {tab==='mcp' && <>
 {mcpOwnerEdit ? <>

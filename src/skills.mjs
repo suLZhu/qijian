@@ -95,10 +95,6 @@ export function skillMatchesText(skill, text) {
   const words = skill.triggers?.length ? skill.triggers : [skill.name]
   return words.some(w => w && hay.includes(String(w).toLowerCase()))
 }
-export function matchedSkills(list, text) {
-  return normalizeSkills(list).filter(s => s.enabled && skillMatchesText(s, text))
-}
-
 const catalogLine = s => '- ' + s.name + (s.id ? '（id:' + s.id + '）' : '')
   + '：' + (s.description || '（无简介）')
   + '｜触发：' + (s.triggers.length ? s.triggers.join('、') : '说到「' + s.name + '」或你判断相关时用 skill_read 取全文')
@@ -147,25 +143,7 @@ export function buildSkillsInjection(list, { text = '', budget = SKILL_BUDGET_CH
 }
 
 
-// 目录-only 注入（与 buildSkillsInjection.catalog 同源口径的简版：
-// 只露名字/简介/触发词，不把正文常驻；长技能不挡后面的技能）。
-export function enabledSkillsBlock(list, budget = SKILL_BUDGET_CHARS) {
-  const enabled = normalizeSkills(list).filter(s => s.enabled)
-  if (!enabled.length) return ''
-  const head = '【已启用技能目录】话题命中触发词时全文自动加载；没命中但相关时用 skill_read 读取技能正文（长文按 offset 分页），未读不得声称已执行。'
-  let body = head
-  for (const skill of enabled) {
-    const row = '\n- ' + (skill.id ? '[' + skill.id + '] ' : '') + skill.name
-      + (skill.description ? '：' + skill.description : '')
-      + (skill.triggers.length ? '｜触发：' + skill.triggers.join('、') : '')
-    if (body.length + row.length <= budget) body += row
-  }
-  return body + '\n目录按预算展示；可用 skill_read 不传名称分页查看启用技能完整列表。'
-}
 export const SKILL_READ_TOOL = 'skill_read'
-export function skillReadSchema() {
-  return { type: 'function', function: { name: SKILL_READ_TOOL, description: '读取当前助手已启用的 SKILL 技能正文，按名称或 ID 精确匹配，不填列出启用目录。长文按 offset 分页继续读，未读不得声称已执行。', parameters: { type: 'object', properties: { name: { type: 'string' }, id: { type: 'string' }, offset: { type: 'integer', minimum: 0 } }, additionalProperties: false } } }
-}
 // 分页读已启用技能：不填 id/name 列启用目录（每页 10 条，offset 续页）；
 // 填了按 id/名字精确取正文一页（≤2200 字且整包 ≤3500），nextOffset/hasMore 续读。
 export function readEnabledSkill(list, args = {}) {

@@ -110,7 +110,7 @@ test('210 工具面板：已挂载总览分组、断角行全名状态点快捷�
   assert.match(app, /wm-group-title">世界书</)
   assert.match(app, /wm-group-title">MCP 服务</)
   assert.match(app, /wm-group-title">自主技能 \(Skill\)</)
-  assert.match(app, /serverMcpIds\.includes\(c\.id\)\|\|people\.every/)
+  assert.match(app, /visibleMcp=mcp\.connections\.filter\(c=>serverMcpIds\.includes\(c\.id\)\)/)
   assert.doesNotMatch(app, /wm-manage-dot/)
   const layout2 = read('src/AppLayout.tsx')
   assert.match(layout2, /qj-binding-title">工具<\/strong>/)
@@ -127,7 +127,7 @@ test('189 MCP页三组折叠公用，编辑下拉无给谁用，工具面板含�
   assert.match(app, /mcp-group-head" aria-expanded/)
   assert.doesNotMatch(app, /给谁用：|通用（全部助手）/)
   assert.match(app, /ariaLabel="MCP 分组"[\s\S]*?\{value:'all',label:'公用'\}/)
-  assert.match(app, /people\.every\(id=>id===person\?serverMcpIds\.includes\(c\.id\)/)
+  assert.match(app, /visibleMcp=mcp\.connections\.filter\(c=>serverMcpIds\.includes\(c\.id\)\)/)
 })
 
 test('220 Notion/Gmail/抖音像普通MCP：行内无下拉，编辑里只选给谁用，不默认公用', () => {

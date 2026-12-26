@@ -45,7 +45,7 @@ test('211 已知 bug：双关闭键/把手/时区/工作流表单/备份全部',
   assert.match(composer, /aria-expanded=\{props\.toolsOpen\}/)
   assert.doesNotMatch(composer, /quickPanelOpen/)
   const layout = read('src/AppLayout.tsx')
-  assert.match(layout, /setToolsOpen\(!toolsOpen\)/)
+  assert.match(layout, /openChatPanel\(toolsOpen\?null:'tools'\)/)
   assert.match(layout, /shadePosition\.y<62/)
   assert.match(read('src/HomeShade.css'), /--qj-rail-default-y:calc\(82% - 24px\)/)
   const css = read('src/base-layout.css')

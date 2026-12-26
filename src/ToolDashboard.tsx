@@ -3,7 +3,7 @@ import {ExpandableTextarea} from './ExpandableTextarea'
 import { SoftSelect } from './SoftSelect'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import './ToolDashboard.css'
-import { apiFetch } from './apiBase.mjs'
+import { apiFetch, isLocalMode } from './apiBase.mjs'
 import {
   useAgentRuns, useAgentRunDetail, startRun, cancelRun, subscribeAgentEvents,
   RUN_STATUS_LABEL, RUN_SOURCE_LABEL, isRunActive, type AgentRun,
@@ -68,8 +68,8 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
   const logsSignature = useRef('')
   const [auto, setAuto] = useState(true)
   const [today, setToday] = useState(() => new Date().toLocaleDateString('en-CA'))
-  // Agent 运行区：由服务端 Runner 执行的后台任务（与聊天里前端直发的工具调用并列展示）。
-  const { runs, error: runsError, refresh: refreshRuns } = useAgentRuns(person)
+  const localRuns=isLocalMode()
+  const { runs, error: runsError, refresh: refreshRuns } = useAgentRuns(person,localRuns)
   const [runPrompt, setRunPrompt] = useState('')
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
@@ -150,14 +150,14 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
     return () => window.clearInterval(timer)
   }, [auto, refresh])
 
-  // SSE 实时推送：服务端一有工具事件就刷新，比 5 秒轮询先看到状态翻转。
-  // 节流 600ms 合并连发事件；订阅失败静默降级回轮询。
+  // 本机事件统一由此节流刷新调用记录和 Agent 列表，云端仅保留日志轮询。
   useEffect(() => {
+    if(!localRuns||!auto)return
     let timer = 0
     let disposed = false
     try {
       const unsubscribe = subscribeAgentEvents(event => {
-        if (disposed || !event.type.startsWith('tool_') && !event.type.startsWith('run_')) return
+        if (disposed || (event.assistantId||event.person)&&(event.assistantId||event.person)!==person || !event.type.startsWith('tool_') && !event.type.startsWith('run_')) return
         if (timer) return
         timer = window.setTimeout(() => {
           timer = 0
@@ -168,7 +168,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
       })
       return () => { disposed = true; if (timer) window.clearTimeout(timer); unsubscribe() }
     } catch { return () => { disposed = true; if (timer) window.clearTimeout(timer) } }
-  }, [refresh, refreshRuns])
+  }, [refresh, refreshRuns, localRuns, auto, person])
 
   async function handleStartRun() {
     const prompt = runPrompt.trim()
@@ -340,8 +340,8 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
         onClick={() => setShowAllLogs(v => !v)}>{showAllLogs ? '收起' : '显示全部 ' + logs.length + ' 条'}<QjChevron open={showAllLogs}/></button>}</>}
     <p className="tool-dash-note">记录已脱敏；超过 10 分钟未完成会标记为失败。</p></details>
 
-    {/* ── Agent 运行：服务端 Runner 执行的后台任务 ── */}
-    <details className="tool-dash-runs" aria-label="Agent 运行任务"><summary><span className="qj-disclosure-label">Agent 运行</span><small>高级</small><QjChevron/></summary>
+    {/* 本机 Agent 执行器仍真实存在，云端已无该入口。 */}
+    {localRuns&&<details className="tool-dash-runs" aria-label="Agent 运行任务"><summary><span className="qj-disclosure-label">Agent 运行</span><small>高级</small><QjChevron/></summary>
       <div className="tool-dash-run-panel">
         <form className="tool-dash-run-input" onSubmit={event => { event.preventDefault(); void handleStartRun() }}>
           <ExpandableTextarea
@@ -364,7 +364,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
               onToggle={() => setOpenRun(old => old === run.id ? null : run.id)}
               onCancel={() => void handleCancelRun(run.id)} />)}</ul>}
       </div>
-    </details>
+    </details>}
   </section>
 }
 

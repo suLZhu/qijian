@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  buildSkillsInjection, matchedSkills, normalizeSkills, parseSkillMarkdown,
+  buildSkillsInjection, normalizeSkills, parseSkillMarkdown,
   runSkillTool, skillToolSchemas, SKILL_BUDGET_CHARS,
   migrateWorldbookSupplement, chunkSupplementText,
 } from '../src/skills.mjs'
@@ -35,8 +35,8 @@ test('相关文本命中触发词才加载全文；旧数据无 triggers 兼容'
   assert.deepEqual(hit.loaded, ['旅行整理'])
   assert.doesNotMatch(hit.loadedBlock, /旧版正文/)
   // 旧技能没触发词：提到技能名才命中，闲聊不命中
-  assert.equal(matchedSkills([legacy], '随便聊聊').length, 0)
-  assert.equal(matchedSkills([legacy], '用一下旧技能').length, 1)
+  assert.equal(buildSkillsInjection([legacy],{text:'随便聊聊'}).loaded.length, 0)
+  assert.equal(buildSkillsInjection([legacy],{text:'用一下旧技能'}).loaded.length, 1)
   assert.deepEqual(normalizeSkills([legacy])[0].triggers, [])
   assert.deepEqual(normalizeSkills([{ ...legacy, keywords: '甲,乙' }])[0].triggers, ['甲', '乙'])
   // 停用不进目录也不加载

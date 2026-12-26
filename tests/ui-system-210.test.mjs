@@ -33,7 +33,7 @@ test('210 表单/筛选胶囊退役：999px 仅剩装饰例外', () => {
     if (!name.endsWith('.css')) continue
     for (const line of read('src/' + name).split('\n')) {
       if (!line.includes('999px')) continue
-      assert.ok(name === 'base-layout.css' || name === 'uiSystem.css' || allowed.some(key => line.includes(key)), name + ' 残留胶囊: ' + line.slice(0, 140))
+      assert.ok(name === 'base-layout.css' || allowed.some(key => line.includes(key)), name + ' 残留胶囊: ' + line.slice(0, 140))
     }
   }
 })

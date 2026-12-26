@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {normalizeWidgetState,parseWidgetRealtimeMessage,normalizeWidgetCommand,runWidgetJob} from '../src/phoneWidgetBridge.mjs'
-import {chooseOfflineWhiteMove,gomokuBridgeState,gomokuWhiteCell,readGomokuBridgeState} from '../src/phoneWidgets/gomoku.mjs'
+import {gomokuBridgeState,gomokuWhiteCell,readGomokuBridgeState} from '../src/phoneWidgets/gomoku.mjs'
 
 test('sandbox 互动只接受当前 iframe、空源与本轮 capability，限制事件及纯数据',()=>{
   const source={},token='frame-token'
@@ -27,8 +27,6 @@ test('仅白棋回合接受未占的棋位，伪造棋局与可执行指令拒�
   assert.equal(gomokuWhiteCell(game.moves,command),4)
   assert.equal(gomokuWhiteCell(game.moves,{...command,column:1}),null)
   assert.equal(gomokuWhiteCell(game.moves.slice(0,-1),command),null)
-  assert.equal(chooseOfflineWhiteMove(game.moves),4)
-  assert.equal(chooseOfflineWhiteMove(game.moves.slice(0,-1)),null)
   assert.equal(normalizeWidgetCommand({type:'gomoku_move',row:1.3,column:5},'gomoku'),null)
   assert.equal(normalizeWidgetCommand({type:'script',value:'console.log(1)'},'custom'),null)
   assert.equal(normalizeWidgetCommand({type:'widget_update',key:'constructor',value:'1'},'custom'),null)
