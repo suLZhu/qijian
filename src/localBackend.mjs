@@ -43,7 +43,7 @@ import { fetchProviderModels } from './providerModels.mjs'
 import { runRouteChat } from './chatRouteRunner.mjs'
 import { routeTraceHeader } from './routeFallback.mjs'
 import { subscriptionChatResponse } from './subscriptionChatResponse.mjs'
-import { directModelFetch, subscriptionModelFetch, nativeHttpStreamAvailable, nativeResolveHostAvailable, resolveHostNative } from './nativeSystem.mjs'
+import { directModelFetch, publicWebFetch, publicWebFetchAvailable, subscriptionModelFetch, nativeHttpStreamAvailable, nativeResolveHostAvailable, resolveHostNative } from './nativeSystem.mjs'
 import { runWebSearch } from './webSearch.mjs'
 import { readWebPage } from './webRead.mjs'
 import { WIDGET_TYPES, WIDGET_TITLES, defaultConfig, normalizeConfig } from './server/widgets.mjs'
@@ -1049,17 +1049,19 @@ export async function localHandle(path, init) {
       }
     }
 
-    // ── AI 自主网页阅读：只读公开网、不带登录态。域名解析到内网的校验：
-    // 原生桥有解析通道就逐跳解析校验（解析失败 fail-closed）；原生桥
-    // 连接前还会再查一遍（收 TOCTOU 窗口）。桌面浏览器/旧 APK 无解析
-    // 通道时只靠字面地址+重定向复检，不假装已做解析校验。
+    // ── AI 自主网页阅读：只读公开网、不带登录态，跳转逐跳校验。
+    // 新桥走独立 publicWeb 通道（PublicWebNetwork：校验过的解析地址
+    // 就是实际连接地址，3xx 交回 JS 逐跳）；旧桥退回 modelHttpPublic
+    // + JS 逐跳解析校验（解析失败 fail-closed，桥连接前再查收 TOCTOU）。
+    // 桌面/无解析通道时只靠字面地址+重定向复检，不假装已做解析校验。
     if (p === '/api/web/read' && method === 'POST') {
       const body = await readBody(init).catch(() => null)
       const url = String(body?.url || '').trim()
       if (!url) return json(400, { error: '缺少网页 URL' })
       try {
         const data = await readWebPage(url, { offset: Number(body.offset) || 0, limit: Number(body.limit) || 6000,
-          path: String(body.path || ''), ref: String(body.ref || ''), fetchImpl: directModelFetch, signal: init?.signal,
+          path: String(body.path || ''), ref: String(body.ref || ''),
+          fetchImpl: publicWebFetchAvailable() ? publicWebFetch : directModelFetch, signal: init?.signal,
           ...(nativeResolveHostAvailable() ? { resolveHost: resolveHostNative } : {}) })
         return json(200, data)
       } catch (error) {

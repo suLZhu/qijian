@@ -42,7 +42,7 @@ test('提示词明确告诉助手能联网（私聊/群聊/工作流自由活动
   const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8')
   assert.match(app,/联网：你有 web_search 联网搜索、web_read 自主读网页正文/)
   assert.match(app,/不要说自己没有联网功能/)
-  assert.match(app,/你有 web_search 联网搜索和 web_read 自主读网页，不限制/)
+  assert.match(app,/按本轮实际挂载的工具使用联网搜索、网页阅读/)
   assert.doesNotMatch(app,/外部工具只有用户明确要求时才能提议调用/)
   assert.match(LIFE_WORKFLOW_PERMISSION,/联网搜索/)
   assert.doesNotMatch(LIFE_WORKFLOW_PERMISSION,/哨兵/)

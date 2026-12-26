@@ -7,7 +7,7 @@ const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
 
 test('复扫P1：deny 后提示词纠正、capabilities lookup 真值', () => {
   assert.match(app, /他已禁止这些工具，本轮用不了/)
-  assert.match(app, /lookupAvailable:!!adaptivePlan&&!deniedNames\.has\('qijian_tool_lookup'\)/)
+  assert.match(app, /lookupAvailable:submittedTools\.has\(TOOL_LOOKUP\)&&!deniedNames\.has\('qijian_tool_lookup'\)/) // 真提交且未被 deny 才宣称 lookup 可用
   assert.match(app, /tools\.some\(t=>t\.function\.name==='study_room'\)/)
 })
 

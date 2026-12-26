@@ -1,5 +1,6 @@
 export function authorizeChatTool(options: {
   person: string; tool: string; serviceId?: string; signal?: AbortSignal
+  confirm?: () => Promise<boolean> // 调用方明示确认口径；执行侧只拦 deny，不弹窗
   fetchPolicy: (path: string, init: RequestInit) => Promise<Response>
 }): Promise<void>
 export function qualifiedToolKey(serviceId: string | undefined, tool: string): string

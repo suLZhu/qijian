@@ -9,7 +9,7 @@ const LOOKUP={type:'function',function:{
   description:'需要工具但本轮没挂载时，按用途/服务名/工具名查找加载（只加载不执行，加载后本轮紧接着可调用）。不确定有没有工具先查，不要说没功能；纯闲聊不用查。',
   parameters:{type:'object',properties:{query:{type:'string',maxLength:120}},required:['query'],additionalProperties:false},
 }}
-export const CORE_TOOL_NAMES=['qijian_capabilities','set_alarm','chat_send_voice','chat_send_image'] // set_alarm 常挂定醒来；语音/生图常挂（只在已配置/已开启时进池），自己想发不用先绕 lookup 被意图词卡
+export const CORE_TOOL_NAMES=['qijian_capabilities','set_alarm','chat_send_voice','chat_send_image','skill_read'] // set_alarm 常挂定醒来；语音/生图常挂（只在已配置/已开启时进池）自己想发不用绕 lookup；skill_read 常挂主动取技能全文
 // Direct, natural media requests should mount their tools on the first
 // round. Other conversational intentions remain discoverable via lookup.
 const imageIntent=/(?:生图|出图|画图|绘图|画(?:一|几|个|幅|张|只|对|点|一下|出来)|再(?:画|来|出)(?:一|张|个)|(?:来|发|画|做|生成|给|想要|要).{0,9}(?:合照|自拍|头像|图片|一张图|一对图)|生成.{0,6}(?:图|头像))|\b(?:image|draw)\b/i
@@ -130,8 +130,9 @@ function rank(query,entry,fromIndex){
   return score
 }
 
-export function createChatToolMountPlan(tools,{text='',routes=new Map(),remembered=[],deniedNames=null}={}){
-  const lookupDenied=!!deniedNames?.has?.(TOOL_LOOKUP)
+export function createChatToolMountPlan(tools,{text='',routes=new Map(),remembered=[],deniedNames=null,allowLookup=true}={}){
+  // deny 真拦两路同义：deniedNames 带 lookup（服务键口径）或 allowLookup=false，都不再提交查找工具
+  const lookupDenied=!!deniedNames?.has?.(TOOL_LOOKUP)||allowLookup===false
   const entries=[]
   for(const tool of tools){
     const id=tool?.function?.name
@@ -217,7 +218,7 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),remember
       return result
     },
     lookup(query){
-      if(lookupDenied)return {loaded:[],message:'查找工具已被用户在工具权限里禁止，本轮不能用它加载新工具；用已挂载的工具或如实说明。'}
+      if(lookupDenied)return {loaded:[],ok:false,message:'查找工具已被用户在工具权限里禁止，本轮不能用它加载新工具；用已挂载的工具或如实说明。'}
       if(typeof query!=='string'||!query.trim()||query.length>120||lookups>=3)return {loaded:[],message:'查找已达上限或查询无效。请用已有信息回复。'}
       lookups++
       const loaded=select(query,8,true) // 工作流一组 7 件，单次上限须装得下

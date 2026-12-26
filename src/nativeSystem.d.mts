@@ -31,6 +31,8 @@ export declare function openExternalUrl(url: string): boolean
 
 export declare function nativeHttpStreamAvailable(): boolean
 export declare function directModelFetch(url: string, options?: RequestInit): Promise<Response>
+export declare function publicWebFetch(url: string, options?: RequestInit): Promise<Response>
+export declare function publicWebFetchAvailable(): boolean
 export declare function subscriptionModelFetch(url: string, options?: RequestInit): Promise<Response>
 
 export declare function openNativeWebView(url: string, title?: string): boolean

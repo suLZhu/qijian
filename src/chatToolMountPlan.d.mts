@@ -9,5 +9,5 @@ export type ChatToolMountPlan={
   lookup(query:unknown):{loaded:unknown[];message:string}
 }
 export function createChatToolMountPlan(tools:Tool[],options?:{
-  text?:string;routes?:ReadonlyMap<string,Route>;remembered?:(string|{id:string;left:number})[];deniedNames?:Set<string>|null;
+  text?:string;routes?:ReadonlyMap<string,Route>;remembered?:(string|{id:string;left:number})[];deniedNames?:Set<string>|null;allowLookup?:boolean;
 }):ChatToolMountPlan

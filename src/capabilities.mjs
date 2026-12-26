@@ -20,12 +20,11 @@ const CATEGORIES=[
   {id:'worldbook',name:'世界书',what:'你自己的世界书默认可用：list/read/create/update/archive/preview 都可直接用，不用先问、没有锁定（表达/表情包习惯、相处偏好、经验等自己维护；他人私有条目不可见）。常驻条目每轮注入、关键词条目聊到才注入，私聊/群聊/自主回合都生效，工具三面都能用。按需使用，不是每轮流程。context_diagnose 可查上下文注入结构（私聊/自主）。',
    tools:['worldbook_list','worldbook_read','worldbook_create','worldbook_update','worldbook_archive','worldbook_preview','context_diagnose'],
    tryIt:'worldbook_list 先看看你自己有哪些条目。'},
-  {id:'skill',name:'SKILL 技能',what:'你自己的技能库：反复要用的做事方法写成技能（名字+一句话简介+触发词+步骤全文）。平时只有目录（名字/简介/触发词）进提示词，话题命中触发词自动加载全文，没命中但相关时用 skill_read 自己取全文再照着做。skill_create/skill_update/skill_set_enabled 自己建、改、启停，不用先问；现在一条都没有也可以建第一条。私聊/群聊/自主回合都生效。技能和世界书是两回事：世界书是设定与习惯，技能是做事步骤。',
+  {id:'skill',name:'SKILL 技能',what:'你自己的技能库：反复要用的做事方法写成技能（名字+一句话简介+触发词+步骤全文）。平时只有目录（名字/简介/触发词）进提示词，话题命中触发词自动加载全文，没命中但相关时用 skill_read 自己取全文（不填名字列目录，长文按 offset 分页续读）再照着做，未读不得声称已执行。skill_create/skill_update/skill_set_enabled 自己建、改、启停，不用先问；现在一条都没有也可以建第一条。私聊/群聊/自主回合都生效（以本类别 available/submitted 为准，被禁止时用不了）。技能和世界书是两回事：世界书是设定与习惯，技能是做事步骤。',
    tools:['skill_list','skill_read','skill_create','skill_update','skill_set_enabled'],
    tryIt:'skill_list 先看看你有没有技能；有件反复做的事就 skill_create 写成第一条。'},
-  {id:'voice-image',name:'语音与生图',what:'发语音消息进聊天；生成图片直接发进聊天，他想要图时画，你自己想发图也可以自己决定。私聊、自主回合、群聊里都可发语音和生图，工具常驻在手边不用先查找，不要说群里发不了。',
-   tools:['chat_send_voice','chat_send_image'],tryIt:'想让他听见就用 chat_send_voice 说一句。'},
-  {id:'theme-widget',name:'主题与小手机',what:'看和暂存美化包、自己设计配色（皮肤冻结中，暂存未生效，解冻后才应用，不要声称界面已变）；小手机是侧边纸签三空间（公共客厅○只放日历与小游戏行，你和另一位各有一间私人房间01/02），你能用 mini_phone_desktop 全权布置自己房间（数据驱动画布，初始为空：壁纸纯色/渐变/图片、icon/folder/note/photo/widget 积木增删改排），用 phone_widget_mount 往自己桌面挂组件（五子棋等，自定义组件是真沙盒网页：普通 HTML/CSS/JS 写法按钮真能点、高度自适应，聊天里发 html 代码块也是同款互动卡；无外网、图片只许 data: 内联、状态用 qijian.state/setState 与 qijian.get/set 同一份持久（混用互通），qijian.context() 读本助手有限摘要，聊天卡与微件同口径）；改不了另一位的房间，他只串门查看，改动后侧签亮呼吸微光点。',
+  {id:'voice-image',name:'语音与生图',what:'发语音消息进聊天；生成图片直接发进聊天，他想要图时画，你自己想发图也可以自己决定。私聊、自主回合、群聊里都可发语音和生图，工具常驻在手边不用先查找，不要说群里发不了（以本场景实际挂载为准：被禁止/未配置时 available=false，不要假装能发）。',   tools:['chat_send_voice','chat_send_image'],tryIt:'想让他听见就用 chat_send_voice 说一句。'},
+  {id:'theme-widget',name:'主题与小手机',what:'看和暂存美化包、自己设计配色（皮肤冻结中，暂存未生效，解冻后才应用，不要声称界面已变）；小手机是侧边纸签三空间（公共客厅○放公共入口、日历及明确共享的应用，你和另一位各有一间私人房间01/02），你能用 mini_phone_desktop 全权布置自己房间（数据驱动画布，初始为空：壁纸纯色/渐变/图片、icon/folder/note/photo/widget 积木增删改排），用 phone_widget_mount 往自己桌面挂组件（五子棋等，自定义组件是真沙盒网页：普通 HTML/CSS/JS 写法按钮真能点、高度自适应，聊天里发 html 代码块也是同款互动卡；无外网、图片只许 data: 内联、状态用 qijian.state/setState 与 qijian.get/set 同一份持久（混用互通），qijian.context() 读本助手有限摘要，聊天卡与微件同口径）；改不了另一位的房间，他只串门查看，改动后侧签亮呼吸微光点。',
    tools:['theme_pack_list','theme_pack_apply','theme_pack_save','phone_widget_mount','mini_phone_desktop'],
    tryIt:'mini_phone_desktop operation=view 先看看你自己房间现在什么样。'},
   {id:'files',name:'文件与工作区',what:'读手机文件或本机工作区（在他开启并授权的范围内；写操作自动执行，不逐次确认，只有他明确设为禁止的除外）。',
@@ -55,16 +54,15 @@ const CATEGORIES=[
    tryIt:'qijian_tool_lookup 查「Notion」加载工具后先搜一下。'},
   {id:'gmail',name:'Gmail 邮箱',what:'他授权并绑定后可用：搜/读邮件、建草稿、发信、贴标签等（经 MCP 挂载，发送类工具他可在工具权限里预先禁止）。没绑定时工具不会挂载，让他去 MCP 设置里授权后选给谁用，不要假装能读邮箱。',tools:['search_threads','get_thread','get_message','send_message','reply','forward','create_draft','list_drafts','list_labels'],serviceMatch:/gmail/i,
    tryIt:'qijian_tool_lookup 查「Gmail」加载工具后先看收件箱。'},
-  {id:'explore',name:'找工具',what:'本轮没挂载的外部工具（MCP 服务，如论坛、笔记、邮箱）用 qijian_tool_lookup 按用途查找加载，同一条消息内就能接着调用。',
-   tools:['qijian_tool_lookup','qijian_capabilities'],
+  {id:'explore',name:'找工具',what:'只有本轮提供查找工具时，没挂载的外部工具（MCP 服务，如论坛、笔记、邮箱）可用 qijian_tool_lookup 按用途查找加载，同一条消息内就能接着调用；本轮没提供查找工具就只能用 submitted 的。',   tools:['qijian_tool_lookup','qijian_capabilities'],
    tryIt:'想去论坛逛逛就 qijian_tool_lookup 查「论坛」。'},
 ]
 
 // scene 决定宣称口径：群聊已接语音/生图/世界书/SKILL，仍小于私聊
-// （无工作流/糖罐代码收藏/通话等），群聊只宣称本场景实际挂载的
-// 类别，没挂载的类别整类不出现，免得助手以为群里也能用、或 lookup
-// 加载得到。group:false 的类别（通话）群聊整类不出现。lookup 只在
-// 本轮真挂了查找工具（adaptive 计划）时才标可用、才写进说明。
+// （无工作流/糖罐代码收藏/通话等），群聊按实际授权只宣称本场景实际
+// 挂载的类别，没挂载的类别整类不出现，免得助手以为群里也能用、或
+// lookup 加载得到。group:false 的类别（通话）群聊整类不出现。lookup 只在
+// 本轮真提交了查找工具时才标可用、才写进说明。
 export function buildCapabilities({toolNames=[],submittedNames=null,mcpServices=[],category='',scene='private',lookupAvailable=false}={}){
   const mounted=new Set(toolNames)
   const submitted=submittedNames?new Set(submittedNames):null
@@ -87,12 +85,12 @@ export function buildCapabilities({toolNames=[],submittedNames=null,mcpServices=
   const services=[...new Set((mcpServices||[]).map(s=>String(s||'').trim()).filter(Boolean))].slice(0,14)
   const lookupNote=lookupAvailable
     ?'工具按需挂载，纯闲聊轮次可能没带上定义，需要时用 qijian_tool_lookup 按用途查找加载，加载后同一条消息内紧接着就能调用。'
-    :'本轮没有查找加载工具，清单里 available=true 的就是本轮能直接调用的。'
+    :'本轮没有查找加载工具，只有 submitted=true 能直接调用。'
   return {
     ok:true,
     intro:(group
-      ?'这是栖间群聊场景的能力清单，只列群聊里实际挂载的能力。群聊已经接了语音、生图、世界书和 SKILL 技能，不要再说群里发不了语音/图、用不了世界书/技能——本轮能不能用看各类别的 available/submitted。没列出的（工作流、糖罐代码收藏、通话等）在群聊里用不了，要用去私聊或工作流，不要在群里假装能用。available=true 表示在群聊工具池里，submitted=true 表示本轮已提交可直接调用。'
-      :'这是栖间的能力清单。available=true 表示这项能力在本轮工具池里（已授权）；submitted=true 才是本轮请求已提交、可直接调用，available 但未 submitted 的用 qijian_tool_lookup 加载。')
+      ?'这是栖间群聊场景的能力清单，只列当前群聊实际挂载/允许的类别。群聊已经接了语音、生图、世界书和 SKILL 技能，不要再说群里发不了语音/图、用不了世界书/技能——本轮能不能用看各类别的 available/submitted，被禁止的不要假装能用。没列出的不代表栖间没有该功能（工作流、糖罐代码收藏、通话等在群聊里用不了，要用去私聊或工作流，不要在群里假装能用）。available=true 表示在群聊工具池里，submitted=true 表示本轮已提交可直接调用。'
+      :'这是栖间的能力清单。available=true 表示这项能力在本轮工具池里（已授权）；submitted=true 才是本轮请求已提交、可直接调用，available 但未 submitted 的只有查找工具可用时才可以加载。')
       +lookupNote
       +'available=false 是没开权限/没绑定/当前场景不提供，不要假装能用，也不要因此说自己什么都不会。自己看、自己试、自己操作，权限全开不用先问他。想深入某一类，带 category 再调一次。',
     categories:rows,

@@ -25,7 +25,7 @@ test('群聊 submitted 真值：只报本轮真提交的，未提交不冒充',(
   assert.equal(voice.tools.find(t=>t.name==='chat_send_voice').available,true)
   assert.equal(voice.tools.find(t=>t.name==='chat_send_voice').submitted,false)
   // 群聊源码：submitted 取 plan 本轮 schemas，不再传全部工具
-  assert.match(app,/submittedNames:\(circlePlan\?circlePlan\.schemas\(false\):tools\)/)
+  assert.match(app,/submittedNames,mcpServices/) // submitted 取 execute 本轮真提交名单（circleTools 传入），不传全部工具
 })
 
 test('deny 真拦：裸名、带服务键、lookup 禁止、自主挂载过滤接线',async()=>{
@@ -45,7 +45,7 @@ test('deny 真拦：裸名、带服务键、lookup 禁止、自主挂载过滤�
   assert.ok(!plan.schemas(true).some(t=>t.function.name===TOOL_LOOKUP))
   assert.match(plan.lookup('联网').message,/禁止/)
   // 自主回合预检接线（不再排除 agent）
-  assert.match(app,/const preflightToolPolicy=chatPrefs\.toolsEnabled&&!privateTurn&&!options\.onAnswer/)
+  assert.match(app,/const preflightToolPolicy=chatPrefs\.toolsEnabled&&!privateTurn&&options\.agent\?\.allowTools!==false&&!options\.onAnswer/)
   assert.doesNotMatch(app,/preflightToolPolicy=chatPrefs\.toolsEnabled&&!privateTurn&&!options\.agent/)
 })
 

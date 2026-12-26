@@ -111,7 +111,7 @@ export function buildSkillsInjection(list, { text = '', budget = SKILL_BUDGET_CH
   if (!enabled.length) return { catalog: '', loadedBlock: '', loaded: [], omitted: [] }
   const head = '【技能目录】你有以下技能（SKILL）。平时只看目录；话题命中触发词时全文会自动加载，'
     + (toolsAvailable
-      ? '没命中但你判断相关时用 skill_read 按 id/名字取全文再照着做，不相关不要硬套。'
+      ? '没命中但你判断相关时用 skill_read 按 id/名字取全文（长文按 offset 分页续读，未读不得声称已执行）再照着做，不相关不要硬套。'
         + '技能可以自己建/改/启停（skill_create/skill_update/skill_set_enabled），不用先问。'
       : '本轮没有技能工具，没自动加载的全文取不到，不要假装看过；不相关不要硬套。')
   let catalog = head
@@ -146,6 +146,44 @@ export function buildSkillsInjection(list, { text = '', budget = SKILL_BUDGET_CH
   return { catalog, loadedBlock, loaded, omitted }
 }
 
+
+// 目录-only 注入（与 buildSkillsInjection.catalog 同源口径的简版：
+// 只露名字/简介/触发词，不把正文常驻；长技能不挡后面的技能）。
+export function enabledSkillsBlock(list, budget = SKILL_BUDGET_CHARS) {
+  const enabled = normalizeSkills(list).filter(s => s.enabled)
+  if (!enabled.length) return ''
+  const head = '【已启用技能目录】话题命中触发词时全文自动加载；没命中但相关时用 skill_read 读取技能正文（长文按 offset 分页），未读不得声称已执行。'
+  let body = head
+  for (const skill of enabled) {
+    const row = '\n- ' + (skill.id ? '[' + skill.id + '] ' : '') + skill.name
+      + (skill.description ? '：' + skill.description : '')
+      + (skill.triggers.length ? '｜触发：' + skill.triggers.join('、') : '')
+    if (body.length + row.length <= budget) body += row
+  }
+  return body + '\n目录按预算展示；可用 skill_read 不传名称分页查看启用技能完整列表。'
+}
+export const SKILL_READ_TOOL = 'skill_read'
+export function skillReadSchema() {
+  return { type: 'function', function: { name: SKILL_READ_TOOL, description: '读取当前助手已启用的 SKILL 技能正文，按名称或 ID 精确匹配，不填列出启用目录。长文按 offset 分页继续读，未读不得声称已执行。', parameters: { type: 'object', properties: { name: { type: 'string' }, id: { type: 'string' }, offset: { type: 'integer', minimum: 0 } }, additionalProperties: false } } }
+}
+// 分页读已启用技能：不填 id/name 列启用目录（每页 10 条，offset 续页）；
+// 填了按 id/名字精确取正文一页（≤2200 字且整包 ≤3500），nextOffset/hasMore 续读。
+export function readEnabledSkill(list, args = {}) {
+  const enabled = normalizeSkills(list).filter(s => s.enabled)
+  const offset = Math.max(0, Math.floor(Number(args.offset) || 0))
+  if (!args.id && !args.name) {
+    const rows = enabled.slice(offset, offset + 10).map(({ id, name, description, triggers }) => ({ id, name, description: description.slice(0, 150), triggers }))
+    return { ok: true, skills: rows, nextOffset: offset + rows.length, hasMore: offset + rows.length < enabled.length }
+  }
+  const matches = enabled.filter(s => args.id ? s.id === args.id : s.name === args.name)
+  if (matches.length !== 1) return { ok: false, error: matches.length ? '技能名称不唯一，请用 ID' : '没有找到已启用的技能' }
+  const row = matches[0]
+  let content = row.instructions.slice(offset, offset + 2200)
+  const result = () => ({ ok: true, id: row.id, name: row.name, description: row.description, triggers: row.triggers, enabled: true, instructions: content, offset, nextOffset: offset + content.length, hasMore: offset + content.length < row.instructions.length })
+  while (content.length > 1 && JSON.stringify(result()).length > 3500) content = content.slice(0, Math.floor(content.length / 2))
+  return result()
+}
+
 // ── 助手 SKILL 工具（与世界书工具同形：纯逻辑，调用方落盘）──
 export const SKILL_TOOL_NAMES = ['skill_list', 'skill_read', 'skill_create', 'skill_update', 'skill_set_enabled']
 
@@ -178,11 +216,20 @@ export function runSkillTool(name, args = {}, { skills = [] } = {}) {
         note: list.length ? '目录平时只露名字/简介/触发词；取全文用 skill_read。' : '还没有技能，可以用 skill_create 建第一条（名字+一句话简介+触发词+步骤全文）。' } }
     }
     case 'skill_read': {
+      // 不填 id/name：列启用目录（分页）；填了取正文一页，长文 offset 续读。
+      if (!args.id && !args.name) return { skills: null, result: readEnabledSkill(list, args) }
       const skill = findSkill(list, args)
-      return { skills: null, result: { ok: true, skill: publicSkill(skill, { full: true }),
+      const offset = Math.max(0, Math.floor(Number(args.offset) || 0))
+      let content = skill.instructions.slice(offset, offset + 2200)
+      const page = () => ({ ok: true, id: skill.id, name: skill.name, enabled: skill.enabled,
+        instructions: content, offset, nextOffset: offset + content.length,
+        hasMore: offset + content.length < skill.instructions.length,
+        skill: { ...publicSkill(skill), instructions: content } })
+      while (content.length > 1 && JSON.stringify(page()).length > 3500) content = content.slice(0, Math.floor(content.length / 2))
+      return { skills: null, result: { ...page(),
         ...(skill.enabled ? {} : { note: '这条技能已停用，不会自动触发；全文照样给你看，要用先 skill_set_enabled 启用。' }),
         ...(skill.instructions.length > SKILL_BUDGET_CHARS
-          ? { budgetNote: '全文 ' + skill.instructions.length + ' 字，超过注入预算 ' + SKILL_BUDGET_CHARS + '，命中时不会自动加载、会明示没加载；建议拆短或拆成两条。' } : {}) } }
+          ? { budgetNote: '全文 ' + skill.instructions.length + ' 字，超过注入预算 ' + SKILL_BUDGET_CHARS + '，命中时不会自动加载、会明示没加载；用 offset 分页读完，建议拆短或拆成两条。' } : {}) } }
     }
     case 'skill_create': {
       const skillName = String(args.name || '').trim().slice(0, 100)
@@ -235,8 +282,8 @@ export function runSkillTool(name, args = {}, { skills = [] } = {}) {
 export const SKILL_TOOL_DEFS = [
   { name: 'skill_list', description: '列出你自己的技能（SKILL）：名字/一句话简介/触发词/启停。平时目录只露这些，全文按需取。',
     properties: { query: { type: 'string', description: '可选关键词过滤' } } },
-  { name: 'skill_read', description: '取一条技能的全文（按 id 或名字）。话题相关但没自动加载时自己取，取了就按里面的步骤做。',
-    properties: { id: { type: 'string' }, name: { type: 'string' } } },
+  { name: 'skill_read', description: '取一条技能的全文（按 id 或名字；不填列启用目录）。话题相关但没自动加载时自己取，长文按 offset 分页续读，未读不得声称已执行，取了就按里面的步骤做。',
+    properties: { id: { type: 'string' }, name: { type: 'string' }, offset: { type: 'integer', minimum: 0, description: '长文分页续读起点，用上次返回的 nextOffset' } } },
   { name: 'skill_create', description: '给自己新建一条技能：反复要用的做事方法写成技能（名字+一句话简介+触发词+步骤全文），以后话题命中触发词自动加载全文。默认可用、不用先问；只属于你自己。',
     properties: { name: { type: 'string' }, description: { type: 'string', description: '一句话简介，进目录' },
       triggers: { type: 'array', items: { type: 'string' }, description: '触发词数组，话题里出现就自动加载全文' },

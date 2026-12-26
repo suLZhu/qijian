@@ -30,7 +30,7 @@ test('能力清单工具常驻挂载，提示词让助手自己探索',()=>{
   assert(plan.schemas().some(tool=>tool.function.name===CAPABILITIES_TOOL))
   const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8')
   assert.match(app,/探索栖间：你有 qijian_capabilities 能力清单工具/)
-  assert.match(app,/不知道自己能做什么就先调 qijian_capabilities/)
+  assert.match(app,/本轮提供 qijian_capabilities 时，可以调它查看能力清单/)
   assert.match(app,/buildCapabilities\(\{toolNames:eligibleTools/)
   assert.match(app,/buildCapabilities\(\{toolNames:tools\.map/)
 })

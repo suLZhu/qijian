@@ -27,3 +27,8 @@ export function supplementHash(text: string): string
 export function chunkSupplementText(text: string, limit?: number): string[]
 export function migrateWorldbookSupplement(supplement: Record<string, string>, entries: any[]): { entries: any[]; supplement: Record<string, string>; migrated: string[]; pending: string[] }
 export declare const validSkillsShape: (value: unknown) => boolean
+
+export function enabledSkillsBlock(list:unknown,budget?:number):string
+export const SKILL_READ_TOOL:string
+export function skillReadSchema():{type:string;function:{name:string;description:string;parameters:unknown}}
+export function readEnabledSkill(list:unknown,args?:Record<string,unknown>):any

@@ -175,7 +175,7 @@ export async function fetchPublic(rawUrl, { fetchImpl, resolveHost, signal, acce
     try {
       const response = await fetchImpl(url.href, {
         method: 'GET', redirect: 'manual', signal: linked ? linked.signal : controller.signal,
-        headers: { accept, 'user-agent': 'Mozilla/5.0 (compatible; QijianReader/1.0)', 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' },
+        credentials:'omit', headers: { accept, 'user-agent': 'Mozilla/5.0 (compatible; QijianReader/1.0)', 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' },
       })
       const location = response.headers?.get?.('location')
       if (response.status >= 300 && response.status < 400 && location) {
@@ -184,8 +184,12 @@ export async function fetchPublic(rawUrl, { fetchImpl, resolveHost, signal, acce
         url = assertPublicUrl(new URL(location, url).href) // 重定向跳内网在这里拦
         continue
       }
-      // 底层通道若自动跟随了重定向，终点地址同样复检。
-      if (response.url && response.url !== url.href) assertPublicUrl(response.url)
+      // 底层通道若自动跟随了重定向，中间跳没逐跳校验（可能跳过内网），
+      // 不能只复检终点就放行：停读如实报，逐跳口径不打折。
+      if (response.url && response.url !== url.href) {
+        try { await response.body?.cancel?.() } catch { /* 自动跳转响应体不要 */ }
+        throw new Error('网页网络通道自动跳转，无法逐跳校验，已停止')
+      }
       if (!response.ok) {
         try { await response.body?.cancel?.() } catch { /* 错误响应体不要 */ }
         throw new Error('网页读取失败：HTTP ' + response.status + '（' + url.hostname + '）')

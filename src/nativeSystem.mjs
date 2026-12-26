@@ -46,6 +46,15 @@ export function directModelFetch(url, options = {}) {
   return bridge() ? fetchThroughBridge('direct', url, options) : fetch(url, options)
 }
 
+export function publicWebFetch(url,options={}){
+  if(typeof bridge()?.publicWebHttp!=='function')throw Error('当前网络桥无法安全读取公开网页，请更新 APK 或连接配置的栖间服务器')
+  return fetchThroughBridge('public-web',url,options)
+}
+
+export function publicWebFetchAvailable() {
+  return typeof bridge()?.publicWebHttp === 'function'
+}
+
 export function subscriptionModelFetch(url, options = {}) {
   return fetchThroughBridge('subscription', url, options)
 }
@@ -175,9 +184,10 @@ async function fetchThroughBridgeOnce(policy, url, { method = 'GET', headers, bo
     if(typeof b.takeModelStreamEvents==='function')armModelMailboxPoll()
     try {
       const args = [id, policy, method, String(url), JSON.stringify(Object.fromEntries(new Headers(headers))), payload]
-      if (binary) b.modelHttpBinary(...args)
-      // 公开读页路走 modelHttpPublic（3xx 交回 + 连接前内网解析校验）；
-      // 旧桥没有此方法时退回 modelHttp，3xx 会抛错由上层如实报更新 App。
+      // 公开读页独立通道 publicWebHttp（PublicWebNetwork：DNS 校验地址即连接地址、3xx 交回逐跳）优先；
+      // 旧桥无此方法时 publicManual 走 modelHttpPublic（3xx 交回 + 连接前解析校验），再旧退回 modelHttp 撞 3xx 如实报更新。
+      if(policy==='public-web')b.publicWebHttp(id,String(url),JSON.stringify(Object.fromEntries(new Headers(headers))))
+      else if (binary) b.modelHttpBinary(...args)
       else if (publicManual && typeof b.modelHttpPublic === 'function') b.modelHttpPublic(...args)
       else b.modelHttp(...args)
     } catch (error) { fail(error) }

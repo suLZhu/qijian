@@ -1,5 +1,6 @@
 import {friendlyHttpError,readHttpErrorDetail} from './chatHttpError.mjs'
 import {apiFetch} from './apiBase.mjs'
+import {localHandle} from './localBackend.mjs'
 import {directModelFetch} from './nativeSystem.mjs'
 import {chatRequestUrl,modelListUrl,orderedKeys,providerProtocolOf,type Vendor} from './vendors.mjs'
 import {specForModel} from './modelSpecs.mjs'
@@ -277,12 +278,12 @@ async function generateConfiguredImageInner(text:string,sources:Sources,signal?:
     signal?.removeEventListener('abort',forwardAbort)
   }
 }
-export async function saveGeneratedImage(result:{mime:string;extension:string;base64:string},signal?:AbortSignal){
+export async function saveGeneratedImage(result:{mime:string;extension:string;base64:string},signal?:AbortSignal,{localOnly=false}={}){
   const name='生成图片.'+result.extension
   // P2-6c：附件保存（本机 IDB 写）挂死同样不能吊住 busy。
   // response.json() 进超时 race：正文挂死同样按时复位。
   const saved=await runWithPipelineTimeout(async pipelineSignal=>{
-    const response=await apiFetch('/api/attachments',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,mime:result.mime,data:result.base64}),signal:pipelineSignal})
+    const response=await (localOnly?localHandle:apiFetch)('/api/attachments',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,mime:result.mime,data:result.base64}),signal:pipelineSignal})
     const data=await response.json().catch(()=>null)
     return {ok:response.ok,data}
   },{timeoutMs:30000,signal,label:'图片保存'})
