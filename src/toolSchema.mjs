@@ -201,9 +201,15 @@ export function requiredArgumentProblem(args, schema, toolName = '') {
 }
 
 // ── 失败分类与重试决策 ────────────────────────────────────────────
-export function classifyToolFailure(message, status) {
+// toolName 可选：联网工具的 403/404 是对方站点拦/页面不存在，不是工具
+// 没权限（修7：此前搜索被站点 403 就误判 permission、本轮停用联网）。
+export function classifyToolFailure(message, status, toolName = '') {
   const text = String(message || '')
   const code = Number(status) || Number(text.match(/\bHTTP (\d{3})\b/)?.[1]) || 0
+  const webTool = ['web_search', 'web_read', 'open_web_page'].includes(String(toolName || ''))
+  const siteMessage = /搜索没有返回结果|网页读取失败/.test(text)
+  if ((webTool && [401, 403, 404, 410, 451].includes(code)) || siteMessage)
+    return 'site_blocked'
   if (/未写入|缺少必填|必须是非空|参数无效|不是合法 JSON|必须是 JSON 对象|校验失败|invalid (?:argument|parameter)|validation|required (?:field|parameter)/i.test(text) || code === 400 || code === 422)
     return 'validation'
   if (/未开放|没有绑定|不属于当前|权限|禁止|拒绝调用|unauthorized|forbidden|permission/i.test(text) || code === 401 || code === 403)
@@ -233,6 +239,11 @@ export function toolFailurePolicy({ kind, toolName = '', validationFailures = 0,
     case 'permission':
     case 'not_found':
       return { retry: 'never', stopTool: true, note: '权限不足或工具不存在，本轮不要再调用该工具，也不要声称已完成。' }
+    case 'site_blocked':
+      // 对方站点拦/页面不存在 ≠ 工具没权限：不停用联网，换词/换链接可再试。
+      return transientFailures >= 2
+        ? { retry: 'never', stopTool: false, note: '连续几个站点都拦或页面不存在，先用已有信息回答并如实说明；联网工具本身没坏，不要说没权限或没联网功能。' }
+        : { retry: 'corrected_once', stopTool: false, note: '这是对方站点拦截或页面不存在，不是工具没权限、也不是没联网。换个关键词或换一条链接可以再试，不要原样重发同一地址，也不要声称已查到。' }
     case 'timeout_unknown':
       return write
         ? { retry: 'check_status_first', stopTool: true, note: '写入结果未知：可能已经写入。先用只读方式确认状态，不要直接重发写入，避免重复。' }

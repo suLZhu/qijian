@@ -42,3 +42,5 @@ export declare function appVersion(): string
 export declare function appVersionCode(): number
 
 export declare function requestWebCacheClear(): boolean
+export declare function nativeResolveHostAvailable(): boolean
+export declare function resolveHostNative(host: string): Promise<string[]>

@@ -75,10 +75,10 @@ export async function runCircleToolTurn({messages,tools,request,execute,signal,r
       }catch(error){
         signal?.throwIfAborted()
         const message=error instanceof Error?error.message:String(error)
-        const kind=classifyToolFailure(message)
+        const kind=classifyToolFailure(message,0,name)
         const counts=failureCounts.get(name)||{validation:0,transient:0}
         if(kind==='validation')counts.validation++
-        if(['network','server_transient','timeout_unknown'].includes(kind))counts.transient++
+        if(['network','server_transient','timeout_unknown','site_blocked'].includes(kind))counts.transient++
         failureCounts.set(name,counts)
         const policy=toolFailurePolicy({kind,toolName:name,validationFailures:counts.validation,transientFailures:counts.transient})
         if(policy.stopTool)stopped.add(name)

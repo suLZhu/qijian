@@ -12,7 +12,7 @@ import {currentLargeChats, largeChatEnabled, largeChatPending, saveLargeChats, n
 import {isHeavyLocalKey, markStateReadDelivered, clearColdReadMarkers, readHeavyLocal, writeHeavyLocal,idbStateWarmed} from './idbStateStore.mjs'
 import {centralSet,centralRemove,tryCentralSet} from './centralWriteGate.mjs'
 import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive,leftoverRestoreJournal} from './restoreWriteGate.mjs'
-import {fitWebReadPayloadText} from './webRead.mjs'
+import {fitWebReadPayloadText, assertPublicUrl} from './webRead.mjs'
 import {bootLog} from './bootLog.mjs'
 import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,classifyPulseDecision,pulseMessageTooSoon,autonomyGate,autonomyDeliveryGate,pulseDeliveryCapBlocked,pulseNextWakeAt,recordAutonomyMessage,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
 import {readLife,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,sentinelEvent,sentinelEventFromUserText,pickGoodnightDuty,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,deferRoutines,deferCheckpoint,wakeReason,ideaDue,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,deferLifeWorkflow,deferLifeWorkflowForGate,releaseLifeWorkflowClaim,claimSentinelDuty,migrateLegacyLifeToWorkflows,ensureRandomWakeCard,isRandomWakeCard,readPlanNote,writePlanNote,migrateLegacyPlanNote,workflowInputProblem,workflowPatchProblem,followupCandidate,followupEffectiveNextAt,recordFollowup,recordFollowupDecision,setFollowupPrefs,recordLifeExecution} from './autonomyLife.mjs'
@@ -134,7 +134,7 @@ import { SystemSetupSheet } from './SystemSetupSheet'
 import { appendOperitChats, type OperitChat } from './operitImport.mjs'
 const BackupCenter = lazy(() => import('./BackupCenter').then(module => ({ default: module.BackupCenter })))
 import { WebBrowser, type WebPage } from './WebBrowser'
-import { OPEN_WEB_PAGE_EVENT } from './openWebPage.mjs'
+import { OPEN_WEB_PAGE_EVENT, openInAppBrowser } from './openWebPage.mjs'
 import { GUIDE_BRIEF, GUIDE_MARKDOWN } from './guide.mjs'
 import { splitGuideSections } from './guideSections.mjs'
 import { OFFICIAL_RELEASES_API, evaluateUpdate } from './appUpdate.mjs'
@@ -3296,10 +3296,12 @@ export default function App() {
               }else{
                 if(options.agent)throw new Error('自主回合不弹浏览器，用 web_read 读网页')
                 const url=String(args.url||'').trim()
-                if(!/^https?:\/\//i.test(url))throw new Error('只能打开 http/https 网页。')
-                const opened=openNativeWebView(url,String(args.title||''))
-                if(!opened)setWebPage({url,title:String(args.title||'')})
-                resultContent=JSON.stringify({ok:true,message:opened?'已在应用内置浏览器中打开，用户可以随时关闭。':'已打开内置浏览器。'})
+                // 修5：与 web_read 同口径只开公开地址（内网/本地/带凭据
+                // 拦截并真报），走统一开链接入口，失败不假成功。
+                assertPublicUrl(url)
+                const channel=openInAppBrowser(url,String(args.title||''),{publicOnly:true})
+                if(!channel)throw new Error('没能打开这个网页：内置浏览器和外部浏览器都没接住，如实告知用户，不要说已打开。')
+                resultContent=JSON.stringify({ok:true,channel,message:channel==='external'?'已用外部浏览器打开，用户可以随时关掉。':'已在应用内置浏览器中打开，用户可以随时关闭。'})
               }
             }else if(themeTool){
               const name=call.function.name
@@ -3516,10 +3518,10 @@ export default function App() {
             if(voiceTool)voicePending=false
             const message=error instanceof Error?error.message:String(error)
             const toolName=route?route.name:call.function.name
-            const kind=classifyToolFailure(message)
+            const kind=classifyToolFailure(message,0,toolName)
             const counts=toolFailureCounts.get(toolName)||{validation:0,transient:0}
             if(kind==='validation')counts.validation++
-            if(kind==='network'||kind==='server_transient'||kind==='timeout_unknown')counts.transient++
+            if(kind==='network'||kind==='server_transient'||kind==='timeout_unknown'||kind==='site_blocked')counts.transient++
             toolFailureCounts.set(toolName,counts)
             const policy=toolFailurePolicy({kind,toolName,validationFailures:counts.validation,transientFailures:counts.transient})
             if(policy.stopTool)stoppedTools.add(toolName)

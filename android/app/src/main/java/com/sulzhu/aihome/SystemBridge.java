@@ -151,10 +151,78 @@ final class SystemBridge {
 
     @JavascriptInterface
     public void modelHttpBinary(String id, String policy, String method, String url, String headersJson, String body) {
-        modelHttpInternal(id, policy, method, url, headersJson, body, true);
+        modelHttpInternal(id, policy, method, url, headersJson, body, true, false);
+    }
+
+    // 公开网页读页路（web_read/搜索）：3xx 原样交回 JS 逐跳校验跟随，
+    // 连接前解析域名并拦截解析到内网的地址。模型接口仍走 modelHttp，
+    // 带凭据绝不自动跟随跳转、也不拦用户自设的局域网模型地址。
+    @JavascriptInterface
+    public void modelHttpPublic(String id, String policy, String method, String url, String headersJson, String body) {
+        modelHttpInternal(id, policy, method, url, headersJson, body, false, true);
+    }
+
+    // 域名解析通道：JS 本地模式没有 DNS，借这里解析供 web_read 连接前
+    // 校验。同步返回 JSON；解析失败如实报 ok:false，JS 侧 fail-closed。
+    @JavascriptInterface
+    public String resolveHost(String host) {
+        try {
+            String name = host == null ? "" : host.trim();
+            if (name.isEmpty()) throw new java.io.IOException("主机名为空");
+            java.util.concurrent.FutureTask<java.net.InetAddress[]> task =
+                    new java.util.concurrent.FutureTask<>(() -> java.net.InetAddress.getAllByName(name));
+            new Thread(task, "aihome-resolve").start();
+            java.net.InetAddress[] addresses = task.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            JSONArray list = new JSONArray();
+            for (java.net.InetAddress address : addresses) list.put(address.getHostAddress());
+            return new JSONObject().put("ok", true).put("addresses", list).toString();
+        } catch (Exception e) {
+            try {
+                return new JSONObject().put("ok", false)
+                        .put("error", "域名解析失败：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()))
+                        .toString();
+            } catch (Exception ignored) { return "{\"ok\":false,\"error\":\"域名解析失败\"}"; }
+        }
+    }
+
+    // 与 JS isPrivateIp 同口径的内网/保留地址判定（连接前复检用）。
+    private static boolean isPrivateAddress(java.net.InetAddress address) {
+        if (address.isLoopbackAddress() || address.isLinkLocalAddress()
+                || address.isSiteLocalAddress() || address.isMulticastAddress()
+                || address.isAnyLocalAddress()) return true;
+        byte[] b = address.getAddress();
+        if (b.length == 4) {
+            int a = b[0] & 0xff, c = b[1] & 0xff, d = b[2] & 0xff;
+            if (a == 0 || a >= 240) return true;
+            if (a == 100 && c >= 64 && c <= 127) return true; // CGNAT
+            if (a == 192 && c == 0) return true;
+            if (a == 198 && (c == 18 || c == 19)) return true;
+            if (a == 198 && c == 51 && d == 100) return true;
+            if (a == 203 && c == 0 && d == 113) return true;
+            return false;
+        }
+        if (b.length == 16) {
+            int a = b[0] & 0xff;
+            if ((a & 0xfe) == 0xfc) return true; // fc00::/7 唯一本地
+            // IPv4-mapped ::ffff:a.b.c.d 按内嵌 IPv4 判
+            boolean mapped = true;
+            for (int i = 0; i < 10; i++) if (b[i] != 0) { mapped = false; break; }
+            if (mapped && (b[10] & 0xff) == 0xff && (b[11] & 0xff) == 0xff) {
+                try {
+                    return isPrivateAddress(java.net.InetAddress.getByAddress(
+                            new byte[]{b[12], b[13], b[14], b[15]}));
+                } catch (Exception e) { return true; }
+            }
+            return false;
+        }
+        return true; // 认不出的地址形态 fail-closed
     }
 
     private void modelHttpInternal(String id, String policy, String method, String url, String headersJson, String body, boolean binary) {
+        modelHttpInternal(id, policy, method, url, headersJson, body, binary, false);
+    }
+
+    private void modelHttpInternal(String id, String policy, String method, String url, String headersJson, String body, boolean binary, boolean publicManual) {
         if (id == null || id.isEmpty()) return;
         // Publish a cancellation flag before starting the worker, including while resolving the proxy.
         java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
@@ -166,6 +234,23 @@ final class SystemBridge {
             try {
                 if (!"POST".equals(method) && !"GET".equals(method)) throw new java.io.IOException("不支持的模型请求方法");
                 java.net.URL target = new java.net.URL(url);
+                if (publicManual) {
+                    // 连接前紧挨着解析校验（JS 已查过一遍，这里收 TOCTOU
+                    // 窗口；解析与连接仍是两次解析，极端 DNS rebinding
+                    // 不能百分百排除，如实记 P2）。解析失败 fail-closed。
+                    java.net.InetAddress[] addresses;
+                    try {
+                        addresses = java.net.InetAddress.getAllByName(target.getHost());
+                    } catch (Exception e) {
+                        throw new java.io.IOException("已拦截：无法确认 " + target.getHost() + " 的解析地址，本次不读");
+                    }
+                    if (addresses.length == 0)
+                        throw new java.io.IOException("已拦截：" + target.getHost() + " 没有解析结果，本次不读");
+                    for (java.net.InetAddress address : addresses) {
+                        if (isPrivateAddress(address))
+                            throw new java.io.IOException("已拦截：" + target.getHost() + " 解析到内网地址 " + address.getHostAddress());
+                    }
+                }
                 conn = ModelNetwork.open(target, policy);
                 streams.put(id, conn);
                 if (cancelled.get()) return;
@@ -189,12 +274,20 @@ final class SystemBridge {
                     try (OutputStream os = conn.getOutputStream()) { os.write(out); }
                 }
                 int status = conn.getResponseCode();
-                if (status >= 300 && status < 400) throw new java.io.IOException("上游返回重定向 HTTP " + status);
+                // 模型路 3xx 抛错（不带凭据跟随）；公开读页路把 3xx 与
+                // Location 交回 JS，逐跳校验公开地址后由 JS 跟随。
+                if (status >= 300 && status < 400 && !publicManual)
+                    throw new java.io.IOException("上游返回重定向 HTTP " + status);
                 JSONObject responseHeaders = new JSONObject();
                 for (java.util.Map.Entry<String, java.util.List<String>> field : conn.getHeaderFields().entrySet()) {
                     if (field.getKey() != null) responseHeaders.put(field.getKey(), android.text.TextUtils.join(", ", field.getValue()));
                 }
                 emitHttpStream(id, new JSONObject().put("type", "start").put("status", status).put("headers", responseHeaders));
+                if (status >= 300 && status < 400) {
+                    // 跳转响应体不要：直接结束，JS 读 Location 跟下一跳。
+                    if (!cancelled.get()) emitHttpStream(id, new JSONObject().put("type", "done"));
+                    return;
+                }
                 try (InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream()) {
                     if (in != null) {
                         byte[] buf = new byte[8192];

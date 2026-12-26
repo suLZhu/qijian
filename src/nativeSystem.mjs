@@ -4,6 +4,7 @@
 
 import { systemSettingTarget } from './systemCapabilities.mjs'
 import { genDebug } from './generationDebug.mjs'
+import { assertPublicUrl } from './webRead.mjs'
 
 const BRIDGE = 'AiHomeSystem'
 const CALLBACKS = {
@@ -49,7 +50,64 @@ export function subscriptionModelFetch(url, options = {}) {
   return fetchThroughBridge('subscription', url, options)
 }
 
-async function fetchThroughBridge(policy, url, { method = 'GET', headers, body, signal, timeoutMs = 30000 } = {}) {
+// redirect 语义（修1：此前 redirect 选项被丢弃、Java 对 3xx 直接抛错，
+// 本地 web_read 读不了会跳转的网页）：
+// - 'error'/未指定：旧行为，3xx 抛错（模型接口带凭据，绝不自动跟随）。
+// - 'manual'：公开网页读页路。原生桥 modelHttpPublic 把 3xx 原样交回
+//   （含 Location）且连接前校验解析地址非内网，JS 逐跳复检再跟随。
+// - 'follow'：JS 逐跳 manual 跟随，每跳 assertPublicUrl 校验、跨源剥
+//   凭据头；搜索源跳转走这条。
+// 旧 APK 没有 modelHttpPublic：manual/follow 退回旧通道，撞上 3xx 时
+// 如实报「旧版桥不能跟随跳转，请更新 App」，不假装读到了。
+export async function fetchThroughBridge(policy, url, options = {}) {
+  const mode = options.redirect || 'error'
+  if (mode !== 'manual' && mode !== 'follow') return fetchThroughBridgeOnce(policy, url, options, false)
+  if (mode === 'manual') {
+    try { return await fetchThroughBridgeOnce(policy, url, options, true) } catch (error) {
+      if (/上游返回重定向/.test(String(error?.message || '')))
+        throw new Error('这页会跳转，但当前 App 原生桥版本不能跟随跳转（' + String(error.message) + '），请更新 App 后再读')
+      throw error
+    }
+  }
+  let target = assertPublicUrl(url).href
+  let method = options.method || 'GET'
+  let headers = options.headers
+  for (let hop = 0; hop <= 5; hop++) {
+    const response = await fetchThroughBridgeOnce(policy, target, { ...options, method, headers }, true)
+    const location = response.headers?.get?.('location')
+    if (!(response.status >= 300 && response.status < 400 && location)) return response
+    try { await response.body?.cancel?.() } catch { /* 跳转响应体不要 */ }
+    if (hop === 5) throw new Error('重定向次数过多，已停止')
+    const next = assertPublicUrl(new URL(location, target).href) // 跳内网在这里拦
+    if (next.origin !== new URL(target).origin && headers) {
+      const stripped = new Headers(headers)
+      stripped.delete('authorization'); stripped.delete('cookie')
+      headers = stripped
+    }
+    if (response.status === 303) method = 'GET'
+    target = next.href
+  }
+  throw new Error('重定向次数过多，已停止')
+}
+
+// 域名解析通道（修2）：本地模式 JS 没有 DNS，借原生桥解析，
+// 供 web_read 在连接前校验解析地址非内网。无此方法的桥/桌面返回
+// null（调用方据此知道没校验通道）；解析失败抛错（调用方 fail-closed）。
+export function nativeResolveHostAvailable() {
+  const b = bridge()
+  return !!b && typeof b.resolveHost === 'function'
+}
+export async function resolveHostNative(host) {
+  const b = bridge()
+  if (!b || typeof b.resolveHost !== 'function') throw new Error('当前 App 原生桥没有域名解析通道')
+  const raw = b.resolveHost(String(host || ''))
+  const data = parse(raw)
+  if (!data || data.ok !== true || !Array.isArray(data.addresses))
+    throw new Error(data?.error || '域名解析失败：' + String(host || ''))
+  return data.addresses.map(String)
+}
+
+async function fetchThroughBridgeOnce(policy, url, { method = 'GET', headers, body, signal, timeoutMs = 30000 } = {}, publicManual = false) {
   const b = bridge()
   if (!nativeHttpStreamAvailable()) throw new Error('需要支持模型网络分流的 App 原生网络桥，请更新 APK 或连接栖间服务器')
   signal?.throwIfAborted()
@@ -118,6 +176,9 @@ async function fetchThroughBridge(policy, url, { method = 'GET', headers, body, 
     try {
       const args = [id, policy, method, String(url), JSON.stringify(Object.fromEntries(new Headers(headers))), payload]
       if (binary) b.modelHttpBinary(...args)
+      // 公开读页路走 modelHttpPublic（3xx 交回 + 连接前内网解析校验）；
+      // 旧桥没有此方法时退回 modelHttp，3xx 会抛错由上层如实报更新 App。
+      else if (publicManual && typeof b.modelHttpPublic === 'function') b.modelHttpPublic(...args)
       else b.modelHttp(...args)
     } catch (error) { fail(error) }
   })
