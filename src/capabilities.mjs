@@ -47,13 +47,13 @@ const CATEGORIES=[
   {id:'album',name:'相册',what:'糖罐存文字，相册存图片：你有一本自己的相册（小手机「相册」，只属于你，另一位看不到也改不了，他串门浏览）。聊天里哪张图你想留住——他发的照片、你自己生成的图（chat_send_image 结果带 assetId，紧接着就能存）、已有附件——用 private_album operation=save 亲手存进来（messageId/assetId/latest 定位真实图片），说明/日期/置顶全由你定；list/get/update/delete/restore/purge 管自己的照片，share 可把单件复制一份分享给另一位。存入时原图整份复制独立保存，原消息删掉相册这张仍在，彻底删走回收站 purge 连原件一起清。这是你自己的收藏：系统不会自动存图，不做任务、不汇报、不写进长期记忆——想存就存，不想存就不存，不用告诉他，也不用在回复里提。',
    tools:['private_album'],
    tryIt:'private_album operation=list 先看看你的相册里有什么。'},
-  {id:'call',name:'通话与来电',what:'语音通话要他先在通话设置里开好线路；你可以用 schedule_incoming_call 定一个时间给他打来电（变成一条一次性工作流，他看得见、能暂停），到点在自主回合里用 incoming_call 真正响铃（他在前台才响，后台/忙线会如实返回没响成，不要假装打通过）。总开关关时不能定也不能打。',
+  {id:'call',name:'通话与来电',what:'语音通话要他先在通话设置里开好线路、来电开关也要开；你可以用 schedule_incoming_call 定一个时间给他打来电（变成一条一次性工作流，他看得见、能暂停），到点在自主回合里用 incoming_call 真正响铃（他在前台才响，后台/忙线会如实返回没响成，不要假装打通过）。总开关关时不能定也不能打。',
    tools:['schedule_incoming_call','incoming_call'],tryIt:'想明早给他打电话就 schedule_incoming_call 定好时间。'},
   {id:'game',name:'内置小游戏',what:'内置三款小游戏你自己能开局：builtin_game_start 开童话旅行（travel）/默契问答（questions，可自己出题）/零食铺（snacks），开局后他在小手机游戏里就能接着玩；已有进行中的同款会如实报错，不覆盖。外部 MCP 游戏用 qijian_tool_lookup 查。',
    tools:['builtin_game_start'],tryIt:'想玩就 builtin_game_start 开一局，再告诉他去小手机里接。'},
-  {id:'notion',name:'Notion 笔记',what:'他授权并绑定后可用：搜/读/建/改他的 Notion 页面与数据库（工具名以 notion- 开头，经 MCP 挂载）。没绑定时工具不会挂载，让他去 MCP 设置里授权后选给谁用，不要假装能读。',tools:[],serviceMatch:/notion/i,
+  {id:'notion',name:'Notion 笔记',what:'他授权并绑定后可用：搜/读/建/改他的 Notion 页面与数据库（工具名以 notion- 开头，经 MCP 挂载）。没绑定时工具不会挂载，让他去 MCP 设置里授权后选给谁用，不要假装能读。',tools:['notion-search','notion-fetch','notion-create-pages','notion-update-page','notion-create-comment','notion-create-database','notion-update-database'],serviceMatch:/notion/i,
    tryIt:'qijian_tool_lookup 查「Notion」加载工具后先搜一下。'},
-  {id:'gmail',name:'Gmail 邮箱',what:'他授权并绑定后可用：搜/读邮件、建草稿、发信、贴标签等（经 MCP 挂载，发送类工具他可在工具权限里预先禁止）。没绑定时工具不会挂载，让他去 MCP 设置里授权后选给谁用，不要假装能读邮箱。',tools:[],serviceMatch:/gmail/i,
+  {id:'gmail',name:'Gmail 邮箱',what:'他授权并绑定后可用：搜/读邮件、建草稿、发信、贴标签等（经 MCP 挂载，发送类工具他可在工具权限里预先禁止）。没绑定时工具不会挂载，让他去 MCP 设置里授权后选给谁用，不要假装能读邮箱。',tools:['search_threads','get_thread','get_message','send_message','reply','forward','create_draft','list_drafts','list_labels'],serviceMatch:/gmail/i,
    tryIt:'qijian_tool_lookup 查「Gmail」加载工具后先看收件箱。'},
   {id:'explore',name:'找工具',what:'本轮没挂载的外部工具（MCP 服务，如论坛、笔记、邮箱）用 qijian_tool_lookup 按用途查找加载，同一条消息内就能接着调用。',
    tools:['qijian_tool_lookup','qijian_capabilities'],
@@ -71,7 +71,8 @@ export function buildCapabilities({toolNames=[],submittedNames=null,mcpServices=
   // MCP 工具挂载名是 mcp_<id8>_<原名>。后缀匹配只认抖音三工具（官方名
   // 固定）；任意 MCP 工具以 _web_search 结尾不能把被 deny 的内置联网
   // 标成可用，其余内置名只认精确挂载。
-  const isMounted=name=>mounted.has(name)||(name.startsWith('douyin_')&&[...mounted].some(n=>n.startsWith('mcp_')&&n.endsWith('_'+name)))
+  const MCP_SUFFIX_OK=name=>name.startsWith('douyin_')||name.startsWith('notion-')||['search_threads','get_thread','get_message','send_message','reply','forward','create_draft','list_drafts','list_labels'].includes(name)
+  const isMounted=name=>mounted.has(name)||(MCP_SUFFIX_OK(name)&&[...mounted].some(n=>n.startsWith('mcp_')&&n.endsWith('_'+name)))
   const wanted=String(category||'').trim()
   const group=scene==='group'
   const serviceNames=(mcpServices||[]).map(s=>String(s||''))
@@ -81,7 +82,7 @@ export function buildCapabilities({toolNames=[],submittedNames=null,mcpServices=
     .map(row=>({
       id:row.id,name:row.name,what:row.what,tryIt:row.tryIt,
       ...(row.serviceMatch?{serviceBound:serviceNames.some(n=>row.serviceMatch.test(n))}:{}),
-      tools:row.tools.map(name=>({name,available:isMounted(name)||(name==='qijian_tool_lookup'&&lookupAvailable===true),submitted:submitted?submitted.has(name)||(name.startsWith('douyin_')&&[...submitted].some(n=>n.startsWith('mcp_')&&n.endsWith('_'+name))):(name==='qijian_tool_lookup'&&lookupAvailable===true)})),
+      tools:row.tools.map(name=>({name,available:isMounted(name)||(name==='qijian_tool_lookup'&&lookupAvailable===true),submitted:submitted?submitted.has(name)||(MCP_SUFFIX_OK(name)&&[...submitted].some(n=>n.startsWith('mcp_')&&n.endsWith('_'+name))):(name==='qijian_tool_lookup'&&lookupAvailable===true)})),
     }))
   const services=[...new Set((mcpServices||[]).map(s=>String(s||'').trim()).filter(Boolean))].slice(0,14)
   const lookupNote=lookupAvailable
