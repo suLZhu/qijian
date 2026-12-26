@@ -1490,7 +1490,7 @@ body.qj-base .qj-preview .qj-binding-tray :is(.binding-switch,.mcp-card-switch,.
 body.qj-base .qj-preview .qj-binding-tray :is(.binding-switch,.mcp-card-switch,.tray-switch):checked::after{
   transform:translateY(-50%) translateX(16px);
 }
-body.plain-base .qj-preview .qj-ai-bubble{
+body.plain-base .qj-preview .qj-ai-bubble:not(:has(>.qj-html-only:only-child)){
   border:1px solid var(--skin-line-divider);border-radius:2px;background:transparent!important;
 }
 body.plain-base .qj-preview .qj-avatar{

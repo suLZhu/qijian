@@ -1,0 +1,38 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><script type="module">
+import '/src/index.css'
+import React from 'react'
+import App from '/src/App.tsx'
+import {createRoot} from 'react-dom/client'
+const ordinary=[
+'```html',
+'<title>小狐狸值班室</title>',
+'<style>body{font-family:inherit}h3{margin:2px 0 6px;font-size:16px}.row{display:flex;gap:8px;align-items:center;margin:8px 0}.big{font-size:28px;font-weight:700}input{flex:1;min-width:0}</style>',
+'<h3>🦊 小狐狸值班室</h3>',
+'<p id="status">值班中 · 已巡逻 <span class="big" id="count">0</span> 次</p>',
+'<div class="row"><button id="patrol" onclick="patrol()">去巡逻</button><button id="rest">休息一下</button></div>',
+'<div class="row"><input id="note" placeholder="给值班狐留句话"><button id="save-note">记下</button></div>',
+'<p id="saved"></p><p id="clock"></p>',
+'<script>',
+'let count=qijian.state.count||0;',
+'const show=()=>{document.getElementById("count").textContent=count;};',
+'function patrol(){count++;show();qijian.setState({count});document.getElementById("status").firstChild.textContent="刚巡逻回来 · 已巡逻 ";}',
+'document.getElementById("rest").addEventListener("click",()=>{document.getElementById("saved").textContent="小狐狸眯了一会儿。";});',
+'document.getElementById("save-note").addEventListener("click",()=>{const v=document.getElementById("note").value;qijian.setState({note:v});document.getElementById("saved").textContent="记下了："+v;});',
+'if(qijian.state.note){document.getElementById("note").value=qijian.state.note;document.getElementById("saved").textContent="记下了："+qijian.state.note;}',
+'show();',
+'setInterval(()=>{document.getElementById("clock").textContent="值班时钟 "+new Date().toLocaleTimeString();},1000);',
+'<\/script>',
+'```'].join('\n')
+
+
+const at=new Date().toISOString(), a='assistant-yanweixi',b='assistant-yanshuo',cid='frame-preview'
+const seed={'ai-home.assistants':[{id:a,name:'晏未晞'},{id:b,name:'言朔'}],
+'ai-home.conversations':{[a]:[{id:cid,title:'组件外框预览',updatedAt:at,messages:[{id:'question',role:'user',content:'做一个可以互动的小组件给我看看。',at},{id:'card',role:'assistant',content:ordinary,at}]}],[b]:[{id:'other',title:'另一个会话',messages:[]}]},'ai-home.activeConversationIds':{[a]:cid,[b]:'other'}}
+for(const [key,value] of Object.entries(seed))localStorage.setItem(key,JSON.stringify(value))
+if(new URL(location.href).searchParams.get('theme')==='night')localStorage.setItem('ai-home.themePackActive','qijian-night-white')
+else localStorage.removeItem('ai-home.themePackActive')
+const original=window.fetch
+window.fetch=(url,init)=>new URL(String(url),location.href).origin===location.origin?original(url,init):Promise.reject(Error('fixture blocks external requests'))
+createRoot(document.querySelector('#app')).render(React.createElement(App))
+for(let i=0;i<260;i++){const el=document.querySelector('.qj-home-chat-entry');if(el){el.click();break}await new Promise(r=>setTimeout(r,40))}
+</script></body></html>

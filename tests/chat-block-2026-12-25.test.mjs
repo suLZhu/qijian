@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {makeQuote,normalizeQuote,quoteContextText,withQuoteContext,extractCodeBlocks} from '../src/chatQuote.mjs'
 import {saveUserFavorite,readUserFavorites,removeUserFavorite,readSugarJar,saveSugarCard,runSugarJarTool,USER_SUGAR_OWNER} from '../src/sugarJar.mjs'
 import {searchChatHistory} from '../src/chatSearch.mjs'
-import {extractMath,markdownWithMath,markdownToHtml,highlightedCode} from '../src/richText.mjs'
+import {markdownWithMath,markdownToHtml,highlightedCode} from '../src/richText.mjs'
 import {normalizeChatDisplay,DEFAULT_CHAT_DISPLAY} from '../src/chatDisplayPrefs.mjs'
 import {categoryOfLocalKey} from '../src/backupPlan.mjs'
 import {BACKUP_KINDS} from '../src/backups.mjs'
@@ -121,8 +121,8 @@ test('搜历史大库形状：两万条不静默少搜，截断明示总数',()=
 })
 
 test('公式抽取：行内/块级，金额与代码里的 $ 不误判',()=>{
-  const {maths}=extractMath('公式 $E=mc^2$ 和 $$\\frac{1}{2}$$ 金额 $5 和 $10 代码 `$x$`')
-  assert.deepEqual(maths,[{tex:'\\frac{1}{2}',display:true},{tex:'E=mc^2',display:false}])
+  const {maths}=markdownWithMath('公式 $E=mc^2$ 和 $$\\frac{1}{2}$$ 金额 $5 和 $10 代码 `$x$`')
+  assert.deepEqual(maths,[{tex:'E=mc^2',display:false},{tex:'\\frac{1}{2}',display:true}])
   const rendered=markdownWithMath('看 $x^2$')
   assert.match(rendered.html,/data-qj-math="0"/)
   assert.equal(rendered.maths[0].tex,'x^2')

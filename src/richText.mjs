@@ -3,7 +3,7 @@
 // 纯函数放这里，便于 Node 单测；真正的 DOM 消毒在 RichText.tsx 用 DOMPurify 做。
 // 只保留「排版」需要的内联样式，任何可能影响页面结构的 CSS（position / url / display…）
 // 一律丢弃——模型输出不可信，绝不允许改到气泡以外的界面。
-import { marked } from 'marked'
+import { marked, Marked } from 'marked'
 import { resolveChatStickerUrl } from './chatStickerMap.mjs'
 
 marked.setOptions({ gfm: true, breaks: true })
@@ -55,35 +55,44 @@ export function normalizeRichText(text) {
     .replace(/<\/font\s*>/gi, '</span>')
 }
 
-// 公式抽取：$$..$$ / \\[..\\] 块级，$..$ / \\(..\\) 行内。代码围栏与
-// 行内代码里的 $ 不动；$5 和 $10 这种金额不误判（开 $ 后不跟空格、
-// 闭 $ 前不跟空格、闭 $ 后不跟数字）。占位 span 由 RichText.tsx 用
-// KaTeX 渲染填充（trust:false），消毒层只放行占位本身。
-export function extractMath(text) {
-  const maths = []
-  const stash = (tex, display) => {
-    const index = maths.length
-    maths.push({ tex: tex.trim(), display })
-    return '<span data-qj-math="' + index + '"></span>'
+// 公式走 marked 自身的词法扩展；先识别真正的代码/行内代码，再识别公式。
+// 不在 Markdown 原文上全局替换，避免代码中的美元符号和反引号被篡改。
+function mathExtensions(maths){
+  const render=token=>{
+    const index=maths.length
+    maths.push({tex:token.tex.trim(),display:token.display})
+    return '<span data-qj-math="'+index+'"></span>'
   }
-  const segments = String(text || '').split(/(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/g)
-  const out = segments.map((segment, i) => {
-    if (i % 2 === 1) return segment
-    return segment
-      .replace(/\$\$([\s\S]+?)\$\$/g, (_m, tex) => stash(tex, true))
-      .replace(/\\\[([\s\S]+?)\\\]/g, (_m, tex) => stash(tex, true))
-      .replace(/\\\(([^\n]+?)\\\)/g, (_m, tex) => stash(tex, false))
-      .replace(/\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<![\s\\])\$(?!\d)/g,
-        (m, tex) => /[\\^_{}]|[a-zA-Z]/.test(tex) ? stash(tex, false) : m)
-  }).join('')
-  return { text: out, maths }
+  return [{
+    name:'qjMathBlock',level:'block',
+    start(src){return /(?:^|\n) {0,3}(?:\$\$|\\\[)/.exec(src)?.index},
+    tokenizer(src){
+      const match=/^ {0,3}(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])[ \t]*(?:\r?\n|$)/.exec(src)
+      if(match)return {type:'qjMathBlock',raw:match[0],tex:match[1]??match[2],display:true}
+    },
+    renderer:render,
+  },{
+    name:'qjMathInline',level:'inline',
+    start(src){return /\$|\\[[(]/.exec(src)?.index},
+    tokenizer(src){
+      const match=/^\$\$([\s\S]+?)\$\$|^\\\[([\s\S]+?)\\\]|^\\\(([^\n]+?)\\\)|^\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<![\s\\])\$(?!\d)/.exec(src)
+      if(!match)return
+      if(match[4]&&!/[\\^_{}]|[a-zA-Z]/.test(match[4]))return
+      return {type:'qjMathInline',raw:match[0],tex:match[1]??match[2]??match[3]??match[4],display:match[1]!==undefined||match[2]!==undefined}
+    },
+    renderer:render,
+  }]
 }
 
 export function markdownWithMath(text, { softWrap = false } = {}) {
-  const { text: withMath, maths } = extractMath(normalizeRichText(text))
-  const source = withMath
+  const source=String(text||'')
+  const maths=[]
   if (!source.trim()) return { html: '', maths }
   const renderer=new marked.Renderer()
+  // 旧 font 只转换 HTML token，不能改写围栏/行内代码中的原始源码。
+  renderer.html=({text})=>normalizeRichText(text)
+  // GFM 勾选项只展示状态：不放行可操作 input，也不在消毒时丢掉完成标记。
+  renderer.checkbox=({checked})=>'<span class="qj-task-check" aria-label="'+(checked?'已完成':'未完成')+'">'+(checked?'✓':'')+'</span>'
   renderer.code=({text,lang})=>{
     const label=String(lang||'').trim().split(/\s+/)[0].slice(0,32)
     return '<pre'+(label?' data-lang="'+label.replace(/[^A-Za-z0-9#+._-]/g,'')+'"':'')+'><code>'+highlightedCode(text,lang)+'\n</code></pre>\n'
@@ -93,7 +102,8 @@ export function markdownWithMath(text, { softWrap = false } = {}) {
     const href=resolveChatStickerUrl(token.href,token.text)
     return renderImage.call(this,href?{...token,href}:token)
   }
-  const html = marked.parse(source, { async: false, gfm: true, breaks: !softWrap, renderer })
+  const parser=new Marked({extensions:mathExtensions(maths)})
+  const html = parser.parse(source, { async: false, gfm: true, breaks: !softWrap, renderer })
   return { html: typeof html === 'string' ? html : '', maths }
 }
 

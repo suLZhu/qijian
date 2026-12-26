@@ -144,6 +144,22 @@ try{
   assert.deepEqual(navRequests,[])
   console.log('PASS author iframe navigation blocked before network')
 
+  // 实际聊天页双主题：组件自己一圈边，主题不得恢复气泡的第二圈。
+  for(const [theme,width] of [['flower',390],['night',320]]){
+    await page.setViewport({width,height:844,deviceScaleFactor:2})
+    await page.goto(origin+'/tests/browser/chat-sandbox-frame.html?theme='+theme,{waitUntil:'load'})
+    await page.waitForSelector('.qj-chat .qj-sandbox-card')
+    const bubble=await page.$eval('.qj-chat .qj-ai-bubble',el=>{
+      const css=getComputedStyle(el)
+      return [css.borderTopWidth,css.boxShadow,css.backgroundColor,css.padding]
+    })
+    assert.deepEqual(bubble,['0px','none','rgba(0, 0, 0, 0)','0px'])
+    assert.equal(await page.$eval('.qj-chat .qj-sandbox-card',el=>getComputedStyle(el).borderTopWidth),'1px')
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+    console.log('PASS actual chat card has one frame',theme,width)
+  }
+  await page.setViewport({width:390,height:844,deviceScaleFactor:2})
+
   // 8 看门狗重载隔离：模拟原生标记，上一代武装卡先暂停、点运行才跑
   await page.goto(origin+'/tests/browser/sandbox-card.html',{waitUntil:'load'})
   await delay(1200)

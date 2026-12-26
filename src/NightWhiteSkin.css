@@ -11,7 +11,7 @@
   background-image:url('./assets/night-white-chat-atlas.svg');background-size:min(96%,420px) auto;
   background-position:right bottom;background-repeat:no-repeat;z-index:0
 }
-.qj-preview[data-home-scene-theme=night-white] .qj-chat :is(.qj-ai-bubble,.qj-message.mine .qj-message-content>p,.qj-user-sticker-bubble){
+.qj-preview[data-home-scene-theme=night-white] .qj-chat :is(.qj-ai-bubble:not(:has(>.qj-html-only:only-child)),.qj-message.mine .qj-message-content>p,.qj-user-sticker-bubble){
   color:#f0eff5;border:1px solid #666473;border-radius:14px;backdrop-filter:none;text-shadow:none;
   box-shadow:0 0 7px #d2d1e31f;background:#121217
 }

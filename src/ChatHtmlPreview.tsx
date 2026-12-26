@@ -6,6 +6,7 @@ import {sandboxStateKey} from './sandboxCard.mjs'
 import {handleWidgetRequest,readWidgetInitialState} from './widgetContext.mjs'
 import {SandboxCard} from './SandboxCard'
 import {QjChevron} from './icons'
+import {writeClipboardText} from './nativeSystem.mjs'
 
 // 聊天 HTML 块 = 真沙盒卡：围栏闭合（流式落定）后才挂载执行，普通网页
 // 写法（onclick/addEventListener/定时器/表单）直接能跑；隔离与桥见
@@ -35,6 +36,7 @@ function ChatHtmlCard({source,id}:{source:string;id:string}){
         // （readWidgetContext 已滤 L3/私密），无身份不给。
         {person,id,approved:!!owner,legacy})}/>
     <div className="qj-html-preview-foot">
+      <button type="button" aria-label="复制卡片源码" onClick={()=>{void writeClipboardText(source).then(ok=>setSaved({source,message:ok?'已复制源码':'复制失败'}))}}>复制源码</button>
       {canFavorite&&<button type="button" onClick={()=>{
         try{saveUserFavorite(localStorage,{kind:'html',source,language:'html',authorName:scope?.authorName,
           ...(scope?.private?{private:true}:{}),

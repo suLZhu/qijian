@@ -152,7 +152,7 @@
 .qj-preview[data-gingerbread] .qj-message.mine .qj-ai-bubble{
   border:1.8px dashed #b04a3a;border-radius:16px;background:transparent;
 }
-.qj-preview[data-gingerbread] .qj-message.from .qj-ai-bubble{
+.qj-preview[data-gingerbread] .qj-message.from .qj-ai-bubble:not(:has(>.qj-html-only:only-child)){
   border:1.8px dashed #2e5a42;border-radius:16px;background:transparent;
 }
 

@@ -31,11 +31,9 @@
 .rich-text sup,.rich-text sub{font-size:.75em;line-height:0}
 .rich-text kbd{padding:1px var(--space-1);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);background-color:transparent;font-family:ui-monospace,monospace;font-size:.85em}
 /* 折叠块 */
-.rich-text details{margin:.4em 0;padding:0 var(--space-2);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);background-color:transparent}
-.rich-text summary{cursor:pointer;padding:var(--space-1) 0;font-weight:600;list-style:none;user-select:none}
+.rich-text details{margin:.4em 0;padding:0 var(--space-2);border:0;border-radius:2px;background-color:transparent}
+.rich-text summary{cursor:pointer;padding:var(--space-1) 0;font-weight:600;list-style:none;user-select:none;padding-inline-end:2px;position:relative}
 .rich-text summary::-webkit-details-marker{display:none}
-.rich-text summary::before{content:"";display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:middle;background-color:currentColor;mask:url("/ui-icons/chevron-right.png") center/contain no-repeat;-webkit-mask:url("/ui-icons/chevron-right.png") center/contain no-repeat}
-.rich-text details[open]>summary::before{mask-image:url("/ui-icons/chevron-down.png");-webkit-mask-image:url("/ui-icons/chevron-down.png")}
 .rich-text details>summary+*{margin-top:0}
 .rich-text details>*:not(summary):last-child{margin-bottom:var(--space-1)}
 
@@ -43,9 +41,9 @@
 .rich-text img{max-width:100%;height:auto;border-radius:var(--radius-control);display:block;margin:var(--space-1) 0}
 
 .rich-text .qj-syntax-comment{color:var(--text-secondary);font-style:italic}
-.rich-text .qj-syntax-tag,.rich-text .qj-syntax-keyword{color:var(--qj-mood-danger,var(--accent-color));font-weight:650}
-.rich-text .qj-syntax-string{color:var(--qj-mood-ok,var(--ok))}
-.rich-text .qj-syntax-number{color:var(--qj-mood-warning,var(--warning))}
+.rich-text .qj-syntax-tag,.rich-text .qj-syntax-keyword{color:color-mix(in srgb,var(--text-primary) 28%,var(--qj-mood-danger,var(--accent-color)));font-weight:650}
+.rich-text .qj-syntax-string{color:color-mix(in srgb,var(--text-primary) 35%,var(--qj-mood-ok,var(--ok)))}
+.rich-text .qj-syntax-number{color:color-mix(in srgb,var(--text-primary) 35%,var(--qj-mood-warning,var(--warning)))}
 .qj-html-preview{margin-block:var(--space-2);min-inline-size:0;color:var(--text-primary)}
 /* 纯卡片不需要第二圈消息描边；带普通文字/思考/工具的气泡仍按主题显示。 */
 :is(.qj-chat .qj-message.from .qj-ai-bubble,.qj-circle-message:not(.is-mine)>div>.qj-circle-bubble):has(>.qj-html-only:only-child){padding:0;border:0;outline:0;background:transparent;box-shadow:none}
@@ -68,16 +66,16 @@
 
 .qj-rich-copy-block { min-inline-size:0;max-inline-size:100%;margin-block:.45em }
 .qj-rich-copy-block>table,.qj-rich-copy-block>pre,.qj-rich-copy-block>blockquote { margin-block:0 }
-.qj-rich-copy-toolbar { display:flex;justify-content:flex-end;gap:2px;margin-block-end:.15em }
-.qj-rich-copy-toolbar button { color:var(--text-secondary);font-size:.82em;cursor:pointer;background-color:transparent;border:0;border-radius:8px;padding:.3em .55em }
+/* 代码块工具栏与正文同一个外框，避免工具漂在气泡外；使用现有主题变量。 */
+.qj-rich-copy-block.is-code{border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);overflow:hidden;background:color-mix(in srgb,var(--bg-subtle) 40%,transparent)}
+.rich-text .qj-rich-copy-block.is-code>pre{border:0;border-radius:0;padding:var(--space-2);background:transparent}
+.qj-rich-copy-toolbar { display:flex;justify-content:flex-end;align-items:center;gap:var(--space-1);margin-block-end:.15em }
+.qj-rich-copy-block.is-code>.qj-rich-copy-toolbar{margin:0;padding:var(--space-1) var(--space-2);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
+.rich-text li:has(>.qj-task-check),.rich-text li:has(>p>.qj-task-check){list-style:none}
+.rich-text .qj-task-check{display:inline-grid;place-items:center;inline-size:1em;block-size:1em;margin-inline-end:.25em;font-size:.92em;line-height:1;vertical-align:-.08em;color:var(--accent-color);font-weight:700;border:1px solid currentColor;border-radius:2px;box-sizing:border-box}
+.qj-rich-copy-toolbar button { color:var(--text-secondary);font-size:.82em;cursor:pointer;background-color:transparent;border:0;border-radius:var(--radius-control);padding:.4em .55em }
 .qj-rich-copy-toolbar button:hover{background:var(--bg-subtle);color:var(--text-primary)}
 
-/* 212 富文本折叠箭头只留核心层 ::after，去页内 ::before 双箭头；折叠块无灰底 */
-.rich-text details{background-color:transparent;border:none;border-radius:2px}
-.rich-text summary{padding-inline-end:2px;position:relative}
-.rich-text summary::before{content:none!important;background:none!important;-webkit-mask:none!important;mask:none!important}
-.rich-text details[open]>summary::before{content:none!important}
-.rich-text :is(code,pre){background-color:transparent}
 
 /* 213 富文本 Markdown details 单枚线性箭头：border 旋转画 chevron，展开转180。
    特异性压过 base 的 summary::after content:none!important，只作用富文本作用域；
@@ -93,7 +91,7 @@ body :is(.shell,.qj-preview,.qj-dialog-card) .rich-text details:not(:has(>summar
 .rich-text details[open]:not(:has(>summary>.qj-chevron))>summary::after,
 body :is(.shell,.qj-preview,.qj-dialog-card) .rich-text details[open]:not(:has(>summary>.qj-chevron))>summary::after{transform:rotate(225deg)}
 .rich-text .qj-syntax-type{color:var(--accent-color)}
-.rich-text .qj-syntax-function{color:var(--qj-mood-warning,var(--warning))}
+.rich-text .qj-syntax-function{color:color-mix(in srgb,var(--text-primary) 35%,var(--qj-mood-warning,var(--warning)))}
 .qj-rich-copy-toolbar .qj-code-lang{margin-inline-end:auto;padding:.3em .2em;color:var(--text-secondary);font-size:.78em;letter-spacing:.04em;text-transform:uppercase}
 .rich-text .qj-math{overflow-wrap:normal}
 .rich-text .qj-math-display{display:block;overflow-x:auto;padding:.3em 0;text-align:center}

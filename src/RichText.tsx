@@ -27,7 +27,7 @@ function ensureHooks() {
   if (hooksInstalled) return
   hooksInstalled = true
   DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
-    if(data.attrName==='class'&&!/^qj-syntax-(?:comment|tag|string|number|keyword|type|function)$/.test(data.attrValue))data.keepAttr=false
+    if(data.attrName==='class'&&!/^(?:qj-syntax-(?:comment|tag|string|number|keyword|type|function)|qj-task-check)$/.test(data.attrValue))data.keepAttr=false
     if (data.attrName === 'style') {
       const clean = sanitizeInlineStyle(data.attrValue)
       if (!clean) data.keepAttr = false
@@ -61,6 +61,7 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
   const ref=useRef<HTMLDivElement>(null)
   const scope=useContext(SugarJarScopeContext)
   const owner=scope?.assistantId||null
+  const canFavorite=!!owner&&scope?.canFavorite!==false
   const html = useMemo(() => {
     if (!text) return ''
     try {
@@ -96,18 +97,18 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
       for(const target of fragment.querySelectorAll('table, pre, blockquote')){
         if(target.parentElement?.closest('table, pre, blockquote'))continue
         const wrapper=document.createElement('div')
-        wrapper.className='qj-rich-copy-block'
+        wrapper.className='qj-rich-copy-block'+(target.tagName==='PRE'?' is-code':'')
         const toolbar=document.createElement('div')
         toolbar.className='qj-rich-copy-toolbar'
         const lang=target.tagName==='PRE'?target.getAttribute('data-lang'):''
-        if(lang){const label=document.createElement('span');label.className='qj-code-lang';label.textContent=lang;toolbar.append(label)}
+        if(target.tagName==='PRE'){const label=document.createElement('span');label.className='qj-code-lang';label.textContent=lang||'代码';toolbar.append(label)}
         const button=document.createElement('button')
         button.type='button'
         button.dataset.copyBlock=''
         button.textContent='复制'
         button.setAttribute('aria-label',target.tagName==='TABLE'?'复制表格':target.tagName==='PRE'?'复制代码':'复制这段')
         toolbar.append(button)
-        if(owner&&target.tagName==='PRE'&&target.querySelector('code')){
+        if(canFavorite&&target.tagName==='PRE'&&target.querySelector('code')){
           const save=document.createElement('button');save.type='button';save.dataset.sugarBlock='';save.textContent='收藏';save.setAttribute('aria-label','收藏代码到糖罐');toolbar.append(save)
         }
         target.replaceWith(wrapper)
@@ -119,7 +120,7 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
     } catch {
       return escapeHtml(text)
     }
-  },[text,stickerSources,softWrap,owner])
+  },[text,stickerSources,softWrap,canFavorite])
 
   const markup=useMemo(()=>({__html:html}),[html])
   useEffect(()=>ref.current?bindCheckedPostimages(ref.current):undefined,[html])
@@ -127,7 +128,7 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
   // 链接在栖间内置浏览器打开（花园论坛等不跳外部浏览器），关闭即返回聊天。
   const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const save=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-sugar-block]')
-    if(save&&owner&&scope?.canFavorite!==false){
+    if(save&&owner&&canFavorite){
       event.preventDefault();event.stopPropagation()
       const block=save.closest('.qj-rich-copy-block')
       const source=block?.querySelector('pre code')?.textContent||''

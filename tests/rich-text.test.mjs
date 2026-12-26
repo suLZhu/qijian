@@ -99,3 +99,28 @@ test('助手段落收行不破坏显式换行、列表、表格与代码', () =>
   assert.match(html, /<td>数据<\/td>/)
   assert.match(html, /<pre><code>行1\n行2\n<\/code><\/pre>/)
 })
+
+test('旧 font 格式只转换正文，不改写代码中的原始 HTML',()=>{
+  const literal='<font color="red">x</font>'
+  const body=markdownToHtml(literal)
+  assert.match(body,/span style="color:red"/)
+  const fenced=markdownToHtml('~~~html\n'+literal+'\n~~~')
+  assert.match(fenced,/&lt;font/)
+  assert.doesNotMatch(fenced,/&lt;span/)
+  assert.match(markdownToHtml('`'+literal+'`'),/&lt;font/)
+})
+test('任务列表保留完成状态，不生成可操作输入框',()=>{
+  const html=markdownToHtml('- [x] 完成\n- [ ] 未完成')
+  assert.match(html,/aria-label="已完成">✓/)
+  assert.match(html,/aria-label="未完成"></)
+  assert.doesNotMatch(html,/<input/)
+})
+test('公式不改动缩进代码、多反引号和长围栏代码，跨段块级公式仍可渲染',async()=>{
+  const {markdownWithMath}=await import('../src/richText.mjs')
+  for(const source of ['    const formula = "$x^2$"','`` $x^2$ and ` ``','````js\nconst n=1;\n```\n$x^2$\n````']){
+    const rendered=markdownWithMath(source)
+    assert.deepEqual(rendered.maths,[])
+    assert.ok(rendered.html.replace(/<[^>]*>/g,'').includes('$x^2$'))
+  }
+  assert.deepEqual(markdownWithMath('$$\na^2+\n\nb^2\n$$').maths,[{tex:'a^2+\n\nb^2',display:true}])
+})
