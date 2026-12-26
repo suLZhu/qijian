@@ -95,7 +95,7 @@ function normalized(raw) {
     claimedAt: stamp(w.claimedAt), claimExpiresAt: stamp(w.claimExpiresAt),
     claimedWakeAt: stamp(w.claimedWakeAt),
     // 认领令牌：迟到的旧回合 release/finish 带旧令牌不得清新认领。
-    claimToken: clean(w.claimToken, 80),
+    claimToken: clean(w.claimToken, 80), claimRequiresReceipt: w.claimRequiresReceipt === true,
     gateDeferStreak: Math.floor(clamp(w.gateDeferStreak, 99)), gateDeferAt: stamp(w.gateDeferAt),
     failureStreak: Math.floor(clamp(w.failureStreak, 99)),
     // 连败自动暂停与用户手动暂停分开记：手动恢复时前者要立刻重排，
@@ -253,7 +253,12 @@ export function lifeStateForRestore(raw, now = Date.now()) {
   }
   for (const w of life.workflows) {
     // 备份里的认领租约不复活：恢复后没有正在跑的回合。
-    w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.claimToken = ''; w.gateDeferStreak = 0; w.deferred = false
+    // 新版待结算回合在恢复时不重放；保留卡片与明确的恢复原因。
+    if(w.claimRequiresReceipt && w.claimToken && !w.paused){
+      w.paused = true; w.pausedByFailure = true; w.nextWakeAt = 0
+      appendWorkflowExecution(life,w,'cancelled',now,{summary:'恢复时发现未确认的旧回合，已暂停避免重复执行'})
+    }
+    w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.claimToken = ''; w.claimRequiresReceipt = false; w.gateDeferStreak = 0; w.deferred = false
     if (w.nextWakeAt && w.nextWakeAt <= now && !w.paused) {
       // 过期不僵尸：周期类按自己节奏重排；一次性/自定暂停并留记录，他手动恢复才跑。
       if (w.trigger.type === 'daily') w.nextWakeAt = workflowDailyNextAt(w, now)
@@ -801,7 +806,7 @@ function workflowFromInput(input = {}, now = Date.now(), existing = null) {
     deleteAfterRun: input.deleteAfterRun !== undefined ? input.deleteAfterRun === true : existing?.deleteAfterRun === true,
     lastRunAt: existing?.lastRunAt || 0, createdAt: existing?.createdAt || now, updatedAt: now,
     claimedAt: existing?.claimedAt || 0, claimExpiresAt: existing?.claimExpiresAt || 0,
-    claimedWakeAt: existing?.claimedWakeAt || 0, claimToken: existing?.claimToken || '',
+    claimedWakeAt: existing?.claimedWakeAt || 0, claimToken: existing?.claimToken || '', claimRequiresReceipt: existing?.claimRequiresReceipt === true,
     gateDeferStreak: existing?.gateDeferStreak || 0, gateDeferAt: existing?.gateDeferAt || 0, failureStreak: existing?.failureStreak || 0,
     pausedByFailure: existing?.pausedByFailure === true, deferred: existing?.deferred === true,
     runs: existing?.runs || [],
@@ -938,6 +943,11 @@ export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), s
   if (w.paused === pause && Boolean(w.pausedByUser) === pause) return false
   w.paused = pause
   w.pausedByUser = pause // 面板开关是他本人操作：暂停即硬边界，恢复才解除
+  if (pause && w.claimToken) {
+    w.nextWakeAt = w.nextWakeAt || w.claimedWakeAt
+    appendWorkflowExecution(life,w,'cancelled',now,{summary:'运行中手动暂停，旧认领已失效'})
+    w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.claimToken = ''; w.claimRequiresReceipt = false
+  }
   if (!pause) {
     // 手动恢复真恢复（P1-11）：连败清零（failureStreak + runs 尾部
     // 失败标记，免得 daily 恢复后下一次失败立刻再暂停），且必须
@@ -973,8 +983,8 @@ export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), s
   w.updatedAt = now
   return save(id, life, storage)
 }
-export function dueLifeWorkflows(id, now = Date.now(), storage = fallbackStorage(), { lastUserAt = 0 } = {}) {
-  recoverExpiredWorkflowClaims(id, now, storage)
+export function dueLifeWorkflows(id, now = Date.now(), storage = fallbackStorage(), { lastUserAt = 0, durableReceipt } = {}) {
+  recoverExpiredWorkflowClaims(id, now, storage, durableReceipt)
   const life = readLife(id, storage)
   let changed = false
   for (const w of life.workflows) {
@@ -987,7 +997,7 @@ export function dueLifeWorkflows(id, now = Date.now(), storage = fallbackStorage
   }
   if (changed) save(id, life, storage)
   return life.workflows
-    .filter(w => !w.paused && w.nextWakeAt > 0 && w.nextWakeAt <= now)
+    .filter(w => !w.paused && !w.claimToken && w.nextWakeAt > 0 && w.nextWakeAt <= now)
     .sort((a, b) => a.nextWakeAt - b.nextWakeAt)
 }
 // 队首不可执行（无可用会话/认领失败）时的有界退避：推后 nextWakeAt
@@ -1005,16 +1015,17 @@ export const WORKFLOW_CLAIM_LEASE_MS = 45 * MIN
 // 执行前先认领：清掉到期时间并落租约，运行中助手用 update 定的
 // 下一次唤醒才算数，没定就不再自动续（daily 除外，finish 时排明天）；
 // 运行中被杀则租约过期后 recoverExpiredWorkflowClaims 恢复重试。
-export function claimLifeWorkflow(id, workflowId, now = Date.now(), storage = fallbackStorage()) {
+export function claimLifeWorkflow(id, workflowId, now = Date.now(), storage = fallbackStorage(), {requireReceipt = false} = {}) {
   const life = readLife(id, storage)
   const w = life.workflows.find(item => item.id === workflowId)
   if (!w || w.paused || !w.nextWakeAt || w.nextWakeAt > now) return null
-  if (w.claimExpiresAt > now) return null // 已被认领且租约未过期，不双跑
+  if (w.claimExpiresAt > now || w.claimRequiresReceipt && w.claimToken) return null // 已被认领且租约未过期，不双跑
   w.claimedWakeAt = w.nextWakeAt
   w.claimedAt = now; w.claimExpiresAt = now + WORKFLOW_CLAIM_LEASE_MS
   // 认领令牌（P1-5）：每次认领换新令牌，release/finish 必须带
   // 本次令牌；租约过期被重新认领后旧回合迟到结算令牌对不上，
   // 不清新认领、不双跑。令牌随 claimed 返回给调用方保管。
+  w.claimRequiresReceipt = requireReceipt
   w.claimToken = 'claim-' + now.toString(36) + '-' + Math.random().toString(36).slice(2, 12)
   w.nextWakeAt = 0; w.lastRunAt = now; w.updatedAt = now; w.deferred = false
   appendWorkflowExecution(life,w,'triggered',now)
@@ -1070,7 +1081,7 @@ export function releaseLifeWorkflowClaim(id, workflowId, reason = '', now = Date
   // 清新认领（不落盘、不记账）。生产调用方必须传 claim 返回的
   // claimToken；未传令牌的旧调用保持兼容但不受此保护。
   if (claimToken !== undefined && claimToken !== w.claimToken) return null
-  w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.claimToken = ''
+  w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.claimToken = ''; w.claimRequiresReceipt = false
   const retryAt = settleGateDefer(life, w, reason, now)
   return save(id, life, storage) ? { id: w.id, retryAt, paused: retryAt === 0 } : null
 }
@@ -1087,17 +1098,26 @@ export function deferLifeWorkflowForGate(id, workflowId, reason = '', now = Date
 // 退避（5m→10m…封顶 6h，与 finish 失败同口径）排重试并记一条失败
 // run（面板看得见，不静默）；一次性不删、daily 不跳到明天冒充完成。
 // 暂停中的不恢复，取消暂停后下一次 due 检查再恢复。
-export function recoverExpiredWorkflowClaims(id, now = Date.now(), storage = fallbackStorage()) {
+export function recoverExpiredWorkflowClaims(id, now = Date.now(), storage = fallbackStorage(), durableReceipt) {
+  // 写入聊天已成功但任务结算失败：按原认领回执补结，绝不再调用模型。
+  // 进程中断且无可验证回执时，工具可能已实际执行，不自动重放。
+  for (const w of readLife(id,storage).workflows) {
+    if (w.paused || !w.claimRequiresReceipt || !w.claimToken || w.claimExpiresAt > now) continue
+    const receipt = durableReceipt?.(w)
+    if(durableReceipt&&receipt===undefined)continue
+    finishLifeWorkflow(id,w.id,receipt ? {...receipt,claimToken:w.claimToken} :
+      {summary:'上次回合结果无法确认，可能已执行工具；已暂停避免重复执行，可手动恢复',failed:true,pauseOnFailure:true,claimToken:w.claimToken},now,storage)
+  }
   const life = readLife(id, storage)
   const recovered = []
   for (const w of life.workflows) {
-    if (w.paused || !w.claimExpiresAt || w.claimExpiresAt > now) continue
+    if (w.paused || w.claimRequiresReceipt || !w.claimExpiresAt || w.claimExpiresAt > now) continue
     const claimedWakeAt = w.claimedWakeAt || 0
     const claimExpiresAt = w.claimExpiresAt
-    w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.claimToken = ''; w.updatedAt = now
+    w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.claimToken = ''; w.claimRequiresReceipt = false; w.updatedAt = now
     if (w.nextWakeAt > 0) { recovered.push({ id: w.id, name: w.name, retryAt: w.nextWakeAt, rescheduled: true }); continue }
     let streak = 1
-    for (let i = w.runs.length - 1; i >= 0 && w.runs[i].failed; i--) streak++
+    for (const run of [...w.runs].reverse()) { if(run.trial)continue; if(!run.failed)break; streak++ }
     // 退避从租约到期起算：刚过期恢复要等退避，隔夜重开已过退避立即 due。
     const retryAt = claimExpiresAt + Math.min(6 * HOUR, 5 * MIN * Math.pow(2, streak - 1))
     w.nextWakeAt = retryAt; w.failureStreak = streak
@@ -1114,7 +1134,7 @@ export function recoverExpiredWorkflowClaims(id, now = Date.now(), storage = fal
   if (recovered.length) save(id, life, storage)
   return recovered
 }
-export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0, trial = false, failed = false, claimToken, timeZone } = {}, now = Date.now(), storage = fallbackStorage()) {
+export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0, trial = false, failed = false, claimToken, timeZone, status, pauseOnFailure = false } = {}, now = Date.now(), storage = fallbackStorage()) {
   // 空白产出按失败：不删一次性、不推进 daily 排程，退避重试。
   if (!trial && !clean(summary, 400)) failed = true
   const life = readLife(id, storage)
@@ -1125,7 +1145,7 @@ export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0
   // 新租约、不重复删一次性任务）。
   if (!trial && claimToken !== undefined && claimToken !== w.claimToken) return null
   // 正式回合结束清认领租约；试运行没认领，不许清掉正在跑的正式租约。
-  if (!trial) { w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.claimToken = ''; w.deferred = false }
+  if (!trial) { w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.claimToken = ''; w.claimRequiresReceipt = false; w.deferred = false }
   if (!trial && !failed) w.gateDeferStreak = 0
   if (!trial && !failed && !w.nextWakeAt) {
     if (w.trigger.type === 'daily') w.nextWakeAt = workflowDailyNextAt(w, now, timeZone)
@@ -1137,20 +1157,20 @@ export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0
     // 连败指数退避熔断：5m→10m→…封顶 6h；一次性不删、daily 不推进
     // 到明天冒充完成。助手运行中定的更晚唤醒保留（取更晚者）。
     let streak = 1
-    for (let i = w.runs.length - 1; i >= 0 && w.runs[i].failed; i--) streak++
+    for (const run of [...w.runs].reverse()) { if(run.trial)continue; if(!run.failed)break; streak++ }
     const retryAt = now + Math.min(6 * HOUR, 5 * MIN * Math.pow(2, streak - 1))
     w.nextWakeAt = Math.max(w.nextWakeAt || 0, retryAt)
     w.failureStreak = streak
     // 熔断口径统一：自建/迁移/随机卡连败到上限都暂停并留可见记录，
     // 不再自建工作流每 6 小时烧一轮永不暂停。
-    if (streak >= ALARM_MAX_FAILURES) {
+    if (pauseOnFailure || streak >= ALARM_MAX_FAILURES) {
       w.paused = true; w.pausedByFailure = true; w.nextWakeAt = 0; w.deferred = false
-      appendExecution(life, { source: 'workflow', status: 'failed', id: w.id,
+      if(!pauseOnFailure)appendExecution(life, { source: 'workflow', status: 'failed', id: w.id,
         name: w.name || '定时任务', summary: '连续 ' + streak + ' 次失败，已暂停重试，可在工作流页手动恢复' }, now)
     }
-  } else if (!failed) w.failureStreak = 0
+  } else if (!trial && !failed) w.failureStreak = 0
   w.runs = [...w.runs, { at: now, summary: clean(summary, 400), toolCalls: Math.floor(clamp(toolCalls, 999)), nextWakeAt: w.nextWakeAt, trial, failed }].slice(-10)
-  appendWorkflowExecution(life,w,failed?'failed':'delivered',now,w.runs.at(-1))
+  appendWorkflowExecution(life,w,failed?'failed':status==='silent'?'silent':status==='cancelled'?'cancelled':'delivered',now,w.runs.at(-1))
   w.updatedAt = now
   // 一次性任务结束后自行删掉：跑成功、没再定下一次唤醒、且开了自删，才删。
   // 失败保留重试；试运行不删；助手运行中定了下一次唤醒说明还要继续，不删。
@@ -1227,7 +1247,7 @@ export function writePlanNote(id, note, now = Date.now(), storage = fallbackStor
 }
 export function migrateLegacyPlanNote(id, storage = fallbackStorage()) {
   const life = readLife(id, storage)
-  if (life.planNote.text) return life.planNote
+  if (life.planNote.updatedAt || life.planNote.text) return life.planNote
   try {
     const all = JSON.parse(storage?.getItem('ai-home.local.proactive') || '{}')
     const note = clean(all?.[id]?.plan_note, 1000)

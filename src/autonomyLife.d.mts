@@ -31,8 +31,8 @@ export function createLifeWorkflow(id:string,input?:any,now?:number,storage?:any
 export function updateLifeWorkflow(id:string,workflowId:string,patch?:any,now?:number,storage?:any):any
 export function deleteLifeWorkflow(id:string,workflowId:string,storage?:any):boolean
 export function setLifeWorkflowPaused(id:string,workflowId:string,pause:boolean,now?:number,storage?:any):boolean
-export function dueLifeWorkflows(id:string,now?:number,storage?:any,options?:{lastUserAt?:number}):any[]
-export function claimLifeWorkflow(id:string,workflowId:string,now?:number,storage?:any):any
+export function dueLifeWorkflows(id:string,now?:number,storage?:any,options?:{lastUserAt?:number;durableReceipt?:(workflow:any)=>any}):any[]
+export function claimLifeWorkflow(id:string,workflowId:string,now?:number,storage?:any,options?:{requireReceipt?:boolean}):any
 export function releaseLifeWorkflowClaim(id:string,workflowId:string,reason?:string,now?:number,storage?:any,claimToken?:string):{id:string;retryAt:number;paused?:boolean}|null
 export function deferLifeWorkflowForGate(id:string,workflowId:string,reason?:string,now?:number,storage?:any):{id:string;retryAt:number;paused?:boolean}|null
 export const GATE_DEFER_MAX:number
@@ -41,7 +41,7 @@ export function dayKeyInZone(at:number,timeZone?:string):string
 export function stripQuotedSpeech(text:unknown):string
 export function deferLifeWorkflow(id:string,workflowId:string,reason?:string,now?:number,storage?:any):{id:string;retryAt:number;paused?:boolean}|null
 export const WORKFLOW_CLAIM_LEASE_MS:number
-export function recoverExpiredWorkflowClaims(id:string,now?:number,storage?:any):Array<{id:string;name:string;retryAt:number;claimedWakeAt?:number;rescheduled?:boolean}>
+export function recoverExpiredWorkflowClaims(id:string,now?:number,storage?:any,durableReceipt?:(workflow:any)=>any):Array<{id:string;name:string;retryAt:number;claimedWakeAt?:number;rescheduled?:boolean}>
 export function finishLifeWorkflow(id:string,workflowId:string,result?:any,now?:number,storage?:any):any
 export function isQuestionText(text:unknown):boolean
 export function setFollowupPrefs(id:string,prefs?:any,storage?:any,options?:{byUser?:boolean}):any

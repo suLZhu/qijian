@@ -111,7 +111,7 @@ test('接线：助手工具、哨兵执行、追问投递、卡片 UI', () => {
   for (const name of ['life_workflow_list', 'life_workflow_create', 'life_workflow_update', 'life_workflow_delete', 'followup_prefs'])
     assert.match(app, new RegExp(name))
   assert.match(app, /dueLifeWorkflows\(target,Date\.now\(\),localStorage,\{lastUserAt:/)
-  assert.match(app, /claimLifeWorkflow\(target,wf\.id\)/)
+  assert.match(app, /claimLifeWorkflow\(target,wf\.id,Date\.now\(\),localStorage,\{requireReceipt:true\}\)/)
   assert.match(app, /finishLifeWorkflow\(target,wf\.id/)
   assert.match(app, /followCandidateFor\(target,conversation\.messages\)/)
   assert.match(app, /recordFollowup\(target,candidate\.messageId\)/)

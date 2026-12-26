@@ -168,7 +168,7 @@ export function pulseQuietUntil(state,now=Date.now(),timeZone){
   if(!quietAt(state,clock))return 0
   const end=hhmmToMinutes(state.quietEnd),cur=clock.hour*60+clock.minute
   const diff=end>cur?end-cur:end-cur+24*60
-  return now+diff*MIN
+  return now-now%MIN+diff*MIN
 }
 // 随机聊天硬门：距最后一条用户消息不足 30 分钟不发 message（刚聊过不打扰）。
 export const PULSE_MESSAGE_MIN_GAP_MS=30*MIN
@@ -250,11 +250,20 @@ export function pulseNextWakeAt(id,{now=Date.now(),timeZone,storage=fallbackStor
   const p=readPulse(id,storage), gate=autonomyGateState(p,{now,timeZone})
   const card=randomWakeCard(id,storage)
   const nextAt=card&&!card.paused?card.nextWakeAt||0:0
-  if(!p.enabled || !nextAt)return 0
+  if(!p.enabled || card?.paused)return 0
+  if(card?.claimExpiresAt)return card.claimExpiresAt
+  if(!nextAt)return 0
   // 每日上限撞顶只停随机消息：随机醒排到明天（上限 0 就是永不随机醒），
   // 工作流/追问/查岗不受影响。
   if(gate.capReached)return gate.cap===0?0:Math.max(nextAt,gate.capRetryAt||0)
-  const retryAt=gate.quiet&&gate.quietRetryAt?gate.quietRetryAt+quietRetryStaggerMs(id,gate.quietRetryAt):0
+  let end=gate.quietRetryAt
+  if(!gate.quiet&&p.quietStart!==p.quietEnd){
+    const clock=localClock(now,timeZone), cur=clock.hour*60+clock.minute
+    const sinceEnd=(cur-hhmmToMinutes(p.quietEnd)+1440)%1440
+    const lastEnd=now-now%MIN-sinceEnd*MIN
+    if(nextAt<lastEnd&&sinceEnd<25)end=lastEnd
+  }
+  const retryAt=end?end+quietRetryStaggerMs(id,end):0
   return Math.max(nextAt,retryAt,p.runId?p.leaseUntil:0)
 }
 export function recordAutonomyMessage(assistantId,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
@@ -363,7 +372,7 @@ function dayState(state,now,zone){
   return state.day!==day?{...state,day,counts:zeroCounts()}:state
 }
 
-export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,random=Math.random,decide,apply}={}){
+export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,random=Math.random,decide,apply,settled}={}){
   const active=new Map()
   let stopped=false
   const listen=e=>{
@@ -461,17 +470,20 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
         if(!save(id,reserved,storage)||!current())break
         let result=false, nudged=false
         try{
-          const outcome=await untilAbort(()=>apply(action,{assistantId:id,dominant:claim.dominant,signal,turnId:claim.claim,
+          // 生成可取消，已经开始落盘的投递必须等真实回执：
+          // abort 不能抢先把附件清掉或把已落盘消息记作沉默。
+          signal.throwIfAborted()
+          const outcome=await apply(action,{assistantId:id,dominant:claim.dominant,signal,turnId:claim.claim,
             quiet:quietAt(readPulse(id,storage),localClock(now(),environment.timeZone)),
-            canFallback:reserved.enabled}))
+            canFallback:reserved.enabled})
           result=outcome!==false
+          if(result)applied=true
           nudged=action.type==='call'&&outcome==='quiet-message'
         }
         catch{errorWhileApplying=true;if(!current())break}
         const after=current()
         if(!after)break
         if(result){
-          applied=true
           const published=nudged?{...after,counts:{...after.counts,message:after.counts.message+1}}:after
           save(id,push(published,{at:now(),kind:'action',dominant:claim.dominant,action:nudged?'message':action.type}),storage)
         }
@@ -484,7 +496,7 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
       return applied
     }finally{
       clearTimeout(timeout)
-      active.delete(id)
+      try{await settled?.({assistantId:id,turnId:claim.claim,applied,failed:errorWhileApplying,aborted:signal.aborted})}finally{active.delete(id)}
     }
   }
   return {tick,stop(){

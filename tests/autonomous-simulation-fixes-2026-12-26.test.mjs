@@ -120,7 +120,6 @@ test('复扫P1 撞顶调度不空转、随机回合群聊不绕上限', () => {
   assert.ok(nextWakeAt('A', noon, storage, 'Asia/Shanghai') <= noon, '随机卡时刻在过去')
   assert.equal(nextWakeAt('A', noon, storage, 'Asia/Shanghai', { excludeRandomWake: true }), 0, '撞顶排除随机卡后无到期，不空转')
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
-  assert.match(app, /excludeRandomWake:gate0\.capReached\|\|gate0\.quiet/)
-  assert.match(app, /excludeRandomWake:gate\.capReached\|\|gate\.quiet/)
+  assert.ok((app.match(/excludeRandomWake:true/g)||[]).length>=3,'所有唤醒入口只认独立随机时钟')
   assert.match(app, /fromRandom&&\(gate\.capReached\|\|gate\.quiet\)/)
 })

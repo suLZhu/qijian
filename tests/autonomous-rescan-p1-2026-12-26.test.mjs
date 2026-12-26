@@ -145,7 +145,7 @@ test('P1-4 群聊回复登记缓存：缓存命中与群聊最后发言取 max',
     '缓存命中也要 max 群聊最后发言')
   assert.match(app, /const repliedSince=lastPulseUserAt\(target\)>candidate\.askedAt/,
     '追问投递复查走 lastPulseUserAt（含群聊）')
-  assert.match(app, /dueLifeWorkflows\(target,Date\.now\(\),localStorage,\{lastUserAt:lastPulseUserAt\(target\)\}\)/,
+  assert.match(app, /dueLifeWorkflows\(target,Date\.now\(\),localStorage,\{lastUserAt:lastPulseUserAt\(target\),durableReceipt:/,
     'silence 顺延走 lastPulseUserAt（含群聊）')
   // silence 模拟：群聊刚说过话（lastUserAt=群聊时刻）到期卡顺延不跑
   const s = store()
@@ -174,11 +174,11 @@ test('P1-5 自主回合语音/图片真接通：附件随投递、正文不压�
   assert.match(app, /if\(!String\(rawAnswer\?\?''\)\.trim\(\)&&attachments\.length\)/, '纯附件可投递不整条撤回')
   assert.match(app, /discardStagedAttachments\(attachments\)/, '未投递清理附件原件')
   // 三个投递面都传附件：工作流 / routine / 试运行
-  assert.equal((app.match(/result\?\.attachments\|\|\[\]\)/g) || []).length, 3, '工作流+routine+试运行都传附件')
+  assert.equal((app.match(/result\?\.attachments\|\|\[\](?:,stillCurrent)?\)/g) || []).length, 3, '工作流+routine+试运行都传附件')
   assert.match(app, /trialChecked=status==='ok'[\s\S]{0,200}result\?\.attachments/, '试运行同修')
   // 随机醒：附件随 message 动作投递，信封无效/为空合成 message，投递失败清理
   assert.match(app, /attachments:result\.attachments\|\|\[\]/, '随机醒结果带附件')
-  assert.match(app, /deliver\(action\.text,true,true\)/, '随机醒投递带附件')
+  assert.match(app, /deliver\(action\.text,true\)/, '随机醒投递带附件')
   assert.match(app, /合成 message 动作随附件投递/, '纯附件合成投递动作')
   // 本地 agent 回合附件落聊天
   assert.match(app, /result\.attachments\?\.length\)\{[\s\S]{0,400}attachments:result!\.attachments/, '本地 agent 附件落聊天')
