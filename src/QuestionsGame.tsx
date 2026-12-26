@@ -1,3 +1,4 @@
+import {pushBackHandler} from './backStack.mjs'
 import {IconTrash} from './icons'
 import {useEffect,useRef,useState} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
@@ -71,6 +72,12 @@ export function QuestionsGame({assistants,onReply,onBack}:GameModuleProps){
   }
   function backToList(){controller.current?.abort();controller.current=null;setBusy(null);setSessionId(null);setReview(null);setAnswer('');setError('')}
   function back(){controller.current?.abort();controller.current=null;onBack()}
+  useEffect(()=>pushBackHandler(()=>{
+    if(confirmDelete){setConfirmDelete(null);return true}
+    if(review!==null){setReview(null);return true}
+    if(sessionId){backToList();return true}
+    back();return true
+  }),[confirmDelete,review,sessionId,onBack])
   function savePack(raw:string){if(update(()=>importQuestionsPack(raw,undefined,packMode))){setSource('personal');setImporting(false);setPackText('')}}
   async function submitAssistant(assistantId:string){
     if(controller.current||!session||!round||!onReply||!assistants.some(a=>a.id===assistantId))return

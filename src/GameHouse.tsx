@@ -4,6 +4,7 @@ import {ExpandableTextarea} from './ExpandableTextarea'
 import {lazy,Suspense,useEffect,useRef,useState} from 'react'
 import {FISH_EVENT,PONDS,cancelFishRound,clearFishPack,fishPendingSettlements,fishSaveError,fishStorageNotice,importFishPack,readFishState,retryFishSettlement,startFishRound,type FishState,type FishRecord} from './fishpond.mjs'
 import {SelectField} from './ThemedFields'
+import {pushBackHandler} from './backStack.mjs'
 import {IconFlower,IconMoon,IconSparkles} from './icons'
 import './GameHouse.css'
 
@@ -46,6 +47,13 @@ export function GameHouse({assistants,conversations,activeIds,onOpenChat,message
   const [packText,setPackText]=useState('')
   const [packMode,setPackMode]=useState<'replace'|'merge'>('merge')
   const [bookShown,setBookShown]=useState(20)
+  const backRef=useRef<()=>boolean>(()=>false)
+  backRef.current=()=>{
+    if(importing){setImporting(false);return true}
+    if(page==='house')return false
+    setPage(page==='book'?'pond':'house');return true
+  }
+  useEffect(()=>pushBackHandler(()=>backRef.current()),[])
   const members=assistants.slice(0,2)
   const selectedOwner=members.some(a=>a.id===owner)?owner:members[0]?.id||''
   const live=(conversations[selectedOwner]||[]).filter(c=>!c.archived)

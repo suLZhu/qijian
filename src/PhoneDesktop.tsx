@@ -4,13 +4,14 @@ import {QjChevron,IconArchive,IconBook,IconCalendar,IconChat,IconClock,IconFolde
 import {cloneElement,isValidElement,useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactElement,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {importPhoneLayout,serializePhoneLayoutForStorage,phoneLayoutKey,type WidgetItem} from './phoneGrid.mjs'
-import {changePhoneWidget,phoneLauncherIds,type PhoneWidgetRequest} from './phoneWidgetIdentity.mjs'
-import {defaultPhoneLayout,phoneWidgets} from './phoneWidgets/registry'
+import {changePhoneWidget,type PhoneWidgetRequest} from './phoneWidgetIdentity.mjs'
+import {phoneWidgets} from './phoneWidgets/registry'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import {confirmDialog} from './uiDialog'
+import {pushBackHandler} from './backStack.mjs'
 import {desktopItemKey,desktopPlayers,saveDesktopPlayers} from './phoneDesktopSharing.mjs'
 import {idbStateWarmed,readHeavyLocal,warmupIdbState,writeHeavyLocal,removeHeavyLocal} from './idbStateStore.mjs'
-import {applyMiniPhoneOperation,ensureAppItems,enterSpace,MINI_PHONE_KEY,MINI_PHONE_UPDATED,normalizeMiniPhone,SPACE_IDS,type MiniPhoneItem,type MiniPhoneState,type SpaceId} from './miniPhone.mjs'
+import {appRefOf,applyMiniPhoneOperation,ensureAppItems,enterSpace,MINI_PHONE_KEY,MINI_PHONE_UPDATED,normalizeMiniPhone,SPACE_IDS,type MiniPhoneItem,type MiniPhoneState,type SpaceId} from './miniPhone.mjs'
 import {openInAppBrowser} from './openWebPage.mjs'
 import './PhoneSpace.css'
 import {SugarJar} from './SugarJar'
@@ -22,7 +23,7 @@ import {PhoneObjectIcon} from './PhoneObjectIcon'
 export const PHONE_LAYOUT_UPDATED='qijian:phone-layout-updated'
 export function readPhoneLayout(person:string){
   // 小手机自定义桌面超阈值时 spill 进 IndexedDB，预热缓存同步可读。
-  const raw=readHeavyLocal(phoneLayoutKey(person));return raw?importPhoneLayout(raw,[],phoneWidgets):defaultPhoneLayout
+  const raw=readHeavyLocal(phoneLayoutKey(person));return raw?importPhoneLayout(raw,[],phoneWidgets):[]
 }
 export async function mountPhoneWidget(person:string,request:PhoneWidgetRequest,config?:unknown,game?:'gomoku',publish=true){
   // P0-3：预热未完成时布局可能只在 IndexedDB 里、同步读为空，禁止在
@@ -38,13 +39,13 @@ export async function mountPhoneWidget(person:string,request:PhoneWidgetRequest,
     }
   }
   const items=readPhoneLayout(person)
-  const result=changePhoneWidget(items,readOrder(person),request,config,game,phoneWidgets)
+  const result=changePhoneWidget(items,request,config,game,phoneWidgets)
   await writeHeavyLocal(phoneLayoutKey(person),serializePhoneLayoutForStorage(result.items))
   if(publish)window.dispatchEvent(new CustomEvent(PHONE_LAYOUT_UPDATED,{detail:person}))
   return result.id
 }
 export function usePhoneLayout(person:string){
-  const read=()=>{try{return readPhoneLayout(person)}catch{return defaultPhoneLayout}}
+  const read=()=>{try{return readPhoneLayout(person)}catch{return []}}
   const [snapshot,setSnapshot]=useState(()=>({person,items:read()}))
   useEffect(()=>{
     const update=()=>setSnapshot({person,items:read()})
@@ -61,8 +62,8 @@ export function usePhoneWidgetTitle(person:string,id:string|undefined){
   const item=usePhoneLayout(person).find(row=>row.id===id&&row.type==='custom')
   return item?titleOf(item):''
 }
-function widget(person:string,item:WidgetItem,onEvent?:WidgetBridge){
-  return phoneWidgets.custom.render?.({person,id:item.id,state:item.state,open:()=>{},setState:()=>{},onEvent})
+function widget(person:string,item:WidgetItem,onEvent?:WidgetBridge,shared=false,actor=person){
+  return phoneWidgets.custom.render?.({person,id:item.id,state:item.state,onEvent,shared,actor})
 }
 export function ChatWidget({person,id,expanded=false,onEvent}:{person:string;id:string;expanded?:boolean;onEvent?:WidgetBridge}){
   const item=usePhoneLayout(person).find(row=>row.id===id&&row.type==='custom')
@@ -86,19 +87,12 @@ export type PhoneSwitchInfo={owner:string;mode:'space'|'actor';inRoom:boolean}
 export type OpenPhoneApp={owner:string;id:string;title:string;builtin?:'sugar-jar'|'study'|'coread'|'candy'|'game-house'}
 type DesktopAssistant={id:string;name:string}
 type DesktopApp=OpenPhoneApp&{key:string;ownerName:string;item:WidgetItem}
-const orderKey=(person:string)=>phoneLayoutKey(person)+'.launcherOrder'
-function readOrder(person:string):string[]{
-  try{const value:unknown=JSON.parse(localStorage.getItem(orderKey(person))||'[]');return Array.isArray(value)?[...new Set(value.filter((id):id is string=>typeof id==='string').map(id=>/^builtin:(stars|garden|diary)$/.test(id)?'builtin:memory':id))]:[]}catch{return []}
-}
 function listDesktopApps(assistants:DesktopAssistant[]){
   return assistants.flatMap(({id:owner,name:ownerName})=>{
     try{
-      const items=readPhoneLayout(owner)
-      const rows=new Map(items.filter(row=>!row.hidden&&row.type==='custom').map(row=>[row.id,row]))
-      return phoneLauncherIds(items,readOrder(owner)).flatMap(id=>{
-        const item=rows.get(id)
-        return item?[{key:desktopItemKey(owner,id),owner,id,ownerName,item,title:titleOf(item)}]:[]
-      })
+      return readPhoneLayout(owner).filter(row=>!row.hidden&&row.type==='custom').map(item=>({
+        key:desktopItemKey(owner,item.id),owner,id:item.id,ownerName,item,title:titleOf(item)
+      }))
     }catch{return []}
   })
 }
@@ -107,9 +101,9 @@ export function resolveDesktopSlot(assistants:DesktopAssistant[],owner:string,sl
   // 槽位按自己房间 items 顺序数 widget/app 积木，不可误改另一位。
   const state=readMiniPhoneState(assistants)
   const space=Object.values(state.spaces).find(row=>row.assistantId===owner)
-  const app=(space?.items||[]).filter(item=>item.type==='widget'&&item.props.variant==='app')[slot-1]
+  const app=(space?.items||[]).map(appRefOf).filter((ref):ref is string=>!!ref)[slot-1]
   if(!app)throw Error('自己桌面上没有这个位置的应用')
-  return app.props.refId as string
+  return app
 }
 // ── 小手机多空间状态（IndexedDB 大镜像层，强制 indexed） ──────────────
 let migratingMiniPhone=false
@@ -166,15 +160,6 @@ export async function saveMiniPhoneState(state:MiniPhoneState){
   }
   await writeHeavyLocal(MINI_PHONE_KEY,JSON.stringify(state))
   window.dispatchEvent(new CustomEvent(MINI_PHONE_UPDATED))
-}
-// 助手改了自己桌面（挂组件/桌面工具）后点亮对应侧签呼吸微光。
-export async function markMiniPhoneDesktopUpdated(assistants:DesktopAssistant[],person:string){
-  const state=readMiniPhoneState(assistants)
-  const space=Object.values(state.spaces).find(row=>row.assistantId===person)
-  if(!space||space.id==='public')return
-  space.hasUnreadUpdate=true
-  space.lastUpdatedAt=new Date().toISOString()
-  await saveMiniPhoneState(state)
 }
 let phoneWriteTail:Promise<unknown>=Promise.resolve()
 function serializePhoneWrite<T>(job:()=>Promise<T>){
@@ -276,10 +261,12 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
       window.removeEventListener(MINI_PHONE_UPDATED,update);window.removeEventListener('storage',update);window.removeEventListener('qijian:mini-phone-error',writeError)}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[assistantsKey])
-  const ordered=listDesktopApps(assistants)
+  const apps=listDesktopApps(assistants)
+  const [sugarSection,setSugarSection]=useState<'mine'|'assistant'>('mine')
+  useEffect(()=>{if(selected?.builtin!=='sugar-jar')setSugarSection('mine')},[selected?.builtin])
   const available=assistants.map(row=>row.id)
   const names=new Map(assistants.map(row=>[row.id,row.name]))
-  const active=selected&&ordered.find(row=>row.owner===selected.owner&&row.id===selected.id)
+  const active=selected&&apps.find(row=>row.owner===selected.owner&&row.id===selected.id)
   const players=active?desktopPlayers(localStorage,active.owner,active.id,available):[]
   const actor=active&&(choice?.key===active.key&&players.includes(choice.actor)?choice.actor:active.owner)
   const space=mini.spaces[mini.activeSpaceId]
@@ -308,7 +295,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[active?.key,players.join('|'),assistantsKey])
   const owner=space.id==='public'?'':space.assistantId
-  const ownApps=owner?ordered.filter(app=>app.owner===owner):[]
+  const ownApps=owner?apps.filter(app=>app.owner===owner):[]
   const findItem=(list:MiniPhoneItem[],id:string):MiniPhoneItem|undefined=>{
     for(const item of list){
       if(item.id===id)return item
@@ -350,8 +337,22 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     const next={...readMiniPhoneState(assistants),openFolderId:id}
     persistMini(next)
   }
+  const containingFolder=(list:MiniPhoneItem[],id:string,parent:string|null=null):string|null|undefined=>{
+    for(const item of list){
+      if(item.id===id)return parent
+      if(item.type==='folder'){
+        const found=containingFolder(item.props.children||[],id,item.id)
+        if(found!==undefined)return found
+      }
+    }
+  }
+  const closeFolder=()=>setOpenFolder(openFolder?containingFolder(space.items,openFolder.id)??null:null)
+  useEffect(()=>{
+    if(!openFolder||selected)return
+    return pushBackHandler(()=>{closeFolder();return true})
+  },[openFolder?.id,selected,space,assistantsKey])
   async function toggleAudience(app:DesktopApp,shared:boolean){
-    if(shared&&!await confirmDialog({title:'让两位助手一起玩？',message:'只会共享这个应用的进度与互动，不会合并聊天、记忆或相册。',confirmLabel:'允许一起玩'}))return
+    if(shared&&!await confirmDialog({title:'让两位助手一起玩？',message:'五子棋继续共用棋局；自定义应用使用独立的共享进度，不读取或复制私人存档、聊天、记忆或相册。取消共享可回到原私人进度。',confirmLabel:'允许一起玩'}))return
     try{
       saveDesktopPlayers(localStorage,app.owner,app.id,available,shared)
       refresh(n=>n+1);setError('')
@@ -554,7 +555,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     <div className="mini-phone-stage">
       <div key={mini.activeSpaceId} className={'mini-space-canvas'+(selected?'':' phone-launcher-home')}
         data-space={mini.activeSpaceId} style={canvasStyle}>
-        {selected?.builtin==='sugar-jar'?<SugarJar key={selected.owner} owner={selected.owner} assistants={assistants} onOpenChat={onOpenCandyChat} messageExists={candyMessageExists} userName={userName}/>
+        {selected?.builtin==='sugar-jar'?<SugarJar key={selected.owner} section={sugarSection} onSectionChange={setSugarSection} owner={selected.owner} assistants={assistants} onOpenChat={onOpenCandyChat} messageExists={candyMessageExists} userName={userName}/>
         : selected?.builtin==='study'?<StudyRoom key={selected.owner} owner={selected.owner} assistants={assistants} userName={userName}/>
         : selected?.builtin==='coread'?<CoreadRoom assistants={assistants} userName={userName}/>
         : selected?.builtin==='game-house'?<GameHouse assistants={assistants} conversations={fishConversations} activeIds={fishActiveIds} onOpenChat={onOpenFishChat||(()=>{})} messageExists={fishMessageExists} onReply={onGameReply}/>
@@ -566,7 +567,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
               {players.length>1?'取消共享':'允许一起玩'}
             </button>}
           </div>
-          {widget(active.owner,active.item,bridge)}
+          {widget(active.owner,active.item,bridge,players.length>1,actor||active.owner)}
         </div>:<p role="status">这个互动组件已不可用。</p>
         : space.id==='public' ? <>
           <div ref={launcherScroll} className="phone-launcher-scroll mini-space-scroll"
@@ -595,10 +596,10 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
           </nav>
         </>}
         {openFolder&&!selected&&<div className="mini-folder-overlay" role="dialog" aria-label={'文件夹 '+openFolder.props.label}
-          onClick={event=>{if(event.target===event.currentTarget)setOpenFolder(null)}}>
+          onClick={event=>{if(event.target===event.currentTarget)closeFolder()}}>
           <div className="mini-folder-panel">
             <header><strong>{openFolder.props.emoji?openFolder.props.emoji+' ':''}{openFolder.props.label}</strong>
-              <button type="button" className="qj-action" aria-label="关闭文件夹" onClick={()=>setOpenFolder(null)}>关闭</button></header>
+              <button type="button" className="qj-action" aria-label="关闭文件夹" onClick={closeFolder}>关闭</button></header>
             {folderChildren.length?<div className="mini-canvas-grid mini-folder-grid">
               {folderChildren.map(renderItem)}
             </div>:<p>文件夹是空的。</p>}

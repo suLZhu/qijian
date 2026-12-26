@@ -187,8 +187,8 @@ test('P2 游戏回复关思考（含 MiMo），400 去参重试',()=>{
   assert.deepEqual(noThinkingParams('deepseek-chat'),{thinking:{type:'disabled'}})
   assert.deepEqual(noThinkingParams('mimo-v2-pro'),{thinking:{type:'disabled'}})
   const app=src('App.tsx')
-  const game=app.slice(app.indexOf('const replyInGame:GameReply='),app.indexOf('const autonomousModelRef='))
-  assert.match(game,/noThinkingParams\(gameModel\.model/)
+  const game=app.slice(app.indexOf('async function requestInteractiveReply('),app.indexOf('const replyInGame:GameReply='))
+  assert.match(game,/noThinkingParams\(model\.model/)
   assert.match(game,/response\.status===400&&Object\.keys\(thinkingOff\)\.length/)
 })
 

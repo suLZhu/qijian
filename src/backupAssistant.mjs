@@ -1,7 +1,7 @@
 import {readChatStorage} from './largeChatStore.mjs'
 import {readHeavyLocal} from './idbStateStore.mjs'
 import {phoneLayoutKey} from './phoneGrid.mjs'
-import {widgetStorageKey} from './widgetContext.mjs'
+import {sharedWidgetStorageId,widgetStorageKey} from './widgetContext.mjs'
 import {CANDY_KEY} from './candyCabinet.mjs'
 import {isChatComponentKey} from './backups.mjs'
 // Project a backup by stable assistant ID, never by its displayed name.
@@ -157,8 +157,10 @@ function scopeChatComponents(source,id,widgetIds){
     if(items.length)out[layoutKey]=JSON.stringify({...doc,items})
   }
   for(const widgetId of widgetIds){
-    const key=widgetStorageKey(id,widgetId)
-    for(const candidate of [key,key+'.interactive-state'])if(typeof source[candidate]==='string')out[candidate]=source[candidate]
+    for(const scopeId of [widgetId,sharedWidgetStorageId(widgetId)]){
+      const key=widgetStorageKey(id,scopeId)
+      for(const candidate of [key,key+'.interactive-state'])if(typeof source[candidate]==='string')out[candidate]=source[candidate]
+    }
   }
   return out
 }

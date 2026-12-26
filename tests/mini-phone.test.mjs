@@ -85,10 +85,11 @@ test('upsert all block types, reorder, folder children',()=>{
  const folderId=up({type:'folder',size:'1x1',props:{label:'小角落',emoji:'🗂',children:[{id:'c1',type:'note',size:'2x1',props:{text:'藏起来的'}}]}})
  assert.equal(state.spaces.space_1.items.length,5)
  assert.equal(state.spaces.space_1.items.find(i=>i.id===folderId).props.children[0].props.text,'藏起来的')
- // 更新同一 id 不新增；非法动作降为 none
- up({id:iconId,type:'icon',size:'1x1',props:{label:'打给他',emoji:'📞',action:{kind:'url',target:'javascript:x'}}})
+ // 更新同一 id 不新增；非法动作拒绝而非假成功。
+ assert.throws(()=>up({id:iconId,type:'icon',size:'1x1',props:{label:'打给他',emoji:'📞',action:{kind:'url',target:'javascript:x'}}}),/不支持的图标路线/)
+ up({id:iconId,type:'icon',size:'1x1',props:{label:'打给他',emoji:'📞',action:{kind:'builtin',target:'phone-call'}}})
  assert.equal(state.spaces.space_1.items.length,5)
- assert.equal(state.spaces.space_1.items[0].props.action.kind,'none')
+ assert.equal(state.spaces.space_1.items[0].props.action.kind,'builtin')
  const ids=state.spaces.space_1.items.map(i=>i.id).reverse()
  state=applyMiniPhoneOperation(state,'yan',{operation:'reorder_items',ids}).state
  assert.deepEqual(state.spaces.space_1.items.map(i=>i.id),ids)
@@ -137,4 +138,36 @@ test('219 无图标积木自动生成占位，widget app 无 refId 降级生成'
  const emojiState=applyMiniPhoneOperation(state,'yan',{operation:'upsert_item',item:{type:'widget',props:{title:'月亮',emoji:'🌙'}}}).state
  assert.equal(emojiState.spaces.space_1.items[0].props.emoji,'🌙')
  assert.throws(()=>applyMiniPhoneOperation(state,'yan',{operation:'upsert_item',item:{type:'photo',props:{caption:'无图'}}}),/photo 需要 image/)
+})
+
+
+test('回读保住旧版多级文件夹，新建再套文件夹明确拒绝而非静默丢便签',()=>{
+ const note={id:'note',type:'note',props:{text:'保住我'}}
+ const folder=(id,children)=>({id,type:'folder',props:{children}})
+ const old=normalizeMiniPhone(null,people)
+ old.spaces.space_1.items=[folder('a',[folder('b',[folder('c',[note])])])]
+ const read=normalizeMiniPhone(JSON.stringify(old),people)
+ assert.equal(read.spaces.space_1.items[0].props.children[0].props.children[0].props.children[0].props.text,'保住我')
+ const fresh=applyMiniPhoneOperation(normalizeMiniPhone(null,people),'yan',{operation:'upsert_item',item:folder('a',[])}).state
+ assert.throws(()=>applyMiniPhoneOperation(fresh,'yan',{operation:'upsert_item',folderId:'a',item:folder('b',[folder('c',[note])])}),/文件夹/)
+ assert.equal(fresh.spaces.space_1.items[0].props.children.length,0)
+ assert.throws(()=>applyMiniPhoneOperation(fresh,'yan',{operation:'upsert_item',item:folder('x',[{...note},{...note}])}),/编号重复/)
+})
+test('同一应用的 icon.action 是已有入口，迁移不会再挂重复项；移回顶层真恢复',()=>{
+ const widgets=[{id:'w1',title:'真正的标题',emoji:'🧩'}]
+ const alias={id:'alias',type:'icon',props:{label:'我的专属图标',action:{kind:'app',target:'w1'}}}
+ let state=applyMiniPhoneOperation(normalizeMiniPhone(null,people),'yan',{operation:'upsert_item',item:alias},{widgets}).state
+ ensureAppItems(state,'yan',widgets)
+ assert.equal(state.spaces.space_1.items.length,1)
+ assert.equal(state.spaces.space_1.items[0].props.label,'我的专属图标')
+ assert.throws(()=>applyMiniPhoneOperation(state,'yan',{operation:'upsert_item',item:{id:'duplicate',type:'widget',props:{variant:'app',refId:'w1'}}},{widgets}),/已有图标/)
+ state.spaces.space_1.items.push({id:'app-w1',type:'widget',size:'1x1',props:{variant:'app',refId:'w1',title:'自动重复'}})
+ state=normalizeMiniPhone(JSON.stringify(state),people)
+ assert.deepEqual(state.spaces.space_1.items.map(row=>row.id),['alias'])
+ state=applyMiniPhoneOperation(state,'yan',{operation:'remove_item',id:'alias'},{widgets}).state
+ const moved=applyMiniPhoneOperation(state,'yan',{operation:'move_item',refId:'w1',folderId:null},{widgets})
+ assert.equal(moved.changed,true)
+ assert.equal(moved.state.spaces.space_1.items[0].props.title,'真正的标题')
+ assert.equal(normalizeMiniPhone(JSON.stringify(moved.state),people).spaces.space_1.items[0].props.refId,'w1')
+ assert.throws(()=>applyMiniPhoneOperation(state,'yan',{operation:'upsert_item',item:{type:'icon',props:{action:{kind:'builtin',target:'bogus'}}}},{widgets}),/不支持的图标路线/)
 })

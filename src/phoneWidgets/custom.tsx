@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
-import {handleWidgetRequest,readWidgetInitialState,widgetStorageKey} from '../widgetContext.mjs'
+import {handleWidgetRequest,readWidgetInitialState,sharedWidgetStorageId,widgetStorageKey} from '../widgetContext.mjs'
 import {normalizeSandboxConfig} from '../sandboxCard.mjs'
 import {normalizeWidgetCommand,normalizeWidgetState,runWidgetJob,type WidgetBridge,type WidgetEventKind,type WidgetJson,type WidgetUpdateCommand} from '../phoneWidgetBridge.mjs'
 import {centralSet} from '../centralWriteGate.mjs'
@@ -20,18 +20,19 @@ function readInteraction(key:string,config:string):CachedInteraction|null{
     return {config,opened:true,at:value.at,command:normalizeWidgetCommand(value.command,'custom')||undefined}
   }catch{return null}
 }
-const readInitialState=(person:string,id:string)=>readWidgetInitialState(localStorage,person,id)
 
-type WidgetProps={person:string;id:string;state:Record<string,unknown>;onEvent?:WidgetBridge}
+type WidgetProps={person:string;id:string;state:Record<string,unknown>;onEvent?:WidgetBridge;shared?:boolean;actor?:string}
 export function CustomSandboxWidget(props:WidgetProps){
   // Two assistants may have identical component IDs and config. Never reuse
   // the same card (with its old context) across either scope boundary.
-  return <WidgetFrame key={JSON.stringify([props.person,props.id])} {...props}/>
+  return <WidgetFrame key={JSON.stringify([props.person,props.id,!!props.shared,props.actor])} {...props}/>
 }
-function WidgetFrame({person,id,state,onEvent}:WidgetProps){
+function WidgetFrame({person,id,state,onEvent,shared=false}:WidgetProps){
   const callback=useRef(onEvent)
   callback.current=onEvent
-  const key=widgetStorageKey(person,id)
+  // IDs of mounted widgets cannot contain ':', so this bucket cannot alias an existing private app.
+  const storeId=shared?sharedWidgetStorageId(id):id
+  const key=widgetStorageKey(person,storeId)
   const interactiveGrantKey=key+'.interactive.grant',runtimeKey=key+'.interactive-state'
   const configKey=JSON.stringify(normalizeSandboxConfig(state.config))
   const config=useMemo(()=>normalizeSandboxConfig(JSON.parse(configKey)),[configKey])
@@ -39,20 +40,22 @@ function WidgetFrame({person,id,state,onEvent}:WidgetProps){
   const canInteract=config.realtime===true&&!!onEvent
   const interactive=canInteract&&interactiveGrant===configKey
   const sessionId=useMemo(()=>crypto.randomUUID(),[configKey])
-  const initialState=useMemo(()=>readInitialState(person,id),[person,id,configKey])
+  const initialState=useMemo(()=>readWidgetInitialState(localStorage,person,storeId),[person,storeId,configKey])
+  const [error,setError]=useState('')
   const [commands,setCommands]=useState<WidgetUpdateCommand[]>([])
   const seenCommandAtRef=useRef(0)
   const seenRef=useRef(new Set<string>())
   const receivedRef=useRef(0)
   const lastUserActionRef=useRef(0)
   const inFlightRef=useRef(0)
-  const sharedContextRef=useRef<ReturnType<typeof handleWidgetRequest>|undefined>(undefined)
+  const contextRequestRef=useRef<ReturnType<typeof handleWidgetRequest>|undefined>(undefined)
   const nextTime=()=>requestClock=Math.max(Date.now(),requestClock+1)
 
   const relay=(kind:WidgetEventKind,action:string|undefined,value:WidgetJson,sequence:string)=>{
     const bridge=callback.current
     if(!bridge||!interactive||readGrant(interactiveGrantKey)!==configKey)return
     const at=nextTime()
+    setError('')
     void runWidgetJob(runtimeKey+':'+kind,async()=>{
       if(readGrant(interactiveGrantKey)!==configKey)return
       const controller=new AbortController()
@@ -62,15 +65,16 @@ function WidgetFrame({person,id,state,onEvent}:WidgetProps){
       let timeout:ReturnType<typeof setTimeout>|undefined
       try{
         const expires=new Promise<never>((_,reject)=>{
-          timeout=setTimeout(()=>controller.abort(Error('微件互动等待超时')),12000)
+          timeout=setTimeout(()=>controller.abort(Error('微件互动等待超时')),45000)
           controller.signal.addEventListener('abort',()=>reject(controller.signal.reason),{once:true})
         })
-        const response=await Promise.race([bridge({kind,game:'custom',person,widgetId:id,sessionId,eventId:sessionId+':'+sequence,action,state:value},controller.signal),expires])
+        const response=await Promise.race([bridge({kind,game:'custom',person,widgetId:id,shared,sessionId,eventId:sessionId+':'+sequence,action,state:value},controller.signal),expires])
         if(readGrant(interactiveGrantKey)!==configKey||controller.signal.aborted)return
         const next=normalizeWidgetCommand(response,'custom')
+        if(!next)throw Error('助手没有返回有效互动回复，请再试一次')
         const previous=readInteraction(runtimeKey,configKey)
         if(previous&&previous.at>at)return
-        centralSet(localStorage,runtimeKey,JSON.stringify({config:configKey,opened:true,at,command:next||previous?.command}))
+        centralSet(localStorage,runtimeKey,JSON.stringify({config:configKey,opened:true,at,command:next}))
         if(next){
           seenCommandAtRef.current=Math.max(seenCommandAtRef.current,at)
           setCommands(old=>[...old,next])
@@ -81,7 +85,7 @@ function WidgetFrame({person,id,state,onEvent}:WidgetProps){
         current.delete(controller)
         if(!current.size)requests.delete(runtimeKey)
       }
-    }).catch(()=>{})
+    }).catch(error=>{if(readGrant(interactiveGrantKey)===configKey)setError(error instanceof Error?error.message:'微件互动失败，请重试')})
   }
   const relayRef=useRef(relay)
   relayRef.current=relay
@@ -111,10 +115,10 @@ function WidgetFrame({person,id,state,onEvent}:WidgetProps){
       onRequest={(op,requestKey,value)=>{
         if(inFlightRef.current>=8)return Promise.reject(Error('微件请求太多，请稍后重试'))
         inFlightRef.current++
-        const work=op==='context'
-          ?(sharedContextRef.current??=handleWidgetRequest({op,key:requestKey,value},{person,id,approved:true})
-              .finally(()=>{sharedContextRef.current=undefined}))
-          :handleWidgetRequest({op,key:requestKey,value},{person,id,approved:true})
+        const work=op==='context'&&!shared
+          ?(contextRequestRef.current??=handleWidgetRequest({op,key:requestKey,value},{person,id:storeId,approved:true})
+              .finally(()=>{contextRequestRef.current=undefined}))
+          :handleWidgetRequest({op,key:requestKey,value},{person,id:storeId,approved:!shared})
         return work.finally(()=>{inFlightRef.current--})
       }}
       onRealtime={message=>{
@@ -134,6 +138,7 @@ function WidgetFrame({person,id,state,onEvent}:WidgetProps){
         if(message.event==='user_action')lastUserActionRef.current=now
         relay(message.event as WidgetEventKind,message.action,value,'click:'+click)
       }}/>
+    {error&&<p role="alert">{error}</p>}
     {canInteract&&<label><input type="checkbox" checked={interactive} onChange={event=>{
       try{
         const enabled=event.target.checked

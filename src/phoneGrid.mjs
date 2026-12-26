@@ -35,19 +35,6 @@ export function arrangePhoneLayout(items,registry) {
   })
 }
 
-export function editPhoneLayout(items,id,patch,registry) {
-  const index=items.findIndex(item=>item.id===id)
-  if(index<0)throw Error('组件不存在')
-  const item={...items[index],...patch}
-  if(!Object.hasOwn(PHONE_SIZES,item.size))throw Error('组件尺寸无效')
-  const [w,h]=PHONE_SIZES[item.size]
-  item.x=Math.min(4-w,item.x)
-  item.y=Math.min(ROWS-h,item.y)
-  const placed=arrangePhoneLayout([item,...items.filter(old=>old.id!==id)],registry)
-  const byId=new Map(placed.map(row=>[row.id,row]))
-  return items.map(row=>byId.get(row.id))
-}
-
 export function phoneLayoutJSON(items,kind='desktop') {
   return JSON.stringify({schemaVersion:1,kind,items},null,2)
 }

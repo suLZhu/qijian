@@ -8,6 +8,8 @@ import { readDreamDashboard } from './dreamStore.mjs'
 import { listAlbum } from './albumStore.mjs'
 import {centralSet,centralRemove,centralAssertNoLeftover} from './centralWriteGate.mjs'
 
+// Mounted widget IDs never contain ':'. Shared state is a separate, non-private scope of the same store.
+export const sharedWidgetStorageId=id=>id+':shared'
 export const widgetStorageKey=(person,id,partition)=>'ai-home.widgetContext.'+encodeURIComponent(JSON.stringify([...memoryScope(person,partition),id]))
 const safeKey=key=>typeof key==='string'&&/^[a-zA-Z0-9_-]{1,40}$/.test(key)&&!['__proto__','constructor','prototype'].includes(key)
 
@@ -28,7 +30,7 @@ export async function readWidgetContext(person,partition){
   const latestDream=dashboard?.notes.find(row=>row.nonFactual===true&&!isPrivateMemory(row)&&!hasPrivateMemorySource(row,conversations))
   return {
     emotion:normalizeEmotionState(emotion),
-    memories:memories.filter(row=>row.state==='current'&&row.level!=='L3'&&typeof row.summary==='string'&&row.summary.trim())
+    memories:memories.filter(row=>row.state==='current'&&row.level!=='L3'&&!isPrivateMemory(row)&&!hasPrivateMemorySource(row,conversations)&&typeof row.summary==='string'&&row.summary.trim())
       .sort((a,b)=>(b.updatedAtMs||0)-(a.updatedAtMs||0)).slice(0,5).map(row=>row.summary.trim().slice(0,240)),
     dream:typeof latestDream?.summary==='string'?{summary:latestDream.summary.slice(0,240),nonFactual:true}:null,
   }

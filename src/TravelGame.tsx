@@ -1,3 +1,4 @@
+import {pushBackHandler} from './backStack.mjs'
 import {useEffect,useRef,useState} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {
@@ -63,6 +64,11 @@ export function TravelGame({assistants,onReply,onBack}:GameModuleProps){
     setNotice('未完成的回复已暂停，回来后可以重试。')
   }
   function back(){if(running.current)stop();onBack()}
+  useEffect(()=>pushBackHandler(()=>{
+    if(importing){setImporting(false);return true}
+    if(page!=='trip'){selectPage('trip');return true}
+    back();return true
+  }),[page,importing,onBack])
   function selectPage(next:typeof page){if(running.current)stop();setPage(next);setError('');setNotice('')}
   async function requestReplies(tripId:string,turnId:string){
     if(!onReply||running.current||!alive.current)return

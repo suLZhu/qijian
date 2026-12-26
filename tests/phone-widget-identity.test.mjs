@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {changePhoneWidget,phoneLauncherIds} from '../src/phoneWidgetIdentity.mjs'
+import {changePhoneWidget} from '../src/phoneWidgetIdentity.mjs'
 import {arrangePhoneLayout,phoneLayoutKey,importPhoneLayout,serializePhoneLayoutForStorage} from '../src/phoneGrid.mjs'
 import {normalizeSandboxConfig} from '../src/sandboxCard.mjs'
 import {hasMeaningfulWidgetHtml,isGomokuTitle,widgetRenderKind} from '../src/phoneWidgets/gomoku.mjs'
@@ -26,8 +26,7 @@ const records=()=>arrangePhoneLayout([
   stub('bb','纸牌',{item:{x:0,y:17,size:'4×4'}}),
   stub('cc','隐形棋盘',{state:{game:'gomoku',config:undefined},item:{x:0,y:6,hidden:true}}),
 ],registry)
-const order=['bb','builtin:memory','missing','aa','cc','bb']
-const change=(items,request,config,game,makeId=()=>assert.fail('不该分配新编号'))=>changePhoneWidget(items,order,request,config,game,registry,makeId)
+const change=(items,request,config,game,makeId=()=>assert.fail('不该分配新编号'))=>changePhoneWidget(items,request,config,game,registry,makeId)
 
 test('按编号原位更新并改名：位置、尺寸、隐显、嵌入编号、状态存储不变',()=>{
   const before=records()
@@ -50,13 +49,11 @@ test('按编号原位更新并改名：位置、尺寸、隐显、嵌入编号�
 
 test('用桌面位置或唯一完全匹配名称更新；无效、越界和冲突目标拒绝写入',()=>{
   const items=records()
-  assert.deepEqual(phoneLauncherIds(items,order),['bb','builtin:memory','aa','builtin:dream','builtin:album'])
-  assert.deepEqual(phoneLauncherIds(items),['builtin:memory','builtin:dream','builtin:album','aa','bb'])
-  assert.equal(change(items,{operation:'update',slot:1,title:'新纸牌'}).id,'bb')
+  assert.equal(change(items,{operation:'update',id:'bb',title:'新纸牌'}).id,'bb')
   assert.equal(change(items,{operation:'update',name:'便签',title:'新便签'}).id,'aa')
   assert.equal(change(items,{title:'便签'}, {realtime:false}).items[1].state.config.realtime,undefined)
   assert.equal(change(items,{operation:'update',id:'cc',title:'新棋盘'}).items[3].hidden,true)
-  assert.throws(()=>change(items,{operation:'update',id:'aa',slot:1}),/不同图标/)
+  assert.throws(()=>change(items,{operation:'update',id:'aa',slot:1}),/当前房间/)
   assert.throws(()=>change(items,{operation:'update',id:'aa',name:'纸牌'}),/不一致/)
   for(const slot of [0,2,9,-1,1.5,NaN])assert.throws(()=>change(items,{operation:'update',slot}),/位置/)
   assert.throws(()=>change(items,{operation:'update',id:'memory'}),/当前助手没有/)
@@ -124,7 +121,7 @@ test('224 create 空定位占位放行：空 id/name + slot:1 建五子棋成功
   assert.equal(html.items.at(-1).state.title,'占位组件')
   // 非空 id 仍拦（防把更新误写成新建），更新定位照常
   assert.throws(()=>change(before,{operation:'create',id:'bb',title:'误新建'},{html:'<b>x</b>'}),/不可指定/)
-  assert.equal(change(before,{operation:'update',slot:1,title:'新纸牌'}).id,'bb')
+  assert.equal(change(before,{operation:'update',id:'bb',title:'新纸牌'}).id,'bb')
 })
 
 test('225 第23条：账本（标题含五子棋、带 html）与五子棋各开各的，往返不串',()=>{
@@ -153,10 +150,10 @@ test('先棋后账本不串台：误带 game 的账本按内容建，交替/第�
   let n=0;const makeId=()=>'w'+(++n)
   let items=arrangePhoneLayout([{id:'memory',type:'memory',size:'1×1',hidden:false,x:0,y:0,state:{}}],registry)
   // 1) 先建五子棋
-  let r=changePhoneWidget(items,[],{operation:'create',title:'五子棋'},undefined,'gomoku',registry,makeId)
+  let r=changePhoneWidget(items,{operation:'create',title:'五子棋'},undefined,'gomoku',registry,makeId)
   items=r.items;const gomokuId=r.id
   // 2) 再建账本，模型误带 game=gomoku（存量形态）：内容必须赢
-  r=changePhoneWidget(items,[],{operation:'create',title:'奶油森林绿复古小账本'},{html:ledgerHtml},'gomoku',registry,makeId)
+  r=changePhoneWidget(items,{operation:'create',title:'奶油森林绿复古小账本'},{html:ledgerHtml},'gomoku',registry,makeId)
   items=r.items;const ledgerId=r.id
   assert.notEqual(ledgerId,gomokuId)
   const byId=id=>items.find(row=>row.id===id)
@@ -165,7 +162,7 @@ test('先棋后账本不串台：误带 game 的账本按内容建，交替/第�
   assert.equal(byId(ledgerId).state.config.html,ledgerHtml)
   assert.equal(byId(ledgerId).state.game,undefined)
   // 3) 第三个独立组件
-  r=changePhoneWidget(items,[],{operation:'create',title:'心情打卡'},{html:'<button>打卡</button><p>今天也要好好生活呀，慢慢来。</p>'},undefined,registry,makeId)
+  r=changePhoneWidget(items,{operation:'create',title:'心情打卡'},{html:'<button>打卡</button><p>今天也要好好生活呀，慢慢来。</p>'},undefined,registry,makeId)
   items=r.items;const thirdId=r.id
   // 4) 任意顺序交替打开（渲染分派）不串
   for(const [id,kind] of [[ledgerId,'custom'],[gomokuId,'gomoku'],[thirdId,'custom'],[ledgerId,'custom'],[gomokuId,'gomoku']])
@@ -198,7 +195,7 @@ test('存量串台恢复：带 game 标记的账本按内容渲染，更新 HTML
     {id:'ledger-stock',type:'custom',size:'2×2',hidden:false,x:0,y:0,state:{title:'奶油森林绿复古小账本',game:'gomoku'}},
   ],registry)
   const key=widgetStorageKey('assistant-a','ledger-stock')
-  const r=changePhoneWidget(swallowed,[],{operation:'update',id:'ledger-stock'},{html:ledgerHtml},'gomoku',registry)
+  const r=changePhoneWidget(swallowed,{operation:'update',id:'ledger-stock'},{html:ledgerHtml},'gomoku',registry)
   assert.equal(r.id,'ledger-stock')
   assert.equal(widgetStorageKey('assistant-a',r.id),key)
   assert.equal(widgetRenderKind(byId(r.items,'ledger-stock').state),'custom')
@@ -216,9 +213,9 @@ test('存量串台恢复：带 game 标记的账本按内容渲染，更新 HTML
     {id:'ledger-broken',type:'custom',size:'2×2',hidden:false,x:0,y:0,state:{title:'阿懒的小账本',game:'gomoku'}},
   ],registry)
   assert.equal(widgetRenderKind(byId(brokenStock,'ledger-broken').state),'broken')
-  const repaired=changePhoneWidget(brokenStock,[],{operation:'update',id:'ledger-broken'},{html:ledgerHtml},undefined,registry)
+  const repaired=changePhoneWidget(brokenStock,{operation:'update',id:'ledger-broken'},{html:ledgerHtml},undefined,registry)
   assert.equal(widgetRenderKind(byId(repaired.items,'ledger-broken').state),'custom')
   assert.equal(byId(repaired.items,'ledger-broken').state.game,undefined)
   // 占位 HTML 更新棋盘仍被拦，不误转
-  assert.throws(()=>changePhoneWidget(items,[],{operation:'update',id:'board-stock'},{html:'黑棋'},undefined,registry),/不接受网页代码/)
+  assert.throws(()=>changePhoneWidget(items,{operation:'update',id:'board-stock'},{html:'黑棋'},undefined,registry),/不接受网页代码/)
 })

@@ -117,6 +117,7 @@ function reportFinish(key:string,person:string,id:string,game:Game,onEvent:Widge
       if(delay)await new Promise(resolve=>setTimeout(resolve,delay))
       try{
         const command=normalizeWidgetCommand(await request(onEvent,event),'gomoku')
+        if(command?.type!=='gomoku_comment')throw Error('助手未返回赛后点评')
         // Keep the finish ID stable across retries even if the user starts a
         // new game before memory I/O completes.
         updateCurrent(key,game,{finishReported:true,...(command?.type==='gomoku_comment'?{comment:command.comment}:{})})

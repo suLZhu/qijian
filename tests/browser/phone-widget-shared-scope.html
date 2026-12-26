@@ -1,0 +1,29 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><script type="module">
+import '/src/index.css'
+import React from 'react'
+import App from '/src/App.tsx'
+import {createRoot} from 'react-dom/client'
+import {phoneLayoutKey} from '/src/phoneGrid.mjs'
+import {migrateLegacyToCore} from '/src/memoryCore.mjs'
+import {saveCoreState} from '/src/memoryCoreStore.mjs'
+const a='assistant-yanweixi',b='assistant-yanshuo',endpoint='https://widgets.fixture.invalid/v1'
+const at=new Date().toISOString()
+const sample='FIXTURE_OWNER_A_ONLY_78343'
+const seed={assistants:[{id:a,name:'甲助手',createdAt:at},{id:b,name:'乙助手',createdAt:at}],conversations:{[a]:[{id:'a-chat',title:'甲窗',updatedAt:at,messages:[]}],[b]:[{id:'b-chat',title:'乙窗',updatedAt:at,messages:[]}]},activeConversationIds:{[a]:'a-chat',[b]:'b-chat'},modelConfig:{[a]:{endpoint,model:'mock-a'},[b]:{endpoint,model:'mock-b'}},apiKey:{[a]:'fixture-a',[b]:'fixture-b'},chatDisplay:{toolsEnabled:false,historyMode:'lean',timeEnabled:false}}
+for(const [k,v] of Object.entries(seed))localStorage.setItem('ai-home.'+k,JSON.stringify(v))
+saveCoreState(a,migrateLegacyToCore({entries:[{id:'probe',content:sample,summary:sample,lifecycle:'active',createdAt:at}]}).state)
+localStorage.setItem(phoneLayoutKey(a),JSON.stringify({schemaVersion:1,kind:'desktop',items:[{id:'probe-card',type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{title:'测试互动卡',config:{realtime:true,html:'<button data-action="probe">测试互动</button><p data-output="message"></p>',js:"qijian.onAction(async(action,fields,emit)=>{let c=null;try{c=await qijian.context();await qijian.set('privateProbe',c.memories)}catch{}; const old=await qijian.get('privateProbe');emit('user_action',{sample:c?.memories??null,old})})"}}}]}))
+window.audit={calls:[],rejectB:false,fail:false}
+const real=window.fetch
+window.fetch=async(url,init)=>{
+ if(new URL(String(url),location.href).origin===location.origin)return real(url,init)
+ if(String(url)!==endpoint+'/chat/completions')return Promise.reject(Error('fixture blocks external requests'))
+ const body=JSON.parse(init.body);const rejected=body.model==='mock-b'&&(!body.stream||window.audit.fail)
+ window.audit.calls.push({model:body.model,raw:JSON.stringify(body),stream:body.stream,status:rejected?400:200})
+ if(rejected)return Response.json({error:{message:'fixture requires streaming'}},{status:400})
+ const content=JSON.stringify({type:'widget_update',key:'message',value:'测试回执'})
+ if(body.model==='mock-b')return new Response('data: '+JSON.stringify({choices:[{delta:{content},finish_reason:null}]})+'\n\ndata: '+JSON.stringify({choices:[{delta:{},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}})
+ return Response.json({choices:[{finish_reason:'stop',message:{content}}]})
+}
+createRoot(document.querySelector('#app')).render(React.createElement(App))
+</script></body></html>

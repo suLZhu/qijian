@@ -22,13 +22,15 @@ const newCard=():SugarCardInput=>({title:'',source:'',kind:'code'})
 const kindLabel=(card:SugarCard)=>card.kind==='html'?'HTML 动画'
   :card.kind==='text'?'文字':(card.language?card.language+' 代码':'代码片段')
 
-export function SugarJar({owner,assistants,onOpenChat,messageExists,userName='我'}:{
-  owner:string;assistants:Assistant[];userName?:string
+export function SugarJar({owner,assistants,onOpenChat,messageExists,userName='我',section:controlledSection,onSectionChange}:{
+  owner:string;assistants:Assistant[];userName?:string;section?:'mine'|'assistant';onSectionChange?:(section:'mine'|'assistant')=>void
   onOpenChat?:(target:CandyChatTarget)=>void
   messageExists?:(target:CandyChatTarget)=>boolean
 }){
   const selected=owner
-  const [section,setSection]=useState<'mine'|'assistant'>('mine')
+  const [localSection,setLocalSection]=useState<'mine'|'assistant'>('mine')
+  const section=controlledSection??localSection
+  const setSection=onSectionChange??setLocalSection
   const [open,setOpen]=useState<string|null>(null)
   const [draft,setDraft]=useState<SugarCardInput|null>(null)
   const [notice,setNotice]=useState('')

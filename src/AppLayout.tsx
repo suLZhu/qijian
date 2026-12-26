@@ -747,11 +747,15 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   },[view,animateRootSwipe])
   function openPhoneApp(app:PhoneBuiltin,owner?:string){
     // 私人房间底部五入口按房间主人打开（串门时进的是他的聊天/记忆）。
-    if(owner&&owner!==person)setPerson(owner)
+    const target=owner||person
     if(app==='messages'){
-      if(!activeConversation) {if(props.onCreateConversation)props.onCreateConversation();else setPerson(person)}
-      go('chat');return
+      const live=(data.conversations[target]||[]).filter(c=>!c.archived)
+      const current=live.find(c=>c.id===data.activeIds[target])||live[0]
+      if(current)openAssistantChat(target,current.id)
+      else createAssistantChat(target)
+      return
     }
+    if(target!==person)setPerson(target)
     if(app==='album'||app==='phone-call'){go(app);return}
     memorySpaceReturn.current='phone';setMemoryTab(app);go('memory-space')
   }

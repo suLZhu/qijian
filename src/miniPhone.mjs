@@ -50,7 +50,7 @@ function cleanAction(raw) {
   if (kind === 'none') target = ''
   return { kind, target }
 }
-function cleanProps(type, rawProps, flat, depth) {
+function cleanProps(type, rawProps, flat) {
   const p = { ...(flat || {}), ...(rawProps && typeof rawProps === 'object' ? rawProps : {}) }
   if (type === 'icon') return {
     label: str(p.label ?? p.title ?? p.name, 40),
@@ -63,8 +63,8 @@ function cleanProps(type, rawProps, flat, depth) {
     label: str(p.label ?? p.title ?? p.name, 40) || '文件夹',
     emoji: str(p.emoji ?? p.icon, 8) || '🗂',
     image: imageUrl(p.image),
-    children: depth < 2 && Array.isArray(p.children)
-      ? p.children.map(child => cleanItem(child, depth + 1)).filter(Boolean).slice(0, MAX_ITEMS) : [],
+    children: Array.isArray(p.children)
+      ? p.children.map(child => cleanItem(child)).filter(Boolean) : [],
   }
   if (type === 'note') return {
     title: str(p.title ?? p.label, 40),
@@ -93,13 +93,13 @@ function cleanProps(type, rawProps, flat, depth) {
     refId: str(p.refId, 80),
   }
 }
-function cleanItem(raw, depth = 0) {
+function cleanItem(raw) {
   if (!raw || typeof raw !== 'object') return null
   const type = ITEM_TYPES.includes(raw.type) ? raw.type
     : ITEM_TYPES.includes(raw.kind) ? raw.kind : null
   const id = str(raw.id, 80)
   if (!type || !id) return null
-  const props = cleanProps(type, raw.props, raw, depth)
+  const props = cleanProps(type, raw.props, raw)
   if (type === 'photo' && !props.image) return null
   return { id, type, size: cleanSize(raw.size, type), props, _folderId: str(raw.folderId, 80) || null }
 }
@@ -109,7 +109,7 @@ function stripInternal(item) {
   return rest
 }
 function cleanItems(rawItems) {
-  const items = (Array.isArray(rawItems) ? rawItems : []).map(item => cleanItem(item)).filter(Boolean).slice(0, MAX_ITEMS)
+  const items = (Array.isArray(rawItems) ? rawItems : []).map(item => cleanItem(item)).filter(Boolean)
   // 旧 folderId 子项迁进文件夹 props.children，不丢。
   const folders = new Map(items.filter(item => item.type === 'folder').map(item => [item.id, item]))
   const top = []
@@ -125,7 +125,19 @@ function cleanItems(rawItems) {
     if (item.type === 'folder') item.props.children = dedupe(item.props.children)
     return true
   })
-  return dedupe(top).map(stripInternal)
+  // 旧迁移曾忽略 icon.action，自动再挂 app-<id>。只收掉这个可识别
+  // 的自动重复图标；保留明确自定义的图标、应用定义及所有运行存档。
+  const aliases=new Set()
+  const collect=list=>list.forEach(row=>{
+    if(row.type==='icon'&&row.props.action?.kind==='app')aliases.add(row.props.action.target)
+    if(row.type==='folder')collect(row.props.children)
+  })
+  collect(top)
+  const removeGenerated=list=>list.filter(row=>{
+    if(row.type==='folder')row.props.children=removeGenerated(row.props.children)
+    return !(row.type==='widget'&&row.props.variant==='app'&&row.id==='app-'+row.props.refId&&aliases.has(row.props.refId))
+  })
+  return dedupe(removeGenerated(top)).map(stripInternal)
 }
 function cleanWallpaper(id, space) {
   const raw = space.wallpaper && typeof space.wallpaper === 'object' ? space.wallpaper : {}
@@ -276,9 +288,13 @@ function countItems(list) {
 }
 // 已有自定义应用迁进 items（只迁一次，appsMigrated 标记）；新挂组件时
 // ensureAppItem 把单个应用补进自己房间。返回是否改动。
+export function appRefOf(item) {
+  return item?.type==='widget'&&item.props?.variant==='app'?item.props.refId
+    :item?.type==='icon'&&item.props?.action?.kind==='app'?item.props.action.target:null
+}
 function findAppItem(items, refId) {
   for (const item of items || []) {
-    if (item?.type==='widget'&&item?.props?.variant==='app'&&item?.props?.refId === refId) return item
+    if (appRefOf(item) === refId) return item
     const nested = item?.props?.children
     if (Array.isArray(nested)) { const hit = findAppItem(nested, refId); if (hit) return hit }
   }
@@ -293,7 +309,7 @@ export function ensureAppItems(state, assistantId, widgets) {
   for (const row of widgets || []) {
     if (!row?.id) continue
     const existing = findAppItem(space.items, row.id)
-    if (existing) {
+    if (existing?.type==='widget') {
       // 已有积木同步真实标题/图标，ref 与标题不一致时不再挂错名。
       const title = str(row.title, 40), emoji = str(row.emoji, 8)
       if (title && existing.props.title !== title) { existing.props.title = title; changed = true }
@@ -301,6 +317,7 @@ export function ensureAppItems(state, assistantId, widgets) {
     }
     if (!existing) {
       if (countItems(space.items) >= MAX_ITEMS) throw Error('桌面放满了，应用尚未挂载')
+      if(locate(space,'app-'+row.id))throw Error('应用图标编号已被占用，请先改名或移除冲突图标')
       space.items.push({
         id: 'app-' + row.id, type: 'widget', size: '1x1',
         props: { variant: 'app', title: str(row.title, 40), text: '', emoji: str(row.emoji, 8), bg: '', targetDate: '', code: '', refId: row.id },
@@ -358,19 +375,49 @@ export function applyMiniPhoneOperation(state, assistantId, args = {}, { widgets
     }
     if (!rawItem.id) rawItem.id = newId()
     if (args.size !== undefined && rawItem.size === undefined) rawItem.size = args.size
+    const validateInput = (row,depth=0) => {
+      const kind=row?.type??row?.kind
+      const props={...row,...row?.props}
+      if(depth>2)throw Error('文件夹层级过深，未改动桌面')
+      if(kind==='icon'&&props.action&&props.action.kind!=='none'&&cleanAction(props.action).kind==='none')
+        throw Error('不支持的图标路线，未改动桌面')
+      if(kind==='folder'&&Array.isArray(props.children))for(const child of props.children){
+        if(!cleanItem(child))throw Error('文件夹包含无效积木，未改动桌面')
+        validateInput(child,depth+1)
+      }
+    }
+    validateInput(rawItem)
     const item = cleanItem(rawItem)
     if (!item) throw Error(rawItem.type === 'photo'
       ? 'photo 需要 image（https 链接或 data:image）；没有图片可改用 note/widget，图标可选不填自动生成'
       : '积木无效：type 需为 icon/folder/note/photo/widget；图标 emoji 可选，不填自动生成')
     const clean = stripInternal(item)
     const validateRefs = row => {
-      const ref = row.type === 'widget' && row.props.variant === 'app' ? row.props.refId
-        : row.type === 'icon' && row.props.action?.kind === 'app' ? row.props.action.target : null
+      const ref = appRefOf(row)
       if (ref !== null && !(widgets || []).some(w => w.id === ref)) throw Error('这个应用不在你自己的桌面上，请先挂载有效组件')
       if (row.type === 'folder') row.props.children.forEach(validateRefs)
     }
     validateRefs(clean)
     const existing = locate(space, clean.id)
+    const incomingIds=new Set(),incomingRefs=new Set()
+    const visitIncoming=row=>{
+      if(incomingIds.has(row.id))throw Error('积木编号重复，未改动桌面')
+      incomingIds.add(row.id)
+      const ref=appRefOf(row)
+      if(ref!==null){
+        if(incomingRefs.has(ref))throw Error('同一应用已有图标，请移动原图标')
+        incomingRefs.add(ref)
+      }
+      if(row.type==='folder')row.props.children.forEach(visitIncoming)
+    }
+    visitIncoming(clean)
+    const checkOutside=row=>{
+      if(row===existing?.item)return
+      if(incomingIds.has(row.id))throw Error('积木编号已存在，未改动桌面')
+      if(incomingRefs.has(appRefOf(row)))throw Error('同一应用已有图标，请移动原图标')
+      if(row.type==='folder')row.props.children.forEach(checkOutside)
+    }
+    space.items.forEach(checkOutside)
     if (existing) {
       if (countItems(space.items) - countItems([existing.item]) + countItems([clean]) > MAX_ITEMS) throw Error('桌面放满了，先删掉一些再放')
       existing.parentList[existing.parentList.indexOf(existing.item)] = clean
@@ -381,6 +428,7 @@ export function applyMiniPhoneOperation(state, assistantId, args = {}, { widgets
       if (folderId) {
         const folder = locate(space, folderId)?.item
         if (!folder || folder.type !== 'folder') throw Error('目标文件夹不存在')
+        if(clean.type==='folder')throw Error('文件夹不能再套进文件夹')
         folder.props.children.push(clean)
       } else space.items.push(clean)
       result = { ok: true, id: clean.id, message: '已放到自己桌面' }
@@ -401,19 +449,12 @@ export function applyMiniPhoneOperation(state, assistantId, args = {}, { widgets
     if (!found && args.refId) {
       const refId = str(args.refId, 80)
       if (!(widgets || []).some(row => row.id === refId)) throw Error('这个应用不在你自己的桌面上')
-      const walk = list => list.find(item => item.type === 'widget' && item.props.refId === refId)
-        || list.filter(item => item.type === 'folder').map(item => walk(item.props.children)).find(Boolean)
-      const item = walk(space.items)
-      if (item) found = locate(space, item.id)
-      else {
-        if (!folderId) return { state: next, result: { ok: true, message: '它本来就在桌面顶层' }, changed: false }
-        if(countItems(space.items)>=MAX_ITEMS)throw Error('桌面放满了，先删掉一些再放')
-        folder.props.children.push({
-          id: 'app-' + refId, type: 'widget', size: '1x1',
-          props: { variant: 'app', title: str(args.title, 40), text: '', emoji: str(args.emoji ?? args.icon, 8), bg: '', targetDate: '', code: '', refId },
-        })
-        touch(space, now)
-        return { state: next, result: { ok: true, message: '应用已收进文件夹' }, changed: true }
+      const row=widgets.find(row=>row.id===refId)
+      const item=findAppItem(space.items,refId)
+      if(item)found=locate(space,item.id)
+      else{
+        ensureAppItems(next,assistantId,[{...row,title:row.title||args.title,emoji:row.emoji||args.emoji||args.icon}])
+        found=locate(space,'app-'+refId)
       }
     }
     if (!found) throw Error('桌面上没有这个东西')
