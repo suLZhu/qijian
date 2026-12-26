@@ -14,7 +14,7 @@ import {centralSet,centralRemove,tryCentralSet} from './centralWriteGate.mjs'
 import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {fitWebReadPayloadText} from './webRead.mjs'
 import {bootLog} from './bootLog.mjs'
-import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,classifyPulseDecision,pulseMessageTooSoon,autonomyGate,autonomyDeliveryGate,pulseNextWakeAt,recordAutonomyMessage,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
+import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,classifyPulseDecision,pulseMessageTooSoon,autonomyGate,autonomyDeliveryGate,pulseDeliveryCapBlocked,pulseNextWakeAt,recordAutonomyMessage,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
 import {readLife,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,sentinelEvent,sentinelEventFromUserText,pickGoodnightDuty,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,deferRoutines,deferCheckpoint,wakeReason,ideaDue,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,deferLifeWorkflow,deferLifeWorkflowForGate,releaseLifeWorkflowClaim,claimSentinelDuty,migrateLegacyLifeToWorkflows,ensureRandomWakeCard,isRandomWakeCard,readPlanNote,writePlanNote,migrateLegacyPlanNote,workflowInputProblem,workflowPatchProblem,followupCandidate,followupEffectiveNextAt,recordFollowup,recordFollowupDecision,setFollowupPrefs,recordLifeExecution} from './autonomyLife.mjs'
 import {migrateWorkflowsToLifeWorkflows,WORKFLOW_RETIRED_NOTE} from './workflowRetirement.mjs'
 import {scheduleAutonomyWake,finishAutonomyWake,renewAutonomyWake} from './autonomyWake.mjs'
@@ -3223,7 +3223,7 @@ export default function App() {
               const groupText=String(args.text||'').trim()
               if(!groupText)throw new Error('发群聊需要 text')
               const gate=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone})
-              const fromRandom=String(options.agent?.id||'').startsWith('pulse-')
+              const fromRandom=String(options.agent?.id||'').startsWith('pulse-') // 群聊发送没预占每日账，上限按 capReached 拦，不借投递闸的预占口径超发
               if(options.agent&&(!gate.allowed||!proactiveGate(target).allowed||(fromRandom&&(gate.capReached||gate.quiet))))throw new Error(fromRandom&&gate.quiet?'安静时段随机醒暂停，本次不发群聊':fromRandom&&gate.capReached?'今日随机消息已达上限，本次不发群聊':'自主生活总开关/未回暂停中，本次不发群聊')
               const member=assistantsRef.current.find(a=>a.id===target)
               await appendCircleRow(assistantsRef.current,{id:crypto.randomUUID(),at:new Date().toISOString(),authorId:target,authorName:member?.name||target,text:groupText})
@@ -4515,8 +4515,10 @@ export default function App() {
       const id=round?.id||'pulse-'+target+'-'+turnId
       const dropStaged=()=>{if(action.type==='message'&&round?.attachments?.length)discardStagedAttachments(round.attachments)}
       if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||hiddenBlocked(target)||!assistantsRef.current.some(a=>a.id===target)){dropStaged();return false}
-      // 投递复检：决定到投递之间总开关关了/进安静时段/达上限，随机动作不投。
-      const applyGate=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone});if(!applyGate.allowed||(!round?.checkpoint&&(applyGate.quiet||applyGate.capReached))||((action.type==='message'||action.type==='call')&&!applyGate.messagesAllowed)){dropStaged();return false}
+      // 投递复检：决定到投递之间总开关关了/进安静时段/真超上限，随机动作不投。
+      // 本条 message 已被 runtime 预占进每日账，预占后恰达上限是合法最后一条，
+      // 用 pulseDeliveryCapBlocked 认预占（群聊那道没预占的闸仍按 capReached）。
+      const applyGate=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone});if(!applyGate.allowed||(!round?.checkpoint&&(applyGate.quiet||pulseDeliveryCapBlocked(applyGate,action.type)))||((action.type==='message'||action.type==='call')&&!applyGate.messagesAllowed)){dropStaged();return false}
       const audit=(ok:boolean,summary:string)=>{recordLifeExecution(target,{source:'pulse',status:ok?'delivered':'cancelled',id,name:'随机自主活动',summary,toolCalls:round?.toolCalls||0});return ok}
       if(action.type!=='message'&&action.type!=='call')return audit(!pulseBusy(target)&&(!quiet||!!round?.checkpoint)&&publishPulseSurface(target,action,turnId),action.type==='game'?'游戏邀约':'主页状态')
       const conversation=round?conversationsRef.current[target]?.find(c=>c.id===round.conversationId):workflowConversation(conversationsRef.current[target]||[],activeConversationIdsRef.current[target])

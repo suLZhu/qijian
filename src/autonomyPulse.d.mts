@@ -38,6 +38,7 @@ export type AutonomyGate={allowed:boolean;reason:''|'disabled';retryAt:number;us
 export function quietRetryStaggerMs(assistantId:string,retryAt:number):number
 export function autonomyGateState(state:PulseState,options?:{now?:number;timeZone?:string}):AutonomyGate
 export function autonomyGate(assistantId:string,options?:{now?:number;timeZone?:string;storage?:PulseStorage}):AutonomyGate
+export function pulseDeliveryCapBlocked(gate:AutonomyGate,actionType:PulseActionType):boolean
 export function pulseNextWakeAt(id:string,options?:{now?:number;timeZone?:string;storage?:PulseStorage}):number
 export function recordAutonomyMessage(assistantId:string,options?:{now?:number;timeZone?:string;storage?:PulseStorage}):number|null
 export function scorePulse(previous:PulseState,environment?:PulseEnvironment,now?:number):PulseState

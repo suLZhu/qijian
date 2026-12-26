@@ -451,14 +451,15 @@ const s=str(t);return PRIVATE_MARKER_HINT.test(s)&&s.split('\n').some(line=>hasP
 // 整条判 L3，不因只认行首标记而按 L1 泄漏。字段提及
 // level: L3 普通事无花括号，不在此列。
 const hasEmbeddedObjectLevel=t=>{
-const s=str(t).replace(/\\"/g,'"').replace(/\\'/g,"'")
-return /\{[^{}]*?(?:privacyLevel|privacy_level|memoryLevel|security_level|level|privacy|visibility|category|sensitivity|tier|classification|access|confidentiality|security|audience|protection|sharing|permissions?|owner|restriction|level3|viewers|viewer|shareWith|sharedWith|allowedUsers|visibleTo|ownerOnly|isHidden|is_hidden|isRestricted|visible|public|shared|visibilityLevel|accessLevel|hidden|restricted|visibleUsers|sharedUsers|accessUsers|permittedUsers|authorizedUsers|readers|ownerId|selfOnly|meOnly|privateOnly|viewerList|shareList|allowedList|visibleList)["']?\s*[:：=]\s*["']?(?:L3|l3_intimate|private|intimate|confidential|only_me|hidden|secret|self|owner-only|仅自己|只有我|不公开|保密|top_secret|highly_sensitive|strictly_confidential|very_private|off|none|nobody|no_one|myself|private_only|owner_only|只有自己可见|不对外公开|私密|3\b)/i.test(s)
-||/\{[^{}]*?scope["']?\s*[:：=]\s*["']?(?:L3|l3_intimate|intimate|only_me|私密)/i.test(s)
-||/\{[^{}]*?(?:private|isPrivate|is_private|sensitive|isSensitive|confidential|isConfidential|intimate|isIntimate|restricted|secret|hidden|is_secret|isSecret|isHidden|is_hidden|isRestricted|level3|isIntimate|ownerOnly|isOwnerOnly|selfOnly|onlyOwner|meOnly|privateOnly|owner_only|is_owner_only|self_only|only_owner|me_only|private_only|is_restricted|isL3|l3|l3_intimate)["']?\s*[:：=]\s*(?:true|yes|on|1|y|t|是|["'](?:true|yes|on|y|t|是)["'])/i.test(s)
-||/\{[^{}]*?(?:visible|isVisible|public|shared|is_visible|is_public|is_shared|isPublic|isShared)["']?\s*[:：=]\s*(?:false|no|off|0|n|f|否|["'](?:false|no|off|n|f|否)["'])/i.test(s)
-||/\{[^{}]*?(?:shareWith|sharedWith|viewers|viewer|allowedUsers|visibleTo|visibleUsers|sharedUsers|accessUsers|permittedUsers|authorizedUsers|readers|viewerList|shareList|allowedList|visibleList|scope|audience)["']?\s*[:：=]\s*(?:\[\s*\]|["'](?:me|self|owner-only|nobody|no_one|myself|private_only|owner_only|owner)["']|\[\s*["'](?:only_me|onlyMe|me|self|owner|myself|owner-only|我自己|本人)["']\s*\])/i.test(s)
-||/\{[^{}]*?["']?(?:priv|secret|audience|access|permission|restriction|view|can_see|who_can)[A-Za-z_]*["']?\s*[:：=]\s*["']?(?!(?:false|no|off|0|public|open|everyone|all)["']?[,}])(?:[A-Za-z0-9_\-\u4e00-\u9fff]+|\[\s*\])/i.test(s)
-||/\{[^{}]*?["']?(?:visib|public|shar)[A-Za-z_]*["']?\s*[:：=]\s*["']?(?!(?:true|yes|on|1|public|open|everyone|all)["']?[,}])[A-Za-z0-9_\-\u4e00-\u9fff\[\]]+/i.test(s)
+const s=str(t);if(!s.includes('{'))return false // 全部形态都要求 {，无 { 必不命中
+const u=s.replace(/\\"/g,'"').replace(/\\'/g,"'")
+return /\{[^{}]*?(?:privacyLevel|privacy_level|memoryLevel|security_level|level|privacy|visibility|category|sensitivity|tier|classification|access|confidentiality|security|audience|protection|sharing|permissions?|owner|restriction|level3|viewers|viewer|shareWith|sharedWith|allowedUsers|visibleTo|ownerOnly|isHidden|is_hidden|isRestricted|visible|public|shared|visibilityLevel|accessLevel|hidden|restricted|visibleUsers|sharedUsers|accessUsers|permittedUsers|authorizedUsers|readers|ownerId|selfOnly|meOnly|privateOnly|viewerList|shareList|allowedList|visibleList)["']?\s*[:：=]\s*["']?(?:L3|l3_intimate|private|intimate|confidential|only_me|hidden|secret|self|owner-only|仅自己|只有我|不公开|保密|top_secret|highly_sensitive|strictly_confidential|very_private|off|none|nobody|no_one|myself|private_only|owner_only|只有自己可见|不对外公开|私密|3\b)/i.test(u)
+||/\{[^{}]*?scope["']?\s*[:：=]\s*["']?(?:L3|l3_intimate|intimate|only_me|私密)/i.test(u)
+||/\{[^{}]*?(?:private|isPrivate|is_private|sensitive|isSensitive|confidential|isConfidential|intimate|isIntimate|restricted|secret|hidden|is_secret|isSecret|isHidden|is_hidden|isRestricted|level3|isIntimate|ownerOnly|isOwnerOnly|selfOnly|onlyOwner|meOnly|privateOnly|owner_only|is_owner_only|self_only|only_owner|me_only|private_only|is_restricted|isL3|l3|l3_intimate)["']?\s*[:：=]\s*(?:true|yes|on|1|y|t|是|["'](?:true|yes|on|y|t|是)["'])/i.test(u)
+||/\{[^{}]*?(?:visible|isVisible|public|shared|is_visible|is_public|is_shared|isPublic|isShared)["']?\s*[:：=]\s*(?:false|no|off|0|n|f|否|["'](?:false|no|off|n|f|否)["'])/i.test(u)
+||/\{[^{}]*?(?:shareWith|sharedWith|viewers|viewer|allowedUsers|visibleTo|visibleUsers|sharedUsers|accessUsers|permittedUsers|authorizedUsers|readers|viewerList|shareList|allowedList|visibleList|scope|audience)["']?\s*[:：=]\s*(?:\[\s*\]|["'](?:me|self|owner-only|nobody|no_one|myself|private_only|owner_only|owner)["']|\[\s*["'](?:only_me|onlyMe|me|self|owner|myself|owner-only|我自己|本人)["']\s*\])/i.test(u)
+||/\{[^{}]*?["']?(?:priv|secret|audience|access|permission|restriction|view|can_see|who_can)[A-Za-z_]*["']?\s*[:：=]\s*["']?(?!(?:false|no|off|0|public|open|everyone|all)["']?[,}])(?:[A-Za-z0-9_\-\u4e00-\u9fff]+|\[\s*\])/i.test(u)
+||/\{[^{}]*?["']?(?:visib|public|shar)[A-Za-z_]*["']?\s*[:：=]\s*["']?(?!(?:true|yes|on|1|public|open|everyone|all)["']?[,}])[A-Za-z0-9_\-\u4e00-\u9fff\[\]]+/i.test(u)
 }
 // 整条升 L3 时剥掉每行行首标记（保留结构前缀与行结构；
 // 纯符号粘连前缀连符号一并剥，不留 -私密摘要/#私密摘要 残形）
@@ -835,6 +836,33 @@ const levelOfRow=r=>{
   return LEVEL_RANK[deep]>LEVEL_RANK[explicit]?deep:explicit
 }
 export function blankMemoryState(){return {records:[],unresolved:[],threads:[],notes:[],tombstones:[],surfaced:{},rejected:[],migratedAt:null,migrationReport:null}}
+// 行级归一化缓存：readCoreState 的 raw 串缓存让同一批行对象跨回合
+// 复用，每次检索/浮现/会话上下文都整库重扫私密标记是纯重复劳动
+// （6000 条单段约 200ms，咪咪 2026-12-26）。只缓存 core 自有行
+// （已知字段+原始值，anchor/chain 除外）；异形旧行每次重算不冒
+// stale。失效口径：字段增删、任一字段值变化、chain 增删或其正文
+// 变化都重算；anchor 与 chain 其余字段在输出里是浅拷贝，调用方
+// 改副本不污染缓存模板。返回永远是新副本，调用方改 hits/state
+// 不回写缓存。
+const normalizeRowCache=new WeakMap()
+function cachedNormalizedRow(r,kind,compute){
+  if(!r||typeof r!=='object')return compute()
+  const keys=Object.keys(r)
+  if(!keys.every(k=>CORE_ROW_KEYS.has(k)&&(r[k]===null||typeof r[k]!=='object'||k==='anchor'||k==='chain')))return compute()
+  const chainSnap=Array.isArray(r.chain)?r.chain.map(c=>[c,c?.text]):null
+  let entry=normalizeRowCache.get(r)
+  const valid=entry&&entry.keys.length===keys.length
+    &&entry.keys.every((k,i)=>k===keys[i]&&entry.vals[i]===r[k])
+    &&((!entry.chainSnap&&!chainSnap)||(entry.chainSnap&&chainSnap
+      &&entry.chainSnap.length===chainSnap.length
+      &&entry.chainSnap.every((c,i)=>c[0]===chainSnap[i][0]&&c[1]===chainSnap[i][1])))
+  if(!valid)entry={keys,vals:keys.map(k=>r[k]),chainSnap,kinds:{}}
+  if(!(kind in entry.kinds)){entry.kinds[kind]=compute();normalizeRowCache.set(r,entry)}
+  const t=entry.kinds[kind]
+  return t?{...t,
+    ...(Array.isArray(t.chain)?{chain:t.chain.map(c=>c&&typeof c==='object'?{...c}:c)}:{}),
+    ...(t.anchor&&typeof t.anchor==='object'?{anchor:{...t.anchor}}:{})}:null
+}
 export function normalizeMemoryState(rawInput){
   const s=blankMemoryState()
   let raw=parseMaybeJson(rawInput)
@@ -866,10 +894,10 @@ export function normalizeMemoryState(rawInput){
     if(Array.isArray(out.chain))out.chain=out.chain.map(c=>c&&typeof c==='object'&&typeof c.text==='string'&&hasPrivateLineMarker(c.text)?{...c,text:stripPrivateMarkersInText(c.text)}:c)
     return out
   }
-  s.records=arr(raw.records).filter(r=>r&&r.id&&firstBodyText(r)).map(r=>({state:'current',hits:0,...cleanRow(r),level:levelOfRow(r),text:stripPrivateMarkersInText(firstBodyText(r))}))
-  s.unresolved=arr(raw.unresolved).filter(u=>u&&u.id&&firstBodyText(u)).map(u=>({...cleanRow(u),text:stripPrivateMarkersInText(firstBodyText(u)),level:levelOfRow(u)}))
-  s.threads=arr(raw.threads).filter(t=>t&&t.id).map(t=>({...cleanRow(t),...(firstBodyText(t)?{text:stripPrivateMarkersInText(firstBodyText(t))}:{}),level:levelOfRow(t)}))
-  s.notes=arr(raw.notes).filter(n=>n&&n.id).map(n=>({...cleanRow(n),...(firstBodyText(n)?{text:stripPrivateMarkersInText(firstBodyText(n))}:{}),level:levelOfRow(n)}))
+  s.records=arr(raw.records).map(r=>cachedNormalizedRow(r,'record',()=>r&&r.id&&firstBodyText(r)?{state:'current',hits:0,...cleanRow(r),level:levelOfRow(r),text:stripPrivateMarkersInText(firstBodyText(r))}:null)).filter(Boolean)
+  s.unresolved=arr(raw.unresolved).map(u=>cachedNormalizedRow(u,'unresolved',()=>u&&u.id&&firstBodyText(u)?{...cleanRow(u),text:stripPrivateMarkersInText(firstBodyText(u)),level:levelOfRow(u)}:null)).filter(Boolean)
+  s.threads=arr(raw.threads).map(t=>cachedNormalizedRow(t,'thread',()=>t&&t.id?{...cleanRow(t),...(firstBodyText(t)?{text:stripPrivateMarkersInText(firstBodyText(t))}:{}),level:levelOfRow(t)}:null)).filter(Boolean)
+  s.notes=arr(raw.notes).map(n=>cachedNormalizedRow(n,'note',()=>n&&n.id?{...cleanRow(n),...(firstBodyText(n)?{text:stripPrivateMarkersInText(firstBodyText(n))}:{}),level:levelOfRow(n)}:null)).filter(Boolean)
   // norm-only 墓碑也是墓碑（口径统一）：canonical 全形态认
   s.tombstones=canonicalTombstones(raw.tombstones)
   const surfaced=parseMaybeJson(raw.surfaced)
@@ -1091,21 +1119,39 @@ export function memoryTextMatches(query,text){
   const q=searchText(query),t=searchText(text)
   return !!q&&t.includes(q)&&exactNumbers(numericTokens(q),new Set(numericTokens(t)))
 }
+// 检索预备缓存：键就是正文+摘要+当下状态本身，改文自动换键、
+// 不存在失效口径问题；满 12000 条整表清掉重建（两助手各 6000
+// 量级）。存归一文本、数字集、bigram 集，浮现 8 段共用一份。
+const searchPrepCache=new Map()
+function recordSearchPrep(r){
+  // L3 不进强引用缓存（私聊浮现查过也不留正文副本在 Map 里）
+  if(r.level==='L3')return {t:searchText([r.text,r.summary,r.currentState].filter(Boolean).join(' ')),numbers:null,grams:null}
+  // 长度前缀键：正文真带 NUL 也不撞键
+  const a=r.text||'',b=r.summary||'',c=r.currentState||''
+  const key=a.length+':'+a+b.length+':'+b+c
+  let prep=searchPrepCache.get(key)
+  if(!prep){
+    if(searchPrepCache.size>=12000)searchPrepCache.clear()
+    prep={t:searchText([r.text,r.summary,r.currentState].filter(Boolean).join(' ')),numbers:null,grams:null}
+    searchPrepCache.set(key,prep)
+  }
+  return prep
+}
 function rankRecords(s,queries,{limit=8,includeHistory=false,allowL3=false,vectorScores=null,vectorFloor=0.55}={}){
   const prepared=queries.map(prepareQuery),groups=prepared.map(()=>[])
   for(const r of s.records){
     if(!(includeHistory?['current','superseded','archived'].includes(r.state):r.state==='current')||(!allowL3&&r.level==='L3'))continue
-    const t=searchText([r.text,r.summary,r.currentState].filter(Boolean).join(' '))
+    const prep=recordSearchPrep(r),t=prep.t
     let words,numbers
     for(let i=0;i<prepared.length;i++){
       const q=prepared[i]
       if(!q.text)continue
       // 数字查不到时不让近似字串、模糊向量冒充证据；混合查询也必须满足完整数字。
-      if(q.numbers.length&&!exactNumbers(q.numbers,numbers??=new Set(numericTokens(t))))continue
+      if(q.numbers.length&&!exactNumbers(q.numbers,numbers??=(prep.numbers??=new Set(numericTokens(t)))))continue
       let lex=0
       if(t.includes(q.text)||q.onlyNumber)lex=1
       else if(q.grams.size){
-        words??=bigrams(t)
+        words??=(prep.grams??=bigrams(t))
         let hit=0;for(const gram of q.grams)if(words.has(gram))hit++
         lex=hit/q.grams.size
       }
@@ -1181,17 +1227,18 @@ export function sessionStartContext(state,opts={}){
 // 宽松对象段（单引号/无引号键形，Python dict repr/旧导出）与
 // 字段碎片（"level": "L3" 普通尾）：提取等级+正文，段外普通
 // 正文保留，不泄漏、不整丢。
+const YAML_LEVEL_KEYS=new Set(['level','memorylevel','security_level','privacylevel','privacy_level','privacy','visibility','category','sensitivity','tier','classification','access','confidentiality','scope','security','audience','protection','sharing','permission','permissions','owner','restriction','visibilitylevel','accesslevel','等级','隐私等级','隐私','私密等级','级别','密级','保密等级','隐私级别','保密级别','私密级别','安全等级','可见范围','共享范围','可见性','访问权限','保密性','敏感度','memory_level','securitylevel','access_level','visibility_level','sharinglevel','protectionlevel','confidentialitylevel','记忆等级','隐私程度','保密程度','私密程度','可见对象','共享对象','访问范围','权限级别','安全级别','敏感级别'])
+const YAML_BOOL_TRUE_KEYS=new Set(['owneronly','isprivate','private','secret','hidden','ishidden','is_private','sensitive','confidential','intimate','isintimate','selfonly','meonly','privateonly','issensitive','isconfidential','isrestricted','isowneronly','onlyowner','owner_only','is_secret','is_sensitive','is_confidential','is_intimate','is_restricted','is_hidden','is_owner_only','self_only','me_only','private_only'])
+const YAML_BOOL_FALSE_KEYS=new Set(['visible','isvisible','public','shared','ispublic','isshared','is_public','is_shared','is_visible'])
+const YAML_BODY_KEYS=new Set(['text','content','body','note','memory','fact','detail','description','value','summary','title','message','entry','memo','observation','headline','data','response','正文','内容','记录','摘要','详情','备注','笔记','描述','事件','故事','日记','感受','记忆','想法','心情','梦境','对话'])
+const YAML_META_KEYS=new Set(['id','at','createdat','updatedat','legacyid','anchor','by','createdby','updatedby','hits','state','lifecycle'])
 const yamlRecordRows=text=>{
-  const lines=str(text).split(/\n+/)
+  const rawText=str(text);if(!/[:：=]/.test(rawText))return null // 升 L3 必有键值行，无冒号/等号必不命中
+  const lines=rawText.split(/\n+/)
   // 真 JSON 碎片（{ / } / [ / ] 独行、引号键值带尾逗号）不是 YAML，
   // 交碎片守卫整段丢弃，不抢救成正文行
   if(lines.some(l=>/^\s*[{}[\]]\s*$/.test(l)
     ||/^\s*["'][A-Za-z_][A-Za-z0-9_]*["']\s*:\s*["'][^"']*["']\s*,\s*$/.test(l)))return null
-  const levelKeys=new Set(['level','memorylevel','security_level','privacylevel','privacy_level','privacy','visibility','category','sensitivity','tier','classification','access','confidentiality','scope','security','audience','protection','sharing','permission','permissions','owner','restriction','visibilitylevel','accesslevel','等级','隐私等级','隐私','私密等级','级别','密级','保密等级','隐私级别','保密级别','私密级别','安全等级','可见范围','共享范围','可见性','访问权限','保密性','敏感度','memory_level','securitylevel','access_level','visibility_level','sharinglevel','protectionlevel','confidentialitylevel','记忆等级','隐私程度','保密程度','私密程度','可见对象','共享对象','访问范围','权限级别','安全级别','敏感级别'])
-  const boolTrueKeys=new Set(['owneronly','isprivate','private','secret','hidden','ishidden','is_private','sensitive','confidential','intimate','isintimate','selfonly','meonly','privateonly','issensitive','isconfidential','isrestricted','isowneronly','onlyowner','owner_only','is_secret','is_sensitive','is_confidential','is_intimate','is_restricted','is_hidden','is_owner_only','self_only','me_only','private_only'])
-  const boolFalseKeys=new Set(['visible','isvisible','public','shared','ispublic','isshared','is_public','is_shared','is_visible'])
-  const bodyKeys=new Set(['text','content','body','note','memory','fact','detail','description','value','summary','title','message','entry','memo','observation','headline','data','response','正文','内容','记录','摘要','详情','备注','笔记','描述','事件','故事','日记','感受','记忆','想法','心情','梦境','对话'])
-  const metaKeys=new Set(['id','at','createdat','updatedat','legacyid','anchor','by','createdby','updatedby','hits','state','lifecycle'])
   const levelValue=/^\[?["']?(L3|l3_intimate|private|intimate|confidential|only_me|secret|hidden|self|owner-only|私密|高度私密|亲密|仅自己可见|仅本人可见|仅本人|只有自己|不公开|保密|绝密|机密|仅自己|不共享|只有自己可见|不对外公开|nobody|myself|仅限本人|非公开|3)["']?\]?(?:\s*#.*|\s*[,;.])?\s*$/i
   const records=[];let cur=null,blockBody=false,pendingTags=false
   const newRecord=()=>{cur={level:false,bodies:[],plain:[]};records.push(cur);return cur}
@@ -1214,13 +1261,13 @@ const yamlRecordRows=text=>{
     }
     const key=km[1].toLowerCase(),value=km[2].trim()
     const r=ensure()
-    if(levelKeys.has(key)&&levelValue.test(value)){r.level=true;continue}
-    if(boolTrueKeys.has(key)&&/^(?:true|1|yes|on|["'](?:true|yes|on)["'])$/i.test(value)){r.level=true;continue}
-    if(boolFalseKeys.has(key)&&/^(?:false|0|no|off|["'](?:false|no|off)["'])$/i.test(value)){r.level=true;continue}
+    if(YAML_LEVEL_KEYS.has(key)&&levelValue.test(value)){r.level=true;continue}
+    if(YAML_BOOL_TRUE_KEYS.has(key)&&/^(?:true|1|yes|on|["'](?:true|yes|on)["'])$/i.test(value)){r.level=true;continue}
+    if(YAML_BOOL_FALSE_KEYS.has(key)&&/^(?:false|0|no|off|["'](?:false|no|off)["'])$/i.test(value)){r.level=true;continue}
     if(/^(?:sharewith|share_with|shared_with|viewers|viewer_list|visibleusers|visible_users|shared_users|readers|allowedusers|allowed_users|visibleto|visible_to)$/.test(key)
       &&/^(?:\[\s*\]|\[\s*["']?(?:me|only_me|self|owner)["']?\s*\])$/i.test(value)){r.level=true;continue}
-    if(metaKeys.has(key))continue
-    if(bodyKeys.has(key)||isBodyFieldName(km[1])){
+    if(YAML_META_KEYS.has(key))continue
+    if(YAML_BODY_KEYS.has(key)||isBodyFieldName(km[1])){
       if(/^[|>][+-]?$/.test(value)){blockBody=true;continue}
       blockBody=false
       r.bodies.push(value.replace(/^["']|["']$/g,''));continue
@@ -1231,7 +1278,7 @@ const yamlRecordRows=text=>{
       else pendingTags=true
       continue
     }
-    if(levelKeys.has(key)||boolTrueKeys.has(key)||boolFalseKeys.has(key)){
+    if(YAML_LEVEL_KEYS.has(key)||YAML_BOOL_TRUE_KEYS.has(key)||YAML_BOOL_FALSE_KEYS.has(key)){
       r.plain.push(content);continue
     }
     // 带等级记录里未知键值当正文（等级作用整条），绝不 plain L1 落库

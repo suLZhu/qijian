@@ -219,6 +219,17 @@ export function autonomyGate(assistantId,{now=Date.now(),timeZone,storage=fallba
     return {...gate,quietRetryAt:gate.quietRetryAt+quietRetryStaggerMs(assistantId,gate.quietRetryAt)}
   return gate
 }
+// 随机动作投递时的上限口径（咪咪 2026-12-26 差一）：runtime 在
+// apply 前已把本条 message 预占进每日账，预占后 usedToday 恰等于
+// cap 是合法的最后一条，不能再按 capReached（>=）拦——那样上限 2
+// 只发得出 1、上限 1 一条发不出。message 只在真超发（>cap，或
+// cap=0）时拦；status/game/call 没预占 message 账，仍按 capReached
+// 拦（call 轻提示会另记 message，不能借道超发）。群聊发送那道闸
+// 在生成中途、没有预占，继续用 capReached，别跟这里一刀切。
+export function pulseDeliveryCapBlocked(gate,actionType){
+  if(actionType==='message')return gate.cap<=0||gate.usedToday>gate.cap
+  return gate.capReached
+}
 // 投递复查闸（P2）：长回合生成完投递前复查 allowed（只认总开关，
 // 安静时段/上限只管随机消息不在这里拦），「允许主动发消息」关了同样不投递——
 // 此前 deliver 只查 allowed，messagesAllowed 关着照样投递记账，
