@@ -66,26 +66,48 @@ export const SLIM_SNAPSHOT_FIELDS = {
 const SECRET_VALUE_KEYS = [
   'ai-home.vendors', 'ai-home.apiKey', 'ai-home.subscriptions', 'ai-home.local.keys',
   'ai-home.douyin.auth', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key',
-  'ai-home.local.mcp', 'ai-home.relayLedger.v1',
+  'ai-home.local.mcp', 'ai-home.relayLedger.v1', 'ai-home.sessionToken',
+  'ai-home.mcpConnections',
 ]
-const SECRET_FIELD = /(api[-_]?key|token|secret|password|passwd|authorization|credential|private[-_]?key)/i
+const SECRET_FIELD = /(api[-_]?key|access[-_]?key|token|secret|password|passwd|authorization|credential|private[-_]?key)/i
 export function collectSecretValues(storage) {
   const values = new Set()
-  const walk = (value, fieldName) => {
+  const add = value => {
+    if (typeof value !== 'string' || value.length < 8) return
+    values.add(value)
+    // Authorization 头里是「Bearer <令牌>」：聊天里只引用令牌本体
+    // 时也要剥，整串和裸令牌都收。
+    const bearer = /^Bearer\s+(.+)$/i.exec(value)
+    if (bearer && bearer[1].length >= 8) values.add(bearer[1])
+  }
+  // 真实形状（复扫实测）：供应商 Key 在 vendors[].keys[].value、
+  // local.keys 是 {person: Key}、MCP 分助手令牌在
+  // assistantTokens{person: 令牌}、请求头在 headers{名: 值}——
+  // 字段名都不带 key/token，只认字段名会整批漏采。walk 带父字段：
+  // 父级是 keys/assistantTokens/headers 时值全收；value 字段在
+  // 这些密钥源键里就是令牌值（vendors/subscriptions/账本）。
+  const walk = (value, fieldName, parentName) => {
     if (typeof value === 'string') {
-      if (fieldName && SECRET_FIELD.test(fieldName) && value.length >= 8) values.add(value)
+      if ((fieldName && SECRET_FIELD.test(fieldName)) || fieldName === 'value'
+        || ['keys', 'assistantTokens', 'headers'].includes(parentName)) add(value)
       return
     }
-    if (Array.isArray(value)) { for (const row of value) walk(row, fieldName); return }
+    if (Array.isArray(value)) { for (const row of value) walk(row, fieldName, parentName); return }
     if (value && typeof value === 'object')
-      for (const [name, row] of Object.entries(value)) walk(row, name)
+      for (const [name, row] of Object.entries(value)) walk(row, name, fieldName)
   }
   for (const key of SECRET_VALUE_KEYS) {
     let raw = null
     try { raw = storage?.getItem(key) } catch { raw = null }
     if (typeof raw !== 'string' || !raw) continue
-    if (key === 'ai-home.apiKey' && raw.length >= 8 && !raw.startsWith('{')) { values.add(raw); continue }
-    try { walk(JSON.parse(raw), '') } catch { if (raw.length >= 8) values.add(raw) }
+    if ((key === 'ai-home.apiKey' || key === 'ai-home.sessionToken') && raw.length >= 8 && !raw.startsWith('{')) { add(raw); continue }
+    try {
+      const parsed = JSON.parse(raw)
+      // local.keys 是 {person: Key} 平铺映射，值全是密钥。
+      if (key === 'ai-home.local.keys' && parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+        for (const row of Object.values(parsed)) add(row)
+      else walk(parsed, '', '')
+    } catch { add(raw) }
   }
   // speech/image 分助手本地 Key 前缀
   try {

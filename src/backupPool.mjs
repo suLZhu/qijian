@@ -60,7 +60,15 @@ export async function syncMediaPool(descriptors, pool, { known = {}, onProgress 
     let hash = item.hash || ''
     if (!hash && item.id && item.stamp && nextKnown[item.id]?.stamp === item.stamp)
       hash = nextKnown[item.id].hash || ''
-    if (hash && existing.has(hash)) {
+    // 同名文件大小对不上 = 截断/损坏的池文件（拷贝中断、手动
+    // 替换），不能当齐全跳过：走下面读字节、删坏文件重写修复。
+    const existingUsable = (candidate, expectedSize) => {
+      const file = existing.get(candidate)
+      if (!file) return false
+      const size = Number(file.size)
+      return !expectedSize || !Number.isFinite(size) || size === expectedSize
+    }
+    if (hash && existingUsable(hash, Number(item.size) || 0)) {
       skipped++
       if (item.id && item.stamp) nextKnown[item.id] = { hash, stamp: item.stamp }
       if (!indexByHash.has(hash))
@@ -75,13 +83,29 @@ export async function syncMediaPool(descriptors, pool, { known = {}, onProgress 
       throw new Error('图片校验失败（' + (item.label || item.id || '媒体') + ' 哈希对不上），已中止备份，旧备份未动')
     hash = actualHash
     if (item.id && item.stamp) nextKnown[item.id] = { hash, stamp: item.stamp }
-    if (existing.has(hash)) {
+    if (existingUsable(hash, bytes.length)) {
       skipped++
     } else {
       const name = poolFileName(hash, item.mime)
+      // 坏池文件（同名大小对不上）先删再写；删不掉明示中止，
+      // 不让备份引用一张已知的坏图冒充完整。
+      if (existing.has(hash)) {
+        const badName = existing.get(hash)?.name || name
+        let removed = false
+        try { removed = pool.remove(badName) !== false } catch { removed = false }
+        if (!removed) throw new Error('图片池文件已损坏且删不掉（' + badName + '），已中止备份，旧备份未动')
+        existing.delete(hash)
+      }
       const saved = pool.save(name, bytes, item.mime || 'application/octet-stream')
       if (!saved?.ok)
         throw new Error('图片写入图片池失败（' + name + '）：' + String(saved?.error || '原生桥未给出原因') + '；已写入的图片保留，下次备份续跑，旧备份未动')
+      // MediaStore 竞态可能把文件改名成「hash (1).png」：恢复按
+      // 哈希文件名找图，改名文件等于没存。删掉改名份明示中止，
+      // 下次备份重写，不冒充已入池。
+      if (saved.name && saved.name !== name) {
+        try { pool.remove(saved.name) } catch { /* 残文件下次对账明示 */ }
+        throw new Error('图片池写入被系统改名（' + saved.name + '），已中止备份以免恢复时找不到图，旧备份未动；请重试备份')
+      }
       // 回读验哈希：写进去的必须真是这张图，验不过删本次文件明示。
       if (typeof pool.read === 'function') {
         const back = pool.read(saved.name || name)
@@ -116,7 +140,13 @@ export function poolReconcile(mediaIndex, poolFiles) {
   }
   const wanted = new Map()
   for (const entry of mediaIndex || []) if (entry?.hash) wanted.set(entry.hash, entry)
-  const missing = [...wanted.values()].filter(entry => !present.has(entry.hash))
+  // 同名但大小对不上是截断/损坏文件，算缺图明示，不报齐全。
+  const missing = [...wanted.values()].filter(entry => {
+    const file = present.get(entry.hash)
+    if (!file) return true
+    const size = Number(file.size), expected = Number(entry.size)
+    return expected > 0 && Number.isFinite(size) && size !== expected
+  })
   return {
     wanted: wanted.size,
     present: wanted.size - missing.length,
@@ -151,8 +181,10 @@ export async function resolveSlimRestore(payload, pool, { currentLocal = {} } = 
   const data = payload?.data || {}
   const mediaIndex = Array.isArray(data.mediaIndex) ? data.mediaIndex : []
   const mimeByHash = new Map(mediaIndex.map(entry => [entry.hash, entry.mime]))
+  // 只读真正被本次恢复引用的图：mediaIndex 是对账索引，里面可能
+  // 有别的助手/已删附件的图，全读进来既费大库内存、缺图还会
+  // 误报到本次恢复头上。引用来源：local 内嵌、附件、相册、名册。
   const wanted = new Set()
-  for (const entry of mediaIndex) if (entry?.hash) wanted.add(entry.hash)
   for (const hash of poolRefsInLocal(data.local || {})) wanted.add(hash)
   for (const row of data.indexed?.attachments || []) if (row?.pool) wanted.add(row.pool)
   for (const asset of data.albums?.assets || []) if (asset?.pool) wanted.add(asset.pool)
@@ -255,6 +287,66 @@ export async function resolveSlimRestore(payload, pool, { currentLocal = {} } = 
     keepAttachmentIds: keepAttachmentIds.filter(Boolean),
     keepAlbumKeys,
   }
+}
+
+// 孤儿清理引用扫齐（补5）：扫备份目录里全部栖间备份文件——
+// 自动/手动束、恢复前保险、分项瘦包都在内，只扫表格索引会漏
+// 保险与分项引用的图、误删。任一栖间文件读不了/解析不了/是
+// 未来版本，都抛错中止清理（扫不齐不执行），一张图都不删。
+// deps 注入解析器避免与 backupPlan 循环依赖。
+export async function collectPoolReferencedHashes(files, { read, parseBundle, decodeBundle, parseBackup, futureVersion } = {}) {
+  const referenced = new Set()
+  const collectFromData = data => {
+    for (const entry of data?.mediaIndex || []) if (entry?.hash) referenced.add(entry.hash)
+    for (const hash of poolRefsInLocal(data?.local || {})) referenced.add(hash)
+    for (const row of data?.indexed?.attachments || []) if (row?.pool) referenced.add(row.pool)
+    for (const asset of data?.albums?.assets || []) if (asset?.pool) referenced.add(asset.pool)
+    const rosterText = JSON.stringify(data?.roster || {})
+    for (const match of rosterText.matchAll(/qijian-pool:\/\/([a-f0-9]{64})/g)) referenced.add(match[1])
+  }
+  for (const file of files || []) {
+    const name = String(file?.name || '')
+    if (!name.startsWith('栖间-')) continue
+    const back = read(name)
+    if (!back?.ok || typeof back.content !== 'string')
+      throw new Error('备份文件「' + name + '」读不了，无法确认图片引用，已中止清理，未删任何图片')
+    if (futureVersion && futureVersion(back.content))
+      throw new Error('备份文件「' + name + '」是未来版本，无法确认图片引用，已中止清理，未删任何图片')
+    const bundle = parseBundle(back.content)
+    if (bundle) {
+      let payloads
+      try { payloads = await decodeBundle(bundle) } catch (error) {
+        throw new Error('备份文件「' + name + '」解析失败，无法确认图片引用，已中止清理，未删任何图片（' + String(error?.message || error) + '）', { cause: error })
+      }
+      for (const payload of payloads) collectFromData(payload.data)
+      continue
+    }
+    let payload
+    try { payload = parseBackup(back.content) } catch (error) {
+      throw new Error('备份文件「' + name + '」解析失败，无法确认图片引用，已中止清理，未删任何图片（' + String(error?.message || error) + '）', { cause: error })
+    }
+    collectFromData(payload.data)
+  }
+  return referenced
+}
+
+// 名册合并的当前值：characters 是重键、可能已 spill 到
+// IndexedDB，localStorage 里只剩空/旧副本——直读会把人物卡
+// 当空、恢复时拿头像-only 覆盖整张卡。先预热再读重键缓存。
+export async function readCurrentRosterLocal(storage, deps = {}) {
+  let warmup = deps.warmup, readHeavy = deps.readHeavy
+  if (!warmup || !readHeavy) {
+    const idb = await import('./idbStateStore.mjs')
+    warmup ||= idb.warmupIdbState
+    readHeavy ||= idb.readHeavyLocal
+  }
+  await warmup(storage).catch(() => {})
+  const currentLocal = {}
+  for (const key of ['ai-home.assistants', 'ai-home.characters', 'ai-home.userSettings']) {
+    const value = readHeavy(key, storage) ?? storage?.getItem(key)
+    if (typeof value === 'string') currentLocal[key] = value
+  }
+  return currentLocal
 }
 
 // 手动清理计划（补9/拍板F）：保险留最近 3 份、手动/整体旧份可整批

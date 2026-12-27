@@ -455,6 +455,9 @@ export async function listLocalAttachmentDescriptors(ids) {
         out.push({
           id: row.id, name: row.name || row.id, mime: row.mime || 'application/octet-stream',
           createdAt: row.createdAt || row.created_at,
+          // 字节数供图片池同名大小对账（截断池文件不算齐全）。
+          size: Number(row.size) > 0 ? Number(row.size)
+            : typeof row.data === 'string' ? Math.max(0, Math.floor(row.data.length * 3 / 4) - (row.data.endsWith('==') ? 2 : row.data.endsWith('=') ? 1 : 0)) : 0,
           stamp: row.fpStamp || (typeof row.data === 'string' ? row.data.length + ':' + row.mime : ''),
         })
       cursor.continue()

@@ -595,6 +595,16 @@ export async function verifiedCompleteBackups(files, read, { maxCandidates = Inf
   return { verified, unknown, unconfirmed, corrupt, checked, exhausted }
 }
 
+// 轮换/腾挪候选保护：未来版本备份降级旧版绝不删（读不懂不等于
+// 没用，升级回去还要靠它）；读不了的候选同样不删——确认不了
+// 它是什么就不动它，宁可暂时多留一份。
+export function pruneCandidateProtected(name, read) {
+  let back
+  try { back = read(name) } catch { return true }
+  if (!back?.ok || typeof back.content !== 'string') return true
+  return backupFutureVersion(back.content) > 0
+}
+
 // 手动分项/整体备份落盘：先异名写入（避开已有文件，绝不同名覆盖旧份），
 // 再读回校验内容一致且可解析；失败清本次残文件、旧份一份不动、报明原因。
 // 只回读不够：同名覆盖后再发现坏了，旧份已经没了，所以异名在先。
@@ -831,7 +841,10 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
         && now - (Number(file.modifiedAt) || 0) > RETENTION.dailyKeepDays * 864e5
         && (Number(file.modifiedAt) || 0) < verifiedCompleteAt)
       let freed = 0
-      for (const file of expiredDaily) if (remove(file.name)) {freed += Number(file.size) || 0;freedBeforeVerification++}
+      for (const file of expiredDaily) {
+        if (pruneCandidateProtected(file.name, read)) continue
+        if (remove(file.name)) {freed += Number(file.size) || 0;freedBeforeVerification++}
+      }
       if (freed > 0) { attemptedName=name; result = save(name, content) }
       if (!result?.ok) {
         if(result?.collision||result?.errorCode==='collision'||result?.cleanupHandled)attemptedName=''
@@ -907,7 +920,10 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
         if (verified.length) protect.push(verified[0])
         else protect.push(...after.filter(file => isCompleteAutoBackupName(file.name)).map(file => file.name))
       }
-      for (const pruneName of retentionPrunePlan(after, { now, protect, verifiedNames })) if (remove(pruneName)) pruned.push(pruneName)
+      for (const pruneName of retentionPrunePlan(after, { now, protect, verifiedNames })) {
+        if (pruneCandidateProtected(pruneName, read)) continue
+        if (remove(pruneName)) pruned.push(pruneName)
+      }
     }
     if (pruned.length) index = index.filter(entry => !pruned.includes(entry.name))
     if(!writeBundleIndex(storage,index))return {...verifiedNew,warning:'备份已校验，索引更新未成功，可从文件重新索引'}

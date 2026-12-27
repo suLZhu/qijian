@@ -17,7 +17,7 @@ export async function collectBackupIndexed(kind, ops = defaults, ids) {
     }))
     descriptors = rows.map(row => ({
       kind: 'attachment', id: row.id, label: '聊天附件 ' + (row.name || row.id),
-      mime: row.mime, stamp: row.stamp,
+      mime: row.mime, stamp: row.stamp, size: Number(row.size) || 0,
       loadBytes: async () => (await ops.readLocalAttachmentBytes(row.id)).bytes,
     }))
   }

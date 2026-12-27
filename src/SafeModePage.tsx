@@ -8,7 +8,7 @@ import { backupFutureVersion, localKeysForRestore, parseBackup, backupFileName, 
 import { attachBackupManifest, verifyBackupManifest } from './backupManifest.mjs'
 import { buildBundle, bundleModeFromName, decodeBundle, isCompleteBackupName, isCompleteBundleCategories, mergeCategoryPayloads, parseBundle, runBackupPlan, splitFullPayload } from './backupPlan.mjs'
 import { buildBackupPayload, savePreRestoreBackup } from './backupService.mjs'
-import { resolveSlimRestore } from './backupPool.mjs'
+import { readCurrentRosterLocal, resolveSlimRestore } from './backupPool.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from './backupRestore.mjs'
 import { applyBackupIndexed } from './backupIndexed.mjs'
 import { prepareBackupAttachments } from './backupAttachments.mjs'
@@ -129,11 +129,9 @@ export default function SafeModePage() {
       const slim = payload.data?.slim === 1
       let slimResolved: any = null
       if (slim) {
-        const currentLocal: Record<string, string> = {}
-        for (const key of ['ai-home.assistants', 'ai-home.characters', 'ai-home.userSettings']) {
-          const value = localStorage.getItem(key)
-          if (typeof value === 'string') currentLocal[key] = value
-        }
+        // characters 重键可能已 spill 到 IndexedDB，走预热读，
+        // 不拿 localStorage 空副本覆盖人物卡。
+        const currentLocal = await readCurrentRosterLocal(localStorage)
         slimResolved = await resolveSlimRestore(payload, native ? nativePoolOps() : null, { currentLocal })
         payload = slimResolved.payload
       }
@@ -146,9 +144,9 @@ export default function SafeModePage() {
       const replaceable = !converted.crossMode && payload.data?.albums !== undefined
         && payload.data?.dreaming !== undefined && payload.data?.emotionStates !== undefined
         && payload.data?.indexed !== undefined && (slim || typeof local['ai-home.local.state'] === 'string')
-      const message = '用「' + file.name + '」恢复全部助手与全局数据？\n'
+      const message = '用「' + file.name + '」恢复' + (slim ? '全部助手的聊天文字与记忆（设置/模型/世界书/主题不动）' : '全部助手与全局数据') + '？\n'
         + (replaceable
-          ? '两种方式：\n· 并集恢复（推荐）：备份内容合并进来，备份之后新建的保留。\n· 回到那一天：以这份备份为准，备份之后新建的会被删掉。'
+          ? '两种方式：\n· 并集恢复（推荐）：备份内容合并进来，备份之后新建的保留。\n· 回到那一天：' + (slim ? '聊天与记忆回到备份那一天，备份之后新建的聊天/记忆会被删掉，设置/模型/世界书/主题不动。' : '以这份备份为准，备份之后新建的会被删掉。')
           : '这是并集恢复：备份内容合并进来，备份之后新建的保留，不会回到备份那一天的原样；这份旧备份缺的段（相册/梦记等）保持现状。')
         + '\n已永久销毁的记忆不会复活；旧记忆段会迁入新记忆库。恢复前会先自动存一份当前数据的保险备份。'
       let restoreMode: 'merge' | 'replace' = 'merge'

@@ -8,7 +8,7 @@ import { apiFetch, isLocalMode } from './apiBase.mjs'
 import { applyBackupIndexed } from './backupIndexed.mjs'
 import { isAssistantBackupKind, scopeAssistantBackup } from './backupAssistant.mjs'
 import { buildBackupPayload, savePreRestoreBackup, syncSlimPayloadMedia } from './backupService.mjs'
-import { legacySecretBackupNames, manualCleanupPlan, poolOrphanPlan, poolReconcile, resolveSlimRestore } from './backupPool.mjs'
+import { collectPoolReferencedHashes, legacySecretBackupNames, manualCleanupPlan, poolOrphanPlan, poolReconcile, readCurrentRosterLocal, resolveSlimRestore } from './backupPool.mjs'
 import { restoreSelfCheck } from './backupSlim.mjs'
 import { recordUserNotice } from './safeMode.mjs'
 import { centralSet } from './centralWriteGate.mjs'
@@ -30,7 +30,7 @@ import {
   BACKUP_DIR_LABEL, BACKUP_KINDS, backupKind, backupFileName, kindFromFileName,
   backupFutureVersion, localKeysForRestore, parseBackup, summarizeBackup,
 } from './backups.mjs'
-import { backupFilesAvailable, deleteBackupFile, deletePoolFile, listBackupFiles, listBackupFilesStrict, listPoolFiles, nativePoolOps, poolFilesAvailable, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
+import { backupFilesAvailable, deleteBackupFile, deletePoolFile, listBackupFiles, listBackupFilesStrict, listPoolFiles, listPoolFilesStrict, nativePoolOps, poolFilesAvailable, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
 import { syncVendorProfiles, type Vendor } from './vendors.mjs'
 import { parseKelivoModelConfigs, kelivoConfigsToVendors, kelivoImportSummary } from './kelivoImport.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
@@ -258,11 +258,9 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     let slimResolved: any = null
     if (slim) {
       if (!restoreLocalMode) throw new Error('瘦身备份的图片在图片池里，服务器模式恢复不支持；请在本机模式恢复')
-      const currentLocal: Record<string, string> = {}
-      for (const key of ['ai-home.assistants', 'ai-home.characters', 'ai-home.userSettings']) {
-        const value = localStorage.getItem(key)
-        if (typeof value === 'string') currentLocal[key] = value
-      }
+      // characters 是重键可能已 spill 到 IndexedDB，直读
+      // localStorage 会把人物卡当空覆盖掉——走预热+重键缓存。
+      const currentLocal = await readCurrentRosterLocal(localStorage)
       slimResolved = await resolveSlimRestore(payload, native ? nativePoolOps() : null, { currentLocal })
       payload = slimResolved.payload
     }
@@ -737,7 +735,10 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   // 手动清理出口（补9/拍板F/H）：永不自动，确认后逐个删明示结果。
   async function cleanupInsurance() {
     if (busy) return
-    const plan = manualCleanupPlan(files, { keepInsurance: 3 })
+    // 清理按最新目录算，不拿页面旧列表删（期间可能有新保险）。
+    let freshFiles: BackupFile[]
+    try { freshFiles = listBackupFilesStrict() as BackupFile[] } catch (err) { setError(err instanceof Error ? err.message : '无法确认备份目录，已中止清理'); return }
+    const plan = manualCleanupPlan(freshFiles, { keepInsurance: 3 })
     if (!plan.insurancePrune.length) { setMessage('恢复前保险共 ' + plan.insuranceTotal + ' 份，不超过保留的最近 3 份，无需清理。'); return }
     if (!(await confirmDialog({ title: '清理旧保险', message: '恢复前保险共 ' + plan.insuranceTotal + ' 份，保留最近 3 份，删除旧的 ' + plan.insurancePrune.length + ' 份？手动/自动备份不动。', confirmLabel: '删除旧保险', danger: true }))) return
     let deleted = 0
@@ -749,22 +750,19 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     if (busy || !poolFilesAvailable()) return
     setBusy('pool-cleanup'); setError(''); setMessage('')
     try {
-      const pool = listPoolFiles()
-      // 引用扫齐：本机已知池索引 + 全部保留瘦包的 mediaIndex；
-      // 任一瘦包读不了就中止，绝不误删还在引用的图。
-      const referenced = new Set<string>()
+      const pool = listPoolFilesStrict()
+      // 引用扫齐：本机已知池索引 + 备份目录全部栖间文件（自动/
+      // 手动束、恢复前保险、分项瘦包都在内，只扫表格索引会漏
+      // 保险与分项引用的图）；任一文件读不了/解析不了/未来版本
+      // 就中止，绝不误删还在引用的图。
+      const referenced = await collectPoolReferencedHashes(listBackupFilesStrict(), {
+        read: readBackupFile, parseBundle, decodeBundle, parseBackup,
+        futureVersion: backupFutureVersion,
+      })
       try {
         const known = JSON.parse(localStorage.getItem('qijian.backupPool.index.v1') || '{}')
         for (const row of Object.values(known) as any[]) if (row?.hash) referenced.add(row.hash)
-      } catch { /* 已知索引坏了靠瘦包引用兜底 */ }
-      for (const entry of bundleIndex.filter((row: any) => row.slim)) {
-        const read = readBackupFile(entry.name)
-        const bundle = read?.ok ? parseBundle(String(read.content || '')) : null
-        if (!bundle) throw new Error('瘦身备份「' + entry.name + '」读不了，无法确认图片引用，已中止清理，未删任何图片')
-        const payloads = await decodeBundle(bundle)
-        for (const payload of payloads)
-          for (const row of payload.data?.mediaIndex || []) if (row?.hash) referenced.add(row.hash)
-      }
+      } catch { /* 已知索引坏了靠备份文件引用兜底 */ }
       const plan = poolOrphanPlan(pool, referenced)
       if (!plan.count) { setMessage('图片池没有没人引用的图，无需清理。'); return }
       if (!(await confirmDialog({ title: '清理图片池', message: '有 ' + plan.count + ' 张图（' + formatBytes(plan.bytes) + '）没被本机和保留的备份引用，删除它们？还在引用的图不动。', confirmLabel: '删除', danger: true }))) return

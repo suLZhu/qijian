@@ -906,14 +906,17 @@ final class SystemBridge {
         BackupReadSession(String id, String name) { this.id = id; this.name = name; }
     }
 
-    private Uri findBackup(String name) throws Exception { return findInBackupDir(name, null); }
-    private Uri findPoolFile(String name) throws Exception { return findInBackupDir(name, POOL_DIR_NAME); }
-    private Uri findInBackupDir(String name, String subDir) throws Exception {
+    private Uri findBackup(String name) throws Exception { return findInBackupDir(name, null, false); }
+    // 池文件只认已提交（IS_PENDING=0）的行：写入中断留下的 pending
+    // 行内容不完整，认它已存在会让这张图永远不重写、备份假完整。
+    private Uri findPoolFile(String name) throws Exception { return findInBackupDir(name, POOL_DIR_NAME, true); }
+    private Uri findInBackupDir(String name, String subDir, boolean committedOnly) throws Exception {
         if (Build.VERSION.SDK_INT < 29) return null;
         ContentResolver resolver = ctx().getContentResolver();
         String[] projection = { MediaStore.MediaColumns._ID };
         String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
-            + MediaStore.MediaColumns.RELATIVE_PATH + "=?";
+            + MediaStore.MediaColumns.RELATIVE_PATH + "=?"
+            + (committedOnly ? " AND " + MediaStore.MediaColumns.IS_PENDING + "=0" : "");
         String[] args = { name, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME
             + (subDir == null ? "/" : "/" + subDir + "/") };
         try (Cursor cursor = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args, null)) {
@@ -1407,6 +1410,28 @@ final class SystemBridge {
         return "application/octet-stream";
     }
 
+    // 清同名 pending 残行（上次写入被杀留下的）：不先清，insert
+    // 同名会被 MediaStore 改名成「hash (1).png」，恢复按哈希名
+    // 找不到图。只删 pending 行，已提交的同名文件不动。
+    private void deletePendingPoolRows(String name) throws Exception {
+        if (Build.VERSION.SDK_INT < 29) return;
+        ContentResolver resolver = ctx().getContentResolver();
+        String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
+            + MediaStore.MediaColumns.RELATIVE_PATH + "=? AND "
+            + MediaStore.MediaColumns.IS_PENDING + "=1";
+        String[] args = { name, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME
+            + "/" + POOL_DIR_NAME + "/" };
+        try (Cursor cursor = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            new String[]{MediaStore.MediaColumns._ID}, selection, args, null)) {
+            if (cursor == null) throw new Exception("无法确认图片池目录");
+            while (cursor.moveToNext()) {
+                Uri uri = ContentUris.withAppendedId(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(0));
+                resolver.delete(uri, null, null);
+            }
+        }
+    }
+
     @JavascriptInterface
     public String ensurePoolNomedia() {
         try {
@@ -1417,7 +1442,14 @@ final class SystemBridge {
             if (!begin.optBoolean("ok")) return begin.toString();
             if (begin.optBoolean("exists"))
                 return new JSONObject().put("ok", true).put("exists", true).toString();
-            return savePoolCommit(begin.getString("id"));
+            String committed = savePoolCommit(begin.getString("id"));
+            JSONObject result = new JSONObject(committed);
+            // 提交后验真名：被系统改名的 .nomedia 等于没有，图片
+            // 会进相册，必须明示失败而不是报 ok。
+            if (result.optBoolean("ok") && Build.VERSION.SDK_INT >= 29
+                && findPoolFile(".nomedia") == null)
+                return backupErrorJson("io", ".nomedia 未能以原名落盘", true);
+            return committed;
         } catch (Throwable e) {
             return backupErrorJson(e, true);
         }
@@ -1443,6 +1475,8 @@ final class SystemBridge {
             session = new BackupWriteSession(java.util.UUID.randomUUID().toString(), name);
             session.pool = true;
             if (Build.VERSION.SDK_INT >= 29) {
+                // 续跑：先清同名 pending 残行再 insert，防改名。
+                deletePendingPoolRows(name);
                 ContentResolver resolver = ctx().getContentResolver();
                 ContentValues values = new ContentValues();
                 values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
@@ -1514,7 +1548,9 @@ final class SystemBridge {
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentResolver resolver = ctx().getContentResolver();
                 String[] projection = { MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED };
-                String selection = MediaStore.MediaColumns.RELATIVE_PATH + "=?";
+                // 只列已提交文件：pending 残行不算池里有这张图。
+                String selection = MediaStore.MediaColumns.RELATIVE_PATH + "=? AND "
+                    + MediaStore.MediaColumns.IS_PENDING + "=0";
                 String[] args = { Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME + "/" + POOL_DIR_NAME + "/" };
                 try (Cursor cursor = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args,
                     MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
