@@ -376,6 +376,15 @@ function mergeConversation(base, local, cloud, cloudWins, onConflict) {
   const props = mergeObjectFields(base === MISSING ? MISSING : baseProps, localProps, cloudProps, cloudWins, onConflict, true)
   return { ...props, messages }
 }
+// 同一个会话合并口径用于云端三方合并与备份无共同祖先并集。
+export function mergeConversationMaps(base, local, incoming, incomingWins = false, onConflict) {
+  const result = {}
+  for (const person of new Set([...Object.keys(objOr(base)), ...Object.keys(objOr(local)), ...Object.keys(objOr(incoming))])) {
+    result[person] = mergeById(objOr(base)[person], objOr(local)[person], objOr(incoming)[person],
+      incomingWins, onConflict, (bv, lv, cv) => mergeConversation(bv, lv, cv, incomingWins, onConflict))
+  }
+  return result
+}
 const normalizeWorldEntries = v => Array.isArray(v) ? v
   : Object.entries(objOr(v)).flatMap(([person, list]) => arrOr(list).map(e => ({ ...e, boundCharacters: [person] })))
 export function mergeCloudSnapshot({ base, local, cloud, cloudWins = false } = {}) {
@@ -387,14 +396,7 @@ export function mergeCloudSnapshot({ base, local, cloud, cloudWins = false } = {
   const state = {}
   // 会话：逐人逐会话三方合并；人键取三边并集，删光写 [] 墓碑
   // （restoreConversationLists 以 previous 为底，缺键会复活旧列表）。
-  const convPersons = new Set([...Object.keys(objOr(b.conversations)), ...Object.keys(objOr(l.conversations)), ...Object.keys(objOr(c.conversations))])
-  state.conversations = {}
-  for (const person of convPersons) {
-    state.conversations[person] = mergeById(
-      objOr(b.conversations)[person], objOr(l.conversations)[person], objOr(c.conversations)[person],
-      cloudWins, mark('conversations'),
-      (bv, lv, cv) => mergeConversation(bv, lv, cv, cloudWins, mark('conversations')))
-  }
+  state.conversations = mergeConversationMaps(b.conversations, l.conversations, c.conversations, cloudWins, mark('conversations'))
   state.activeConversationIds = mergeMap(b.activeConversationIds, l.activeConversationIds, c.activeConversationIds, cloudWins, mark('activeConversationIds'), () => '')
   state.messages = pickActiveMessagesFromSnapshot(state.conversations, state.activeConversationIds)
   for (const field of ['assistants', 'projects', 'modelProfiles'])

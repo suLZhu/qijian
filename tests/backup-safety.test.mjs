@@ -37,8 +37,8 @@ function memoryStorage(seed = {}) {
 }
 function payloadFixture(marker) {
   const payload = makeBackupEnvelope('full', {
-    'ai-home.conversations': JSON.stringify({ a: [{ id: 'c-' + marker, messages: [] }] }),
-    'ai-home.messages': JSON.stringify({ ['c-' + marker]: [{ role: 'user', content: '聊天-' + marker }] }),
+    'ai-home.conversations': JSON.stringify({ a: [{ id: 'c-' + marker, messages: [{id:'m-chat-'+marker,role:'user',content:'聊天-'+marker}] }] }),
+    'ai-home.messages': JSON.stringify({ a: [{id:'m-chat-'+marker,role:'user',content:'聊天-'+marker}] }),
     'ai-home.local.memoryRecords': JSON.stringify([{ id: 'm-' + marker, person: 'assistant-yanweixi', text: '记忆-' + marker }]),
     'ai-home.vendors': JSON.stringify([{ id: 'v-' + marker }]),
     'ai-home.worldEntries': JSON.stringify([{ id: 'w-' + marker }]),
@@ -124,7 +124,9 @@ async function restoreBundleContent(content) {
   return { storage, bundle, merged }
 }
 function assertRestoredMarker(storage, marker) {
-  assert.equal(storage.getItem('ai-home.conversations'), JSON.stringify({ a: [{ id: 'c-' + marker, messages: [] }] }))
+  const list=JSON.parse(storage.getItem('ai-home.conversations')).a
+  assert.equal(list.find(c=>c.id==='c-'+marker)?.messages[0]?.content,'聊天-'+marker)
+  if(list.length>1)assert.ok(list.some(c=>c.id==='current'),'并集必须保住当前会话')
   assert.match(storage.getItem('ai-home.messages'), new RegExp('聊天-' + marker))
   assert.match(storage.getItem('ai-home.memoryCore.assistant-yanweixi') || '', new RegExp('记忆-' + marker))
 }

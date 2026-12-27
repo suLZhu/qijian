@@ -116,9 +116,10 @@ test('大镜像键 spill 进 IndexedDB 并可同步读回；备份恢复大快�
     applyIndexed: async () => async () => {},
     syncServer: async () => {},
   })
-  { const light = JSON.parse(localStorage.getItem(STATE_KEY)); assert.equal(typeof light.__qijianGeneration, 'number'); delete light.__qijianGeneration; assert.deepEqual(light, { version: 2, themePrefs: { theme: 'forest' } }) }
+  { const light = JSON.parse(localStorage.getItem(STATE_KEY)); assert.equal(typeof light.__qijianGeneration, 'number'); delete light.__qijianGeneration; assert.equal(light.version,2); assert.deepEqual(light.themePrefs,{ theme: 'forest' }); assert.equal(light.conversations,undefined) }
   const { state } = await readLocalState()
-  assert.deepEqual(state, restored)
+  assert.deepEqual(state.themePrefs,restored.themePrefs)
+  assert.ok(state.conversations['assistant-yanweixi'].some(c=>c.id==='r1'&&c.messages[0].content==='恢复后'))
   assert.equal(readHeavyLocal('ai-home.worldEntries'), bigWorld)
 
   await assert.rejects(executeBackupRestore({
@@ -129,7 +130,7 @@ test('大镜像键 spill 进 IndexedDB 并可同步读回；备份恢复大快�
   }), /fixture failure/)
   // 回滚后仍是恢复成功那一代，未被失败恢复污染。
   const after = await readLocalState()
-  assert.deepEqual(after.state, restored)
+  assert.deepEqual(after.state, state)
   // 恢复成功后真机必 reload（committed 标记随页面重建清零）；
   // 后续测试模拟 reload 后继续写。
   clearRestoreCommittedForTests()

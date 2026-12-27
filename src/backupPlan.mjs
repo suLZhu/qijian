@@ -4,7 +4,7 @@
 // 定义按包版本分开认（新包两类齐全、旧包四类齐全）。
 // 束文件 {format:'qijian-backup-bundle', slim:1, categories:{chat/memory:
 // {hash,rawBytes,gzBytes,data:base64(gzip(JSON))}}}，落下载/栖间/。
-import { BACKUP_EXPORT_CONTRACT, BACKUP_KINDS, backupFutureVersion, isDiagnosticLocalKey, parseBackup, validateRestoreCoreKeys } from './backups.mjs'
+import { BACKUP_EXPORT_CONTRACT, BACKUP_KINDS, backupFutureVersion, isDiagnosticLocalKey, parseBackup, validateRestoreCoreKeys, validateCompleteRecoveryPayload } from './backups.mjs'
 import { attachBackupManifest, canonicalJson, verifyBackupManifest } from './backupManifest.mjs'
 import { yieldToMain } from './perfYield.mjs'
 import { isCorruptBackupKey, parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
@@ -332,11 +332,7 @@ export function isCompleteAutoBackupName(name) {
   const text = String(name || '')
   return /^栖间-自动备份-每周-/.test(text) || /^栖间-自动快照-(recent|weekly|monthly)-/.test(text)
 }
-export function newestCompleteAutoBackupName(files) {
-  const candidates = (files || []).filter(f => isCompleteAutoBackupName(f?.name))
-    .sort((a, b) => (Number(b.modifiedAt) || 0) - (Number(a.modifiedAt) || 0) || String(b.name).localeCompare(String(a.name)))
-  return candidates[0]?.name || ''
-}
+
 
 // 保留清理：每日留 7 天、每周留 4 周、旧 monthly 快照留 31 天；
 // 手动/恢复前保险永不自动删；总大小超上限从最旧自动备份删起。
@@ -543,14 +539,14 @@ export async function verifyCompleteBackupFile(name, read) {
       // 「已验证完整恢复点」必须真能恢复（scan77 P1-4）：四类拼回
       // 后按恢复同口径验核心键，游戏存档/聊天形状损坏的束不再
       // verified，轮换不能据此删更旧的好份。
-      validateRestoreCoreKeys(mergeCategoryPayloads(payloads).data.local)
+      validateCompleteRecoveryPayload(mergeCategoryPayloads(payloads))
       const required = bundle.slim === 1 ? BACKUP_CATEGORIES : LEGACY_BACKUP_CATEGORIES
       if(required.some(c=>typeof bundle.categories[c.id]?.hash!=='string'||!bundle.categories[c.id].hash.trim()))return 'unconfirmed'
       return 'verified'
     }
     const payload = parseBackup(back.content)
-    if (payload.kind !== 'full') return 'corrupt'
-    validateRestoreCoreKeys(payload.data?.local && typeof payload.data.local === 'object' ? payload.data.local : {})
+    if (payload.kind !== 'full' || Object.hasOwn(payload,'assistant')) return 'corrupt'
+    validateCompleteRecoveryPayload(payload)
     const integrity = await verifyBackupManifest(payload)
     return integrity.verified ? 'verified' : 'unconfirmed'
   } catch { return 'corrupt' }
@@ -598,11 +594,17 @@ export async function verifiedCompleteBackups(files, read, { maxCandidates = Inf
 // 轮换/腾挪候选保护：未来版本备份降级旧版绝不删（读不懂不等于
 // 没用，升级回去还要靠它）；读不了的候选同样不删——确认不了
 // 它是什么就不动它，宁可暂时多留一份。
-export function pruneCandidateProtected(name, read) {
+export function pruneCandidateProtected(name, read, {preserveLegacy=false}={}) {
   let back
   try { back = read(name) } catch { return true }
   if (!back?.ok || typeof back.content !== 'string') return true
-  return backupFutureVersion(back.content) > 0
+  if(backupFutureVersion(back.content)>0)return true
+  if(preserveLegacy){
+    const bundle=parseBundle(back.content)
+    if(bundle)return bundle.slim!==1
+    try{return parseBackup(back.content).data?.slim!==1}catch{return true}
+  }
+  return false
 }
 
 // 手动分项/整体备份落盘：先异名写入（避开已有文件，绝不同名覆盖旧份），
@@ -768,7 +770,7 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
     // 当前数据核心键已损坏时新备份恢复必被拒（scan77 P1-4）：写
     // 文件前就明示失败，旧恢复点一份不动，不产出假 verified 新份
     // 再靠轮换删旧份。
-    validateRestoreCoreKeys(full?.data?.local && typeof full.data.local === 'object' ? full.data.local : {})
+    validateCompleteRecoveryPayload(full)
     // 图片池增量同步在写束之前：池写失败整轮中止、旧备份不动，
     // 已写入的池文件下次续跑跳过。mediaIndex 随包走供恢复对账。
     let poolResult = null
@@ -842,7 +844,7 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
         && (Number(file.modifiedAt) || 0) < verifiedCompleteAt)
       let freed = 0
       for (const file of expiredDaily) {
-        if (pruneCandidateProtected(file.name, read)) continue
+        if (pruneCandidateProtected(file.name, read, {preserveLegacy:!!poolResult})) continue
         if (remove(file.name)) {freed += Number(file.size) || 0;freedBeforeVerification++}
       }
       if (freed > 0) { attemptedName=name; result = save(name, content) }
@@ -921,7 +923,7 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
         else protect.push(...after.filter(file => isCompleteAutoBackupName(file.name)).map(file => file.name))
       }
       for (const pruneName of retentionPrunePlan(after, { now, protect, verifiedNames })) {
-        if (pruneCandidateProtected(pruneName, read)) continue
+        if (pruneCandidateProtected(pruneName, read, {preserveLegacy:!!poolResult})) continue
         if (remove(pruneName)) pruned.push(pruneName)
       }
     }

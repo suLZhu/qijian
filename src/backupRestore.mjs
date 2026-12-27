@@ -1,4 +1,5 @@
-import {applyLargeChatRestore,isChatQuota,largeChatEnabled} from './largeChatStore.mjs'
+import {mergeConversationMaps,restoreConversationLists,pickActiveConversationIds,pickActiveMessagesFromSnapshot} from './cloudRecovery.mjs'
+import {applyLargeChatRestore,isChatQuota,largeChatEnabled,readChatStorage,warmupLargeChats,CHAT_CONVERSATIONS,CHAT_MESSAGES,CHAT_ACTIVE} from './largeChatStore.mjs'
 import {applyIdbRestore,heavyLocalEntries,idbStateWarmed,isHeavyLocalKey,purgeStateHeavyFields,readHeavyLocal,readLocalStateSync,removeHeavyLocal,warmupIdbState,writeHeavyLocal} from './idbStateStore.mjs'
 import { mergeAssistantChatRestore } from './backupAssistant.mjs'
 import { restoreDreamData } from './dreamStore.mjs'
@@ -33,11 +34,7 @@ const parsePrints = raw => {
     return Object.entries(rows).flatMap(([k, v]) => Array.isArray(v) ? v.filter(x => typeof x === 'string') : [k])
   return []
 }
-export function mergeDestroyedInterceptRestore(storage, restored) {
-  // 销毁指纹并集改由 transformLegacyRestore 并入 core 墓碑；此函数
-  // 保留兼容旧调用方，只做直通（不再落回旧拦截键）。
-  return { ...restored }
-}
+
 
 const LEGACY_LOCAL_KEYS = ['ai-home.local.memoryRecords', 'ai-home.memoryEntries', 'ai-home.memory']
 const LEGACY_PREFIXES = ['ai-home.midTermMemory.', 'ai-home.profileTraits.', 'ai-home.memoryAuto', 'ai-home.memoryModels', 'ai-home.destroyedIntercept.', 'ai-home.injectionCooldown', 'ai-home.vectorFullSync.', 'ai-home.repeatedMentionScan.', 'ai-home.memoryDebug.', 'ai-home.latentWindow.']
@@ -513,6 +510,36 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
   } catch (error) {
     throw new Error('自主生活备份格式无效，未修改本机数据',{cause:error})
   }
+  if(replace){
+    const snapshot=parseObject(restored[SNAPSHOT_KEY])||{}
+    // 完整回到那一天：缺聊天镜像时，旧整份快照是来源；若确实无聊天
+    // 则清空专库，不能只删 LS 旧镜像却把后来的会话留在 IDB。
+    if(!Object.hasOwn(restored,CHAT_CONVERSATIONS)&&!Object.hasOwn(restored,CHAT_MESSAGES)){
+      restored[CHAT_CONVERSATIONS]=JSON.stringify(snapshot.conversations||{})
+      restored[CHAT_MESSAGES]=JSON.stringify(snapshot.messages||{})
+      restored[CHAT_ACTIVE]=JSON.stringify(snapshot.activeConversationIds||{})
+    }
+  }
+  if(!replace&&!chatAssistant){
+    const incomingSnapshot=parseObject(restored[SNAPSHOT_KEY])||{}
+    const incomingConvs=parseObject(restored[CHAT_CONVERSATIONS])??incomingSnapshot.conversations
+    const incomingMessages=parseObject(restored[CHAT_MESSAGES])??incomingSnapshot.messages
+    if(incomingConvs!==undefined||incomingMessages!==undefined){
+      if(storage===globalThis.localStorage&&largeChatEnabled(storage))await warmupLargeChats()
+      const currentSnapshot=readLocalStateSync(storage)||parseObject(storage.getItem(SNAPSHOT_KEY))||{}
+      const currentConvs=parseObject(readChatStorage(CHAT_CONVERSATIONS,storage))??currentSnapshot.conversations
+      const currentMessages=parseObject(readChatStorage(CHAT_MESSAGES,storage))??currentSnapshot.messages
+      const current=restoreConversationLists({conversations:currentConvs,messages:currentMessages})
+      const incoming=restoreConversationLists({conversations:incomingConvs,messages:incomingMessages})
+      // 备份独有消息补入，冲突保留本机当前条目，绝不拿旧版盖新编辑。
+      const merged=mergeConversationMaps({},incoming,current,true)
+      const active=pickActiveConversationIds(merged,{...(parseObject(restored[CHAT_ACTIVE])??incomingSnapshot.activeConversationIds),...(parseObject(readChatStorage(CHAT_ACTIVE,storage))??currentSnapshot.activeConversationIds)})
+      restored[CHAT_CONVERSATIONS]=JSON.stringify(merged)
+      restored[CHAT_ACTIVE]=JSON.stringify(active)
+      restored[CHAT_MESSAGES]=JSON.stringify(pickActiveMessagesFromSnapshot(merged,active))
+      if(restored[SNAPSHOT_KEY])restored[SNAPSHOT_KEY]=JSON.stringify({...incomingSnapshot,conversations:merged,messages:JSON.parse(restored[CHAT_MESSAGES]),activeConversationIds:active})
+    }
+  }
   if (slim && !restored[SNAPSHOT_KEY]) {
     // 瘦包无快照重复份：当前快照只动聊天/记忆字段（replace 删掉
     // 备份后新建的聊天/记忆字段，merge 用瘦包镜像值覆盖），
@@ -532,7 +559,7 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
       else if (replace) delete next[field]
     }
     restored[SNAPSHOT_KEY] = JSON.stringify(next)
-  } else if (snapshotMerge && !replace) restored = mergeSnapshotRestore(storage, restored)
+  } else if ((snapshotMerge || scope === 'partial') && !replace) restored = mergeSnapshotRestore(storage, restored)
   // 旧记忆段改道 core（replace 删键清单计算之前：core/身份键补进
   // restored 不被当备份后新键删掉，旧键剔除不落回）。
   const transformed = transformLegacyRestore(storage, restored, { memoryBackup, memoryTombstones, serverMemory, replace })
@@ -582,7 +609,7 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     orphanRestoreJournal()
     throw new Error('恢复在附件/素材阶段失败，恢复 journal 已保留以防拼代；请重新完成一次恢复：' + String(error?.message || error), { cause: error })
   }
-  let rollbackEmotions, rollbackDream, rollbackAlbum, rollbackChats, rollbackIdb, journalClearFailed = false
+  let rollbackEmotions, rollbackDream, rollbackAlbum, rollbackChats, rollbackIdb, journalClearFailed = false, chatPrivateRestored=false, chatGroupRestored=false
   try {
     if (emotionBackup !== undefined) rollbackEmotions = await restoreTurnEmotions(emotionBackup, undefined, { replace })
     if (dreamBackup !== undefined) rollbackDream = await restoreDreamData(dreamBackup, undefined, { replace })
@@ -604,15 +631,17 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
       }
     const idb=await applyIdbRestore(storage,idbWrites)
     rollbackIdb=idb.rollback
-    const chat=await applyLargeChatRestore(storage,{...idb.values,...groupWrites},useIndexedChats)
+    const chat=await applyLargeChatRestore(storage,{...idb.values,...groupWrites},useIndexedChats,false,{mergeGroup:!replace,clearMissingGroup:replace})
     rollbackChats=chat.rollback
+    chatPrivateRestored=!!chat.privateRestored;chatGroupRestored=!!chat.groupRestored
     try{persist(chat.values)}catch(error){
       if(!useIndexedChats||rollbackChats||!isChatQuota(error))throw error
       // Undo partial synchronous writes before handing the complete history to IndexedDB.
       for(const [key,value] of Object.entries(previous)){if(value===null)storage.removeItem(key);else storage.setItem(key,value)}
-      const fallback=await applyLargeChatRestore(storage,chat.values,true,true)
+      const fallback=await applyLargeChatRestore(storage,chat.values,true,true,{mergeGroup:!replace,clearMissingGroup:replace})
       if(!fallback.rollback)throw error
       rollbackChats=fallback.rollback
+      chatPrivateRestored=!!fallback.privateRestored;chatGroupRestored=!!fallback.groupRestored
       persist(fallback.values)
     }
     // persist 完成（提交标记已最后落）才晋升暂存镜像为活镜像（P1）：
@@ -620,7 +649,7 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     // 按标记晋升，轻重镜像同恢复代。提交失败走回滚全回旧代。
     await idb.commit?.()
     // 恢复快照里的聊天字段是旧副本：聊天已进专库，清快照重字段残余。
-    if(rollbackChats)await purgeStateHeavyFields(['conversations','messages','activeConversationIds'])
+    if(chatPrivateRestored)await purgeStateHeavyFields(['conversations','messages','activeConversationIds'])
     // 已 spill 进 IndexedDB 的大镜像键清掉 localStorage 旧副本释放配额
     // （缓存/IDB 为准，备份导出会叠回；提交晋升已清，这里兜底）。
     for (const key of idb.spilledKeys || []) { try { storage.removeItem(key) } catch {} }
@@ -645,18 +674,18 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
       journalClearFailed = true
     }
   } catch (error) {
-    let failed = false
+    let failed = !!error?.restoreRollbackIncomplete
     try { await rollbackChats?.() } catch { failed = true }
     try { await rollbackIdb?.() } catch { failed = true }
     for (const [key,value] of Object.entries(previous)) {
-      if (rollbackChats && (key==='ai-home.conversations'||key==='ai-home.messages'||key==='ai-home.activeConversationIds'
-        ||key.startsWith('ai-home.companionCircle.chat.v1.')||key.startsWith('ai-home.companionCircle.reply.v1.'))) continue
+      if ((chatPrivateRestored || error?.chatPrivateRolledBack) && (key==='ai-home.conversations'||key==='ai-home.messages'||key==='ai-home.activeConversationIds')) continue
+      if (chatGroupRestored && (key.startsWith('ai-home.companionCircle.chat.v1.')||key.startsWith('ai-home.companionCircle.reply.v1.'))) continue
       try {
         if (value === null) {
           if (isHeavyLocalKey(key) && storage === globalThis.localStorage) await removeHeavyLocal(key, storage, { restoreBypass: true })
           storage.removeItem(key)
         } else if (isHeavyLocalKey(key) && storage === globalThis.localStorage) await writeHeavyLocal(key, value, storage, { restoreBypass: true })
-        else if(rollbackChats&&key==='ai-home.local.state'){const v=JSON.parse(value);delete v.conversations;delete v.messages;delete v.activeConversationIds;storage.setItem(key,JSON.stringify(v))}
+        else if(chatPrivateRestored&&key==='ai-home.local.state'){const v=JSON.parse(value);delete v.conversations;delete v.messages;delete v.activeConversationIds;storage.setItem(key,JSON.stringify(v))}
         else storage.setItem(key,value)
       } catch { failed = true }
     }

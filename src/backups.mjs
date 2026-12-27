@@ -182,10 +182,18 @@ export function collectLegacyWholeLocal(storage) {
 // 后读侧当空、首写回把损坏原文也抹掉）。非核心键不拦（旧备份兼容）。
 const isPlainObject = value => !!value && typeof value === 'object' && !Array.isArray(value)
 const objectOfArrays = value => isPlainObject(value) && Object.values(value).every(row => Array.isArray(row))
+const validMessage = row => isPlainObject(row) && (typeof row.role === 'string' || typeof row.text === 'string' || typeof row.content === 'string')
+const validMessageMap = value => objectOfArrays(value) && Object.values(value).every(rows => rows.every(validMessage))
+const validConversationMap = value => objectOfArrays(value) && Object.values(value).every(rows => rows.every(row =>
+  isPlainObject(row) && typeof row.id === 'string' && !!row.id &&
+  (row.messages === undefined || Array.isArray(row.messages) && row.messages.every(validMessage))))
+const validSnapshot = value => isPlainObject(value) &&
+  (value.conversations === undefined || validConversationMap(value.conversations)) &&
+  (value.messages === undefined || validMessageMap(value.messages))
 const CORE_RESTORE_KEYS = {
-  'ai-home.local.state': isPlainObject,
-  'ai-home.conversations': objectOfArrays,
-  'ai-home.messages': objectOfArrays,
+  'ai-home.local.state': validSnapshot,
+  'ai-home.conversations': validConversationMap,
+  'ai-home.messages': validMessageMap,
   'ai-home.activeConversationIds': value => isPlainObject(value) && Object.values(value).every(row => typeof row === 'string'),
   'ai-home.memory': isPlainObject,
   'ai-home.memoryEntries': objectOfArrays,
@@ -210,6 +218,11 @@ export const RESTORE_CORE_KEYS = Object.keys(CORE_RESTORE_KEYS)
 export function validateRestoreCoreKeys(local, { replace = false, slim = false } = {}) {
   if (!isPlainObject(local)) throw new Error('恢复数据格式无效，未修改本机数据')
   for (const [key, raw] of Object.entries(local)) {
+    if (key.startsWith('ai-home.companionCircle.chat.v1.')) {
+      let value; try { value = JSON.parse(raw) } catch { value = null }
+      if (!Array.isArray(value) || !value.every(row => isPlainObject(row) && typeof row.id === 'string' && typeof row.text === 'string'))
+        throw new Error('备份核心数据损坏（' + key + ' 群聊形状无效），已拒绝恢复，未修改本机数据')
+    }
     if (key.startsWith('ai-home.memoryCore.')) {
       let value; try { value = JSON.parse(raw) } catch { value = null }
       if (!isPlainObject(value) || !Array.isArray(value.records))
@@ -251,6 +264,24 @@ export function validateRestoreCoreKeys(local, { replace = false, slim = false }
   return true
 }
 
+// 校验和只保证字节未变，不保证空壳能当完整恢复点。显式空聊天表
+// 是合法新安装；缺失聊天/记忆内容声明则不具备可替代旧恢复点的证据。
+export function validateCompleteRecoveryPayload(payload) {
+  const local = payload?.data?.local
+  validateRestoreCoreKeys(local)
+  const snapshot = local['ai-home.local.state'] ? JSON.parse(local['ai-home.local.state']) : {}
+  const hasCore = Object.hasOwn(local,'ai-home.conversations') || Object.hasOwn(local,'ai-home.messages')
+    || Object.hasOwn(snapshot,'conversations') || Object.hasOwn(snapshot,'messages')
+    || Object.keys(local).some(key=>key.startsWith('ai-home.memoryCore.') || key==='ai-home.local.memoryRecords' || key==='ai-home.memoryEntries')
+    || Object.hasOwn(snapshot,'memoryCore') || Object.hasOwn(snapshot,'memoryEntries')
+  if(!hasCore)throw new Error('完整备份缺少聊天或记忆核心段，不能作为完整恢复点')
+  // 专库写入要求 role；历史仅有 text 的文件仍保留手动读取路径，
+  // 但不能用于认证/轮换（真实专库恢复会拒绝这种行）。
+  const cp=local['ai-home.conversations']?JSON.parse(local['ai-home.conversations']):snapshot.conversations
+  if(cp&&Object.values(cp).some(list=>list.some(c=>(c.messages||[]).some(m=>typeof m.role!=='string'))))
+    throw new Error('完整备份聊天角色字段缺失，不能作为已验证恢复点')
+  return true
+}
 const restoreValue=(key,value)=>key==='ai-home.local.mcp'?dropLatentRows(value)
   :key===RELAY_LEDGER_KEY?sanitizeRelayLedgerBackupValue(value):stripDeadBindingFields(key,value)
 const sanitizeRestore=out=>{

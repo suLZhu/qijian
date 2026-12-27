@@ -53,5 +53,4 @@ export function runBackupPlan(deps: any): Promise<{ skipped?: string; mode?: str
 export function isCompleteBundleCategories(categories: any, slim?: boolean): boolean
 export function bundleRestoreLabel(categories: any, slim?: boolean): string
 export function isCompleteAutoBackupName(name: string): boolean
-export function newestCompleteAutoBackupName(files: any[]): string
 export function uniqueBackupName(name: string, existingNames: Iterable<string>): string

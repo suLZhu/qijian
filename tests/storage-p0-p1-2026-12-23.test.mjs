@@ -162,7 +162,7 @@ test('P1 恢复校验核心键：坏核心键拒绝且不改本机，replace 空
 test('P1 恢复 journal：成功/回滚清 journal，残留 journal 禁写禁备份、恢复可修复', async () => {
   const storage = resetAll(memStorage({ 'ai-home.messages': '{"a":[]}' }))
   await executeBackupRestore({
-    storage, local: { 'ai-home.messages': '{"a":[{"id":"m1"}]}' },
+    storage, local: { 'ai-home.messages': '{"a":[{"id":"m1","role":"user","content":"test"}]}' },
     applyIndexed: async () => async () => {}, syncServer: async () => {},
   })
   assert.equal(storage.getItem(RESTORE_JOURNAL_KEY), null)
@@ -183,7 +183,7 @@ test('P1 恢复 journal：成功/回滚清 journal，残留 journal 禁写禁备
   // 重新完成一次完整恢复是修复手段：显式 full scope 成功后
   // journal 清除、写入恢复（未声明 scope 默认 partial 不洗白）。
   await executeBackupRestore({
-    storage, local: { 'ai-home.messages': '{"a":[{"id":"m2"}]}' }, restoreScope: 'full',
+    storage, local: { 'ai-home.messages': '{"a":[{"id":"m2","role":"user","content":"test"}]}' }, restoreScope: 'full',
     applyIndexed: async () => async () => {}, syncServer: async () => {},
   })
   assert.equal(storage.getItem(RESTORE_JOURNAL_KEY), null)

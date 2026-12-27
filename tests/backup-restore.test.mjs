@@ -9,18 +9,18 @@ function fixture() {
 }
 test('本机写入失败先回滚，不调用服务器',async()=>{
   const f=fixture();f.failNext()
-  await assert.rejects(executeBackupRestore({storage:f.storage,local:{'ai-home.messages':'{"a":[{"id":"m1"}]}'},markPending:true,applyIndexed:f.indexed,syncServer:f.server}),/quota/)
+  await assert.rejects(executeBackupRestore({storage:f.storage,local:{'ai-home.messages':'{"a":[{"id":"m1","role":"user","content":"test"}]}'},markPending:true,applyIndexed:f.indexed,syncServer:f.server}),/quota/)
   assert.equal(f.map.get('ai-home.messages'),'{"a":[]}');assert.equal(f.state(),'old');assert.equal(f.calls(),0)
 })
 test('服务器失败回滚本机、附件和同步标记',async()=>{
   const f=fixture()
-  await assert.rejects(executeBackupRestore({storage:f.storage,local:{'ai-home.messages':'{"a":[{"id":"m1"}]}'},markPending:true,applyIndexed:f.indexed,syncServer:async()=>{throw Error('offline')}}),/offline/)
+  await assert.rejects(executeBackupRestore({storage:f.storage,local:{'ai-home.messages':'{"a":[{"id":"m1","role":"user","content":"test"}]}'},markPending:true,applyIndexed:f.indexed,syncServer:async()=>{throw Error('offline')}}),/offline/)
   assert.equal(f.map.get('ai-home.messages'),'{"a":[]}');assert.equal(f.state(),'old');assert.equal(f.map.has('ai-home.restorePending'),false)
 })
 test('全部成功后才保留恢复数据和同步标记',async()=>{
   const f=fixture()
-  await executeBackupRestore({storage:f.storage,local:{'ai-home.messages':'{"a":[{"id":"m1"}]}'},markPending:true,applyIndexed:f.indexed,syncServer:f.server})
-  assert.equal(f.map.get('ai-home.messages'),'{"a":[{"id":"m1"}]}');assert.equal(f.state(),'new');assert.equal(f.calls(),1);assert.equal(f.map.get('ai-home.restorePending'),'1')
+  await executeBackupRestore({storage:f.storage,local:{'ai-home.messages':'{"a":[{"id":"m1","role":"user","content":"test"}]}'},markPending:true,applyIndexed:f.indexed,syncServer:f.server})
+  assert.equal(f.map.get('ai-home.messages'),'{"a":[{"id":"m1","role":"user","content":"test"}]}');assert.equal(f.state(),'new');assert.equal(f.calls(),1);assert.equal(f.map.get('ai-home.restorePending'),'1')
 })
 
 

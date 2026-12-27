@@ -417,14 +417,14 @@ export async function purgeChatPreviousGenerations(){
 // backup transaction (remembered facts, attachments, preferences).
 // 群聊键（旧备份同构）在此收进专库群聊记录，不再落回 legacy 键；
 // 回滚同时回私聊与群聊旧代。
-export async function applyLargeChatRestore(storage, values, allowMigration=false, force=false) {
+export async function applyLargeChatRestore(storage, values, allowMigration=false, force=false, {mergeGroup=false,clearMissingGroup=false}={}) {
   if(storage!==globalThis.localStorage)return {values}
   const groupKeys=Object.keys(values).filter(key=>
     key.startsWith(GROUP_CHAT_KEY_PREFIX)||key.startsWith(GROUP_REPLY_KEY_PREFIX))
   const hasChat=CHAT_KEYS.some(key=>Object.hasOwn(values,key))
-  if(!hasChat&&!groupKeys.length)return {values}
+  if(!hasChat&&!groupKeys.length&&!clearMissingGroup)return {values}
   const needed=largeChatEnabled(storage)||allowMigration&&(force||hasChat&&Math.max(values[CHAT_CONVERSATIONS]?.length??0,values[CHAT_MESSAGES]?.length??0)>600_000)
-  if(!needed&&!groupKeys.length)return {values}
+  if(!needed&&!groupKeys.length&&!clearMissingGroup)return {values}
   await warmupLargeChats()
   const current=key=>JSON.parse(readChatStorage(key,storage)||'{}')
   const oldConvs=largeChatEnabled(storage)&&cache?cache.conversations
@@ -434,7 +434,7 @@ export async function applyLargeChatRestore(storage, values, allowMigration=fals
   const oldGroup=groupCache
   const light=Object.fromEntries(Object.entries(values).filter(([key])=>
     !(needed&&CHAT_KEYS.includes(key))&&!groupKeys.includes(key)))
-  if(typeof light[STATE]==='string') light[STATE]=JSON.stringify(stripChatSnapshot(JSON.parse(light[STATE])))
+  if(needed&&typeof light[STATE]==='string') light[STATE]=JSON.stringify(stripChatSnapshot(JSON.parse(light[STATE])))
   // 群聊恢复：取备份里第一份群聊记录（同构备份只有一份），
   // id 按其 legacy 键原样重建合成 id，存量锚点继续双认。
   let nextGroup=oldGroup
@@ -449,36 +449,54 @@ export async function applyLargeChatRestore(storage, values, allowMigration=fals
       if(!Array.isArray(rows))throw new Error('备份群聊数据格式无效，未恢复')
       const key=chatKey.slice(GROUP_CHAT_KEY_PREFIX.length)
       try{const parsed=JSON.parse(key);if(Array.isArray(parsed))for(const id of parsed)if(typeof id==='string')memberIds.add(id)}catch{/* 键名非成员数组时只合并消息 */}
-      for(const row of rows)if(row&&typeof row.id==='string'&&!byId.has(row.id))byId.set(row.id,row)
+      for(const row of rows){if(!row||typeof row.id!=='string'||typeof row.text!=='string')throw new Error('备份群聊数据格式无效，未恢复');if(!byId.has(row.id))byId.set(row.id,row)}
       const replyRaw=values[GROUP_REPLY_KEY_PREFIX+key]
       if(replyRaw)replyPrefs=JSON.parse(replyRaw)
     }
-    const legacyGroupKey=chatKeys[0].slice(GROUP_CHAT_KEY_PREFIX.length)
+    if(mergeGroup&&oldGroup){
+      for(const row of oldGroup.messages)byId.set(row.id,row)
+      // 群聊身份、成员与偏好以当前为准，避免恢复旧群时改掉成员。
+      memberIds.clear();for(const id of oldGroup.memberIds||[])memberIds.add(id)
+      replyPrefs=oldGroup.replyPrefs
+    }
+    const legacyGroupKey=mergeGroup&&oldGroup?.legacyGroupKey||chatKeys[0].slice(GROUP_CHAT_KEY_PREFIX.length)
     nextGroup={
-      id:'circle:'+legacyGroupKey,legacyGroupKey,
+      id:mergeGroup&&oldGroup?.id||'circle:'+legacyGroupKey,legacyGroupKey,
       memberIds:[...memberIds],
       messages:[...byId.values()].sort((a,b)=>String(a.at||'').localeCompare(String(b.at||''))),
       ...(replyPrefs?{replyPrefs}:{}),
     }
     if(!validGroupShape(nextGroup))throw new Error('备份群聊数据格式无效，未恢复')
-  }
-  if(needed){
-    const nextVal=key=>Object.hasOwn(values,key)?JSON.parse(values[key]):undefined
-    const nextConvs=Object.hasOwn(values,CHAT_CONVERSATIONS)||Object.hasOwn(values,CHAT_MESSAGES)
-      ? restoreConversationLists({conversations:nextVal(CHAT_CONVERSATIONS),messages:nextVal(CHAT_MESSAGES)})
-      :oldConvs
-    const nextActive=pickActiveConversationIds(nextConvs,nextVal(CHAT_ACTIVE)??oldActive)
-    await saveLargeChats(nextConvs,nextActive,{restoreBypass:true})
-  }
-  if(nextGroup!==oldGroup)await saveGroupChat(nextGroup,{restoreBypass:true})
-  return {values:light,rollback:async()=>{
-    if(needed)await saveLargeChats(oldConvs,oldActive,{restoreBypass:true})
-    if(nextGroup!==oldGroup){
+  }else if(clearMissingGroup&&oldGroup){nextGroup={...oldGroup,messages:[]}}
+  let privateWritten=false,groupWritten=false
+  const rollback=async()=>{
+    let failure
+    if(privateWritten)try{await saveLargeChats(oldConvs,oldActive,{restoreBypass:true})}catch(error){failure=error}
+    if(groupWritten)try{
       if(oldGroup)await saveGroupChat(oldGroup,{restoreBypass:true})
       else{
         await Promise.all(GROUP_SLOTS.map(slot=>access('delete',slot)))
         groupCache=undefined;groupSlot=undefined
       }
+    }catch(error){failure ||= error}
+    if(failure)throw failure
+  }
+  try{
+    if(needed&&hasChat){
+      const nextVal=key=>Object.hasOwn(values,key)?JSON.parse(values[key]):undefined
+      const nextConvs=Object.hasOwn(values,CHAT_CONVERSATIONS)||Object.hasOwn(values,CHAT_MESSAGES)
+        ? restoreConversationLists({conversations:nextVal(CHAT_CONVERSATIONS),messages:nextVal(CHAT_MESSAGES)})
+        :oldConvs
+      const nextActive=pickActiveConversationIds(nextConvs,nextVal(CHAT_ACTIVE)??oldActive)
+      await saveLargeChats(nextConvs,nextActive,{restoreBypass:true})
+      privateWritten=true
     }
-  }}
+    if(nextGroup!==oldGroup){await saveGroupChat(nextGroup,{restoreBypass:true});groupWritten=true}
+  }catch(error){
+    // 任何一个子库失败，都先撤销已完成的另一个；撤销失败则保留外层 journal。
+    try{await rollback()}catch(rollbackError){throw Object.assign(new Error('聊天恢复回滚不完整',{cause:rollbackError}),{restoreRollbackIncomplete:true})}
+    if(privateWritten)error.chatPrivateRolledBack=true
+    throw error
+  }
+  return {values:light,privateRestored:privateWritten,groupRestored:groupWritten,rollback:privateWritten||groupWritten?rollback:undefined}
 }

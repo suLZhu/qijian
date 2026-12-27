@@ -47,3 +47,5 @@ export declare function syncRestoredSnapshot(storage: Pick<Storage, 'removeItem'
 
 export declare function backupBeforeCloudApply(storage: Pick<Storage, 'setItem'|'removeItem'>, localConvs: ConversationsMap, localActiveIds: Record<string, string>, cloudConvs: ConversationsMap, options?: {storeStable?: boolean}): boolean
 export declare function mergeCloudSnapshot(input: { base?: any; local?: any; cloud?: any; cloudWins?: boolean }): { state: any; conflicts: string[] }
+
+export declare function mergeConversationMaps(base:unknown,local:unknown,incoming:unknown,incomingWins?:boolean,onConflict?:()=>void):ConversationsMap

@@ -49,7 +49,7 @@ const source=store({
 'qijian.gmail.mcp.v1':'secret','qijian.notion.mcp.v1':'secret','qijian.oauth-attempt.v1':'secret',
 'qijian.phone-desktop.audience.v1:["a","b"]':'grant','qijian.phone-desktop.audience.v1:x':'bad','qijian.random':'never',
 'qijian.autonomyLife.v1.%':'{}','qijian.autonomyLife.v1.':'{}',
-'ai-home.companionCircle.chat.v1.["a","b"]':'[{"id":"m1"}]',
+'ai-home.companionCircle.chat.v1.["a","b"]':'[{"id":"m1","text":"fixture"}]',
 })
 const full=collectBackupLocal(source,'full')
 for(const k of [life,'qijian.phone-desktop.order.v1',

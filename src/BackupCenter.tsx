@@ -382,7 +382,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       restoreScope,
       slim,
       keepAlbumKeys: slimResolved?.keepAlbumKeys || [],
-      snapshotMerge: !!opts.categoryId || scoped,
+      snapshotMerge: !!opts.categoryId || scoped || opts.completeBundle === false,
       clearVectors: restoreMode === 'replace' ? () => vectorStore().clearAll() : undefined,
       markPending: needsRestoredSnapshotSync(local, kindId, restoreLocalMode, converted.crossMode),
       memoryBackup,

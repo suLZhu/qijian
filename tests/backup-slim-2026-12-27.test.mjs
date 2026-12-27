@@ -26,11 +26,11 @@ class Storage {
 }
 const stateWith = (extra = {}) => JSON.stringify({
   assistants: [{ id: 'a1', name: '小晏' }],
-  conversations: { a1: [{ id: 'c1', title: '日常', messages: [{ id: 'm1', text: '你好', image: IMG_URL }] }] },
-  messages: { a1: [{ id: 'm1', text: '你好' }] },
+  conversations: { a1: [{ id: 'c1', title: '日常', messages: [{ id: 'm1', role: 'user', text: '你好', image: IMG_URL }] }] },
+  messages: { a1: [{ id: 'm1', role: 'user', text: '你好' }] },
   ...extra,
 })
-const conversationsKey = JSON.stringify({ a1: [{ id: 'c1', title: '日常', messages: [{ id: 'm1', text: '你好' }] }] })
+const conversationsKey = JSON.stringify({ a1: [{ id: 'c1', title: '日常', messages: [{ id: 'm1', role: 'user', text: '你好' }] }] })
 function seedStorage() {
   return new Storage({
     'ai-home.local.state': stateWith(),

@@ -32,6 +32,23 @@ function fingerprintCacheFor(storage) {
 // 身份、相册索引、附件引用；内嵌图片/语音抽成池引用。模型/世界书/
 // MCP/主题/设置不收集，密钥值出现在哪都剥除。服务器模式新收集已
 // 删（拍板I，就本地已定），旧服务器包跨模式恢复保留。
+async function overlayChatBackupLocal(local,storage){
+  if(storage!==globalThis.localStorage)return
+  await warmupLargeChats().catch(error => { if (largeChatEnabled(storage)) throw error })
+  if (largeChatGroupWarmupError()) throw largeChatGroupWarmupError()
+  if (largeChatEnabled(storage)) {
+    for (const key of CHAT_KEYS) local[key] = key === 'ai-home.messages' ? '{}' : readChatStorage(key, storage)
+  }
+  const group = currentGroupChat()
+  if (group) {
+    for (const key of Object.keys(local))
+      if (key.startsWith(GROUP_CHAT_KEY_PREFIX) || key.startsWith(GROUP_REPLY_KEY_PREFIX)) delete local[key]
+    const legacyGroupKey = group.legacyGroupKey || JSON.stringify([...(group.memberIds || [])].sort())
+    local[GROUP_CHAT_KEY_PREFIX + legacyGroupKey] = JSON.stringify(group.messages)
+    if (group.replyPrefs) local[GROUP_REPLY_KEY_PREFIX + legacyGroupKey] = JSON.stringify(group.replyPrefs)
+  }
+}
+
 async function collectBackupPayloadOnce(kindId, people, options = {}) {
   const kind = backupKind(kindId)
   if (!kind) throw new Error('未知备份类型')
@@ -52,21 +69,7 @@ async function collectBackupPayloadOnce(kindId, people, options = {}) {
       for (const key of Object.keys(local)) if (!Object.hasOwn(cropped, key)) delete local[key]
       Object.assign(local, cropped)
     }
-    if ((kindId === 'chat' || kindId === 'full') && storage === globalThis.localStorage) {
-      await warmupLargeChats().catch(error => { if (largeChatEnabled(storage)) throw error })
-      if (largeChatGroupWarmupError()) throw largeChatGroupWarmupError()
-      if (largeChatEnabled(storage)) {
-        for (const key of CHAT_KEYS) local[key] = key === 'ai-home.messages' ? '{}' : readChatStorage(key, storage)
-      }
-      const group = currentGroupChat()
-      if (group) {
-        for (const key of Object.keys(local))
-          if (key.startsWith(GROUP_CHAT_KEY_PREFIX) || key.startsWith(GROUP_REPLY_KEY_PREFIX)) delete local[key]
-        const legacyGroupKey = group.legacyGroupKey || JSON.stringify([...(group.memberIds || [])].sort())
-        local[GROUP_CHAT_KEY_PREFIX + legacyGroupKey] = JSON.stringify(group.messages)
-        if (group.replyPrefs) local[GROUP_REPLY_KEY_PREFIX + legacyGroupKey] = JSON.stringify(group.replyPrefs)
-      }
-    }
+    if(kindId==='chat'||kindId==='full')await overlayChatBackupLocal(local,storage)
     // 快照只抽本类字段补镜像缺失 + 名册来源，随后整键删（删9不重复进包）
     const roster = buildRoster(local)
     let snapshot = null
@@ -86,6 +89,7 @@ async function collectBackupPayloadOnce(kindId, people, options = {}) {
           local[mirror] = JSON.stringify(snapshot[field])
       }
     }
+    if(kindId==='full'&&!Object.hasOwn(local,'ai-home.conversations')&&!Object.hasOwn(local,'ai-home.messages'))local['ai-home.conversations']='{}'
     for (const key of ROSTER_SOURCE_KEYS) delete local[key]
     // 白名单外键一律不进包（overlay 叠回的重镜像也在此过滤）
     for (const key of Object.keys(local)) {
@@ -198,6 +202,14 @@ export async function syncSlimPayloadMedia(payload, pool, { storage, onProgress 
 // 精确值缓存 + 分片 yield + 聊天逐行 await 让行；哈希算法与
 // 拼接格式不变，戳值与同步版逐字一致。正确性口径不变：仍是
 // 全量内容哈希，不抽样。
+// 群聊专库不再留 LS 镜像：两条指纹必须读同一权威源（含偏好）。
+async function addGroupFingerprint(parts,cache,storage){
+  if(storage!==globalThis.localStorage)return
+  await warmupLargeChats().catch(error=>{if(largeChatEnabled(storage))throw error})
+  if(largeChatGroupWarmupError())throw largeChatGroupWarmupError()
+  const group=currentGroupChat()
+  if(group)parts.push('group:'+group.id+':'+(await cache.hash('group:'+group.id,JSON.stringify([group.legacyGroupKey,group.memberIds,group.replyPrefs,group.messages]))).toString(36))
+}
 export async function localCollectStamp(storage) {
   try {
     const cache = fingerprintCacheFor(storage)
@@ -206,16 +218,15 @@ export async function localCollectStamp(storage) {
     for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k) keys.push(k) }
     keys.sort()
     for (const key of keys) {
-      if (!slimCategoryOfKey(key)) continue
+      if (!slimCategoryOfKey(key) && !ROSTER_SOURCE_KEYS.includes(key)) continue
       const value = storage.getItem(key) || ''
       parts.push(key + ':' + value.length + ':' + (await cache.hash('local:' + key, value)).toString(36))
     }
     for (const [key, value] of heavyLocalEntries().sort((a, b) => a[0].localeCompare(b[0]))) {
-      if (!slimCategoryOfKey(key)) continue
+      if (!slimCategoryOfKey(key) && !ROSTER_SOURCE_KEYS.includes(key)) continue
       parts.push('heavy:' + key + ':' + value.length + ':' + (await cache.hash('heavy:' + key, value)).toString(36))
     }
-    const group = currentGroupChat()
-    if (group) parts.push('group:'+group.id+':'+(await cache.hash('group:'+group.id, JSON.stringify(group.messages))).toString(36))
+    await addGroupFingerprint(parts,cache,storage)
     const chats = currentLargeChats()?.conversations
     if (chats) for(const [person,list] of Object.entries(chats)){
       const hasher = createChunkedHasher()
@@ -283,12 +294,14 @@ export async function savePreRestoreBackup(people, options = {}) {
     const local = collectLegacyWholeLocal(storage)
     if (storage === globalThis.localStorage)
       await overlayIdbBackupLocal(local, storage, { allowLeftoverJournal: true })
+    await overlayChatBackupLocal(local,storage)
     const payload = makeBackupEnvelope('full', local, {})
     payload.data.storageMode = 'local'
     const { exportLocalAttachments } = await import('./localBackend.mjs')
     const { prepareBackupAttachments } = await import('./backupAttachments.mjs')
     const attachments = await (options.collectLegacyAttachments || exportLocalAttachments)()
     payload.data.indexed = (await prepareBackupAttachments('chat', { attachments }, null, true)).indexed
+    if(storage===globalThis.localStorage){const {readStoredCustomAssets}=await import('./assetStore.mjs');payload.data.indexed.customAssets=await readStoredCustomAssets()}
     payload.data.albums = await (options.collectLegacyAlbum || exportAlbumSnapshot)()
     const snapshot = await (options.collectMemorySnapshot || exportEmotionMemorySnapshot)()
     payload.data.dreaming = snapshot.dreams
@@ -400,7 +413,7 @@ async function cheapBackupFingerprintOnce(storage) {
     for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k) keys.push(k) }
     keys.sort()
     for (const key of keys) {
-      if (!slimCategoryOfKey(key)) continue
+      if (!slimCategoryOfKey(key) && !ROSTER_SOURCE_KEYS.includes(key)) continue
       const value = storage.getItem(key) || ''
       parts.push(key + ':' + value.length + ':' + (await cache.hash('local:' + key, value)).toString(36))
     }
@@ -412,12 +425,13 @@ async function cheapBackupFingerprintOnce(storage) {
       const status = await warmupIdbState(storage)
       if (status && status.backupSafe === false) return ''
       for (const [key, value] of heavyLocalEntries().sort((a, b) => a[0].localeCompare(b[0]))) {
-        if (!slimCategoryOfKey(key)) continue
+        if (!slimCategoryOfKey(key) && !ROSTER_SOURCE_KEYS.includes(key)) continue
         parts.push('heavy:' + key + ':' + value.length + ':' + (await cache.hash('heavy:' + key, value)).toString(36))
       }
     }
   } catch { return '' }
   try {
+    await addGroupFingerprint(parts,cache,storage)
     const chats = currentLargeChats()?.conversations
     if (chats) for (const [person, list] of Object.entries(chats)) {
       let messages = 0
@@ -432,7 +446,7 @@ async function cheapBackupFingerprintOnce(storage) {
       }
       parts.push('chat:' + person + ':' + messages + ':' + hasher.value().toString(36))
     }
-  } catch { /* 聊天缓存未热时 LS/镜像键已覆盖 */ }
+  } catch { return '' }
   try {
     // 附件库纳入指纹（残留 P1）：只新增/替换附件字节、聊天文本不变
     // 时旧指纹不变，每日备份误跳过、附件最长一周后才进周全量。

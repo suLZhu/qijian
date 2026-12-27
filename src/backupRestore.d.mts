@@ -2,4 +2,3 @@ export function executeBackupRestore(input: {storage:Storage; local:Record<strin
 export function mergeSnapshotRestore(storage:any, restored:Record<string,string>):Record<string,string>
 export function needsRestoredSnapshotSync(local:Record<string,string>,kind:string,localMode:boolean,crossMode:boolean):boolean
 export const DESTROYED_INTERCEPT_PREFIX: string
-export function mergeDestroyedInterceptRestore(storage:any, restored:Record<string,string>):Record<string,string>

@@ -30,5 +30,5 @@ export function largeChatWarmupError():unknown
 export function largeChatGroupWarmupError():unknown
 export function __resetLargeChatForTests():void
 export function reserveChatMarker():void
-export function applyLargeChatRestore(storage:Storage,values:Record<string,string>,allowMigration?:boolean,force?:boolean):Promise<{values:Record<string,string>;rollback?:()=>Promise<void>}>
+export function applyLargeChatRestore(storage:Storage,values:Record<string,string>,allowMigration?:boolean,force?:boolean,options?:{mergeGroup?:boolean;clearMissingGroup?:boolean}):Promise<{values:Record<string,string>;privateRestored?:boolean;groupRestored?:boolean;rollback?:()=>Promise<void>}>
 export function stripInlineAttachmentPreviews(conversations:any):number
