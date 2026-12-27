@@ -22,15 +22,19 @@ return currentGroupChat()?.id||'circle:'+circleGroupKey(assistants)
 }
 export {isGroupConversationId}
 export function circleConversationFor(rows,groupKey){
-const messages=(Array.isArray(rows)?rows:[])
-.filter(row=>row&&typeof row.id==='string'&&typeof row.text==='string'&&circleRowContextText(row).trim())
-.map(row=>({
+const messages=(Array.isArray(rows)?rows:[]).flatMap(row=>{
+if(!row||typeof row.id!=='string'||typeof row.text!=='string')return []
+const rawContent=circleRowContextText(row).trim()
+if(!rawContent)return []
+return [{
 id:row.id,at:row.at||'',privacyLevel:row.privacyLevel,sensitivity:row.sensitivity,category:row.category,scope:row.scope,
 role:row.authorId===null?'user':'assistant',
+nonFactual:row.nonFactual,pending:row.pending,streaming:row.streaming,workflowFolded:row.workflowFolded,contextNote:row.contextNote,rawContent,
 // 带说话人，私聊召回时能分清是谁在群里说的，不冒充当前助手原话。
 // 语音转写/文件正文随附件进索引，纯语音条不再整条消失。
-content:'【群聊·'+(row.authorName||(row.authorId===null?'用户':'助手'))+'】'+circleRowContextText(row).trim(),
-}))
+content:'【群聊·'+(row.authorName||(row.authorId===null?'用户':'助手'))+'】'+rawContent,
+}]
+})
 return messages.length?{id:groupKey.startsWith('circle:')?groupKey:'circle:'+groupKey,title:'三人群聊',messages}:null
 }
 // 群聊原文行（唯一读口）：专库记录优先，legacy 重键只作迁移前兼容。

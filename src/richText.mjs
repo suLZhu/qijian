@@ -142,15 +142,16 @@ export function partitionHtmlPreviews(source){
   const text=String(source||'')
   if(!/(?:`{3,}|~{3,})[ \t]*html?\b/i.test(text))return [{kind:'markdown',text}]
   const parts=[]
-  let remaining='',count=0
+  let remaining='',count=0,unavailable=false
   for(const token of marked.lexer(text)){
-    const fence=token.type==='code'&&/^ {0,3}(`{3,}|~{3,})[ \t]*html?[ \t]*\r?\n/i.exec(token.raw)
+    const fence=token.type==='code'&&/^ {0,3}(`{3,}|~{3,})[ \t]*html?(?:[ \t]+[^\r\n]+)?[ \t]*\r?\n/i.exec(token.raw)
     const closed=fence&&new RegExp('\\n {0,3}'+fence[1][0]+'{'+fence[1].length+',}[ \\t]*(?:\\n|$)').test(token.raw.slice(fence[0].length-1))
-    if(!closed||count>=3||!token.text?.trim()||token.text.length>40000){remaining+=token.raw;continue}
-    if(remaining.trim())parts.push({kind:'markdown',text:remaining})
+    if(!closed||!token.text?.trim()){remaining+=token.raw;continue}
+    if(count>=3||token.text.length>40000){remaining+=token.raw;unavailable=true;continue}
+    if(remaining.trim())parts.push({kind:'markdown',text:remaining,...(unavailable?{previewUnavailable:true}:{})})
     parts.push({kind:'preview',text:token.text})
-    remaining='';count++
+    remaining='';unavailable=false;count++
   }
-  if(remaining.trim()||!parts.length)parts.push({kind:'markdown',text:remaining})
+  if(remaining.trim()||!parts.length)parts.push({kind:'markdown',text:remaining,...(unavailable?{previewUnavailable:true}:{})})
   return parts
 }

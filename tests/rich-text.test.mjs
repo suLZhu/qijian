@@ -83,6 +83,16 @@ test('仅完整 HTML 围栏进入网页预览，保留前后 Markdown 且不执�
   assert.deepEqual(partitionHtmlPreviews('```html\n<div>等待'),[{kind:'markdown',text:'```html\n<div>等待'}])
 })
 
+test('完整带文件名 HTML 围栏可以预览；超限仅显示源码并标明原因',async()=>{
+  const {partitionHtmlPreviews}=await import('../src/richText.mjs')
+  assert.deepEqual(partitionHtmlPreviews('```html index.html\n<button>点我</button>\n```'),[{kind:'preview',text:'<button>点我</button>'}])
+  assert.deepEqual(partitionHtmlPreviews('```html index.html\n<button>流式中'),[{kind:'markdown',text:'```html index.html\n<button>流式中'}])
+  assert.equal(partitionHtmlPreviews('```html\n'+'x'.repeat(40001)+'\n```')[0].previewUnavailable,true)
+  const repeated=partitionHtmlPreviews(Array.from({length:4},()=>'```html\n<b>1</b>\n```').join('\n\n'))
+  assert.equal(repeated.filter(p=>p.kind==='preview').length,3)
+  assert.equal(repeated.at(-1).previewUnavailable,true)
+})
+
 test('助手正文的普通换行不强制断行，保留明确段落和图文位置', () => {
   const text = '晚安\n小溪\n\n明天见\n![思考](思考)\n睡个好觉'
   const html = markdownToHtml(text, { softWrap: true })

@@ -81,7 +81,7 @@ function write(storage,s,shrink=false){
     raw=JSON.stringify(next)
   }
   if(utf8ByteLength(raw)>budget)throw Error('零食铺存档已达上限（四游戏总预算已满），请先清空旧回忆或整理其他游戏再继续，原存档保留')
-  centralSet(storage,SNACKS_KEY,raw)
+  if(!centralSet(storage,SNACKS_KEY,raw)||storage.getItem(SNACKS_KEY)!==raw)throw Error('零食铺回读校验失败，不能确认保存成功')
   notice.written(raw,evicted?evictNotice('零食铺',['小铺回忆最旧 '+evicted+' 次']):'')
   s=next
   if(typeof window!=='undefined'&&typeof CustomEvent!=='undefined')window.dispatchEvent(new CustomEvent(SNACKS_EVENT))

@@ -84,7 +84,7 @@ function write(storage,state,shrink=false){
     raw=JSON.stringify(next)
   }
   if(utf8ByteLength(raw)>budget)throw Error('问答册存档已达上限（四游戏总预算已满），请先删除一组已结束的游戏或整理其他游戏，未覆盖已有记录')
-  centralSet(storage,QUESTIONS_KEY,raw)
+  if(!centralSet(storage,QUESTIONS_KEY,raw)||storage.getItem(QUESTIONS_KEY)!==raw)throw Error('默契问答回读校验失败，不能确认保存成功')
   notice.written(raw,evicted?evictNotice('五十问',['已结束问答最旧 '+evicted+' 组']):'')
   if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(QUESTIONS_EVENT))
   return next

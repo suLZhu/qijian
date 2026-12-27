@@ -4,7 +4,6 @@ import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
 import {circleConversationId,readCircleRows} from './circleHistory.mjs'
 import {currentGroupChat,largeChatGroupWarmupError,saveGroupChat,GROUP_CHAT_EVENT} from './largeChatStore.mjs'
 import {messageVersionCount,messageVersionIndex,switchMessageVersion,withNewMessageVersion} from './messageVersions.mjs'
-import {HEAVY_LOCAL_MERGED_EVENT,isHeavyLocalKey,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
 import {MessageBubbleMenu,type BubbleMenuItem} from './MessageBubbleMenu'
 import {IconCopy,IconEdit,IconFile,IconList,IconQuote,IconRefresh,IconStar,IconStop,IconTrash} from './icons'
 import {makeQuote,planFavoriteCards,type ChatQuote} from './chatQuote.mjs'
@@ -27,7 +26,7 @@ import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment,type ReactNode} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconChevronRight,IconGamepad,IconMore,IconSearch,IconPhoto,IconPlus,IconSend,IconShare} from './icons'
+import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconChevronRight,IconMore,IconSearch,IconPhoto,IconPlus,IconSend,IconShare} from './icons'
 import {ChatNotebookButton} from './ChatNotebook'
 import {EmojiPicker} from './EmojiPicker'
 import {groupStickerParts} from './chatStickerDisplay.mjs'
@@ -51,10 +50,10 @@ import {PaperPanel} from './WindowHome'
 import {PaperFooterPrint,PaperHeaderPrint} from './PaperHeaderPrint'
 import {confirmDialog} from './uiDialog'
 import {recordUserNotice} from './safeMode.mjs'
-import {centralSet,centralWriteError} from './centralWriteGate.mjs'
+import {centralWriteError} from './centralWriteGate.mjs'
 import {assetUrl} from './apiBase.mjs'
 import {circleDay,circleMonth,circleMonthDays} from './circleDates.mjs'
-import {readPulseSurface,PULSE_SURFACE_EVENT} from './pulseSurfaces.mjs'
+import {readPublicCalendar,updatePublicCalendar,PUBLIC_CALENDAR_KEY,PUBLIC_CALENDAR_EVENT,type PublicTodo as Todo} from './publicCalendar.mjs'
 import './CompanionCircle.css'
 import {sentinelEventFromUserText} from './autonomyLife.mjs'
 import {relievePulse} from './autonomyPulse.mjs'
@@ -62,10 +61,7 @@ import {relievePulse} from './autonomyPulse.mjs'
 // Keep standalone pictographs visually attached to the sender, not to an empty stitched bubble.
 const emojiOnly=/^@?\s*(?:(?:[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}|\p{Regional_Indicator})(?:[\uFE0E\uFE0F]|\p{Emoji_Modifier}|[\u{E0020}-\u{E007F}])*[\s\u200D]*)+$/u
 
-const TODOS='ai-home.companionCircle.todos.v1'
-
 type Member={id:string;name:string;avatar?:string}
-type Todo={id:string;day:string;text:string;done:boolean}
 export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;attachments?:CircleAttachment[];reasoning?:string;incomplete?:boolean;stickerId?:string;imageId?:string;tagletChoices?:TagletResolutions;quote?:ChatQuote;versions?:Record<string,unknown>[];versionIndex?:number}
 export type CircleReplyResult={text:string;reasoning?:string;incomplete?:boolean;attachments?:CircleAttachment[];warnings?:string[]}
 export type CircleReply=(target:string,history:CircleMessage[],signal:AbortSignal,binding:{conversationId:string;messageId:string},options?:{onDelta?:(delta:{text:string;reasoning:string})=>void;continuePrefix?:string})=>Promise<CircleReplyResult>
@@ -74,56 +70,8 @@ type LiveReply={member:Member;messageId:string;text:string;reasoning:string}
 const id=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)
 const iso=()=>new Date().toISOString()
 const dateTime=(at:string)=>new Date(at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
-const isTodo=(x:Todo)=>typeof x.day==='string'&&typeof x.text==='string'&&typeof x.done==='boolean'
 const chatMediaPath=(id:string)=>'/api/attachments/'+id
 const isMessage=(x:CircleMessage)=>typeof x.at==='string'&&typeof x.text==='string'&&typeof x.authorName==='string'&&(x.authorId===null||typeof x.authorId==='string')
-
-function useRows<T extends {id:string}>(key:string,validate:(row:T)=>boolean,onError:(message:string)=>void,active=true){
-  const rawCache=useRef<{raw:string;rows:T[]}|null>(null)
-  function read():T[]{
-    const raw=(isHeavyLocalKey(key)?readHeavyLocal(key):localStorage.getItem(key))||'[]'
-    // 225：原文没变不重 parse 全历史（每次保存/更新都整包解析是冻结源）。
-    if(rawCache.current?.raw===raw)return rawCache.current.rows
-    const entries=JSON.parse(raw)
-    if(!Array.isArray(entries))throw Error('Invalid circle data')
-    const rows=entries.filter((item):item is T=>item&&typeof item.id==='string'&&validate(item))
-    rawCache.current={raw,rows}
-    return rows
-  }
-  const [rows,setRows]=useState(()=>{try{return active?read():[]}catch{return []}})
-  // R1：冷启动基于空读发的消息会与 IDB 真历史合并落盘，广播后重读，
-  // 旧历史与新消息同屏，不必等重进群聊才看得到合并结果。
-  useEffect(()=>{
-    if(!active)return
-    const onMerged=(event:Event)=>{
-      if((event as CustomEvent).detail?.key!==key)return
-      try{setRows(read())}catch{/* 合并原文读坏时保留当前屏面 */}
-    }
-    window.addEventListener(HEAVY_LOCAL_MERGED_EVENT,onMerged)
-    return()=>window.removeEventListener(HEAVY_LOCAL_MERGED_EVENT,onMerged)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[key,active])
-  function update(transform:(before:T[])=>T[]){
-    // 残留 journal 期间群聊记录不落盘：明示拒绝，不显示假成功
-    // （旧实现 writeHeavyLocal 拒绝被 catch 吞、界面照常上屏，
-    // 刷新后无声消失）。
-    if(centralWriteError(localStorage)){
-      onError('备份恢复未结束，群聊记录暂不能保存以免拼代；请先在备份中心重新完成恢复或确认放弃。')
-      return false
-    }
-    try{
-      const next=transform(read())
-      const text=JSON.stringify(next)
-      rawCache.current={raw:text,rows:next}
-      // 群聊记录超阈值 spill 进 IndexedDB（缓存同步可读）；小值旧语义。
-      if(isHeavyLocalKey(key))void writeHeavyLocal(key,text).catch(()=>onError('这台设备未能保存内容，刷新后可能消失；原有记录没有更改。'))
-      else centralSet(localStorage,key,text)
-      setRows(next)
-      return true
-    }catch{onError('这台设备未能保存内容，原有记录没有更改。');return false}
-  }
-  return [rows,update] as const
-}
 
 function Face({member,theme,mine=false,round=true}:{member:Member;theme?:AvatarFrameTheme;mine?:boolean;round?:boolean}){
   return <span className="qj-circle-face" aria-hidden="true" {...avatarFrameProps(theme,member.name,mine,round,member.id)}>{member.avatar?<img src={assetUrl(member.avatar)} alt=""/>:Array.from(member.name)[0]||'·'}</span>
@@ -192,35 +140,26 @@ function CircleCalendar({todos,save}:{todos:Todo[];save:(change:(old:Todo[])=>To
   </section>
 }
 
-export function PhoneCalendar({assistants,publicApps}:{assistants:Member[];publicApps?:ReactNode}){
+export function PhoneCalendar({publicApps}:{publicApps?:ReactNode}){
   const [error,setError]=useState('')
-  const [todos,saveTodos]=useRows<Todo>(TODOS,isTodo,setError)
-  const [panel,setPanel]=useState<'calendar'|'games'|null>(null)
-  const [,refresh]=useState(0)
+  const [todos,setTodos]=useState<Todo[]>(()=>{try{return readPublicCalendar()}catch{return []}})
+  const [panel,setPanel]=useState(false)
   useEffect(()=>{
-    const onChange=()=>refresh(v=>v+1)
-    window.addEventListener(PULSE_SURFACE_EVENT,onChange)
-    return ()=>window.removeEventListener(PULSE_SURFACE_EVENT,onChange)
+    const refresh=()=>{try{setTodos(readPublicCalendar());setError('')}catch(e){setError(String((e as Error).message||e))}}
+    const onStorage=(e:StorageEvent)=>{if(e.key===PUBLIC_CALENDAR_KEY||e.key===null)refresh()}
+    refresh()
+    window.addEventListener(PUBLIC_CALENDAR_EVENT,refresh)
+    window.addEventListener('storage',onStorage)
+    return()=>{window.removeEventListener(PUBLIC_CALENDAR_EVENT,refresh);window.removeEventListener('storage',onStorage)}
   },[])
-  // 小游戏占位栏已去掉；只有真有游戏邀约时才出现入口，不留空占位。
-  const invites=assistants.slice(0,2).flatMap(member=>{
-    const game=readPulseSurface(member.id).game
-    return game?[{member,game}]:[]
-  })
-  function close(){setPanel(null);setError('')}
+  const saveTodos=(change:(old:Todo[])=>Todo[])=>{
+    try{setTodos(updatePublicCalendar(change));setError('');return true}
+    catch(e){setError('待办未保存：'+String((e as Error).message||e));return false}
+  }
   return <div className="qj-phone-calendar">
-    <MiniCalendar todos={todos} onOpen={()=>setPanel('calendar')}/>
-    {panel==='calendar'&&<PaperPanel title="小日历" onClose={close}><CircleCalendar todos={todos} save={saveTodos}/>{error&&<p role="alert">{error}</p>}</PaperPanel>}
-    <div className="mini-public-apps">
-      {invites.length>0&&<button type="button" className="qj-action qj-circle-game mini-public-app" aria-label="游戏邀约" onClick={()=>setPanel('games')}>
-        <span className="mini-public-app-icon" aria-hidden="true"><IconGamepad size={22}/></span>
-        <span className="mini-public-app-name">游戏邀约</span>
-      </button>}
-      {publicApps}
-    </div>
-    {panel==='games'&&<PaperPanel title="游戏邀约" onClose={close}>
-      {invites.map(({member,game})=><article className="qj-circle-post" key={member.id}><Face member={member}/><div><strong>{member.name}</strong><p>{game.text}</p><time dateTime={game.at}>{dateTime(game.at)}</time></div></article>)}
-    </PaperPanel>}
+    <MiniCalendar todos={todos} onOpen={()=>setPanel(true)}/>
+    {panel&&<PaperPanel title="小日历" onClose={()=>setPanel(false)}><CircleCalendar todos={todos} save={saveTodos}/>{error&&<p role="alert">{error}</p>}</PaperPanel>}
+    <div className="mini-public-apps">{publicApps}</div>
   </div>
 }
 

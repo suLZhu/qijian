@@ -1,4 +1,5 @@
 import type {GameReply} from './gameModuleTypes'
+import {readPulseSurface,PULSE_SURFACE_EVENT} from './pulseSurfaces.mjs'
 import {circleConversationId,isGroupConversationId} from './circleHistory.mjs'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {lazy,Suspense,useEffect,useRef,useState} from 'react'
@@ -55,6 +56,9 @@ export function GameHouse({assistants,conversations,activeIds,onOpenChat,message
   }
   useEffect(()=>pushBackHandler(()=>backRef.current()),[])
   const members=assistants.slice(0,2)
+  const [,refreshInvites]=useState(0)
+  useEffect(()=>{const update=()=>refreshInvites(v=>v+1);window.addEventListener(PULSE_SURFACE_EVENT,update);return()=>window.removeEventListener(PULSE_SURFACE_EVENT,update)},[])
+  const invites=members.flatMap(member=>{const invite=readPulseSurface(member.id).game;return invite?[{member,invite}]:[]})
   const selectedOwner=members.some(a=>a.id===owner)?owner:members[0]?.id||''
   const live=(conversations[selectedOwner]||[]).filter(c=>!c.archived)
   const conv=live.find(c=>c.id===selectedConv)||live.find(c=>c.id===activeIds[selectedOwner])||live[0]
@@ -75,7 +79,7 @@ export function GameHouse({assistants,conversations,activeIds,onOpenChat,message
     {!!fishStorageNotice()&&<p role="status" className="fish-note">{fishStorageNotice()}</p>}
     {!!fishPendingSettlements().length&&<button className="fish-secondary" onClick={()=>{try{retryFishSettlement();setError('')}catch(e){setError((e as Error).message)}}}>重试保存鱼塘结算（{fishPendingSettlements().length} 条待结算）</button>}
     {assistants.length>2&&<p className="fish-note">游戏屋一次带两位助手一起玩：{members.map(a=>a.name).join('、')}。{assistants.slice(2).map(a=>a.name).join('、')}暂未加入游戏。</p>}
-    {page==='house'?<><button className="fish-game-card" onClick={()=>setPage('pond')}><span className="fish-game-symbol">🐟</span><span><strong>电子鱼塘</strong><small>藏词钓鱼 · 双人 / 三人 · {state?.round?'进行中':catches.length+' 条鱼'}</small></span><span>›</span></button><button className="fish-game-card game-house-travel" onClick={()=>setPage('travel')}><span className="fish-game-symbol" aria-hidden="true">✉</span><span><strong>童话旅行</strong><small>挑一张车票，留一张共同明信片</small></span><span>›</span></button><button className="fish-game-card game-house-questions" onClick={()=>setPage('questions')}><span className="fish-game-symbol" aria-hidden="true">✎</span><span><strong>默契五十问</strong><small>各自作答，等大家写完再揭晓</small></span><span>›</span></button><button className="fish-game-card game-house-snacks" onClick={()=>setPage('snacks')}><span className="fish-game-symbol" aria-hidden="true">🍬</span><span><strong>零食铺</strong><small>选一种创意口味，轻松玩一局</small></span><span>›</span></button></>:<>
+    {page==='house'?<>{invites.length>0&&<section className="fish-panel" aria-label="游戏邀约"><h3>游戏邀约</h3>{invites.map(({member,invite})=><p key={member.id}><strong>{member.name}：</strong>{invite.text}<small>（邀约留言，未开局）</small></p>)}</section>}<button className="fish-game-card" onClick={()=>setPage('pond')}><span className="fish-game-symbol">🐟</span><span><strong>电子鱼塘</strong><small>藏词钓鱼 · 双人 / 三人 · {state?.round?'进行中':catches.length+' 条鱼'}</small></span><span>›</span></button><button className="fish-game-card game-house-travel" onClick={()=>setPage('travel')}><span className="fish-game-symbol" aria-hidden="true">✉</span><span><strong>童话旅行</strong><small>挑一张车票，留一张共同明信片</small></span><span>›</span></button><button className="fish-game-card game-house-questions" onClick={()=>setPage('questions')}><span className="fish-game-symbol" aria-hidden="true">✎</span><span><strong>默契五十问</strong><small>各自作答，等大家写完再揭晓</small></span><span>›</span></button><button className="fish-game-card game-house-snacks" onClick={()=>setPage('snacks')}><span className="fish-game-symbol" aria-hidden="true">🍬</span><span><strong>零食铺</strong><small>选一种创意口味，轻松玩一局</small></span><span>›</span></button></>:<>
     <nav className="fish-nav"><button onClick={()=>setPage('house')}>‹ 游戏屋</button><button aria-pressed={page==='pond'} onClick={()=>setPage('pond')}>鱼塘</button><button aria-pressed={page==='book'} onClick={()=>setPage('book')}>鱼册 {catches.length}</button></nav>
     {page==='book'?<section className="fish-book"><p>仅记录真实钓到的词、时间和获胜助手；不复制私人聊天原文。</p>{!catches.length&&<p className="fish-empty">还没有鱼，去聊天里钓一条吧。</p>}{catches.slice(0,bookShown).map(r=><article key={r.id}><span className="fish-book-icon">🐠</span><div><strong>{r.target}</strong><small>{r.pond} · {names([r.winner||''])} · {new Date(r.finishedAt).toLocaleString('zh-CN')}</small></div>{available(r)&&(!messageExists||messageExists({owner:r.winner||r.players[0],conversationId:r.conversationId,messageId:r.messageId}))?<button onClick={()=>go(r)}>原话 ›</button>:<small>原话不在当前记录</small>}</article>)}{catches.length>bookShown&&<button className="fish-secondary" onClick={()=>setBookShown(n=>n+20)}>加载更多（还有 {catches.length-bookShown} 条）</button>}
     <p className="fish-note">鱼册保留最近 300 条记录，更早的会自动整理掉。四款游戏共用存档预算，空间不足时保留最近记录、先整理最旧的。</p>

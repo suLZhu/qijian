@@ -4,6 +4,8 @@
 // 不引入 SQLite/CLI/MCP。隐私过滤由调用方在 sync 时完成，
 // 被过滤掉的消息不会进入索引，删除后增量同步即移除。
 import {asksExplicitRecall,asksTimeRecall,stripRecallCues,isGenericTimeAsk} from './explicitRecall.mjs'
+import {isPrivateMemory} from './memoryPrivacy.mjs'
+import {createCoreHistoryFilter} from './memoryCore.mjs'
 
 const SYNONYMS=[
 ['约定','说好','答应','安排','定好'],['猫','猫咪','小猫'],['纸箱','箱子'],
@@ -379,6 +381,41 @@ return segmentedSample(rows,segments,{excludeIds})
 .map(d=>({sessionId:d.sessionId,conversationId:d.sessionId,title:d.title,id:d.id,role:d.role,at:d.at,...excerpt(d),score:0,evidence:{sessionId:d.sessionId,messageId:d.id,at:d.at,role:d.role},visibility:'searchable'}))
 }
 return{sync,search,readContext,searchByTime,sampleByTime,get,has:(s,i)=>docs.has(keyOf(s,i)),get size(){return docs.size}}
+}
+
+// 同一历史索引同时供自动预检和 memory_search(source=chat) 使用。
+// 显式工具调用重新核对当前权限/销毁状态，不依赖粗粒度缓存 epoch。
+export function searchMemoryChat(index,conversations,coreStates,args={},opts={}){
+  // L3 记录的锚点即使原聊天缺标，也不能靠猜测 ID 绕过私密门。
+  // 原话读取维持既有历史检索边界：不跨私密原话（L3 记忆仍由 core 私密回合读取）。
+  const filters=coreStates.map(state=>createCoreHistoryFilter(state,{historyQuery:args.history===true,excludeL3Anchors:true}))
+  const allowed=(conv,msg)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&!msg.pending&&!msg.streaming&&!msg.contextNote&&
+    filters.every(filter=>filter({...msg,content:msg.rawContent??msg.content}))
+  index.sync(conversations,{allow:allowed,allowEpoch:Symbol('explicit-memory-read')})
+  // 群聊工具消息的共同上限为 4100 字符；整段 JSON 必须保留读页位置。
+  const fit=(key,list)=>{
+    const result={ok:true,[key]:list}
+    while(JSON.stringify(result).length>3900&&list.length>1){list.pop();result.truncated=true}
+    if(list.length&&JSON.stringify(result).length>3900){
+      const row=list[0]
+      while(row.content.length&&JSON.stringify(result).length>3900){
+        row.content=row.content.slice(0,Math.floor(row.content.length*0.75))
+        row.nextOffset=row.contentOffset+row.content.length<row.contentLength?row.contentOffset+row.content.length:null
+      }
+    }
+    return result
+  }
+  const conversationId=String(args.conversationId||'').trim(),messageId=String(args.messageId||'').trim()
+  if(conversationId||messageId){
+    if(!conversationId||!messageId)return{ok:false,error:'翻原话需要完整的 conversationId 和 messageId'}
+    const rows=index.readContext(conversationId,messageId,0,{offset:args.offset})
+    return rows.length?fit('rows',rows):{ok:false,error:'原话已删除、不可见或没有找到；不要冒称读到了原话'}
+  }
+  const query=String(args.query||'').trim()
+  if(!query)return{ok:false,error:'请提供原话检索关键词或原话锚点'}
+  const range=parseRecallTimeRange(query,opts.now??Date.now(),opts.timeZone)
+  const hits=index.search(query,{limit:Math.max(1,Math.min(4,Math.trunc(Number(args.limit)||4))),excludeIds:opts.excludeIds,...(range||{})})
+  return fit('hits',hits)
 }
 
 // 自动预检：当前消息+最近几轮作查询，高相关注入、低相关舍弃。

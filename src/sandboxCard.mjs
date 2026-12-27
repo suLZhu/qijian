@@ -166,8 +166,10 @@ setInterval(function(){post('heartbeat');measure();},1000);
 // 请求/响应（get/set/context、对话框）
 var pending=new Map(),sequence=0,dialogs=new Map(),dialogSequence=0;
 var request=function(op,key,value){return new Promise(function(resolve,reject){
-  var id=++sequence;pending.set(id,{resolve:resolve,reject:reject});
-  post('request',{id:id,op:op,key:key,value:value});
+  var id=++sequence,timer=setTimeout(function(){pending.delete(id);reject(Error('卡片数据请求超时'));},15000);
+  pending.set(id,{resolve:resolve,reject:reject,timer:timer});
+  try{post('request',{id:id,op:op,key:key,value:value});}
+  catch(e){clearTimeout(timer);pending.delete(id);reject(e);}
 });};
 var dialog=function(kind,message,initial){return new Promise(function(resolve){
   if(window.__qijianPicker&&window.__qijianPicker.dialog){
@@ -177,13 +179,14 @@ var dialog=function(kind,message,initial){return new Promise(function(resolve){
   var id=++dialogSequence;dialogs.set(id,resolve);
   post('dialog',{id:id,dialog:kind,message:String(message==null?'':message),initial:String(initial==null?'':initial)});
 });};
-// 状态快照：宿主注入初值，setState 合并后防抖回存，重开恢复。
+// 状态快照：宿主注入初值，setState 合并后立即回存；等待回执才算保存成功。
 var state=${encode(initialState&&typeof initialState==='object'?initialState:{})};
 delete state.qijianState;
-var stateTimer=0;
-var persistState=function(){clearTimeout(stateTimer);stateTimer=setTimeout(function(){
-  request('set','qijianState',state).catch(function(){});
-},250);};
+var persistState=function(){
+  var receipt=request('set','qijianState',state);
+  receipt.catch(function(error){reportError('状态保存失败：'+(error&&error.message||error));});
+  return receipt;
+};
 var actionHandler=null,commandHandler=null,activeClick=null,clickSequence=0,eventSequence=0;
 var emit=function(kind,stateValue){
   if(!REALTIME||!activeClick||(kind!=='user_action'&&kind!=='game_finished'))return false;
@@ -204,7 +207,7 @@ window.qijian=Object.freeze({
   get theme(){return themeVars;},
   state:state,
   // 单一状态源：state/setState 与 get/set 是同一份状态，混用互通。
-  setState:function(patch){if(patch&&typeof patch==='object')for(var k in patch){if(patch[k]===undefined)delete state[k];else state[k]=patch[k];}persistState();schedule();},
+  setState:function(patch){if(patch&&typeof patch==='object')for(var k in patch){if(patch[k]===undefined)delete state[k];else state[k]=patch[k];}schedule();return persistState();},
   get:function(key){
     if(key==='qijianState')return Promise.resolve(Object.assign({},state));
     if(Object.prototype.hasOwnProperty.call(state,key))return Promise.resolve(state[key]);
@@ -212,11 +215,11 @@ window.qijian=Object.freeze({
   },
   set:function(key,value){
     if(key==='qijianState'){
-      if(value&&typeof value==='object'&&!Array.isArray(value)){
-        for(var k in state)delete state[k];
-        for(var k2 in value)state[k2]=value[k2];
-      }
-      persistState();schedule();return Promise.resolve(true);
+      if(!value||typeof value!=='object'||Array.isArray(value))return Promise.reject(Error('微件状态必须是对象'));
+      var next=Object.assign({},value);
+      for(var k in state)delete state[k];
+      for(var k2 in next)state[k2]=next[k2];
+      schedule();return persistState();
     }
     if(value===undefined)delete state[key];else state[key]=value;
     schedule();
@@ -248,7 +251,7 @@ window.addEventListener('message',function(event){
   }
   if(m.kind==='mode'){document.documentElement.classList.toggle('qj-full',m.mode==='fullscreen');schedule();return;}
   if(m.kind==='response'){
-    var item=pending.get(m.id);if(!item)return;pending.delete(m.id);
+    var item=pending.get(m.id);if(!item)return;clearTimeout(item.timer);pending.delete(m.id);
     if(m.ok)item.resolve(m.value);else item.reject(Error(m.error||'请求失败'));
     return;
   }
@@ -266,7 +269,17 @@ document.addEventListener('click',function(event){
   var link=event.target.closest?event.target.closest('button[data-widget-link]'):null;
   if(link){if(event.isTrusted&&!link.disabled)post('link',{index:Number(link.dataset.widgetLink)});return;}
   var anchor=event.target.closest?event.target.closest('a[href]'):null;
-  if(anchor&&!/^#/.test(anchor.getAttribute('href')||''))event.preventDefault();
+  if(anchor){
+    event.preventDefault();
+    var href=anchor.getAttribute('href')||'';
+    if(href.charAt(0)==='#'){
+      // srcdoc 的相对链接以外层页面为基址，不能让浏览器自行导航。
+      var id=href.slice(1);try{id=decodeURIComponent(id);}catch(e){}
+      var destination=document.getElementById(id)||[].slice.call(document.getElementsByName(id)).find(function(node){return node.localName==='a';});
+      if(destination)destination.scrollIntoView();
+      else if(!id)window.scrollTo(0,0);
+    }
+  }
 },true);
 document.addEventListener('submit',function(event){event.preventDefault();schedule();},true);
 // 旧协议兼容垫片（删除条件：存量 data-action 卡清零且工具说明不再提旧协议）：

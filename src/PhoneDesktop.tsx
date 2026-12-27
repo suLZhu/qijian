@@ -621,7 +621,11 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
   </button>
   const publicGames=<button type="button" className="mini-public-app" aria-label="游戏屋" onClick={()=>onSelect({owner:'',id:'game-house',title:'游戏屋',builtin:'game-house'})}>
     <span className="mini-public-app-icon" aria-hidden="true"><PhoneObjectIcon kind="game-house"><IconGamepad size={22}/></PhoneObjectIcon></span><span className="mini-public-app-name">游戏屋</span></button>
-  const publicApps=<>{publicSugar}{publicCoread}{publicAppButton(publicDreamApp)}{publicGames}</>
+  const sharedApps=apps.filter(app=>desktopPlayers(localStorage,app.owner,app.id,available).length>1)
+  const publicApps=<>{publicSugar}{publicCoread}{publicAppButton(publicDreamApp)}{publicGames}{sharedApps.map(app=><button type="button" key={app.key} className="mini-public-app" aria-label={app.title+'（'+app.ownerName+'共享）'}
+    onClick={()=>{setChoice(null);onSelect({owner:app.owner,id:app.id,title:app.title})}}>
+    <span className="mini-public-app-icon" aria-hidden="true"><IconGamepad size={22}/></span><span className="mini-public-app-name">{app.title}</span><small className="phone-app-owner">{app.ownerName}共享</small>
+  </button>)}</>
   // 公共页最下面纯图标底栏（同助手页底栏样式）：聊天/电话/记忆回廊/中转账本。
   const publicDock=<nav className="phone-launcher-dock" aria-label="公共页固定应用" style={{gridTemplateColumns:'repeat(4,minmax(0,1fr))'} }>
     {publicRowApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id,sugarOwner)}><PhoneObjectIcon kind={id}><Icon size={24}/></PhoneObjectIcon></button>)}

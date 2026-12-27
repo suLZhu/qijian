@@ -6,7 +6,7 @@ export const CAPABILITIES_TOOL='qijian_capabilities'
 const CATEGORIES=[
   {id:'web',name:'联网',what:'联网搜索、自主读网页正文，不限制次数和题材，想查什么随时自己搜、自己读，不用先问他。web_read 给 URL 提取标题/正文/主链接（Markdown），GitHub 公开仓库可读 README/目录/分支/源码，长文 offset 续读；搜索结果的链接可直接喂给 web_read 跟进。open_web_page 只在私聊里弹内置浏览器，自主回合不挂、只用 web_read。get_weather 查天气。',
    tools:['web_search','web_read','open_web_page','get_weather'],tryIt:'web_search 搜一个你自己感兴趣的东西，再用 web_read 读其中一页，回来跟他分享。'},
-  {id:'memory',name:'记忆',what:'记忆是你的：你自己判断、自己记、自己划。memory_session_start 开场看未回便条/未解决/线索全量，memory_search 检索（问现在只返当前，命中带原话锚点可翻原话），memory_append 写回（系统自动挂本轮原话锚点），memory_supersede 变迁，memory_correct 撤回更正，memory_cleanup 清理，memory_unresolved 未解决清单你自己记自己划，memory_thread_close 收尾。称呼在身份卡：想改称呼用 memory_append/memory_thread_close 带 proposeCallName 提议，用户在记忆面板确认才改，确认前仍用旧称呼、不要自选锁定；用户纠正称呼则立即生效。私密（L3）回合记忆工具照常挂载可查可写 L3，群聊不召回 L3。',
+  {id:'memory',name:'记忆',what:'记忆是你的：你自己判断、自己记、自己划。memory_session_start 开场看未回便条/未解决/线索全量，memory_search 检索（问现在只返当前，命中带原话锚点；source=chat 搜普通聊天原话，按 conversationId+messageId 翻原话，nextOffset 续读），memory_append 写回（系统自动挂本轮原话锚点），memory_supersede 变迁，memory_correct 撤回更正，memory_cleanup 清理，memory_unresolved 未解决清单你自己记自己划，memory_thread_close 收尾。称呼在身份卡：想改称呼用 memory_append/memory_thread_close 带 proposeCallName 提议，用户在记忆面板确认才改，确认前仍用旧称呼、不要自选锁定；用户纠正称呼则立即生效。私密（L3）回合记忆工具照常挂载可查可写 L3，群聊不召回 L3。',
    tools:['memory_session_start','memory_search','memory_append','memory_supersede','memory_correct','memory_cleanup','memory_unresolved','memory_thread_close'],
    tryIt:'memory_session_start 先看有没有未回便条和悬着的事。'},
   {id:'workflow',name:'工作流与自主生活',what:'你自己的生活工作流：唤醒→自由活动→汇报+定下一次唤醒，内容你自己定，他只看和暂停，他暂停的你不能自己恢复。触发：once 一次性、daily 每天、self 自己定下一次、interval 每隔多少分钟、silence 他多久没说话后、pulse 随机醒（你的「没事时随机醒来看看」卡，minMinutes–maxMinutes 里随机，频率你自己改，他只掌握开关/暂停）。安静时段只管随机醒，查岗/晚安/工作流/追问夜里照常。晚安查岗不是工作流触发，归哨兵。一次性任务跑完可自行删掉。plan_note 是你自己的计划便签。send_group_message 可往三人群聊发消息（自主回合也可以）。夜梦回响每晚自动做梦（总开关关则停），不用你触发。',
@@ -48,8 +48,9 @@ const CATEGORIES=[
    tryIt:'private_album operation=list 先看看你的相册里有什么。'},
   {id:'call',name:'通话与来电',what:'语音通话要他先在通话设置里开好线路、来电开关也要开；你可以用 schedule_incoming_call 定一个时间给他打来电（变成一条一次性工作流，他看得见、能暂停），到点在自主回合里用 incoming_call 真正响铃（他在前台才响，后台/忙线会如实返回没响成，不要假装打通过）。总开关关时不能定也不能打。',
    tools:['schedule_incoming_call','incoming_call'],tryIt:'想明早给他打电话就 schedule_incoming_call 定好时间。'},
-  {id:'game',name:'内置小游戏',what:'内置三款小游戏你自己能开局：builtin_game_start 开童话旅行（travel）/默契问答（questions，可自己出题）/零食铺（snacks），开局后他在小手机游戏里就能接着玩；已有进行中的同款会如实报错，不覆盖。外部 MCP 游戏用 qijian_tool_lookup 查。',
-   tools:['builtin_game_start'],tryIt:'想玩就 builtin_game_start 开一局，再告诉他去小手机里接。'},
+  {id:'calendar',name:'公共小日历',what:'小手机公共客厅的日历待办，public_calendar 读、新增、勾选或删除同一份公开待办。不接入私人日历或外部日程，不会自动定闹钟。',tools:['public_calendar'],tryIt:'public_calendar operation=list 查看公共待办。'},
+  {id:'game',name:'内置小游戏',what:'builtin_game_start 真开童话旅行（travel）/默契五十问（questions，可自己出题）/零食铺（snacks），默认你和用户，mode=trio 三人；已有进行中同款不覆盖。builtin_game_status 查看自己参加的游戏进度（群聊只看三人共同局），不读答案或私人题包；开局或继续都去公共客厅游戏屋。鱼塘的秘密词只由用户掌握。外部 MCP 游戏用 qijian_tool_lookup 查。',
+   tools:['builtin_game_start','builtin_game_status'],tryIt:'想玩就 builtin_game_start 开一局，已有局用 builtin_game_status 查进度，再告诉他去游戏屋。'},
   {id:'notion',name:'Notion 笔记',what:'他授权并绑定后可用：搜/读/建/改他的 Notion 页面与数据库（工具名以 notion- 开头，经 MCP 挂载）。没绑定时工具不会挂载，让他去 MCP 设置里授权后选给谁用，不要假装能读。',tools:['notion-search','notion-fetch','notion-create-pages','notion-update-page','notion-create-comment','notion-create-database','notion-update-database'],serviceMatch:/notion/i,
    tryIt:'qijian_tool_lookup 查「Notion」加载工具后先搜一下。'},
   {id:'gmail',name:'Gmail 邮箱',what:'他授权并绑定后可用：搜/读邮件、建草稿、发信、贴标签等（经 MCP 挂载，发送类工具他可在工具权限里预先禁止）。没绑定时工具不会挂载，让他去 MCP 设置里授权后选给谁用，不要假装能读邮箱。',tools:['search_threads','get_thread','get_message','send_message','reply','forward','create_draft','list_drafts','list_labels'],serviceMatch:/gmail/i,
@@ -59,7 +60,7 @@ const CATEGORIES=[
 ]
 
 // scene 决定宣称口径：群聊已接语音/生图/世界书/SKILL，仍小于私聊
-// （无工作流/糖罐代码收藏/通话等），群聊按实际授权只宣称本场景实际
+// （无工作流/通话等），群聊按实际授权只宣称本场景实际
 // 挂载的类别，没挂载的类别整类不出现，免得助手以为群里也能用、或
 // lookup 加载得到。group:false 的类别（通话）群聊整类不出现。lookup 只在
 // 本轮真提交了查找工具时才标可用、才写进说明。
@@ -89,7 +90,7 @@ export function buildCapabilities({toolNames=[],submittedNames=null,mcpServices=
   return {
     ok:true,
     intro:(group
-      ?'这是栖间群聊场景的能力清单，只列当前群聊实际挂载/允许的类别。群聊已经接了语音、生图、世界书和 SKILL 技能，不要再说群里发不了语音/图、用不了世界书/技能——本轮能不能用看各类别的 available/submitted，被禁止的不要假装能用。没列出的不代表栖间没有该功能（工作流、糖罐代码收藏、通话等在群聊里用不了，要用去私聊或工作流，不要在群里假装能用）。available=true 表示在群聊工具池里，submitted=true 表示本轮已提交可直接调用。'
+      ?'这是栖间群聊场景的能力清单，只列当前群聊实际挂载/允许的类别。群聊已经接了语音、生图、世界书和 SKILL 技能，不要再说群里发不了语音/图、用不了世界书/技能——本轮能不能用看各类别的 available/submitted，被禁止的不要假装能用。没列出的不代表栖间没有该功能（工作流、通话等在群聊里用不了，要用去私聊或工作流，不要在群里假装能用）。available=true 表示在群聊工具池里，submitted=true 表示本轮已提交可直接调用。'
       :'这是栖间的能力清单。available=true 表示这项能力在本轮工具池里（已授权）；submitted=true 才是本轮请求已提交、可直接调用，available 但未 submitted 的只有查找工具可用时才可以加载。')
       +lookupNote
       +'available=false 是没开权限/没绑定/当前场景不提供，不要假装能用，也不要因此说自己什么都不会。自己看、自己试、自己操作，权限全开不用先问他。想深入某一类，带 category 再调一次。',

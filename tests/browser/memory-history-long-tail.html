@@ -24,14 +24,14 @@ try{
   const last=body.messages.at(-1)
   if(last.role!=='tool'){
    check(body.messages.some(m=>m.role==='system'&&String(m.content).includes(code)),'最终请求未包含旧窗长消息尾码')
-   check(body.tools.some(t=>t.function.name==='search_history'),'历史工具未挂载')
-   return call('search_history','search-tail',{query:marker,limit:4})
+   check(body.tools.some(t=>t.function.name==='memory_search'&&t.function.parameters.properties.source),'历史工具未挂载')
+   return call('memory_search','search-tail',{source:'chat',query:marker,limit:4})
   }
   const result=JSON.parse(last.content)
   if(last.tool_call_id==='search-tail'){
    const hit=result.hits?.find(h=>h.id==='long-message');check(hit?.content.includes(code),'搜索工具没返回尾码 '+JSON.stringify(result).slice(0,400));check(hit.contentOffset>8000,'不是命中位置的摘录')
-   check(body.tools.some(t=>t.function.name==='read_context'&&t.function.parameters.properties.offset),'翻页参数没送到模型')
-   return call('read_context','read-tail',{sessionId:hit.sessionId,messageId:hit.id,radius:0,offset:hit.contentOffset})
+   check(body.tools.some(t=>t.function.name==='memory_search'&&t.function.parameters.properties.offset),'翻页参数没送到模型')
+   return call('memory_search','read-tail',{source:'chat',conversationId:hit.sessionId,messageId:hit.id,offset:hit.contentOffset})
   }
   check(result.rows?.length===1&&result.rows[0].content.includes(code),'读取定位锚点失败')
   return response({content:'实验尾码核对成功。'})}catch(error){errors.push(String(error));throw error}

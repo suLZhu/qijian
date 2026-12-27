@@ -80,6 +80,23 @@ test('账本沿用旧存档键，可写大于旧上限的记录，超限或存�
   await assert.rejects(handleWidgetRequest({op:'set',key:'balance',value:50},{...options,storage:{...storage,setItem(){throw Error('storage full')}}}),/原存档未改动/)
   assert.equal(store.get(key),record)
 })
+test('微件回执须回读确认，假写成功或回读失败均保留旧分叉桶',async()=>{
+  const person='owner',id='current',legacy={person:'shared-preview',id:'old'}
+  const key=widgetStorageKey(person,id),oldKey=widgetStorageKey(legacy.person,legacy.id)
+  const old=JSON.stringify({qijianState:{count:3}})
+  for(const failure of ['dropped','read-failed']){
+    const store=new Map([[oldKey,old]])
+    let didWrite=false
+    const storage={
+      getItem:k=>{if(failure==='read-failed'&&didWrite&&k===key)throw Error('read failed');return store.get(k)??null},
+      setItem:(k,v)=>{didWrite=true;if(failure!=='dropped')store.set(k,v)},
+      removeItem:k=>store.delete(k),
+    }
+    await assert.rejects(handleWidgetRequest({op:'set',key:'count',value:5},{person,id,legacy,storage}),/回读校验失败/)
+    assert.equal(store.get(oldKey),old)
+  }
+})
+
 test('真沙盒文档禁联网/子框架/Worker，用户脚本在卡内 DOM 跑且闭合标签被转义',()=>{
   const document=buildSandboxDocument({prepared:{html:sampleWidget.html,styles:[],scripts:[],links:[]},
     css:sampleWidget.css,js:'// </script> literal',token:'test',theme:{'--ink':'#111','--evil':'bad'}})

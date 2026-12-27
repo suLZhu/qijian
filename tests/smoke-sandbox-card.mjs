@@ -135,13 +135,27 @@ try{
   await frame.waitForFunction(()=>document.querySelector('#count')?.textContent==='2')
   console.log('PASS assistant scope isolation')
 
+  // 本卡锚点无需外网，按普通网页写法点击应滚动到目标而非导航。
+  await page.click('#anchor-card [aria-label="全屏展开卡片"]')
+  frame=await frameOf('#anchor-card')
+  await frame.waitForFunction(()=>document.documentElement.classList.contains('qj-full'))
+  assert.equal(await frame.$eval('#jump',el=>el.getAttribute('href')),'#section')
+  await frame.click('#jump')
+  await frame.waitForFunction(()=>document.documentElement.scrollTop>0)
+  assert.equal(await page.$eval('#anchor-card',el=>!!el.querySelector('.qj-sandbox-blocked')),false)
+  await page.click('#anchor-card [aria-label="关闭全屏"]')
+  console.log('PASS internal anchor scrolls within card')
+
   // 作者 iframe 自行导航不得发出请求，目标是本地的无敏感数据探针。
   const navRequests=[]
   page.on('request',request=>{if(request.url().includes('/__qj_local_nav_probe'))navRequests.push(request.url())})
+  await page.click('#navigation-card [aria-label="全屏展开卡片"]')
   frame=await frameOf('#navigation-card')
+  await frame.waitForFunction(()=>document.documentElement.classList.contains('qj-full'))
   await frame.click('#nav')
   await page.waitForFunction(()=>document.querySelector('#navigation-card .qj-sandbox-blocked')?.textContent.includes('已拦截'))
   assert.deepEqual(navRequests,[])
+  await page.click('#navigation-card [aria-label="关闭全屏"]')
   console.log('PASS author iframe navigation blocked before network')
 
   // 实际聊天页双主题：组件自己一圈边，主题不得恢复气泡的第二圈。
@@ -157,6 +171,42 @@ try{
     assert.equal(await page.$eval('.qj-chat .qj-sandbox-card',el=>getComputedStyle(el).borderTopWidth),'1px')
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
     console.log('PASS actual chat card has one frame',theme,width)
+  }
+  // 真正用户入口：带头像框与顶栏的私聊/群聊，用坐标点击真实 iframe，
+  // 不能只检查 CSS class 或用 evaluate.click() 跳过元素遮挡。每次开/关
+  // 不重载；点击重新加载应从既有存档恢复，而非第一次挂载的旧初值。
+  for(const [surface,theme,width] of [['private','flower',390],['private','night',320],['group','flower',390],['group','night',320]]){
+    await page.setViewport({width,height:844,deviceScaleFactor:2,hasTouch:true,isMobile:true})
+    await page.goto(origin+'/tests/browser/chat-sandbox-frame.html?theme='+theme+'&surface='+surface,{waitUntil:'load'})
+    const host=(surface==='group'?'.qj-circle-chat':'.qj-chat')+' .qj-sandbox-card'
+    frame=await frameOf(host)
+    await frame.waitForSelector('#patrol')
+    const baseline=Number(await frame.$eval('#count',el=>el.textContent))
+    await page.click(host+' [aria-label="全屏展开卡片"]')
+    await frame.waitForFunction(()=>document.documentElement.classList.contains('qj-full'))
+    await frame.tap('#patrol')
+    await frame.waitForFunction(n=>document.querySelector('#count')?.textContent===String(n+1)
+      &&document.querySelector('#count')?.dataset.saved===String(n+1),{timeout:5000},baseline)
+    await page.tap(host+' [aria-label="关闭全屏"]')
+    await frame.waitForFunction(()=>!document.documentElement.classList.contains('qj-full'))
+    const oldFrame=await page.$(host+' iframe')
+    await page.tap(host+' [aria-label="重新加载卡片"]')
+    await page.waitForFunction((selector,previous)=>document.querySelector(selector+' iframe')!==previous,{},host,oldFrame)
+    frame=await frameOf(host)
+    await frame.waitForFunction(n=>document.querySelector('#count')?.textContent===String(n+1),{timeout:5000},baseline)
+    console.log('PASS actual chat fullscreen touch, close and reload state',surface,theme,width)
+    if(surface==='private'&&theme==='flower'){
+      // 真写入失败时，桥不能替作者谎报已保存。只阻断测试桶写入，
+      // 不影响应用的其它散键存档。
+      await page.evaluate(()=>{const prior=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){
+        if(String(key).startsWith('ai-home.widgetContext.'))throw Error('测试空间不足')
+        return prior.call(this,key,value)
+      }})
+      await frame.tap('#patrol')
+      await page.waitForFunction(selector=>document.querySelector(selector+' .qj-sandbox-error')?.textContent.includes('状态保存失败'),{},host)
+      assert.equal(await frame.$eval('#count',el=>el.dataset.saved),String(baseline+1))
+      console.log('PASS actual chat storage failure visible, no false saved receipt')
+    }
   }
   await page.setViewport({width:390,height:844,deviceScaleFactor:2})
 

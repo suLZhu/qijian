@@ -1,11 +1,3 @@
-.qj-circle-post time {color:var(--text-secondary);font-size:var(--type-meta)}
-.qj-circle-post {
-  margin:0;padding:var(--space-3);
-  border:var(--border-width) var(--border-style) var(--border-color);
-  border-radius:var(--radius-card);background:var(--bg-surface);
-}
-.qj-circle-post p{margin:var(--space-2) 0;white-space:pre-wrap;overflow-wrap:anywhere}
-.qj-circle-game {align-self:start}
 .qj-circle-calendar {padding-block:var(--space-1)}
 .qj-circle-calendar>header,.qj-circle-calendar>header strong,.qj-circle-actions,.qj-circle-todo,.qj-circle-todo>label{
   display:flex;align-items:center;gap:var(--space-1);min-inline-size:0
@@ -26,10 +18,6 @@
 .qj-circle-inline>input{
   flex:1;inline-size:0;min-inline-size:0;min-block-size:var(--ui-control-height);padding:0 var(--space-2);font:inherit;color:inherit;
   background:var(--bg-surface);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control)
-}
-.qj-circle-post{
-  display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-2);
-  border:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);border-radius:0;background:var(--transparent)
 }
 .qj-circle-message>div{min-inline-size:0}
 .qj-circle-face{
@@ -191,7 +179,7 @@ body.base-ui [data-default-flower].qj-preview-circle-chat{--qj-circle-radius:var
   display:flex;flex-direction:column;gap:12px;
   inline-size:100%;margin-block-end:var(--space-3);padding-block-start:0;
 }
-.phone-space .qj-phone-calendar button:is(.qj-circle-mini-calendar,.qj-circle-game){/* 半透明浅米白手账卡：由主题 --bg-surface 派生，深色/自定义主题自动跟随。 */
+.phone-space .qj-phone-calendar button.qj-circle-mini-calendar{/* 半透明浅米白手账卡：由主题 --bg-surface 派生，深色/自定义主题自动跟随。 */
   background:color-mix(in srgb,var(--bg-surface) 85%,transparent);border:none;border-radius:2px;padding:15px;box-sizing:border-box;box-shadow:none;--qj-action-skin-content:none;--qj-action-bg:transparent;--qj-action-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .qj-phone-calendar .qj-circle-mini-calendar{
   inline-size:100%;aspect-ratio:auto;block-size:clamp(188px,52vw,216px);
@@ -207,11 +195,6 @@ body.base-ui [data-default-flower].qj-preview-circle-chat{--qj-circle-radius:var
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start;
   color:var(--text-secondary);font-size:var(--type-meta);
 }
-.qj-phone-calendar .qj-circle-game{
-  inline-size:100%;min-inline-size:0;min-block-size:56px;margin:0;
-  display:flex;align-items:center;justify-content:flex-start;gap:8px;text-align:start;
-  color:var(--text-primary);font-size:var(--type-item);
-}
 
 .qj-circle-message.selecting{position:relative;inline-size:100%;align-self:stretch;padding-inline:var(--space-6);cursor:pointer}
 .qj-circle-select{position:absolute;inset-inline-start:0;inset-block-start:var(--space-2);accent-color:var(--accent-color)}
@@ -219,8 +202,6 @@ body.base-ui [data-default-flower].qj-preview-circle-chat{--qj-circle-radius:var
 
 /* 212 小手机公共页：日历入口卡去灰阴影细断角；小游戏卡高 46、图标 18 */
 .phone-space .qj-phone-calendar button.qj-circle-mini-calendar{border:none!important;border-radius:2px;background-color:transparent;box-shadow:none!important;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-.phone-space .qj-phone-calendar button.qj-circle-game{block-size:46px;min-block-size:46px;max-block-size:46px;padding:0 12px;gap:8px;border:none!important;border-radius:2px;background-color:transparent;box-shadow:none!important;font-size:var(--type-item);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-.qj-phone-calendar .qj-circle-game :is(svg,.ui-icon-image){inline-size:18px;block-size:18px;flex:none}
 .qj-circle-mini-grid [data-today]::before{background-color:transparent;border:1px solid var(--skin-line-active,var(--text-primary));border-radius:2px}
 .qj-circle-latest{border:none;border-radius:2px;background-color:transparent;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 

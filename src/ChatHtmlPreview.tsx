@@ -26,11 +26,10 @@ function ChatHtmlCard({source,id}:{source:string;id:string}){
   const [saved,setSaved]=useState<{source:string;message:string}|null>(null)
   const person=owner||'shared-preview'
   const legacy=useMemo(()=>owner?{person:'shared-preview',id:sandboxStateKey(null,source)}:undefined,[owner,source])
-  const initialState=useMemo(()=>readWidgetInitialState(localStorage,person,id,legacy),[person,id,legacy])
   const code=useMemo(()=>highlightedCode(source,'html'),[source])
   const canFavorite=!!owner&&scope?.canFavorite!==false
   return <section className="qj-html-preview" aria-label="互动卡片">
-    <SandboxCard html={source} initialState={initialState}
+    <SandboxCard html={source} loadInitialState={()=>readWidgetInitialState(localStorage,person,id,legacy)}
       onRequest={(op,key,value)=>handleWidgetRequest({op,key,value},
         // qijian.context() 与微件同口径：有助手身份即接通有限摘要
         // （readWidgetContext 已滤 L3/私密），无身份不给。

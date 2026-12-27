@@ -40,7 +40,6 @@ function WidgetFrame({person,id,state,onEvent,shared=false}:WidgetProps){
   const canInteract=config.realtime===true&&!!onEvent
   const interactive=canInteract&&interactiveGrant===configKey
   const sessionId=useMemo(()=>crypto.randomUUID(),[configKey])
-  const initialState=useMemo(()=>readWidgetInitialState(localStorage,person,storeId),[person,storeId,configKey])
   const [error,setError]=useState('')
   const [commands,setCommands]=useState<WidgetUpdateCommand[]>([])
   const seenCommandAtRef=useRef(0)
@@ -111,7 +110,7 @@ function WidgetFrame({person,id,state,onEvent,shared=false}:WidgetProps){
   return <div className="phone-custom-widget">
     <SandboxCard title={typeof state.title==='string'?state.title:undefined}
       html={config.html} css={config.css} js={config.js} realtime={config.realtime===true}
-      initialState={initialState} commands={commands}
+      loadInitialState={()=>readWidgetInitialState(localStorage,person,storeId)} commands={commands}
       onRequest={(op,requestKey,value)=>{
         if(inFlightRef.current>=8)return Promise.reject(Error('微件请求太多，请稍后重试'))
         inFlightRef.current++
@@ -129,7 +128,7 @@ function WidgetFrame({person,id,state,onEvent,shared=false}:WidgetProps){
         if(!Number.isSafeInteger(message.clickId)||message.clickId<1)return
         let value:WidgetJson
         try{value=normalizeWidgetState(message.state)}catch{return}
-        const click=message.clickId+':'+message.event
+        const click=message.cardRunId+':'+message.clickId+':'+message.event
         if(seenRef.current.has(click)||receivedRef.current>=80)return
         receivedRef.current++
         seenRef.current.add(click)

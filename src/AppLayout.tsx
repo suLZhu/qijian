@@ -1090,7 +1090,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}
         <PaperFooterPrint slot={paperSlot}/>
-        <PhoneDesktop userName={props.userName} sugarOwner={person} onSwitchInfo={setPhoneSwitchInfo} detailIcons={Boolean(sceneTheme)} desktopTop={<PhoneCalendar assistants={data.assistants}/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}
+        <PhoneDesktop userName={props.userName} sugarOwner={person} onSwitchInfo={setPhoneSwitchInfo} detailIcons={Boolean(sceneTheme)} desktopTop={<PhoneCalendar/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}
           onGameReply={props.onGameReply} fishConversations={data.conversations} fishActiveIds={data.activeIds}
           fishMessageExists={target=>target.conversationId.startsWith('circle:')?!!readCircleConversation(data.assistants)?.messages.some((m:any)=>m.id===target.messageId):!!(data.conversations[target.owner]||[]).find(c=>c.id===target.conversationId)?.messages.some(m=>m.id===target.messageId)}
           onOpenFishChat={target=>{

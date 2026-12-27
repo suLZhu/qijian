@@ -24,6 +24,7 @@ const TOOL_PURPOSES = {
   phone_file_read:'手机文件 · 读取',
   phone_file_create:'手机文件 · 新建',
   phone_file_replace:'手机文件 · 修改',
+  builtin_game_start:'游戏屋 · 开局',builtin_game_status:'游戏屋 · 存档进度',public_calendar:'公共小日历',
   sugar_jar:'糖罐 · 代码收藏',
   phone_widget_mount:'挂载互动桌面图标',
   mini_phone_desktop:'小手机 · 布置自己房间桌面',

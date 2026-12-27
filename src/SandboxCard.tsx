@@ -35,7 +35,9 @@ function prepareSandboxMarkup(source:string):Prepared{
   for(const node of [...doc.querySelectorAll('[data-widget-link]')])node.removeAttribute('data-widget-link')
   const links:string[]=[]
   for(const node of [...doc.querySelectorAll('a[href],button[data-open-url]')]){
-    const url=widgetHttpsUrl(node.getAttribute(node.localName==='a'?'href':'data-open-url'))
+    const raw=node.getAttribute(node.localName==='a'?'href':'data-open-url')
+    if(node.localName==='a'&&raw?.startsWith('#')){node.removeAttribute('target');continue}
+    const url=widgetHttpsUrl(raw)
     if(!url||links.length>=24){
       node.removeAttribute('href');node.removeAttribute('target');node.removeAttribute('data-open-url')
       continue
@@ -124,8 +126,8 @@ type SandboxCardProps={
   realtime?:boolean
   fill?:boolean
   onRequest?:SandboxRequest
-  initialState?:Record<string,unknown>
-  onRealtime?:(message:{event:string;clickId:number;id:number;action?:string;state:unknown})=>void
+  loadInitialState:()=>Record<string,unknown>
+  onRealtime?:(message:{event:string;clickId:number;id:number;action?:string;state:unknown;cardRunId:string})=>void
   commands?:unknown[]
   className?:string
 }
@@ -153,8 +155,8 @@ export function SandboxCard(props:SandboxCardProps){
   const visibleRef=useRef(true)
   const callbacks=useRef(props)
   callbacks.current=props
-  const initialStateRef=useRef(props.initialState)
-  initialStateRef.current=props.initialState
+  const fullscreenRef=useRef(fullscreen)
+  fullscreenRef.current=fullscreen
 
   // 内容变化 = 新卡：重置高度/错误/熔断，旧代 token 作废。
   useEffect(()=>{setHeight(heightCache.get(armKey)||180);setCapped(false);setErrors([]);setBlocked(null);setDead(false);readyRef.current=false;beatRef.current=Date.now()},[contentKey,armKey])
@@ -216,9 +218,11 @@ export function SandboxCard(props:SandboxCardProps){
     flushCommands()
   },[props.commands,flushCommands])
 
+  // 每一代 iframe 都从同一宿主桶读取最新已落盘状态；普通重渲染/主题
+  // 或全屏切换不重新生成文档，不打断正在执行的脚本。
   const srcDoc=useMemo(()=>buildSandboxContainer({
     prepared,css,js,token,theme:initialTheme,
-    initialState:initialStateRef.current||{},realtime,
+    initialState:callbacks.current.loadInitialState(),realtime,
   }),[prepared,css,js,token,initialTheme,realtime])
 
   useEffect(()=>{
@@ -254,7 +258,7 @@ export function SandboxCard(props:SandboxCardProps){
           readyRef.current=true
           pushThemeRef.current?.()
           flushCommands()
-          send({kind:'mode',mode:fullscreen?'fullscreen':'inline'})
+          send({kind:'mode',mode:fullscreenRef.current?'fullscreen':'inline'})
           break
         case 'heartbeat': break
         case 'height': pendingHeight=null;applyHeight(message.height);break
@@ -278,7 +282,7 @@ export function SandboxCard(props:SandboxCardProps){
             .finally(()=>{askingLink=false})
           break}
         case 'dialog':{
-          const done=(value:unknown)=>send({kind:'dialog-result',id:message.id,value})
+          const done=(value:unknown)=>{if(active)send({kind:'dialog-result',id:message.id,value})}
           if(message.dialog==='alert')void alertDialog(message.message).then(()=>done(undefined),()=>done(undefined))
           else if(message.dialog==='confirm')
             void confirmDialog({title:'卡片确认',message:message.message}).then(done,()=>done(false))
@@ -291,12 +295,12 @@ export function SandboxCard(props:SandboxCardProps){
           void handler(message.op,message.key,message.value)
             .then(value=>respond(true,value),error=>respond(false,error instanceof Error?error.message:'请求失败'))
           break}
-        case 'realtime': callbacks.current.onRealtime?.(message as never);break
+        case 'realtime': callbacks.current.onRealtime?.({...message,cardRunId:token});break
       }
     }
     window.addEventListener('message',listen)
     return ()=>{active=false;window.clearTimeout(heightTimer);window.removeEventListener('message',listen)}
-  },[token,contentKey,armKey,prepared.links,send,fullscreen,flushCommands])
+  },[token,contentKey,armKey,prepared.links,send,flushCommands])
 
   // 武装登记：挂载登记、卸载注销；心跳节拍顺带刷新名单时间。
   useLayoutEffect(()=>{

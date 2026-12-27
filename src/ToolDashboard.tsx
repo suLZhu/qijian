@@ -250,7 +250,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
   const knownTools = ['life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','set_alarm','followup_prefs','plan_note','send_group_message',
     'web_search','web_read','open_web_page','get_weather','qijian_capabilities','qijian_tool_lookup',
     'autonomous_app_lock','autonomous_app_lock_status','autonomous_app_unlock',
-    'chat_send_voice','chat_send_image','schedule_incoming_call','incoming_call','builtin_game_start','phone_widget_mount','mini_phone_desktop',
+    'chat_send_voice','chat_send_image','schedule_incoming_call','incoming_call','builtin_game_start','builtin_game_status','public_calendar','phone_widget_mount','mini_phone_desktop',
     'memory_session_start','memory_search','memory_append','memory_supersede','memory_correct','memory_cleanup','memory_unresolved','memory_thread_close',
     'worldbook_list','worldbook_read','worldbook_create','worldbook_update','worldbook_archive','worldbook_preview','context_diagnose',
     'study_room','coread_shelf','coread_read','coread_progress','coread_annotate','coread_review',

@@ -1848,14 +1848,14 @@ export function isDestroyedText(state,text){
   const s=normalizeMemoryState(state)
   return !!str(text)&&isDestroyed(s,str(text))
 }
-export function createCoreHistoryFilter(state,{historyQuery=false}={}){
+export function createCoreHistoryFilter(state,{historyQuery=false,excludeL3Anchors=false}={}){
   const s=normalizeMemoryState(state)
   const ctx=tombstoneCtx(s)
   const retractedIds=new Set(),supersededIds=new Set()
   for(const r of s.records){
     const mid=r.anchor?.messageId;if(!mid)continue
-    if(r.state==='retracted')retractedIds.add(String(mid))
-    if(r.state==='superseded'&&r.chain?.length)supersededIds.add(String(mid))
+    if(r.state==='retracted'||r.state==='trashed'||excludeL3Anchors&&r.level==='L3')retractedIds.add(String(mid))
+    if(r.state==='superseded')supersededIds.add(String(mid))
   }
   return message=>{
     if(!message)return true
@@ -1870,7 +1870,10 @@ export function createCoreHistoryFilter(state,{historyQuery=false}={}){
 export function coreHistoryAllowed(state,message,opts={}){
   return createCoreHistoryFilter(state,opts)(message)
 }
-export const coreHistoryEpoch=state=>{const s=normalizeMemoryState(state);return s.records.filter(r=>['retracted','superseded'].includes(r.state)).length+':'+s.tombstones.length}
+export const coreHistoryEpoch=state=>{
+  const s=normalizeMemoryState(state)
+  return fingerprint(JSON.stringify([s.records.filter(r=>r.level==='L3'||['retracted','superseded','trashed'].includes(r.state)).map(r=>[r.id,r.state,r.level,r.anchor?.messageId]),s.tombstones]))
+}
 // Latent harvest 结果解析：工具返回可能是 JSON 文本/结构化，尽量保 L3/锚点/时间。
 // 纯文本行没有等级字段：靠 harvest 来源标记（后端把「私密 亲密」查询的
 // 结果标 _qijianHarvest.level='L3'）继承等级，绝不默认 L1 漏进群聊。
@@ -3124,7 +3127,7 @@ export function assessLatentExport(raw){
 // 8 工具定义（判断权在助手）
 export const MEMORY_TOOLS=[
  {name:'memory_session_start',description:'换窗召回全量：未回便条、未解决清单、上次线索、最近记录（封顶展开，余量明示）。开场先看。',parameters:{type:'object',properties:{},additionalProperties:false}},
- {name:'memory_search',description:'检索自己的记忆，命中带原话锚点 anchor（conversationId+messageId，可翻原话；anchor 为 null 表示这条没挂上原话，如实说）。问现在只返当前，问以前带 history=true。',parameters:{type:'object',properties:{query:{type:'string'},history:{type:'boolean'}},required:['query'],additionalProperties:false}},
+ {name:'memory_search',description:'检索自己的记忆（默认 source=memory；问现在只返当前，问以前带 history=true）。命中带 anchor，anchor=null 表示没有原话定位。需要查普通聊天原话时用 source=chat + query（支持时间与数字检索）；按原话锚点翻阅用 source=chat + conversationId + messageId，长原话用返回的 nextOffset 续读。找不到/不可见如实说，不冒称读到了。',parameters:{type:'object',properties:{query:{type:'string'},history:{type:'boolean'},source:{type:'string',enum:['memory','chat']},conversationId:{type:'string'},messageId:{type:'string'},offset:{type:'number'},limit:{type:'number'}},additionalProperties:false}},
  {name:'memory_append',description:'你判断值得记时自己写回：正文+当下状态。不要记评语。系统自动挂本轮原话锚点，不用你传。回便条时带 noteId，text 写回话。想提议改称呼带 proposeCallName：只是提议，用户在记忆面板确认才改，确认前仍用旧称呼，不要自己改口锁定。',parameters:{type:'object',properties:{text:{type:'string'},currentState:{type:'string'},level:{type:'string',enum:['L1','L2','L3']},noteId:{type:'string'},proposeCallName:{type:'string'}},required:['text'],additionalProperties:false}},
  {name:'memory_supersede',description:'事实变了：新记录取代旧的，留变迁链。系统自动挂本轮原话锚点。',parameters:{type:'object',properties:{id:{type:'string'},text:{type:'string'},currentState:{type:'string'},reason:{type:'string'}},required:['id','text'],additionalProperties:false}},
  {name:'memory_correct',description:'记错了：给 text 更正，只给 reason 撤回。系统自动挂本轮原话锚点。',parameters:{type:'object',properties:{id:{type:'string'},text:{type:'string'},reason:{type:'string'}},required:['id'],additionalProperties:false}},
@@ -3150,7 +3153,13 @@ export function runMemoryTool(state,name,args={},ctx={}){
   }
   switch(name){
     case 'memory_session_start':return{state:normalizeMemoryState(state),result:sessionStartContext(state,{allowL3})}
-    case 'memory_search':return{state:normalizeMemoryState(state),result:searchRecords(state,{query:args.query,includeHistory:!!args.history,allowL3,vectorScores:ctx.vectorScores})}
+    case 'memory_search':{
+      const s=normalizeMemoryState(state)
+      if(args.source==='chat')return{state:s,result:typeof ctx.readHistory==='function'?ctx.readHistory(args):{ok:false,error:'本轮没有可用原话读取通道'}}
+      if(args.source!==undefined&&args.source!=='memory'||args.conversationId||args.messageId||!str(args.query))
+        return{state:s,result:{ok:false,error:'查询记忆需提供 query；查普通原话用 source=chat'}}
+      return{state:s,result:rankRecords(s,[args.query],{includeHistory:!!args.history,allowL3,vectorScores:ctx.vectorScores})[0]}
+    }
     case 'memory_append':{const p=propose();let st=state
       if(args.noteId){const r=replyNote(st,args.noteId,{reply:args.text,applied:true});return{state:r.state,...(p.identityCard?{identityCard:p.identityCard}:{}),result:{saved:!!r.note,noteReplied:!!r.note,...p.fields}}}
       const {proposeCallName:_drop,anchor:_modelAnchor,...rest}=args

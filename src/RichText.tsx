@@ -1,6 +1,6 @@
 // 聊天里的富文本渲染：Markdown + 安全 HTML（折叠 / 表格 / 颜色 / 字号）。
 // 先由 marked 转 HTML，再交给 DOMPurify 白名单消毒；最终用 React 注入。
-import { memo, useContext, useEffect, useMemo, useRef } from 'react'
+import { Fragment, memo, useContext, useEffect, useMemo, useRef } from 'react'
 import DOMPurify from 'dompurify'
 import { markdownWithMath, sanitizeInlineStyle, partitionHtmlPreviews } from './richText.mjs'
 import katex from 'katex'
@@ -167,4 +167,4 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
 
 export const RichText=memo(function RichText({text,previewHtml=false,stickerSources,softWrap}:StickerTextProps&{previewHtml?:boolean}){
   const parts=useMemo(()=>previewHtml?partitionHtmlPreviews(text):[{kind:'markdown',text}],[text,previewHtml])
-  return <div className={'rich-text'+(parts.every(part=>part.kind==='preview')?' qj-html-only':'')}>{parts.map(({kind,text},index)=>kind==='preview'?<ChatHtmlPreview key={index} source={text}/>:<MarkdownFragment key={index} text={text} stickerSources={stickerSources} softWrap={softWrap}/>)}</div>})
+  return <div className={'rich-text'+(parts.every(part=>part.kind==='preview')?' qj-html-only':'')}>{parts.map((part,index)=>part.kind==='preview'?<ChatHtmlPreview key={index} source={part.text}/>:<Fragment key={index}>{'previewUnavailable' in part&&part.previewUnavailable&&<p role="status">网页卡超过预览上限（每张 40000 字符、每条 3 张），仅显示源码。</p>}<MarkdownFragment text={part.text} stickerSources={stickerSources} softWrap={softWrap}/></Fragment>)}</div>})

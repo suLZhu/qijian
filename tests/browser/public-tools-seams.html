@@ -1,0 +1,87 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {openGroup} from './openSettings.js'
+import {readCircleRows} from '/src/circleHistory.mjs'
+import {readTravelState} from '/src/travelGame.mjs'
+import {readQuestionsState,submitQuestionsHuman} from '/src/questionsGame.mjs'
+import {readPublicCalendar,PUBLIC_CALENDAR_KEY,runPublicCalendarTool} from '/src/publicCalendar.mjs'
+import {localHandle} from '/src/localBackend.mjs'
+const A='assistant-yanweixi',B='assistant-yanshuo',people=[{id:A,name:'甲助手'},{id:B,name:'乙助手'}]
+const base=location.origin+'/public-tools-fixture'
+const q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms)),check=(ok,msg)=>{if(!ok)throw Error(msg)}
+const until=async(fn,msg)=>{for(let i=0;i<300;i++){const x=fn();if(x)return x;await wait(35)}throw Error(msg+' '+(q('.qj-circle-chat-error')?.textContent||q('.qj-chat-error')?.textContent||''))}
+const oldFetch=window.fetch,requests=[],receipts=[],root=createRoot(q('#app'))
+let id=0
+const sse=(delta,finish='stop')=>new Response('data: '+JSON.stringify({choices:[{delta,finish_reason:finish}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}})
+const call=(name,args)=>sse({tool_calls:[{index:0,id:'c'+(++id),type:'function',function:{name,arguments:JSON.stringify(args)}}]},'tool_calls')
+const day=new Date().toLocaleDateString('sv-SE')
+try{
+ for(const [key,value] of Object.entries({assistants:people,conversations:{[A]:[{id:'public-test-window',title:'私聊',updatedAt:new Date().toISOString(),messages:[]}]},activeConversationIds:{[A]:'public-test-window'},vendors:[{id:'mock',name:'mock',endpoint:base+'/chat/v1',apiProtocol:'openai',keys:[{id:'k',value:'mock'}],models:[{id:'mock-chat',selected:true,tools:true}]}],modelProfiles:[{id:'p',name:'p',vendorId:'mock',endpoint:base+'/chat/v1',model:'mock-chat',tools:true}],defaultModel:'p',bindings:{[A]:{modelProfileId:'p',keyId:'k'},[B]:{modelProfileId:'p',keyId:'k'}},chatDisplay:{toolsEnabled:true,timeEnabled:false,toolMountMode:'adaptive'}}))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ localStorage.setItem(PUBLIC_CALENDAR_KEY,JSON.stringify([{id:'secret',assistantId:B,day,text:'PRIVATE_CAL_SECRET',done:false}]))
+ window.fetch=async(url,init={})=>{
+  if(!String(url).startsWith(base+'/'))return oldFetch(url,init)
+  const body=JSON.parse(init.body);requests.push(body)
+  const names=body.tools?.map(t=>t.function.name)||[],tail=body.messages.at(-1)
+  if(tail?.role==='tool'){
+    const result=JSON.parse(tail.content);receipts.push(result)
+    check(!tail.content.includes('PRIVATE_CAL_SECRET')&&!tail.content.includes('SEALED_ANSWER'),'private content exposed')
+    return sse({content:result.ok?'工具真实成功':'工具失败'})
+  }
+  const text=body.messages.filter(m=>m.role==='user').map(m=>typeof m.content==='string'?m.content:'').join(' ')
+  const action=['问答存档状态','群聊日历待办','群聊默契五十问','私聊童话旅行','私聊日历'].sort((a,b)=>text.lastIndexOf(b)-text.lastIndexOf(a))[0]
+  if(text.includes(action)&&action==='问答存档状态'){check(names.includes('builtin_game_status'),'群聊状态工具没接');return call('builtin_game_status',{kind:'questions'})}
+  if(action==='群聊日历待办'){check(names.includes('public_calendar'),'群聊日历没接');return call('public_calendar',{operation:'list'})}
+  if(action==='群聊默契五十问'){check(names.includes('builtin_game_start'),'群聊游戏没接');return call('builtin_game_start',{kind:'questions',mode:'trio',question:'真实测试新题'})}
+  if(action==='私聊童话旅行'){check(names.includes('builtin_game_start'),'自然游戏名字未挂');return call('builtin_game_start',{kind:'travel',mode:'trio'})}
+  if(action==='私聊日历'){check(names.includes('public_calendar'),'日历意图未挂');return call('public_calendar',{operation:'add',day,text:'工具添加的公用待办'})}
+  return sse({content:'测试'})
+ }
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'无私聊入口')).click()
+ async function send(selector,text){
+  const prior=receipts.length
+  const field=await until(()=>q(selector==='.qj-chat'?'textarea[aria-label="输入消息"]':selector+' textarea.qj-compose-input'),'无输入')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,text)
+  field.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await until(()=>q(selector==='.qj-chat'?'button[aria-label="发送"]:not(:disabled)':selector+' .qj-send:not(:disabled):not(.qj-stop)'),'不能发送')).click()
+  await until(()=>receipts.length>prior,'没有工具回执')
+  await wait(500)
+ }
+ await send('.qj-chat','私聊日历')
+ check(readPublicCalendar()[0]?.text==='工具添加的公用待办','工具没有写入真实日历')
+ await send('.qj-chat','私聊童话旅行')
+ await until(()=>readTravelState().activeId,'旅行没有真实存档')
+ check(readTravelState().trips[0].players.length===2,'三人旅行参加者不对')
+ ;(await until(()=>q('button[aria-label="打开小手机"]'),'无小手机')).click()
+ ;(await until(()=>q('button[aria-label="放大小日历"]'),'无小日历')).click()
+ await until(()=>q('.qj-circle-todos')?.textContent.includes('工具添加的公用待办'),'工具写入未显示')
+ runPublicCalendarTool({operation:'add',day,text:'工具在页面打开时新增'})
+ await until(()=>q('.qj-circle-todos')?.textContent.includes('工具在页面打开时新增'),'打开的日历未同步')
+ check(!q('.qj-circle-todos').textContent.includes('PRIVATE_CAL_SECRET'),'私人待办出现在公共页')
+ ;(await until(()=>q('.qj-paper-close'),'无关闭')).click()
+ ;(await until(()=>q('.mini-public-app[aria-label="游戏屋"]'),'无游戏屋')).click()
+ ;(await until(()=>q('.game-house-travel'),'无旅行入口')).click()
+ await until(()=>q('.travel-game')?.textContent.includes('结束旅程'),'真实开局不能从游戏屋继续')
+ // 重新打开群聊，直接验证真实模型调用路径。
+ root.unmount()
+ const second=createRoot(q('#app'));second.render(React.createElement(App))
+ await openGroup()
+ await send('.qj-circle-chat','@甲助手 群聊默契五十问')
+ await until(()=>readQuestionsState().sessions[0],'群聊开局没有落盘')
+ const session=readQuestionsState().sessions[0]
+ check(session.players.length===2&&session.questions[0]==='真实测试新题','群聊三人问答存档不对')
+ submitQuestionsHuman(session.id,0,{text:'SEALED_ANSWER'})
+ await send('.qj-circle-chat','@乙助手 问答存档状态')
+ await until(()=>receipts.some(r=>r.games?.[0]?.sessions?.[0]?.userSubmitted===true),'群聊读不到真实存档进度')
+ check(!JSON.stringify(receipts).includes('SEALED_ANSWER'),'密封答案泄露')
+ await send('.qj-circle-chat','@乙助手 群聊日历待办')
+ await until(()=>receipts.some(r=>r.rows?.length===2),'群聊读不到公共日历')
+ second.unmount()
+ q('#result').textContent='PASS '+JSON.stringify({requests:requests.length,receipts:receipts.length})
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{window.fetch=oldFetch}
+</script></body></html>

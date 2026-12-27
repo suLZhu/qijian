@@ -97,6 +97,10 @@ export async function handleWidgetRequest(message,{person,id,storage=localStorag
   const raw=JSON.stringify({qijianState:next})
   if(Object.keys(next).length>30||bytes(raw)>WIDGET_BYTES)throw Error('微件存储已满（最多 160 KB）')
   try{centralSet(storage,storageKey,raw)}catch{throw Error('本地存储空间不足，原存档未改动')}
+  // 写入回执只认当前桶回读验证，无法确认时不得删除旧分叉桶。
+  let verified=false
+  try{verified=storage.getItem(storageKey)===raw}catch{/* 回读失败 */}
+  if(!verified)throw Error('微件存档回读校验失败，无法确认保存成功')
   // 旧分叉桶已折叠进当前桶：删旧桶，状态不再分叉。删失败不回滚
   // 已落盘的当前桶（兼容读仍以当前桶为准）。
   if(legacy&&legacySaved&&Object.keys(legacySaved).length){

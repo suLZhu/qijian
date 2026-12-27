@@ -7,3 +7,5 @@ export declare function historyPreflight(index: any, text: string, recent?: unkn
 export declare const HISTORY_TOOL_LIMITS: { callsPerTurn: number; resultChars: number }
 
 export function historyMatchExcerpt(raw: string, terms: string[], query?: string, limit?: number): {content:string;contentOffset:number;contentLength:number;nextOffset:number|null}
+
+export declare function searchMemoryChat(index:any,conversations:any[],coreStates:any[],args?:any,opts?:any):any

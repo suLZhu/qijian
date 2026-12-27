@@ -124,7 +124,7 @@ function write(storage,state,shrink=false){
     raw=JSON.stringify(next)
   }
   if(utf8ByteLength(raw)>budget)throw Error('旅行册存档已达上限（四游戏总预算已满），请在旅行册删除旧旅程或整理其他游戏后再继续，未覆盖已有记录')
-  centralSet(storage,TRAVEL_KEY,raw)
+  if(!centralSet(storage,TRAVEL_KEY,raw)||storage.getItem(TRAVEL_KEY)!==raw)throw Error('旅行存档回读校验失败，不能确认保存成功')
   notice.written(raw,evicted.length?evictNotice('旅行',evicted):'')
   if(typeof window!=='undefined')window.dispatchEvent(new Event(TRAVEL_EVENT))
   return next

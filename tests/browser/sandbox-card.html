@@ -79,6 +79,7 @@ function App(){
       React.createElement('div',{id:'legacy-card',className:'chat-widget',open:true,style:{inlineSize:'100%'}},
         React.createElement(CustomSandboxWidget,{person:'fox-owner',id:'duty-legacy',state:{title:'值班签到',...legacy}})),
       React.createElement('div',{id:'broken-card'},React.createElement(ChatHtmlPreview,{source:broken})),
+      React.createElement('div',{id:'anchor-card'},React.createElement(ChatHtmlPreview,{source:'<a id="jump" href="#section">跳转到本卡内容</a><div style="height:1200px"></div><p id="section">本卡目标</p>'})),
       React.createElement('div',{id:'navigation-card'},React.createElement(ChatHtmlPreview,{source:`<button id="nav" onclick="location.href='/__qj_local_nav_probe?marker=FAKE_ONLY'">导航探针</button>`})),
       React.createElement('div',{id:'tall-card'},React.createElement(ChatHtmlPreview,{source:tall})),
     ),
