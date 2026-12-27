@@ -173,7 +173,7 @@ export function parseAutonomousDecision(content,options){
 }
 
 export function createAutonomousLockRuntime({
-  readState=()=>readAutonomousAppLock(false), lastUserAt, requestDecision, apply=applyAutonomousAppLock, sentinelWatching=()=>false, onForeground=null, autonomyGate=null,
+  readState=()=>readAutonomousAppLock(false), lastUserAt, requestDecision, apply=applyAutonomousAppLock, sentinelWatching=()=>false, sentinelStopped=null, onForeground=null, autonomyGate=null,
   publish, clock=Date.now, storage=()=>globalThis.localStorage, onTickState=null,
 }){
   let busy=false,closed=false,controller=null
@@ -220,7 +220,7 @@ export function createAutonomousLockRuntime({
       // 过期条目顺手清，条数有界。
       for(const k of Object.keys(all)){
         const row=all[k]
-        if(!row||Math.max(row.remindAt||0,row.ignoreUntil||0)<now-24*3600000)delete all[k]
+        if(!row||Math.max(row.remindAt||0,row.ignoreUntil||0,row.failureRetryAt||0,row.lastFailureAt||0)<now-24*3600000)delete all[k]
       }
       const keys=Object.keys(all)
       if(keys.length>40)for(const k of keys.slice(0,keys.length-40))delete all[k]
@@ -255,6 +255,29 @@ export function createAutonomousLockRuntime({
         const cooldown=readCooldowns()[cooldownKey]||{}
         if(cooldown.remindAt&&clock()-cooldown.remindAt<AUTONOMOUS_REMIND_COOLDOWN_MS)return
         if(cooldown.ignoreUntil&&clock()<cooldown.ignoreUntil)return
+        // 失败账落盘（P1-4）：解析无效/决策抛错/上锁失败同一本账，
+        // 指数退避跨重启不清零，不再每 45 秒打模型。
+        failureStreak=cooldown.failureStreak||0
+        if(cooldown.failureRetryAt&&clock()<cooldown.failureRetryAt){retryAfter=Math.max(retryAfter,cooldown.failureRetryAt);return}
+        const noteFailure=reason=>{
+          failureStreak++
+          retryAfter=clock()+Math.min(2*3600000,(watching?45000:5*60000)*Math.pow(2,failureStreak-1))
+          writeCooldown(cooldownKey,{failureStreak,failureRetryAt:retryAfter,lastFailureAt:clock(),
+            lastFailure:String(reason||'查岗失败').slice(0,120)})
+        }
+        const clearFailure=()=>{
+          if(failureStreak||readCooldowns()[cooldownKey]?.failureStreak)
+            writeCooldown(cooldownKey,{failureStreak:0,failureRetryAt:0,lastFailure:''})
+          failureStreak=0;retryAfter=0
+        }
+        // 他说别查立即停（P1-2）：判断前查、判断后上锁/提醒前复查，
+        // 判断中途说别查也不上锁。watching 消失同样算停。
+        const stoppedNow=()=>{
+          if(sentinelStopped?.(dutyId))return true
+          if(watching){const w=sentinelWatching(dutyId);return !(w===true||w===dutyId)}
+          return false
+        }
+        if(stoppedNow())return
         // 自主生活真闸：只有总开关关才停查岗（安静时段只管随机醒，
         // 查岗本来就是夜里的事），不打模型、不记 foreground。
         const gate=autonomyGate?.(dutyId)
@@ -279,15 +302,13 @@ export function createAutonomousLockRuntime({
         },signal))
         if(closed||signal.aborted||clock()>deadline)return
         if(!decision){
-          // 空/拒绝/截断/残片：不锁不提醒，连败指数退避熔断（封顶 2h），
+          // 空/拒绝/截断/残片：不锁不提醒，进失败账指数退避（封顶 2h），
           // 不记 didDecide——退避后可重试，不冒充 ignore 已决策。
-          failureStreak++
-          retryAfter=clock()+Math.min(2*3600000,(watching?45000:5*60000)*Math.pow(2,failureStreak-1))
+          noteFailure('查岗决策产出无效')
           return
         }
-        failureStreak=0;retryAfter=0
-        // One intervention per quiet period; a PIN escape must not cause an immediate re-lock.
-        remember(context.assistantId, context.lastUserAt)
+        // 判断期间他说别查/关总开关：上锁提醒前复查，停了就不执行（P1-2）。
+        if(stoppedNow())return
         if(decision.action==='ignore'){
           // ignore 是模型明确决定不打扰：显著退避（10m→20m→30m 封顶），
           // 不再 45 秒一轮打模型；按应用|会话拆分落盘，换应用/换会话
@@ -297,6 +318,7 @@ export function createAutonomousLockRuntime({
           // 日常仍 10→30 分钟不打扰。
           writeCooldown(cooldownKey,{ignoreStreak:streak,
             ignoreUntil:clock()+(watching?Math.min(5*60000,3*60000*Math.pow(2,streak-1)):Math.min(30*60000,10*60000*Math.pow(2,streak-1)))})
+          clearFailure();remember(context.assistantId, context.lastUserAt)
           return
         }
         writeCooldown(cooldownKey,{ignoreStreak:0,ignoreUntil:0})
@@ -308,6 +330,7 @@ export function createAutonomousLockRuntime({
           next.session!==context.session||next.lastUserAt!==context.lastUserAt)return
         const gateNow=autonomyGate?.(dutyId)
         if(gateNow&&!gateNow.allowed)return
+        if(stoppedNow())return
         // messagesAllowed 全旁路堵（P1-14）：remind、言朔 lock 降级
         // remind、晏未晞 lock 的发布消息三条路都查。锁动作本身与
         // 消息分开判定——开关关时照样上锁，只是不发消息不记账。
@@ -320,6 +343,7 @@ export function createAutonomousLockRuntime({
           if(prev.remindAt&&clock()-prev.remindAt<AUTONOMOUS_REMIND_COOLDOWN_MS)return
           writeCooldown(cooldownKey,{remindAt:clock()})
           if(messagesAllowed&&!closed)await publish?.(dutyId,decision,{runId:'sentinel-'+dutyId+'-'+context.pkg+'-'+clock(),pkg:context.pkg,session:context.session})
+          clearFailure();remember(context.assistantId, context.lastUserAt)
           return
         }
         if(decision.action==='lock'&&!lockPermissions(dutyId).lock){
@@ -329,10 +353,23 @@ export function createAutonomousLockRuntime({
           if(prev.remindAt&&clock()-prev.remindAt<AUTONOMOUS_REMIND_COOLDOWN_MS)return
           writeCooldown(cooldownKey,{remindAt:clock()})
           if(messagesAllowed&&decision.message&&!closed)await publish?.(dutyId,{action:'remind',message:decision.message},{runId:'sentinel-'+dutyId+'-'+context.pkg+'-'+clock(),pkg:context.pkg,session:context.session})
+          clearFailure();remember(context.assistantId, context.lastUserAt)
           return
         }
-        if(decision.action==='lock'&&!await apply({...context,assistantId:dutyId,minutes:decision.minutes,message:decision.message}))return
+        if(decision.action==='lock'){
+          if(stoppedNow())return
+          if(!await apply({...context,assistantId:dutyId,minutes:decision.minutes,message:decision.message})){
+            // 上锁失败进同一失败账退避留记录（P1-4），不再 45 秒一轮打模型。
+            noteFailure('上锁失败');return
+          }
+        }
+        clearFailure();remember(context.assistantId, context.lastUserAt)
         if(messagesAllowed&&!closed)await publish?.(dutyId,decision,{runId:'sentinel-'+dutyId+'-'+context.pkg+'-'+clock(),pkg:context.pkg,session:context.session})
+        }catch(error){
+          // 决策/上锁/发布抛错进同一失败账（P1-4）；被中止/他说别查/
+          // 总开关关不算失败，不记账不退避。
+          if(!closed&&!signal.aborted&&!stoppedNow()&&autonomyGate?.(dutyId)?.allowed!==false)
+            noteFailure(error instanceof Error?error.message:'查岗回合失败')
         }finally{clearTimeout(timer)}
       }catch{ /* no response / no usable model -> no new lock */ }
       finally{busy=false;controller=null}

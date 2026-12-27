@@ -96,6 +96,19 @@ function normalized(raw) {
     claimedWakeAt: stamp(w.claimedWakeAt),
     // 认领令牌：迟到的旧回合 release/finish 带旧令牌不得清新认领。
     claimToken: clean(w.claimToken, 80), claimRequiresReceipt: w.claimRequiresReceipt === true,
+    // 运行中被他暂停清掉的认领令牌（残留 P1-B）：回合迟到结算靠它
+    // 认人落账，不与新认领混；pendingToolConfirmation 是工具已执行
+    // 待他处理的标记，恢复不整条重跑。
+    interruptedClaimToken: clean(w.interruptedClaimToken, 80),
+    interruptedClaimExpiresAt: stamp(w.interruptedClaimExpiresAt),
+    interruptedClaimedWakeAt: stamp(w.interruptedClaimedWakeAt),
+    pendingToolConfirmation: w.pendingToolConfirmation && stamp(w.pendingToolConfirmation.at) ? {
+      at: stamp(w.pendingToolConfirmation.at),
+      toolCalls: Math.floor(clamp(w.pendingToolConfirmation.toolCalls, 999)),
+      summary: clean(w.pendingToolConfirmation.summary, 400),
+      claimedWakeAt: stamp(w.pendingToolConfirmation.claimedWakeAt),
+      nextWakeAt: stamp(w.pendingToolConfirmation.nextWakeAt),
+    } : null,
     gateDeferStreak: Math.floor(clamp(w.gateDeferStreak, 99)), gateDeferAt: stamp(w.gateDeferAt),
     failureStreak: Math.floor(clamp(w.failureStreak, 99)),
     // 连败自动暂停与用户手动暂停分开记：手动恢复时前者要立刻重排，
@@ -258,6 +271,15 @@ export function lifeStateForRestore(raw, now = Date.now()) {
       w.paused = true; w.pausedByFailure = true; w.nextWakeAt = 0
       appendWorkflowExecution(life,w,'cancelled',now,{summary:'恢复时发现未确认的旧回合，已暂停避免重复执行'})
     }
+    // 暂停中断/待确认标记恢复后不重放：待确认保留暂停待他处理；
+    // 只有中断令牌（回合已不在）按结果不明转待确认，不整条重跑。
+    if (w.interruptedClaimToken && !w.pendingToolConfirmation) {
+      w.pendingToolConfirmation = { at: now, toolCalls: 0, claimedWakeAt: w.interruptedClaimedWakeAt || 0,
+        nextWakeAt: 0, summary: '恢复时发现运行中被暂停的回合，工具可能已执行，已暂停待确认，恢复不会整条重跑' }
+      appendWorkflowExecution(life,w,'cancelled',now,{summary:w.pendingToolConfirmation.summary})
+    }
+    if (w.pendingToolConfirmation) { w.paused = true; w.nextWakeAt = 0 }
+    w.interruptedClaimToken = ''; w.interruptedClaimExpiresAt = 0; w.interruptedClaimedWakeAt = 0
     w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.claimToken = ''; w.claimRequiresReceipt = false; w.gateDeferStreak = 0; w.deferred = false
     if (w.nextWakeAt && w.nextWakeAt <= now && !w.paused) {
       // 过期不僵尸：周期类按自己节奏重排；一次性/自定暂停并留记录，他手动恢复才跑。
@@ -352,6 +374,26 @@ export function failCheckpoint(id, checkpoint, now = Date.now(), storage = fallb
   save(id, life, storage)
   return life.checkpoint
 }
+// 一次性闹钟结算口径（P1-5）：只有真投递（delivered）或助手明确
+// 选择不发（silent）才 ack 消费；闸关/租约失效/被暂停（deferred/
+// aborted）只顺延不消费；真失败（failed）退避重试。结果不明一律
+// 按 deferred 处理，绝不默认 ack 把没发的闹钟吞掉。
+export function settleCheckpointOutcome(id, checkpoint, outcome, now = Date.now(), storage = fallbackStorage()) {
+  if (!checkpoint) return null
+  if (outcome === 'delivered' || outcome === 'silent')
+    return ackCheckpoint(id, checkpoint, storage) ? 'acked' : null
+  if (outcome === 'failed')
+    return failCheckpoint(id, checkpoint, now, storage) ? 'retry' : 'stopped'
+  return deferCheckpoint(id, checkpoint, now, storage) ? 'deferred' : null
+}
+// pulse 结算分流（残留 P1-A）：decide 已执行工具后 apply 被挡
+// （deferred/aborted）或抛错（failed），绝不顺延/退避整条重跑
+// 重放工具——按 silent 消费（闹钟 ack、随机卡静默重排）；
+// 确认没执行工具才 deferred 顺延、failed 退避。
+export function pulseOutcomeAfterToolCalls(outcome, toolCalls = 0) {
+  if (toolCalls > 0 && outcome !== 'delivered') return 'silent'
+  return outcome
+}
 export function nextWakeAt(id, now = Date.now(), storage = fallbackStorage(), timeZone, { excludeRandomWake = false } = {}) {
   // 兼容旧调用 nextWakeAt(id, storage)：第二参是 storage 对象时当 storage 用。
   if (now && typeof now === 'object') { storage = now; now = Date.now() }
@@ -362,7 +404,10 @@ export function nextWakeAt(id, now = Date.now(), storage = fallbackStorage(), ti
     ...life.routines.filter(r => !migratedWorkflowFor(life, legacyRoutineSourceId(r), routineLegacyIds(r)))
       .map(r => routineNextAt(r, now, timeZone)),
     // 认领租约到期也要唤醒来恢复被杀的回合（P1-6）。
-    ...life.workflows.filter(w => !w.paused && !(excludeRandomWake && isRandomWakeCard(w))).flatMap(w => [w.nextWakeAt, w.claimExpiresAt])].filter(t => t > 0)
+    // 暂停中断回合未结算前不按原到期时刻空转唤醒，等结算或租约过期。
+    ...life.workflows.filter(w => !w.paused && !(excludeRandomWake && isRandomWakeCard(w)))
+      .flatMap(w => w.interruptedClaimToken && w.interruptedClaimExpiresAt > now
+        ? [w.interruptedClaimExpiresAt] : [w.nextWakeAt, w.claimExpiresAt])].filter(t => t > 0)
   return times.length ? Math.min(...times) : 0
 }
 
@@ -618,6 +663,8 @@ export function sentinelEvent(id, event = {}, now = Date.now(), storage = fallba
     case 'user-return':
       if (['watching', 'chaining'].includes(s.state)) { s.state = 'resolved'; s.nextCheckAt = 0; bump(-30, -30, -20); action = 'resolved' }
       life.proactive.unanswered = 0; life.proactive.pausedUntil = 0; life.proactive.lastReplyAt = now
+      // 他回复了：闸暂缓账清零，此前暂缓不累积成永久暂停（P1-6）。
+      for (const w of life.workflows) w.gateDeferStreak = 0
       break
     case 'screen-off-no-use':
       // 确认睡了：解锁、发晚安、停发；早上自定闹钟由助手在决策里定
@@ -767,7 +814,7 @@ export function workflowDailyNextAt(workflow, now = Date.now(), timeZone) {
   }
   return 0
 }
-function workflowFromInput(input = {}, now = Date.now(), existing = null) {
+function workflowFromInput(input = {}, now = Date.now(), existing = null, { byUser = false } = {}) {
   const trigger = normalizeWorkflowTrigger(input.trigger ?? existing?.trigger)
   const timeZone = input.timeZone || existing?.timeZone
   let nextWakeAt = existing?.nextWakeAt || 0
@@ -789,15 +836,17 @@ function workflowFromInput(input = {}, now = Date.now(), existing = null) {
     ? input.steps.slice(0, 8).map(st => ({ kind: ['wake', 'free', 'report'].includes(st?.kind) ? st.kind : 'free', text: clean(st?.text, 600) })).filter(st => st.text)
     : existing?.steps?.length ? existing.steps : defaultWorkflowSteps(input)
   // 他暂停的是硬边界：助手 update 写 paused:false 也解不开，只有他本人恢复。
-  const paused = existing?.pausedByUser && input.byUser !== true
+  // byUser 只认调用方内部参数，input.byUser（模型可伪造）一律不认（P1-3）。
+  // 连败暂停同样只能他恢复：助手写 paused:false 不解，工具回执明说。
+  const paused = (existing?.pausedByUser || existing?.pausedByFailure || existing?.pendingToolConfirmation) && existing?.paused && !byUser
     ? true
     : input.paused !== undefined ? input.paused === true : existing?.paused === true
   return {
     id: existing?.id || clean(input.id, 120) || ('life-wf-' + now.toString(36) + Math.random().toString(36).slice(2, 8)),
     name: clean(input.name ?? existing?.name, 80), steps, trigger, nextWakeAt,
     nextWakeReason: clean(input.nextWakeReason ?? existing?.nextWakeReason, 300),
-    paused, pausedByUser: existing?.pausedByUser === true && input.byUser !== true
-      ? true : input.byUser === true && paused ? true
+    paused, pausedByUser: existing?.pausedByUser === true && !byUser
+      ? true : byUser && paused ? true
       : (input.source === 'migrated' && input.pausedByUser === true && paused) ? true
       : existing?.pausedByUser === true && paused,
     description: clean(input.description ?? existing?.description, 600),
@@ -807,10 +856,32 @@ function workflowFromInput(input = {}, now = Date.now(), existing = null) {
     lastRunAt: existing?.lastRunAt || 0, createdAt: existing?.createdAt || now, updatedAt: now,
     claimedAt: existing?.claimedAt || 0, claimExpiresAt: existing?.claimExpiresAt || 0,
     claimedWakeAt: existing?.claimedWakeAt || 0, claimToken: existing?.claimToken || '', claimRequiresReceipt: existing?.claimRequiresReceipt === true,
+    interruptedClaimToken: existing?.interruptedClaimToken || '',
+    interruptedClaimExpiresAt: existing?.interruptedClaimExpiresAt || 0,
+    interruptedClaimedWakeAt: existing?.interruptedClaimedWakeAt || 0,
+    pendingToolConfirmation: existing?.pendingToolConfirmation || null,
     gateDeferStreak: existing?.gateDeferStreak || 0, gateDeferAt: existing?.gateDeferAt || 0, failureStreak: existing?.failureStreak || 0,
     pausedByFailure: existing?.pausedByFailure === true, deferred: existing?.deferred === true,
     runs: existing?.runs || [],
   }
+}
+// 工具层白名单（P1-3）：模型传参只留它有权定的字段，byUser/source/
+// sourceId/pausedByUser/claimToken 等内部字段一律剥掉——助手不能
+// 伪造「他本人操作」恢复他暂停的卡，也不能冒充 user/migrated 来源。
+export function sanitizeLifeWorkflowToolArgs(args = {}, { update = false } = {}) {
+  const src = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+  const out = {}
+  if (update && typeof src.id === 'string') out.id = src.id
+  for (const k of ['name', 'description', 'nextWakeInMinutes', 'nextWakeAt', 'nextWakeReason', 'paused', 'deleteAfterRun'])
+    if (src[k] !== undefined) out[k] = src[k]
+  if (Array.isArray(src.steps))
+    out.steps = src.steps.map(st => ({ kind: st?.kind, text: st?.text }))
+  if (src.trigger && typeof src.trigger === 'object' && !Array.isArray(src.trigger)) {
+    out.trigger = {}
+    for (const k of ['type', 'time', 'days', 'intervalMinutes', 'silenceMinutes', 'minMinutes', 'maxMinutes'])
+      if (src.trigger[k] !== undefined) out.trigger[k] = src.trigger[k]
+  }
+  return out
 }
 // 创建入参校验：不建永不触发的僵尸卡，超限明说不静默钳制。
 // 随机卡唯一性（复扫 P1）：pulse 卡每人只有系统那一张，create 新建
@@ -832,13 +903,57 @@ export function workflowInputProblem(input = {}) {
     return trigger.type + ' 触发需要 nextWakeInMinutes 定第一次唤醒，不然永远不会触发'
   return ''
 }
+const sameWorkflowSteps = (a, b) => a.length === b.length &&
+  a.every((st, i) => st.kind === b[i].kind && st.text === b[i].text)
+// 助手编辑口的硬边界（残留 P1-D）：目标卡是他暂停/连败暂停/工具已
+// 执行待确认/中断回合未结算时，助手不能改它的名字、步骤、下一次
+// 唤醒或触发方式——改名改步骤再新建原卡、或预排 nextWake/触发等恢复后重跑，都
+// 是绕过暂停/待确认。只认实际改动（同值不算改，描述等其他修改
+// 照常）；他本人在面板编辑（byUser）不受此限。
+function protectedWorkflowReasons(w) {
+  const reasons = []
+  if (w.pausedByUser) reasons.push('他暂停')
+  if (w.pausedByFailure) reasons.push('连败自动暂停')
+  if (w.pendingToolConfirmation) reasons.push('工具已执行待他确认')
+  if (w.interruptedClaimToken) reasons.push('运行中被暂停、中断回合未结算')
+  return reasons
+}
 // update 入参校验：随机卡只能改频率（minMinutes/maxMinutes），改名/
 // 步骤/暂停/下一次唤醒/删后自删都不行，他暂停更不能靠 update 解开
 // （面板 setLifeWorkflowPaused 是他本人的开关）；普通卡不许改成 pulse。
-export function workflowPatchProblem(before, patch = {}) {
+// 助手侧另查两堵：目标卡受保护时拒改 name/steps/nextWake（见上）；
+// 改完的结果与另一张暂停/待确认卡同名同步骤也拒（同 create 查重，
+// 排除自身）——把未暂停卡改成克隆再定 nextWake 同样绕不过。
+export function workflowPatchProblem(before, patch = {}, { byUser = false, now = Date.now(), workflows = null } = {}) {
   if (!before) return '找不到这条工作流'
   if (Number.isFinite(patch.nextWakeInMinutes) && patch.nextWakeInMinutes > 30 * 24 * 60)
     return 'nextWakeInMinutes 最多 30 天（43200 分钟），请改小'
+  if (!byUser) {
+    // 按改完的样子比：daily 触发改时刻会重算 nextWakeAt，也算改
+    // 下一次唤醒，不只认 nextWakeInMinutes/nextWakeAt 两个字段。
+    const candidate = workflowFromInput(patch, now, before)
+    const reasons = protectedWorkflowReasons(before)
+    if (reasons.length) {
+      const changed = []
+      if (candidate.name !== clean(before.name, 80)) changed.push('name（名字）')
+      if (!sameWorkflowSteps(candidate.steps, before.steps || [])) changed.push('steps（步骤）')
+      if (candidate.nextWakeAt !== (before.nextWakeAt || 0)) changed.push('nextWake（下一次唤醒）')
+      // 触发方式改了恢复时按新触发排程（如 once 改 interval），等于
+      // 预排下一次，一并拒；随机卡改频率是既有自由，不在此列。
+      if (!isRandomWakeCard(before) &&
+          JSON.stringify(candidate.trigger) !== JSON.stringify(normalizeWorkflowTrigger(before.trigger)))
+        changed.push('trigger（触发方式）')
+      if (changed.length)
+        return '不能改：这条「' + before.name + '」是' + reasons.join('、') +
+          '，助手不能改它的 ' + changed.join('/') +
+          '，改了等于绕过暂停/待确认（也不能预排下一次唤醒等恢复后重跑）；' +
+          '等他本人恢复或处理后再改，或新建不同名字/不同步骤的卡'
+    }
+    if (workflows) {
+      const dup = pausedDuplicateWorkflowProblem(workflows, candidate, { excludeId: before.id, verb: '改' })
+      if (dup) return dup
+    }
+  }
   if (isRandomWakeCard(before)) {
     const allowed = new Set(['id', 'trigger', 'timeZone'])
     const extra = Object.keys(patch).filter(k => !allowed.has(k) && patch[k] !== undefined)
@@ -856,10 +971,30 @@ export function workflowPatchProblem(before, patch = {}) {
   return ''
 }
 const countableWorkflows = life => life.workflows.filter(w => !isRandomWakeCard(w)).length
+// 同名同步骤查重（残留 P1-C/D）：他暂停/连败暂停/工具已执行待确认
+// 的卡，助手新建一张（或把另一张改成）同名同步骤（同助手）等于
+// 绕过暂停/待确认，拒绝并明说；不同名字或不同步骤自由。步骤按
+// 规范化 kind+text 逐条比，省略 steps 时按默认三步比。他本人在
+// 面板新建/编辑（byUser）不受此限，调用方负责不查。update 查改完
+// 的结果时传 excludeId 排除自身、verb:'改'。
+export function pausedDuplicateWorkflowProblem(workflows = [], input = {}, { excludeId = '', verb = '新建' } = {}) {
+  const candidate = workflowFromInput(input, Date.now())
+  if (!candidate.name || !candidate.steps.length) return ''
+  const hit = (workflows || []).find(w => w.id !== excludeId &&
+    (w.pausedByUser || w.pausedByFailure || w.pendingToolConfirmation) &&
+    clean(w.name, 80) === candidate.name && sameWorkflowSteps(w.steps || [], candidate.steps))
+  if (!hit) return ''
+  const label = hit.pausedByUser ? '他暂停'
+    : hit.pausedByFailure ? '连败自动暂停' : '工具已执行待他确认'
+  const action = verb === '改' ? '改成这样' : verb
+  return '不能' + action + '：与' + label + '的「' + hit.name +
+    '」同名同步骤，' + action + '等于绕过' + (label === '工具已执行待他确认' ? '待确认' : '暂停') +
+    '；换名字或改步骤，或等他本人' + (hit.pendingToolConfirmation ? '处理/恢复' : '恢复') + '那条'
+}
 export function listLifeWorkflows(id, storage = fallbackStorage()) {
   return readLife(id, storage).workflows
 }
-export function createLifeWorkflow(id, input = {}, now = Date.now(), storage = fallbackStorage()) {
+export function createLifeWorkflow(id, input = {}, now = Date.now(), storage = fallbackStorage(), { byUser = false } = {}) {
   const life = readLife(id, storage)
   // 显式 id / 唯一源 ID 幂等：重复创建（如晨间任务同日重入）返回
   // 已有条目，不建同 ID 双条、不占新容量。
@@ -868,6 +1003,7 @@ export function createLifeWorkflow(id, input = {}, now = Date.now(), storage = f
     (wantedSource && workflowMatchesLegacySource(w, wantedSource)))
   if (existing) return existing
   if (workflowInputProblem(input)) return null
+  if (!byUser && pausedDuplicateWorkflowProblem(life.workflows, input)) return null
   // 名额：普通卡最多 20 条，随机卡那 1 张不占名额（也不能新建占位）。
   if (countableWorkflows(life) >= LIFE_WORKFLOW_CAPACITY) return null
   const entry = workflowFromInput(input, now)
@@ -906,12 +1042,12 @@ export function insertMigratedWorkflow(id, input = {}, now = Date.now(), storage
   if (!persisted) return { status: 'save-failed', workflow: null, sourceId }
   return { status: 'migrated', workflow: persisted, sourceId }
 }
-export function updateLifeWorkflow(id, workflowId, patch = {}, now = Date.now(), storage = fallbackStorage()) {
+export function updateLifeWorkflow(id, workflowId, patch = {}, now = Date.now(), storage = fallbackStorage(), { byUser = false } = {}) {
   const life = readLife(id, storage)
   const at = life.workflows.findIndex(w => w.id === workflowId)
   if (at < 0) return null
   const before = life.workflows[at]
-  if (workflowPatchProblem(before, patch)) return null
+  if (workflowPatchProblem(before, patch, { byUser, now, workflows: life.workflows })) return null
   // 随机卡改频率：只给 min 或 max 时另一头保留现值，不被默认值重置。
   const effectivePatch = isRandomWakeCard(before)
     ? { trigger: { type: 'pulse',
@@ -919,22 +1055,44 @@ export function updateLifeWorkflow(id, workflowId, patch = {}, now = Date.now(),
         maxMinutes: Number.isFinite(patch.trigger.maxMinutes) ? patch.trigger.maxMinutes : before.trigger.maxMinutes },
         timeZone: patch.timeZone }
     : patch
-  const entry = workflowFromInput(effectivePatch, now, before)
+  const entry = workflowFromInput(effectivePatch, now, before, { byUser })
   if (!entry.name || !entry.steps.length) return null
+  // 改完的结果再查一遍同名同步骤（排除自身）：不与暂停/待确认卡
+  // 克隆，随机卡频率等 effectivePatch 路径也不漏。他本人编辑不限。
+  if (!byUser && pausedDuplicateWorkflowProblem(life.workflows, entry, { excludeId: before.id, verb: '改' })) return null
+  if (byUser && !entry.paused) { entry.pausedByFailure = false; entry.failureStreak = 0; entry.gateDeferStreak = 0; entry.pendingToolConfirmation = null }
   life.workflows[at] = entry
   if (!save(id, life, storage)) return null
-  // 他暂停的助手解不开：回执明说，不假装已恢复。
-  return before.pausedByUser && patch.paused === false && patch.byUser !== true
-    ? { ...entry, pausedByUserBlocked: true } : entry
+  // 他暂停/连败暂停的助手解不开：回执明说，不假装已恢复。
+  if (!byUser && patch.paused === false && before.pausedByUser)
+    return { ...entry, pausedByUserBlocked: true }
+  if (!byUser && patch.paused === false && before.pausedByFailure)
+    return { ...entry, pausedByFailureBlocked: true }
+  if (!byUser && patch.paused === false && before.pendingToolConfirmation)
+    return { ...entry, pendingToolConfirmationBlocked: true }
+  return entry
 }
-export function deleteLifeWorkflow(id, workflowId, storage = fallbackStorage()) {
+export function deleteLifeWorkflow(id, workflowId, storage = fallbackStorage(), { byUser = false } = {}) {
   const life = readLife(id, storage)
+  // 他暂停/连败暂停的卡助手不能删（删了重建等于绕过暂停，P1-3）；
+  // 他本人在面板删照常。普通卡助手可删自己的。
+  const target = life.workflows.find(w => w.id === workflowId)
+  if (!byUser && target && (target.pausedByUser || target.pausedByFailure || target.pendingToolConfirmation)) return false
   // 删除口径与名额一致：随机卡那 1 张不占名额、也不能删（只能他暂停）；
   // 普通卡占名额、可删。存量第二张 pulse 已在读侧收敛，不留删不掉的占位。
   if (isRandomWakeCard(life.workflows.find(w => w.id === workflowId))) return false
   const n = life.workflows.length
   life.workflows = life.workflows.filter(w => w.id !== workflowId)
   return life.workflows.length !== n && save(id, life, storage)
+}
+// 本次已消费后下一周期的唤醒时刻：周期类按自己节奏，once/self
+// 不自动续（0，助手自己定下一次），绝不拿本次到期时刻重跑。
+function workflowNextCycleAt(w, now, timeZone) {
+  if (w.trigger.type === 'daily') return workflowDailyNextAt(w, now, timeZone)
+  if (w.trigger.type === 'pulse') return now + randomWakeDelayMs(w.trigger)
+  if (w.trigger.type === 'interval' && w.trigger.intervalMinutes) return now + w.trigger.intervalMinutes * MIN
+  if (w.trigger.type === 'silence' && w.trigger.silenceMinutes) return now + w.trigger.silenceMinutes * MIN
+  return 0
 }
 export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage)
@@ -946,6 +1104,12 @@ export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), s
   if (pause && w.claimToken) {
     w.nextWakeAt = w.nextWakeAt || w.claimedWakeAt
     appendWorkflowExecution(life,w,'cancelled',now,{summary:'运行中手动暂停，旧认领已失效'})
+    // 留中断令牌（残留 P1-B）：回合迟到结算时 finish 靠它认人——
+    // 工具已执行就落账待确认，恢复不整条重跑；没执行工具才清掉
+    // 标记、恢复照常重跑本次。租约过期未结算则标记失效不永久堵。
+    w.interruptedClaimToken = w.claimToken
+    w.interruptedClaimExpiresAt = w.claimExpiresAt || now + WORKFLOW_CLAIM_LEASE_MS
+    w.interruptedClaimedWakeAt = w.claimedWakeAt || w.nextWakeAt || 0
     w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.claimToken = ''; w.claimRequiresReceipt = false
   }
   if (!pause) {
@@ -956,7 +1120,22 @@ export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), s
     w.pausedByFailure = false
     w.failureStreak = 0
     w.gateDeferStreak = 0
-    if (wasFailurePaused) {
+    if (w.interruptedClaimToken && w.interruptedClaimExpiresAt <= now) {
+      w.interruptedClaimToken = ''; w.interruptedClaimExpiresAt = 0; w.interruptedClaimedWakeAt = 0
+    }
+    if (w.pendingToolConfirmation) {
+      // 待确认恢复（残留 P1-B）：他点恢复 = 已处理那次工具已执行
+      // 的回合，本次消费不整条重跑；周期类排下一周期，once/self
+      // 不自动续，明示留记录。
+      const pending = w.pendingToolConfirmation
+      w.pendingToolConfirmation = null
+      w.nextWakeAt = pending.nextWakeAt > now ? pending.nextWakeAt : workflowNextCycleAt(w, now)
+      const summary = '他已处理暂停期间工具已执行的待确认回合（工具 ' + pending.toolCalls +
+        ' 次），本次不重跑' + (w.nextWakeAt ? '，已排下一次' : '，不再自动唤醒')
+      w.runs = [...w.runs, { at: now, summary, toolCalls: 0,
+        nextWakeAt: w.nextWakeAt, trial: false, failed: false }].slice(-10)
+      appendWorkflowExecution(life, w, 'silent', now, w.runs.at(-1))
+    } else if (wasFailurePaused) {
       // 连败暂停的恢复 = 重试那次没跑成的：尽快重排，不等明天。
       w.nextWakeAt = now + MIN
     } else if (w.trigger.type === 'daily' && (!w.nextWakeAt || w.nextWakeAt <= now)) {
@@ -988,6 +1167,9 @@ export function dueLifeWorkflows(id, now = Date.now(), storage = fallbackStorage
   const life = readLife(id, storage)
   let changed = false
   for (const w of life.workflows) {
+    if (w.interruptedClaimToken && w.interruptedClaimExpiresAt <= now) {
+      w.interruptedClaimToken = ''; w.interruptedClaimExpiresAt = 0; w.interruptedClaimedWakeAt = 0; changed = true
+    }
     // silence：他刚说过话就不醒，顺延到沉默时长满再到期。
     if (!w.paused && w.trigger.type === 'silence' && w.trigger.silenceMinutes &&
         lastUserAt > 0 && now - lastUserAt < w.trigger.silenceMinutes * MIN &&
@@ -997,17 +1179,21 @@ export function dueLifeWorkflows(id, now = Date.now(), storage = fallbackStorage
   }
   if (changed) save(id, life, storage)
   return life.workflows
-    .filter(w => !w.paused && !w.claimToken && w.nextWakeAt > 0 && w.nextWakeAt <= now)
+    // 暂停中断回合未结算（租约内）不进 due：他已恢复也不与旧回合双跑。
+    .filter(w => !w.paused && !w.claimToken && !w.pendingToolConfirmation &&
+      !(w.interruptedClaimToken && w.interruptedClaimExpiresAt > now) &&
+      w.nextWakeAt > 0 && w.nextWakeAt <= now)
     .sort((a, b) => a.nextWakeAt - b.nextWakeAt)
 }
 // 队首不可执行（无可用会话/认领失败）时的有界退避：推后 nextWakeAt
 // 并留一条可见失败记录，tick 不再每 15 秒空转拉环境数据，后续到期
 // 工作流同轮可继续。退避 5m→10m…封顶 6h，与失败退避同口径；
 // 不删一次性任务、不冒充已执行。
-export function deferLifeWorkflow(id, workflowId, reason = '', now = Date.now(), storage = fallbackStorage()) {
-  // 无可用会话/认领失败/正聊天是暂缓不是产出失败：走闸暂缓口径
-  // （不记 failureStreak、不按连败暂停），与投递闸暂缓同一本账。
-  return deferLifeWorkflowForGate(id, workflowId, reason || '暂时无法执行，已暂缓重试', now, storage)
+export function deferLifeWorkflow(id, workflowId, reason = '', now = Date.now(), storage = fallbackStorage(), options = {}) {
+  // 无可用会话/认领失败/正聊天是正常暂缓（kind:'normal'）：只顺延、
+  // 不计熔断账，暂缓再多次也不永久暂停（P1-6）。
+  return deferLifeWorkflowForGate(id, workflowId, reason || '暂时无法执行，已暂缓重试', now, storage,
+    { kind: options.kind || 'normal' })
 }
 // 认领租约时长：带工具的自由活动回合可跑较久，45 分钟未 finish
 // 视为中断（应用被杀/挂起），恢复为退避重试并留失败记录。
@@ -1018,8 +1204,10 @@ export const WORKFLOW_CLAIM_LEASE_MS = 45 * MIN
 export function claimLifeWorkflow(id, workflowId, now = Date.now(), storage = fallbackStorage(), {requireReceipt = false} = {}) {
   const life = readLife(id, storage)
   const w = life.workflows.find(item => item.id === workflowId)
-  if (!w || w.paused || !w.nextWakeAt || w.nextWakeAt > now) return null
+  if (!w || w.paused || w.pendingToolConfirmation || !w.nextWakeAt || w.nextWakeAt > now) return null
+  if (w.interruptedClaimToken && w.interruptedClaimExpiresAt > now) return null // 暂停中断回合未结算，不双跑
   if (w.claimExpiresAt > now || w.claimRequiresReceipt && w.claimToken) return null // 已被认领且租约未过期，不双跑
+  w.interruptedClaimToken = ''; w.interruptedClaimExpiresAt = 0; w.interruptedClaimedWakeAt = 0
   w.claimedWakeAt = w.nextWakeAt
   w.claimedAt = now; w.claimExpiresAt = now + WORKFLOW_CLAIM_LEASE_MS
   // 认领令牌（P1-5）：每次认领换新令牌，release/finish 必须带
@@ -1041,9 +1229,18 @@ const gateDeferBackoffMs = streak => Math.min(6 * HOUR, 15 * MIN * Math.pow(2, s
 // 闸暂缓结算（生成前退避与投递前释放共用）：streak 指数退避，
 // 到上限暂停并留可见记录（手动恢复真重排），不再闸关一夜每
 // 15 分钟烧一轮模型丢弃答案。返回 retryAt（0=已暂停）。
-function settleGateDefer(life, w, reason, now) {
+function settleGateDefer(life, w, reason, now, kind = 'gate') {
   if (isRandomWakeCard(w)) { // 随机卡被闸/正聊挡住只顺延，不计连败不暂停
     w.nextWakeAt = now + randomWakeDelayMs(w.trigger); w.deferred = true; w.updatedAt = now
+    return w.nextWakeAt
+  }
+  if (kind === 'normal') {
+    // 正常暂缓（未回暂停/正聊天/无会话/认领未成）：只顺延 15 分钟
+    // 等条件变化，熔断账衰减不清零刷账、不记 run、不暂停。聊天
+    // 结束 wakeDeferredAlarms 可提前唤醒；他回复清零闸账。
+    w.gateDeferStreak = Math.max(0, (w.gateDeferStreak || 0) - 1)
+    w.gateDeferAt = now; w.updatedAt = now; w.deferred = true
+    if (!w.nextWakeAt || w.nextWakeAt <= now) w.nextWakeAt = now + 15 * MIN
     return w.nextWakeAt
   }
   // 聊天结束唤醒可把退避提前到期：10 分钟内重复暂缓只顺延，
@@ -1073,25 +1270,33 @@ function settleGateDefer(life, w, reason, now) {
     name: w.name || '定时任务', summary: w.runs.at(-1).summary }, now)
   return w.nextWakeAt
 }
-export function releaseLifeWorkflowClaim(id, workflowId, reason = '', now = Date.now(), storage = fallbackStorage(), claimToken) {
+export function releaseLifeWorkflowClaim(id, workflowId, reason = '', now = Date.now(), storage = fallbackStorage(), claimToken, { kind = 'gate' } = {}) {
   const life = readLife(id, storage)
   const w = life.workflows.find(item => item.id === workflowId)
-  if (!w || !w.claimExpiresAt) return null
+  if (!w) return null
+  // 暂停中断回合的释放（没执行工具就被暂停/闸挡）：只清中断标记，
+  // 本次不消费、不计闸账，他恢复后照常重跑。
+  if (claimToken && claimToken === w.interruptedClaimToken) {
+    w.interruptedClaimToken = ''; w.interruptedClaimExpiresAt = 0; w.interruptedClaimedWakeAt = 0
+    w.updatedAt = now
+    return save(id, life, storage) ? { id: w.id, retryAt: w.nextWakeAt, paused: w.paused, interrupted: true } : null
+  }
+  if (!w.claimExpiresAt) return null
   // 令牌校验：带了令牌且与当前认领不符 = 迟到的旧回合，拒绝
   // 清新认领（不落盘、不记账）。生产调用方必须传 claim 返回的
   // claimToken；未传令牌的旧调用保持兼容但不受此保护。
   if (claimToken !== undefined && claimToken !== w.claimToken) return null
   w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.claimToken = ''; w.claimRequiresReceipt = false
-  const retryAt = settleGateDefer(life, w, reason, now)
+  const retryAt = settleGateDefer(life, w, reason, now, kind)
   return save(id, life, storage) ? { id: w.id, retryAt, paused: retryAt === 0 } : null
 }
 // 生成前闸退避（P1-5）：还没认领/没打模型就发现投递闸关了，
 // 直接退避不烧模型；与 release 共用 streak/上限/可见记录。
-export function deferLifeWorkflowForGate(id, workflowId, reason = '', now = Date.now(), storage = fallbackStorage()) {
+export function deferLifeWorkflowForGate(id, workflowId, reason = '', now = Date.now(), storage = fallbackStorage(), { kind = 'gate' } = {}) {
   const life = readLife(id, storage)
   const w = life.workflows.find(item => item.id === workflowId)
   if (!w || w.paused || !w.nextWakeAt || w.nextWakeAt > now || w.claimExpiresAt > now) return null
-  const retryAt = settleGateDefer(life, w, reason || '投递闸门已关闭，生成前暂缓不烧模型', now)
+  const retryAt = settleGateDefer(life, w, reason || '投递闸门已关闭，生成前暂缓不烧模型', now, kind)
   return save(id, life, storage) ? { id: w.id, retryAt, paused: retryAt === 0 } : null
 }
 // 恢复过期认领：助手运行中已定下一次唤醒的只清租约；没定的按连败
@@ -1137,13 +1342,61 @@ export function recoverExpiredWorkflowClaims(id, now = Date.now(), storage = fal
 export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0, trial = false, failed = false, claimToken, timeZone, status, pauseOnFailure = false } = {}, now = Date.now(), storage = fallbackStorage()) {
   // 空白产出按失败：不删一次性、不推进 daily 排程，退避重试。
   if (!trial && !clean(summary, 400)) failed = true
+  // 工具已执行但正文无效/回合失败（P1-1）：外部动作可能已发生，
+  // 结果不明绝不自动重放——暂停待他确认；确认没执行工具才退避。
+  if (!trial && failed && toolCalls > 0) pauseOnFailure = true
   const life = readLife(id, storage)
   const w = life.workflows.find(item => item.id === workflowId)
   if (!w) return null
   // finish superseded 防重放：带令牌的结算只认当前认领；令牌
   // 已被新认领替换/已结算清掉时拒绝重放（不重复记 run、不清
   // 新租约、不重复删一次性任务）。
-  if (!trial && claimToken !== undefined && claimToken !== w.claimToken) return null
+  const interrupted = !trial && claimToken && claimToken === w.interruptedClaimToken
+  if (!trial && claimToken !== undefined && claimToken !== w.claimToken && !interrupted) return null
+  if (interrupted) {
+    // 运行中被他暂停清认领后的迟到结算（残留 P1-B）：单独落账。
+    const claimedWakeAt = w.interruptedClaimedWakeAt || 0
+    w.interruptedClaimToken = ''; w.interruptedClaimExpiresAt = 0; w.interruptedClaimedWakeAt = 0
+    if (!(toolCalls > 0 || (failed && pauseOnFailure))) {
+      // 确认没执行工具：本次不消费，只清标记，他恢复后照常重跑。
+      w.updatedAt = now
+      save(id, life, storage)
+      return null
+    }
+    const suffix = '；运行中被他暂停，工具已执行 ' + Math.floor(clamp(toolCalls, 999)) +
+      ' 次，本次已落账待确认，恢复不会整条重跑'
+    const explicit = (clean(summary, 400 - suffix.length) || '回合未完成') + suffix
+    if (!failed) { w.gateDeferStreak = 0; w.failureStreak = 0 }
+    else {
+      let streak = 1
+      for (const run of [...w.runs].reverse()) { if (run.trial) continue; if (!run.failed) break; streak++ }
+      w.failureStreak = streak
+    }
+    if (w.paused || failed) {
+      // 仍暂停（或已恢复但结果不明）：暂停待他处理，不排重跑。
+      w.pendingToolConfirmation = { at: now, toolCalls: Math.floor(clamp(toolCalls, 999)),
+        summary: explicit, claimedWakeAt,
+        nextWakeAt: w.nextWakeAt > now && w.nextWakeAt !== claimedWakeAt ? w.nextWakeAt : 0 }
+      w.paused = true
+      if (failed && !w.pausedByUser) w.pausedByFailure = true
+      w.nextWakeAt = 0; w.deferred = false
+    } else {
+      // 他已恢复且回合明确完成/静默：本次消费，排下一周期不重跑。
+      w.pendingToolConfirmation = null
+      w.nextWakeAt = workflowNextCycleAt(w, now, timeZone)
+      w.deferred = false
+    }
+    w.runs = [...w.runs, { at: now, summary: explicit, toolCalls: Math.floor(clamp(toolCalls, 999)),
+      nextWakeAt: w.nextWakeAt, trial: false, failed }].slice(-10)
+    appendWorkflowExecution(life, w, failed ? 'failed' : status === 'silent' ? 'silent' :
+      status === 'cancelled' ? 'cancelled' : 'delivered', now, w.runs.at(-1))
+    w.updatedAt = now
+    if (!failed && !w.paused && w.deleteAfterRun && !w.nextWakeAt) {
+      life.workflows = life.workflows.filter(item => item.id !== workflowId)
+      return save(id, life, storage) ? { ...w, deleted: true } : null
+    }
+    return save(id, life, storage) ? w : null
+  }
   // 正式回合结束清认领租约；试运行没认领，不许清掉正在跑的正式租约。
   if (!trial) { w.claimedAt = 0; w.claimExpiresAt = 0; w.claimedWakeAt = 0; w.claimToken = ''; w.claimRequiresReceipt = false; w.deferred = false }
   if (!trial && !failed) w.gateDeferStreak = 0
@@ -1195,11 +1448,11 @@ export function ensureRandomWakeCard(id, { now = Date.now(), storage = fallbackS
     let changed = false
     if (existing.id !== RANDOM_WAKE_ID && !life.workflows.some(w => w.id === RANDOM_WAKE_ID)) { existing.id = RANDOM_WAKE_ID; changed = true }
     if (existing.sourceId !== RANDOM_WAKE_SOURCE) { existing.sourceId = RANDOM_WAKE_SOURCE; changed = true }
-    if (existing.paused && !existing.pausedByUser && !existing.pausedByFailure && legacyEnabled) {
+    if (existing.paused && !existing.pausedByUser && !existing.pausedByFailure && !existing.pendingToolConfirmation && legacyEnabled) {
       existing.paused = false; changed = true
       if (!existing.nextWakeAt || existing.nextWakeAt <= now) existing.nextWakeAt = now + randomWakeDelayMs(existing.trigger, random)
     }
-    if (!existing.paused && !existing.nextWakeAt && !existing.claimExpiresAt) {
+    if (!existing.paused && !existing.pendingToolConfirmation && !existing.nextWakeAt && !existing.claimExpiresAt) {
       existing.nextWakeAt = legacyNextAt > now ? legacyNextAt : now + randomWakeDelayMs(existing.trigger, random); changed = true
     }
     if (changed) { existing.updatedAt = now; save(id, life, storage) }
@@ -1372,6 +1625,12 @@ export function setFollowupPrefs(id, { afterMinutes, maxTimes } = {}, storage = 
     if (byUser) life.followup.userLocked = next === 0
   }
   return save(id, life, storage) ? life.followup : null
+}
+// 投递前复查追问开关（P1-2）：生成期间他关掉追问就不发，
+// 不只查总开关。maxTimes=0 或他锁定都算关。
+export function followupDeliveryAllowed(id, storage = fallbackStorage()) {
+  const prefs = readLife(id, storage).followup
+  return prefs.maxTimes > 0 && !prefs.userLocked
 }
 export function followupCandidate(id, messages = [], now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage), prefs = life.followup

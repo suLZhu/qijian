@@ -143,12 +143,15 @@ export function readMiniPhoneState(assistants:DesktopAssistant[]):MiniPhoneState
   return state
 }
 // 新挂组件后把应用积木补进自己房间（已存在不重复），并点亮微光。
-export async function ensureMiniPhoneAppItem(assistants:DesktopAssistant[],person:string,id:string,title:string,emoji?:string,image?:string,iconExplicit=false){
+export async function ensureMiniPhoneAppItem(assistants:DesktopAssistant[],person:string,id:string,title:string,emoji?:string,image?:string,iconExplicit=false,createMissing=true){
   const state=readMiniPhoneState(assistants)
   if(state.broken)throw Error('小手机房间数据损坏，原文已保留')
   const space=Object.values(state.spaces).find(row=>row.assistantId===person)
   if(!space)throw Error('当前助手没有可挂载的私人房间')
-  ensureAppItems(state,person,[{id,title,emoji,image,iconExplicit}])
+  // update 只同步已有入口（P1-9）：他摘掉的入口不因更新应用长回来；
+  // create/move_item(refId) 才新建入口。
+  const changed=ensureAppItems(state,person,[{id,title,emoji,image,iconExplicit}],{createMissing})
+  if(!changed)return
   space.hasUnreadUpdate=true;space.lastUpdatedAt=new Date().toISOString()
   await saveMiniPhoneState(state)
 }
@@ -179,7 +182,7 @@ export function mountPhoneWidgetToDesktop(assistants:DesktopAssistant[],person:s
     const row=readPhoneLayout(person).find(item=>item.id===id)
     const title=String(row?.state.title||request.title||request.name||'互动组件')
     const iconExplicit=request.emoji!==undefined||request.icon!==undefined||request.image!==undefined
-    try{await ensureMiniPhoneAppItem(assistants,person,id,title,typeof row?.state.emoji==='string'?row.state.emoji:undefined,typeof row?.state.image==='string'?row.state.image:undefined,iconExplicit)}
+    try{await ensureMiniPhoneAppItem(assistants,person,id,title,typeof row?.state.emoji==='string'?row.state.emoji:undefined,typeof row?.state.image==='string'?row.state.image:undefined,iconExplicit,request.operation==='create')}
     catch(error){
       try{if(before===null)await removeHeavyLocal(key);else await writeHeavyLocal(key,before);window.dispatchEvent(new CustomEvent(PHONE_LAYOUT_UPDATED,{detail:person}))}
       catch{throw Error('组件配置已写入但桌面挂载失败，恢复旧配置也失败；请核对组件 '+id+'，不要重复新建')}

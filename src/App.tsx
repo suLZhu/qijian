@@ -16,7 +16,7 @@ import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive,leftoverRestor
 import {fitWebReadPayloadText, assertPublicUrl} from './webRead.mjs'
 import {bootLog} from './bootLog.mjs'
 import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,classifyPulseDecision,pulseMessageTooSoon,autonomyGate,autonomyDeliveryGate,pulseDeliveryCapBlocked,pulseNextWakeAt,recordAutonomyMessage,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
-import {readLife,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,sentinelEvent,sentinelEventFromUserText,pickGoodnightDuty,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,deferRoutines,deferCheckpoint,wakeReason,ideaDue,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,deferLifeWorkflow,deferLifeWorkflowForGate,releaseLifeWorkflowClaim,claimSentinelDuty,migrateLegacyLifeToWorkflows,ensureRandomWakeCard,isRandomWakeCard,readPlanNote,writePlanNote,migrateLegacyPlanNote,workflowInputProblem,workflowPatchProblem,followupCandidate,followupEffectiveNextAt,recordFollowup,recordFollowupDecision,setFollowupPrefs,recordLifeExecution,recoverExpiredWorkflowClaims} from './autonomyLife.mjs'
+import {readLife,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,sentinelEvent,sentinelEventFromUserText,pickGoodnightDuty,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,deferRoutines,deferCheckpoint,wakeReason,ideaDue,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,deferLifeWorkflow,deferLifeWorkflowForGate,releaseLifeWorkflowClaim,claimSentinelDuty,migrateLegacyLifeToWorkflows,ensureRandomWakeCard,isRandomWakeCard,readPlanNote,writePlanNote,migrateLegacyPlanNote,workflowInputProblem,workflowPatchProblem,followupCandidate,followupEffectiveNextAt,recordFollowup,recordFollowupDecision,setFollowupPrefs,recordLifeExecution,recoverExpiredWorkflowClaims,sanitizeLifeWorkflowToolArgs,followupDeliveryAllowed,settleCheckpointOutcome,pausedDuplicateWorkflowProblem,pulseOutcomeAfterToolCalls} from './autonomyLife.mjs'
 import {migrateWorkflowsToLifeWorkflows,WORKFLOW_RETIRED_NOTE} from './workflowRetirement.mjs'
 import {scheduleAutonomyWake,finishAutonomyWake,renewAutonomyWake} from './autonomyWake.mjs'
 import {subscriptionNeedsRefresh,refreshSubscriptionToken} from './subscriptionRefresh.mjs'
@@ -2214,7 +2214,7 @@ export default function App() {
     }
   }
 
-  async function sendTurn(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[]; continuePrefix?: string }; quote?: ChatQuote | null; pendingId?: string; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; trial?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string; surfaceQueries?: string[] } } = {}): Promise<'ok'|'fail'|'noop'> {
+  async function sendTurn(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[]; continuePrefix?: string }; quote?: ChatQuote | null; pendingId?: string; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; trial?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string; surfaceQueries?: string[]; shouldContinue?: () => boolean } } = {}): Promise<'ok'|'fail'|'noop'> {
     const text = textInput.trim()
     const target = options.assistantId ?? person
     // agent 回合默认不写对话（结果由调用方另行投递）；定时任务/试运行显式
@@ -2927,6 +2927,8 @@ export default function App() {
       const toolBudget=createToolExecutionBudget({roundLimit:options.agent?.toolRoundLimit??chatPrefs.toolRoundLimit})
       const reportedRounds: {promptTokens?:number;completionTokens?:number;cachedTokens?:number;cacheReadTokens?:number;reasoningTokens?:number}[] = []
       for(let round=0;round<=toolBudget.roundLimit&&!finished;round++){
+        // 运行中被暂停/关总开关：下一轮模型与工具都不再跑（P1-2）。
+        if(options.agent?.shouldContinue&&!options.agent.shouldContinue())throw new Error('自主回合已被暂停或总开关关闭，停止执行')
         const wrapUpRound=round>=toolBudget.roundLimit
         if(turnTokens&&baseTurnTokens){
           // 每轮请求都整份重发基础上下文，接口实际输入也是各轮之和；
@@ -3086,6 +3088,9 @@ export default function App() {
         requestMessages.push({role:'assistant',content:roundText||null,tool_calls:toolCalls})
         for(const call of toolCalls){
           abortController.signal.throwIfAborted()
+          // 每个工具执行前复查暂停（P1-2）：暂停后工具不再继续执行，
+          // 已在执行的单个工具等它结束，之后的全部停。
+          if(options.agent?.shouldContinue&&!options.agent.shouldContinue())throw new Error('自主回合已被暂停或总开关关闭，停止执行工具')
           const route=toolRoutes.get(call.function.name)
           if(disabledCall(call.function.name)){
             requestMessages.push({role:'tool',tool_call_id:call.id,content:JSON.stringify({
@@ -3299,10 +3304,12 @@ export default function App() {
               const daily=args.daily===true&&/^([01]\d|2[0-3]):[0-5]\d$/.test(String(args.time||''))
               const minutes=Math.max(1,Math.min(60*24*30,Number(args.minutesFromNow)||0))
               if(!daily&&!minutes)throw Error('定来电需要 minutesFromNow（多少分钟后）或 time+daily（每天 HH:MM）')
-              const w=createLifeWorkflow(target,{name:'来电：'+reason,description:'到点用 incoming_call 给他打来电响铃；没响成（后台/忙线）就发一条消息说明，不要假装打通过。来电原因：'+reason,
+              const callInput={name:'来电：'+reason,description:'到点用 incoming_call 给他打来电响铃；没响成（后台/忙线）就发一条消息说明，不要假装打通过。来电原因：'+reason,
                 trigger:daily?{type:'daily',time:String(args.time)}:{type:'once'},nextWakeInMinutes:daily?undefined:minutes,nextWakeReason:'来电：'+reason,
-                deleteAfterRun:!daily,timeZone:loadChatInjection(target,timeZone).timeZone})
-              if(!w)throw Error('来电工作流创建失败（工作流已满 20 条？先删一条）')
+                deleteAfterRun:!daily,timeZone:loadChatInjection(target,timeZone).timeZone}
+              const callProblem=pausedDuplicateWorkflowProblem(listLifeWorkflows(target),callInput)
+              const w=callProblem?null:createLifeWorkflow(target,callInput)
+              if(!w)throw Error(callProblem||'来电工作流创建失败（工作流已满 20 条？先删一条）')
               resultContent=JSON.stringify({ok:true,workflow:{id:w.id,name:w.name,nextWakeAt:w.nextWakeAt?new Date(w.nextWakeAt).toISOString():null},message:daily?'已定每天 '+args.time+' 来电（工作流，他可暂停）':'已定 '+minutes+' 分钟后来电（一次性工作流，他可暂停）'})
             }else if(call.function.name==='incoming_call'){
               if(!options.agent)throw Error('incoming_call 只在自主/工作流回合可用；想定时间打用 schedule_incoming_call')
@@ -3430,24 +3437,27 @@ export default function App() {
             }else if(call.function.name==='set_alarm'){
               // 一次性醒来也是工作流样式：他看到的卡和你定的一样，跑完可自删。
               const mins=Number(args.wakeInMinutes)
-              const w=mins>0?createLifeWorkflow(target,{name:String(args.goal||args.reason||'一次性任务').slice(0,80),
+              const alarmInput={name:String(args.goal||args.reason||'一次性任务').slice(0,80),
                 description:String(args.reason||''),trigger:{type:'once'},nextWakeInMinutes:mins,nextWakeReason:String(args.reason||''),
                 deleteAfterRun:args.deleteAfterRun!==false,
                 steps:[{kind:'wake',text:'到点唤醒：'+String(args.reason||'')},
                   {kind:'free',text:[args.goal,args.state,args.stopCondition].filter(Boolean).join('；')||String(args.reason||'自由活动，自己决定做什么，记得调用工具')},
-                  {kind:'report',text:'回来汇报，并决定需不需要下一次主动唤醒'}]}):null
+                  {kind:'report',text:'回来汇报，并决定需不需要下一次主动唤醒'}]}
+              const alarmProblem=mins>0?pausedDuplicateWorkflowProblem(listLifeWorkflows(target),alarmInput):''
+              const w=mins>0&&!alarmProblem?createLifeWorkflow(target,alarmInput):null
               const gateNow=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone})
-              resultContent=JSON.stringify(w?{ok:true,workflowId:w.id,wakeAt:new Date(w.nextWakeAt).toISOString(),reason:w.nextWakeReason,deleteAfterRun:w.deleteAfterRun,gate:{allowed:gateNow.allowed,message:gateNow.message}}:{ok:false,message:workflowInputProblem({trigger:{type:'once'},nextWakeInMinutes:mins})||'工作流已满 20 条，先删一条再定'})
+              resultContent=JSON.stringify(w?{ok:true,workflowId:w.id,wakeAt:new Date(w.nextWakeAt).toISOString(),reason:w.nextWakeReason,deleteAfterRun:w.deleteAfterRun,gate:{allowed:gateNow.allowed,message:gateNow.message}}:{ok:false,message:alarmProblem||workflowInputProblem({trigger:{type:'once'},nextWakeInMinutes:mins})||'工作流已满 20 条，先删一条再定'})
             }else if(call.function.name.startsWith('life_workflow_')||call.function.name==='followup_prefs'){
-              const brief=(w:any)=>w&&{id:w.id,name:w.name,steps:w.steps,trigger:w.trigger,paused:w.paused,nextWakeAt:w.nextWakeAt?new Date(w.nextWakeAt).toISOString():null,nextWakeReason:w.nextWakeReason,lastRunAt:w.lastRunAt?new Date(w.lastRunAt).toISOString():null,runs:w.runs?.slice(-3)}
+              const brief=(w:any)=>w&&{id:w.id,name:w.name,steps:w.steps,trigger:w.trigger,paused:w.paused,pausedByUser:!!w.pausedByUser,pausedByFailure:!!w.pausedByFailure,pendingToolConfirmation:w.pendingToolConfirmation||null,nextWakeAt:w.nextWakeAt?new Date(w.nextWakeAt).toISOString():null,nextWakeReason:w.nextWakeReason,lastRunAt:w.lastRunAt?new Date(w.lastRunAt).toISOString():null,runs:w.runs?.slice(-3)}
               if(call.function.name==='life_workflow_list')resultContent=JSON.stringify({ok:true,workflows:listLifeWorkflows(target).map(brief)})
-              else if(call.function.name==='life_workflow_create'){const problem=workflowInputProblem(args);const w=problem?null:createLifeWorkflow(target,{...args,timeZone:loadChatInjection(target,timeZone).timeZone});const gateNow=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone});resultContent=JSON.stringify(w?{ok:true,workflow:brief(w),gate:{allowed:gateNow.allowed,message:gateNow.message}}:{ok:false,message:problem||'工作流创建失败：名字必填，最多 20 条（随机卡不占名额）'})}
+              else if(call.function.name==='life_workflow_create'){const cleanArgs=sanitizeLifeWorkflowToolArgs(args);const problem=workflowInputProblem(cleanArgs)||pausedDuplicateWorkflowProblem(listLifeWorkflows(target),cleanArgs);const w=problem?null:createLifeWorkflow(target,{...cleanArgs,timeZone:loadChatInjection(target,timeZone).timeZone});const gateNow=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone});resultContent=JSON.stringify(w?{ok:true,workflow:brief(w),gate:{allowed:gateNow.allowed,message:gateNow.message}}:{ok:false,message:problem||'工作流创建失败：名字必填，最多 20 条（随机卡不占名额）'})}
               else if(call.function.name==='life_workflow_update'){
                 if((options.agent as any)?.trial&&args.nextWakeInMinutes!==undefined)throw new Error('试运行不改下一次唤醒')
-                const w=updateLifeWorkflow(target,String(args.id||''),{...args,timeZone:loadChatInjection(target,timeZone).timeZone})
-                resultContent=JSON.stringify(w?{ok:true,workflow:brief(w),...(w.pausedByUserBlocked?{message:'这条是他暂停的，你不能自己恢复；其他修改已保存'}:{})}:{ok:false,message:workflowPatchProblem(listLifeWorkflows(target).find((x:any)=>x.id===String(args.id||'')),args)||'找不到这条工作流'})}
-              else if(call.function.name==='life_workflow_delete'){const ok=deleteLifeWorkflow(target,String(args.id||''));resultContent=JSON.stringify({ok,...(ok?{}:{message:'删不掉：随机醒卡不能删（只能暂停），或找不到这条'})})}
-              else{const prefs=setFollowupPrefs(target,args);resultContent=JSON.stringify(prefs?.blocked?{ok:false,message:'他关掉了追问，你不能自己打开；他重新打开才行',followup:prefs}:{ok:true,followup:prefs})}
+                const cleanArgs=sanitizeLifeWorkflowToolArgs(args,{update:true})
+                const w=updateLifeWorkflow(target,String(args.id||''),{...cleanArgs,timeZone:loadChatInjection(target,timeZone).timeZone})
+                resultContent=JSON.stringify(w?{ok:true,workflow:brief(w),...(w.pausedByUserBlocked?{message:'这条是他暂停的，你不能自己恢复；其他修改已保存'}:w.pausedByFailureBlocked?{message:'这条是连败自动暂停的，只能他本人恢复，你不能自己恢复；其他修改已保存'}:w.pendingToolConfirmationBlocked?{message:'这条工具已执行待他确认，你不能自己恢复；其他修改已保存'}:{})}:{ok:false,message:workflowPatchProblem(listLifeWorkflows(target).find((x:any)=>x.id===String(args.id||'')),cleanArgs,{workflows:listLifeWorkflows(target)})||'找不到这条工作流'})}
+              else if(call.function.name==='life_workflow_delete'){const card=listLifeWorkflows(target).find((x:any)=>x.id===String(args.id||''));const ok=deleteLifeWorkflow(target,String(args.id||''));resultContent=JSON.stringify({ok,...(ok?{}:{message:card?.pendingToolConfirmation?'删不掉：这条工具已执行待他确认，只能他本人处理':card?.pausedByUser?'删不掉：这条是他暂停的，你不能删也不能恢复':card?.pausedByFailure?'删不掉：这条是连败自动暂停的，只能他本人恢复或删除':'删不掉：随机醒卡不能删（只能暂停），或找不到这条'})})}
+              else{const prefs=setFollowupPrefs(target,{afterMinutes:args.afterMinutes,maxTimes:args.maxTimes});resultContent=JSON.stringify(prefs?.blocked?{ok:false,message:'他关掉了追问，你不能自己打开；他重新打开才行',followup:prefs}:{ok:true,followup:prefs})}
             }else if(call.function.name==='context_diagnose'){
               resultContent=JSON.stringify(buildContextDiagnose({
                 person:target,entries:worldEntriesRef.current,matchedIds:matched.map(e=>e.id),
@@ -3703,6 +3713,9 @@ export default function App() {
         recordFishMessage({roundId:(fishRoundId||fishRegenRoundId)!,conversationId:sendConversationId,assistantId:target,messageId:assistantMessageId,role:'assistant',text:agentFinalText})
       return 'ok'
     } catch(err) {
+      // 回合失败也回执已执行工具数（P1-1）：调用方据此不重放，
+      // 此前 onResult 只在成功时调，失败时工具已执行也无人知晓。
+      if(options.agent)options.agent.onResult({ answer, usage: undefined, rounds: usageRounds.length, toolCalls: agentToolCalls, finishReason:agentFinishReason, finalText:agentFinalText, attachments:stagedAttachments })
       if (!options.agent && usageRounds.length) recordMediaUsage(localStorage,target,{
         ...usageTotals,at:new Date().toISOString(),rounds:usageRounds,
       })
@@ -4304,7 +4317,7 @@ export default function App() {
     environment:async(_target:string):Promise<PulseEnvironment>=>({}),
     decide:async(_input:PulseDecisionContext):Promise<unknown>=>null,
     apply:async(_action:PulseAction,_context:PulseActionContext):Promise<boolean|'quiet-message'>=>false,
-    settled:(_result:{assistantId:string;turnId:string;applied:boolean;failed:boolean;aborted:boolean})=>{},
+    settled:(_result:{assistantId:string;turnId:string;applied:boolean;failed:boolean;aborted:boolean;outcome?:string})=>{},
   })
   pulseCallbacks.current={
     refreshPhrases:async(target,signal)=>{
@@ -4389,13 +4402,13 @@ export default function App() {
       // 未回暂停口径统一：定时工作流不豁免，随机卡/追问/routine 同闸。
       const unansweredOpen=proactiveGate(target).allowed
       if(!unansweredOpen){
-        for(const wf of dueAll)deferLifeWorkflowForGate(target,wf.id,'几次没回先停一停，他回复后再继续')
+        for(const wf of dueAll)deferLifeWorkflowForGate(target,wf.id,'几次没回先停一停，他回复后再继续',Date.now(),localStorage,{kind:'normal'})
         return {actions:[]}
       }
       // 正聊天不冒（跨面）：到期先暂缓并留记录，聊完回复即唤醒补跑。
       if(userChattingNow()&&(dueAll.length)){
         for(const wf of dueAll){
-          deferLifeWorkflowForGate(target,wf.id,'他正聊天，先不冒出来，聊完再跑')
+          deferLifeWorkflowForGate(target,wf.id,'他正聊天，先不冒出来，聊完再跑',Date.now(),localStorage,{kind:'normal'})
           recordLifeExecution(target,{source:'workflow',status:'silent',id:wf.id,name:wf.name,summary:'已到期，他正聊天，先等聊完'})
         }
         return {actions:[]}
@@ -4409,7 +4422,11 @@ export default function App() {
         for(const wf of dueWorkflows){
         // 生成前投递闸复查（P1-5）：闸关就退避不认领不打模型，
         // 不再生成完才发现投递不了、丢弃答案每 15 分钟烧一轮。
-        if(!proactiveGate(target).allowed||userChattingNow()||!autonomyDeliveryGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone}).ok||isRestoreWriteGateActive()){
+        if(!proactiveGate(target).allowed||userChattingNow()){
+          deferLifeWorkflowForGate(target,wf.id,'他正聊天或几次没回，生成前暂缓不烧模型',Date.now(),localStorage,{kind:'normal'})
+          continue
+        }
+        if(!autonomyDeliveryGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone}).ok||isRestoreWriteGateActive()){
           deferLifeWorkflowForGate(target,wf.id,'投递闸门已关闭，生成前暂缓不烧模型')
           continue
         }
@@ -4434,7 +4451,7 @@ export default function App() {
           try{
             const taskDetails='工作流「'+wf.name+'」触发\n'+wf.steps.map((st:any)=>'· '+st.text).join('\n')
             const status=await sendRef.current(prompt,[],{assistantId:target,conversationId:conversation.id,insertUser:false,preserveDraft:true,
-              agent:{id:runId,messageId:runId+'-reply',signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,taskDetails:'工作流「'+wf.name+'」触发\n'+wf.steps.map((st:any)=>'· '+st.text).join('\n'),surfaceQueries:[wf.name,wf.nextWakeReason,...wf.steps.map((st:any)=>st.text)].filter(Boolean),contextNote:'自主生活',onResult:(value:any)=>{result=value}}})
+              agent:{id:runId,messageId:runId+'-reply',signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,taskDetails:'工作流「'+wf.name+'」触发\n'+wf.steps.map((st:any)=>'· '+st.text).join('\n'),surfaceQueries:[wf.name,wf.nextWakeReason,...wf.steps.map((st:any)=>st.text)].filter(Boolean),contextNote:'自主生活',shouldContinue:()=>listLifeWorkflows(target).some(w=>w.id===wf.id&&!w.paused&&w.claimToken===claimToken)&&autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone}).allowed,onResult:(value:any)=>{result=value}}})
             // 校验前移：生成不上屏，校验过才投递 cleaned；失败不投递、
             // 撤回残留，走下面 catch 的失败退避（不删一次性任务）。
             const wfChecked=status==='ok'
@@ -4442,7 +4459,7 @@ export default function App() {
               :(withdrawTaskReply(target,conversation.id,runId),{ok:false,status:'send-failed',reason:'回合未完成',cleaned:[],text:'',delivered:false})
             noteBackgroundOutput('workflow',target,wfChecked)
             if(wfChecked.status==='persist-failed'){
-              finishLifeWorkflow(target,wf.id,{summary:'产出已生成但聊天落盘未确认，已暂停避免重复执行：'+wfChecked.reason,failed:true,pauseOnFailure:true,claimToken})
+              finishLifeWorkflow(target,wf.id,{summary:'产出已生成但聊天落盘未确认，已暂停避免重复执行：'+wfChecked.reason,failed:true,pauseOnFailure:true,toolCalls:result?.toolCalls||0,claimToken})
               recordUserNotice('工作流结果落盘未确认，已停止自动重放：'+wf.name,'自主生活')
               continue
             }
@@ -4457,14 +4474,23 @@ export default function App() {
             if(status!=='ok'||!wfChecked.ok)throw Error('工作流回合未完成（'+(status!=='ok'?'状态异常':wfChecked.reason)+'，按失败退避，不删一次性任务）')
             result={...result,answer:wfChecked.text}
           }catch(error){
-            finishLifeWorkflow(target,wf.id,{summary:error instanceof Error?error.message:'这次没跑成，稍后重试',failed:true,claimToken})
+            const toolCalls=result?.toolCalls||0
+            const cardNow=listLifeWorkflows(target).find(w=>w.id===wf.id)
+            if(toolCalls>0){
+              // 工具已执行、正文无效/回合失败：暂停待确认不重放（P1-1）。
+              if(finishLifeWorkflow(target,wf.id,{summary:'工具已执行 '+toolCalls+' 次但回合未完成（'+(error instanceof Error?error.message:'结果不明')+'），已暂停避免重复执行，可手动恢复',failed:true,pauseOnFailure:true,toolCalls,claimToken}))
+                recordUserNotice('工作流工具已执行但结果未确认，已暂停不重放：'+wf.name,'自主生活')
+            }else if(cardNow?.paused||!autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone}).allowed){
+              // 没执行工具就被暂停/关总开关：顺延不记失败（P1-2/6）。
+              releaseLifeWorkflowClaim(target,wf.id,'运行中被暂停或总开关关闭，本次顺延',Date.now(),localStorage,claimToken,{kind:'normal'})
+            }else finishLifeWorkflow(target,wf.id,{summary:error instanceof Error?error.message:'这次没跑成，稍后重试',failed:true,toolCalls,claimToken})
             if(signal.aborted)throw error
             continue // 一条失败不挡同轮其他到期工作流
           }
           const text=String(result.answer).trim()
           const attachNote=(result.attachments||[]).some((a:any)=>a.type?.startsWith('audio/'))?'已发送语音':(result.attachments||[]).length?'已发送图片':''
           const settled=finishLifeWorkflow(target,wf.id,{summary:(text||attachNote).slice(0,400),toolCalls:result.toolCalls||0,claimToken,timeZone:loadChatInjection(target,timeZone).timeZone})
-          if(!settled)recordUserNotice('工作流聊天已落盘，结算未确认；保留认领回执，下次只补结算：'+wf.name,'自主生活')
+          if(!settled&&listLifeWorkflows(target).some(w=>w.id===wf.id&&w.claimToken===claimToken))recordUserNotice('工作流聊天已落盘，结算未确认；保留认领回执，下次只补结算：'+wf.name,'自主生活')
           if(text)recordTrace(target,{kind:'workflow',text:text.slice(0,200)})
           if(text||attachNote){markConversationDirty();notifyAfterWrite({kind:'proactive_result',person:target,conversationId:conversation.id,messageId:runId+'-reply',runId,text:(text||attachNote).slice(0,600),at:Date.now()});recordAutonomySent(target)}
         }
@@ -4504,9 +4530,10 @@ export default function App() {
           if(text&&repliedSince){
             recordFollowupDecision(target,candidate.messageId,'declined')
             recordLifeExecution(target,{source:'followup',status:'silent',id:followRunId,name:'聊天追问',summary:'生成期间他已回复，本次不追'})
-          }else if(text&&(!followGate.allowed||!followGate.messagesAllowed)){
-            // 投递复检：闸关了不发也不记追问次数，闸开后还能追。
-            recordLifeExecution(target,{source:'followup',status:'silent',id:followRunId,name:'聊天追问',summary:'投递前闸门已关闭，本次未发'})
+          }else if(text&&(!followGate.allowed||!followGate.messagesAllowed||!followupDeliveryAllowed(target))){
+            // 投递复检：总开关/追问开关生成期间关了就不发（P1-2），
+            // 不记追问次数，重新打开后还能追。
+            recordLifeExecution(target,{source:'followup',status:'silent',id:followRunId,name:'聊天追问',summary:'投递前开关已关闭，本次未发'})
           }else if(text){
             recordFollowup(target,candidate.messageId)
             const runId=followRunId
@@ -4542,19 +4569,32 @@ export default function App() {
             // 的工具轨迹里展开（原工作流通知形态）；失败不投递、撤回残留。
             const taskDetails=routineTaskDetails(routines)
             const status=await sendRef.current(prompt,[],{assistantId:target,conversationId:conversation.id,insertUser:false,preserveDraft:true,
-              agent:{id:runId,messageId:runId+'-reply',signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,taskDetails,surfaceQueries:routines.flatMap((r:any)=>[r.name,r.instruction]).filter(Boolean),contextNote:'工作流',onResult:(value:any)=>{result=value}}})
+              agent:{id:runId,messageId:runId+'-reply',signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,taskDetails,surfaceQueries:routines.flatMap((r:any)=>[r.name,r.instruction]).filter(Boolean),contextNote:'工作流',shouldContinue:()=>autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone}).allowed&&routines.every((r:any)=>!readLife(target).routines.find((x:any)=>x.id===r.id)?.paused),onResult:(value:any)=>{result=value}}})
             const routineChecked=status==='ok'
               ?await deliverValidatedTaskReply(target,conversation.id,runId,taskDetails,'工作流',String(result?.answer||''),result?.usage,false,result?.attachments||[])
               :(withdrawTaskReply(target,conversation.id,runId),{ok:false,status:'send-failed',reason:'回合未完成',cleaned:[],text:'',delivered:false})
             noteBackgroundOutput('own-time',target,routineChecked)
             if(routineChecked.status==='gate-closed'){
-              deferRoutines(target,routines.map(r=>r.id),Date.now(),localStorage,loadChatInjection(target,timeZone).timeZone);recordLifeExecution(target,{source:'routine',status:'silent',id:runId,name:'自由活动',summary:'投递前闸门已关闭，本次暂缓不记失败'})
+              if(result?.toolCalls){
+                markRoutinesFired(target,routines.map(r=>r.id),Date.now(),localStorage,loadChatInjection(target,timeZone).timeZone)
+                recordLifeExecution(target,{source:'routine',status:'silent',id:runId,name:'自由活动',summary:'工具已调用，投递闸变化；今天不重放',toolCalls:result.toolCalls})
+              }else{
+                deferRoutines(target,routines.map(r=>r.id),Date.now(),localStorage,loadChatInjection(target,timeZone).timeZone);recordLifeExecution(target,{source:'routine',status:'silent',id:runId,name:'自由活动',summary:'投递前闸门已关闭，本次暂缓不记失败'})
+              }
               return {actions:[]}
             }
             if(status!=='ok'||!routineChecked.ok)throw Error('own-time 回合未完成（'+(status!=='ok'?'状态异常':routineChecked.reason)+'，按失败退避，不消费闹钟）')
             result={...result,answer:routineChecked.text}
           }catch(error){
-            failRoutines(target,routines.map(r=>r.id),Date.now(),localStorage,loadChatInjection(target,timeZone).timeZone);recordLifeExecution(target,{source:'routine',status:'failed',id:runId,name:'自由活动',summary:error instanceof Error?error.message:'回合失败'});throw error
+            const toolCalls=result?.toolCalls||0
+            if(toolCalls>0){
+              // 工具已执行、正文无效：今天消费不重放（P1-1），明天按日常排程。
+              markRoutinesFired(target,routines.map(r=>r.id),Date.now(),localStorage,loadChatInjection(target,timeZone).timeZone)
+              recordLifeExecution(target,{source:'routine',status:'failed',id:runId,name:'自由活动',summary:'工具已执行 '+toolCalls+' 次但回合未完成，今天不重放：'+(error instanceof Error?error.message:'结果不明'),toolCalls})
+            }else{
+              failRoutines(target,routines.map(r=>r.id),Date.now(),localStorage,loadChatInjection(target,timeZone).timeZone);recordLifeExecution(target,{source:'routine',status:'failed',id:runId,name:'自由活动',summary:error instanceof Error?error.message:'回合失败'})
+            }
+            throw error
           }
           const attachNote=(result.attachments||[]).some((a:any)=>a.type?.startsWith('audio/'))?'已发送语音':(result.attachments||[]).length?'已发送图片':''
           markRoutinesFired(target,routines.map(r=>r.id),Date.now(),localStorage,loadChatInjection(target,timeZone).timeZone);recordLifeExecution(target,{source:'routine',status:'delivered',id:runId,name:'自由活动',summary:String(result.answer||attachNote)})
@@ -4585,7 +4625,12 @@ export default function App() {
         randomClaimToken=claimed.claimToken
       }
       const finishRandom=(failed:boolean,summary:string,toolCalls=0,status?:'silent'|'cancelled')=>{
-        if(randomClaimToken&&!finishLifeWorkflow(target,randomCardDue.id,{summary,failed,toolCalls,status,claimToken:randomClaimToken,timeZone:loadChatInjection(target,timeZone).timeZone}))
+        // 运行中被他暂停清认领也结算（中断令牌认人）：工具已执行
+        // 落账待确认，不因 paused 跳过结算导致恢复整条重跑。
+        const card=randomClaimToken?listLifeWorkflows(target).find(w=>w.id===randomCardDue.id):undefined
+        if(card&&(card.claimToken===randomClaimToken||card.interruptedClaimToken===randomClaimToken)
+          &&!finishLifeWorkflow(target,randomCardDue.id,{summary,failed,toolCalls,status,claimToken:randomClaimToken,timeZone:loadChatInjection(target,timeZone).timeZone})
+          &&listLifeWorkflows(target).some(w=>w.id===randomCardDue.id&&w.claimToken===randomClaimToken))
           recordUserNotice('随机醒结算未确认，保留原认领以免重放','自主生活')
       }
       const conversation=workflowConversation(conversationsRef.current[target]||[],activeConversationIdsRef.current[target])
@@ -4598,12 +4643,12 @@ export default function App() {
       if(!conversation||pulseBusy(target)||userChattingNow()||hiddenBlocked(target)){
         // 忙/无会话/正聊天是暂缓不是失败：检查点推后，随机卡释放认领顺延。
         if(dueCheckpoint)deferCheckpoint(target,dueCheckpoint)
-        if(randomClaimToken)releaseLifeWorkflowClaim(target,randomCardDue.id,'他正聊天或暂无可用会话，随机醒顺延',Date.now(),localStorage,randomClaimToken)
+        if(randomClaimToken)releaseLifeWorkflowClaim(target,randomCardDue.id,'他正聊天或暂无可用会话，随机醒顺延',Date.now(),localStorage,randomClaimToken,{kind:'normal'})
         if(!randomClaimToken)recordLifeExecution(target,{source:'pulse',status:'silent',id:runId,name:'随机自主活动',summary:'本轮没有可用会话或助手正在聊天'})
         return {actions:[]}
       }
       if(!backgroundGateOpen('pulse',target)){
-        if(randomClaimToken)releaseLifeWorkflowClaim(target,randomCardDue.id,'上次失败仍在退避，随机醒顺延',Date.now(),localStorage,randomClaimToken)
+        if(randomClaimToken)releaseLifeWorkflowClaim(target,randomCardDue.id,'上次失败仍在退避，随机醒顺延',Date.now(),localStorage,randomClaimToken,{kind:'normal'})
         if(!randomClaimToken)recordLifeExecution(target,{source:'pulse',status:'silent',id:runId,name:'随机自主活动',summary:'上次失败仍在退避'})
         return {actions:[]}
       }
@@ -4615,7 +4660,7 @@ export default function App() {
       let result:LocalAgentResult|undefined
       try{
         const status=await sendRef.current(prompt,[],{assistantId:target,conversationId:conversation.id,insertUser:false,preserveDraft:true,
-          agent:{id:runId,messageId:runId,signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,surfaceQueries:dueCheckpoint?[dueCheckpoint.reason,dueCheckpoint.goal].filter(Boolean):[],onResult:value=>{result=value}}})
+          agent:{id:runId,messageId:runId,signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,surfaceQueries:dueCheckpoint?[dueCheckpoint.reason,dueCheckpoint.goal].filter(Boolean):[],shouldContinue:()=>autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone}).allowed&&(!randomClaimToken||listLifeWorkflows(target).some(w=>w.id===randomCardDue.id&&!w.paused&&w.claimToken===randomClaimToken)),onResult:value=>{result=value}}})
         if(status!=='ok'||!result)throw Error('自主回合未完成')
         signal.throwIfAborted()
         const output=String(result.finalText??result.answer??'')
@@ -4645,8 +4690,16 @@ export default function App() {
         return {actions}
       }catch(error){
         if(result?.attachments?.length)discardStagedAttachments(result.attachments)
-        if(dueCheckpoint)failCheckpoint(target,dueCheckpoint)
-        finishRandom(true,error instanceof Error?error.message:'自主回合失败',result?.toolCalls||0)
+        const toolCalls=result?.toolCalls||0
+        if(toolCalls>0){
+          // 工具已执行、正文无效/回合失败：闹钟消费、随机卡静默重排，
+          // 不自动重放已执行的工具（P1-1）。
+          if(dueCheckpoint)ackCheckpoint(target,dueCheckpoint)
+          finishRandom(false,'工具已执行 '+toolCalls+' 次但回合未完成，本次不重放',toolCalls,'silent')
+        }else{
+          if(dueCheckpoint)failCheckpoint(target,dueCheckpoint)
+          finishRandom(true,error instanceof Error?error.message:'自主回合失败',toolCalls)
+        }
         const cancelled=signal.aborted
         if(!randomClaimToken)recordLifeExecution(target,{source:'pulse',status:cancelled?'cancelled':'failed',id:runId,name:'随机自主活动',summary:error instanceof Error?error.message:'自主回合失败',toolCalls:result?.toolCalls||0})
         if(!cancelled)noteBackgroundOutput('pulse',target,{ok:false,status:'invalid',reason:error instanceof Error?error.message:'自主回合失败'})
@@ -4695,20 +4748,37 @@ export default function App() {
       if(ok)recordTrace(target,{kind:'explore',text:action.text.slice(0,200)})
       return audit(ok,ok?(action.text||'已发送语音/图片'):'投递前门限变化，未发消息')
     },
-    settled:({assistantId:target,turnId,applied,failed,aborted})=>{
+    settled:({assistantId:target,turnId,applied,failed,aborted,outcome})=>{
       const round=pulseResultRef.current.get(target)
       if(!round||round.turnId!==turnId)return
       pulseResultRef.current.delete(target)
       if(!round.attachmentDelivered)discardStagedAttachments(round.attachments)
+      // 明确结果枚举结算（P1-5）：闸关/租约失效 deferred 只顺延
+      // 不消费；真投递/明确 silent 才 ack；真失败才退避/暂停。
+      // 残留 P1-A：decide 已执行工具后 apply 被挡/抛错，按 silent
+      // 消费/静默重排并明示不重放，只有没执行工具才顺延/退避。
+      const rawOutcome=outcome||(applied?'delivered':failed?'failed':aborted?'aborted':'deferred')
+      const settledOutcome=pulseOutcomeAfterToolCalls(rawOutcome,round.toolCalls)
+      const toolsReplayGuard=round.toolCalls>0&&rawOutcome!=='delivered'
       if(round.randomClaim){
         const {id,token}=round.randomClaim
-        if(listLifeWorkflows(target).some(w=>w.id===id&&!w.paused&&w.claimToken===token)){
-          const summary=applied?'本次自主活动已完成并投递':failed?'自主活动投递失败，结果无法确认':'本次自主活动没有投递'
-          if(!finishLifeWorkflow(target,id,{summary,toolCalls:round.toolCalls,failed,pauseOnFailure:failed,claimToken:token,status:applied?undefined:aborted?'cancelled':'silent',timeZone:loadChatInjection(target,timeZone).timeZone}))
-            recordUserNotice('随机醒结算未确认，保留认领避免重复执行','自主生活')
+        const card=listLifeWorkflows(target).find(w=>w.id===id)
+        // 运行中被他暂停清认领也结算（中断令牌认人，残留 P1-B）。
+        if(card&&(card.claimToken===token||card.interruptedClaimToken===token)){
+          if(settledOutcome==='deferred'||settledOutcome==='aborted'){
+            releaseLifeWorkflowClaim(target,id,'投递被闸门/租约挡住，随机醒顺延不消费',Date.now(),localStorage,token,{kind:'normal'})
+          }else{
+            const summary=toolsReplayGuard?'工具已执行 '+round.toolCalls+' 次但投递未完成，本次不重放'
+              :settledOutcome==='delivered'?'本次自主活动已完成并投递':settledOutcome==='failed'?'自主活动投递失败，结果无法确认':'本次自主活动没有投递'
+            if(!finishLifeWorkflow(target,id,{summary,toolCalls:round.toolCalls,failed:settledOutcome==='failed',pauseOnFailure:settledOutcome==='failed',claimToken:token,status:settledOutcome==='delivered'?undefined:'silent',timeZone:loadChatInjection(target,timeZone).timeZone})
+              &&listLifeWorkflows(target).some(w=>w.id===id&&w.claimToken===token))
+              recordUserNotice('随机醒结算未确认，保留认领避免重复执行','自主生活')
+          }
         }
+      }else if(toolsReplayGuard){
+        recordLifeExecution(target,{source:'pulse',status:'silent',id:round.id,name:'随机自主活动',summary:'工具已执行 '+round.toolCalls+' 次但投递未完成，本次消费不重放',toolCalls:round.toolCalls})
       }
-      if(round.checkpointRow){if(applied||!failed&&!aborted)ackCheckpoint(target,round.checkpointRow);else failCheckpoint(target,round.checkpointRow)}
+      if(round.checkpointRow)settleCheckpointOutcome(target,round.checkpointRow,settledOutcome)
     },
   }
   useEffect(()=>{
@@ -4901,6 +4971,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
         const duty=claimSentinelDuty(watchers)
         return duty&&lockPermissions(duty).lock?duty:false
       },
+      sentinelStopped:(target:string)=>readLife(target).sentinel.stoppedByUser===true,
       onForeground:(target:string,app:{label:string,pkg:string})=>{sentinelEvent(target,{type:'foreground',label:app.label,pkg:app.pkg})},
       lastUserAt:target=>assistantsRef.current.some(a=>a.id===target)?lastPulseUserAt(target):0,
       requestDecision:async(target,context,signal)=>{

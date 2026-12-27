@@ -77,19 +77,19 @@ function Face({member,theme,mine=false,round=true}:{member:Member;theme?:AvatarF
   return <span className="qj-circle-face" aria-hidden="true" {...avatarFrameProps(theme,member.name,mine,round,member.id)}>{member.avatar?<img src={assetUrl(member.avatar)} alt=""/>:Array.from(member.name)[0]||'·'}</span>
 }
 
-function MiniCalendar({todos,onOpen}:{todos:Todo[];onOpen:()=>void}){
+function MiniCalendar({todos,onOpen,error=''}:{todos:Todo[];onOpen:()=>void;error?:string}){
   const now=new Date()
   const today=circleDay(now)
   const openDays=new Set(todos.filter(row=>!row.done).map(row=>row.day))
   const todayTodos=todos.filter(row=>row.day===today&&!row.done)
-  return <button type="button" className="qj-circle-mini-calendar" aria-label="放大小日历" aria-haspopup="dialog" onClick={onOpen}>
+  return <button type="button" className="qj-circle-mini-calendar" aria-label={error?'小日历读不到，点开重试':'放大小日历'} aria-haspopup="dialog" onClick={onOpen}>
     <span className="qj-circle-mini-title"><b>{now.getMonth()+1}月</b></span>
     <span className="qj-circle-mini-grid" aria-hidden="true">
       {Array.from('一二三四五六日').map(day=><small key={day}>{day}</small>)}
       {circleMonthDays(circleMonth(now)).map((day,i)=><span key={day||i} data-today={day===today||undefined}
         data-todo={day&&openDays.has(day)||undefined}>{day?Number(day.slice(-2)):''}</span>)}
     </span>
-    <span className="qj-circle-mini-today">今日待办 · {todayTodos.length?todayTodos[0].text+(todayTodos.length>1?' 等 '+todayTodos.length+' 项':''):'暂无'}</span>
+    <span className="qj-circle-mini-today">{error?'日历读不到，点开重试':'今日待办 · '+(todayTodos.length?todayTodos[0].text+(todayTodos.length>1?' 等 '+todayTodos.length+' 项':''):'暂无')}</span>
   </button>
 }
 
@@ -141,11 +141,11 @@ function CircleCalendar({todos,save}:{todos:Todo[];save:(change:(old:Todo[])=>To
 }
 
 export function PhoneCalendar({publicApps}:{publicApps?:ReactNode}){
-  const [error,setError]=useState('')
+  const [error,setError]=useState(()=>{try{readPublicCalendar();return ''}catch(e){return String((e as Error).message||e)}})
   const [todos,setTodos]=useState<Todo[]>(()=>{try{return readPublicCalendar()}catch{return []}})
   const [panel,setPanel]=useState(false)
+  const refresh=()=>{try{setTodos(readPublicCalendar());setError('');return true}catch(e){setError(String((e as Error).message||e));return false}}
   useEffect(()=>{
-    const refresh=()=>{try{setTodos(readPublicCalendar());setError('')}catch(e){setError(String((e as Error).message||e))}}
     const onStorage=(e:StorageEvent)=>{if(e.key===PUBLIC_CALENDAR_KEY||e.key===null)refresh()}
     refresh()
     window.addEventListener(PUBLIC_CALENDAR_EVENT,refresh)
@@ -157,8 +157,11 @@ export function PhoneCalendar({publicApps}:{publicApps?:ReactNode}){
     catch(e){setError('待办未保存：'+String((e as Error).message||e));return false}
   }
   return <div className="qj-phone-calendar">
-    <MiniCalendar todos={todos} onOpen={()=>setPanel(true)}/>
-    {panel&&<PaperPanel title="小日历" onClose={()=>setPanel(false)}><CircleCalendar todos={todos} save={saveTodos}/>{error&&<p role="alert">{error}</p>}</PaperPanel>}
+    <MiniCalendar todos={todos} error={error} onOpen={()=>{refresh();setPanel(true)}}/>
+    {panel&&<PaperPanel title="小日历" onClose={()=>setPanel(false)}>{error
+      ? <div><p role="alert">小日历读不到（不是没有待办）：{error}。原文保留，没有被覆盖。</p>
+          <button type="button" className="qj-action" onClick={()=>refresh()}>重试读取</button></div>
+      : <CircleCalendar todos={todos} save={saveTodos}/>}</PaperPanel>}
     <div className="mini-public-apps">{publicApps}</div>
   </div>
 }

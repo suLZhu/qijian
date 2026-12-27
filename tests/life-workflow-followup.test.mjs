@@ -35,7 +35,8 @@ test('工作流助手自己定：骨架三步、内容自由、下次唤醒自�
   // 暂停/恢复/删除
   setLifeWorkflowPaused('a', w.id, true, now, s)
   assert.equal(listLifeWorkflows('a', s)[0].paused, true)
-  assert.equal(deleteLifeWorkflow('a', w.id, s), true)
+  assert.equal(deleteLifeWorkflow('a', w.id, s), false, '他暂停的卡助手删不掉（2026-12-27 P1-3）')
+  assert.equal(deleteLifeWorkflow('a', w.id, s, { byUser: true }), true, '他本人能删')
   assert.equal(listLifeWorkflows('a', s).length, 0)
 })
 

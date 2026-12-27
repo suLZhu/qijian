@@ -88,13 +88,13 @@ function WorkflowList({people,scope,defaultAssistant,onTrialRun}:{people:{id:str
     if(form.triggerType==='once'||form.triggerType==='self')input.nextWakeInMinutes=Number(form.minutes)
     const problem=workflowInputProblem(input)
     if(problem){setFormError(problem);return}
-    const ok=form.id?updateLifeWorkflow(form.assistantId,form.id,input):createLifeWorkflow(form.assistantId,input)
+    const ok=form.id?updateLifeWorkflow(form.assistantId,form.id,input,Date.now(),undefined,{byUser:true}):createLifeWorkflow(form.assistantId,input,Date.now(),undefined,{byUser:true})
     if(ok){setForm(null);setFormError('');refresh()}
     else setFormError('保存失败：工作流最多 20 条，或落盘失败，请重试')
   }
   async function remove(w:any){
     if(!await confirmDialog({title:'删除工作流',message:'永久删除「'+w.name+'」？',confirmLabel:'删除',danger:true}))return
-    deleteLifeWorkflow(w.assistantId,w.id);setOpenKey('');refresh()
+    deleteLifeWorkflow(w.assistantId,w.id,undefined,{byUser:true});setOpenKey('');refresh()
   }
   function toggle(w:any){
     if(w.kind==='sentinel')setAlarmPaused(w.assistantId,'sentinel','sentinel',!w.paused)
@@ -205,7 +205,8 @@ function WorkflowCard({w,onOpen,onToggle}:{w:any;onOpen:()=>void;onToggle:()=>vo
     :w.description||w.steps?.find((st:any)=>st.kind==='free')?.text||''
   const CategoryIcon=w.kind==='sentinel'?IconMoon:w.trigger?.type==='daily'?IconClock:IconWorkflow
   // 回执正文已反馈到聊天窗口，卡片只写结果：成功只写执行成功，失败写原因。
-  const resultText=last?(last.failed?'执行失败'+(last.summary?'：'+last.summary:''):'执行成功')+' · '+agoText(last.at)
+  const resultText=w.pendingToolConfirmation?'工具已执行待确认，恢复不会整条重跑'+(w.pendingToolConfirmation.summary?'：'+w.pendingToolConfirmation.summary:'')
+    :last?(last.failed?'执行失败'+(last.summary?'：'+last.summary:''):'执行成功')+' · '+agoText(last.at)
     :w.kind==='sentinel'?(w.updatedAt?'已检查 '+(w.checks||0)+' 次 · '+agoText(w.updatedAt):'还没开始查岗')
     :w.paused?'已停用':'还没跑过'
   return <article className={'life-workflow-card ui-broken-box ui-broken-box--card'+(w.paused?' is-paused':'')}>
@@ -272,7 +273,7 @@ function WorkflowNodeGraph({w,trial,onBack,onToggle,onTrial,onEdit,onDelete,form
       <div className="workflow-receipt-content"><ol>{[...w.runs].reverse().map((r:any,i:number)=><li key={i}>
         <b>{fmtAt(r.at)}{r.trial?' · 试运行':''}{r.failed?' · 执行失败':' · 执行成功'}</b>
         <small>调用工具 {r.toolCalls||0} 次{r.nextWakeAt?' · 下次唤醒 '+fmtAt(r.nextWakeAt):''}</small>
-        {r.failed&&r.summary&&<p className="workflow-receipt-text">{r.summary}</p>}
+        {(r.failed||w.pendingToolConfirmation)&&r.summary&&<p className="workflow-receipt-text">{r.summary}</p>}
       </li>)}</ol></div>
     </details>}
   </section>

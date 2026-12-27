@@ -447,14 +447,20 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
       save(id,latest,storage)
     }
     let applied=false,errorWhileApplying=false
+    // 明确结果枚举（P1-5）：delivered 真投递 / silent 助手明确不发 /
+    // deferred 闸关·租约失效·投递被挡（不消费闹钟）/ failed 真失败 /
+    // aborted 被中止。settled 按枚举结算，不再 applied/failed/aborted
+    // 三个布尔猜——此前闸关没发也落进 ack 把一次性闹钟吞掉。
+    let outcome='deferred'
     try{
       if(!current())return false
       const answer=await untilAbort(()=>decide({assistantId:id,dominant:claim.dominant,drives:claim.drives,eligible:claim.eligible,signal,turnId:claim.claim,pulseDue:claim.pulseDue}))
-      if(!current()){release(now(),{kind:globalThis.document?.hidden&&!background?'silent':undefined});return false}
+      if(!current()){outcome=signal.aborted?'aborted':'deferred';release(now(),{kind:globalThis.document?.hidden&&!background?'silent':undefined});return false}
       const requested=decisionArray(answer)
       const actions=parsePulseDecision({actions:requested},claim.eligible)
       if(!actions.length){
-        release(now(),{kind:requested?.length===0?'silent':'failed'})
+        outcome=requested?.length===0?'silent':'failed'
+        release(now(),{kind:outcome})
         return false
       }
       for(const action of actions){
@@ -489,14 +495,16 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
         }
         else if(action.type!=='call')save(id,{...after,counts:{...after.counts,[action.type]:Math.max(0,after.counts[action.type]-1)}},storage)
       }
+      outcome=applied?'delivered':errorWhileApplying?'failed':signal.aborted?'aborted':'deferred'
       release(now(),{reset:applied,kind:applied?undefined:signal.reason===HIDDEN?'silent':errorWhileApplying?'failed':'silent'})
       return applied
     }catch{
+      outcome=applied?'delivered':signal.aborted?'aborted':'failed'
       release(now(),{reset:applied,kind:stopped||applied?undefined:signal.reason===HIDDEN?'silent':'failed'})
       return applied
     }finally{
       clearTimeout(timeout)
-      try{await settled?.({assistantId:id,turnId:claim.claim,applied,failed:errorWhileApplying,aborted:signal.aborted})}finally{active.delete(id)}
+      try{await settled?.({assistantId:id,turnId:claim.claim,applied,failed:outcome==='failed',aborted:signal.aborted,outcome})}finally{active.delete(id)}
     }
   }
   return {tick,stop(){

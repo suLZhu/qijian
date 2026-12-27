@@ -52,6 +52,7 @@ export declare function isBrokenCabinetShape(raw: unknown): boolean
 export declare function normalizeCandyState(raw: unknown): { state: CandyState; broken: boolean; brokenCabinets: string[] }
 export declare function cabinetOf(state: CandyState, assistantId: string): CandyCabinet
 export declare function jarCandies(cabinet: CandyCabinet, jarId: string): Candy[]
+export declare function unjarredCandies(cabinet: CandyCabinet): Candy[]
 export declare function jarFillLevel(count: number): number
 export declare function cabinetWidgetView(cabinet: CandyCabinet): {
   decor: CabinetDecor; shelves: CandyShelf[]
@@ -62,6 +63,8 @@ export declare function cabinetWidgetView(cabinet: CandyCabinet): {
     candies: { id: string; shape: string; wrapper: CandyWrapper }[]
   }[]
   decorations: CabinetDecoration[]; totalCandies: number
+  unjarredCandies: { id: string; shape: string; wrapper: CandyWrapper }[]
+  unjarredCount: number
 }
 export declare function randomCandy(
   cabinet: CandyCabinet,

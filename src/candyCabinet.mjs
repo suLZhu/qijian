@@ -252,6 +252,13 @@ const liveCandies = cabinet => cabinet.candies.filter(candy => !candy.trashedAt)
 export const jarCandies = (cabinet, jarId) =>
   liveCandies(cabinet).filter(candy => candy.jarId === jarId)
     .sort((a, b) => a.position - b.position || String(a.createdAt).localeCompare(String(b.createdAt)))
+// 还没进罐的糖（P1-7）：无罐糖（恢复时原罐不在/罐彻底删后保留）
+// 也是真糖，界面必须看得见点得着，计数与 totalCandies 对得上。
+export const unjarredCandies = cabinet => {
+  const liveJarIds = new Set(liveJars(cabinet).map(jar => jar.id))
+  return liveCandies(cabinet).filter(candy => !candy.jarId || !liveJarIds.has(candy.jarId))
+    .sort((a, b) => a.position - b.position || String(a.createdAt).localeCompare(String(b.createdAt)))
+}
 // 罐子渐满：0 颗空罐，之后按颗数涨，满罐封顶（界面透明见糖用）。
 export const jarFillLevel = count => count <= 0 ? 0 : Math.min(1, 0.18 + count * 0.09)
 
@@ -297,6 +304,9 @@ export function cabinetWidgetView(cabinet) {
           .map(candy => ({ id: candy.id, shape: candy.shape, wrapper: candy.wrapper })),
       })),
     decorations: cabinet.decorations,
+    unjarredCandies: unjarredCandies(cabinet).slice(0, 24)
+      .map(candy => ({ id: candy.id, shape: candy.shape, wrapper: candy.wrapper })),
+    unjarredCount: unjarredCandies(cabinet).length,
     totalCandies: liveCandies(cabinet).length,
   }
 }

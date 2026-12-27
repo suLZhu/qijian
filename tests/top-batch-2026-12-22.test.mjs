@@ -72,8 +72,8 @@ test('清单2 队首退避不阻塞后续，due 按到期排序', () => {
   assert.deepEqual(dueLifeWorkflows('a', now, storage).map(w => w.id), [w2.id])
   assert.ok(claimLifeWorkflow('a', w2.id, now, storage))
   const head = listLifeWorkflows('a', storage).find(w => w.id === w1.id)
-  assert.match(head.runs.at(-1).summary, /退避/)
-  assert.equal(head.runs.at(-1).failed, false, '闸暂缓不记失败')
+  assert.equal(head.deferred, true, '正常暂缓只顺延（2026-12-27 P1-6）')
+  assert.equal(head.gateDeferStreak, 0, '正常暂缓不计熔断账')
   assert.equal(head.failureStreak, 0)
 })
 

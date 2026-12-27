@@ -304,11 +304,14 @@ function findAppItem(items, refId) {
   }
   return null
 }
-export function ensureAppItems(state, assistantId, widgets) {
+// createMissing=false 只同步已有入口标题/图标不新建（P1-9）：
+// 应用更新不许把他摘掉的入口长回来；新建应用/move_item(refId)
+// 显式挂载才 createMissing。
+export function ensureAppItems(state, assistantId, widgets, { createMissing = true } = {}) {
   const space = spaceForAssistant(state, assistantId)
   if (!space) return false
   let changed = false
-  const newRefs=new Set((widgets||[]).filter(row=>row?.id&&!findAppItem(space.items,row.id)).map(row=>row.id))
+  const newRefs=new Set(createMissing?(widgets||[]).filter(row=>row?.id&&!findAppItem(space.items,row.id)).map(row=>row.id):[])
   if(countItems(space.items)+newRefs.size>MAX_ITEMS)throw Error('桌面放满了，应用尚未挂载')
   for (const row of widgets || []) {
     if (!row?.id) continue
@@ -329,7 +332,7 @@ export function ensureAppItems(state, assistantId, widgets) {
         if (image && (existing.props.image || '') !== image) { existing.props.image = image; changed = true }
       }
     }
-    if (!existing) {
+    if (!existing && createMissing) {
       if (countItems(space.items) >= MAX_ITEMS) throw Error('桌面放满了，应用尚未挂载')
       if(locate(space,'app-'+row.id))throw Error('应用图标编号已被占用，请先改名或移除冲突图标')
       space.items.push({
@@ -339,7 +342,7 @@ export function ensureAppItems(state, assistantId, widgets) {
       changed = true
     }
   }
-  if (!space.appsMigrated) { space.appsMigrated = true; changed = true }
+  if (createMissing && !space.appsMigrated) { space.appsMigrated = true; changed = true }
   return changed
 }
 // 删自定义应用本体时摘掉自己房间里全部入口（顶层+文件夹内，

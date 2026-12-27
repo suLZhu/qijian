@@ -3,7 +3,7 @@ import {IconHeart,IconSparkles} from './icons'
 import {idbStateWarmed,readHeavyLocal,warmupIdbState,writeHeavyLocal} from './idbStateStore.mjs'
 import {
   CANDY_KEY,CANDY_SHAPE_LABELS,CANDY_UPDATED,DECOR_KIND_LABELS,
-  cabinetWidgetView,emptyCabinet,jarCandies,jarFillLevel,normalizeCandyState,randomCandy,
+  cabinetWidgetView,emptyCabinet,jarCandies,jarFillLevel,normalizeCandyState,randomCandy,unjarredCandies,
   type Candy,type CandyCabinet as Cabinet,type CandyJar,type CabinetDecoration,
 } from './candyCabinet.mjs'
 import './CandyCabinet.css'
@@ -174,7 +174,8 @@ export function CandyCabinetWidget({owner,ownerName,onOpen}:{
     ? (loadError?'柜子暂时读不到，点开重试'
       : broken||ownerBroken?'柜子数据损坏，原文已保留'
       : '柜子加载中…')
-    : view.jars.length?view.jars.length+' 罐 · '+view.totalCandies+' 颗糖':'柜子还空着'
+    : view.totalCandies?view.jars.length+' 罐 · '+view.totalCandies+' 颗糖'+(view.unjarredCount?'（还没进罐 '+view.unjarredCount+' 颗）':'')
+    : view.jars.length?view.jars.length+' 罐 · 0 颗糖':'柜子还空着'
   return <button type="button" className="qj-candy-widget" onClick={onOpen}
     aria-label={ownerName+'的糖果柜，'+status}>
     <span className="qj-candy-widget-head"><IconHeart size={15}/>{ownerName}的糖果柜</span>
@@ -217,6 +218,7 @@ export function CandyCabinet({owner,assistants,onOpenChat,messageExists,userName
   const cabinet=broken||ownerBroken?emptyCabinet():(state.cabinets[scope.id]||emptyCabinet())
   const liveJars=cabinet.jars.filter(jar=>!jar.trashedAt)
   const liveCandies=cabinet.candies.filter(candy=>!candy.trashedAt)
+  const looseCandies=unjarredCandies(cabinet)
   const trashCount=cabinet.jars.filter(jar=>jar.trashedAt).length+
     cabinet.candies.filter(candy=>candy.trashedAt).length
   const openJar=liveJars.find(jar=>jar.id===openJarId)
@@ -347,9 +349,23 @@ export function CandyCabinet({owner,assistants,onOpenChat,messageExists,userName
         : <p className="qj-candy-note">这个罐子还空着。</p>}
     </div>:<>
       <CabinetScene cabinet={cabinet} onOpenJar={jar=>{setOpenJarId(jar.id);setNotice('')}}/>
-      {liveJars.length===0
+      {looseCandies.length>0&&<div className="qj-candy-loose">
+        <h2>还没进罐的糖 · {looseCandies.length} 颗</h2>
+        <div className="qj-candy-pieces" aria-label="还没进罐的糖">
+          {looseCandies.map(candy=>
+            <button type="button" key={candy.id} className="qj-candy-piece-button"
+              aria-label={'一颗还没进罐的'+(candy.flavor||CANDY_SHAPE_LABELS[candy.shape]||'糖')}
+              disabled={phase!=='idle'} onClick={()=>pickCandy(candy)}>
+              <WrappedCandy candy={candy}/>
+              <small>{candy.flavor||CANDY_SHAPE_LABELS[candy.shape]}</small>
+            </button>)}
+        </div>
+      </div>}
+      {liveJars.length===0&&liveCandies.length===0
         ? <p className="qj-candy-note">柜子还空着——两层空层板，没有罐子也没有糖。
             第一罐、第一颗都等{scope.name}自己来，装修摆放也都是他的事。</p>
+        : liveJars.length===0
+        ? <p className="qj-candy-note">还没有罐子，{liveCandies.length} 颗糖先放在柜子里，点一颗可以拆开看。</p>
         : <p className="qj-candy-note">
             {cabinet.decor.material}柜 · {cabinet.decor.wallpaper}壁纸 · {cabinet.decor.lighting}
             {cabinet.decor.note?' · '+cabinet.decor.note:''}。点一个罐子放大看。</p>}

@@ -49,7 +49,7 @@ export function createPulseRuntime(options:{
   now?:()=>number;
   random?:()=>number;
   decide:(context:PulseDecisionContext)=>Promise<unknown>|unknown;
-  settled?:(result:{assistantId:string;turnId:string;applied:boolean;failed:boolean;aborted:boolean})=>Promise<void>|void;
+  settled?:(result:{assistantId:string;turnId:string;applied:boolean;failed:boolean;aborted:boolean;outcome:'delivered'|'silent'|'deferred'|'failed'|'aborted'})=>Promise<void>|void;
   apply:(action:PulseAction,context:PulseActionContext)=>Promise<void|boolean|'quiet-message'>|void|boolean|'quiet-message';
 }):{tick:(assistantId:string,environment?:PulseEnvironment,options?:{force?:boolean;background?:boolean;pulseDue?:boolean})=>Promise<boolean>;stop:()=>void}
 

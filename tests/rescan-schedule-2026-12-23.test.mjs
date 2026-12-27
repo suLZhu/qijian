@@ -83,22 +83,19 @@ test('P1-11 daily 连败暂停恢复后下一次失败不立即再暂停', () =>
   assert.equal(done.failureStreak, 1)
 })
 
-test('P1-11 defer 连暂缓到上限暂停刷账有界，手动恢复重排', () => {
+test('P1-11 无会话正常暂缓只顺延不永久暂停（2026-12-27 P1-6 改口径）', () => {
   const s = mem()
   const w = createLifeWorkflow('a', { name: '无会话', trigger: { type: 'self' }, nextWakeInMinutes: 1 }, T0, s)
   let now = T0 + MIN, last
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 12; i++) {
     last = deferLifeWorkflow('a', w.id, '没有可用的对话窗口', now, s)
-    if (!last || last.paused) break
+    assert.ok(last && !last.paused, '正常暂缓不暂停')
     now = last.retryAt
   }
-  assert.equal(last.paused, true, 'defer 到上限暂停')
   const row = listLifeWorkflows('a', s)[0]
-  assert.equal(row.paused, true); assert.equal(row.nextWakeAt, 0)
-  assert.ok(row.runs.at(-1).summary.includes('手动恢复'))
-  assert.equal(deferLifeWorkflow('a', w.id, '再 defer', now + HOUR, s), null, '暂停后不再 defer 刷账')
-  setLifeWorkflowPaused('a', w.id, false, now + HOUR, s)
-  assert.ok(listLifeWorkflows('a', s)[0].nextWakeAt > now + HOUR)
+  assert.equal(row.paused, false)
+  assert.ok(row.nextWakeAt >= now)
+  assert.equal(row.gateDeferStreak, 0, '正常暂缓不计熔断账')
 })
 
 // ── P1-12/13 duty 锁权限 + 晚安被闸挡补发 ─────────────────────────
