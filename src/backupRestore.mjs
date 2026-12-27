@@ -14,6 +14,7 @@ import { LIFE_EVENT, LIFE_STORAGE_PREFIX, lifeStateForRestore } from './autonomy
 import { acquireRestoreWriteGate, beginRestoreJournal, clearRestoreJournal, markRestoreCommittedAwaitingReload, orphanRestoreJournal } from './restoreWriteGate.mjs'
 import { isCorruptBackupKey, preserveCorruptRawDetailed } from './corruptBackup.mjs'
 import { recordUserNotice } from './safeMode.mjs'
+import { slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS } from './backupSlim.mjs'
 
 const SNAPSHOT_KEY = 'ai-home.local.state'
 // 销毁拦截指纹（Latent 活副本拦截）与销毁标记同级：恢复永不删、
@@ -449,7 +450,7 @@ export async function executeBackupRestore(args) {
     return result
   } finally { release() }
 }
-async function executeBackupRestoreInner({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, serverMemory, emotionBackup, dreamBackup, albumBackup, chatAssistant, useIndexedChats, mode = 'merge', snapshotMerge = false, clearVectors, restoreScope}) {
+async function executeBackupRestoreInner({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, serverMemory, emotionBackup, dreamBackup, albumBackup, chatAssistant, useIndexedChats, mode = 'merge', snapshotMerge = false, clearVectors, restoreScope, slim = false, keepAlbumKeys = []}) {
   // full/categorised 区分（rescan P1-5/C）：调用方必须显式传
   // restoreScope:'full'|'partial'，且只有段落齐全的整份恢复才配
   // full（分类/按助手/分项/增量束/段落不齐的旧备份=partial）。
@@ -466,7 +467,7 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
   if (replace && scope !== 'full') throw new Error('回到那一天（replace）只允许段落齐全的完整恢复，已拒绝以免误删未恢复分类的数据')
   // 恢复校验核心键（P1）：任何改动前先验核心键可解析/形状正确，
   // replace 还要求有效核心快照，坏备份绝不落盘覆盖本机好数据。
-  validateRestoreCoreKeys(local, { replace })
+  validateRestoreCoreKeys(local, { replace, slim })
   // R1：恢复是权威读-改-写（合并/替换/删键/回滚捕获都读当前重键），
   // 先等预热把 IDB 真值装进缓存再动手；预热不安全时拒绝恢复并明示，
   // 不拿冷读空值当当前状态合并或删键。安全模式恢复同走此门。
@@ -512,7 +513,26 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
   } catch (error) {
     throw new Error('自主生活备份格式无效，未修改本机数据',{cause:error})
   }
-  if (snapshotMerge && !replace) restored = mergeSnapshotRestore(storage, restored)
+  if (slim && !restored[SNAPSHOT_KEY]) {
+    // 瘦包无快照重复份：当前快照只动聊天/记忆字段（replace 删掉
+    // 备份后新建的聊天/记忆字段，merge 用瘦包镜像值覆盖），
+    // 主题/模型/世界书/人物卡字段原样保留（修1）。
+    const current = readLocalStateSync(storage) || parseObject(storage?.getItem(SNAPSHOT_KEY)) || {}
+    const next = { ...current }
+    const mirrorOf = { conversations: 'ai-home.conversations', messages: 'ai-home.messages',
+      activeConversationIds: 'ai-home.activeConversationIds', memory: 'ai-home.memory',
+      memoryEntries: 'ai-home.memoryEntries', identityCard: 'ai-home.identityCard' }
+    for (const field of Object.keys(SLIM_SNAPSHOT_FIELDS)) {
+      if (field === 'memoryCore') {
+        if (replace) delete next.memoryCore
+        continue
+      }
+      const raw = restored[mirrorOf[field]]
+      if (typeof raw === 'string') { try { next[field] = JSON.parse(raw) } catch { /* 核心校验已拦 */ } }
+      else if (replace) delete next[field]
+    }
+    restored[SNAPSHOT_KEY] = JSON.stringify(next)
+  } else if (snapshotMerge && !replace) restored = mergeSnapshotRestore(storage, restored)
   // 旧记忆段改道 core（replace 删键清单计算之前：core/身份键补进
   // restored 不被当备份后新键删掉，旧键剔除不落回）。
   const transformed = transformLegacyRestore(storage, restored, { memoryBackup, memoryTombstones, serverMemory, replace })
@@ -527,15 +547,16 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
   // 旧值捕获供回滚。
   const deleteKeys = []
   if (replace) {
+    // 瘦包只删包内范围（聊天/记忆白名单键，修1）：设置/模型/世界书/
+    // 主题一律不动。旧整体包 replace 语义不变（删备份里没有的整体键）。
+    const inScope = key => slim ? !!slimCategoryOfKey(key) : isWholeBackupKey(key)
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i)
-      if (key && isWholeBackupKey(key) && !isCorruptBackupKey(key) && !Object.hasOwn(restored, key)) deleteKeys.push(key)
+      if (key && inScope(key) && !isCorruptBackupKey(key) && !Object.hasOwn(restored, key)) deleteKeys.push(key)
     }
-    // spill 后不在 localStorage 的重镜像键也要查：以镜像层为准枚举由
-    // 调用方保证不了时，至少删掉已知的重键候选（读到才删）。
     if (storage === globalThis.localStorage)
       for (const [key] of heavyLocalEntries())
-        if (isWholeBackupKey(key) && !isCorruptBackupKey(key) && !Object.hasOwn(restored, key) && !deleteKeys.includes(key))
+        if (inScope(key) && !isCorruptBackupKey(key) && !Object.hasOwn(restored, key) && !deleteKeys.includes(key))
           deleteKeys.push(key)
   }
   const keys = [...Object.keys(restored), ...deleteKeys]
@@ -565,7 +586,7 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
   try {
     if (emotionBackup !== undefined) rollbackEmotions = await restoreTurnEmotions(emotionBackup, undefined, { replace })
     if (dreamBackup !== undefined) rollbackDream = await restoreDreamData(dreamBackup, undefined, { replace })
-    if (albumBackup !== undefined) rollbackAlbum = await restoreAlbumSnapshot(albumBackup, { replace })
+    if (albumBackup !== undefined) rollbackAlbum = await restoreAlbumSnapshot(albumBackup, { replace, keepKeys: keepAlbumKeys })
     const writes = chatAssistant ? mergeAssistantChatRestore(storage,restored,chatAssistant) : restored
     if (chatAssistant) previous = Object.fromEntries(keys.map(key => [key,
       isHeavyLocalKey(key) && storage === globalThis.localStorage ? readHeavyLocal(key, storage) : storage.getItem(key)]))

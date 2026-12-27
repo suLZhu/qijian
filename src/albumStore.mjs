@@ -186,7 +186,32 @@ function decodeAlbumData(data){
 // 恢复相册：默认并集（同键较新 updatedAt 胜，回收站标记照常生效）；
 // replace=true 时备份里没有的行/原件删掉（回到那一天）。返回回滚函数，
 // 回滚只动本次触碰的键且校验未被并发改动。
-export async function restoreAlbumSnapshot(snapshot,{replace=false}={},db){
+// 瘦身备份：相册只导索引行（说明/日期/置顶/回收站标记），原件进
+// 图片池、包里留 digest 引用。行校验同旧导出，坏行拒绝出包明示。
+export async function exportAlbumIndex(db){
+  if(!db&&!globalThis.indexedDB)return {rows:[],assets:[]}
+  db ??= await warmupLocalMemory()
+  const rows=await new Promise((resolve,reject)=>{
+    const tx=db.transaction(['albums'])
+    const read=tx.objectStore('albums').getAll()
+    tx.oncomplete=()=>resolve(read.result||[])
+    tx.onabort=()=>reject(tx.error||Error('读取相册索引失败'))
+  })
+  for(const row of rows)
+    if(!validAlbumRow(row)||!MEMORY_SCOPE.every(key=>typeof row[key]==='string'&&row[key]))
+      throw Error('相册索引损坏，已拒绝生成可能缺项的备份')
+  return {rows,assets:rows.map(row=>({...Object.fromEntries(MEMORY_SCOPE.map(key=>[key,row[key]])),id:row.id,pool:row.digest,mime:row.mime,size:row.bytes}))}
+}
+// 按行读原件字节（入池用，一张一张读，不整库进内存）；校验 digest。
+export async function readAlbumAssetBytes(row,db){
+  const blob=await albumAsset(row,db)
+  if(!blob)throw Error('相册原件缺失，已拒绝生成可能缺项的备份')
+  const bytes=new Uint8Array(await blob.arrayBuffer())
+  if(bytes.length!==row.bytes||await digestAlbum(bytes)!==row.digest||!verifiedType(bytes,row.mime))
+    throw Error('相册原件校验失败，已拒绝生成可能缺项的备份')
+  return bytes
+}
+export async function restoreAlbumSnapshot(snapshot,{replace=false,keepKeys=[]}={},db){
   if(!snapshot||typeof snapshot!=='object'||Array.isArray(snapshot)
     ||!Array.isArray(snapshot.rows)||!Array.isArray(snapshot.assets))
     throw Error('相册备份格式无效')
@@ -245,9 +270,11 @@ export async function restoreAlbumSnapshot(snapshot,{replace=false}={},db){
       assetStore.put({...Object.fromEntries(MEMORY_SCOPE.map(field=>[field,row[field]])),id:row.id,blob})
     }
     if(replace){
+      const keep=new Set(keepKeys)
       for(const row of rows){
         const key=keyOf(row)
-        if(incomingKeys.has(key))continue
+        // 缺图行（池里没这张）本机已有行保留不删（修16/拍板G）。
+        if(incomingKeys.has(key)||keep.has(key))continue
         changes.push({key,beforeRow:row,beforeAsset:priorAssets.get(key),afterRow:undefined})
         albums.delete(JSON.parse(key))
         assetStore.delete(JSON.parse(key))
@@ -255,7 +282,7 @@ export async function restoreAlbumSnapshot(snapshot,{replace=false}={},db){
       // 无索引的孤儿原件一并清（回到那一天不留备份后新增原件）。
       for(const asset of assets){
         const key=keyOf(asset)
-        if(incomingKeys.has(key)||priorRows.has(key))continue
+        if(incomingKeys.has(key)||priorRows.has(key)||keep.has(key))continue
         changes.push({key,beforeRow:undefined,beforeAsset:asset,afterRow:undefined,orphanAsset:true})
         assetStore.delete(JSON.parse(key))
       }

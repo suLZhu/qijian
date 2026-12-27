@@ -1,0 +1,21 @@
+export const SLIM_BACKUP_VERSION: number
+export const POOL_DIR_LABEL: string
+export const POOL_REF_PREFIX: string
+export function slimCategoryOfKey(key: string): string
+export function isSlimBackupKey(key: string): boolean
+export const SLIM_SNAPSHOT_FIELDS: Record<string, string>
+export function collectSecretValues(storage: any): string[]
+export function redactSecretValues(text: string, secretValues: string[]): { text: string; count: number }
+export function sha256HexBytes(bytes: Uint8Array): Promise<string>
+export function base64ToBytesLocal(b64: string): Uint8Array
+export function bytesToBase64Local(bytes: Uint8Array): string
+export function poolExtForMime(mime: string): string
+export function poolFileName(hash: string, mime: string): string
+export function isPoolFileName(name: string): boolean
+export function poolHashFromName(name: string): string
+export function extractEmbeddedMedia(local: Record<string, string>): Promise<{ local: Record<string, string>; media: any[] }>
+export function restoreEmbeddedMedia(local: Record<string, string>, bytesByHash: Map<string, any>): { local: Record<string, string>; missing: string[] }
+export function poolRefsInLocal(local: Record<string, string>): Set<string>
+export function buildRoster(local: Record<string, string>): any
+export function applyRosterToLocal(currentLocal: Record<string, string>, roster: any): Record<string, string>
+export function restoreSelfCheck(local: Record<string, string>): { conversations: number; messages: number; memoryRecords: number }

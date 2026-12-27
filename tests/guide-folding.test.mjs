@@ -32,13 +32,13 @@ test('说明页结构：当前版本无箭头、应用更新/栖间说明折叠�
   assert.match(css, /\.qj-settings-disclosure>summary\{padding:var\(--space-1\) var\(--space-2\)\}/)
 })
 
-test('备份页结构：分类表格点格恢复、占用与上限、旧快照入口保留', () => {
+test('备份页结构：分类表格点格恢复、占用含图片池、旧快照入口保留', () => {
   const center = read('src/BackupCenter.tsx')
   assert.match(center, /backup-table/)
   assert.match(center, /aria-label="分类备份表"/)
   assert.match(center, /restoreBundle\(entry, c\.id\)/)
   assert.match(center, /restoreBundle\(entry, ''\)/)
-  assert.match(center, /occupancy\.targetBytes/)
+  assert.match(center, /occupancy\.poolBytes/)
   assert.match(center, /本机备份/)
   assert.match(center, /parseBundle/)
   const app = read('src/App.tsx')

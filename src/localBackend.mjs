@@ -439,7 +439,37 @@ async function localAttachmentsFingerprintOnce() {
 }
 
 // 原子合并：只改备份提供的 id，返回这些 id 的旧值供后续操作失败时回滚。
-export async function applyLocalAttachments(records, {preserveExisting = false, replace = false, restoreBypass = false} = {}) {
+// 瘦身备份附件描述符：只读元数据行（id/mime/名/戳），字节入池时
+// 按 id 单条读，不整库 getAll 进内存。戳变=内容变，池索引据此判重。
+export async function listLocalAttachmentDescriptors(ids) {
+  const db = await openAttDb()
+  return new Promise((resolve, reject) => {
+    const out = []
+    const tx = db.transaction(ATT_STORE, 'readonly')
+    const req = tx.objectStore(ATT_STORE).openCursor()
+    req.onsuccess = () => {
+      const cursor = req.result
+      if (!cursor) return
+      const row = cursor.value
+      if (row && typeof row.id === 'string' && (!ids || ids.has(row.id)))
+        out.push({
+          id: row.id, name: row.name || row.id, mime: row.mime || 'application/octet-stream',
+          createdAt: row.createdAt || row.created_at,
+          stamp: row.fpStamp || (typeof row.data === 'string' ? row.data.length + ':' + row.mime : ''),
+        })
+      cursor.continue()
+    }
+    req.onerror = () => reject(req.error || new Error('附件库读取失败'))
+    tx.oncomplete = () => resolve(out)
+    tx.onabort = () => reject(tx.error || new Error('附件库读取失败'))
+  })
+}
+export async function readLocalAttachmentBytes(id) {
+  const row = await attTx('readonly', store => store.get(id))
+  if (!row || typeof row.data !== 'string') throw new Error('附件原件缺失：' + id)
+  return { bytes: b64ToBytes(row.data), mime: row.mime || 'application/octet-stream', name: row.name || id }
+}
+export async function applyLocalAttachments(records, {preserveExisting = false, replace = false, restoreBypass = false, keepIds = []} = {}) {
   // journal 禁写（rescan P1-4）：恢复自身传 restoreBypass。
   centralAssertNoLeftover(store(), '附件写入', {restoreBypass})
   if (!Array.isArray(records) || records.some(r => !r || !/^[0-9a-f-]{36}$/i.test(r.id) || typeof r.data !== 'string' || r.data.length > 32 * 1024 * 1024 || typeof r.mime !== 'string')) throw new Error('附件备份数据无效')
@@ -480,7 +510,8 @@ export async function applyLocalAttachments(records, {preserveExisting = false, 
     }
     if (replace) {
       // 回到那一天：备份里没有的附件删掉，旧值进 previous 供回滚。
-      const incomingIds = new Set(records.map(r => r.id))
+      // 缺图附件（池里没这张）keepIds 本机已有保留不删（修16）。
+      const incomingIds = new Set([...records.map(r => r.id), ...keepIds])
       const all = store.getAll()
       all.onsuccess = () => {
         for (const existing of all.result || []) {

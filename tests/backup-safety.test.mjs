@@ -252,14 +252,14 @@ test('同名不覆盖：已有恢复点同名时新份改名保存，旧内容�
   assertRestoredMarker((await restoreBundleContent(await bridge.diskContent(result.saved[0]))).storage, 'new')
 })
 
-test('保留清理 protect：超龄+超上限也不删受保护的恢复点', () => {
+test('保留清理 protect：超龄也不删受保护的恢复点，没超龄不删', () => {
   const now = Date.parse('2026-12-16T09:00:00')
   const files = [
     { name: '栖间-自动备份-每周-2026-10-01-090000.json', modifiedAt: now - 76 * DAY, size: 900 },
     { name: '栖间-自动备份-每日-2026-12-15-090000.json', modifiedAt: now - DAY, size: 900 },
   ]
-  const plan = retentionPrunePlan(files, { now, maxTotalBytes: 500, protect: [files[0].name] })
-  assert.deepEqual(plan, [files[1].name])
+  const plan = retentionPrunePlan(files, { now, protect: [files[0].name] })
+  assert.deepEqual(plan, [], '受保护的超龄周份保留，昨天的每日没超龄')
 })
 
 test('存量旧自动快照仍能真恢复（调度器退役不丢历史文件）', async t => {
@@ -314,7 +314,7 @@ test('备份中心每日行文案：恢复本次变化，不冒充完整恢复�
   const source = await readFile(new URL('../src/BackupCenter.tsx', import.meta.url), 'utf8')
   assert.match(source, /恢复本次变化（仅本行有变化的分类，其他保持现状）/)
   assert.match(source, /不是完整恢复/)
-  assert.match(source, /bundleRestoreLabel\(entry\.categories\)/)
+  assert.match(source, /bundleRestoreLabel\(entry\.categories, entry\.slim\)/)
   assert.ok(!source.includes("label: '全部（本行分类）'"))
   assert.ok(!source.includes("label: '全部（束内分类）'"))
 })
@@ -580,7 +580,7 @@ test('34 写入失败只腾过期每日增量重试，完整恢复点不动，�
     people: ['a'], storage, ...bridge, now: t0 + DAY, forceMode: 'weekly',
     save: () => ({ ok: false, error: '空间不足' }), build: async () => payloadFixture('y'),
   }).catch(e => e)
-  assert.match(failed.message, /备份写入失败（新份约 .+，本机备份共 .+，清理目标约 500\.0MB（只作清理目标、不拦写入）。*）：空间不足/)
+  assert.match(failed.message, /备份写入失败（新份约 .+，本机备份共 .+.*）：空间不足/)
   assert.ok(bridge.names().includes(weeklyName), '失败也不删完整恢复点')
 })
 

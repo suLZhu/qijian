@@ -28,14 +28,14 @@ test('reject blank, excessive, unavailable or corrupt writes without replacing e
   assert.throws(()=>writeChatNote(s,{text:'新便签'}))
   assert.equal(s.getItem(CHAT_NOTEBOOK_KEY),'corrupt')
 })
-test('only a whole-data backup includes the personal notebook and restores unchanged',()=>{
+test('slim full and chat backups include the personal notebook and restore unchanged',()=>{
   const s=storage()
   writeChatNote(s,{text:'只保存在便签里'},()=> 'a')
   const local=collectBackupLocal(s,'full')
   const backup={app:'qijian',kind:'full',data:{local}}
   assert.equal(localKeysForRestore(backup,'full')[CHAT_NOTEBOOK_KEY],s.getItem(CHAT_NOTEBOOK_KEY))
-  assert.equal(Object.hasOwn(collectBackupLocal(s,'chat'),CHAT_NOTEBOOK_KEY),false)
-  assert.equal(Object.hasOwn(collectBackupLocal(s,'world'),CHAT_NOTEBOOK_KEY),false)
+  assert.equal(Object.hasOwn(collectBackupLocal(s,'chat'),CHAT_NOTEBOOK_KEY),true)
+  assert.throws(()=>collectBackupLocal(s,'world'),/已停用/)
 })
 import {readFileSync} from 'node:fs'
 test('notebook saves straight from the expanded editor and a row tap opens the input directly',()=>{

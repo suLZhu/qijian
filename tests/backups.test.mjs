@@ -43,15 +43,17 @@ test('六种备份类型齐全', () => {
   assert.deepEqual(BACKUP_KINDS.map(k => k.id), ['models', 'memory', 'chat', 'world', 'mcp', 'full'])
 })
 
-test('分类收集只拿自己的键，整体收集拿全部 ai-home.* 但排除会话令牌', () => {
-  assert.deepEqual(Object.keys(collectBackupLocal(storage, 'models')).sort(), [
-    'ai-home.apiKey', 'ai-home.bindings', 'ai-home.defaultModel', 'ai-home.modelConfig', 'ai-home.modelProfiles', 'ai-home.routeState', 'ai-home.subscriptions', 'ai-home.vendors',
-  ])
+test('瘦收集：聊天/记忆白名单，模型/世界书/MCP 停用新备份，整体只拿两类', () => {
+  assert.throws(() => collectBackupLocal(storage, 'models'), /已停用新备份/)
+  assert.throws(() => collectBackupLocal(storage, 'world'), /已停用新备份/)
+  assert.throws(() => collectBackupLocal(storage, 'mcp'), /已停用新备份/)
   assert.deepEqual(Object.keys(collectBackupLocal(storage, 'chat')).sort(), [
     'ai-home.activeConversationIds', 'ai-home.conversations', 'ai-home.messages',
   ])
   const full = collectBackupLocal(storage, 'full')
-  assert.ok(full['ai-home.worldEntries'])
+  assert.equal(full['ai-home.worldEntries'], undefined, '世界书不进瘦包')
+  assert.equal(full['ai-home.vendors'], undefined, '模型与 Key 不进瘦包')
+  assert.ok(full['ai-home.conversations'])
   assert.equal(full['ai-home.sessionToken'], undefined, '不把登录令牌写进备份')
   assert.equal(full['ai-home.restorePending'], undefined, '不把临时恢复标志写进备份')
   assert.equal(full['other.key'], undefined)
@@ -73,11 +75,8 @@ test('整体备份可以恢复子类，子类备份不能跨类型恢复', () =>
   assert.throws(() => localKeysForRestore(chat, 'models'), /类型不匹配/)
 })
 
-test('模型配置备份含 routeState 与 defaultModel，老格式备份恢复不清空当前线路', () => {
-  // 正式导出入口采集到的模型配置备份必须包含聚合/线路/当前选择与默认模型
-  const collected = collectBackupLocal(storage, 'models')
-  assert.equal(collected['ai-home.routeState'], '{"agg":[],"routes":{},"current":{}}')
-  assert.equal(collected['ai-home.defaultModel'], '"m1"')
+test('旧模型配置备份恢复含 routeState 与 defaultModel，老格式恢复不清空当前线路', () => {
+  assert.throws(() => collectBackupLocal(storage, 'models'), /已停用新备份/)
   // 恢复过滤只放行该分类键；从整体备份恢复模型配置时这两个键随模型配置一起回写
   const fullModels = makeBackupEnvelope('full', {
     'ai-home.vendors': '[]', 'ai-home.routeState': '{"agg":["g1"]}', 'ai-home.defaultModel': '"m2"',
@@ -105,13 +104,13 @@ test('摘要统计本地键、记忆条数、API Key 数量', () => {
     keys: { a: 'sk', b: 'sk2' },
     memory: { a: [{ id: 1 }, { id: 2 }], b: [{ id: 3 }] },
   })
-  assert.deepEqual(summarizeBackup(payload), { localKeys: 2, memoryPeople: 2, memoryCount: 3, apiKeys: 2 })
-  assert.deepEqual(summarizeBackup({ data: {} }), { localKeys: 0, memoryPeople: 0, memoryCount: 0, apiKeys: 0 })
+  assert.deepEqual(summarizeBackup(payload), { localKeys: 2, memoryPeople: 2, memoryCount: 3, apiKeys: 2, slim: false })
+  assert.deepEqual(summarizeBackup({ data: {} }), { localKeys: 0, memoryPeople: 0, memoryCount: 0, apiKeys: 0, slim: false })
 })
 
-test('世界书、MCP 单独备份，互不覆盖聊天和模型配置', () => {
-  const world = collectBackupLocal(storage, 'world')
-  const mcp = collectBackupLocal(storage, 'mcp')
+test('旧世界书、MCP 文件恢复互不覆盖聊天和模型配置（新备份已停用）', () => {
+  const world = { 'ai-home.worldEntries': '[]', 'ai-home.worldbook': '{}' }
+  const mcp = { 'ai-home.local.mcp': '{}', 'ai-home.local.mcpBindings': '{}' }
   assert.deepEqual(Object.keys(world).sort(), ['ai-home.worldEntries', 'ai-home.worldbook'])
   assert.deepEqual(Object.keys(mcp).sort(), ['ai-home.local.mcp', 'ai-home.local.mcpBindings'])
   assert.equal(backupFileName('world', new Date(2026, 10, 16)).startsWith('栖间-世界书-'), true)
@@ -154,9 +153,7 @@ test('备份恢复整行丢弃 latent 连接与绑定，旧备份兼容读入', 
     {id:'not1',provider:'notion',name:'Notion',url:'https://example.org/mcp',token:'keep'},
   ])
   const storage = fakeStorage({'ai-home.local.mcp':catalog,'ai-home.local.mcpBindings':JSON.stringify({a:['lat1','not1']})})
-  const local = collectBackupLocal(storage, 'mcp')
-  assert.deepEqual(JSON.parse(local['ai-home.local.mcp']).map(r=>r.id), ['not1'])
-  assert.deepEqual(JSON.parse(local['ai-home.local.mcpBindings']), {a:['not1']})
+  assert.throws(() => collectBackupLocal(storage, 'mcp'), /已停用新备份/)
   const restored = localKeysForRestore(makeBackupEnvelope('mcp', {'ai-home.local.mcp':catalog,'ai-home.local.mcpBindings':JSON.stringify({a:['lat1','not1']})}), 'mcp')
   assert.deepEqual(JSON.parse(restored['ai-home.local.mcp']).map(r=>r.id), ['not1'])
   assert.deepEqual(JSON.parse(restored['ai-home.local.mcpBindings']), {a:['not1']})

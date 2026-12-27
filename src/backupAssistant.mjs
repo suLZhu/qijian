@@ -14,7 +14,7 @@ import { backupStorageMode } from './backupStorage.mjs'
 
 const CONVS = 'ai-home.conversations', MESSAGES = 'ai-home.messages', ACTIVE = 'ai-home.activeConversationIds'
 const chatKeys = [CONVS, MESSAGES, ACTIVE]
-const memoryPreferences = ['ai-home.memoryAuto.', 'ai-home.memoryModels.', 'ai-home.midTermMemory.', 'ai-home.destroyedIntercept.v1.']
+const memoryPreferences = ['ai-home.midTermMemory.', 'ai-home.destroyedIntercept.v1.'] // memoryModels/memoryAuto 是模型配置，不进瘦包（修6）
 const SNAPSHOT_KEY = 'ai-home.local.state'
 // 按助手裁剪时快照只带该助手自己的字段分片（聊天/记忆 map 只留本人），
 // 恢复侧字段级合并进当前快照——不带则启动时旧快照盖回镜像，恢复
@@ -258,6 +258,15 @@ export function scopeAssistantBackup(payload, kind, id, {exporting = false, name
       found ||= albumRows.length > 0
     }
     if (!found && !exporting && !payload.assistant) throw new Error('这份备份没有所选助手的记忆，未恢复')
+  }
+  // 瘦包段随裁剪走：名册只留本人、池索引原样（恢复对账用）。
+  if (payload.data.slim === 1) {
+    data.slim = 1
+    if (payload.data.mediaIndex !== undefined) data.mediaIndex = payload.data.mediaIndex
+    if (payload.data.roster) data.roster = {
+      assistants: (payload.data.roster.assistants || []).filter(row => row?.id === id),
+      userAvatars: payload.data.roster.userAvatars || {},
+    }
   }
   return {app:payload.app,kind,version:payload.version,exportedAt:payload.exportedAt,assistant:{id,name:name ?? payload.assistant?.name ?? id},data}
 }

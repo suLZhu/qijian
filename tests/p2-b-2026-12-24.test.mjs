@@ -133,16 +133,16 @@ test('P2-5 指纹缓存常驻上限 16MB 且淘汰最旧', async () => {
 
 test('P2-5 localCollectStamp 异步分片：大值 yield、值稳定、改一字检出', async () => {
   const big = 'x'.repeat(1024 * 1024)
-  const storage = mem({ 'ai-home.theme': big })
+  const storage = mem({ 'ai-home.conversations': big })
   __resetFingerprintHashStatsForTests()
   const first = await localCollectStamp(storage)
   assert.ok(first)
   assert.ok(fingerprintHashStats().yields > 0, '回退戳大值必须分片 yield，不同步扫完')
   // 与旧同步口径同值：单键 parts 拼接后 fnv。
-  const part = 'ai-home.theme:' + big.length + ':' + hashTextSync(big).toString(36)
+  const part = 'ai-home.conversations:' + big.length + ':' + hashTextSync(big).toString(36)
   assert.equal(first, hashTextSync(part).toString(36) + ':1', '戳值与同步版逐字一致')
   assert.equal(await localCollectStamp(storage), first)
-  storage.setItem('ai-home.theme', big.slice(0, 5000) + 'y' + big.slice(5001))
+  storage.setItem('ai-home.conversations', big.slice(0, 5000) + 'y' + big.slice(5001))
   assert.notEqual(await localCollectStamp(storage), first)
 })
 

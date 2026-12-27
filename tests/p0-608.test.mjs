@@ -52,10 +52,10 @@ const source=store({
 'ai-home.companionCircle.chat.v1.["a","b"]':'[{"id":"m1"}]',
 })
 const full=collectBackupLocal(source,'full')
-for(const k of [life,'qijian.notification.preferences.v1','qijian.phone-desktop.order.v1',
-'qijian.pig-claw.caught.v1','qijian.quick-actions.position','ai-home.companionCircle.chat.v1.["a","b"]'])
+for(const k of [life,'qijian.phone-desktop.order.v1',
+'qijian.pig-claw.caught.v1','ai-home.companionCircle.chat.v1.["a","b"]'])
 assert.ok(k in full,k+' 应进整体备份')
-for(const k of ['qijian.gmail.mcp.v1','qijian.notion.mcp.v1','qijian.oauth-attempt.v1',
+for(const k of ['qijian.notification.preferences.v1','qijian.quick-actions.position','qijian.gmail.mcp.v1','qijian.notion.mcp.v1','qijian.oauth-attempt.v1',
 'qijian.phone-desktop.audience.v1:x','qijian.random','qijian.autonomyLife.v1.%','qijian.autonomyLife.v1.'])
 assert.ok(!(k in full),k+' 不得进备份')
 assert.deepEqual(localKeysForRestore(makeBackupEnvelope('full',full),'full'),full)

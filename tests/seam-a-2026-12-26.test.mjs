@@ -181,7 +181,8 @@ test('P1-4 手动记忆分项备份叠 IDB 镜像：spill 旧记忆与快照分�
   })
   assert.match(payload.data.local['ai-home.memory'] || '', /spill旧记忆/, 'spill 镜像叠回')
   assert.match(payload.data.local['ai-home.identityCard'] || '', /惟惟/, '快照身份分片补镜像键')
-  assert.match(payload.data.local['ai-home.local.state'] || '', /快照core/, '快照 core 分片保留')
+  assert.match(payload.data.local['ai-home.memoryCore.' + A] || '', /快照core/, '快照 core 补镜像键')
+  assert.equal(payload.data.local['ai-home.local.state'], undefined, '快照整键不进瘦包')
   assert.ok(!JSON.stringify(payload.data.local).includes('聊天秘密'), '记忆分项不夹带聊天')
 })
 

@@ -61,14 +61,14 @@ test('备份收集期间仅诊断日志频繁变化：不属于备份内容，�
   storage.setItem('ai-home.genDebug.v1',String(reads))
   return {memories:[],emotions:[],dreams:[]}
  },collectIndexed:async()=>({}),collectAlbum:async()=>({rows:[],assets:[]})})
- assert.equal(reads,1);assert.equal(result.data.local['ai-home.theme'],'"paper"');assert.equal(result.data.local['qijian.errorLog.v1'],undefined)
+ assert.equal(reads,1);assert.equal(result.data.local['ai-home.theme'],undefined,'主题不进瘦包');assert.equal(result.data.local['qijian.errorLog.v1'],undefined)
 })
-test('同长度、原抽样区外的设置修改和等维度向量修改不能跳过备份',async()=>{
- const storage=mem({'ai-home.theme': 'x'.repeat(30000)}),prior=globalThis.localStorage
+test('同长度、原抽样区外的聊天修改和等维度向量修改不能跳过备份（设置修改不触发瘦备份）',async()=>{
+ const storage=mem({'ai-home.conversations': 'x'.repeat(30000)}),prior=globalThis.localStorage
  globalThis.localStorage=storage
  try{
   const first=await cheapBackupFingerprint(storage);assert.ok(first)
-  storage.setItem('ai-home.theme','x'.repeat(7000)+'y'+'x'.repeat(22999))
+  storage.setItem('ai-home.conversations','x'.repeat(7000)+'y'+'x'.repeat(22999))
   assert.notEqual(await cheapBackupFingerprint(storage),first)
   assert.notEqual(memoryRowFingerprintText('items',{id:'a',embedding:[1,2]}),memoryRowFingerprintText('items',{id:'a',embedding:[1,3]}))
  }finally{globalThis.localStorage=prior}

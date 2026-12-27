@@ -5,6 +5,8 @@ import {collectBackupIndexed, applyBackupIndexed} from '../src/backupIndexed.mjs
 function fixture() {
   let attachments = [{id:'old'}], assets = {background:'old'}
   const ops = {
+    listLocalAttachmentDescriptors: async () => attachments.map(row => ({ id: row.id, name: row.id + '.png', mime: 'image/png', stamp: row.id + ':1' })),
+    readLocalAttachmentBytes: async id => ({ bytes: new TextEncoder().encode(id) }),
     exportLocalAttachments: async () => attachments,
     normalizeAttachments: async value => value,
     readStoredCustomAssets: async () => assets,
@@ -14,15 +16,17 @@ function fixture() {
   }
   return {ops, state: () => ({attachments, assets})}
 }
-test('full and chat backups include appropriate IndexedDB resources', async () => {
-  const {ops,state} = fixture()
-  assert.deepEqual(await collectBackupIndexed('full',ops), {attachments:state().attachments,customAssets:state().assets})
-  assert.deepEqual(await collectBackupIndexed('chat',ops), {attachments:state().attachments})
-  assert.deepEqual(await collectBackupIndexed('models',ops), {})
+test('full and chat backups collect attachment references only, no theme assets', async () => {
+  const {ops} = fixture()
+  const full = await collectBackupIndexed('full',ops)
+  assert.deepEqual(full.indexed, {attachments:[{id:'old',name:'old.png',mime:'image/png'}]})
+  assert.equal(full.descriptors.length, 1)
+  assert.deepEqual((await collectBackupIndexed('chat',ops)).indexed, full.indexed)
+  assert.deepEqual(await collectBackupIndexed('models',ops), {indexed:{},descriptors:[]})
 })
 test('backup read failures propagate', async () => {
   const {ops} = fixture()
-  ops.readStoredCustomAssets = async () => { throw Error('read failed') }
+  ops.listLocalAttachmentDescriptors = async () => { throw Error('read failed') }
   await assert.rejects(collectBackupIndexed('full',ops), /read failed/)
 })
 test('restore rollback preserves original resources', async () => {

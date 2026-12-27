@@ -81,7 +81,8 @@ test('partial and old full backups do not overwrite autonomy; unrelated qijian s
   assert.deepEqual(localKeysForRestore(makeBackupEnvelope('full',full),'chat'),{})
   const old=makeBackupEnvelope('full',{'ai-home.vendors':'[]'})
   await restore(source,old)
-  assert.deepEqual({...collectBackupLocal(source,'full')}, {...full,'ai-home.vendors':'[]'})
+  assert.equal(source.getItem('ai-home.vendors'),'[]','旧整体包恢复照常落本机')
+  assert.deepEqual({...collectBackupLocal(source,'full')}, {...full},'新瘦收集不再带模型/Key')
 })
 
 test('malformed autonomy payload leaves stores untouched; rejected sync restores all prior pulse and window values',async()=>{

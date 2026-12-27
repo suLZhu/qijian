@@ -24,6 +24,15 @@ export declare function listBackupFiles(): { name: string; size: number; modifie
 export declare function listBackupFilesStrict(): { name: string; size: number; modifiedAt: number }[]
 export declare function readBackupFile(name: string): { ok: boolean; name?: string; content?: string; error?: string; errorCode?: string } | null
 export declare function deleteBackupFile(name: string): boolean
+export declare function utf8ByteLength(text: string): number
+export declare function poolFilesAvailable(): boolean
+export declare function listPoolFiles(): { name: string; size: number; modifiedAt: number }[]
+export declare function listPoolFilesStrict(): { name: string; size: number; modifiedAt: number }[]
+export declare function ensurePoolNomedia(): any
+export declare function savePoolFile(name: string, bytes: Uint8Array, mime: string): any
+export declare function readPoolFile(name: string): any
+export declare function deletePoolFile(name: string): boolean
+export declare function nativePoolOps(): any
 
 
 export declare function openWidgetBrowser(url: string): boolean

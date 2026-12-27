@@ -25,7 +25,7 @@ import { cacheToolPolicies, readCachedToolPolicies } from '../src/chatToolPolicy
 import { setSessionToken, clearSessionToken, getSessionToken, SESSION_TOKEN_STORAGE_KEY } from '../src/apiBase.mjs'
 import { saveAssistantSpeechSettings } from '../src/speechProtocol.mjs'
 import { stashUnlockEvent, takeUnlockEvent, UNLOCK_EVENT_KEY } from '../src/appLockPlay.mjs'
-import { writeAutoSnapshotState, AUTO_SNAPSHOT_STATE_KEY } from '../src/autoSnapshot.mjs'
+import { writeBackupPlanState, BACKUP_PLAN_STATE_KEY } from '../src/backupPlan.mjs'
 import { markDreamTraceConsumed } from '../src/nightDream.mjs'
 import { registerLocalAgentExecutor, startLocalAgentRun } from '../src/localAgentRuns.mjs'
 
@@ -262,8 +262,8 @@ test('P1-2 journal removeItem 路：调试清除/解锁事件取走/快照状态
   assert.equal(u2.getItem(UNLOCK_EVENT_KEY + '.assistant-yanshuo'), null)
 
   const a = withJournal()
-  assert.equal(writeAutoSnapshotState(a, { enabled: false, last: {} }), false)
-  assert.equal(a.getItem(AUTO_SNAPSHOT_STATE_KEY), null)
+  assert.equal(writeBackupPlanState(a, { enabled: false }), false)
+  assert.equal(a.getItem(BACKUP_PLAN_STATE_KEY), null)
 
   const d = withJournal()
   assert.equal(markDreamTraceConsumed(d, 'yan', 'note1'), false)

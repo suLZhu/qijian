@@ -49,12 +49,12 @@ test('contrast text flips with background lightness',()=>{
  assert.equal(contrastText('#f4ecdd'),'#4a4238')
  assert.equal(contrastText('#223044'),'#f7f2e7')
 })
-test('mini phone state rides full backup and settings category',()=>{
+test('mini phone state rides slim full backup and chat category',()=>{
  const storage={length:1,key:()=>MINI_PHONE_KEY,getItem:k=>k===MINI_PHONE_KEY?'{"version":1}':null}
  assert.equal(collectBackupLocal(storage,'full')[MINI_PHONE_KEY],'{"version":1}')
  const payload=makeBackupEnvelope('full',{[MINI_PHONE_KEY]:'{"version":1}'})
  assert.equal(localKeysForRestore(payload,'full')[MINI_PHONE_KEY],'{"version":1}')
- assert.equal(categoryOfLocalKey(MINI_PHONE_KEY),'settings')
+ assert.equal(categoryOfLocalKey(MINI_PHONE_KEY),'chat')
 })
 
 test('private rooms start completely empty, no default icons',()=>{

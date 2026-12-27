@@ -357,7 +357,7 @@ export function saveBackupFile(name, content) {
     try { return parse(b.saveBackupAbort(id)) } catch { return null }
   }
   try {
-    const begin = parse(b.saveBackupBegin(String(name || ''), text.length))
+    const begin = parse(b.saveBackupBegin(String(name || ''), utf8ByteLength(text))) // 预检按字节算（修14），中文不低估
     if (!begin?.ok) return normalizeSaveResult(begin, text.length)
     id = String(begin.id || '')
     if (!id) return { ok: false, cleanupHandled: false, errorCode: 'bridge', error: '原生备份桥未返回写入会话' }
@@ -462,6 +462,130 @@ export function readBackupFile(name) {
   } catch (error) {
     endSession()
     return bridgeError(error, true)
+  }
+}
+
+export function utf8ByteLength(text) {
+  let bytes = 0
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code < 0x80) bytes += 1
+    else if (code < 0x800) bytes += 2
+    else if (code >= 0xd800 && code <= 0xdbff) { bytes += 4; i++ }
+    else bytes += 3
+  }
+  return bytes
+}
+
+// ── 图片池：下载/栖间/图片/ 二进制分块桥（.nomedia 不进相册） ──
+const poolBridge = b => !!b && ['savePoolBegin', 'savePoolChunk', 'savePoolCommit', 'savePoolAbort',
+  'listPool', 'readPoolBegin', 'readPoolChunk', 'readPoolEnd', 'deletePool', 'ensurePoolNomedia']
+  .every(method => typeof b[method] === 'function')
+export function poolFilesAvailable() { return poolBridge(bridge()) }
+export function listPoolFilesStrict() {
+  const b = bridge()
+  if (!poolBridge(b)) throw new Error('无法确认图片池：需要新版 App 的原生桥')
+  let data
+  try { data = parse(b.listPool()) } catch { data = null }
+  if (!data || data.ok !== true || !Array.isArray(data.files))
+    throw new Error('无法确认图片池' + (data?.error ? '：' + data.error : '：列目录失败'))
+  return data.files.filter(f => f && typeof f.name === 'string')
+}
+export function listPoolFiles() { try { return listPoolFilesStrict() } catch { return [] } }
+export function ensurePoolNomedia() {
+  const b = bridge()
+  if (!poolBridge(b)) return { ok: false, error: '需要新版 App 的原生桥' }
+  try { return parse(b.ensurePoolNomedia()) || { ok: false, error: '原生桥无响应' } }
+  catch (error) { return bridgeError(error, true) }
+}
+const POOL_CHUNK_BYTES = 384 * 1024
+function bytesToBase64Chunk(bytes) {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
+  return btoa(binary)
+}
+export function savePoolFile(name, bytes, mime) {
+  const b = bridge()
+  if (!poolBridge(b)) return { ok: false, cleanupHandled: true, errorCode: 'unavailable', error: '图片池不可用，需要新版 App' }
+  let id = ''
+  const abort = () => { if (!id) return null; try { return parse(b.savePoolAbort(id)) } catch { return null } }
+  try {
+    const begin = parse(b.savePoolBegin(String(name || ''), String(mime || 'application/octet-stream'), bytes.length))
+    if (!begin?.ok) return normalizeSaveResult(begin, bytes.length)
+    if (begin.exists) return { ok: true, name: begin.name || name, exists: true }
+    id = String(begin.id || '')
+    if (!id) return { ok: false, cleanupHandled: false, errorCode: 'bridge', error: '原生图片池桥未返回写入会话' }
+    for (let offset = 0; offset < bytes.length; offset += POOL_CHUNK_BYTES) {
+      const chunk = parse(b.savePoolChunk(id, bytesToBase64Chunk(bytes.subarray(offset, Math.min(offset + POOL_CHUNK_BYTES, bytes.length)))))
+      if (!chunk?.ok) {
+        const aborted = abort()
+        const failed = normalizeSaveResult(chunk, bytes.length)
+        failed.cleanupHandled = failed.cleanupHandled || aborted?.cleanupHandled === true
+        return failed
+      }
+    }
+    const committed = parse(b.savePoolCommit(id))
+    if (!committed?.ok) {
+      const aborted = abort()
+      const failed = normalizeSaveResult(committed, bytes.length)
+      failed.cleanupHandled = failed.cleanupHandled || aborted?.cleanupHandled === true
+      return failed
+    }
+    return committed
+  } catch (error) {
+    const aborted = abort()
+    return bridgeError(error, aborted?.cleanupHandled === true)
+  }
+}
+export function readPoolFile(name) {
+  const b = bridge()
+  if (!poolBridge(b)) return { ok: false, errorCode: 'unavailable', error: '图片池不可用，需要新版 App' }
+  let id = ''
+  const endSession = () => { if (id) try { b.readPoolEnd(id) } catch { /* 会话可能已结束 */ } }
+  try {
+    const begin = parse(b.readPoolBegin(String(name || '')))
+    if (!begin?.ok) return { ok: false, errorCode: begin?.errorCode || 'io', error: begin?.error || '读取图片池文件失败' }
+    id = String(begin.id || '')
+    if (!id) return { ok: false, errorCode: 'bridge', error: '原生图片池桥未返回读取会话' }
+    const parts = []
+    let total = 0, emptyChunks = 0
+    for (;;) {
+      const chunk = parse(b.readPoolChunk(id))
+      if (!chunk?.ok) { endSession(); return { ok: false, errorCode: chunk?.errorCode || 'io', error: chunk?.error || '读取图片池文件失败' } }
+      const data = String(chunk.data || '')
+      if (data) {
+        emptyChunks = 0
+        const binary = atob(data)
+        const bytes = new Uint8Array(binary.length)
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+        parts.push(bytes); total += bytes.length
+      } else if (!chunk.eof && ++emptyChunks > 3) {
+        endSession(); return { ok: false, errorCode: 'bridge', error: '原生图片池桥读取无进展' }
+      }
+      if (chunk.eof) break
+    }
+    const out = new Uint8Array(total)
+    let offset = 0
+    for (const part of parts) { out.set(part, offset); offset += part.length }
+    return { ok: true, name: begin.name || String(name || ''), bytes: out }
+  } catch (error) {
+    endSession()
+    return bridgeError(error, true)
+  }
+}
+export function deletePoolFile(name) {
+  const b = bridge()
+  if (!poolBridge(b)) return false
+  try { return parse(b.deletePool(String(name || '')))?.ok === true } catch { return false }
+}
+export function nativePoolOps() {
+  return {
+    available: poolFilesAvailable,
+    list: listPoolFilesStrict,
+    save: savePoolFile,
+    read: readPoolFile,
+    remove: deletePoolFile,
+    ensureNomedia: ensurePoolNomedia,
   }
 }
 

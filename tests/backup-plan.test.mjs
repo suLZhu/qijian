@@ -144,7 +144,7 @@ test('自动备份运行：每周全量、每日无变化跳过、变化只存�
   assert.deepEqual(readBackupPlanState(storage).hashes, hashesBefore)
 })
 
-test('保留清理：上限只删最旧自动备份，手动/保险不动，旧 monthly 留 31 天', () => {
+test('保留清理：只按天数删自动，手动/保险不动，旧 monthly 留 31 天，无容量上限', () => {
   const now = Date.parse('2026-12-16T09:00:00')
   const files = [
     { name: '栖间-自动备份-每日-2026-12-01-090000.json', modifiedAt: now - 15 * 864e5, size: 10 },
@@ -162,10 +162,8 @@ test('保留清理：上限只删最旧自动备份，手动/保险不动，旧 
     { name: '栖间-自动备份-每日-new.json', modifiedAt: now, size: 400 },
     { name: '栖间-手动备份-手动-x.json', modifiedAt: now - 864e5, size: 400 },
   ]
-  // 总量 1200 > 上限 500：删自动两份后剩手动 400，不碰手动。
-  assert.deepEqual(retentionPrunePlan(big, { now, maxTotalBytes: 500 }).sort(), [
-    '栖间-自动备份-每日-new.json', '栖间-自动备份-每周-old.json',
-  ].sort())
+  // 无容量上限公式：没超龄的自动份再大也不删，手动/保险更不动。
+  assert.deepEqual(retentionPrunePlan(big, { now }), [])
 })
 
 test('大聊天夹具（ varied 文本）压缩率实测', async () => {

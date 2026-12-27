@@ -14,4 +14,6 @@ export function addAlbumPhoto(person:string,blob:Blob,options?:AlbumPhotoOptions
 export function editAlbumPhoto(person:string,id:string,patch:{note?:string;date?:string;pinned?:boolean;trash?:boolean}):Promise<void>
 export function purgeAlbumPhoto(person:string,id:string):Promise<void>
 export function exportAlbumSnapshot(db?:any):Promise<{rows:any[];assets:any[]}>
-export function restoreAlbumSnapshot(snapshot:any,options?:{replace?:boolean},db?:any):Promise<()=>Promise<void>>
+export function exportAlbumIndex(db?:any):Promise<{rows:any[];assets:any[]}>
+export function readAlbumAssetBytes(row:any,db?:any):Promise<Uint8Array>
+export function restoreAlbumSnapshot(snapshot:any,options?:{replace?:boolean;keepKeys?:string[]},db?:any):Promise<()=>Promise<void>>

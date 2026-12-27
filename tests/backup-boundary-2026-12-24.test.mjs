@@ -9,10 +9,10 @@ import {markRestoreCommittedAwaitingReload,clearRestoreCommittedForTests} from '
 import {applyLocalAttachments,localAttachmentsFingerprint} from '../src/localBackend.mjs'
 const mem=()=>{const m=new Map();return {get length(){return m.size},key:i=>[...m.keys()][i],getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)}}
 const t=Date.parse('2026-12-24T09:00:00+08:00'),day=864e5
-const payload=(v='A')=>makeBackupEnvelope('full',{'ai-home.theme':JSON.stringify(v)}, {})
+const payload=(v='A')=>{const p=makeBackupEnvelope('full',{'ai-home.conversations':JSON.stringify({a:[{id:v}]})}, {});p.data.slim=1;p.data.roster={assistants:[]};p.data.albums={rows:[],assets:[]};p.data.dreaming={};p.data.emotionStates={};p.data.indexed={attachments:[]};return p}
 function fixture(){
  const storage=mem(),files=new Map(),list=()=>[...files].map(([name,content])=>({name,size:content.length,modifiedAt:t}))
- return {storage,files,deps:{storage,people:['a'],available:()=>true,list,save:(name,content)=>{files.set(name,content);return {ok:true,name}},read:name=>({ok:files.has(name),content:files.get(name)}),remove:name=>files.delete(name),build:async()=>payload()}}
+ return {storage,files,deps:{storage,people:['a'],available:()=>true,pool:{list:()=>[],ensureNomedia:()=>({ok:true}),save:()=>({ok:true}),read:()=>({ok:false}),remove:()=>true},list,save:(name,content)=>{files.set(name,content);return {ok:true,name}},read:name=>({ok:files.has(name),content:files.get(name)}),remove:name=>files.delete(name),build:async()=>payload()}}
 }
 test('恢复未完成的保险文件即使校验和正确也不算干净完整恢复点',async()=>{
  const {files,deps}=fixture(),name='栖间-整体-2026-12-24-恢复未完成保险-test.json'
@@ -77,11 +77,11 @@ test('束的内容哈希正确但内层头被损坏：不能再被认证为可�
 })
 test('内层完整性清单损坏不能被外层只验 data 的哈希掩盖',async()=>{
  const {files,deps}=fixture(),result=await runBackupPlan({...deps,now:t})
- const name=result.saved[0],bundle=parseBundle(files.get(name)),entry=bundle.categories.settings
+ const name=result.saved[0],bundle=parseBundle(files.get(name)),entry=bundle.categories.chat
  const inner=JSON.parse(await gunzipText(base64ToBytes(entry.data)))
  inner.manifest.sections.local.sha256='0'.repeat(64)
  entry.data=bytesToBase64(await gzipText(JSON.stringify(inner)))
  files.set(name,JSON.stringify(bundle))
  assert.equal(await verifyCompleteBackupFile(name,deps.read),'corrupt')
- await assert.rejects(decodeBundleCategory(bundle,'settings'),/完整性校验失败/)
+ await assert.rejects(decodeBundleCategory(bundle,'chat'),/完整性校验失败/)
 })

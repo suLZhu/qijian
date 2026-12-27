@@ -872,6 +872,7 @@ final class SystemBridge {
     // String+byte[] 双份形态进 Java 堆。旧 saveBackup/readBackup 整串
     // 方法保留兼容旧 JS，但内部同样分块写、读只许小文件。
     private static final String BACKUP_DIR_NAME = "栖间";
+    private static final String POOL_DIR_NAME = "图片";
     private static final long BACKUP_SESSION_TTL_MS = 15 * 60 * 1000L;
     private static final int BACKUP_READ_CHUNK_BYTES = 384 * 1024;
     private static final int BACKUP_WRITE_CHUNK_MAX_CHARS = 2 * 1024 * 1024;
@@ -890,6 +891,7 @@ final class SystemBridge {
         OutputStream out;
         long bytes;
         boolean finished;
+        boolean pool;
         BackupWriteSession(String id, String name) { this.id = id; this.name = name; }
     }
 
@@ -900,16 +902,20 @@ final class SystemBridge {
         InputStream in;
         long bytes;
         boolean finished;
+        boolean pool;
         BackupReadSession(String id, String name) { this.id = id; this.name = name; }
     }
 
-    private Uri findBackup(String name) throws Exception {
+    private Uri findBackup(String name) throws Exception { return findInBackupDir(name, null); }
+    private Uri findPoolFile(String name) throws Exception { return findInBackupDir(name, POOL_DIR_NAME); }
+    private Uri findInBackupDir(String name, String subDir) throws Exception {
         if (Build.VERSION.SDK_INT < 29) return null;
         ContentResolver resolver = ctx().getContentResolver();
         String[] projection = { MediaStore.MediaColumns._ID };
         String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
             + MediaStore.MediaColumns.RELATIVE_PATH + "=?";
-        String[] args = { name, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME + "/" };
+        String[] args = { name, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME
+            + (subDir == null ? "/" : "/" + subDir + "/") };
         try (Cursor cursor = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args, null)) {
             if (cursor == null) throw new Exception("无法确认备份目录");
             if (cursor.moveToFirst()) {
@@ -1138,7 +1144,7 @@ final class SystemBridge {
                 }
                 Log.i("AiHome:gen", "backup_saved name=" + name + " bytes=" + session.bytes);
                 return new JSONObject().put("ok", true).put("name", name).put("bytes", session.bytes)
-                    .put("path", "下载/" + BACKUP_DIR_NAME + "/" + name).toString();
+                    .put("path", "下载/" + BACKUP_DIR_NAME + "/" + (session.pool ? POOL_DIR_NAME + "/" : "") + name).toString();
             } catch (Throwable e) {
                 boolean cleanupHandled = deletePendingBackup(session);
                 return backupErrorJson(e, cleanupHandled);
@@ -1365,6 +1371,235 @@ final class SystemBridge {
             } else {
                 File file = new File(backupDir(), name);
                 if (!file.exists()) throw new java.io.FileNotFoundException("找不到备份文件");
+                if (!file.delete() || file.exists()) throw new java.io.IOException("删除失败");
+            }
+            return new JSONObject().put("ok", true).toString();
+        } catch (Throwable e) {
+            return backupErrorJson(e, true);
+        }
+    }
+
+
+    // ── 图片池：下载/栖间/图片/ 二进制分块，.nomedia 不进相册 ──
+    // 文件名只认 <sha256>.<ext> / .nomedia / .pending-*，防路径穿越。
+    // 同哈希已存在直接报 exists 不重写（去重增量）；写入走
+    // IS_PENDING=1，commit 才可见，中断由会话超时清理 pending 行。
+    private File poolDir() {
+        File dir = new File(backupDir(), POOL_DIR_NAME);
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+    private static boolean safePoolName(String name) {
+        return name != null && (name.equals(".nomedia")
+            || name.matches("[a-f0-9]{64}\\.[a-z0-9]{2,4}")
+            || name.matches("\\.pending-[A-Za-z0-9-]{8,80}"));
+    }
+    private static String poolMime(String name, String mime) {
+        if (mime != null && mime.matches("[a-z]+/[a-z0-9.+-]+")) return mime;
+        if (name.endsWith(".jpg")) return "image/jpeg";
+        if (name.endsWith(".png")) return "image/png";
+        if (name.endsWith(".webp")) return "image/webp";
+        if (name.endsWith(".gif")) return "image/gif";
+        if (name.endsWith(".mp3")) return "audio/mpeg";
+        if (name.endsWith(".m4a")) return "audio/mp4";
+        if (name.endsWith(".wav")) return "audio/wav";
+        if (name.endsWith(".ogg")) return "audio/ogg";
+        return "application/octet-stream";
+    }
+
+    @JavascriptInterface
+    public String ensurePoolNomedia() {
+        try {
+            if (findPoolFile(".nomedia") != null
+                || (Build.VERSION.SDK_INT < 29 && new File(poolDir(), ".nomedia").exists()))
+                return new JSONObject().put("ok", true).put("exists", true).toString();
+            JSONObject begin = new JSONObject(savePoolBegin(".nomedia", "application/octet-stream", 0));
+            if (!begin.optBoolean("ok")) return begin.toString();
+            if (begin.optBoolean("exists"))
+                return new JSONObject().put("ok", true).put("exists", true).toString();
+            return savePoolCommit(begin.getString("id"));
+        } catch (Throwable e) {
+            return backupErrorJson(e, true);
+        }
+    }
+
+    @JavascriptInterface
+    public String savePoolBegin(String filename, String mime, long expectedBytes) {
+        BackupWriteSession session = null;
+        try {
+            sweepExpiredBackupSessions();
+            String name = filename == null ? "" : filename.trim();
+            if (!safePoolName(name)) return backupErrorJson("invalid", "图片池文件名无效", true);
+            if (backupWriteSessions.size() >= 4)
+                return backupErrorJson("session", "写入会话过多，请稍后重试", true);
+            checkBackupSpace(expectedBytes);
+            // 同哈希已存在：去重跳过，不覆盖。
+            if (Build.VERSION.SDK_INT >= 29) {
+                if (findPoolFile(name) != null)
+                    return new JSONObject().put("ok", true).put("exists", true).put("name", name).toString();
+            } else if (new File(poolDir(), name).exists()) {
+                return new JSONObject().put("ok", true).put("exists", true).put("name", name).toString();
+            }
+            session = new BackupWriteSession(java.util.UUID.randomUUID().toString(), name);
+            session.pool = true;
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentResolver resolver = ctx().getContentResolver();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, poolMime(name, mime));
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME + "/" + POOL_DIR_NAME);
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                session.uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (session.uri == null) throw new java.io.IOException("无法创建图片池文件");
+                OutputStream raw = resolver.openOutputStream(session.uri);
+                if (raw == null) throw new java.io.IOException("无法写入图片池文件");
+                session.out = new java.io.BufferedOutputStream(raw, 65536);
+            } else {
+                File file = new File(poolDir(), name);
+                if (!file.createNewFile())
+                    return new JSONObject().put("ok", true).put("exists", true).put("name", name).toString();
+                session.file = file;
+                session.out = new java.io.BufferedOutputStream(new FileOutputStream(file), 65536);
+            }
+            backupWriteSessions.put(session.id, session);
+            return new JSONObject().put("ok", true).put("id", session.id).put("name", name).toString();
+        } catch (Throwable e) {
+            boolean cleanupHandled = session == null || deletePendingBackup(session);
+            return backupErrorJson(e, cleanupHandled);
+        }
+    }
+
+    @JavascriptInterface
+    public String savePoolChunk(String id, String base64Chunk) {
+        BackupWriteSession session = id == null ? null : backupWriteSessions.get(id);
+        if (session == null || !session.pool) return backupErrorJson("session", "图片池写入会话已失效", false);
+        synchronized (session) {
+            if (session.finished) return backupErrorJson("session", "图片池写入会话已结束", true);
+            try {
+                byte[] bytes = android.util.Base64.decode(base64Chunk == null ? "" : base64Chunk,
+                    android.util.Base64.NO_WRAP);
+                if (bytes.length > 2 * 1024 * 1024)
+                    throw new IllegalArgumentException("图片池分块过大：" + bytes.length);
+                session.out.write(bytes);
+                session.bytes += bytes.length;
+                return new JSONObject().put("ok", true).put("bytes", session.bytes).toString();
+            } catch (Throwable e) {
+                session.finished = true;
+                backupWriteSessions.remove(session.id, session);
+                boolean cleanupHandled = deletePendingBackup(session);
+                return backupErrorJson(e, cleanupHandled);
+            }
+        }
+    }
+
+    @JavascriptInterface
+    public String savePoolCommit(String id) {
+        BackupWriteSession session = id == null ? null : backupWriteSessions.get(id);
+        if (session == null || !session.pool) return backupErrorJson("session", "图片池写入会话已失效", false);
+        return saveBackupCommit(id);
+    }
+
+    @JavascriptInterface
+    public String savePoolAbort(String id) {
+        BackupWriteSession session = id == null ? null : backupWriteSessions.get(id);
+        if (session != null && !session.pool) return backupErrorJson("session", "图片池写入会话已失效", false);
+        return saveBackupAbort(id);
+    }
+
+    @JavascriptInterface
+    public String listPool() {
+        JSONArray files = new JSONArray();
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentResolver resolver = ctx().getContentResolver();
+                String[] projection = { MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED };
+                String selection = MediaStore.MediaColumns.RELATIVE_PATH + "=?";
+                String[] args = { Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME + "/" + POOL_DIR_NAME + "/" };
+                try (Cursor cursor = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args,
+                    MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
+                    if (cursor == null) throw new Exception("图片池目录查询无结果，无法确认现有文件");
+                    while (cursor.moveToNext()) {
+                        String name = cursor.getString(0);
+                        if (name == null) continue;
+                        files.put(new JSONObject().put("name", name)
+                            .put("size", cursor.getLong(1))
+                            .put("modifiedAt", cursor.getLong(2) * 1000L));
+                    }
+                }
+            } else {
+                File[] list = poolDir().listFiles();
+                if (list == null) throw new Exception("无法读取图片池目录");
+                for (File file : list) {
+                    if (!file.isFile()) continue;
+                    files.put(new JSONObject().put("name", file.getName())
+                        .put("size", file.length()).put("modifiedAt", file.lastModified()));
+                }
+            }
+            return new JSONObject().put("ok", true).put("files", files).toString();
+        } catch (Throwable e) {
+            try {
+                return new JSONObject().put("ok", false).put("errorCode", backupErrorCode(e))
+                    .put("error", e.getMessage() == null ? "读取失败" : e.getMessage()).put("files", files).toString();
+            } catch (Throwable ignored) { return "{\"ok\":false,\"files\":[]}"; }
+        }
+    }
+
+    private InputStream openPoolInput(String name) throws Exception {
+        if (Build.VERSION.SDK_INT >= 29) {
+            Uri uri = findPoolFile(name);
+            if (uri == null) throw new java.io.FileNotFoundException("找不到图片池文件");
+            InputStream in = ctx().getContentResolver().openInputStream(uri);
+            if (in == null) throw new java.io.IOException("无法读取图片池文件");
+            return new java.io.BufferedInputStream(in, 65536);
+        }
+        return new java.io.BufferedInputStream(new FileInputStream(new File(poolDir(), name)), 65536);
+    }
+
+    @JavascriptInterface
+    public String readPoolBegin(String filename) {
+        BackupReadSession session = null;
+        try {
+            sweepExpiredBackupSessions();
+            String name = filename == null ? "" : filename.trim();
+            if (!safePoolName(name)) return backupErrorJson("invalid", "图片池文件名无效", true);
+            if (backupReadSessions.size() >= 4)
+                return backupErrorJson("session", "读取会话过多，请稍后重试", true);
+            session = new BackupReadSession(java.util.UUID.randomUUID().toString(), name);
+            session.pool = true;
+            session.in = openPoolInput(name);
+            backupReadSessions.put(session.id, session);
+            return new JSONObject().put("ok", true).put("id", session.id).put("name", name).toString();
+        } catch (Throwable e) {
+            if (session != null) { closeQuietly(session.in); session.in = null; }
+            return backupErrorJson(e, true);
+        }
+    }
+
+    @JavascriptInterface
+    public String readPoolChunk(String id) {
+        BackupReadSession session = id == null ? null : backupReadSessions.get(id);
+        if (session == null || !session.pool) return backupErrorJson("session", "图片池读取会话已失效", true);
+        return readBackupChunk(id);
+    }
+
+    @JavascriptInterface
+    public String readPoolEnd(String id) { return readBackupEnd(id); }
+
+    @JavascriptInterface
+    public String deletePool(String filename) {
+        try {
+            String name = filename == null ? "" : filename.trim();
+            if (!safePoolName(name)) return backupErrorJson("invalid", "图片池文件名无效", true);
+            if (Build.VERSION.SDK_INT >= 29) {
+                Uri uri = findPoolFile(name);
+                if (uri == null) throw new java.io.FileNotFoundException("找不到图片池文件");
+                if (ctx().getContentResolver().delete(uri, null, null) <= 0)
+                    throw new java.io.IOException("删除失败（未删除任何文件）");
+                if (findPoolFile(name) != null) throw new java.io.IOException("删除后文件仍在");
+            } else {
+                File file = new File(poolDir(), name);
+                if (!file.exists()) throw new java.io.FileNotFoundException("找不到图片池文件");
                 if (!file.delete() || file.exists()) throw new java.io.IOException("删除失败");
             }
             return new JSONObject().put("ok", true).toString();

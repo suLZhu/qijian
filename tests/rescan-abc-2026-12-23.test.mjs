@@ -243,6 +243,8 @@ test('深探 残留 journal：普通备份拒绝，恢复前保险可存混合�
   const name = await savePreRestoreBackup([], {
     storage: s, buildOptions: stubs,
     available: () => true,
+    list: () => [...files.keys()].map(name => ({ name, size: 1, modifiedAt: 1 })),
+    pool: { list: () => [], ensureNomedia: () => ({ ok: true }), save: () => ({ ok: true }), read: () => ({ ok: false }), remove: () => true },
     save: (n, content) => { files.set(n, content); return { ok: true, name: n } },
     read: n => ({ ok: true, content: files.get(n) }),
     remove: n => files.delete(n),

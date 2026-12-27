@@ -105,8 +105,9 @@ test('密钥不进备份：MCP token/headers 剥除，死绑定键不收',()=>{
   const backup=collectBackupLocal(storage,'full')
   assert.ok(!JSON.stringify(backup).includes('SECRET'))
   assert.ok(!('ai-home.mcpConnections' in backup))
-  assert.deepEqual(JSON.parse(backup['ai-home.chatPool']),{worldIds:['w']})
-  assert.deepEqual(JSON.parse(backup['ai-home.bindings']),{a:{modelProfileId:'m',keyId:''}})
+  assert.ok(!('ai-home.chatPool' in backup),'设置类不进瘦包')
+  assert.ok(!('ai-home.bindings' in backup),'模型绑定不进瘦包')
+  assert.ok(!('ai-home.local.mcp' in backup),'MCP 不进瘦包')
 })
 
 test('语音/生图常驻可达：闲聊轮次也在手边，不被意图词卡',()=>{

@@ -223,24 +223,24 @@ test('P1 固定目录退役：梦记/情绪/相册恢复照常落盘且不再写
 })
 
 test('P1 备份收集原子：收集期间变化重收集，持续变化拒绝出包', async () => {
-  const storage = resetAll(memStorage({ 'ai-home.theme': 'paper' }))
+  const storage = resetAll(memStorage({ 'ai-home.conversations': 'paper' }))
   let calls = 0
   const payload = await buildBackupPayload('full', ['a'], {
     storage, localMode: true,
     collectMemorySnapshot: async () => {
       calls++
-      if (calls === 1) storage.setItem('ai-home.theme', 'night') // 收集期间并发写
+      if (calls === 1) storage.setItem('ai-home.conversations', 'night') // 收集期间并发写
       return { memories: [], emotions: [] }
     },
-    collectIndexed: async () => ({}),
+    collectIndexed: async () => ({}), collectAlbum: async () => ({rows:[],assets:[]}),
   })
   assert.equal(calls, 2, '变化后整份重收集一次')
-  assert.equal(payload.data.local['ai-home.theme'], 'night', '备份是同一代数据')
+  assert.equal(payload.data.local['ai-home.conversations'], 'night', '备份是同一代数据')
   let n = 0
   await assert.rejects(buildBackupPayload('full', ['a'], {
     storage, localMode: true,
-    collectMemorySnapshot: async () => { storage.setItem('ai-home.theme', 't' + (++n)); return { memories: [], emotions: [] } },
-    collectIndexed: async () => ({}),
+    collectMemorySnapshot: async () => { storage.setItem('ai-home.conversations', 't' + (++n)); return { memories: [], emotions: [] } },
+    collectIndexed: async () => ({}), collectAlbum: async () => ({rows:[],assets:[]}),
   }), /持续变化|拼代/)
 })
 

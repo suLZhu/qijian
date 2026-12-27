@@ -1,17 +1,20 @@
 import {CHAT_KEYS, GROUP_CHAT_KEY_PREFIX, GROUP_REPLY_KEY_PREFIX, currentGroupChat, currentLargeChats, largeChatEnabled, largeChatGroupWarmupError, readChatStorage, warmupLargeChats} from './largeChatStore.mjs'
 import {overlayIdbBackupLocal, heavyLocalEntries, warmupIdbState} from './idbStateStore.mjs'
-import {exportAlbumSnapshot} from './albumStore.mjs'
+import {exportAlbumIndex, exportAlbumSnapshot, readAlbumAssetBytes} from './albumStore.mjs'
 import { exportEmotionMemorySnapshot } from './emotionStore.mjs'
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
-import {apiFetch, isLocalMode} from './apiBase.mjs'
-import {backupKind, collectBackupLocal, cropBackupLocalToKind, makeBackupEnvelope, backupFileName, isWholeBackupKey} from './backups.mjs'
+import {isLocalMode} from './apiBase.mjs'
+import {backupKind, collectBackupLocal, collectLegacyWholeLocal, cropBackupLocalToKind, makeBackupEnvelope, backupFileName, ROSTER_SOURCE_KEYS} from './backups.mjs'
 import {isAssistantBackupKind, scopeAssistantBackup, scopedChatAssetIds} from './backupAssistant.mjs'
 import {collectBackupIndexed} from './backupIndexed.mjs'
-import {backupFilesAvailable, saveBackupFile, readBackupFile, listBackupFiles, deleteBackupFile} from './nativeSystem.mjs'
+import {backupFilesAvailable, saveBackupFile, readBackupFile, listBackupFiles, listBackupFilesStrict, deleteBackupFile, nativePoolOps} from './nativeSystem.mjs'
 import {attachBackupManifest, verifyBackupManifest} from './backupManifest.mjs'
 import {parseBackup} from './backups.mjs'
 import {isRestoreWriteGateActive, isRestoreCommittedAwaitingReload, restoreCommittedError, leftoverRestoreJournal, restoreJournalError, restoreWriteGateError} from './restoreWriteGate.mjs'
 import {createChunkedHasher, createValueHashCache, hashTextSync, noteFingerprintScan} from './fingerprintHash.mjs'
+import { buildRoster, collectSecretValues, extractEmbeddedMedia, redactSecretValues, slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS } from './backupSlim.mjs'
+import { readPoolKnownIndex, syncMediaPool, writePoolKnownIndex } from './backupPool.mjs'
+import { buildBundle, saveVerifiedBackupFile, splitFullPayload } from './backupPlan.mjs'
 
 // 指纹成本（scan77 P1-12）：全量哈希口径不变，重复扫描靠精确值
 // 缓存（逐字相等才复用）+ 分片 yield + 在飞去重控成本。缓存按
@@ -25,131 +28,146 @@ function fingerprintCacheFor(storage) {
   return cache
 }
 
-const MAX_SERVER_ATTACHMENT_BYTES = 36 * 1024 * 1024
-async function collectServerAttachments(fetchApi, ids) {
-  if (ids?.size === 0) return []
-  const response = await fetchApi('/api/backups/attachments', {credentials:'include'})
-  if (!response.ok) throw new Error('服务器不支持附件备份，请更新服务器后重试')
-  const list = await response.json()
-  if (list?.version !== 1 || !Array.isArray(list.attachments)) throw new Error('服务器附件列表无效')
-  let total = 0
-  const records = []
-  for (const item of list.attachments) {
-    if (ids && !ids.has(item?.id)) continue
-    if (!item || !/^[0-9a-f-]{36}$/i.test(item.id) || !Number.isSafeInteger(item.size) || item.size <= 0 || !/^[0-9a-f]{64}$/.test(item.sha256 || '')) throw new Error('服务器附件信息无效')
-    total += item.size
-    if (total > MAX_SERVER_ATTACHMENT_BYTES) throw new Error('服务器附件超过单次备份上限，请先备份服务器数据库')
-    const file = await fetchApi('/api/attachments/' + encodeURIComponent(item.id), {credentials:'include'})
-    if (!file.ok) throw new Error('服务器附件读取失败，备份未保存')
-    const bytes = new Uint8Array(await file.arrayBuffer())
-    if (bytes.length !== item.size) throw new Error('服务器附件长度不一致，备份未保存')
-    if (!globalThis.crypto?.subtle) throw new Error('当前环境无法校验服务器附件，请使用安全连接')
-    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x=>x.toString(16).padStart(2,'0')).join('')
-    if (hash !== item.sha256) throw new Error('服务器附件校验失败，备份未保存')
-    let binary = ''
-    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
-    records.push({...item, data:btoa(binary)})
-  }
-  return records
-}
-
-// 手动备份的数据收集（自动备份走 backupPlan 按时间计划，更新不触发备份），读取失败即终止，不生成缺项的成功备份。
+// 瘦身收集（2026-12-27）：只收集聊天文字+记忆白名单键、名册最小
+// 身份、相册索引、附件引用；内嵌图片/语音抽成池引用。模型/世界书/
+// MCP/主题/设置不收集，密钥值出现在哪都剥除。服务器模式新收集已
+// 删（拍板I，就本地已定），旧服务器包跨模式恢复保留。
 async function collectBackupPayloadOnce(kindId, people, options = {}) {
   const kind = backupKind(kindId)
   if (!kind) throw new Error('未知备份类型')
+  if (kind.exportDisabled)
+    throw new Error('「' + kind.label + '」已停用新备份：按瘦身设计不备模型/世界书/MCP 与密钥，换手机时重填；旧备份文件仍可恢复')
   const storage = options.storage || localStorage
-  const fetchApi = options.fetchApi || apiFetch
   const localMode = options.localMode ?? isLocalMode()
+  if (!localMode)
+    throw new Error('服务器模式已停用新备份收集（栖间就本地）；旧服务器备份仍可跨模式恢复，新备份请在本机模式存')
   const selected = options.assistant
   if (selected && (!isAssistantBackupKind(kindId) || !(people || []).includes(selected.id))) throw new Error('请先选择有效的助手')
-  async function readLocal(){
-    const local=collectBackupLocal(storage,kindId)
-    // 冷热分离后大字段在 IndexedDB：导出时叠回完整快照与大镜像键，
-    // 备份文件格式与迁移前 100% 同构。读取失败即终止，不出缺项备份。
-    // 记忆分项同样叠镜像（接缝 P1-4）：旧记忆镜像 spill 到 IDB 后
-    // 只读 localStorage 会静默缺项；快照里的 core/身份分片也靠
-    // overlay 叠回完整快照再裁。按助手记忆备份走同一收集路。
-    if(localMode&&(kindId==='full'||kindId==='world'||kindId==='chat'||kindId==='memory')) await overlayIdbBackupLocal(local,storage,{allowLeftoverJournal:!!options.allowLeftoverJournal})
-    // overlay 叠的是全部重镜像+完整快照：分项（世界书/聊天/记忆）裁回本类，
-    // 文件不夹带其他类明文（完整备份不裁）。
-    if(kindId==='world'||kindId==='chat'||kindId==='memory'){
-      const cropped=cropBackupLocalToKind(local,kindId)
-      for(const key of Object.keys(local)) if(!Object.hasOwn(cropped,key)) delete local[key]
-      Object.assign(local,cropped)
+  async function readLocal() {
+    const local = collectBackupLocal(storage, kindId)
+    if (kindId === 'full' || kindId === 'chat' || kindId === 'memory')
+      await overlayIdbBackupLocal(local, storage, { allowLeftoverJournal: !!options.allowLeftoverJournal })
+    if (kindId === 'chat' || kindId === 'memory') {
+      const cropped = cropBackupLocalToKind(local, kindId)
+      for (const key of Object.keys(local)) if (!Object.hasOwn(cropped, key)) delete local[key]
+      Object.assign(local, cropped)
     }
-    if((kindId==='chat'||kindId==='full')&&storage===globalThis.localStorage){
-      // 专库不可用且未迁移时走 legacy 键导出，不因预热失败丢备份；
-      // 已迁移（indexed）时预热失败必须拒绝出缺项备份。
-      await warmupLargeChats().catch(error=>{if(largeChatEnabled(storage))throw error})
-      // 群聊记录损坏被隔离时专库无群聊可投影：拒绝出缺群聊的备份。
-      if(largeChatGroupWarmupError())throw largeChatGroupWarmupError()
-      if(largeChatEnabled(storage)){
-        // The conversation list is complete. Do not duplicate the active thread in the backup.
-        for(const key of CHAT_KEYS) local[key]=key==='ai-home.messages'?'{}':readChatStorage(key,storage)
+    if ((kindId === 'chat' || kindId === 'full') && storage === globalThis.localStorage) {
+      await warmupLargeChats().catch(error => { if (largeChatEnabled(storage)) throw error })
+      if (largeChatGroupWarmupError()) throw largeChatGroupWarmupError()
+      if (largeChatEnabled(storage)) {
+        for (const key of CHAT_KEYS) local[key] = key === 'ai-home.messages' ? '{}' : readChatStorage(key, storage)
       }
-      // 群聊在专库：投影回同构 legacy 键导出，旧备份恢复路径不变；
-      // 专库无群聊记录时保留 overlay 的 legacy 群聊键（迁移前兼容）。
-      const group=currentGroupChat()
-      if(group){
-        for(const key of Object.keys(local))
-          if(key.startsWith(GROUP_CHAT_KEY_PREFIX)||key.startsWith(GROUP_REPLY_KEY_PREFIX))delete local[key]
-        const legacyGroupKey=group.legacyGroupKey||JSON.stringify([...(group.memberIds||[])].sort())
-        local[GROUP_CHAT_KEY_PREFIX+legacyGroupKey]=JSON.stringify(group.messages)
-        if(group.replyPrefs)local[GROUP_REPLY_KEY_PREFIX+legacyGroupKey]=JSON.stringify(group.replyPrefs)
+      const group = currentGroupChat()
+      if (group) {
+        for (const key of Object.keys(local))
+          if (key.startsWith(GROUP_CHAT_KEY_PREFIX) || key.startsWith(GROUP_REPLY_KEY_PREFIX)) delete local[key]
+        const legacyGroupKey = group.legacyGroupKey || JSON.stringify([...(group.memberIds || [])].sort())
+        local[GROUP_CHAT_KEY_PREFIX + legacyGroupKey] = JSON.stringify(group.messages)
+        if (group.replyPrefs) local[GROUP_REPLY_KEY_PREFIX + legacyGroupKey] = JSON.stringify(group.replyPrefs)
       }
     }
-    return local
+    // 快照只抽本类字段补镜像缺失 + 名册来源，随后整键删（删9不重复进包）
+    const roster = buildRoster(local)
+    let snapshot = null
+    try { snapshot = JSON.parse(local['ai-home.local.state'] || 'null') } catch { snapshot = null }
+    if (snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)) {
+      const mirrorOf = { conversations: 'ai-home.conversations', messages: 'ai-home.messages',
+        activeConversationIds: 'ai-home.activeConversationIds', memory: 'ai-home.memory',
+        memoryEntries: 'ai-home.memoryEntries', identityCard: 'ai-home.identityCard' }
+      for (const [field, category] of Object.entries(SLIM_SNAPSHOT_FIELDS)) {
+        if (kindId !== 'full' && category !== kindId) continue
+        if (field === 'memoryCore' && snapshot.memoryCore && typeof snapshot.memoryCore === 'object')
+          for (const [person, core] of Object.entries(snapshot.memoryCore))
+            if (local['ai-home.memoryCore.' + person] === undefined)
+              local['ai-home.memoryCore.' + person] = typeof core === 'string' ? core : JSON.stringify(core)
+        const mirror = mirrorOf[field]
+        if (mirror && local[mirror] === undefined && snapshot[field] !== undefined)
+          local[mirror] = JSON.stringify(snapshot[field])
+      }
+    }
+    for (const key of ROSTER_SOURCE_KEYS) delete local[key]
+    // 白名单外键一律不进包（overlay 叠回的重镜像也在此过滤）
+    for (const key of Object.keys(local)) {
+      const category = slimCategoryOfKey(key)
+      if (!category || (kindId !== 'full' && category !== kindId)) delete local[key]
+    }
+    return { local, roster }
   }
-  const chatLocal = selected && kindId === 'chat' ? await readLocal() : undefined
-  const ids = chatLocal ? scopedChatAssetIds(chatLocal,selected.id) : undefined
-  const server = {}
-  if (!localMode && kind.serverKeys) {
-    const response = await fetchApi('/api/keys', {credentials:'include'})
-    if (!response.ok) throw new Error('服务器 API Key 读取失败，备份未保存')
-    const data = await response.json()
-    if (!data?.keys || typeof data.keys !== 'object' || Array.isArray(data.keys)) throw new Error('服务器 API Key 数据无效，备份未保存')
-    server.keys = data.keys
-  }
-  if (!localMode && kindId === 'full') {
-    const response = await fetchApi('/api/backups/records', {credentials:'include'})
-    if (!response.ok) throw new Error('服务器不支持任务备份，请更新服务器后重试')
-    const records = await response.json()
-    if (records?.version !== 1 || !records.tables || ['scheduled_tasks'].some(key => !Array.isArray(records.tables[key]))) throw new Error('服务器记录备份数据无效')
-    server.records = records
-  }
-  if (!localMode && kind.serverMcp) {
-    const response = await fetchApi('/api/backups/mcp', {credentials:'include'})
-    if (!response.ok) throw new Error('服务器不支持 MCP 完整备份，请更新服务器后重试')
-    const mcp = await response.json()
-    if (mcp?.version !== 1 || !Array.isArray(mcp.services) || !Array.isArray(mcp.bindings)) throw new Error('服务器 MCP 备份数据无效')
-    server.mcp = {...mcp,services:mcp.services.map(svc=>({...svc,credentials:{token:'',headers:{}}}))}
-  }
-  if (!localMode && (kindId === 'full' || kindId === 'chat')) server.attachments = await collectServerAttachments(fetchApi,ids)
-  if (new TextEncoder().encode(JSON.stringify(server)).length > 60 * 1024 * 1024) throw new Error('服务器数据超过单次恢复上限，请先备份服务器数据库')
-  const local = chatLocal ?? await readLocal()
+  const { local, roster } = await readLocal()
+  const ids = selected && kindId === 'chat' ? scopedChatAssetIds(local, selected.id) : undefined
   let emotionStates, dreaming, memoryTombstones
   if (kind.serverMemory) {
     delete local[LEGACY_MEMORY_KEY]
-    if (localMode) {
-      const snapshot = await (options.collectMemorySnapshot || exportEmotionMemorySnapshot)()
-      emotionStates = snapshot.emotions
-      dreaming = snapshot.dreams
-      memoryTombstones = snapshot.tombstones || []
-    }
+    const snapshot = await (options.collectMemorySnapshot || exportEmotionMemorySnapshot)()
+    emotionStates = snapshot.emotions
+    dreaming = snapshot.dreams
+    memoryTombstones = snapshot.tombstones || []
   }
-  const payload = makeBackupEnvelope(kindId, local, server)
-  payload.data.storageMode = localMode ? 'local' : 'server'
-  if (kindId === 'full' || kindId === 'chat') payload.data.indexed = await (options.collectIndexed || collectBackupIndexed)(kindId,undefined,ids)
-  // 相册随普通完整/记忆备份走（行+原件）；收集失败直接抛错拒绝出包，
-  // 不生成缺相册却自称完整的备份。旧备份没有 albums 段，恢复时不动相册。
-  if (kindId === 'full' || kindId === 'memory')
-    payload.data.albums = await (options.collectAlbum || exportAlbumSnapshot)()
+  // 内嵌媒体抽池 + 密钥值剥除（聊天里引用了 Key 也剥）
+  const secretValues = collectSecretValues(storage)
+  const extracted = await extractEmbeddedMedia(local)
+  const cleanLocal = {}
+  for (const [key, value] of Object.entries(extracted.local))
+    cleanLocal[key] = redactSecretValues(value, secretValues).text
+  const rosterExtracted = await extractEmbeddedMedia({
+    roster: JSON.stringify(roster),
+  })
+  const cleanRoster = JSON.parse(redactSecretValues(rosterExtracted.local.roster, secretValues).text)
+  const descriptors = [...extracted.media, ...rosterExtracted.media]
+    .map(row => ({ kind: 'embedded', hash: row.hash, mime: row.mime, size: row.size, bytes: row.bytes, label: '内嵌图片/语音' }))
+  const payload = makeBackupEnvelope(kindId, cleanLocal, {})
+  payload.data.storageMode = 'local'
+  payload.data.slim = 1
+  payload.data.roster = cleanRoster
+  if (kindId === 'full' || kindId === 'chat') {
+    const collected = options.collectIndexed
+      ? await options.collectIndexed(kindId, undefined, ids)
+      : await collectBackupIndexed(kindId, undefined, ids)
+    // 旧注入形状（直接 indexed）兼容测试替身
+    if (collected && collected.indexed) {
+      payload.data.indexed = collected.indexed
+      descriptors.push(...(collected.descriptors || []))
+    } else payload.data.indexed = collected
+    if (payload.data.indexed) delete payload.data.indexed.customAssets // 主题素材不进瘦包
+  }
+  if (kindId === 'full' || kindId === 'memory') {
+    const albums = await (options.collectAlbum || exportAlbumIndex)()
+    payload.data.albums = albums
+    for (const row of albums.rows || [])
+      descriptors.push({
+        kind: 'album', hash: row.digest, mime: row.mime, size: row.bytes,
+        label: '相册照片 ' + (row.note || row.date || row.id),
+        loadBytes: () => (options.readAlbumBytes || readAlbumAssetBytes)(row),
+      })
+  }
   if (dreaming !== undefined) payload.data.dreaming = dreaming
   if (memoryTombstones !== undefined) payload.data.memoryTombstones = memoryTombstones
   if (emotionStates !== undefined) payload.data.emotionStates = emotionStates
-  const scoped = selected ? scopeAssistantBackup(payload,kindId,selected.id,{exporting:true,name:selected.name}) : payload
-  // 完整性清单最后附（按助手裁剪之后），恢复前逐段校验。
+  const scoped = selected ? scopeAssistantBackup(payload, kindId, selected.id, { exporting: true, name: selected.name }) : payload
+  scoped.__mediaDescriptors = descriptors
+  // 清单在池同步补齐 mediaIndex 后由写路重附；这里先附一份供
+  // 直接序列化分项时校验，写路同步后必须 re-attach（见 syncSlimPayloadMedia）。
   return attachBackupManifest(scoped)
+}
+
+// 池同步 + mediaIndex 注入 + 清单重附：所有瘦写路共用（并3）。
+export async function syncSlimPayloadMedia(payload, pool, { storage, onProgress } = {}) {
+  if (payload?.data?.slim !== 1) return null
+  const descriptors = payload.__mediaDescriptors || []
+  const result = await syncMediaPool(descriptors, pool, {
+    known: storage ? readPoolKnownIndex(storage) : {},
+    onProgress,
+  })
+  if (storage) writePoolKnownIndex(storage, result.known)
+  payload.data.mediaIndex = result.index
+  const hashById = new Map(result.index.filter(row => row.id).map(row => [row.id, row.hash]))
+  for (const row of payload.data.indexed?.attachments || [])
+    if (!row.pool && hashById.has(row.id)) { row.pool = hashById.get(row.id); row.sha256 = row.pool }
+  delete payload.__mediaDescriptors
+  delete payload.manifest
+  await attachBackupManifest(payload)
+  return result
 }
 
 // 备份收集原子（P1）：收集跨 local/镜像/聊天/记忆/附件/相册多
@@ -172,12 +190,14 @@ export async function localCollectStamp(storage) {
     for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k) keys.push(k) }
     keys.sort()
     for (const key of keys) {
-      if (!isWholeBackupKey(key)) continue
+      if (!slimCategoryOfKey(key)) continue
       const value = storage.getItem(key) || ''
       parts.push(key + ':' + value.length + ':' + (await cache.hash('local:' + key, value)).toString(36))
     }
-    for (const [key, value] of heavyLocalEntries().sort((a, b) => a[0].localeCompare(b[0])))
+    for (const [key, value] of heavyLocalEntries().sort((a, b) => a[0].localeCompare(b[0]))) {
+      if (!slimCategoryOfKey(key)) continue
       parts.push('heavy:' + key + ':' + value.length + ':' + (await cache.hash('heavy:' + key, value)).toString(36))
+    }
     const group = currentGroupChat()
     if (group) parts.push('group:'+group.id+':'+(await cache.hash('group:'+group.id, JSON.stringify(group.messages))).toString(36))
     const chats = currentLargeChats()?.conversations
@@ -202,11 +222,7 @@ export async function buildBackupPayload(kindId, people, options = {}) {
     if (!options.allowLeftoverJournal && leftoverRestoreJournal(storage)) throw restoreJournalError('备份收集')
   }
   assertReadableGeneration()
-  if (!localMode) {
-    const result = await collectBackupPayloadOnce(kindId, people, options)
-    assertReadableGeneration()
-    return result
-  }
+  if (!localMode) throw new Error('服务器模式已停用新备份收集（栖间就本地）；旧服务器备份仍可跨模式恢复，新备份请在本机模式存')
   // allowLeftoverJournal 只给恢复前保险备份：存当前混合状态原样，
   // 文件名另标「恢复未完成保险」，不冒充干净恢复点。普通备份/
   // 自动备份仍拒绝，不把拼代状态当正常备份轮换掉好恢复点。
@@ -226,57 +242,61 @@ export async function buildBackupPayload(kindId, people, options = {}) {
   }
 }
 
-// 写一份整体备份并读回校验（内容一致 + 完整性清单），失败抛错不留假成功。
-// 文件名带随机唯一后缀，永不覆盖已有恢复点；写入/校验失败时清掉本次
-// 残文件（不能冒充保险备份），已有备份一份不动。
-async function saveVerifiedFullBackup(people, label, action, options = {}) {
-  if (!(options.available || backupFilesAvailable)()) throw new Error('本机备份服务不可用，已取消' + action)
-  let payload = await (options.build || buildBackupPayload)('full', people, options.buildOptions)
-  if (options.requiredState?.conversations && payload.data?.local?.['ai-home.conversations'] !== JSON.stringify(options.requiredState.conversations)) throw new Error('最新聊天尚未保存到本机，已取消' + action + '，请稍后重试')
-  if (options.verify && !options.verify()) throw new Error('备份期间数据发生变化，已取消' + action + '，请重试')
-  // 紧凑序列化（恢复前保险/手动整体不 pretty）：pretty 在 212MB 级
-  // 白白多出三成体积与峰值。旧 pretty 文件照常可恢复，格式同构。
-  const content = JSON.stringify(payload)
-  payload = null // 串已成，payload 对象引用放掉再过分块桥
-  const unique = globalThis.crypto?.randomUUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2))
-  const name = backupFileName('full').replace(/\.json$/, '-' + label + '-' + unique + '.json')
-  const removePartial = target => { try { (options.remove || deleteBackupFile)(target) } catch { /* 残文件清理失败不掩盖原错误 */ } }
-  const saved = (options.save || saveBackupFile)(name, content)
-  if (!saved?.ok) {
-    if (!saved?.collision&&saved?.errorCode!=='collision'&&!saved?.cleanupHandled) removePartial(name)
-    const failure = new Error((saved?.error ? saved.error + '，' : label + '备份写入失败，') + '已取消' + action + '，已有备份未动')
-    if (saved?.errorCode) failure.errorCode = saved.errorCode
-    throw failure
-  }
-  const actualName = saved.name || name
-  try {
-    const read = (options.read || readBackupFile)(actualName)
-    if (!read?.ok || read.content !== content) {
-      const failure = new Error(label + '备份校验失败' + (read?.error ? '：' + read.error : '') + '，已取消' + action + '，已有备份未动')
-      if (read?.errorCode) failure.errorCode = read.errorCode
-      throw failure
-    }
-    // 完整性清单再验一遍（真实备份必带清单；无清单的旧形状只做内容一致校验）。
-    let parsed = null
-    try { parsed = parseBackup(read.content) } catch { parsed = null }
-    if (parsed?.manifest) await verifyBackupManifest(parsed)
-    if (options.verify && !options.verify()) throw new Error('备份期间数据发生变化，已取消' + action + '，请重试')
-  } catch (error) {
-    removePartial(actualName)
-    throw error
-  }
-  return actualName
-}
 
-// 恢复前保险：覆盖恢复前先把当前整体数据存一份并校验，存不好就不恢复。
+// 恢复前保险（修2）：保险范围与恢复范围对齐。恢复瘦包/聊天/记忆
+// 用瘦保险（聊天文字+记忆+图片池同步）；恢复旧整体包（会覆盖
+// 设置/模型/世界书/Key）用旧整体保险，能救回被覆盖的范围——
+// 这份保险含密钥，文件名明示、备份中心可手动清理、永不自动删。
+// 存不好就不恢复；异名写+回读校验，失败清残文件、旧份不动。
 export async function savePreRestoreBackup(people, options = {}) {
   const storage = options.storage || globalThis.localStorage
   const leftover = leftoverRestoreJournal(storage)
-  return saveVerifiedFullBackup(people, leftover ? '恢复未完成保险' : '恢复前保险', '恢复',
-    { ...options, buildOptions: { ...options.buildOptions, storage, allowLeftoverJournal: true } })
+  const label = leftover ? '恢复未完成保险' : '恢复前保险'
+  if (!(options.available || backupFilesAvailable)()) throw new Error('本机备份服务不可用，已取消恢复')
+  const unique = globalThis.crypto?.randomUUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2))
+  const name = backupFileName('full').replace(/\.json$/, '-' + label + '-' + unique + '.json')
+  const deps = {
+    list: options.list || listBackupFilesStrict,
+    save: options.save || saveBackupFile,
+    read: options.read || readBackupFile,
+    remove: options.remove || deleteBackupFile,
+  }
+  if (options.scope === 'full') {
+    // 旧整体保险：整键收集+附件/相册原件内嵌（旧形状），只为救回
+    // 旧包覆盖的设置/Key；普通新备份永不走这里。
+    const local = collectLegacyWholeLocal(storage)
+    if (storage === globalThis.localStorage)
+      await overlayIdbBackupLocal(local, storage, { allowLeftoverJournal: true })
+    const payload = makeBackupEnvelope('full', local, {})
+    payload.data.storageMode = 'local'
+    const { exportLocalAttachments } = await import('./localBackend.mjs')
+    const { prepareBackupAttachments } = await import('./backupAttachments.mjs')
+    const attachments = await (options.collectLegacyAttachments || exportLocalAttachments)()
+    payload.data.indexed = (await prepareBackupAttachments('chat', { attachments }, null, true)).indexed
+    payload.data.albums = await (options.collectLegacyAlbum || exportAlbumSnapshot)()
+    const snapshot = await (options.collectMemorySnapshot || exportEmotionMemorySnapshot)()
+    payload.data.dreaming = snapshot.dreams
+    payload.data.memoryTombstones = snapshot.tombstones || []
+    payload.data.emotionStates = snapshot.emotions
+    await attachBackupManifest(payload)
+    const content = JSON.stringify(payload)
+    try {
+      return await saveVerifiedBackupFile({ name, content, ...deps,
+        validate: async text => { const parsed = parseBackup(text); if (parsed?.manifest) await verifyBackupManifest(parsed) } })
+    } catch (error) { throw new Error('恢复前保险没存好，已取消恢复：' + String(error?.message || error), { cause: error }) }
+  }
+  const payload = await (options.build || buildBackupPayload)('full', people,
+    { ...options.buildOptions, storage, allowLeftoverJournal: true })
+  if (options.requiredState?.conversations && payload.data?.local?.['ai-home.conversations'] !== JSON.stringify(options.requiredState.conversations))
+    throw new Error('最新聊天尚未保存到本机，已取消恢复，请稍后重试')
+  if (options.verify && !options.verify()) throw new Error('备份期间数据发生变化，已取消恢复，请重试')
+  await syncSlimPayloadMedia(payload, options.pool || nativePoolOps(), { storage })
+  const content = await buildBundle({ mode: 'manual', categories: splitFullPayload(payload), slim: true })
+  try { return await saveVerifiedBackupFile({ name, content, ...deps }) }
+  catch (error) { throw new Error('恢复前保险没存好，已取消恢复：' + String(error?.message || error), { cause: error }) }
 }
 
-// 每日指纹：实际备份键完整内容哈希、spill 镜像键、聊天消息指纹、
+// 每日指纹（瘦身后）：只看聊天文字+记忆白名单键、聊天专库、附件元数据、
 // 记忆库各表内容哈希。旧版只看记忆 4 表条数：改记忆正文/确认画像/
 // 梦记/相册这类纯记忆库编辑条数不变，指纹盲区最长约 7 天（到周全量）。
 // 现在各表逐行哈希备份字段（正文/状态/时间/向量，不含 blob 本体，
@@ -364,7 +384,7 @@ async function cheapBackupFingerprintOnce(storage) {
     for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k) keys.push(k) }
     keys.sort()
     for (const key of keys) {
-      if (!isWholeBackupKey(key)) continue
+      if (!slimCategoryOfKey(key)) continue
       const value = storage.getItem(key) || ''
       parts.push(key + ':' + value.length + ':' + (await cache.hash('local:' + key, value)).toString(36))
     }
@@ -375,8 +395,10 @@ async function cheapBackupFingerprintOnce(storage) {
     if (storage === globalThis.localStorage) {
       const status = await warmupIdbState(storage)
       if (status && status.backupSafe === false) return ''
-      for (const [key, value] of heavyLocalEntries().sort((a, b) => a[0].localeCompare(b[0])))
+      for (const [key, value] of heavyLocalEntries().sort((a, b) => a[0].localeCompare(b[0]))) {
+        if (!slimCategoryOfKey(key)) continue
         parts.push('heavy:' + key + ':' + value.length + ':' + (await cache.hash('heavy:' + key, value)).toString(36))
+      }
     }
   } catch { return '' }
   try {

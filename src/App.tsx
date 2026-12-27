@@ -847,13 +847,15 @@ export default function App() {
           people:assistantsRef.current.map(a=>a.id),storage:localStorage,
           available:native.backupFilesAvailable,list:native.listBackupFilesStrict,
           save:native.saveBackupFile,read:native.readBackupFile,remove:native.deleteBackupFile,
-          build:buildBackupPayload,fingerprint:isLocalMode()?()=>cheapBackupFingerprint(localStorage):undefined,
+          build:buildBackupPayload,fingerprint:isLocalMode()?()=>cheapBackupFingerprint(localStorage):undefined,pool:native.nativePoolOps(),
         })
         if(result.saved.length||result.pruned?.length)bootLog('auto-backup',JSON.stringify(result))
         if(result.warning)recordUserNotice(result.warning,'备份')
       }catch(error){
         bootLog('auto-backup-failed',String((error as Error)?.message||error))
         const notice=(error as any)?.notice
+        // 失败弹窗同时进诊断（修12），不只弹一次就无处可查。
+        recordUserNotice('自动备份失败：'+String((error as Error)?.message||'未知')+(notice?'；'+String(notice):''),'备份')
         if(notice)void alertDialog(String(notice)+'\n\n原因：'+String((error as Error)?.message||'未知').slice(0,600),'备份提醒')
       }finally{running=false;if(recheckOnVisible){recheckOnVisible=false;if(!cancelled&&!document.hidden)check()}}
     })() }

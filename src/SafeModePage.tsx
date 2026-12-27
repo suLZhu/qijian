@@ -6,8 +6,9 @@ import './StartupErrorBoundary.css'
 import { isLocalMode } from './apiBase.mjs'
 import { backupFutureVersion, localKeysForRestore, parseBackup, backupFileName, BACKUP_DIR_LABEL } from './backups.mjs'
 import { attachBackupManifest, verifyBackupManifest } from './backupManifest.mjs'
-import { bundleModeFromName, decodeBundle, isCompleteBackupName, isCompleteBundleCategories, mergeCategoryPayloads, parseBundle, saveVerifiedBackupFile } from './backupPlan.mjs'
+import { buildBundle, bundleModeFromName, decodeBundle, isCompleteBackupName, isCompleteBundleCategories, mergeCategoryPayloads, parseBundle, runBackupPlan, splitFullPayload } from './backupPlan.mjs'
 import { buildBackupPayload, savePreRestoreBackup } from './backupService.mjs'
+import { resolveSlimRestore } from './backupPool.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from './backupRestore.mjs'
 import { applyBackupIndexed } from './backupIndexed.mjs'
 import { prepareBackupAttachments } from './backupAttachments.mjs'
@@ -16,7 +17,7 @@ import { prepareBackupMcp } from './backupMcp.mjs'
 import { snapshotTierFromName, SNAPSHOT_TIERS } from './autoSnapshot.mjs'
 import { exitSafeMode, lastCrash, safeModeState } from './safeMode.mjs'
 import { abandonRestoreJournal, restoreJournalStatus } from './restoreWriteGate.mjs'
-import { backupFilesAvailable, deleteBackupFile, listBackupFiles, listBackupFilesStrict, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
+import { backupFilesAvailable, deleteBackupFile, listBackupFiles, listBackupFilesStrict, nativePoolOps, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
 import { chooseDialog, confirmDialog } from './uiDialog'
 import { vectorStore } from './vectorRecall.mjs'
@@ -83,23 +84,26 @@ export default function SafeModePage() {
     if (busy) return
     setBusy('export'); setError(''); setMessage('')
     try {
-      const payload = await buildBackupPayload('full', peopleIds())
-      const content = JSON.stringify(payload) // 紧凑序列化：大备份不 pretty 白涨体积
-      const name = backupFileName('full')
       if (native) {
-        const savedName = await saveVerifiedBackupFile({
-          name, content, list: listBackupFilesStrict, save: saveBackupFile,
-          read: readBackupFile, remove: deleteBackupFile,
-          validate: async (text: string) => { const parsed = parseBackup(text); if (parsed?.manifest) await verifyBackupManifest(parsed) },
+        const result = await runBackupPlan({
+          people: peopleIds(), storage: localStorage,
+          available: backupFilesAvailable, list: listBackupFilesStrict,
+          save: saveBackupFile, read: readBackupFile, remove: deleteBackupFile,
+          build: buildBackupPayload, forceMode: 'manual', pool: nativePoolOps(),
         })
-        setMessage('已保存到 ' + BACKUP_DIR_LABEL + savedName)
+        if (!result.saved.length) throw new Error('没有生成已校验的备份')
+        setMessage('已保存聊天文字+记忆到 ' + BACKUP_DIR_LABEL + result.saved[0] + '，图片在图片池。')
         setFiles(completeFiles())
       } else {
+        const payload = await buildBackupPayload('full', peopleIds())
+        delete payload.__mediaDescriptors
+        const content = await buildBundle({ mode: 'manual', categories: splitFullPayload(payload), slim: true })
+        const name = backupFileName('full')
         const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }))
         const anchor = document.createElement('a')
         anchor.href = url; anchor.download = name; anchor.click()
         URL.revokeObjectURL(url)
-        setMessage('已交给浏览器下载：' + name)
+        setMessage('已交给浏览器下载：' + name + '。注意图片在图片池里，这个文件只有文字和引用。')
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '导出失败')
@@ -117,11 +121,22 @@ export default function SafeModePage() {
       const future = backupFutureVersion(String(read.content || ''))
       if (future) throw new Error('不支持此版本的备份文件：来自更新版本的栖间（备份版本 ' + future + '），请先升级栖间，未修改本机数据')
       const bundle = parseBundle(String(read.content || ''))
-      if (bundle && !isCompleteBundleCategories(bundle.categories))
-        throw new Error('这份束文件分类不齐（每日增量），不是完整恢复点，安全模式不恢复；请正常打开后在备份中心恢复本次变化。')
-      const payload = bundle
+      if (bundle && !isCompleteBundleCategories(bundle.categories, bundle.slim === 1))
+        throw new Error('这份束文件分类不齐（每日文字），不是完整恢复点，安全模式不恢复；请正常打开后在备份中心恢复本次变化。')
+      let payload = bundle
         ? await attachBackupManifest(mergeCategoryPayloads(await decodeBundle(bundle)))
         : parseBackup(String(read.content || ''))
+      const slim = payload.data?.slim === 1
+      let slimResolved: any = null
+      if (slim) {
+        const currentLocal: Record<string, string> = {}
+        for (const key of ['ai-home.assistants', 'ai-home.characters', 'ai-home.userSettings']) {
+          const value = localStorage.getItem(key)
+          if (typeof value === 'string') currentLocal[key] = value
+        }
+        slimResolved = await resolveSlimRestore(payload, native ? nativePoolOps() : null, { currentLocal })
+        payload = slimResolved.payload
+      }
       if (payload.kind !== 'full') throw new Error('安全模式只恢复完整备份，这份是分项备份。')
       const integrity = await verifyBackupManifest(payload)
       const converted = prepareBackupMcp(prepareBackupStorage(payload, 'full', localKeysForRestore(payload, 'full'), true), 'full', true)
@@ -130,7 +145,7 @@ export default function SafeModePage() {
       delete local[LEGACY_MEMORY_KEY]
       const replaceable = !converted.crossMode && payload.data?.albums !== undefined
         && payload.data?.dreaming !== undefined && payload.data?.emotionStates !== undefined
-        && payload.data?.indexed !== undefined && typeof local['ai-home.local.state'] === 'string'
+        && payload.data?.indexed !== undefined && (slim || typeof local['ai-home.local.state'] === 'string')
       const message = '用「' + file.name + '」恢复全部助手与全局数据？\n'
         + (replaceable
           ? '两种方式：\n· 并集恢复（推荐）：备份内容合并进来，备份之后新建的保留。\n· 回到那一天：以这份备份为准，备份之后新建的会被删掉。'
@@ -145,7 +160,7 @@ export default function SafeModePage() {
         if (choice !== 'merge' && choice !== 'replace') return
         restoreMode = choice
       } else if (!await confirmDialog({ title: '恢复备份', message, confirmLabel: '恢复', danger: true })) return
-      await savePreRestoreBackup(peopleIds())
+      await savePreRestoreBackup(peopleIds(), { scope: slim ? 'slim' : 'full' })
       const prepared = await prepareBackupAttachments('full', payload.data?.indexed, converted.server, true)
       await executeBackupRestore({
         storage: localStorage,
@@ -153,6 +168,8 @@ export default function SafeModePage() {
         mode: restoreMode,
         // 段落齐全的整份恢复才清残留 journal；旧备份缺段=partial 不洗白。
         restoreScope: replaceable ? 'full' : 'partial',
+        slim,
+        keepAlbumKeys: slimResolved?.keepAlbumKeys || [],
         clearVectors: restoreMode === 'replace' ? () => vectorStore().clearAll() : undefined,
         markPending: needsRestoredSnapshotSync(local, 'full', true, converted.crossMode),
         memoryBackup,
@@ -162,10 +179,10 @@ export default function SafeModePage() {
         emotionBackup: payload.data?.emotionStates,
         albumBackup: payload.data?.albums,
         useIndexedChats: true,
-        applyIndexed: () => applyBackupIndexed('full', prepared.indexed, undefined, { replace: restoreMode === 'replace' }),
+        applyIndexed: () => applyBackupIndexed('full', prepared.indexed, undefined, { replace: restoreMode === 'replace', keepAttachmentIds: slimResolved?.keepAttachmentIds || [] }),
         syncServer: async () => {},
       })
-      setMessage('已恢复' + (integrity.verified ? '（完整性清单校验通过）' : '（旧备份无清单，未校验）') + '，正在正常打开…')
+      setMessage('已恢复' + (integrity.verified ? '（完整性清单校验通过）' : '（旧备份无清单，未校验）') + (slimResolved?.missing?.length ? '；图片池缺 ' + slimResolved.missing.length + ' 张图，文字已恢复' : '') + '，正在正常打开…')
       exitSafeMode(localStorage)
       window.setTimeout(() => window.location.reload(), 800)
     } catch (err) {
@@ -187,7 +204,7 @@ export default function SafeModePage() {
     </>}
     <div className="startup-error-actions">
       <button type="button" onClick={() => { exitSafeMode(localStorage); window.location.reload() }}>正常打开</button>
-      <button type="button" disabled={!!busy} onClick={() => void exportBackup()}>{busy === 'export' ? '导出中…' : '导出整体备份'}</button>
+      <button type="button" disabled={!!busy} onClick={() => void exportBackup()}>{busy === 'export' ? '导出中…' : '导出聊天+记忆备份'}</button>
       <button type="button" onClick={() => void navigator.clipboard?.writeText('栖间安全模式错误：' + (crash?.message || reason || '') + '\n' + (crash?.stack || '')).catch(() => {})}>复制错误</button>
     </div>
     {native && files.length > 0 && <>

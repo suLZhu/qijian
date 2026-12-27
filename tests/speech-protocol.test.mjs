@@ -123,8 +123,8 @@ test('官方密钥不进入整体备份或从备份覆盖', async()=>{
   const settings='ai-home.media.audio'
   const storage=fakeStorage({[key]:'local-secret',[settings]:'{"provider":"elevenlabs"}'})
   const exported=collectBackupLocal(storage,'full')
-  assert.deepEqual(Object.keys(exported),[settings])
-  assert.deepEqual(Object.keys(localKeysForRestore({app:'qijian',kind:'full',data:{local:{...exported,[key]:'untrusted-key'}}},'full')),[settings])
+  assert.deepEqual(Object.keys(exported),[],'语音设置与密钥都不进瘦包')
+  assert.deepEqual(Object.keys(localKeysForRestore({app:'qijian',kind:'full',data:{local:{...exported,[key]:'untrusted-key',[settings]:'{"provider":"elevenlabs"}'}}},'full')),[settings],'旧包恢复设置照常、密钥键被滤')
 })
 
 test('已保存音色按语音供应商隔离，包含当前手填的默认音色',async()=>{

@@ -57,13 +57,19 @@ test('旧 localStorage 数据自动迁移至 IndexedDB：大字段迁出、轻�
   // GET /api/state 合并返回与旧结构 100% 同构。
   const got = await (await localHandle('/api/state')).json()
   assert.deepEqual(got.state, legacy)
-  // 备份导出叠回完整快照字符串，格式不变。
+  // 瘦备份：聊天/记忆镜像+名册随包，快照整键/主题/世界书不进。
   const payload = await buildBackupPayload('full', ['assistant-yanweixi'], {
     localMode: true,
     collectMemorySnapshot: async () => ({ memories: [], emotions: [] }),
     collectIndexed: async () => ({}),
+    collectAlbum: async () => ({ rows: [], assets: [] }),
   })
-  assert.deepEqual(JSON.parse(payload.data.local[STATE_KEY]), legacy)
+  assert.equal(payload.data.slim, 1)
+  assert.deepEqual(JSON.parse(payload.data.local['ai-home.conversations']), legacy.conversations)
+  assert.deepEqual(JSON.parse(payload.data.local['ai-home.memoryEntries']), legacy.memoryEntries)
+  assert.equal(payload.data.roster.assistants[0].name, '晏未晞')
+  assert.equal(payload.data.local[STATE_KEY], undefined)
+  assert.ok(!JSON.stringify(payload.data.local).includes('世界书'))
   assert.equal(payload.data.local[STATE_MARKER_KEY], undefined)
 })
 
