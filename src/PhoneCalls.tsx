@@ -102,7 +102,7 @@ export function PhoneCallOverlay({call,name,avatar,now,theme,onAccept,onClose,on
       <button type="button" className="phone-call-primary" onClick={onAccept}><IconPhone size={16}/>接听</button>
     </div></>:native?<NativePhonePanel id={call.id} name={name} avatar={avatarRef} themeRoot={ref}
       onTurn={onTurn} onClose={onClose} onConnected={onConnected} onStopped={onStopped} onRestore={()=>setExpanded(true)}/>
-      :<VoiceCall autoStart realtimeAsr={realtimeAsr} onTurn={onTurn} onClose={onClose} onConnected={onConnected} onStopped={onStopped}/>}
+      :<VoiceCall autoStart assistantId={call.assistantId} realtimeAsr={realtimeAsr} onTurn={onTurn} onClose={onClose} onConnected={onConnected} onStopped={onStopped}/>}
   </dialog>
   {!expanded&&<button type="button" className="phone-call-mini assistant-theme-scope" style={theme} aria-label={'返回 '+name+' 的通话'} onClick={()=>setExpanded(true)}>
     <span className="phone-call-avatar" aria-hidden="true">{avatar}</span><time>{duration}</time>

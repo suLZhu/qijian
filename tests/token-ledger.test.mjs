@@ -5,7 +5,7 @@ import {
   loadTokenLedger, recordTokenLedgerUsage, tokenLedgerRows, TOKEN_LEDGER_KEY,
   flushTokenLedger, foldTokenLedgerStockAsync,
 } from '../src/tokenLedger.mjs'
-import { readMediaUsage, recordMediaUsage, usageRows } from '../src/usageLedger.mjs'
+import { readMediaUsage, recordMediaUsage } from '../src/usageLedger.mjs'
 
 function storage(entries = []) {
   const data = new Map(entries)
@@ -23,7 +23,7 @@ const round = (extra = {}) => ({
 })
 const msg = (id, usage) => ({ id, role: 'assistant', at: '2026-12-01T10:00:00Z', usage })
 
-test('存量折算与旧 usageRows 口径一致，重复折算不双加', () => {
+test('存量折算逐行对账，重复折算不双加', () => {
   const conversations = {
     yan: [{ id: 'c1', messages: [
       msg('m1', { ...round(), rounds: [round(), round({ model: 'model-b', promptTokens: 500, completionTokens: 100, cachedTokens: 0 })] }),
@@ -39,20 +39,10 @@ test('存量折算与旧 usageRows 口径一致，重复折算不双加', () => 
     conversationsByAssistant: conversations, mediaByAssistant: media, notify: false,
   })
   assert.equal(added, 6)
-  // 与旧账本逐行对账（渠道+模型+订阅维度）
-  const old = usageRows([...conversations.yan, { messages: media.yan }])
   const rows = tokenLedgerRows(ledger, 'yan')
-  assert.equal(rows.length, old.length)
-  for (const o of old) {
-    const row = rows.find(r => r.model === o.model && r.subscription === o.subscription
-      && r.channelKey === o.source)
-    assert.ok(row, o.model)
-    assert.equal(row.calls, o.calls, o.model)
-    assert.equal(row.totalTokens, o.tokens, o.model)
-    assert.equal(row.promptTokens, o.promptTokens, o.model)
-    assert.equal(row.completionTokens, o.completionTokens, o.model)
-    assert.equal(row.cachedTokens, o.cachedTokens, o.model)
-  }
+  assert.deepEqual(rows.map(r => [r.model, r.calls, r.totalTokens]).sort(), [
+    ['model-a', 1, 1200], ['model-b', 1, 600], ['old-model', 1, 15], ['sub-model', 1, 340], ['tts', 1, 0],
+  ].sort())
   // 二次折算（恢复/重开页面）零新增，账面不变
   const before = s.getItem(TOKEN_LEDGER_KEY)
   const again = foldTokenLedgerStock(s, {

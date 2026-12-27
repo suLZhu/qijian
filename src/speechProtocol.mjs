@@ -329,14 +329,14 @@ async function synthesizeConfiguredSpeechInner({vendors=[],text:rawText,assistan
     if(!decoded.size) throw new Error('ElevenLabs 未返回音频')
     const audio=await generatedVoiceFile(decoded)
     signal?.throwIfAborted()
-    return {audio,text,model,vendorId:'elevenlabs',vendor:'ElevenLabs'}
+    return {audio,text,model,vendorId:'elevenlabs',vendor:'ElevenLabs',sourceType:'credits',endpoint}
   }
   const vendor=config.source==='independent'
     ?{id:'speech-custom',name:'独立语音接口',endpoint:config.endpoint,keys:[{value:getKey(),enabled:true}]}
     :vendors.find(v=>v?.id===config.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
   const audio=await postCompatibleSpeech({vendor,config:{...config,voice:voiceOverride||config.voice},text,signal,fetchImpl})
   signal?.throwIfAborted()
-  return {audio,text,model:config.model,vendorId:vendor.id,vendor:vendor.name||vendor.id}
+  return {audio,text,model:config.model,vendorId:vendor.id,vendor:vendor.name||vendor.id,sourceType:config.source==='independent'?'independent':'vendor',endpoint:vendor.endpoint||''}
 }
 
 const voiceFormats = new Map([

@@ -49,7 +49,7 @@ export function ImageSettingsForm({vendors,allVendors,subscriptions,aggregates=[
     setBusy(true);setResult('');setDimensions('');setNotice('正在生成…')
     try{
       const result=await generateConfiguredImage(prompt,sources,controller.signal,cfg,attempt=>{
-        if(assistantId)try{recordMediaUsage(localStorage,assistantId,{at:new Date().toISOString(),model:attempt.model,vendorId:attempt.vendorId,vendor:attempt.vendorName,site:usageSite(attempt.endpoint||''),subscription:false,failed:!attempt.ok,trial:true})}catch{}
+        if(assistantId)try{recordMediaUsage(localStorage,assistantId,{at:new Date().toISOString(),model:attempt.model,vendorId:attempt.vendorId,vendor:attempt.vendorName,site:attempt.subscription?'':usageSite(attempt.endpoint||''),subscription:!!attempt.subscription,sourceType:attempt.sourceType,kind:'image',ok:attempt.ok!==false,failed:attempt.ok===false,status:attempt.status||undefined,trial:true})}catch{}
       })
       if(active.current!==controller)return
       setResult('data:'+result.mime+';base64,'+result.base64)

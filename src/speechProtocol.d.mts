@@ -49,5 +49,5 @@ export declare function synthesizeConfiguredSpeech(options:{
   elevenLabsApiKey?:string
   storage?:Storage
   timeoutMs?:number
-}):Promise<{audio:Blob;text:string;model:string;vendorId:string;vendor:string}>
+}):Promise<{audio:Blob;text:string;model:string;vendorId:string;vendor:string;sourceType:string;endpoint:string}>
 export declare function generatedVoiceFile(audio: Blob): Promise<File>

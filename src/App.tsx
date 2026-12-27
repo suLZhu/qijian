@@ -75,6 +75,7 @@ import {loadChatInjection,type ChatInjectionPrefs} from './chatInjectionPrefs.mj
 const MediaSettings = lazy(() => import('./MediaSettings').then(module => ({ default: module.MediaSettings })))
 import { readWeatherContext } from './weatherContext.mjs'
 import { recordMediaUsage, requestUsageSource, usageSite, type LedgerRound } from './usageLedger.mjs'
+import { noteBackgroundBudget } from './backgroundBudget.mjs'
 import { recordTokenLedgerUsage } from './tokenLedger.mjs'
 import { ERROR_LOG_EVENT, formatErrorEntry, loadErrorLog, recordUserNotice, type ErrorLogEntry } from './safeMode.mjs'
 import { knownStoredShapeOk, preserveCorruptRawOk } from './corruptBackup.mjs'
@@ -771,9 +772,33 @@ export default function App() {
   const [vendors, setVendors] = useState<Vendor[]>(() => reconcileSubscriptionVendors(
     normalizeVendors(read<unknown>(VENDORS_KEY, null)),
     normalizeSubscriptions(read<unknown>(SUBSCRIPTION_STORAGE_KEY, []))))
+  // 生图每次真尝试一完成就入账（补27/修46）：成功也记，后面保存
+  // 失败/会话已删/中止不再漏记；订阅生图带 subscription 标记。
   const recordFailedImageAttempt=(target:string)=>(attempt:any)=>{
-    if(attempt?.ok)return
-    try{recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:attempt.model,vendorId:attempt.vendorId,vendor:attempt.vendorName,site:usageSite(attempt.endpoint||''),subscription:false,failed:true})}catch{}
+    try{recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:attempt.model,vendorId:attempt.vendorId,vendor:attempt.vendorName,site:attempt.subscription?'':usageSite(attempt.endpoint||''),subscription:!!attempt.subscription,sourceType:attempt.sourceType,kind:'image',ok:attempt.ok!==false,failed:attempt.ok===false,status:attempt.status||undefined})}catch{}
+  }
+  // 语音合成一返回就入账（补27/修46），再做保存/中止检查。
+  const recordVoiceUsage=(target:string,result:any)=>{
+    try{recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:result.model,vendorId:result.vendorId,vendor:result.vendor,site:result.endpoint?usageSite(result.endpoint):'',subscription:false,sourceType:result.sourceType,kind:'voice',ok:true})}catch{}
+  }
+  // 向量用量入账（补27/28）：有实报记实报，没有只记估算并标明；
+  // 索引批次按 batch 里各人条数比例拆估算，不串助手不重复。
+  const recordVectorUsage=(person:string,trigger:string)=>(info:any,batch?:any[])=>{
+    const write=(who:string,share:number)=>{
+      const usage=info?.usage
+      const prompt=usage?.prompt_tokens??usage?.input_tokens
+      try{recordMediaUsage(localStorage,who,{at:new Date().toISOString(),model:info?.model||'',site:info?.endpoint?usageSite(info.endpoint):'',
+        subscription:false,kind:'vector',trigger,ok:info?.ok!==false,failed:info?.ok===false,status:info?.status||undefined,
+        promptTokens:prompt!==undefined?Math.round(prompt*share):undefined,
+        completionTokens:usage?.completion_tokens??usage?.output_tokens,
+        estimatedTokens:prompt===undefined&&info?.estimatedTokens?Math.max(1,Math.round(info.estimatedTokens*share)):undefined})
+        noteBackgroundBudget(localStorage,who)}catch{}
+    }
+    if(batch?.length){
+      const counts=new Map<string,number>()
+      for(const item of batch)counts.set(item.person||person,(counts.get(item.person||person)||0)+1)
+      for(const [who,count] of counts)write(who,count/batch.length)
+    }else write(person,1)
   }
   function synthesizeForAssistant(assistantId:Person,text:string,signal?:AbortSignal) {
     return synthesizeConfiguredSpeech({vendors,text,assistantId,signal})
@@ -2171,10 +2196,17 @@ export default function App() {
   async function transcribeForAssistant(target:string,file:File,signal?:AbortSignal){
     const source=recognitionRoute(target)
     if(!source)throw Error('请先在「模型管理 → 听觉」配置该助手的语音识别。')
-    const result=await recognizeAudio({...source,file,signal})
-    signal?.throwIfAborted()
+    let result
+    try{result=await recognizeAudio({...source,file,signal})}
+    catch(error){
+      // 识别已发出但失败也入账（补27），Token 未知不冒充 0。
+      try{recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:source.config.model,vendorId:source.vendor.id,vendor:source.vendor.name,site:usageSite(source.vendor.endpoint),
+        subscription:false,kind:'hearing',ok:false,failed:true})}catch{}
+      throw error
+    }
     recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:source.config.model,vendorId:source.vendor.id,vendor:source.vendor.name,site:usageSite(source.vendor.endpoint),
-      subscription:false,promptTokens:result.usage?.prompt_tokens,completionTokens:result.usage?.completion_tokens})
+      subscription:false,kind:'hearing',ok:true,promptTokens:result.usage?.prompt_tokens,completionTokens:result.usage?.completion_tokens})
+    signal?.throwIfAborted()
     return result.text.trim().slice(0,2000)
   }
 
@@ -2528,7 +2560,7 @@ export default function App() {
         const online=navigator.onLine!==false
         const usable=resolved.target&&online&&canVectorizeQuery(recallQuery)?resolved.target:null
         const [queryVector,rows]=await Promise.all([
-          usable?settleWithin(embedQuery(usable,recallQuery).catch(()=>null),800,null):Promise.resolve(null),
+          usable?settleWithin(embedQuery(usable,recallQuery,undefined,recordVectorUsage(target,'向量嵌入')).catch(()=>null),800,null):Promise.resolve(null),
           resolved.target?settleWithin(vectorStore().getAll(target).catch(()=>[]),500,[]):Promise.resolve([]),
         ])
         preVector={target:resolved.target,source:resolved.source,reason:resolved.reason||(!online?'断网降级关键词':!canVectorizeQuery(recallQuery)?'查询含敏感词不外发':''),queryVector,modelKey:vectorModelKey(resolved.target),rows}
@@ -2685,12 +2717,12 @@ export default function App() {
           // 消息 desired 是全部会话的全量集，权威同步可清已删消息向量。
           if(preVector?.target&&navigator.onLine!==false&&!privateTurn)void syncVectorIndex({person:target,kinds:['message'],authoritative:true,
             desired:messageVectorItems({person:target,conversations:conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),allow:allowHistorySource,model:preVector.modelKey}),
-            indexer:sharedVectorIndexer(preVector.target)}).catch(()=>{})
+            indexer:sharedVectorIndexer(preVector.target,undefined,recordVectorUsage(target,'向量索引'))}).catch(()=>{})
           const preRetrieval=await settleWithin(runHistoryPreRetrieval({index:historyIndex,text,recent:recallSafeHistory.slice(-6),now:historyClock,timeZone:injection.timeZone,excludeIds:visibleIds,
             queryVector:preVector?.queryVector||null,messageRows:preVector?.rows||[],model:preVector?.modelKey||'',
             semanticIncomplete:!!preVector?.target&&!preVector?.queryVector,
             // reranker 外发门：查询含敏感词整批不发（rerankDocuments 内再查候选原文）。
-            rerank:preVector?.target?.rerankUrl&&navigator.onLine!==false&&canVectorizeQuery(text)?(docs:string[])=>rerankDocuments(preVector.target,text,docs):null}),1600,null)
+            rerank:preVector?.target?.rerankUrl&&navigator.onLine!==false&&canVectorizeQuery(text)?(docs:string[])=>rerankDocuments(preVector.target,text,docs,undefined,recordVectorUsage(target,'向量重排')):null}),1600,null)
           // 超时降级关键词路是「没查完」不是「查不到」：标记 incomplete，
           // 明确问旧事时注入状态说明，不许把未完成说成不存在。
           historyPre=preRetrieval||{...historyPreflight(historyIndex,text,recallSafeHistory.slice(-6),{now:historyClock,timeZone:injection.timeZone,excludeIds:visibleIds}),
@@ -3269,7 +3301,6 @@ export default function App() {
                 imageSent=true
                 generatedImageAssetId=attachment.assetId
                 markConversationDirty()
-                recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:result.model,vendorId:result.vendor.id,vendor:result.vendor.name,site:result.account?'':usageSite(result.vendor.endpoint),subscription:!!result.account})
               }
               resultContent=JSON.stringify({ok:true,imageAttached:!stageAttachments,staged:stageAttachments||undefined,assetId:generatedImageAssetId||undefined,
                 note:generatedImageAssetId?(stageAttachments?'图已生成，将随本轮汇报一起发进聊天（投递闸关闭或校验不过则本次不发）；正文汇报照常写，不要因为发图就空着。想留住这张，可以紧接着用 private_album operation=save assetId='+generatedImageAssetId+' 存进你的相册；不想存就不用管，系统不会自动存。':'图已发进聊天。想留住这张，可以紧接着用 private_album operation=save assetId='+generatedImageAssetId+' 存进你的相册（写不写说明由你）；不想存就不用管，系统不会自动存。'):undefined})
@@ -3282,7 +3313,9 @@ export default function App() {
                 const spoken=cleanVoiceToolText(args.text,{filterDirections:readAssistantSpeechSettings(target).settings.filterDirections!==false})
                 if(!spoken)throw Error('语音需要 1–2000 字口语台词')
                 voiceFallback=spoken
-                const {audio,text:voiceTranscript,model,vendorId,vendor}=await synthesizeForAssistant(target,spoken,abortController.signal)
+                const voiceResult=await synthesizeForAssistant(target,spoken,abortController.signal)
+                recordVoiceUsage(target,voiceResult)
+                const {audio,text:voiceTranscript}=voiceResult
                 const file=await generatedVoiceFile(audio)
                 abortController.signal.throwIfAborted()
                 const attachment=await readChatAttachment(file,abortController.signal)
@@ -3291,7 +3324,6 @@ export default function App() {
                 voicePending=false
                 if(stageAttachments)stagedAttachments.push({...attachment,dataUrl:undefined,voiceTranscript})
                 else updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'',attachments:[...(m.attachments||[]),{...attachment,dataUrl:undefined,voiceTranscript}]}:m),sendConversationId)
-                try{recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model,vendorId,vendor,subscription:false})}catch{/* A saved voice message remains sent if accounting is unavailable. */}
                 resultContent=JSON.stringify(stageAttachments?{ok:true,staged:true,message:'语音已合成，将随本轮汇报一起发进聊天（投递闸关闭或校验不过则本次不发）；正文汇报照常写，不要因为发语音就空着'}:{ok:true})
               }
             }else if(call.function.name==='plan_note'){
@@ -3625,7 +3657,7 @@ export default function App() {
       const preflightMs=Math.max(0,Math.round(preflightFinishedAt-requestStartedAt))
       const firstTokenMs=firstTokenAt?Math.max(0,Math.round(firstTokenAt-upstreamStartedAt)):undefined
       const streamMs=firstTokenAt?Math.max(0,Math.round(performance.now()-firstTokenAt)):undefined
-      const finalUsage:TokenUsage|undefined=usageRounds.length?{...usageTotals,rounds:usageRounds,ledgerId:crypto.randomUUID(),ledgerRunId:options.agent?.id,model:usageRounds.at(-1)?.model,at:new Date().toISOString(),elapsedMs,preflightMs,firstTokenMs,streamMs,tokensPerSecond:completionTokens&&streamMs?Math.round(completionTokens/(streamMs/1000)*10)/10:undefined}:undefined
+      const finalUsage:TokenUsage|undefined=usageRounds.length?{...usageTotals,rounds:usageRounds,ledgerId:options.agent?'run:'+options.agent.id:crypto.randomUUID(),ledgerRunId:options.agent?.id,model:usageRounds.at(-1)?.model,at:new Date().toISOString(),elapsedMs,preflightMs,firstTokenMs,streamMs,tokensPerSecond:completionTokens&&streamMs?Math.round(completionTokens/(streamMs/1000)*10)/10:undefined}:undefined
       // 226 累计账：用量一出现就入账（空回复/重新生成挪去 media 的副本
       // 自带同一 ledgerId，seen 挡双加）；agent 的运行记录副本同理。
       if(finalUsage)recordTokenLedgerUsage(localStorage,target,finalUsage)
@@ -3717,10 +3749,13 @@ export default function App() {
     } catch(err) {
       // 回合失败也回执已执行工具数（P1-1）：调用方据此不重放，
       // 此前 onResult 只在成功时调，失败时工具已执行也无人知晓。
-      if(options.agent)options.agent.onResult({ answer, usage: undefined, rounds: usageRounds.length, toolCalls: agentToolCalls, finishReason:agentFinishReason, finalText:agentFinalText, attachments:stagedAttachments })
-      if (!options.agent && usageRounds.length) recordMediaUsage(localStorage,target,{
-        ...usageTotals,at:new Date().toISOString(),rounds:usageRounds,
-      })
+      // 失败已烧入账（补26）：agent/工作流与私聊同口径，已完成的
+      // 轮次补记 media + 累计账，run id 去重不双计。
+      const failedUsage=usageRounds.length?{...usageTotals,at:new Date().toISOString(),rounds:usageRounds,
+        ledgerId:options.agent?'run:'+options.agent.id:crypto.randomUUID(),ledgerRunId:options.agent?.id,
+        model:usageRounds.at(-1)?.model,kind:options.agent?'workflow':'chat',ok:false,failed:true}:undefined
+      if(failedUsage){recordMediaUsage(localStorage,target,failedUsage);recordTokenLedgerUsage(localStorage,target,failedUsage)}
+      if(options.agent)options.agent.onResult({ answer, usage: failedUsage, rounds: usageRounds.length, toolCalls: agentToolCalls, finishReason:agentFinishReason, finalText:agentFinalText, attachments:stagedAttachments })
       if (streamPainter.pending) flushStreamPaint()
       // If the audio was already saved, a later model-stream failure is not a failed delivery.
       // Keep the playable voice and never append mechanical failure text or retransmit it.
@@ -5138,7 +5173,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
       const circleQueryText=currentUserText||query
       const circleUsable=circleResolved.target&&navigator.onLine!==false&&canVectorizeQuery(circleQueryText)?circleResolved.target:null
       const [circleQueryVector,circleVectorRows]=await Promise.all([
-        circleUsable?settleWithin(embedQuery(circleUsable,circleQueryText).catch(()=>null),800,null):Promise.resolve(null),
+        circleUsable?settleWithin(embedQuery(circleUsable,circleQueryText,undefined,recordVectorUsage(target,'向量嵌入')).catch(()=>null),800,null):Promise.resolve(null),
         circleResolved.target?settleWithin(Promise.all(circleMembers.map(m=>vectorStore().getAll(m.id).catch(()=>[]))).then(rows=>rows.flat()),500,[]):Promise.resolve([]),
       ])
       const circleModelKey=vectorModelKey(circleResolved.target)
@@ -5149,7 +5184,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
           const pre=await settleWithin(runHistoryPreRetrieval({index,text:currentUserText,recent:safeHistory.slice(-6).map(row=>({content:row.text})),now:Date.now(),timeZone,excludeIds:new Set([...history.map(row=>row.id),currentUser.id]),
             queryVector:circleQueryVector,messageRows:circleVectorRows,model:circleModelKey,
             semanticIncomplete:!!circleResolved.target&&!circleQueryVector,
-            rerank:circleResolved.target?.rerankUrl&&navigator.onLine!==false&&canVectorizeQuery(currentUserText)?(docs:string[])=>rerankDocuments(circleResolved.target!,currentUserText,docs):null}),1600,null)
+            rerank:circleResolved.target?.rerankUrl&&navigator.onLine!==false&&canVectorizeQuery(currentUserText)?(docs:string[])=>rerankDocuments(circleResolved.target!,currentUserText,docs,undefined,recordVectorUsage(target,'向量重排')):null}),1600,null)
             ||historyPreflight(index,currentUserText,safeHistory.slice(-6).map(row=>({content:row.text})),{now:Date.now(),timeZone,excludeIds:new Set([...history.map(row=>row.id),currentUser.id])})
           if(pre.context)historyContext='【私聊与群聊相通的历史原话】与本轮话题相关的旧话，带【私聊·…】的是私聊里说的、【群聊·…】的是群里说的，分清说话人，自然接上，不要逐条复述：'+pre.context
         }catch{historyContext=''}
@@ -5306,15 +5341,15 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
               const result=await generateConfiguredImage(description,{vendors,subscriptions,aggregates:routeState.aggregates},timed,loadImageConfig(target),recordFailedImageAttempt(target))
               const attachment=await saveGeneratedImage(result,timed,{localOnly:true})
               groupMedia.push({name:attachment.name,type:attachment.type,size:attachment.size,assetId:attachment.assetId})
-              try{recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:result.model,vendorId:result.vendor.id,vendor:result.vendor.name,site:result.account?'':usageSite(result.vendor.endpoint),subscription:!!result.account})}catch{}
             }else{
               const spoken=cleanVoiceToolText(args.text,{filterDirections:circleVoice.filterDirections!==false})
               if(!spoken)throw Error('语音需要 1–2000 字口语台词')
-              const {audio,text:voiceTranscript,model,vendorId,vendor}=await synthesizeForAssistant(target,spoken,timed)
+              const voiceResult=await synthesizeForAssistant(target,spoken,timed)
+              recordVoiceUsage(target,voiceResult)
+              const {audio,text:voiceTranscript}=voiceResult
               const attachment=await readChatAttachment(await generatedVoiceFile(audio),timed,{localOnly:true})
               if(!('assetId' in attachment)||!attachment.assetId)throw Error('语音未保存')
               groupMedia.push({name:attachment.name,type:attachment.type,size:attachment.size,assetId:attachment.assetId,voiceTranscript})
-              try{recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model,vendorId,vendor,subscription:false})}catch{}
             }
             timed.throwIfAborted()
             const result={ok:true,staged:true,note:'媒体已预存，将随本轮群聊发言一同保存；未完成保存前不声称已发送。无需复述内容。'}
@@ -6101,9 +6136,10 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
         timing?.mark('firstSentence');timing?.mark('ttsRequest')
         ttsChain=ttsChain.then(async()=>{
           if(ttsError)return // 第一句合成失败就停，后面的句子不再继续扣费
-          const {audio,model,vendorId,vendor:speechProvider}=await synthesizeForAssistant(target,text,signal)
+          const voiceResult=await synthesizeForAssistant(target,text,signal)
+          const {audio}=voiceResult
           timing?.mark('ttsFirstChunk')
-          recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model,vendorId,vendor:speechProvider,subscription:false})
+          recordVoiceUsage(target,voiceResult)
           if(!signal.aborted)hooks.onAudio(audio)
         }).catch(error=>{if(!signal.aborted&&!ttsError){ttsError=error instanceof Error?error:Error('语音合成失败');recordUserNotice('通话语音合成失败，后续句子已停止合成：'+ttsError.message,'语音通话')}})
       }
@@ -6119,8 +6155,9 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
         onAnswerDelta:hooks?.onAudio?(text=>{timing?.mark('llmFirstToken');feed(text)}):undefined})
       signal.throwIfAborted();if(status!=='ok'||!answer)throw Error('助手未能回复，请检查聊天设置')
       if(!hooks?.onAudio){
-        const {audio,model,vendorId,vendor:speechProvider}=await callStage('助手已回复，但语音合成失败',()=>synthesizeForAssistant(target,stripTagletCards(cleanupMessageText(answer)),signal))
-        recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model,vendorId,vendor:speechProvider,subscription:false})
+        const voiceResult=await callStage('助手已回复，但语音合成失败',()=>synthesizeForAssistant(target,stripTagletCards(cleanupMessageText(answer)),signal))
+        const {audio}=voiceResult
+        recordVoiceUsage(target,voiceResult)
         return audio
       }
       feed(answer,true)
@@ -6178,7 +6215,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
       if(section==='SKILL') return <SkillWorkbench key={target} person={target}/>
       if(section==='工具看板') return <ToolDashboard key={target} person={target} personLabel={displayName(target)}/>
       if(section==='全局主题') return <ThemeSettings value={themePrefs} onChange={setThemePrefs}/>
-      if(section==='中转') return <ProviderManagement section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}
+      if(section==='中转') return <ProviderManagement person={target} section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}
         subscriptions={subscriptions}
         renderSubscriptionAccount={accountId=><SubscriptionAccounts key={accountId} mode="account" accountId={accountId} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions}/>}
         renderSubscriptionAdd={channelId=><SubscriptionAccounts key={channelId} mode="add" channelId={channelId} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions}/>}

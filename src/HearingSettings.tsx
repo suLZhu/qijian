@@ -79,8 +79,13 @@ function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
   }
   async function runTest(file:File,signal:AbortSignal){
     if(!selected)throw new Error('请选择识别供应商')
-    const result=await recognizeAudio({vendor:selected,config:draft(),file,signal})
-    try{recordMediaUsage(localStorage,person,{at:new Date().toISOString(),model:draft().model,vendorId:selected.id,vendor:selected.name,site:usageSite(selected.endpoint),subscription:false,trial:true,promptTokens:result.usage?.prompt_tokens,completionTokens:result.usage?.completion_tokens})}catch{}
+    let result
+    try{result=await recognizeAudio({vendor:selected,config:draft(),file,signal})}
+    catch(error){
+      try{recordMediaUsage(localStorage,person,{at:new Date().toISOString(),model:draft().model,vendorId:selected.id,vendor:selected.name,site:usageSite(selected.endpoint),subscription:false,kind:'hearing',ok:false,failed:true,trial:true})}catch{}
+      throw error
+    }
+    try{recordMediaUsage(localStorage,person,{at:new Date().toISOString(),model:draft().model,vendorId:selected.id,vendor:selected.name,site:usageSite(selected.endpoint),subscription:false,kind:'hearing',ok:true,trial:true,promptTokens:result.usage?.prompt_tokens,completionTokens:result.usage?.completion_tokens})}catch{}
     return result.text
   }
   return <form className="settings-form media-settings hearing-settings" aria-label="听觉设置" onSubmit={save}>

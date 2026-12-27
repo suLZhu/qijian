@@ -295,7 +295,11 @@ test('P1-2 组件接线：技能工作台/表情包/AppLayout/Token 定价/Heari
   assert.match(layout, /persistLayoutPref\(READ_LETTERS_KEY,next\)/)
   assert.doesNotMatch(layout, /localStorage\.setItem\(CONVERSATION_PINS_KEY/)
   // 地基阶段1：组件不再手动接三窗口，写一律走中央闸
-  for (const f of ['TokenLedger.tsx','TokenUsageHistory.tsx','HearingSettings.tsx','CharacterSettings.tsx','SubscriptionAccounts.tsx']) {
+  // Token 定价写走唯一价格源 ledgerPricing（内部 centralSet），组件不再直写
+  assert.match(read('ledgerPricing.mjs'), /centralSet\(storage, PRICING_KEY/)
+  assert.match(read('TokenLedger.tsx'), /saveLedgerPrice\(localStorage/)
+  assert.match(read('TokenUsageHistory.tsx'), /saveLedgerPrice\(localStorage/)
+  for (const f of ['HearingSettings.tsx','CharacterSettings.tsx','SubscriptionAccounts.tsx']) {
     assert.match(read(f), /central(Set|Remove)\(localStorage,/, f + ' 走中央闸')
     assert.doesNotMatch(read(f), /ordinaryRestoreWriteError|assertNoLeftoverRestoreJournal/, f + ' 无手动接线残留')
   }

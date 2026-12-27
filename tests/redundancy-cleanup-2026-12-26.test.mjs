@@ -1,16 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync,existsSync} from 'node:fs'
-import {createSubscriptionUsage,mergeSubscriptionUsage} from '../src/subscriptionUsage.mjs'
+import {createSubscriptionUsage,mergeSubscriptionUsage,finalizeSubscriptionUsage} from '../src/subscriptionUsage.mjs'
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
 test('两端 Token 回执共用同一归并：分段 usage 不丢缓存值、不串另一轮',()=>{
   const a=createSubscriptionUsage(),b=createSubscriptionUsage()
   mergeSubscriptionUsage(a,{prompt_tokens:100,cached_tokens:24})
   mergeSubscriptionUsage(a,{completion_tokens:7})
-  assert.deepEqual([a.prompt_tokens,a.completion_tokens,a.total_tokens,a.prompt_tokens_details.cached_tokens],[100,7,107,24])
+  const finA=finalizeSubscriptionUsage(a)
+  assert.deepEqual([finA.prompt_tokens,finA.completion_tokens,finA.total_tokens,finA.prompt_tokens_details.cached_tokens],[100,7,107,24])
   mergeSubscriptionUsage(a,{cache_read_input_tokens:32,cache_creation_input_tokens:8,total_tokens:111})
-  assert.deepEqual([a.total_tokens,a.prompt_tokens_details.cached_tokens,a.cache_creation_input_tokens],[111,32,8])
-  assert.deepEqual([b.total_tokens,b.prompt_tokens_details.cached_tokens],[0,0])
+  const finA2=finalizeSubscriptionUsage(a)
+  assert.deepEqual([finA2.total_tokens,finA2.prompt_tokens_details.cached_tokens,finA2.cache_creation_input_tokens],[111,32,8])
+  // 没拿到 usage 不发零帧冒充 0（修40）
+  assert.equal(finalizeSubscriptionUsage(b),null)
   for(const p of ['src/subscriptionChatResponse.mjs','src/server/subscriptionChat.mjs']){
     assert.match(read(p),/setUsage\(value\) \{ mergeSubscriptionUsage\(usage,value\) \}/)
   }

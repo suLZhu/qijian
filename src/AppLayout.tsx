@@ -28,7 +28,7 @@ import {PhotoAlbum} from './PhotoAlbum'
 import {addAlbumPhoto,ALBUM_LIMIT} from './albumStore.mjs'
 import { MessageEditDialog } from './MessageEditDialog'
 import { TokenUsageList } from './TokenUsageHistory'
-import { collectTokenUsage,RECENT_TOKEN_LIMIT } from './tokenUsageHistory'
+import { collectTokenUsage,collectRecentTokenUsage } from './tokenUsageHistory'
 import { ChatDisplaySettings, messageAvatarStyle, useChatDisplay } from './ChatDisplay'
 import {StickerManager} from './StickerManager'
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties, type ComponentType, } from 'react'
@@ -577,13 +577,14 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const writeDraft=(value:string)=>{if(props.draft!==undefined)props.onDraftChange?.(value);else setChatDraft(scope,value)}
   const voiceReady=!!(props.onSendVoice&&activeConversation?.id)
   const currentTokenConversations=data.conversations[person]||[]
-  const tokenRows=useMemo(()=>tokensOpen?collectTokenUsage([
+  const tokenRows=useMemo(()=>tokensOpen?collectRecentTokenUsage([
     ...currentTokenConversations.map(c=>({assistantId:person,conversationId:c.id,messages:c.id===activeConversation?.id?actualMessages:c.messages})),
     ...(!activeConversation?[{assistantId:person,conversationId:'',messages:actualMessages}]:[]),
   ]):[],[tokensOpen,currentTokenConversations,person,activeConversation?.id,actualMessages])
   const windowTokenRows=useMemo(()=>tokensOpen?collectTokenUsage([{assistantId:person,conversationId:activeConversation?.id||'',messages:actualMessages}]):[],
     [tokensOpen,person,activeConversation?.id,actualMessages])
   const windowTokenTotal=windowTokenRows.reduce((sum,r)=>sum+(r.total??0),0)
+  const windowTokenUnknown=windowTokenRows.filter(r=>r.total===undefined).length
   const latestWindowInput=windowTokenRows.find(r=>r.promptTokens!==undefined)?.promptTokens
   const visibleChatScope=useRef('')
   visibleChatScope.current=view==='chat'?scope:''
@@ -1229,11 +1230,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {!display.toolsEnabled&&<p role="status">工具调用总开关已关闭；已勾选的 MCP 暂不会随对话发送。</p>}
       <div className="qj-binding-body">{props.renderBinding?.()}</div>
     </div>}
-    {tokensOpen&&<section className="qj-tool-tray qj-turn-tokens assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="最近 5 条 Token 用量">
-      <header><strong>最近 5 条 Token 用量</strong><button type="button" className="qj-icon" aria-label="关闭 Token 明细" onClick={()=>setChatPanel(current=>current==='tokens'?null:current)}><IconClose size={16}/></button></header>
-      <div className="qj-token-window-total">本窗累计总量：{windowTokenTotal}
-        <small>本窗各轮实际输入+输出之和，不是当前上下文长度；最近一轮实际输入：{latestWindowInput??'--'}</small></div>
-      <TokenUsageList records={tokenRows.slice(0,RECENT_TOKEN_LIMIT)} currentModel={props.modelLabel}/>
+    {tokensOpen&&<section className="qj-tool-tray qj-turn-tokens assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="最近 5 条私聊用量">
+      <header><strong>最近 5 条私聊用量</strong><button type="button" className="qj-icon" aria-label="关闭 Token 明细" onClick={()=>setChatPanel(current=>current==='tokens'?null:current)}><IconClose size={16}/></button></header>
+      <div className="qj-token-window-total">本窗累计总量：{windowTokenTotal}{windowTokenUnknown?'（另有 '+windowTokenUnknown+' 条未上报）':''}
+        <small>只算私聊（不含群聊/媒体/后台）；本窗各轮实际输入+输出之和，不是当前上下文长度；最近一轮实际输入：{latestWindowInput??'未上报'}</small></div>
+      <TokenUsageList records={tokenRows}/>
     </section>}
     </div>}
     {view === 'chat' && selection?.scope!==scope && (voiceScope!==scope||voiceMode) && <ChatComposer

@@ -4,23 +4,24 @@ import {PhoneCallControls} from './PhoneCallControls'
 import {createVoiceTiming,saveVoiceTiming,vadSilenceMs,vadThreshold} from './voicePipeline.mjs'
 import {openRealtimeTranscription,pcm16Base64} from './hearingRealtime.mjs'
 import {recordUserNotice} from './safeMode.mjs'
+import {recordMediaUsage,usageSite} from './usageLedger.mjs'
 
 export type VoiceTurnHooks={
   transcript?:string
   timing:ReturnType<typeof createVoiceTiming>
   onAudio:(audio:Blob)=>void
 }
-export type RealtimeAsrConfig={url:string;key:string;model:string;language:string}
+export type RealtimeAsrConfig={url:string;key:string;model:string;language:string;vendorId?:string;vendorName?:string;endpoint?:string}
 
 /**
  * Foreground call pipeline: dynamic VAD, optional OpenAI realtime
  * transcription streamed while speaking, sentence-level TTS audio queue
  * playback, and barge-in (user speech stops playback and aborts the turn).
  */
-export function VoiceCall({onTurn,onClose,autoStart=false,onConnected,onStopped,realtimeAsr}:{
+export function VoiceCall({onTurn,onClose,autoStart=false,onConnected,onStopped,realtimeAsr,assistantId}:{
   onTurn:(file:File,signal:AbortSignal,hooks?:VoiceTurnHooks)=>Promise<Blob|null>
   onClose:()=>void;autoStart?:boolean;onConnected?:()=>void;onStopped?:(message:string)=>void
-  realtimeAsr?:RealtimeAsrConfig|null
+  realtimeAsr?:RealtimeAsrConfig|null;assistantId?:string
 }){
   const [phase,setPhase]=useState('准备通话'),[error,setError]=useState(''),[muted,setMuted]=useState(false),[timingText,setTimingText]=useState('')
   const alive=useRef(true),run=useRef(0),stream=useRef<MediaStream|null>(null),recorder=useRef<MediaRecorder|null>(null)
@@ -145,7 +146,11 @@ export function VoiceCall({onTurn,onClose,autoStart=false,onConnected,onStopped,
             setPhase('正在识别语音并等待回复')
             let transcript:string|undefined
             if(realtime){
-              try{transcript=await realtime.commit()}catch(error){
+              try{transcript=await realtime.commit()
+                // 实时识别入账（补27）：usage 有就记实报，没有未知明说。
+                if(assistantId)try{const u:any=realtime.usage;recordMediaUsage(localStorage,assistantId,{at:new Date().toISOString(),model:realtimeAsr?.model||'',vendorId:realtimeAsr?.vendorId,vendor:realtimeAsr?.vendorName,site:realtimeAsr?.endpoint?usageSite(realtimeAsr.endpoint):'',subscription:false,kind:'hearing',trigger:'实时识别',ok:true,promptTokens:u?.input_tokens??u?.prompt_tokens,completionTokens:u?.output_tokens??u?.completion_tokens})}catch{}
+              }catch(error){
+                if(assistantId)try{recordMediaUsage(localStorage,assistantId,{at:new Date().toISOString(),model:realtimeAsr?.model||'',vendorId:realtimeAsr?.vendorId,vendor:realtimeAsr?.vendorName,site:realtimeAsr?.endpoint?usageSite(realtimeAsr.endpoint):'',subscription:false,kind:'hearing',trigger:'实时识别',ok:false,failed:true})}catch{}
                 // realtime 识别失败不静默：记诊断，明示改走文件识别（可能重复计费）。
                 transcript=undefined
                 recordUserNotice('实时识别失败，已改用文件识别（可能重复计费）：'+(error instanceof Error?error.message:String(error)),'语音通话')

@@ -375,7 +375,9 @@ function RunCard({ run, personLabel, open, onToggle, onCancel }: {
   const { logs, loading } = useAgentRunDetail(open ? run.id : null)
   const active = isRunActive(run.status)
   const cssStatus = active ? 'running' : run.status === 'succeeded' ? 'success' : 'error'
-  const usage = run.usage || {}
+  const usage = (run.usage || {}) as typeof run.usage & { rounds?: unknown[] }
+  const roundCount = typeof run.rounds === 'number' ? run.rounds
+    : Array.isArray(usage.rounds) ? usage.rounds.length : 0
   return <li className={'tool-dash-item status-' + cssStatus + ' tool-run-card'}>
     <div className="tool-dash-item-top">
       <span className={'tool-dash-badge ' + cssStatus}>{RUN_STATUS_LABEL[run.status] || run.status}</span>
@@ -390,7 +392,9 @@ function RunCard({ run, personLabel, open, onToggle, onCancel }: {
     <div className="tool-dash-item-meta">
       <span>{formatTime(run.createdAt)}</span>
       {run.model && <span>{run.model}</span>}
-      {usage.calls ? <span>{usage.promptTokens || 0}+{usage.completionTokens || 0} tokens</span> : null}
+      {roundCount ? <span>{roundCount} 轮 · {usage.promptTokens !== undefined || usage.completionTokens !== undefined
+        ? (usage.promptTokens ?? '未上报') + '+' + (usage.completionTokens ?? '未上报') + ' tokens'
+        : 'Token 未上报'}</span> : null}
       {run.finishedAt && <span>耗时 {formatDuration(Date.parse(run.finishedAt) - Date.parse(run.createdAt))}</span>}
     </div>
     <button type="button" className="tool-dash-expand" aria-expanded={open} onClick={onToggle}><>{open?'收起详情':'展开详情'}<QjChevron open={open}/></></button>

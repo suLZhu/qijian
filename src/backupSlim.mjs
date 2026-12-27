@@ -6,8 +6,10 @@
 //
 // 拍板 C 小件：名册最小身份、相册索引、糖罐/糖果柜、记事本随包；
 // 游戏存档、书房、小手机桌面/组件、工作流也随包（小、丢了找不回，
-// 内嵌图片抽到池里只留引用）。Token/中转账本不随包（账目可重同步，
-// 且含站点信息）。草稿随聊天文字走。
+// 内嵌图片抽到池里只留引用）。账随包（模型与账块补29，顾惟按推荐
+// 拍板）：Token 累计账、media 用量、唯一价格源、中转账本配置
+//（面板令牌抹掉）、旧中转记录、后台软上限都是小件，换机账不断；
+// 恢复时账本与本机合并只增不减。草稿随聊天文字走。
 export const SLIM_BACKUP_VERSION = 1
 export const POOL_DIR_LABEL = '下载/栖间/图片/'
 export const POOL_REF_PREFIX = 'qijian-pool://'
@@ -20,12 +22,16 @@ const CHAT_KEYS = new Set([
   'ai-home.gameTravel.v1', 'ai-home.gameQuestions.v1', 'ai-home.gameSnacks.v1',
   'ai-home.study.v1', 'ai-home.miniPhone.v1', 'ai-home.workflows.v1',
   'ai-home.companionCircle.todos.v1',
+  // 账小件随聊天类走（每日/每周都带，账不断档）。
+  'ai-home.tokenLedger.v1', 'ai-home.usagePricing', 'ai-home.modelPricing',
+  'ai-home.relayLedger.v1', 'ai-home.relayMonitor.v1',
+  'ai-home.backgroundBudget.v1',
   // 自主生活状态与小手机桌面顺序：陪伴对象自己的生活小件，随包。
   'qijian.pulse.surfaces.v1', 'qijian.phone-desktop.order.v1', 'qijian.pig-claw.caught.v1',
 ])
 const CHAT_PREFIXES = [
   'ai-home.companionCircle.chat.v1.', 'ai-home.companionCircle.reply.v1.',
-  'ai-home.sugarJar.v1.', 'ai-home.phoneLayout.',
+  'ai-home.sugarJar.v1.', 'ai-home.phoneLayout.', 'ai-home.mediaUsage.',
   'qijian.autonomyLife.v1.', 'qijian.autonomyPulse.v1.',
 ]
 const MEMORY_KEYS = new Set([
@@ -68,6 +74,9 @@ const SECRET_VALUE_KEYS = [
   'ai-home.douyin.auth', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key',
   'ai-home.local.mcp', 'ai-home.relayLedger.v1', 'ai-home.sessionToken',
   'ai-home.mcpConnections',
+  // 修31：旧线路内联 Key（routes[].apiKey）在 routeState 里，
+  // 此前漏采，聊天里引用了就明文进备份。
+  'ai-home.routeState',
 ]
 const SECRET_FIELD = /(api[-_]?key|access[-_]?key|token|secret|password|passwd|authorization|credential|private[-_]?key)/i
 export function collectSecretValues(storage) {
@@ -109,13 +118,19 @@ export function collectSecretValues(storage) {
       else walk(parsed, '', '')
     } catch { add(raw) }
   }
-  // speech/image 分助手本地 Key 前缀
+  // speech/image 分助手本地 Key 前缀；向量单独 Key 在
+  // ai-home.vectorRecall.<助手> 的 apiKey 字段（修31，此前漏采）。
   try {
     for (let i = 0; i < (storage?.length || 0); i++) {
       const key = storage.key(i)
-      if (key && (key.startsWith('ai-home.speech.local-key.') || key.startsWith('ai-home.image.local-key.'))) {
+      if (!key) continue
+      if (key.startsWith('ai-home.speech.local-key.') || key.startsWith('ai-home.image.local-key.')) {
         const raw = storage.getItem(key)
         if (typeof raw === 'string' && raw.length >= 8) values.add(raw)
+      } else if (key.startsWith('ai-home.vectorRecall.')) {
+        const raw = storage.getItem(key)
+        if (typeof raw !== 'string' || !raw) continue
+        try { walk(JSON.parse(raw), '', '') } catch { add(raw) }
       }
     }
   } catch { /* 枚举失败白名单仍挡住整键 */ }

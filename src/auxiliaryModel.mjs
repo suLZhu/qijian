@@ -3,6 +3,7 @@ import {routeInfoFromError,readHttpErrorDetail} from './chatHttpError.mjs'
 // 为非流式辅助模型请求记录真实回包用量；诊断只保留角色与参数，不保存对话或记忆正文。
 import { summarizeRouteReport } from './routeFallback.mjs'
 import { recordMediaUsage, readMediaUsage } from './usageLedger.mjs'
+import { noteBackgroundBudget } from './backgroundBudget.mjs'
 import { appendDiagLog, buildDiagSnapshot, loadDiagLogs, saveDiagLogs } from './requestDiag.mjs'
 
 // 整理模型槽位失效（供应商被删/停用）回退助手自己的模型，不整轮抛错
@@ -30,8 +31,13 @@ export async function observeAuxiliaryRequest({ storage, person, trigger, body, 
   try {
     response = await request()
     const actual = identify(response)
-    if (response.ok && actual.known !== false) {
-      const record=usage=>recordMediaUsage(storage, person, { at:new Date().toISOString(), model:actual.model || '', vendorId:actual.vendorId || '', vendor:actual.vendor || '', site:actual.site || '', subscription:!!actual.subscription, promptTokens:usage.prompt_tokens ?? usage.input_tokens, completionTokens:usage.completion_tokens ?? usage.output_tokens, kind:/整理|画像/.test(trigger||'')?'organize':/夜梦/.test(trigger||'')?'dream':'auxiliary', trigger:trigger||'', cachedTokens:usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens ?? usage.cached_tokens ?? usage.prompt_cache_hit_tokens ?? usage.cache_hit_tokens ?? usage.cached_input_tokens, cacheReadTokens:usage.cache_read_input_tokens })
+    const kind=/整理|画像/.test(trigger||'')?'organize':/夜梦/.test(trigger||'')?'dream':'auxiliary'
+    const recordUsage=(usage,ok,status)=>{recordMediaUsage(storage, person, { at:new Date().toISOString(), model:actual.model || '', vendorId:actual.vendorId || '', vendor:actual.vendor || '', site:actual.site || '', subscription:!!actual.subscription, promptTokens:usage?.prompt_tokens ?? usage?.input_tokens, completionTokens:usage?.completion_tokens ?? usage?.output_tokens, kind, trigger:trigger||'', ok, failed:!ok, status:status||undefined, cachedTokens:usage?.prompt_tokens_details?.cached_tokens ?? usage?.input_tokens_details?.cached_tokens ?? usage?.cached_tokens ?? usage?.prompt_cache_hit_tokens ?? usage?.cache_hit_tokens ?? usage?.cached_input_tokens, cacheReadTokens:usage?.cache_read_input_tokens });noteBackgroundBudget(storage,person)}
+    if (!response.ok) {
+      // HTTP 失败也入账（补27）：已发出的调用看得见，Token 未知不冒充 0。
+      if (actual.known !== false) recordUsage({}, false, response.status)
+    } else if (actual.known !== false) {
+      const record=usage=>recordUsage(usage,true,response.status)
       if(body.stream&&/text\/event-stream/i.test(response.headers?.get?.('Content-Type')||'')){
         // 真流式由既有 readChatStream 在接收实际 usage 帧后统一入账，
         // 不等待另一个 clone 到 EOF，否则未关连接的代理会一直卡住入口。
@@ -63,6 +69,8 @@ export async function observeAuxiliaryRequest({ storage, person, trigger, body, 
     } catch { /* 诊断不可用不影响请求 */ }
     return response
   } catch (error) {
+    // 网络失败/超时：调用已发出可能已烧，记一条未知失败（补27）。
+    try { recordMediaUsage(storage, person, { at:new Date().toISOString(), model:'', kind:/整理|画像/.test(trigger||'')?'organize':/夜梦/.test(trigger||'')?'dream':'auxiliary', trigger:trigger||'', ok:false, failed:true }); noteBackgroundBudget(storage, person) } catch { /* 记账失败已进诊断 */ }
     try {
       const log = buildDiagSnapshot({assistantId:person,trigger,requestBody:{model:'',stream:!!body.stream,messages:body.messages.map(m=>({role:m.role}))}})
       log.elapsedMs = Date.now() - started

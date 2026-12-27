@@ -13,7 +13,8 @@ export function realtimeTranscriptionConfig(vendor, config) {
   if (!key) return null
   return {
     url: 'wss://api.openai.com/v1/realtime?intent=transcription',
-    key, model,
+    key, model, vendorId: vendor.id, vendorName: vendor.name || vendor.id,
+    endpoint: vendor.endpoint || '',
     language: typeof config?.language === 'string' && /^[a-z]{2}$/i.test(config.language.trim())
       ? config.language.trim().toLowerCase() : '',
   }
@@ -40,7 +41,7 @@ export function openRealtimeTranscription({ url, key, model, language }, WebSock
   if (typeof WebSocketImpl !== 'function') return null
   let ws
   try { ws = new WebSocketImpl(url, ['realtime', 'openai-insecure-api-key.' + key]) } catch { return null }
-  let ready = false, failed = null, finalText = '', deltaText = ''
+  let ready = false, failed = null, finalText = '', deltaText = '', usage = null
   const queued = []
   let settle
   const done = new Promise((resolve, reject) => { settle = { resolve, reject } })
@@ -63,6 +64,7 @@ export function openRealtimeTranscription({ url, key, model, language }, WebSock
     try { data = JSON.parse(event.data) } catch { return }
     if (data.type === 'conversation.item.input_audio_transcription.delta' && typeof data.delta === 'string') deltaText += data.delta
     else if (data.type === 'conversation.item.input_audio_transcription.completed') {
+      if (data.usage && typeof data.usage === 'object') usage = data.usage
       finalText = typeof data.transcript === 'string' ? data.transcript : deltaText
       settle.resolve(finalText.trim())
     } else if (data.type === 'error') fail(new Error(data.error?.message || '实时识别失败'))
@@ -70,6 +72,7 @@ export function openRealtimeTranscription({ url, key, model, language }, WebSock
   ws.onerror = () => fail(new Error('实时识别连接失败'))
   ws.onclose = () => { if (!finalText) fail(new Error('实时识别连接已关闭')) }
   return {
+    get usage() { return usage },
     sendAudio(base64) {
       if (failed || !base64) return
       const message = JSON.stringify({ type: 'input_audio_buffer.append', audio: base64 })

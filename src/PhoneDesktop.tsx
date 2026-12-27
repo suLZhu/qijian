@@ -632,7 +632,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
   // 公共页最下面纯图标底栏（同助手页底栏样式）：聊天/电话/记忆回廊/中转账本。
   const publicDock=<nav className="phone-launcher-dock" aria-label="公共页固定应用" style={{gridTemplateColumns:'repeat(4,minmax(0,1fr))'} }>
     {publicRowApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id,sugarOwner)}><PhoneObjectIcon kind={id}><Icon size={24}/></PhoneObjectIcon></button>)}
-    <RelayBalanceWidget dock assistants={assistants}/>
+    <RelayBalanceWidget dock assistants={assistants} conversationsByAssistant={fishConversations||{}}/>
   </nav>
   const spaceTabs=<nav className="mini-space-tabs" aria-label="小手机空间"
     data-folder-open={openFolder&&!selected||undefined}

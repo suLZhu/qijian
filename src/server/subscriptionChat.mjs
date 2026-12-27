@@ -1,4 +1,4 @@
-import {createSubscriptionUsage,mergeSubscriptionUsage} from '../subscriptionUsage.mjs'
+import {createSubscriptionUsage,mergeSubscriptionUsage,finalizeSubscriptionUsage} from '../subscriptionUsage.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from '../chatHttpError.mjs'
 import {CODEX_CLIENT_USER_AGENT} from '../codexClientVersion.mjs'
 import {STREAM_MAX_DELTA_CHARS,assertToolArgsWithinCap} from '../chatSendState.mjs'
@@ -315,7 +315,8 @@ function createSink(res, streaming, model) {
       if (!streaming) return
       const reason = tools.length ? 'tool_calls' : finish
       res.write(sse({ choices: [{ index: 0, delta: {}, finish_reason: reason }] }))
-      res.write(sse({ choices: [], usage }))
+      const finalUsage = finalizeSubscriptionUsage(usage)
+      if (finalUsage) res.write(sse({ choices: [], usage: finalUsage }))
       res.write('data: [DONE]\n\n')
     },
     result() {
@@ -324,7 +325,7 @@ function createSink(res, streaming, model) {
       return {
         id: 'chatcmpl-sub', object: 'chat.completion', created: Math.floor(Date.now() / 1000), model,
         choices: [{ index: 0, message, finish_reason: tools.length ? 'tool_calls' : finish }],
-        usage,
+        ...(finalizeSubscriptionUsage(usage) ? { usage: finalizeSubscriptionUsage(usage) } : {}),
       }
     },
   }

@@ -79,7 +79,7 @@ test('2026-12-23 小手机布局：默认公共页、四项公共底栏、书房
   assert.match(desktop,/publicAppsList/)
   assert.match(desktop,/publicApps=<>\{publicSugar\}\{publicCoread\}\{publicAppButton\(publicDreamApp\)\}\{publicGames\}\{sharedApps.map/)
   assert.match(desktop,/publicDock=<nav className="phone-launcher-dock" aria-label="公共页固定应用"/)
-  assert.match(desktop,/<RelayBalanceWidget dock assistants=\{assistants\}\/>/)
+  assert.match(desktop,/<RelayBalanceWidget dock assistants=\{assistants\} conversationsByAssistant=\{fishConversations\|\|\{\}\}\/>/)
   assert.doesNotMatch(src('CompanionCircle.tsx'),/小游戏与自主足迹/)
   // 书房是助手的：回助手页底栏（相册+糖果柜+书房），不在公共页
   assert.match(desktop,/const dockApps=\[\['album','相册',IconPhoto\]\]/)

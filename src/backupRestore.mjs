@@ -16,6 +16,7 @@ import { acquireRestoreWriteGate, beginRestoreJournal, clearRestoreJournal, mark
 import { isCorruptBackupKey, preserveCorruptRawDetailed } from './corruptBackup.mjs'
 import { recordUserNotice } from './safeMode.mjs'
 import { slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS } from './backupSlim.mjs'
+import { mergeTokenLedgerValues } from './tokenLedger.mjs'
 
 const SNAPSHOT_KEY = 'ai-home.local.state'
 // 销毁拦截指纹（Latent 活副本拦截）与销毁标记同级：恢复永不删、
@@ -510,6 +511,52 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
   } catch (error) {
     throw new Error('自主生活备份格式无效，未修改本机数据',{cause:error})
   }
+  // 账恢复合并（补29）：累计账只增不减与本机合并；media 用量并集；
+  // 价格并集（包内为准）；中转账本配置包内为准但面板令牌不进包，
+  // 恢复不抹掉本机已填令牌。按助手恢复在 mergeAssistantChatRestore
+  // 里同口径处理，这里只管整包/分类。
+  if (!chatAssistant) {
+    const currentRaw = key => storage === globalThis.localStorage ? readHeavyLocal(key, storage) : storage?.getItem(key)
+    if (typeof restored['ai-home.tokenLedger.v1'] === 'string')
+      restored['ai-home.tokenLedger.v1'] = mergeTokenLedgerValues(currentRaw('ai-home.tokenLedger.v1'), restored['ai-home.tokenLedger.v1'])
+    for (const key of Object.keys(restored)) {
+      if (!key.startsWith('ai-home.mediaUsage.')) continue
+      try {
+        const incomingRows = JSON.parse(restored[key])
+        const currentRows = JSON.parse(currentRaw(key) || '[]')
+        if (Array.isArray(incomingRows) && Array.isArray(currentRows)) {
+          const seenIds = new Set(currentRows.map(row => row?.usage?.ledgerId || row?.usage?.ledgerRunId).filter(Boolean))
+          restored[key] = JSON.stringify([...currentRows, ...incomingRows.filter(row => {
+            const rid = row?.usage?.ledgerId || row?.usage?.ledgerRunId
+            return !rid || !seenIds.has(rid)
+          })])
+        }
+      } catch { /* 形状坏的用量表不合并，原样走恢复校验 */ }
+    }
+    if (typeof restored['ai-home.usagePricing'] === 'string') {
+      try {
+        const incomingPricing = JSON.parse(restored['ai-home.usagePricing'])
+        const currentPricing = JSON.parse(currentRaw('ai-home.usagePricing') || '{}')
+        if (incomingPricing && typeof incomingPricing === 'object' && currentPricing && typeof currentPricing === 'object')
+          restored['ai-home.usagePricing'] = JSON.stringify({ ...currentPricing, ...incomingPricing })
+      } catch { /* 价格形状坏不合并 */ }
+    }
+    if (typeof restored['ai-home.relayLedger.v1'] === 'string') {
+      try {
+        const incomingLedger = JSON.parse(restored['ai-home.relayLedger.v1'])
+        const currentLedger = JSON.parse(currentRaw('ai-home.relayLedger.v1') || 'null')
+        if (incomingLedger?.sites && currentLedger?.sites) {
+          for (const [siteId, config] of Object.entries(incomingLedger.sites)) {
+            const currentToken = currentLedger.sites[siteId]?.panelToken
+            if (config && typeof config === 'object' && !config.panelToken && currentToken)
+              config.panelToken = currentToken
+            if (config && typeof config === 'object') delete config.hasPanelToken
+          }
+          restored['ai-home.relayLedger.v1'] = JSON.stringify(incomingLedger)
+        }
+      } catch { /* 账本配置形状坏不合并令牌 */ }
+    }
+  }
   if(replace){
     const snapshot=parseObject(restored[SNAPSHOT_KEY])||{}
     // 完整回到那一天：缺聊天镜像时，旧整份快照是来源；若确实无聊天
@@ -576,7 +623,13 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
   if (replace) {
     // 瘦包只删包内范围（聊天/记忆白名单键，修1）：设置/模型/世界书/
     // 主题一律不动。旧整体包 replace 语义不变（删备份里没有的整体键）。
-    const inScope = key => slim ? !!slimCategoryOfKey(key) : isWholeBackupKey(key)
+    // 账键不随 replace 删除（补29）：旧包没有账时本机账保留，
+    // 累计账只增不减不因回到那一天清零。
+    const isLedgerKey = key => key === 'ai-home.tokenLedger.v1' || key === 'ai-home.usagePricing'
+      || key === 'ai-home.modelPricing' || key === 'ai-home.relayLedger.v1'
+      || key === 'ai-home.relayMonitor.v1' || key === 'ai-home.backgroundBudget.v1'
+      || key.startsWith('ai-home.mediaUsage.')
+    const inScope = key => !isLedgerKey(key) && (slim ? !!slimCategoryOfKey(key) : isWholeBackupKey(key))
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i)
       if (key && inScope(key) && !isCorruptBackupKey(key) && !Object.hasOwn(restored, key)) deleteKeys.push(key)

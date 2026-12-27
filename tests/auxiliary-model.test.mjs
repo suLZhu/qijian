@@ -18,11 +18,13 @@ test('按实际来源保存用量且诊断不含对话正文',async()=>{
   assert.equal(JSON.stringify(loadDiagLogs(storage)).includes('私密'),false)
 })
 
-test('失败不计费，只记录安全的状态或异常分类',async()=>{
+test('失败已烧入账并标失败，诊断只记录安全的状态或异常分类',async()=>{
   const storage=memory()
   const response=await observeAuxiliaryRequest(input(storage,async()=>new Response('含有私密信息',{status:500})))
   assert.equal(response.status,500)
-  assert.equal(readMediaUsage(storage,'assistant-a').length,0)
+  const failedRows=readMediaUsage(storage,'assistant-a')
+  assert.equal(failedRows.length,1)
+  assert.deepEqual([failedRows[0].usage.failed,failedRows[0].usage.status,failedRows[0].usage.promptTokens],[true,500,undefined])
   assert.match(loadDiagLogs(storage)[0].error,/HTTP 500.*暂时不可用/)
   assert.doesNotMatch(JSON.stringify(loadDiagLogs(storage)),/私密/)
   await assert.rejects(observeAuxiliaryRequest(input(storage,async()=>{throw Error('secret')})))

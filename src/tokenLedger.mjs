@@ -1,9 +1,11 @@
 // Token 累计账（226）：按 助手 + 渠道 + 模型 只增累计。
 // 每条用量记录带稳定 id 入账，seen 集合幂等：重试、重新生成把原用量
 // 挪进 mediaUsage、备份恢复重扫存量，都不会双加。账本存本机
-// ai-home.tokenLedger.v1，随整体备份走（ai-home.* 白名单），恢复后
-// seen 与消息同源，不重复折算；新机无账本时存量一次性折算补齐历史。
-import { usageSite } from './usageLedger.mjs'
+// ai-home.tokenLedger.v1，随瘦备份走（模型与账块补29），恢复时与
+// 本机账合并取大、只增不减；新机无账本时存量一次性折算补齐历史。
+// 未上报的 Token 记未知条数，不冒充真 0（修40）；向量估算单列。
+import { usageSite, usageBaseId, usageAltIds } from './usageLedger.mjs'
+export { usageBaseId }
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
 import { isRestoreCommittedAwaitingReload, isRestoreWriteGateActive, leftoverRestoreJournal, restoreCommittedError } from './restoreWriteGate.mjs'
 import { recordError } from './safeMode.mjs'
@@ -14,13 +16,18 @@ export const TOKEN_LEDGER_CHANGED = 'qijian:token-ledger'
 
 const text = v => typeof v === 'string' ? v.trim() : ''
 const count = v => Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0
+// 未上报与真 0 分开：null/undefined/空串/非数字 = 未提供。
+const nullableCount = v => v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Math.max(0, Number(v))
 const unknownChannel = '未记录来源'
 
 // 记录 id 只存哈希：大库几万条 seen 也不至于撑爆 localStorage。
 // cyrb53（53 位）足够：3 万条 seen 约 0.4MB，碰撞概率可忽略；
 // 碰撞后果仅一条用量漏计。
+const hashCache = new Map()
 export function ledgerRecordHash(id) {
   const str = String(id)
+  const cached = hashCache.get(str)
+  if (cached) return cached
   const cyrb = seed => {
     let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed
     for (let i = 0; i < str.length; i++) {
@@ -32,7 +39,10 @@ export function ledgerRecordHash(id) {
     h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
     return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36)
   }
-  return cyrb(0)
+  const hash = cyrb(0)
+  if (hashCache.size > 60000) hashCache.clear()
+  hashCache.set(str, hash)
+  return hash
 }
 
 // 一条 usage（可含 rounds）拆成逐轮入账条目。渠道口径与 usageRows 一致：
@@ -51,10 +61,12 @@ export function ledgerEntriesFromUsage(assistantId, usage, baseId, vendors = [])
     const subscription = round.subscription === true
     const identified = !!(vendorId || vendor || site)
     const channelKey = identified ? (vendorId || JSON.stringify([vendor, site])) : ''
-    const promptTokens = count(round.promptTokens)
-    const completionTokens = count(round.completionTokens)
+    const promptTokens = nullableCount(round.promptTokens)
+    const completionTokens = nullableCount(round.completionTokens)
+    const cacheRaw = nullableCount(round.cachedTokens) ?? nullableCount(round.cacheReadTokens)
     entries.push({
       id: baseId + '#' + index,
+      altIds: usageAltIds(usage).map(id => id + '#' + index),
       assistantId,
       channelKey,
       channel: vendor || unknownChannel,
@@ -64,21 +76,13 @@ export function ledgerEntriesFromUsage(assistantId, usage, baseId, vendors = [])
       model,
       promptTokens,
       completionTokens,
-      cachedTokens: Math.min(promptTokens, Math.max(count(round.cachedTokens), count(round.cacheReadTokens))),
+      cachedTokens: cacheRaw === null ? null : (promptTokens === null ? cacheRaw : Math.min(promptTokens, cacheRaw)),
+      estimatedTokens: nullableCount(round.estimatedTokens ?? usage.estimatedTokens),
       reasoningTokens: count(round.reasoningTokens),
       at: text(round.at || usage.at),
     })
   })
   return entries
-}
-
-// 用量对象的稳定基 id：新记录生成时就带 ledgerId；agent 记录两处副本
-// （聊天消息 + 运行记录）靠 ledgerRunId 对齐；存量消息退回消息键。
-export function usageBaseId(usage, fallback) {
-  // 重新生成挪走的存量原用量，ledgerId 直接写原消息键，与折算口径对齐。
-  if (text(usage?.ledgerId)) return text(usage.ledgerId).startsWith('msg:') ? text(usage.ledgerId) : 'u:' + text(usage.ledgerId)
-  if (text(usage?.ledgerRunId)) return 'run:' + text(usage.ledgerRunId)
-  return fallback
 }
 
 // 分支各版用量：编辑开新版会继承同一份 usage（没真生成），
@@ -92,7 +96,9 @@ function versionUsages(message) {
   versions.forEach((version, versionIndex) => {
     if (!version?.usage) return
     if (!text(version.usage.ledgerId) && !text(version.usage.ledgerRunId)) {
-      const key = JSON.stringify(version.usage)
+      // 编辑继承用量时版本时间不变；真重生成版本时间更新，
+      // 用量恰好相同也算两笔（修44）。
+      const key = JSON.stringify(version.usage) + '|' + text(version.at)
       if (seenBare.has(key)) return
       seenBare.add(key)
     }
@@ -184,6 +190,29 @@ function hookFlushOnHide() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAll() })
 }
 
+// 存量行字段归一化（修44）：数字字符串转数字，非数字归 0，
+// 缺失的新字段（未知/估算条数）补 0，页面永不 NaN。
+export function normalizeLedgerRows(rows) {
+  const out = {}
+  for (const [key, row] of Object.entries(rows || {})) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) continue
+    const num = v => Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0
+    out[key] = {
+      assistantId: text(row.assistantId), channelKey: text(row.channelKey),
+      channel: text(row.channel) || unknownChannel, model: text(row.model) || '未标记模型',
+      subscription: row.subscription === true, identified: row.identified === true,
+      sites: Array.isArray(row.sites) ? row.sites.filter(v => typeof v === 'string') : [],
+      calls: num(row.calls), promptTokens: num(row.promptTokens),
+      completionTokens: num(row.completionTokens), cachedTokens: num(row.cachedTokens),
+      reasoningTokens: num(row.reasoningTokens), totalTokens: num(row.totalTokens),
+      unknownCalls: num(row.unknownCalls), cacheUnknownCalls: num(row.cacheUnknownCalls),
+      estimatedTokens: num(row.estimatedTokens), estimatedCalls: num(row.estimatedCalls),
+      lastAt: text(row.lastAt),
+    }
+  }
+  return out
+}
+
 const validLedgerShape = raw => !!raw && typeof raw === 'object' && !Array.isArray(raw) &&
   raw.version === 1 && raw.rows && typeof raw.rows === 'object' && !Array.isArray(raw.rows) &&
   Array.isArray(raw.seen)
@@ -206,7 +235,7 @@ export function loadTokenLedger(storage) {
     ledger = {
       version: 1,
       migratedAt: text(raw.migratedAt),
-      rows: raw.rows,
+      rows: normalizeLedgerRows(raw.rows),
       seen: raw.seen.filter(s => typeof s === 'string'),
       seenCutoffDay: Number.isFinite(raw.seenCutoffDay) ? raw.seenCutoffDay : 0,
     }
@@ -281,11 +310,13 @@ export function ingestTokenEntries(ledger, entries, sharedSeen) {
   for (const entry of entries || []) {
     if (!entry?.id || !entry.assistantId) continue
     const hash = ledgerRecordHash(entry.id)
-    if (seen.has(hash)) continue
+    const altHashes = (entry.altIds || []).map(id => ledgerRecordHash(id))
+    if (seen.has(hash) || altHashes.some(h => seen.has(h))) continue
     const day = entryDayOf(entry)
     // 已淘汰区间：cutoff 日及更早视为此前已入账，不重扫双加。
     if (day && ledger.seenCutoffDay && day <= ledger.seenCutoffDay) continue
     seen.set(hash, day ? hash + '@' + day : hash)
+    for (const h of altHashes) seen.set(h, day ? h + '@' + day : h)
     added++
     const key = JSON.stringify([entry.assistantId, entry.channelKey, entry.model, entry.subscription])
     let row = ledger.rows[key]
@@ -294,18 +325,29 @@ export function ingestTokenEntries(ledger, entries, sharedSeen) {
         assistantId: entry.assistantId, channelKey: entry.channelKey, channel: entry.channel,
         model: entry.model, subscription: entry.subscription, identified: entry.identified,
         sites: [], calls: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0,
-        reasoningTokens: 0, totalTokens: 0, lastAt: '',
+        reasoningTokens: 0, totalTokens: 0, unknownCalls: 0, cacheUnknownCalls: 0,
+        estimatedTokens: 0, estimatedCalls: 0, lastAt: '',
       }
     }
     // 渠道显示名跟最新一条走（供应商改名后账面跟上），旧名不另开行。
     if (entry.at >= row.lastAt && entry.channel !== unknownChannel) row.channel = entry.channel
     if (entry.site && !row.sites.includes(entry.site)) row.sites.push(entry.site)
     row.calls++
-    row.promptTokens += entry.promptTokens
-    row.completionTokens += entry.completionTokens
-    row.cachedTokens += entry.cachedTokens
+    // 未上报不冒充 0（修40）：已知部分照加，未知条数单列；
+    // 估算 Token（向量）单列，不混进实报总量。
+    if (entry.promptTokens === null || entry.completionTokens === null) {
+      if (entry.estimatedTokens === null || entry.estimatedTokens === undefined) row.unknownCalls++
+    }
+    if (entry.cachedTokens === null && entry.promptTokens !== null) row.cacheUnknownCalls = (row.cacheUnknownCalls || 0) + 1
+    if (entry.estimatedTokens !== null && entry.estimatedTokens !== undefined) {
+      row.estimatedTokens = (row.estimatedTokens || 0) + entry.estimatedTokens
+      row.estimatedCalls = (row.estimatedCalls || 0) + 1
+    }
+    row.promptTokens += entry.promptTokens || 0
+    row.completionTokens += entry.completionTokens || 0
+    row.cachedTokens += entry.cachedTokens || 0
     row.reasoningTokens += entry.reasoningTokens
-    row.totalTokens += entry.promptTokens + entry.completionTokens
+    row.totalTokens += (entry.promptTokens || 0) + (entry.completionTokens || 0)
     if (entry.at > row.lastAt) row.lastAt = entry.at
   }
   if (added && !sharedSeen) { ledger.seen = [...seen.values()]; pruneTokenLedgerSeen(ledger) }
@@ -327,14 +369,21 @@ export function recordTokenLedgerUsage(storage, assistantId, usage, fallbackId =
     const entries = ledgerEntriesFromUsage(assistantId, usage, baseId)
     if (!entries.length) return 0
     const ledger = loadTokenLedger(storage)
-    if (ledger.corrupt) return 0
+    if (ledger.corrupt) {
+      try { recordError(storage, Error('Token 账本损坏，用量未入账（原文已保留）'), { source: '用量记账' }) } catch { /* ignore */ }
+      return 0
+    }
     const added = ingestTokenEntries(ledger, entries)
     if (added) {
       scheduleLedgerFlush(storage)
       dispatchLedgerChanged(assistantId)
     }
     return added
-  } catch { return 0 }
+  } catch (error) {
+    // 入账失败不静默（修43）：进诊断，存量折算还能从消息补回。
+    try { recordError(storage, error, { source: '用量记账' }) } catch { /* ignore */ }
+    return 0
+  }
 }
 
 // 存量折算：扫全部助手会话 + media + agent 运行记录，幂等入账。
@@ -424,4 +473,31 @@ export function tokenLedgerRows(ledger, assistantId) {
   return Object.values(ledger?.rows || {})
     .filter(row => !assistantId || row.assistantId === assistantId)
     .sort((a, b) => b.totalTokens - a.totalTokens || b.calls - a.calls)
+}
+
+// 恢复合并（补29）：账本只增不减，恢复旧包/按助手包时与本机账
+// 合并——同行取总量大的一份，seen 并集，绝不因恢复变小或双计。
+export function mergeTokenLedgerValues(currentRaw, incomingRaw) {
+  const parse = raw => {
+    try {
+      const v = typeof raw === 'string' ? JSON.parse(raw) : raw
+      return v && typeof v === 'object' && !Array.isArray(v) && v.rows && typeof v.rows === 'object' ? v : null
+    } catch { return null }
+  }
+  const current = parse(currentRaw), incoming = parse(incomingRaw)
+  if (!incoming) return typeof currentRaw === 'string' ? currentRaw : JSON.stringify(emptyTokenLedger())
+  if (!current) return JSON.stringify({ ...incoming, rows: normalizeLedgerRows(incoming.rows) })
+  const rows = normalizeLedgerRows(current.rows)
+  for (const [key, row] of Object.entries(normalizeLedgerRows(incoming.rows))) {
+    const existing = rows[key]
+    if (!existing || row.totalTokens > existing.totalTokens
+      || (row.totalTokens === existing.totalTokens && row.calls > existing.calls)) rows[key] = row
+  }
+  const seen = [...new Set([...(current.seen || []), ...(incoming.seen || [])].filter(v => typeof v === 'string'))]
+  return JSON.stringify({
+    version: 1,
+    migratedAt: [text(current.migratedAt), text(incoming.migratedAt)].filter(Boolean).sort()[0] || '',
+    rows, seen,
+    seenCutoffDay: Math.max(Number(current.seenCutoffDay) || 0, Number(incoming.seenCutoffDay) || 0),
+  })
 }

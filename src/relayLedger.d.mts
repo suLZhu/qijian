@@ -19,7 +19,7 @@ export type LedgerSite = {
   id: string; origin: string; host: string; name: string
   kind: 'relay' | 'subscription'; recordOnly: boolean
   vendorIds: string[]; vendors: LedgerSiteVendor[]; keys: LedgerKey[]
-  recordCount: number; lastRecordAt: string; currencies: string[]
+  recordCount: number; lastRecordAt: string; currencies: string[]; recordIds: string[]
 }
 
 export type LedgerLastSuccess = { remaining: number; currency: string; source: LedgerBalanceSource; at: string }
@@ -77,7 +77,7 @@ export type MergedSiteBalances = {
 export type LedgerCostBucket = {
   calls: number; ok: number; failed: number
   balanceCost: number; settledCost: number; estimateCost: number
-  balanceCalls: number; estimateCalls: number; unknownCalls: number
+  balanceCalls: number; estimateCalls: number; unknownCalls: number; subscriptionCalls: number
   accountChange: number; accountChangeCalls: number
 }
 export type LedgerCurrencyCosts = {
@@ -85,7 +85,8 @@ export type LedgerCurrencyCosts = {
   today: LedgerCostBucket; last7Days: LedgerCostBucket; month: LedgerCostBucket; total: LedgerCostBucket
 }
 export type LedgerCallRow = {
-  id: string; at: string; kind: string; assistantId: string
+  id: string; at: string; kind: string; trigger: string; trial: boolean; failed: boolean
+  source: string; sourceType: string; estimatedTokens: number | null; assistantId: string
   vendorId: string; vendorName: string; site: string; model: string; responseModel: string | null
   promptTokens: number | null; completionTokens: number | null; cacheTokens: number | null
   subscription: boolean; ok: boolean | null; status: number | null; latencyMs: number | null
@@ -133,6 +134,7 @@ export declare function fetchSiteLogs(options: {
 export declare function mergeSiteBalances(results: LedgerBalanceInput[], mergeConfirmed?: boolean): MergedSiteBalances
 export declare function summarizeLedgerCosts(records: unknown[], now?: Date): { currencies: LedgerCurrencyCosts[]; totalCalls: number }
 export declare function filterLedgerCalls(records: unknown[], filters?: {
-  vendorIds?: string[] | string; assistantId?: string; model?: string
+  vendorIds?: string[] | string; recordIds?: string[]; assistantId?: string; model?: string
   from?: string | number; to?: string | number; page?: number; pageSize?: number
 }): { rows: LedgerCallRow[]; total: number; page: number; pages: number; pageSize: number }
+export declare function applyLedgerEstimates(records: unknown[], options?: { pricing?: Record<string, Record<string, unknown>>; vendors?: Vendor[] }): LedgerCallRow[]

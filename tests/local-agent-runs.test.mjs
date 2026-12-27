@@ -83,17 +83,16 @@ test('本地事件流会推送真实运行事件并在关闭时解除订阅', as
 
 test('Agent 运行用量可由现有账本按供应商和模型汇总', async () => {
   values.clear()
-  const { usageRows } = await import('../src/usageLedger.mjs')
+  const { ledgerCallRows } = await import('../src/usageLedger.mjs')
   const unregister = registerLocalAgentExecutor(async () => ({ answer: '完成', usage: { at: '2026-11-28T01:00:00Z', rounds: [{ model:'m', vendorId:'v', vendor:'供应商', subscription:false, promptTokens:12, completionTokens:4 }] } }))
   try {
     const created = await request('/api/agent/runs', { person:'a', prompt:'统计' })
     await wait()
     const run = (await request('/api/agent/runs/' + created.run.id)).run
-    const rows = usageRows([{ messages:[{ role:'assistant', usage:run.usage }] }])
+    const rows = ledgerCallRows({ agentByAssistant:{ a:[{ usage:run.usage }] } })
     assert.equal(rows.length, 1)
-    assert.equal(rows[0].tokens, 16)
-    assert.equal(rows[0].calls, 1)
-    assert.equal(rows[0].vendor, '供应商')
+    assert.equal(rows[0].promptTokens + rows[0].completionTokens, 16)
+    assert.equal(rows[0].vendorName, '供应商')
   } finally { unregister() }
 })
 

@@ -246,13 +246,13 @@ async function generateConfiguredImageInner(text:string,sources:Sources,signal?:
           response=await directModelFetch(url!,options)
         }
       }catch(error){
-        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:0,latencyMs:Date.now()-startedAt});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:0,latencyMs:Date.now()-startedAt})}catch{}
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:0,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:0,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'})}catch{}
         if(controller.signal.aborted)throw controller.signal.reason
         lastError=error
         continue
       }
       if(!response.ok){
-        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt})}catch{}
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'})}catch{}
         lastError=new Error(friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:account?'订阅生图接口':'生图接口',includeHint:false}))
         continue
       }
@@ -261,10 +261,10 @@ async function generateConfiguredImageInner(text:string,sources:Sources,signal?:
         const base64=typeof output?.b64_json==='string'?output.b64_json:await downloadImage(output?.url,controller.signal)
         controller.signal.throwIfAborted()
         const format=generatedImageType(base64)
-        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:true,status:response.status,latencyMs:Date.now()-startedAt});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:true,status:response.status,latencyMs:Date.now()-startedAt})}catch{}
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:true,status:response.status,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:true,status:response.status,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'})}catch{}
         return {...format,base64,model,vendor,account,attempts}
       }catch(error){
-        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt})}catch{}
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'})}catch{}
         if(controller.signal.aborted)throw controller.signal.reason
         lastError=error
       }

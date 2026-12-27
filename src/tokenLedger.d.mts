@@ -3,12 +3,14 @@ export type TokenLedgerRow = {
   subscription: boolean; identified: boolean; sites: string[]
   calls: number; promptTokens: number; completionTokens: number
   cachedTokens: number; reasoningTokens: number; totalTokens: number; lastAt: string
+  unknownCalls?: number; cacheUnknownCalls?: number; estimatedTokens?: number; estimatedCalls?: number
 }
 export type TokenLedger = { version: 1; migratedAt: string; rows: Record<string, TokenLedgerRow>; seen: string[]; seenCutoffDay?: number; corrupt?: boolean; corruptBackupKey?: string }
 export type TokenLedgerEntry = {
   id: string; assistantId: string; channelKey: string; channel: string; site: string
   subscription: boolean; identified: boolean; model: string
-  promptTokens: number; completionTokens: number; cachedTokens: number; reasoningTokens: number; at: string
+  promptTokens: number|null; completionTokens: number|null; cachedTokens: number|null; reasoningTokens: number; at: string
+  estimatedTokens?: number
 }
 type VendorName = { id: string; name: string }
 export declare const TOKEN_LEDGER_KEY: string
@@ -41,3 +43,5 @@ export declare function foldTokenLedgerStockAsync(storage: Storage, sources?: {
 }, yieldFn?: () => Promise<void>): Promise<{ ledger: TokenLedger; added: number; corrupt?: boolean }>
 export const TOKEN_LEDGER_SEEN_MAX:number
 export function pruneTokenLedgerSeen(ledger:TokenLedger,max?:number):number
+export declare function normalizeLedgerRows(rows: unknown): Record<string, TokenLedgerRow>
+export declare function mergeTokenLedgerValues(currentRaw: string | null, incomingRaw: string | null): string

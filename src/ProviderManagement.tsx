@@ -1,3 +1,4 @@
+import {recordMediaUsage,usageSite} from './usageLedger.mjs'
 import {MaskedInput} from './MaskedInput'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {createPortal} from 'react-dom'
@@ -133,7 +134,7 @@ function BalanceSettings({vendor,onChange}:{vendor:Vendor;onChange:(balance:Bala
 
 export type SubscriptionRow={id:string;channelId:string;label:string;identity?:string;loggedIn:boolean;mergedInto?:string;vendorId?:string}
 const SUB_BRAND:Record<string,string>={gpt:'ChatGPT',grok:'Grok',claude:'Claude',gemini:'Gemini'}
-export function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSection,subscriptions,renderSubscriptionAccount,renderSubscriptionAdd,aggregatePage}:{
+export function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSection,subscriptions,renderSubscriptionAccount,renderSubscriptionAdd,aggregatePage,person}:{
   vendors:Vendor[]; setVendors:React.Dispatch<React.SetStateAction<Vendor[]>>
   setModelProfiles:React.Dispatch<React.SetStateAction<ModelProfile[]>>
   section:string; onSection:(s:string)=>void
@@ -141,6 +142,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   renderSubscriptionAccount?:(accountId:string)=>ReactNode
   renderSubscriptionAdd?:(channelId:string)=>ReactNode
   aggregatePage?:ReactNode
+  person?:string
 }) {
   // 列表 / 新增 / 某家详情各自是一个独立页面（section 驱动），不再在列表下面展开面板。
   // 225 第24条：订阅账号在列表各占一栏（vendor:sub:<id> 详情看额度选模型），
@@ -377,7 +379,17 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     if(!old) return old
     return {...old,results:{...old.results,[model]:{...(old.results[model]||{}),[key]:value}}}
   })
-  const capRequest=async(v:Vendor,model:string,extra:Record<string,unknown>)=>{
+  const capRequest=async(v:Vendor,model:string,extra:Record<string,unknown>,label='文本')=>{
+    // 能力试测真打请求也入账（补27），标试测；失败已烧同样记。
+    const recordTrial=(ok:boolean,status:number|undefined,usage:any)=>{
+      if(!person)return
+      try{recordMediaUsage(localStorage,person,{at:new Date().toISOString(),model,vendorId:v.id,vendor:v.name,
+        site:usageSite(v.endpoint||''),subscription:false,kind:'auxiliary',trigger:'模型能力测试 · '+label,
+        trial:true,ok,failed:!ok,status:status||undefined,
+        promptTokens:usage?.prompt_tokens??usage?.input_tokens,
+        completionTokens:usage?.completion_tokens??usage?.output_tokens,
+        cachedTokens:usage?.prompt_tokens_details?.cached_tokens??usage?.cached_tokens})}catch{}
+    }
     const key=orderedKeys(v.keys).find(k=>k.value)?.value||''
     if(!v.endpoint.trim()) throw new Error('缺少 API 地址')
     if(!key) throw new Error('缺少 API Key')
@@ -387,14 +399,17 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     try{
       r=await apiFetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:ac.signal,body:JSON.stringify({endpoint:v.endpoint.trim(),apiKey:key,...(v.providerType==='antigravity'?{chatUrl:chatRequestUrl(v)}:{}),...(v.apiProtocol&&v.apiProtocol!=='openai'?{providerProtocol:v.apiProtocol}:{}),body:{model,stream:false,...extra}})})
     }catch(e){
+      recordTrial(false,undefined,undefined)
       throw new Error(e instanceof Error&&/abort|中断|超时/.test(e.message)?'超时，没等到响应':(e instanceof Error?e.message:'请求失败'))
     }finally{window.clearTimeout(timer)}
     const text=await r.text()
     if(!r.ok){
+      recordTrial(false,r.status,undefined)
       let msg=text
       try{const d=JSON.parse(text);msg=(d&&d.error)||text}catch{}
       throw new Error(String(msg).replace(/^上游返回\s*/,'').slice(0,80))
     }
+    try{recordTrial(true,r.status,JSON.parse(text)?.usage)}catch{recordTrial(true,r.status,undefined)}
     return text
   }
   const capJson=(text:string):any=>{try{return JSON.parse(text)}catch{return null}}
@@ -405,18 +420,18 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     setCapTest({models:ids,results:blank})
     for(const id of ids){
       try{
-        const text=await capRequest(v,id,{messages:[{role:'user',content:'连通性测试，只回复两个字：可用'}],max_tokens:16})
+        const text=await capRequest(v,id,{messages:[{role:'user',content:'连通性测试，只回复两个字：可用'}],max_tokens:16},'文本')
         const d=capJson(text)
         if(d&&!Array.isArray(d.choices)&&!d.content) throw new Error('返回格式不认识')
         if(!d&&!/choices|content/.test(text)) throw new Error('返回格式不认识')
         capPatch(id,'text',{state:'ok',note:''})
       }catch(e){capPatch(id,'text',{state:'fail',note:e instanceof Error?e.message:'请求失败'})}
       try{
-        await capRequest(v,id,{messages:[{role:'user',content:[{type:'text',text:'这张图是什么颜色？用一个词回答'},{type:'image_url',image_url:{url:CAP_TINY_PNG}}]}],max_tokens:24})
+        await capRequest(v,id,{messages:[{role:'user',content:[{type:'text',text:'这张图是什么颜色？用一个词回答'},{type:'image_url',image_url:{url:CAP_TINY_PNG}}]}],max_tokens:24},'图片')
         capPatch(id,'image',{state:'ok',note:''})
       }catch(e){capPatch(id,'image',{state:'fail',note:e instanceof Error?e.message:'不支持图片输入'})}
       try{
-        const text=await capRequest(v,id,{messages:[{role:'user',content:'现在几点？必须调用 get_time 工具，不要直接回答。'}],max_tokens:80,tools:[{type:'function',function:{name:'get_time',description:'返回当前时间',parameters:{type:'object',properties:{},required:[]}}}]})
+        const text=await capRequest(v,id,{messages:[{role:'user',content:'现在几点？必须调用 get_time 工具，不要直接回答。'}],max_tokens:80,tools:[{type:'function',function:{name:'get_time',description:'返回当前时间',parameters:{type:'object',properties:{},required:[]}}}]},'工具')
         const d=capJson(text)
         const calls=d&&d.choices&&d.choices[0]&&d.choices[0].message&&d.choices[0].message.tool_calls
         if(Array.isArray(calls)&&calls.length) capPatch(id,'tool',{state:'ok',note:''})

@@ -11,6 +11,7 @@ import { pickActiveConversationIds, pickActiveMessagesFromSnapshot, restoreConve
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
 import { DREAM_TABLES } from './dreamStore.mjs'
 import { backupStorageMode } from './backupStorage.mjs'
+import { mergeTokenLedgerValues } from './tokenLedger.mjs'
 
 const CONVS = 'ai-home.conversations', MESSAGES = 'ai-home.messages', ACTIVE = 'ai-home.activeConversationIds'
 const chatKeys = [CONVS, MESSAGES, ACTIVE]
@@ -164,6 +165,31 @@ function scopeChatComponents(source,id,widgetIds){
   }
   return out
 }
+// 按助手账（补29）：只带本人 media 用量、本人累计账行与本人价格；
+// 中转账本站点配置是共用的，不进按助手包（整包才带）。seen 全带
+// （只有哈希），恢复合并时防双计。
+function scopeLedger(source,id){
+  const out={}
+  const mediaKey='ai-home.mediaUsage.'+id
+  if(typeof source[mediaKey]==='string'){rows(read(source[mediaKey],null),'用量记录备份');out[mediaKey]=source[mediaKey]}
+  if(typeof source['ai-home.tokenLedger.v1']==='string'){
+    const ledger=read(source['ai-home.tokenLedger.v1'],null)
+    if(ledger&&typeof ledger==='object'&&!Array.isArray(ledger)&&ledger.rows&&typeof ledger.rows==='object'){
+      const ownRows=Object.fromEntries(Object.entries(ledger.rows).filter(([,row])=>row?.assistantId===id))
+      out['ai-home.tokenLedger.v1']=JSON.stringify({...ledger,rows:ownRows})
+    }
+  }
+  if(typeof source['ai-home.usagePricing']==='string'){
+    const pricing=read(source['ai-home.usagePricing'],null)
+    if(pricing&&typeof pricing==='object'&&!Array.isArray(pricing)){
+      const own={}
+      if(pricing[id])own[id]=pricing[id]
+      if(pricing['*'])own['*']=pricing['*']
+      if(Object.keys(own).length)out['ai-home.usagePricing']=JSON.stringify(own)
+    }
+  }
+  return out
+}
 const currentComponent=(storage,key)=>storage===globalThis.localStorage?readHeavyLocal(key,storage):storage.getItem(key)
 function attachmentRows(container, ids) {
   if (!container || !Object.hasOwn(container,'attachments')) return {}
@@ -193,7 +219,7 @@ export function scopeAssistantBackup(payload, kind, id, {exporting = false, name
   const data = {local:{},server:{}, storageMode:backupStorageMode(payload,payload.kind)}
   if (kind === 'chat') {
     const chat = chatLocal(source,id,exporting)
-    data.local = {...chatValues(chat,id,payload.exportedAt),...scopeChatComponents(source,id,chat.widgetIds)}
+    data.local = {...chatValues(chat,id,payload.exportedAt),...scopeChatComponents(source,id,chat.widgetIds),...scopeLedger(source,id)}
     const chatSnapshot = scopedSnapshot(source, id, ['conversations', 'messages', 'activeConversationIds'])
     if (chatSnapshot) data.local[SNAPSHOT_KEY] = chatSnapshot
     if (payload.data.indexed !== undefined) data.indexed = attachmentRows(payload.data.indexed,chat.assets)
@@ -309,6 +335,22 @@ export function mergeAssistantChatRestore(storage, incoming, id) {
       if(key!=='ai-home.sugarJar.v1.'+encodeURIComponent(id))throw Error('糖罐恢复归属无效')
       rows(read(value,null),'糖罐备份')
       merged[key]=value
+    }else if(key==='ai-home.tokenLedger.v1'){
+      // 累计账只增不减：与本机账合并，不拿按助手包盖掉另一位。
+      merged[key]=mergeTokenLedgerValues(currentComponent(storage,key),value)
+    }else if(key.startsWith('ai-home.mediaUsage.')){
+      if(key!=='ai-home.mediaUsage.'+id)throw Error('用量记录恢复归属无效')
+      const incomingRows=rows(read(value,null),'用量记录备份')
+      const raw=currentComponent(storage,key),currentRows=raw==null?[]:rows(read(raw,null),'用量记录备份')
+      const seenIds=new Set(currentRows.map(row=>row?.usage?.ledgerId||row?.usage?.ledgerRunId).filter(Boolean))
+      merged[key]=JSON.stringify([...currentRows,...incomingRows.filter(row=>{
+        const rid=row?.usage?.ledgerId||row?.usage?.ledgerRunId
+        return !rid||!seenIds.has(rid)
+      })])
+    }else if(key==='ai-home.usagePricing'){
+      const incomingPricing=map(read(value,null),'价格备份')
+      const raw=currentComponent(storage,key),currentPricing=raw==null?{}:map(read(raw,null),'价格备份')
+      merged[key]=JSON.stringify({...currentPricing,...incomingPricing})
     }else if(key.startsWith('ai-home.phoneLayout.')||key.startsWith('ai-home.widgetContext.'))throw Error('互动组件恢复键无效或含授权信息')
     else merged[key]=value
   }

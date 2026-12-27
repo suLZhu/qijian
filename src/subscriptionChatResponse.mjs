@@ -1,4 +1,4 @@
-import {createSubscriptionUsage,mergeSubscriptionUsage} from './subscriptionUsage.mjs'
+import {createSubscriptionUsage,mergeSubscriptionUsage,finalizeSubscriptionUsage} from './subscriptionUsage.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { subscriptionProtocolConfig } from './server/subscriptionChat.mjs'
 import {readStreamChunkWithIdleTimeout,BACKGROUND_STREAM_IDLE_MS} from './backgroundOutput.mjs'
@@ -48,7 +48,8 @@ function subscriptionSink(controller, streaming) {
     finish() {
       if (!streaming || !controller) return
       write({ choices: [{ index: 0, delta: {}, finish_reason: tools.length ? 'tool_calls' : finish }] })
-      write({ choices: [], usage })
+      const finalUsage = finalizeSubscriptionUsage(usage)
+      if (finalUsage) write({ choices: [], usage: finalUsage })
       try { controller.enqueue(encoder.encode('data: [DONE]\n\n')) } catch { /* 已断开 */ }
     },
     result() {
@@ -57,7 +58,7 @@ function subscriptionSink(controller, streaming) {
       return {
         id: 'chatcmpl-local-sub', object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: '',
         choices: [{ index: 0, message, finish_reason: tools.length ? 'tool_calls' : finish }],
-        usage,
+        ...(finalizeSubscriptionUsage(usage) ? { usage: finalizeSubscriptionUsage(usage) } : {}),
       }
     },
   }

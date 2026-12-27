@@ -119,20 +119,34 @@ export function hashText(text) {
 }
 
 // ── embedding / rerank 请求（mock fetch 可测；失败由调用方降级） ──
-export async function embedBatch(target, texts, fetchImpl) {
+// onUsage(info)：调用一发出就回调记账（补27）——成功带接口 usage
+//（没有就带文字估算并标 estimated），失败带 status，Token 未知
+// 不冒充 0。校验/敏感词拦截在发出前，不记账。
+export async function embedBatch(target, texts, fetchImpl, onUsage) {
   const input = (Array.isArray(texts) ? texts : []).map(t => String(t || '').slice(0, 900))
   if (!target?.embeddingsUrl || !target.model || !input.length || input.length > 32) throw Error('向量批次无效。')
   // 外发门最后一道：整批任一条含敏感词（工资/病情/住址/手机/邮箱/凭据）
   // 就不发，调用方降级关键词；不靠上游记得过滤。
   if (input.some(text => containsSensitiveExternal(text))) throw Error('文本含敏感词，不外发向量化。')
   const doFetch = fetchImpl || directModelFetch
-  const response = await doFetch(target.embeddingsUrl, {
-    method: 'POST', signal: AbortSignal.timeout(15000),
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + target.apiKey },
-    body: JSON.stringify({ model: target.model, input }),
-  })
-  if (!response.ok) throw Error('向量请求失败（HTTP ' + response.status + '）')
+  const estimatedTokens = input.reduce((sum, t) => sum + estimateTokens(t), 0)
+  let response
+  try {
+    response = await doFetch(target.embeddingsUrl, {
+      method: 'POST', signal: AbortSignal.timeout(15000),
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + target.apiKey },
+      body: JSON.stringify({ model: target.model, input }),
+    })
+  } catch (error) {
+    try { onUsage?.({ ok: false, status: 0, model: target.model, endpoint: target.endpoint, estimatedTokens }) } catch { /* 记账不拖垮向量 */ }
+    throw error
+  }
+  if (!response.ok) {
+    try { onUsage?.({ ok: false, status: response.status, model: target.model, endpoint: target.endpoint, estimatedTokens }) } catch { /* ignore */ }
+    throw Error('向量请求失败（HTTP ' + response.status + '）')
+  }
   const data = await response.json().catch(() => null)
+  try { onUsage?.({ ok: true, status: response.status, model: target.model, endpoint: target.endpoint, usage: data?.usage, estimatedTokens }) } catch { /* ignore */ }
   const rows = data?.data
   if (!Array.isArray(rows) || rows.length !== input.length) throw Error('向量回包不完整。')
   const vectors = Array(input.length)
@@ -144,17 +158,19 @@ export async function embedBatch(target, texts, fetchImpl) {
   if (vectors.some(v => v.length !== vectors[0].length)) throw Error('向量维度不一致。')
   return vectors
 }
-export async function embedQuery(target, text, fetchImpl) {
-  const [vector] = await embedBatch(target, [String(text || '').slice(0, 500)], fetchImpl)
+export async function embedQuery(target, text, fetchImpl, onUsage) {
+  const [vector] = await embedBatch(target, [String(text || '').slice(0, 500)], fetchImpl, onUsage)
   return vector || null
 }
 // reranker 可选：任何失败（断网/HTTP/回包坏）返回 null，调用方跳过重排。
-export async function rerankDocuments(target, query, documents, fetchImpl) {
+export async function rerankDocuments(target, query, documents, fetchImpl, onUsage) {
   if (!target?.rerankUrl || !target.rerankModel || !documents?.length) return null
   // reranker 外发门与 embedding 同表：查询或任一候选原文含敏感词
   // （工资/病情/住址/手机/邮箱/凭据）整批不发，跳过重排降级原排序。
   if (!canExternalizeText(String(query || '')) ||
     documents.some(doc => containsSensitiveExternal(String(doc || '')))) return null
+  const estimatedTokens = estimateTokens(String(query || '').slice(0, 500))
+    + documents.reduce((sum, d) => sum + estimateTokens(String(d || '').slice(0, 900)), 0)
   try {
     const doFetch = fetchImpl || directModelFetch
     const response = await doFetch(target.rerankUrl, {
@@ -166,8 +182,12 @@ export async function rerankDocuments(target, query, documents, fetchImpl) {
         top_n: documents.length, return_documents: false,
       }),
     })
-    if (!response.ok) return null
+    if (!response.ok) {
+      try { onUsage?.({ ok: false, status: response.status, model: target.rerankModel, endpoint: target.endpoint, estimatedTokens }) } catch { /* ignore */ }
+      return null
+    }
     const data = await response.json().catch(() => null)
+    try { onUsage?.({ ok: true, status: response.status, model: target.rerankModel, endpoint: target.endpoint, usage: data?.usage, estimatedTokens }) } catch { /* ignore */ }
     const rows = data?.results
     if (!Array.isArray(rows)) return null
     const out = []
@@ -176,7 +196,10 @@ export async function rerankDocuments(target, query, documents, fetchImpl) {
       if (Number.isInteger(index) && index >= 0 && index < documents.length && Number.isFinite(score)) out.push({ index, score })
     }
     return out.length ? out : null
-  } catch { return null }
+  } catch {
+    try { onUsage?.({ ok: false, status: 0, model: target.rerankModel, endpoint: target.endpoint, estimatedTokens }) } catch { /* ignore */ }
+    return null
+  }
 }
 
 // ── IndexedDB 向量库（独立库，不动记忆主库版本） ──
@@ -273,7 +296,7 @@ export function messageVectorItems({ person, conversations, allow = () => true, 
   return items
 }
 // ── 后台增量索引器：分批、限速、重试；enqueue 不阻塞，失败只记 stats ──
-export function createVectorIndexer({ target, store, fetchImpl, batchSize = 16, minIntervalMs = 1000, maxRetries = 2, sleep, now = Date.now } = {}) {
+export function createVectorIndexer({ target, store, fetchImpl, batchSize = 16, minIntervalMs = 1000, maxRetries = 2, sleep, now = Date.now, onUsage } = {}) {
   const wait = sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)))
   const pending = new Map()
   const stats = { queued: 0, indexed: 0, failed: 0, batches: 0, lastError: '' }
@@ -282,7 +305,7 @@ export function createVectorIndexer({ target, store, fetchImpl, batchSize = 16, 
     let error
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        const vectors = await embedBatch(target, batch.map(item => item.text), fetchImpl)
+        const vectors = await embedBatch(target, batch.map(item => item.text), fetchImpl, info => onUsage?.(info, batch))
         const rows = batch.map((item, i) => ({
           key: item.key, person: item.person, kind: item.kind, refId: item.refId,
           sessionId: item.sessionId || '', role: item.role || '', at: item.at || '',
@@ -322,9 +345,9 @@ export function createVectorIndexer({ target, store, fetchImpl, batchSize = 16, 
   return { enqueue, stats, whenIdle: () => running || Promise.resolve(), get pendingCount() { return pending.size } }
 }
 const indexers = new Map()
-export function sharedVectorIndexer(target, store = vectorStore()) {
+export function sharedVectorIndexer(target, store = vectorStore(), onUsage) {
   const key = vectorModelKey(target)
-  if (!indexers.has(key)) indexers.set(key, createVectorIndexer({ target, store }))
+  if (!indexers.has(key)) indexers.set(key, createVectorIndexer({ target, store, onUsage }))
   return indexers.get(key)
 }
 
