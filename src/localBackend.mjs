@@ -458,7 +458,7 @@ export async function listLocalAttachmentDescriptors(ids) {
           // 字节数供图片池同名大小对账（截断池文件不算齐全）。
           size: Number(row.size) > 0 ? Number(row.size)
             : typeof row.data === 'string' ? Math.max(0, Math.floor(row.data.length * 3 / 4) - (row.data.endsWith('==') ? 2 : row.data.endsWith('=') ? 1 : 0)) : 0,
-          stamp: row.fpStamp || (typeof row.data === 'string' ? row.data.length + ':' + row.mime : ''),
+          stamp: row.fpStamp || '',
         })
       cursor.continue()
     }

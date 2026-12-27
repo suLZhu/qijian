@@ -11,7 +11,7 @@ import { isCorruptBackupKey, parseStoredJson, preserveCorruptRaw } from './corru
 import { RELAY_LEDGER_KEY, sanitizeRelayLedgerBackupValue } from './relayLedger.mjs'
 import {centralSet} from './centralWriteGate.mjs'
 import { slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS } from './backupSlim.mjs'
-import { readPoolKnownIndex, syncMediaPool, writePoolKnownIndex } from './backupPool.mjs'
+import { beginBackupOperation, syncSlimPayloadMedia, verifyPoolReferences } from './backupPool.mjs'
 
 export const BACKUP_CATEGORIES = [
   { id: 'chat', label: '聊天', kinds: ['chat'] },
@@ -400,7 +400,7 @@ export function readBackupPlanState(storage) {
     preserveCorruptRaw(storage, BACKUP_PLAN_STATE_KEY, rawText)
     return { enabled: false, corrupt: true, lastDailyDate: '', lastWeeklyAt: 0, hashes: {},
       lastError: { at: 0, mode: '', message: '自动备份状态数据损坏，已暂停自动备份（原文已保留），请在备份中心确认后重新开启' },
-      failureNotifiedDate: '', fingerprint: '', lastVerifiedAt: 0, lastVerifiedName: '', lastPoolCheck: null }
+      failureNotifiedDate: '', fingerprint: '', lastVerifiedAt: 0, lastVerifiedName: '' }
   }
   try {
     const raw = parsed.status === 'ok' ? parsed.value : {}
@@ -427,9 +427,8 @@ export function readBackupPlanState(storage) {
       // 状态说真话（补8）：只认回读验证过的完整备份+池对账。
       lastVerifiedAt: Number(raw.lastVerifiedAt) || 0,
       lastVerifiedName: String(raw.lastVerifiedName || ''),
-      lastPoolCheck: raw.lastPoolCheck && typeof raw.lastPoolCheck === 'object' ? raw.lastPoolCheck : null,
     }
-  } catch { return { enabled: false, corrupt: true, lastDailyDate: '', lastWeeklyAt: 0, hashes: {}, lastError: null, failureNotifiedDate: '', fingerprint: '', lastVerifiedAt: 0, lastVerifiedName: '', lastPoolCheck: null } }
+  } catch { return { enabled: false, corrupt: true, lastDailyDate: '', lastWeeklyAt: 0, hashes: {}, lastError: null, failureNotifiedDate: '', fingerprint: '', lastVerifiedAt: 0, lastVerifiedName: '' } }
 }
 export function writeBackupPlanState(storage, state) {
   const { corrupt, ...rest } = state || {}
@@ -523,7 +522,7 @@ export function isCapacityFailure(result) {
 // 返回 verified / unconfirmed（无完整性清单的旧备份：能手动恢复，
 // 但没校验过，不算确认能恢复）/ corrupt（读到了但坏）/ unknown
 // （读不到，无法确认）。
-export async function verifyCompleteBackupFile(name, read) {
+export async function verifyCompleteBackupFile(name, read, pool) {
   if (String(name || '').includes('-恢复未完成保险-')) return 'unconfirmed'
   let back
   try { back = read(name) } catch { return 'unknown' }
@@ -539,7 +538,9 @@ export async function verifyCompleteBackupFile(name, read) {
       // 「已验证完整恢复点」必须真能恢复（scan77 P1-4）：四类拼回
       // 后按恢复同口径验核心键，游戏存档/聊天形状损坏的束不再
       // verified，轮换不能据此删更旧的好份。
-      validateCompleteRecoveryPayload(mergeCategoryPayloads(payloads))
+      const merged = mergeCategoryPayloads(payloads)
+      validateCompleteRecoveryPayload(merged)
+      if ((bundle.slim === 1 || merged.data.slim === 1) && !await verifyPoolReferences(merged.data, pool)) return 'unconfirmed'
       const required = bundle.slim === 1 ? BACKUP_CATEGORIES : LEGACY_BACKUP_CATEGORIES
       if(required.some(c=>typeof bundle.categories[c.id]?.hash!=='string'||!bundle.categories[c.id].hash.trim()))return 'unconfirmed'
       return 'verified'
@@ -548,6 +549,7 @@ export async function verifyCompleteBackupFile(name, read) {
     if (payload.kind !== 'full' || Object.hasOwn(payload,'assistant')) return 'corrupt'
     validateCompleteRecoveryPayload(payload)
     const integrity = await verifyBackupManifest(payload)
+    if (payload.data?.slim === 1 && !await verifyPoolReferences(payload.data, pool)) return 'unconfirmed'
     return integrity.verified ? 'verified' : 'unconfirmed'
   } catch { return 'corrupt' }
 }
@@ -569,7 +571,7 @@ export function backupTextUnconfirmed(text) {
 // 几份就是二次 OOM/长卡）；第一份永远验，超限停下并 exhausted=false
 // 明示未验完，调用方按「没确认到」保守处理（不删、文案明说）。
 export const VERIFY_SCAN_LIMITS = { maxCandidates: 3, maxTotalBytes: 768 * 1024 * 1024 }
-export async function verifiedCompleteBackups(files, read, { maxCandidates = Infinity, maxTotalBytes = Infinity } = {}) {
+export async function verifiedCompleteBackups(files, read, { maxCandidates = Infinity, maxTotalBytes = Infinity, pool } = {}) {
   const verified = [], unknown = [], unconfirmed = [], corrupt = []
   const candidates = (files || []).filter(file => isCompleteBackupName(file?.name))
     .sort((a, b) => (Number(b.modifiedAt) || 0) - (Number(a.modifiedAt) || 0) || String(b.name).localeCompare(String(a.name)))
@@ -582,13 +584,34 @@ export async function verifiedCompleteBackups(files, read, { maxCandidates = Inf
     }
     checked++
     checkedBytes += size
-    const status = await verifyCompleteBackupFile(file.name, read)
+    const status = await verifyCompleteBackupFile(file.name, read, pool)
     if (status === 'verified') { verified.push(file.name); break }
     if (status === 'unknown') unknown.push(file.name)
     if (status === 'unconfirmed') unconfirmed.push(file.name)
     if (status === 'corrupt') corrupt.push(file.name)
   }
   return { verified, unknown, unconfirmed, corrupt, checked, exhausted }
+}
+
+export function insuranceFiles(files) {
+  return (files || []).filter(file => /恢复前保险|恢复未完成保险/.test(file.name))
+    .sort((a,b) => (Number(b.modifiedAt)||0)-(Number(a.modifiedAt)||0) || String(b.name).localeCompare(String(a.name)))
+}
+export async function verifiedInsurancePrune(files, read, pool, keep = 3) {
+  const insurance = insuranceFiles(files)
+  const protectedScopes = new Set()
+  const prune = []
+  for (const [i, file] of insurance.entries()) {
+    let back
+    try { back = read(file.name) } catch { continue }
+    if (!back?.ok || typeof back.content !== 'string' || await verifyCompleteBackupFile(file.name, () => back, pool) !== 'verified') continue
+    const scope = (parseBundle(back.content)?.slim === 1 || (() => {
+      try { return parseBackup(back.content).data?.slim === 1 } catch { return false }
+    })()) ? 'slim' : 'legacy'
+    if (i >= keep && protectedScopes.has(scope)) prune.push(file.name)
+    else protectedScopes.add(scope)
+  }
+  return prune
 }
 
 // 轮换/腾挪候选保护：未来版本备份降级旧版绝不删（读不懂不等于
@@ -680,13 +703,12 @@ export function backupFailureNotice(files, verifiedNames, detail = {}) {
 // 点原样保留、原因记进状态供备份中心明示并向上抛。deps 与
 // autoSnapshot 同形状。
 // Automatic and manual bundle runs share one in-process lock.
-const activeBackupPlans = new WeakSet()
 export async function runBackupPlan(options) {
   const storage = options.storage
-  if (activeBackupPlans.has(storage)) return { skipped: 'busy', saved: [], pruned: [] }
-  activeBackupPlans.add(storage)
+  const release = beginBackupOperation(storage)
+  if (!release) return { skipped: 'busy', saved: [], pruned: [] }
   try { return await runBackupPlanOnce(options) }
-  finally { activeBackupPlans.delete(storage) }
+  finally { release() }
 }
 // 状态落盘失败的会话内备忘（scan77 P2）：配额满时 lastDailyDate/
 // hashes/fingerprint 写不进，旧实现每次检查都重跑全量收集+哈希、
@@ -743,19 +765,16 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
     // Incremental backup must have a real, verified complete recovery point.
     // File names/timestamps and old state alone do not establish recoverability.
     if(mode==='daily'){
-      const base=await verifiedCompleteBackups(existing,read,VERIFY_SCAN_LIMITS)
+      const base=await verifiedCompleteBackups(existing,read,{...VERIFY_SCAN_LIMITS,pool})
       if(!base.verified.length)mode='weekly'
     }
-    // 225：每日增量先用便宜指纹（计数/长度/抽样哈希/已有 manifest 状态）
-    // 判无变化，指纹与上次成功备份一致就跳过全量收集+哈希——旧实现每天
-    // 首次打开先把全库收集哈希一遍才知道没变化，正撞用户操作。指纹在
-    // 收集前取：收集期间的新变化会让下次指纹不同、明天照常备份，不漏。
-    // 每周全量不走指纹跳过（完整恢复点按周必存）。验证/轮换逻辑不变。
+    // 无图片池的旧备份可用指纹提前跳过。瘦包必须先核验并补齐图片池；
+    // 文字指纹不证明外部池文件仍在。先取指纹，覆盖收集期间的变化。
     let currentFingerprint = ''
     if ((mode === 'daily' || mode === 'weekly') && typeof fingerprint === 'function') {
       // 周全量也收集前取指纹：备份期间的变化不进指纹，次日不会误跳过。
       try { currentFingerprint = String(await fingerprint() || '') } catch { currentFingerprint = '' }
-      if (mode === 'daily' && currentFingerprint && state.fingerprint && currentFingerprint === state.fingerprint
+      if (mode === 'daily' && !pool && currentFingerprint && state.fingerprint && currentFingerprint === state.fingerprint
         && Object.keys(state.hashes || {}).length) {
         state.lastDailyDate = backupDateKey(date)
         state.lastError=null
@@ -775,19 +794,10 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
     // 已写入的池文件下次续跑跳过。mediaIndex 随包走供恢复对账。
     let poolResult = null
     if (full?.data?.slim === 1) {
-      const descriptors = full.__mediaDescriptors || []
-      poolResult = await syncMediaPool(descriptors, pool, {
-        known: readPoolKnownIndex(storage),
+      poolResult = await syncSlimPayloadMedia(full, pool, {
+        storage, attachManifest: false,
         onProgress: info => onProgress?.({ ...info, percent: 15 }),
       })
-      writePoolKnownIndex(storage, poolResult.known)
-      full.data.mediaIndex = poolResult.index
-      // 附件引用补哈希（首次入池才算得出）
-      const hashById = new Map(poolResult.index.filter(row => row.id).map(row => [row.id, row.hash]))
-      for (const row of full.data.indexed?.attachments || [])
-        if (!row.pool && hashById.has(row.id)) { row.pool = hashById.get(row.id); row.sha256 = row.pool }
-      delete full.__mediaDescriptors
-      delete full.manifest
     }
     let split = splitFullPayload(full)
     full = null // 切分后整份 payload 引用放掉，打包峰值不叠两份
@@ -812,7 +822,7 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
       selected = Object.fromEntries(changed.map(id => [id, split[id]]))
     }
     const packIds = Object.keys(selected)
-    let content = await buildBundle({ mode, date, categories: selected, slim: true, onProgress: info => onProgress?.({ ...info, percent: 45 + Math.round(30 * (packIds.indexOf(info.category) + 1) / Math.max(1, packIds.length)) }) })
+    let content = await buildBundle({ mode, date, categories: selected, slim: !!poolResult, onProgress: info => onProgress?.({ ...info, percent: 45 + Math.round(30 * (packIds.indexOf(info.category) + 1) / Math.max(1, packIds.length)) }) })
     selected = null; split = null // 束文本已成，分类 payload 引用放掉再过桥
     const name = uniqueBackupName(bundleFileName(mode, date), existingNames)
     attemptedName = name
@@ -833,7 +843,7 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
       let verifiedCompleteAt = 0
       if (capacityFailure) {
         try {
-          const base = await verifiedCompleteBackups(existing, read, VERIFY_SCAN_LIMITS)
+          const base = await verifiedCompleteBackups(existing, read, {...VERIFY_SCAN_LIMITS,pool})
           if (base.verified.length)
             verifiedCompleteAt = Number(existing.find(file => file.name === base.verified[0])?.modifiedAt) || 0
         } catch { verifiedCompleteAt = 0 }
@@ -881,7 +891,6 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
     if (bundleComplete) {
       state.lastVerifiedAt = now
       state.lastVerifiedName = actualName
-      if (poolResult) state.lastPoolCheck = { at: now, wanted: poolResult.index.length, missing: 0, poolFiles: poolResult.totalFiles, poolBytes: poolResult.totalBytes }
     }
     // —— 到这里新份已验证可恢复，才允许记状态与轮换旧份 ——
     // 手动备份不更新增量基线/到期记录：手动文件被删后每日增量不能缺底。
@@ -914,7 +923,7 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
       const protect = [actualName]
       let verifiedNames = actualComplete ? [actualName] : []
       if (!actualComplete) {
-        const { verified, unknown, unconfirmed } = await verifiedCompleteBackups(after.filter(file => file.name !== actualName), read, VERIFY_SCAN_LIMITS)
+        const { verified, unknown, unconfirmed } = await verifiedCompleteBackups(after.filter(file => file.name !== actualName), read, {...VERIFY_SCAN_LIMITS,pool})
         verifiedNames = verified
         // 无清单旧份保留手动恢复入口、不被轮换删，但不拿它当删其他
         // 全量的依据：已验证份照样保护，提醒也只认已验证份。
@@ -954,7 +963,7 @@ async function runBackupPlanOnce({ people, storage, now = Date.now(), available,
         try {
           const files = requireBackupList(list)
           // 失败收尾限份数/限总量：不连读全部大候选，未验完明示。
-          const scan = await verifiedCompleteBackups(files, read, VERIFY_SCAN_LIMITS)
+          const scan = await verifiedCompleteBackups(files, read, {...VERIFY_SCAN_LIMITS,pool})
           notice = backupFailureNotice(files, scan.verified, scan)
         } catch { notice = backupFailureNotice([], []) }
       }

@@ -7,13 +7,13 @@ import {isLocalMode} from './apiBase.mjs'
 import {backupKind, collectBackupLocal, collectLegacyWholeLocal, cropBackupLocalToKind, makeBackupEnvelope, backupFileName, ROSTER_SOURCE_KEYS} from './backups.mjs'
 import {isAssistantBackupKind, scopeAssistantBackup, scopedChatAssetIds} from './backupAssistant.mjs'
 import {collectBackupIndexed} from './backupIndexed.mjs'
-import {backupFilesAvailable, saveBackupFile, readBackupFile, listBackupFiles, listBackupFilesStrict, deleteBackupFile, nativePoolOps} from './nativeSystem.mjs'
+import {backupFilesAvailable, saveBackupFile, readBackupFile, listBackupFilesStrict, deleteBackupFile, nativePoolOps} from './nativeSystem.mjs'
 import {attachBackupManifest, verifyBackupManifest} from './backupManifest.mjs'
 import {parseBackup} from './backups.mjs'
 import {isRestoreWriteGateActive, isRestoreCommittedAwaitingReload, restoreCommittedError, leftoverRestoreJournal, restoreJournalError, restoreWriteGateError} from './restoreWriteGate.mjs'
 import {createChunkedHasher, createValueHashCache, hashTextSync, noteFingerprintScan} from './fingerprintHash.mjs'
-import { buildRoster, collectSecretValues, extractEmbeddedMedia, poolRefsInLocal, redactSecretValues, slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS } from './backupSlim.mjs'
-import { readPoolKnownIndex, syncMediaPool, writePoolKnownIndex } from './backupPool.mjs'
+import { buildRoster, collectSecretValues, extractEmbeddedMedia, redactSecretValues, slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS } from './backupSlim.mjs'
+import { beginBackupOperation, syncSlimPayloadMedia } from './backupPool.mjs'
 import { buildBundle, saveVerifiedBackupFile, splitFullPayload } from './backupPlan.mjs'
 
 // 指纹成本（scan77 P1-12）：全量哈希口径不变，重复扫描靠精确值
@@ -161,35 +161,6 @@ async function collectBackupPayloadOnce(kindId, people, options = {}) {
   return attachBackupManifest(scoped)
 }
 
-// 池同步 + mediaIndex 注入 + 清单重附：所有瘦写路共用（并3）。
-export async function syncSlimPayloadMedia(payload, pool, { storage, onProgress } = {}) {
-  if (payload?.data?.slim !== 1) return null
-  // 只同步本包真正引用的图：按助手裁剪后描述符里还留着别的
-  // 助手内嵌图/相册图，全同步会让分项文件 mediaIndex 带上别人
-  // 的图哈希（缺图误报+哈希外泄）。附件按 id、其余按哈希对引用。
-  const referenced = poolRefsInLocal(payload.data.local || {})
-  for (const asset of payload.data.albums?.assets || []) if (asset?.pool) referenced.add(asset.pool)
-  for (const row of payload.data.indexed?.attachments || []) if (row?.pool) referenced.add(row.pool)
-  const rosterText = JSON.stringify(payload.data.roster || {})
-  for (const match of rosterText.matchAll(/qijian-pool:\/\/([a-f0-9]{64})/g)) referenced.add(match[1])
-  const attachmentIds = new Set((payload.data.indexed?.attachments || []).map(row => row?.id).filter(Boolean))
-  const descriptors = (payload.__mediaDescriptors || []).filter(item =>
-    (item.id && attachmentIds.has(item.id)) || (item.hash && referenced.has(item.hash)))
-  const result = await syncMediaPool(descriptors, pool, {
-    known: storage ? readPoolKnownIndex(storage) : {},
-    onProgress,
-  })
-  if (storage) writePoolKnownIndex(storage, result.known)
-  payload.data.mediaIndex = result.index
-  const hashById = new Map(result.index.filter(row => row.id).map(row => [row.id, row.hash]))
-  for (const row of payload.data.indexed?.attachments || [])
-    if (!row.pool && hashById.has(row.id)) { row.pool = hashById.get(row.id); row.sha256 = row.pool }
-  delete payload.__mediaDescriptors
-  delete payload.manifest
-  await attachBackupManifest(payload)
-  return result
-}
-
 // 备份收集原子（P1）：收集跨 local/镜像/聊天/记忆/附件/相册多
 // 存储顺序读取，期间并发写入会让备份拼代（聊天是新代、记忆是旧
 // 代）。收集前后各取一次数据指纹（cheapBackupFingerprint 覆盖
@@ -276,6 +247,13 @@ export async function buildBackupPayload(kindId, people, options = {}) {
 // 这份保险含密钥，文件名明示、备份中心可手动清理、永不自动删。
 // 存不好就不恢复；异名写+回读校验，失败清残文件、旧份不动。
 export async function savePreRestoreBackup(people, options = {}) {
+  const storage = options.storage || globalThis.localStorage
+  const release = beginBackupOperation(storage || options)
+  if (!release) throw new Error('另有备份或清理正在进行，请稍后重试恢复')
+  try { return await savePreRestoreBackupOnce(people, options) }
+  finally { release() }
+}
+async function savePreRestoreBackupOnce(people, options) {
   const storage = options.storage || globalThis.localStorage
   const leftover = leftoverRestoreJournal(storage)
   const label = leftover ? '恢复未完成保险' : '恢复前保险'

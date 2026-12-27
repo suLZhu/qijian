@@ -20,3 +20,5 @@ export function applyLocalAttachments(records: BackupAttachment[], options?: {pr
 export function rollbackLocalAttachments(previous: Array<{id:string;value:BackupAttachment|null}>, options?: {restoreBypass?: boolean}): Promise<void>
 export function localAttachmentsFingerprint(): Promise<string>
 export function localKeyShapeValidator(key: string, sample?: unknown): ((value: unknown) => boolean) | undefined
+
+export function listLocalAttachmentDescriptors(ids?: Set<string>): Promise<Array<{ id: string; name: string; mime: string; stamp: string; size: number }>>

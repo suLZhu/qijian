@@ -103,7 +103,7 @@ export default function SafeModePage() {
         const anchor = document.createElement('a')
         anchor.href = url; anchor.download = name; anchor.click()
         URL.revokeObjectURL(url)
-        setMessage('已交给浏览器下载：' + name + '。注意图片在图片池里，这个文件只有文字和引用。')
+        setMessage('已交给浏览器下载：' + name + '。浏览器没有本机图片池，此文件只含文字与部分引用，图片和语音原件未导出。')
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '导出失败')
@@ -126,6 +126,7 @@ export default function SafeModePage() {
       let payload = bundle
         ? await attachBackupManifest(mergeCategoryPayloads(await decodeBundle(bundle)))
         : parseBackup(String(read.content || ''))
+      const integrity = await verifyBackupManifest(payload)
       const slim = payload.data?.slim === 1
       let slimResolved: any = null
       if (slim) {
@@ -136,7 +137,6 @@ export default function SafeModePage() {
         payload = slimResolved.payload
       }
       if (payload.kind !== 'full') throw new Error('安全模式只恢复完整备份，这份是分项备份。')
-      const integrity = await verifyBackupManifest(payload)
       const converted = prepareBackupMcp(prepareBackupStorage(payload, 'full', localKeysForRestore(payload, 'full'), true), 'full', true)
       const local = converted.local
       const memoryBackup = local[LEGACY_MEMORY_KEY]
@@ -148,6 +148,7 @@ export default function SafeModePage() {
         + (replaceable
           ? '两种方式：\n· 并集恢复（推荐）：备份内容合并进来，备份之后新建的保留。\n· 回到那一天：' + (slim ? '聊天与记忆回到备份那一天，备份之后新建的聊天/记忆会被删掉，设置/模型/世界书/主题不动。' : '以这份备份为准，备份之后新建的会被删掉。')
           : '这是并集恢复：备份内容合并进来，备份之后新建的保留，不会回到备份那一天的原样；这份旧备份缺的段（相册/梦记等）保持现状。')
+        + (slimResolved?.missing?.length ? '\n图片池缺少 ' + slimResolved.missing.length + ' 项：' + slimResolved.missing.slice(0, 10).join('、') + '；缺失图片保留本机现有副本。' : '')
         + '\n已永久销毁的记忆不会复活；旧记忆段会迁入新记忆库。恢复前会先自动存一份当前数据的保险备份。'
       let restoreMode: 'merge' | 'replace' = 'merge'
       if (replaceable) {
@@ -180,7 +181,7 @@ export default function SafeModePage() {
         applyIndexed: () => applyBackupIndexed('full', prepared.indexed, undefined, { replace: restoreMode === 'replace', keepAttachmentIds: slimResolved?.keepAttachmentIds || [] }),
         syncServer: async () => {},
       })
-      setMessage('已恢复' + (integrity.verified ? '（完整性清单校验通过）' : '（旧备份无清单，未校验）') + (slimResolved?.missing?.length ? '；图片池缺 ' + slimResolved.missing.length + ' 张图，文字已恢复' : '') + '，正在正常打开…')
+      setMessage('已恢复' + (integrity.verified ? '（完整性清单校验通过）' : '（旧备份无清单，未校验）') + (slimResolved?.missing?.length ? '；图片池缺 ' + slimResolved.missing.length + ' 项，文字已恢复' : '') + '，正在正常打开…')
       exitSafeMode(localStorage)
       window.setTimeout(() => window.location.reload(), 800)
     } catch (err) {

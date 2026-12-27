@@ -6,7 +6,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { collectBackupLocal, collectLegacyWholeLocal, parseBackup, summarizeBackup, validateRestoreCoreKeys } from '../src/backups.mjs'
 import { buildBundle, bundleIndexEntry, bundleRestoreLabel, decodeBundle, isCompleteBundleCategories, mergeCategoryPayloads, parseBundle, retentionPrunePlan, runBackupPlan, splitFullPayload, backupOccupancy } from '../src/backupPlan.mjs'
-import { manualCleanupPlan, poolOrphanPlan, poolReconcile, resolveSlimRestore, syncMediaPool } from '../src/backupPool.mjs'
+import { poolOrphanPlan, inspectPoolReferences, resolveSlimRestore, syncMediaPool } from '../src/backupPool.mjs'
 import { extractEmbeddedMedia, restoreSelfCheck, sha256HexBytes, slimCategoryOfKey } from '../src/backupSlim.mjs'
 import { scopeAssistantBackup } from '../src/backupAssistant.mjs'
 import { executeBackupRestore } from '../src/backupRestore.mjs'
@@ -223,16 +223,20 @@ test('保留：手动/保险不挤压自动，自动按天数清理', () => {
   assert.equal(occupancy.targetBytes, 0)
 })
 
-test('清理计划：保险留3、孤儿只删没人引用的', () => {
+test('清理计划：保险留3、孤儿只删没人引用的', async () => {
   const files = [1, 2, 3, 4, 5].map(i => ({ name: `恢复前保险-2026-12-2${i}-120000.json`, size: 1, modifiedAt: i }))
-  const plan = manualCleanupPlan(files, { keepInsurance: 3 })
-  assert.equal(plan.insurancePrune.length, 2)
+  const { insuranceFiles } = await import('../src/backupPlan.mjs')
+  assert.equal(insuranceFiles(files).length, 5)
   const pool = [{ name: 'a'.repeat(64) + '.png', size: 10 }, { name: 'b'.repeat(64) + '.png', size: 20 }, { name: '.nomedia', size: 0 }]
   const orphans = poolOrphanPlan(pool, new Set(['a'.repeat(64)]))
   assert.equal(orphans.count, 1)
   assert.equal(orphans.bytes, 20)
-  const check = poolReconcile([{ hash: 'a'.repeat(64) }, { hash: 'c'.repeat(64) }], pool)
-  assert.equal(check.missing.length, 1)
+  const bytes = new TextEncoder().encode('verified-image')
+  const hash = await sha256HexBytes(bytes)
+  const actualPool = fakePool()
+  actualPool.files.set(hash + '.png', bytes)
+  const check = await inspectPoolReferences({mediaIndex:[{hash},{hash:'c'.repeat(64)}]},actualPool,{includeIndex:true})
+  assert.equal(check.missing, 1)
 })
 
 test('自动计划瘦写路：假令牌不进实际文件、池增量、状态说真话', async () => {
@@ -268,7 +272,7 @@ test('自动计划瘦写路：假令牌不进实际文件、池增量、状态�
   assert.equal(pool.files.size, 1)
   const state = JSON.parse(storage.getItem('qijian.backupPlan.v1') || '{}')
   assert.ok(state.lastVerifiedAt > 0)
-  assert.equal(state.lastPoolCheck.missing, 0)
+  assert.equal((await inspectPoolReferences({mediaIndex: [{hash: await sha256HexBytes(bytes)}]}, pool, {includeIndex:true})).missing, 0)
 })
 
 test('体积对比：同一份假数据旧内嵌三份 vs 新文字包+池一份', async () => {

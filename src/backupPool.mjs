@@ -4,11 +4,22 @@
 // 跳过已写的续跑；失败明示、旧备份不动。池文件被手动删只影响
 // 恢复，恢复时缺图列清单、文字照常恢复（拍板 G）。
 import {
-  POOL_REF_PREFIX, applyRosterToLocal, base64ToBytesLocal, bytesToBase64Local,
+  POOL_REF_PREFIX, applyRosterToLocal, bytesToBase64Local,
   isPoolFileName, poolFileName, poolHashFromName, poolRefsInLocal,
   restoreEmbeddedMedia, sha256HexBytes,
 } from './backupSlim.mjs'
+import { attachBackupManifest } from './backupManifest.mjs'
+import { yieldToMain } from './perfYield.mjs'
 import { centralSet } from './centralWriteGate.mjs'
+
+// All producers and destructive housekeeping share one lock per storage.
+const activeBackupOperations = new WeakSet()
+export function beginBackupOperation(storage) {
+  if (activeBackupOperations.has(storage)) return null
+  activeBackupOperations.add(storage)
+  let released = false
+  return () => { if (!released) { released = true; activeBackupOperations.delete(storage) } }
+}
 
 export const POOL_KNOWN_INDEX_KEY = 'qijian.backupPool.index.v1'
 export function readPoolKnownIndex(storage) {
@@ -23,13 +34,13 @@ export function writePoolKnownIndex(storage, index) {
 }
 
 // descriptors: [{hash?, mime, size?, kind, id?, label?, stamp?, loadBytes}]
-// loadBytes: async () => Uint8Array（按需读，池里已有且哈希已知时不读）。
+// loadBytes: async () => Uint8Array（池文件哈希验证通过时不重读本机原件）。
 // pool: {list, save(name,bytes,mime), read(name), remove(name), ensureNomedia}
 // 返回 {index:[{hash,mime,size,kind,id?}], added, skipped, bytesAdded,
 //       totalBytes, nomedia, known} —— index 随包走，known 回写本地索引
 // （附件 id+戳 → 哈希，下次不用重读字节算哈希）。
 export async function syncMediaPool(descriptors, pool, { known = {}, onProgress } = {}) {
-  if (!pool || typeof pool.list !== 'function' || typeof pool.save !== 'function')
+  if (!pool || typeof pool.list !== 'function' || typeof pool.save !== 'function' || typeof pool.read !== 'function')
     throw new Error('图片池不可用（需要新版 App 的原生桥），已中止备份，旧备份未动；聊天文字不会单独冒充完整备份')
   let files
   try { files = pool.list() } catch (error) {
@@ -52,6 +63,8 @@ export async function syncMediaPool(descriptors, pool, { known = {}, onProgress 
   }
   const nextKnown = { ...known }
   const indexByHash = new Map()
+  const attachmentHashes = new Map()
+  const verified = new Set()
   let added = 0, skipped = 0, bytesAdded = 0
   const list = descriptors || []
   for (let i = 0; i < list.length; i++) {
@@ -60,16 +73,21 @@ export async function syncMediaPool(descriptors, pool, { known = {}, onProgress 
     let hash = item.hash || ''
     if (!hash && item.id && item.stamp && nextKnown[item.id]?.stamp === item.stamp)
       hash = nextKnown[item.id].hash || ''
-    // 同名文件大小对不上 = 截断/损坏的池文件（拷贝中断、手动
-    // 替换），不能当齐全跳过：走下面读字节、删坏文件重写修复。
-    const existingUsable = (candidate, expectedSize) => {
+    // 同名、同大小也不证明内容无损；一轮内同哈希只校验一次。
+    const existingUsable = async candidate => {
       const file = existing.get(candidate)
       if (!file) return false
-      const size = Number(file.size)
-      return !expectedSize || !Number.isFinite(size) || size === expectedSize
+      if (verified.has(candidate)) return true
+      await yieldToMain()
+      const back = pool.read(file.name)
+      if (!back?.ok) throw new Error('无法读取已有图片池文件（' + file.name + '），已中止备份，未删除旧图')
+      if (!back.bytes?.length || await sha256HexBytes(back.bytes) !== candidate) return false
+      verified.add(candidate)
+      return true
     }
-    if (hash && existingUsable(hash, Number(item.size) || 0)) {
+    if (hash && await existingUsable(hash)) {
       skipped++
+      if (item.id) attachmentHashes.set(item.id, hash)
       if (item.id && item.stamp) nextKnown[item.id] = { hash, stamp: item.stamp }
       if (!indexByHash.has(hash))
         indexByHash.set(hash, { hash, mime: item.mime || 'application/octet-stream', size: Number(item.size) || Number(existing.get(hash)?.size) || 0, kind: item.kind || 'media', ...(item.id ? { id: item.id } : {}) })
@@ -82,8 +100,9 @@ export async function syncMediaPool(descriptors, pool, { known = {}, onProgress 
     if (hash && hash !== actualHash)
       throw new Error('图片校验失败（' + (item.label || item.id || '媒体') + ' 哈希对不上），已中止备份，旧备份未动')
     hash = actualHash
+    if (item.id) attachmentHashes.set(item.id, hash)
     if (item.id && item.stamp) nextKnown[item.id] = { hash, stamp: item.stamp }
-    if (existingUsable(hash, bytes.length)) {
+    if (await existingUsable(hash)) {
       skipped++
     } else {
       const name = poolFileName(hash, item.mime)
@@ -115,6 +134,7 @@ export async function syncMediaPool(descriptors, pool, { known = {}, onProgress 
           throw new Error('图片池回读校验失败（' + name + '），已中止备份，旧备份未动')
         }
       }
+      verified.add(hash)
       existing.set(hash, { name: saved.name || name, size: bytes.length })
       added++
       bytesAdded += bytes.length
@@ -127,34 +147,82 @@ export async function syncMediaPool(descriptors, pool, { known = {}, onProgress 
     index, added, skipped, bytesAdded, nomedia,
     totalFiles: existing.size,
     totalBytes: [...existing.values()].reduce((sum, file) => sum + (Number(file?.size) || 0), 0),
-    known: nextKnown,
+    known: nextKnown, attachmentHashes,
   }
 }
 
-// 池对账（状态卡/补8）：包内索引 vs 池里实际文件。
-export function poolReconcile(mediaIndex, poolFiles) {
-  const present = new Map()
-  for (const file of poolFiles || []) {
-    const hash = poolHashFromName(file?.name)
-    if (hash) present.set(hash, file)
+// The index deduplicates physical files, never the individual attachment bindings.
+function mediaReferences(data = {}) {
+  const wanted = new Set()
+  for (const hash of poolRefsInLocal(data.local || {})) wanted.add(hash)
+  for (const row of data.indexed?.attachments || []) if (row?.pool) wanted.add(row.pool)
+  for (const asset of data.albums?.assets || []) if (asset?.pool) wanted.add(asset.pool)
+  const rosterText = JSON.stringify(data.roster || {})
+  for (const match of rosterText.matchAll(/qijian-pool:\/\/([a-f0-9]{64})/g)) wanted.add(match[1])
+
+  return wanted
+}
+function unboundMedia(data) {
+  if ((data.indexed?.attachments || []).some(row => !row?.data && !row?.pool)) return true
+  const key = row => JSON.stringify([row.workspaceId, row.userId, row.assistantId, row.personaVersion, row.id])
+  const assets = new Set((data.albums?.assets || []).filter(row => row?.data || row?.pool).map(key))
+  return (data.albums?.rows || []).some(row => !assets.has(key(row)))
+}
+
+async function readVerifiedPoolBytes(pool, name, hash) {
+  try {
+    const back = pool.read(name)
+    return back?.ok && back.bytes?.length && await sha256HexBytes(back.bytes) === hash ? back.bytes : null
+  } catch { return null }
+}
+
+// Read one image at a time; never materialize the entire pool for certification.
+export async function inspectPoolReferences(data, pool, { includeIndex = false } = {}) {
+  const refs = mediaReferences(data)
+  if (includeIndex) for (const row of data.mediaIndex || []) if (row?.hash) refs.add(row.hash)
+  const unbound = unboundMedia(data)
+  if (!refs.size) return { wanted: 0, missing: 0, unbound, complete: !unbound }
+  if (!pool?.list || !pool?.read) return { wanted: refs.size, missing: refs.size, unbound, complete: false }
+  const files = pool.list()
+  if (!Array.isArray(files)) throw new Error('图片池目录不可确认')
+  const names = new Map(files.map(file => [poolHashFromName(file.name), file.name]))
+  let missing = 0
+  for (const hash of refs) {
+    if (!names.has(hash)) { missing++; continue }
+    await yieldToMain()
+    if (!await readVerifiedPoolBytes(pool, names.get(hash), hash)) missing++
   }
-  const wanted = new Map()
-  for (const entry of mediaIndex || []) if (entry?.hash) wanted.set(entry.hash, entry)
-  // 同名但大小对不上是截断/损坏文件，算缺图明示，不报齐全。
-  const missing = [...wanted.values()].filter(entry => {
-    const file = present.get(entry.hash)
-    if (!file) return true
-    const size = Number(file.size), expected = Number(entry.size)
-    return expected > 0 && Number.isFinite(size) && size !== expected
-  })
-  return {
-    wanted: wanted.size,
-    present: wanted.size - missing.length,
-    missing,
-    poolFiles: present.size,
-    poolBytes: [...present.values()].reduce((sum, file) => sum + (Number(file?.size) || 0), 0),
-    nomedia: (poolFiles || []).some(file => file?.name === '.nomedia'),
+  return { wanted: refs.size, missing, unbound, complete: !missing && !unbound }
+}
+export async function verifyPoolReferences(data, pool) {
+  try { return (await inspectPoolReferences(data, pool)).complete }
+  catch { return false }
+}
+
+export async function syncSlimPayloadMedia(payload, pool, { storage, onProgress, attachManifest = true } = {}) {
+  if (payload?.data?.slim !== 1) return null
+  const referenced = mediaReferences(payload.data)
+  const attachmentIds = new Set((payload.data.indexed?.attachments || []).map(row => row?.id).filter(Boolean))
+  const descriptors = (payload.__mediaDescriptors || []).filter(item =>
+    (item.id && attachmentIds.has(item.id)) || (item.hash && referenced.has(item.hash)))
+  const result = await syncMediaPool(descriptors, pool, { known: storage ? readPoolKnownIndex(storage) : {}, onProgress })
+  for (const row of payload.data.indexed?.attachments || []) {
+    if (result.attachmentHashes.has(row.id)) { row.pool = result.attachmentHashes.get(row.id); row.sha256 = row.pool }
   }
+  const hashes = new Set(result.index.map(row => row.hash))
+  if (unboundMedia(payload.data) || [...mediaReferences(payload.data)].some(hash => !hashes.has(hash)))
+    throw new Error('图片池引用不完整，已中止备份，旧备份未动')
+  payload.data.mediaIndex = result.index
+  if (storage) {
+    // Scoped exports must not erase other assistants' index entries.
+    if (payload.kind === 'full' && !payload.assistant)
+      result.known = Object.fromEntries(Object.entries(result.known).filter(([id]) => attachmentIds.has(id)))
+    writePoolKnownIndex(storage, result.known)
+  }
+  delete payload.__mediaDescriptors
+  delete payload.manifest
+  if (attachManifest) await attachBackupManifest(payload)
+  return result
 }
 
 // 孤儿清理计划（补5）：池文件没被本机引用、也没被保留期内任何
@@ -184,12 +252,7 @@ export async function resolveSlimRestore(payload, pool, { currentLocal = {} } = 
   // 只读真正被本次恢复引用的图：mediaIndex 是对账索引，里面可能
   // 有别的助手/已删附件的图，全读进来既费大库内存、缺图还会
   // 误报到本次恢复头上。引用来源：local 内嵌、附件、相册、名册。
-  const wanted = new Set()
-  for (const hash of poolRefsInLocal(data.local || {})) wanted.add(hash)
-  for (const row of data.indexed?.attachments || []) if (row?.pool) wanted.add(row.pool)
-  for (const asset of data.albums?.assets || []) if (asset?.pool) wanted.add(asset.pool)
-  const rosterText = JSON.stringify(data.roster || {})
-  for (const match of rosterText.matchAll(/qijian-pool:\/\/([a-f0-9]{64})/g)) wanted.add(match[1])
+  const wanted = mediaReferences(data)
 
   let poolFiles = []
   let poolError = ''
@@ -207,10 +270,7 @@ export async function resolveSlimRestore(payload, pool, { currentLocal = {} } = 
     const name = nameByHash.get(hash)
     let bytes = null
     if (name && pool && typeof pool.read === 'function') {
-      try {
-        const read = pool.read(name)
-        if (read?.ok && read.bytes?.length && await sha256HexBytes(read.bytes) === hash) bytes = read.bytes
-      } catch { bytes = null }
+      bytes = await readVerifiedPoolBytes(pool, name, hash)
     }
     if (bytes) bytesByHash.set(hash, { bytes, mime: mimeByHash.get(hash) || 'application/octet-stream' })
     else missing.push(hash)
@@ -263,6 +323,7 @@ export async function resolveSlimRestore(payload, pool, { currentLocal = {} } = 
     const swap = value => {
       if (typeof value === 'string' && value.startsWith(POOL_REF_PREFIX)) {
         const hit = bytesByHash.get(value.slice(POOL_REF_PREFIX.length))
+        if (!hit) missingLabels.push('头像 ' + labelFor(value.slice(POOL_REF_PREFIX.length)))
         return hit ? 'data:' + hit.mime + ';base64,' + bytesToBase64Local(hit.bytes) : ''
       }
       return value
@@ -298,11 +359,7 @@ export async function collectPoolReferencedHashes(files, { read, parseBundle, de
   const referenced = new Set()
   const collectFromData = data => {
     for (const entry of data?.mediaIndex || []) if (entry?.hash) referenced.add(entry.hash)
-    for (const hash of poolRefsInLocal(data?.local || {})) referenced.add(hash)
-    for (const row of data?.indexed?.attachments || []) if (row?.pool) referenced.add(row.pool)
-    for (const asset of data?.albums?.assets || []) if (asset?.pool) referenced.add(asset.pool)
-    const rosterText = JSON.stringify(data?.roster || {})
-    for (const match of rosterText.matchAll(/qijian-pool:\/\/([a-f0-9]{64})/g)) referenced.add(match[1])
+    for (const hash of mediaReferences(data)) referenced.add(hash)
   }
   for (const file of files || []) {
     const name = String(file?.name || '')
@@ -349,24 +406,8 @@ export async function readCurrentRosterLocal(storage, deps = {}) {
   return currentLocal
 }
 
-// 手动清理计划（补9/拍板F）：保险留最近 3 份、手动/整体旧份可整批
-// 清理，永不自动。返回待删名单，调用方确认后逐个删并明示结果。
-export function manualCleanupPlan(files, { keepInsurance = 3 } = {}) {
-  const sorted = [...(files || [])].sort((a, b) =>
-    (Number(b.modifiedAt) || 0) - (Number(a.modifiedAt) || 0) || String(b.name).localeCompare(String(a.name)))
-  const insurance = sorted.filter(file => /恢复前保险|恢复未完成保险/.test(file.name))
-  const manual = sorted.filter(file => /^栖间-(手动备份|整体|聊天|记忆|模型|世界书|MCP)-/.test(file.name)
-    && !/恢复前保险|恢复未完成保险/.test(file.name))
-  return {
-    insuranceTotal: insurance.length,
-    insurancePrune: insurance.slice(Math.max(0, keepInsurance)).map(file => file.name),
-    manualTotal: manual.length,
-    manualNames: manual.map(file => file.name),
-  }
-}
 // 旧备份含密钥提示（拍板H）：只提示、可手动删，永不自动删。
 export function legacySecretBackupNames(files) {
   return (files || []).filter(file =>
     /^栖间-(整体|模型)-/.test(file.name) || /恢复前保险/.test(file.name)).map(file => file.name)
 }
-export { base64ToBytesLocal }

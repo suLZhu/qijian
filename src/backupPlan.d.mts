@@ -40,9 +40,9 @@ export function readBackupPlanState(storage: any): any
 export function saveVerifiedBackupFile(deps: { name: string; content: string; list: () => any[]; save: (name: string, content: string) => any; read: (name: string) => any; remove: (name: string) => any; validate?: (content: string) => any }): Promise<string>
 export function requireBackupList(list: () => any): any[]
 export function isCompleteBackupName(name: string): boolean
-export function verifyCompleteBackupFile(name: string, read: (name: string) => any): Promise<string>
+export function verifyCompleteBackupFile(name: string, read: (name: string) => any, pool?: any): Promise<string>
 export const VERIFY_SCAN_LIMITS: { maxCandidates: number; maxTotalBytes: number }
-export function verifiedCompleteBackups(files: any[], read: (name: string) => any, opts?: { maxCandidates?: number; maxTotalBytes?: number }): Promise<{ verified: string[]; unknown: string[]; unconfirmed: string[]; corrupt: string[]; checked: number; exhausted: boolean }>
+export function verifiedCompleteBackups(files: any[], read: (name: string) => any, opts?: { maxCandidates?: number; maxTotalBytes?: number; pool?: any }): Promise<{ verified: string[]; unknown: string[]; unconfirmed: string[]; corrupt: string[]; checked: number; exhausted: boolean }>
 export function backupTextUnconfirmed(text: string): boolean
 export function backupFailureNotice(files: any[], verifiedNames?: string[], detail?: { unknown?: string[]; unconfirmed?: string[]; corrupt?: string[]; exhausted?: boolean }): string
 export function backupOccupancy(files: any[], poolFiles?: any[]): any
@@ -54,3 +54,6 @@ export function isCompleteBundleCategories(categories: any, slim?: boolean): boo
 export function bundleRestoreLabel(categories: any, slim?: boolean): string
 export function isCompleteAutoBackupName(name: string): boolean
 export function uniqueBackupName(name: string, existingNames: Iterable<string>): string
+export function verifiedInsurancePrune(files: any[], read: (name: string) => any, pool: any, keep?: number): Promise<string[]>
+
+export function insuranceFiles<T extends {name: string; modifiedAt?: number}>(files: T[]): T[]
