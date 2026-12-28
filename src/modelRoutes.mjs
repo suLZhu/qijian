@@ -167,6 +167,11 @@ export function routeRequestParams(route, vendors = [], fallbackKeys = [], subsc
     }
   }
   if (owner && !vendorAllowsChat(owner)) return null
+  // 旧线路保留期间（聚合满了没迁完）也真拦：目录里明确隐藏/取消
+  // 勾选的模型不照发；目录里没有的手填模型保留（迁移时会补目录）。
+  const ownerEntry = owner ? (owner.models || []).find(m => m?.id === route.model) : null
+  const subscriptionOwner = !!(owner?.subscription || owner?.subscriptionChannel || linked)
+  if (!subscriptionOwner && ownerEntry && (ownerEntry.hidden === true || (ownerEntry.selected !== true && ownerEntry.pausedSelection !== true))) return null
   return {
     specExtras: owner ? specRequestExtras(owner, route.model) : null,
     routeId: route.id,
@@ -210,8 +215,9 @@ export function aggregateNodeIssues(group, logicalId, vendors = [], subscription
     if (vendor.hidden) { issues.push({ label, reason: '供应商已隐藏' }); continue }
     if (vendor.usage === 'function') { issues.push({ label, reason: '已切成功能专用，不参与聊天' }); continue }
     const entry = (vendor.models || []).find(m => m?.id === model)
-    if (!entry || entry.selected !== true) { issues.push({ label, reason: '模型「' + model + '」已取消勾选' }); continue }
+    if (!entry) { issues.push({ label, reason: '模型「' + model + '」已被删除（目录里没有了）' }); continue }
     if (entry.hidden) { issues.push({ label, reason: '模型「' + model + '」已隐藏' }); continue }
+    if (entry.selected !== true) { issues.push({ label, reason: '模型「' + model + '」已取消勾选' }); continue }
     if (!/^https?:\/\//i.test(str(vendor.endpoint))) { issues.push({ label, reason: '没填有效的 API 地址' }); continue }
     if (node.keyId && !vendor.keys?.some(item => item.id === node.keyId && item.value)) {
       issues.push({ label, reason: '选的那把 Key 已不存在' }); continue

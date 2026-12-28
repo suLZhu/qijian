@@ -107,14 +107,44 @@ export function toggleWorldEntryBinding(entries, person, entryId, checked) {
   })
 }
 
-// 旧三件套回退明示（并13）：绑定失效悄悄用旧 modelConfig/旧 Key
-// 是最难查的「删了还在烧」。返回一句人话或空串，调用方显示/记诊断。
-export function legacyFallbackNotice({ profileId = '', profiles = [], keyId = '', vendors = [], fallback = null, fallbackKey = '' } = {}) {
+// 旧三件套回退明示（并13 + 复扫 P1-3）：绑定失效/没绑定悄悄用旧
+// modelConfig/旧 Key 是最难查的「删了还在烧」。返回一句人话或空串，
+// 调用方必须聊天可见地告诉顾惟（旧配置在 设置→中转 可清理）。
+export function legacyFallbackNotice({ profileId = '', profiles = [], keyId = '', vendors = [], fallback = null, fallbackKey = '', vendorId = '' } = {}) {
   const notes = []
   const found = normalizeProfiles(profiles).find(p => p.id === profileId)
-  if (profileId && (!found || !found.model.trim()) && (fallback?.endpoint || fallback?.model))
-    notes.push('绑定的模型已不存在，本轮用了旧配置「' + (fallback.model || fallback.endpoint) + '」')
-  if (keyId && !(vendors || []).some(v => v.keys?.some(k => k.id === keyId)) && String(fallbackKey || '').trim())
-    notes.push('绑定的 Key 已不存在，本轮用了旧的按助手 Key')
+  // pausedSelection 重构出的模型不是旧配置，不误报。
+  let pausedAlive = false
+  if (!found && profileId?.startsWith('vendor:')) {
+    for (const vendor of vendors || []) {
+      const prefix = 'vendor:' + vendor.id + ':'
+      if (!profileId.startsWith(prefix)) continue
+      const id = profileId.slice(prefix.length)
+      if (vendor.enabled !== false && !vendor.hidden && vendor.usage !== 'function'
+        && (vendor.models || []).some(m => m.id === id && !m.selected && m.pausedSelection === true))
+        pausedAlive = true
+    }
+  }
+  if (!pausedAlive && (!found || !found.model.trim()) && (fallback?.endpoint || fallback?.model))
+    notes.push((profileId ? '绑定的模型已不存在' : '还没绑定聊天模型')
+      + '，本轮用了旧配置「' + (fallback.model || fallback.endpoint) + '」')
+  const fbKey = String(fallbackKey || '').trim()
+  if (fbKey) {
+    const boundKeyAlive = !!keyId && (vendors || []).some(v => v.keys?.some(k => k.id === keyId))
+    const owner = (vendors || []).find(v => v.id === vendorId)
+    const sameAsOwnerKey = !!owner?.keys?.some(k => String(k?.value || '').trim() === fbKey)
+    const belongsElsewhere = (vendors || []).some(v => v?.id !== vendorId
+      && v?.keys?.some(k => String(k?.value || '').trim() === fbKey))
+    // 旧 Key 真会进候选（排最后）才明示；与供应商 Key 同值或属于
+    // 别家（候选里会被排除）不误报。
+    if (!sameAsOwnerKey && !belongsElsewhere) {
+      if (keyId && !boundKeyAlive)
+        notes.push('绑定的 Key 已不存在，本轮用了旧的按助手 Key')
+      else if (owner)
+        notes.push((owner.keys || []).some(k => String(k?.value || '').trim())
+          ? '旧的按助手 Key 也在候选里排最后，供应商的 Key 都失败会用它'
+          : '本轮用了旧的按助手 Key（供应商里没填 Key）')
+    }
+  }
   return notes.join('；')
 }

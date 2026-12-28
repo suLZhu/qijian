@@ -3,6 +3,7 @@ import { pushBackHandler } from './backStack.mjs'
 import './ModelRoutesPanel.css'
 import { SoftSelect } from './SoftSelect'
 import { buildAggregatePlan } from './modelRoutes.mjs'
+import { vendorAllowsChat, resolveChatAccess } from './vendors.mjs'
 import { AGGREGATE_CHAIN_TARGET, DEFAULT_ROUTE_COOLDOWN_MS, MAX_AGGREGATE_GROUPS, MAX_AGGREGATE_NODES, type RouteAggregate, type RouteAggregateNode } from './routeState.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
 import type { SubscriptionAccount } from './subscriptionChannels.mjs'
@@ -47,12 +48,14 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
     const key=memberKey({vendorId:row.vendorId,model})
     if(!profilesByModel.has(key))profilesByModel.set(key,{...row,model})
   }
-  // Use the same resolver as chat, so disabled vendors and expired/removed
-  // credentials cannot produce a group that never appears in the picker.
-  const availableVendors=new Set(buildAggregatePlan({
-    id:'catalog',name:'',logicalIds:[target],cooldownMs:DEFAULT_ROUTE_COOLDOWN_MS,
-    nodes:vendors.map(v=>({id:v.id,vendorId:v.id,keyId:'',enabled:true,models:{[target]:target}})),
-  },target,vendors,subscriptions).map(route=>route.vendorId))
+  // 供应商本身能不能参与聊天：停用/隐藏/功能专用、没地址、没可用
+  // Key/订阅凭据的标不可用。不能再拿假模型名探 buildAggregatePlan
+  // ——目录里没有的模型现在真拦（复扫 P1-4），探针会全灭。
+  const availableVendors=new Set(vendors.filter(v=>
+    vendorAllowsChat(v)&&/^https?:\/\//i.test(v.endpoint||'')
+    &&!resolveChatAccess(vendors,subscriptions,v.id,'','').error
+    &&resolveChatAccess(vendors,subscriptions,v.id,'','').apiKeys.length>0,
+  ).map(v=>v.id))
   const catalog=new Map<string,{member:Member;name:string;available:boolean}[]>()
   const displayMember=(member:Member)=>profilesByModel.get(memberKey(member))?.name||member.model
   const chosenKeys=editor?.members.map(memberKey)||[]

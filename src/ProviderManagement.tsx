@@ -13,7 +13,7 @@ import { SoftSelect } from './SoftSelect'
 import { ModelChips } from './ModelChips'
 import { specForModel, withModelSpec, clearModelSpec, inferModelSpec } from './modelSpecs.mjs'
 import { syncVendorProfiles, chatRequestUrl, modelListUrl, orderedKeys, DEFAULT_API_PATH, ANTIGRAVITY_GATEWAY_URL_HINT, normalizeAntigravityBaseUrl, normalizeAntigravityToken, validateVendorDraft, KEY_ORDER_NOTE, vendorAllowsFunction, isRetryableKeyStatus, type Vendor, type VendorUsage } from './vendors.mjs'
-import { readAuxiliarySlot, writeAuxiliarySlot } from './auxiliaryModel.mjs'
+import { readAuxiliarySlot, writeAuxiliarySlot, resolveAuxiliarySlot, auxiliaryVendorBlockReason } from './auxiliaryModel.mjs'
 import { subscriptionLoginState } from './subscriptionChannels.mjs'
 import { applyVendorModelSelection, changeModelSelection, summarizeModelSelection, visibleVendorModelIds } from './vendorModelSelection.mjs'
 import { BALANCE_PRESETS, balancePreset, vendorBalanceConfig, type BalanceConfig } from './relayMonitor.mjs'
@@ -138,11 +138,18 @@ const SUB_BRAND:Record<string,string>={gpt:'ChatGPT',grok:'Grok',claude:'Claude'
 function AuxSlotPicker({person,vendors}:{person:string;vendors:Vendor[]}){
   const [slot,setSlot]=useState(()=>readAuxiliarySlot(person,localStorage))
   useEffect(()=>{setSlot(readAuxiliarySlot(person,localStorage))},[person])
-  const options=vendors.filter(vendorAllowsFunction).flatMap(v=>(v.models||[])
-    .filter(m=>m.selected&&!m.hidden)
-    .map(m=>({value:v.id+'\n'+m.id,label:v.name+' · '+(m.name||m.id)})))
+  // 没 Key 没地址的标不可用不让选（复扫 P1-5），与发送侧解析同口径。
+  const options=vendors.filter(vendorAllowsFunction).flatMap(v=>{
+    const reason=auxiliaryVendorBlockReason(v)
+    return (v.models||[])
+      .filter(m=>m.selected&&!m.hidden)
+      .map(m=>({value:v.id+'\n'+m.id,
+        label:v.name+' · '+(m.name||m.id)+(reason?'（不可用：'+reason+'）':''),
+        disabled:!!reason}))
+  })
   const current=slot?slot.vendorId+'\n'+slot.model:''
-  const invalid=!!slot&&!options.some(o=>o.value===current)
+  const check=slot?resolveAuxiliarySlot(slot,vendors):null
+  const invalid=!!check?.fallback
   return <div className="vendor-aux-slot">
     <b>后台便宜模型</b>
     <p>夜梦、主页短语、追问判断、查岗这些后台小活走这里；聊天还是用聊天模型，不受影响。</p>
@@ -152,10 +159,10 @@ function AuxSlotPicker({person,vendors}:{person:string;vendors:Vendor[]}){
         const next=value?(()=>{const i=value.indexOf('\n');return {vendorId:value.slice(0,i),model:value.slice(i+1)}})():null
         writeAuxiliarySlot(person,next,localStorage);setSlot(next)
       }}/>
-    {invalid&&<p className="mcp-error" role="status">原来设的后台模型已失效（供应商停用/隐藏或模型取消勾选），暂时跟聊天模型。</p>}
+    {invalid&&<p className="mcp-error" role="status">原来设的后台模型已失效（{check?.reason}），暂时跟聊天模型。</p>}
   </div>
 }
-export function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSection,subscriptions,renderSubscriptionAccount,renderSubscriptionAdd,aggregatePage,person,boundAssistants,onUnbindVendor,vendorReferences,legacy,onClearLegacy}:{
+export function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSection,subscriptions,renderSubscriptionAccount,renderSubscriptionAdd,aggregatePage,person,onUnbindVendor,vendorReferences,modelReferences,legacy,onClearLegacy}:{
   vendors:Vendor[]; setVendors:React.Dispatch<React.SetStateAction<Vendor[]>>
   setModelProfiles:React.Dispatch<React.SetStateAction<ModelProfile[]>>
   section:string; onSection:(s:string)=>void
@@ -164,10 +171,10 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   renderSubscriptionAdd?:(channelId:string)=>ReactNode
   aggregatePage?:ReactNode
   person?:string
-  // 切「功能专用」/删供应商时明示谁在用（拍板8/修37），确认后解绑清理。
-  boundAssistants?:(vendorId:string)=>string[]
+  // 切「功能专用」/删供应商/删模型时数全影响（复扫 P1-7），确认后清理。
   onUnbindVendor?:(vendorId:string,mode?:'delete'|'function')=>void
-  vendorReferences?:(vendor:Vendor)=>string[]
+  vendorReferences?:(vendor:Vendor,mode?:'delete'|'function')=>string[]
+  modelReferences?:(vendor:Vendor,modelId:string)=>string[]
   legacy?:{model:string;endpoint:string;hasKey:boolean;defaultModelId:string;keyId:string}
   onClearLegacy?:()=>void
 }) {
@@ -308,7 +315,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     invalidateModelList(active.id)
   }
   const deleteVendor=async(v:Vendor)=>{
-    const refs=vendorReferences?.(v)||[]
+    const refs=vendorReferences?.(v,'delete')||[]
     const ok=await confirmDialog({
       title:'删除供应商',
       message:'删除「'+v.name+'」及其 '+v.keys.length+' 把 Key 和模型？'
@@ -325,12 +332,15 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const changeUsage=async(v:Vendor,usage:VendorUsage)=>{
     if(usage===(v.usage??'chat'))return
     if(usage==='function'){
-      const bound=boundAssistants?.(v.id)||[]
-      if(bound.length&&!await confirmDialog({title:'切成功能专用',
-        message:bound.join('、')+' 正在用「'+v.name+'」聊天。切成功能专用后它不再参与聊天，会解绑这'+(bound.length>1?'几':'')+'位助手，需要重新选聊天模型。',
-        confirmLabel:'确认切换并解绑'}))return
+      // 数全聊天侧影响（绑定助手/默认模型/聚合节点），弹窗写明
+      // 确认后才解绑、才删聚合节点，行为与弹窗一致（复扫 P1-7）。
+      const refs=vendorReferences?.(v,'function')||[]
+      if(refs.length&&!await confirmDialog({title:'切成功能专用',
+        message:'「'+v.name+'」切成功能专用后不再参与聊天。这些地方正在用它聊天，确认后会一并清理：\n· '
+          +refs.join('\n· ')+'\n语音/生图/听觉/后台便宜模型不受影响。',
+        confirmLabel:'确认切换并清理'}))return
       patch(v.id,x=>({...x,usage}))
-      if(bound.length)onUnbindVendor?.(v.id,'function')
+      if(refs.length)onUnbindVendor?.(v.id,'function')
       return
     }
     patch(v.id,x=>({...x,usage}))
@@ -503,7 +513,11 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   }
   const removeSelected=async(v:Vendor)=>{
     if(!batchIds.length) return
-    const ok=await confirmDialog({title:'删除模型',message:'从「'+v.name+'」移除 '+batchIds.length+' 个模型？之后可以重新获取再添加。',confirmLabel:'删除',danger:true})
+    const impacts=batchIds.flatMap(id=>(modelReferences?.(v,id)||[]).map(ref=>'「'+id+'」：'+ref))
+    const ok=await confirmDialog({title:'删除模型',
+      message:'从「'+v.name+'」移除 '+batchIds.length+' 个模型？之后可以重新获取再添加。'
+        +(impacts.length?'\n\n这些地方正在用它们，删除后会停用或改走兜底：\n· '+impacts.join('\n· '):''),
+      confirmLabel:'删除',danger:true})
     if(!ok) return
     patch(v.id,x=>({...x,models:x.models.filter(m=>!batchIds.includes(m.id))}))
     setBatchIds([]);setModelSelectMode(false)
@@ -639,8 +653,14 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
           </>
         })()}
       </div>
-      {(()=>{const q=vendorQuery.trim().toLowerCase();const anyMatch=vendors.some(v=>!q||v.name.toLowerCase().includes(q)||(v.group||'').toLowerCase().includes(q))
-        if(anyMatch)return null
+      {(()=>{const q=vendorQuery.trim().toLowerCase()
+        const match=(v:Vendor)=>!q||v.name.toLowerCase().includes(q)||(v.group||'').toLowerCase().includes(q)
+        const subOwned=new Set((subscriptions||[]).filter(a=>!a.mergedInto).map(a=>a.vendorId))
+        const shown=showHidden
+          ?vendors.filter(v=>match(v)&&v.hidden&&!v.subscription&&!v.subscriptionChannel&&!v.subscriptionAccountId&&!subOwned.has(v.id)).length
+          :vendors.filter(v=>match(v)&&!v.hidden&&!v.subscription&&!v.subscriptionChannel&&!v.subscriptionAccountId&&!subOwned.has(v.id)).length
+            +(subscriptions||[]).filter(a=>!a.mergedInto&&(!q||(SUB_BRAND[a.channelId]||a.label).toLowerCase().includes(q)||a.label.toLowerCase().includes(q))).length
+        if(shown||showHidden)return null
         return <p className="muted vendor-kelivo-empty-hint">{q?'没有匹配的供应商，换个关键词试试。':vendors.length?'供应商都隐藏了，点右上角眼睛看隐藏的。':'还没有供应商，点右上角 + 添加第一家。'}</p>})()}
     </>}
 
@@ -822,7 +842,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
                   <span className="vendor-model-card-main"><b>{spec.displayName||m.name||m.id}</b><ModelChips spec={spec}/></span>
                   {!modelSelectMode&&<button data-icon-action="" type="button" className="vendor-model-card-more vendor-model-hide" title="隐藏此模型" aria-label={'隐藏 '+m.id} onPointerDown={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();patch(active.id,v=>({...v,models:v.models.map(x=>x.id===m.id?{...x,hidden:true}:x)}))}}><IconEye size={16}/></button>}
                   {!modelSelectMode&&<button data-icon-action="" type="button" className="vendor-model-card-more vendor-model-probe" title="测试此模型" aria-label={'测试 '+m.id} onPointerDown={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();void runCapTest(active,[m.id])}}><IconActivity size={17}/></button>}
-                  {!modelSelectMode&&<button data-icon-action="" type="button" className="vendor-model-card-more" aria-label={'移除 '+m.id} onPointerDown={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();void confirmDialog({title:'移除模型',message:'从「'+active.name+'」移除 '+m.id+'？'+((vendorReferences?.(active)||[]).length?'正在用这家的地方：'+(vendorReferences?.(active)||[]).join('、')+'。移除后这些地方会改走兜底或停用。':'')+'之后可以重新添加。',confirmLabel:'移除',danger:true}).then(ok=>{if(ok)unpickModel(active.id,m.id)})}}><IconClose size={16}/></button>}
+                  {!modelSelectMode&&<button data-icon-action="" type="button" className="vendor-model-card-more" aria-label={'移除 '+m.id} onPointerDown={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();void confirmDialog({title:'移除模型',message:'从「'+active.name+'」移除 '+m.id+'？'+((modelReferences?.(active,m.id)||[]).length?'正在用这个模型的地方：'+(modelReferences?.(active,m.id)||[]).join('、')+'。移除后这些地方会改走兜底或停用。':'')+'之后可以重新添加。',confirmLabel:'移除',danger:true}).then(ok=>{if(ok)unpickModel(active.id,m.id)})}}><IconClose size={16}/></button>}
                 </div>
               })}
             </div>}

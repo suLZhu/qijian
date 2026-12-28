@@ -58,6 +58,8 @@ export declare function isRetryableKeyStatus(status: number): boolean
 export declare function readKeyCandidates(body: unknown): string[]
 export declare function vendorAllowsFunction(vendor: Partial<Vendor> | null | undefined): boolean
 export declare function vendorModelUsable(vendor: Partial<Vendor> | null | undefined, modelId: string): boolean
+export declare function chatModelBlockReason(vendor: Vendor | null | undefined, modelId: string): string
+export declare function reconcileVendorProfiles<T extends {id:string;model?:string;vendorId?:string}>(vendors: Vendor[], profiles: T[]): T[]
 export declare const KEY_ORDER_NOTE: string
 export declare function validateVendorDraft(input?: {name?:string;endpoint?:string;key?:string;vendors?:Vendor[];excludeId?:string}): {errors:string[];warnings:string[];name:string;endpoint:string}
 

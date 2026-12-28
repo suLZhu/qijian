@@ -9,7 +9,7 @@ import {observeRouteTrace,readRouteHealth,refreshRouteHealth} from '../src/route
 import {localHandle} from '../src/localBackend.mjs'
 import {requestUsageSource,ledgerCallRows} from '../src/usageLedger.mjs'
 
-const vendors=['a','b','c'].map(id=>({id,name:'站点 '+id,endpoint:'https://'+id+'.example.test/v1',keys:[{id:id+'-1',value:'key-'+id}]}))
+const vendors=['a','b','c'].map(id=>({id,name:'站点 '+id,endpoint:'https://'+id+'.example.test/v1',keys:[{id:id+'-1',value:'key-'+id}],models:[{id:'physical-'+id,selected:true},{id:'image-c',selected:true},{id:'ProviderA/First',selected:true},{id:'ProviderB/Second',selected:true}]}))
 const group=normalizeRouteAggregate({id:'daily',name:'常用中转',logicalIds:['Google/Main','Image'],nodes:vendors.map(v=>({id:v.id,vendorId:v.id,keyId:v.keys[0].id,models:{main:'physical-'+v.id,...(v.id==='c'?{image:'image-c'}:{})}}))})
 const payload={model:'main',stream:false,messages:[{role:'user',content:'ping'}]}
 const stream={...payload,stream:true}
@@ -167,11 +167,11 @@ test('非聚合单线路保留备用优先，备用额度耗尽可换主号',asy
 
 
 test('供应商用途默认聊天，功能站点不参与聊天聚合但保留完整功能模型目录',()=>{
-  const input=vendors.map((v,i)=>({...v,...(i===0?{usage:'function'}:i===1?{usage:'unknown'}:{}),models:[{id:'audio-test',selected:true}]}))
+  const input=vendors.map((v,i)=>({...v,...(i===0?{usage:'function'}:i===1?{usage:'unknown'}:{}),models:[{id:'audio-test',selected:true},{id:'physical-'+v.id,selected:true}]}))
   const loaded=normalizeVendors(JSON.parse(JSON.stringify(normalizeVendors(input))))
   assert.deepEqual(loaded.map(v=>v.usage),['function','chat','chat'])
   assert.deepEqual(loaded.map(vendorAllowsChat),[false,true,true])
-  assert.deepEqual(syncVendorProfiles(loaded,[]).map(profile=>profile.vendorId),['b','c'],'功能专用不进聊天模型池')
+  assert.deepEqual([...new Set(syncVendorProfiles(loaded,[]).map(profile=>profile.vendorId))],['b','c'],'功能专用不进聊天模型池')
   assert.deepEqual(buildAggregatePlan(group,'main',loaded).map(route=>route.vendorId),['b','c'])
   assert.deepEqual(buildAggregatePlan(group,'main',loaded.map(v=>({...v,usage:'function'}))),[])
   assert.deepEqual(buildAggregatePlan(group,'main',loaded.map(v=>({...v,usage:'chat'}))).map(route=>route.vendorId),['a','b','c'])

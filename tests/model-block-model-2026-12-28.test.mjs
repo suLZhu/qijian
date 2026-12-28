@@ -112,7 +112,7 @@ test('功能专用不进聊天/聚合，取消勾选聚合真拦并明说原因'
   assert.equal(routeRequestParams({ vendorId: 'v1', model: 'cheap-1' }, [vendor({ usage: 'function' })]), null)
 })
 
-test('聚合超时：思考帧后不误杀，thinking-timeout 不冷却', async () => {
+test('聚合超时：思考帧持续来不误杀，thinking-timeout 记冷却', async () => {
   const group = { id: 'g1', name: '常用', chain: true, logicalIds: ['__chain__'], cooldownMs: 180000,
     nodes: [{ id: 'n1', vendorId: 'v1', keyId: '', enabled: true, models: { __chain__: 'cheap-1' } }] }
   const plan = buildAggregatePlan(group, '__chain__', [vendor()], [])
@@ -120,6 +120,8 @@ test('聚合超时：思考帧后不误杀，thinking-timeout 不冷却', async 
     start(controller) {
       const enc = new TextEncoder()
       controller.enqueue(enc.encode('data: {"choices":[{"delta":{"reasoning_content":"想"}}]}\n\n'))
+      setTimeout(() => controller.enqueue(enc.encode('data: {"choices":[{"delta":{"reasoning_content":"还想"}}]}\n\n')), 40)
+      setTimeout(() => controller.enqueue(enc.encode('data: {"choices":[{"delta":{"reasoning_content":"再想"}}]}\n\n')), 80)
       setTimeout(() => {
         controller.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"好"}}]}\n\ndata: [DONE]\n\n'))
         controller.close()
@@ -133,7 +135,7 @@ test('聚合超时：思考帧后不误杀，thinking-timeout 不冷却', async 
   const storage = memStorage()
   const header = encodeURIComponent(JSON.stringify([[plan[0].routeId, 0, 'thinking-timeout', true, false]]))
   observeRouteTrace(storage, header, plan)
-  assert.deepEqual(readRouteHealth(storage), {}, 'thinking-timeout 不进冷却')
+  assert.ok(readRouteHealth(storage)[plan[0].routeId] > Date.now(), 'thinking-timeout 进冷却（复扫 P1-6）')
 })
 
 test('存量线路迁移：内联 Key 不丢、停用不悄悄启用、助手切聚合、无效保留', () => {

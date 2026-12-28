@@ -1,7 +1,7 @@
 import {centralSet} from './centralWriteGate.mjs'
 const KEY='ai-home.aggregateRouteHealth.v1'
 const identifier=/^aggregate:[\w-]{1,64}:[\w-]{1,64}$/
-const label={cooldown:'冷却中',quota:'额度、权限或渠道受限','rate-limit':'限流',upstream:'上游异常',timeout:'等待上游首字超时','thinking-timeout':'模型在思考但等太久（不冷却）',network:'网络连接失败',unavailable:'配置或授权不可用','auth-or-config':'请求或配置错误'}
+const label={cooldown:'冷却中',quota:'额度、权限或渠道受限','rate-limit':'限流',upstream:'上游异常',timeout:'等待上游首字超时','thinking-timeout':'模型思考后卡住没动静',network:'网络连接失败',unavailable:'配置或授权不可用','auth-or-config':'请求或配置错误'}
 export function readRouteHealth(storage,now=Date.now()){
   try{
     const data=JSON.parse(storage.getItem(KEY)||'{}')
@@ -26,8 +26,9 @@ export function observeRouteTrace(storage,header,routes,now=Date.now()){
     seen.add(id)
     if(ok===true){delete health[id];notes.push(node.label+'：成功');continue}
     if(!Object.hasOwn(label,kind))continue
-    // thinking-timeout 不进冷却（拍板7：在思考不是故障）。
-    if(retryable===true&&['quota','rate-limit','upstream','timeout','network','unavailable'].includes(kind)){
+    // thinking-timeout 进冷却（复扫 P1-6）：思考帧后卡住是真故障，
+    // 不冷却的话下一轮还先撞它再等满一轮。
+    if(retryable===true&&['quota','rate-limit','upstream','timeout','thinking-timeout','network','unavailable'].includes(kind)){
       health[id]=now+Math.min(1800000,Math.max(15000,node.cooldownMs||180000))
     }
     notes.push(node.label+'：'+label[kind]+(Number.isInteger(status)&&status>=400&&status<=599?'（HTTP '+status+'）':''))

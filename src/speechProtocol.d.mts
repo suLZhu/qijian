@@ -55,3 +55,4 @@ export declare function generatedVoiceFile(audio: Blob): Promise<File>
 export declare function speechVendorUsable(vendor: Vendor | null | undefined): boolean
 export declare function speechModelOptions(vendor: Vendor | null | undefined): {value:string;label:string}[]
 export declare function hasConfiguredSpeech(assistantId: string, vendors?: Vendor[], storage?: Storage): boolean
+export declare function speechModelBlockReason(vendor: Vendor | null | undefined, modelId: string): string

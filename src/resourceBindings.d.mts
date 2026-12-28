@@ -42,4 +42,4 @@ export declare function isWorldEntryBound(entry: WorldEntryLike | null | undefin
 export declare function toggleWorldEntryBinding<T extends WorldEntryLike>(entries: T[], person: string, entryId: string, checked: boolean): T[]
 
 export declare function restoreModelConfigs(saved: unknown, people: string[], previous?: Record<string, ModelConfigLike>): Record<string, ModelConfigLike>
-export declare function legacyFallbackNotice(input?: {profileId?:string;profiles?:unknown;keyId?:string;vendors?:import('./vendors.mjs').Vendor[];fallback?:ModelConfigLike|null;fallbackKey?:string}): string
+export declare function legacyFallbackNotice(input?: {profileId?:string;profiles?:unknown;keyId?:string;vendors?:import('./vendors.mjs').Vendor[];fallback?:ModelConfigLike|null;fallbackKey?:string;vendorId?:string}): string

@@ -306,6 +306,16 @@ export function speechModelOptions(vendor){
   const named=picked.filter(model=>SPEECH_MODEL_RE.test(model.id))
   return (named.length?named:picked).map(model=>({value:model.id,label:model.name&&model.name!==model.id?model.name+' · '+model.id:model.id}))
 }
+// 语音模型阻断原因（复扫 P1-4）：合成前真查隐藏/删除/取消勾选，
+// 明说原因不照发。目录整个为空的老手填配置保留（没目录可删）。
+export function speechModelBlockReason(vendor, modelId) {
+  const models = Array.isArray(vendor?.models) ? vendor.models : []
+  const entry = models.find(model => model?.id === modelId)
+  if (!entry) return models.length ? '语音模型「' + modelId + '」已被删除，请在语音设置里重新选' : ''
+  if (entry.hidden === true) return '语音模型「' + modelId + '」已隐藏，请在语音设置里重新选'
+  if (entry.selected !== true) return '语音模型「' + modelId + '」已取消勾选，请在语音设置里重新选'
+  return ''
+}
 // 语音工具真配好才挂（补25，照生图口径）：没配不宣称可用。
 export function hasConfiguredSpeech(assistantId,vendors=[],storage=globalThis.localStorage){
   try{
@@ -321,9 +331,7 @@ export function hasConfiguredSpeech(assistantId,vendors=[],storage=globalThis.lo
     const vendor=(vendors||[]).find(v=>v?.id===config.vendor)
     if(!speechVendorUsable(vendor))return false
     if(!orderedKeys(vendor.keys).some(item=>item.value))return false
-    // 目录里有这个模型就必须勾选且没隐藏；老手填配置（目录为空）保留。
-    const entry=(vendor.models||[]).find(model=>model.id===config.model)
-    return !entry||(entry.selected===true&&entry.hidden!==true)
+    return !speechModelBlockReason(vendor,config.model)
   }catch{return false}
 }
 
@@ -391,9 +399,19 @@ async function synthesizeConfiguredSpeechInner({vendors=[],text:rawText,assistan
     signal?.throwIfAborted()
     return {audio,text,model,vendorId:'elevenlabs',vendor:'ElevenLabs',sourceType:'credits',endpoint}
   }
-  const vendor=config.source==='independent'
-    ?{id:'speech-custom',name:'独立语音接口',endpoint:config.endpoint,keys:[{value:getKey(),enabled:true}]}
-    :vendors.find(v=>v?.id===config.vendor&&speechVendorUsable(v))
+  let vendor
+  if (config.source==='independent') {
+    vendor={id:'speech-custom',name:'独立语音接口',endpoint:config.endpoint,keys:[{value:getKey(),enabled:true}]}
+  } else {
+    vendor=vendors.find(v=>v?.id===config.vendor)
+    if (!vendor) throw new Error('语音供应商已被删除，请在语音设置里重新选')
+    if (!speechVendorUsable(vendor))
+      throw new Error('语音供应商「' + (vendor.name || vendor.id) + '」现在'
+        + (vendor.hidden ? '已隐藏' : vendor.enabled === false ? '已停用' : '不能用于语音')
+        + '，请在语音设置里重新选')
+    const blockReason=speechModelBlockReason(vendor,config.model)
+    if (blockReason) throw new Error(blockReason)
+  }
   const audio=await postCompatibleSpeech({vendor,config:{...config,voice:voiceOverride||config.voice},text,signal,fetchImpl,onAttempt})
   signal?.throwIfAborted()
   return {audio,text,model:config.model,vendorId:vendor.id,vendor:vendor.name||vendor.id,sourceType:config.source==='independent'?'independent':'vendor',endpoint:vendor.endpoint||''}

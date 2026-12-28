@@ -56,10 +56,11 @@ export function routeChatTarget(r) {
 // 返回值：{ ok, upstream, routeId, routeLabel, report, error, status }
 export async function runRouteChat({
   routes = [], body = {}, timeZone = '', timeEnabled = true, signal = null,
-  fetchImpl = fetch, subscriptionFetchImpl, maxAttempts = MAX_ROUTE_ATTEMPTS, now = new Date(), aggregateTimeoutMs = 90000,
+  fetchImpl = fetch, subscriptionFetchImpl, maxAttempts = MAX_ROUTE_ATTEMPTS, now = new Date(), aggregateTimeoutMs,
+  aggregateNonStreamTimeoutMs,
 } = {}) {
   const list = normalizeChatRoutes(routes)
-  if(list.some(row=>row.aggregate))return runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl,subscriptionFetchImpl,now,timeoutMs:aggregateTimeoutMs})
+  if(list.some(row=>row.aggregate))return runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl,subscriptionFetchImpl,now,timeoutMs:aggregateTimeoutMs,nonStreamTimeoutMs:aggregateNonStreamTimeoutMs})
   if (!list.length) return { ok: false, error: '没有可用线路：请检查线路地址与 API Key', report: createRouteReport(), status: 400 }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: '缺少请求体', report: createRouteReport(), status: 400 }
 
@@ -176,6 +177,13 @@ async function readAggregateResponse(response,wantsStream,hooks={}){
   const jsonType=!wantsStream||/json/i.test(response.headers.get('content-type')||'')
   if(response.ok&&!sse&&!jsonType)return {response}
   const reader=stream.getReader(),decoder=new TextDecoder()
+  // 外层计时 abort 时取消窥探读取，不让 peek 在后台挂到流空闲
+  // 超时（90 秒）才收尾。
+  if(hooks.signal){
+    const cancelPeek=()=>{void reader.cancel().catch(()=>{})}
+    if(hooks.signal.aborted)cancelPeek()
+    else hooks.signal.addEventListener('abort',cancelPeek,{once:true})
+  }
   const pending=[]
   let text='',bytes=0,done=false
   const decodeError=value=>{
@@ -187,15 +195,22 @@ async function readAggregateResponse(response,wantsStream,hooks={}){
     return {text,status:Number(error.status||error.code)||200}
   }
   let envelope=null
+  // 思考帧不锁死这家（复扫 P1-6）：只收到思考就判成功的话，后面
+  // 卡住只能把流空闲错误抛给聊天、换不了下一家也不记冷却。
+  // 现在思考帧只重置空闲计时（onThinking），继续窥探到正文/
+  // 工具/finish 才锁定；思考后一直没动静由外层计时判
+  // thinking-timeout 换下一家。窥探上限放宽到 1MB 容长思考。
+  let scanned=0
   try{
-    while(bytes<8192){
+    while(bytes<(sse?1048576:8192)){
       const item=await readStreamChunkWithIdleTimeout(reader,BACKGROUND_STREAM_IDLE_MS);done=item.done
       if(done)break
       pending.push(item.value);bytes+=item.value.byteLength
       text+=decoder.decode(item.value,{stream:true})
       if(response.ok&&sse){
         let locked=false
-        const lines=text.split(/\r?\n/)
+        const lines=text.slice(scanned).split(/\r?\n/)
+        scanned=text.length-(lines[lines.length-1]?.length||0)
         for(const line of lines.slice(0,-1)){
           const data=/^data:\s*(.+)$/.exec(line)?.[1]
           if(!data)continue
@@ -206,7 +221,7 @@ async function readAggregateResponse(response,wantsStream,hooks={}){
             const thinking=Array.isArray(value?.choices)&&value.choices.some(choice=>choice?.delta?.reasoning_content||choice?.delta?.reasoning)
             if(thinking)hooks.onThinking?.()
             const firstOutput=Array.isArray(value?.choices)&&value.choices.some(choice=>choice?.finish_reason||choice?.text||
-              choice?.delta?.content||choice?.delta?.reasoning_content||choice?.delta?.reasoning||choice?.delta?.tool_calls?.length)
+              choice?.delta?.content||choice?.delta?.tool_calls?.length)
             if(envelope||firstOutput){locked=true;break}
           }catch{/* A partial frame is either completed next or transparently replayed. */}
         }
@@ -242,14 +257,20 @@ function aggregateAttempt(report,r,failure,status=0,ok=false,latencyMs=0){
     latencyMs:Math.max(0,Math.round(Number(latencyMs)||0)),
   }]}
 }
-async function runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl,subscriptionFetchImpl,now,timeoutMs}){
+async function runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl,subscriptionFetchImpl,now,timeoutMs,nonStreamTimeoutMs}){
   let report=createRouteReport(str(body?.model))
   const finish=(error,status)=>({ok:false,error,status,report:finishRouteReport(report,{failureReason:error})})
   if(!body||typeof body!=='object'||Array.isArray(body))return finish('缺少请求体',400)
   const chatBody={...body,messages:timeEnabled===false?body.messages:injectTimeContext(body.messages,now,timeZone)}
-  // 首字预算（拍板7）：默认 90 秒等首帧；收到思考帧说明在思考，
-  // 重新计时不判故障、不进冷却；只有一直没动静才算超时换下一家。
+  // 首字预算（拍板7 + 复扫 P1-6）：流式默认 90 秒等首帧；思考帧
+  // 重置空闲计时，思考后卡住判 thinking-timeout 换下一家并记
+  // 冷却。非流式没有首帧信号、慢生成是常态，预算放宽到 5 分钟，
+  // 不把正在生成的请求误判超时再去下一家重烧一遍。
   const firstFrameMs=Math.max(1,Math.min(300000,Number(timeoutMs)||90000))
+  // 显式传了 aggregateTimeoutMs 就两边都认它；生产默认时非流式
+  // 放宽到 5 分钟（或 aggregateNonStreamTimeoutMs 指定）。
+  const waitMs=body.stream===true?firstFrameMs
+    :Math.max(1,Math.min(600000,Number(nonStreamTimeoutMs)||(timeoutMs?firstFrameMs:300000)))
   for(const r of list){
     if(signal?.aborted)return finish('请求已被取消',499)
     if(r.cooldownUntil>Date.now()){
@@ -266,14 +287,16 @@ async function runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl
     const payload={...chatBody,model:r.model||body.model}
     const specPayload=(!subscribed&&!r.providerProtocol)?applySpecExtras(payload,r.specExtras,'openai'):payload
     let status=0,failure=null
-    // 同一家多把 Key 先换 Key（并12）：备用→主号，额度/鉴权/限流
-    // 失败换下一把，全换完才换下一家、才记冷却。
+    // 同一家多把 Key 先换 Key（并12 + 复扫 P1-6）：只限额度/鉴权/
+    // 限流这类快速失败（401/402/403/429 或额度信封）才换下一把；
+    // 没动静超时、网络、上游 5xx 直接换下一家，不逐把 Key 等满
+    // 90 秒。备用→主号顺序不变。
     for(let ki=0;ki<r.apiKeys.length;ki++){
       const key=r.apiKeys[ki],controller=new AbortController()
       const linked=signal?linkAbortSignals([signal,controller.signal]):null
       const requestSignal=linked?.signal||controller.signal
       let sawThinking=false,timer=null
-      const armTimer=()=>{clearTimeout(timer);timer=setTimeout(()=>controller.abort(new DOMException(sawThinking?'模型思考中等待超时':'等待上游首字超时','TimeoutError')),firstFrameMs)}
+      const armTimer=()=>{clearTimeout(timer);timer=setTimeout(()=>controller.abort(new DOMException(sawThinking?'模型思考中等待超时':'等待上游首字超时','TimeoutError')),waitMs)}
       armTimer()
       let stop,keepLinked=false
       try{
@@ -287,7 +310,7 @@ async function runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl
             ?await subscriptionChatResponse({subscriptionProtocol:r.protocol,subscriptionAccountId:r.accountId,apiKey:key,body:payload,specExtras:r.specExtras},{signal:requestSignal,propagateNetworkFailure:true},subscriptionFetchImpl)
             :r.providerProtocol?await providerChatResponse({protocol:r.providerProtocol,endpoint:r.endpoint||r.chatUrl,apiKey:key,body:payload,specExtras:r.specExtras},{signal:requestSignal,propagateNetworkFailure:true},fetchImpl)
             :await fetchImpl(target,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key,...(r.specExtras?.headers||{})},body:JSON.stringify(specPayload),redirect:'error',signal:requestSignal})
-          return readAggregateResponse(upstream,payload.stream===true,{onThinking:()=>{sawThinking=true;armTimer()}})
+          return readAggregateResponse(upstream,payload.stream===true,{signal:requestSignal,onThinking:()=>{sawThinking=true;armTimer()}})
         }
         const result=await Promise.race([cancelled,send()])
         if(signal?.aborted)return finish('请求已被取消',499)
@@ -303,16 +326,16 @@ async function runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl
         if(signal?.aborted)return finish('请求已被取消',499)
         const timedOut=controller.signal.aborted&&controller.signal.reason?.name==='TimeoutError'
         failure=timedOut&&sawThinking
-          ?{kind:'thinking-timeout',retryable:true,reason:'模型在思考但等太久，已换下一家（不冷却）'}
+          ?{kind:'thinking-timeout',retryable:true,reason:'模型思考后卡住没动静，已换下一家'}
           :classifyAggregateFailure({error:controller.signal.aborted?controller.signal.reason:error})
-        if(timedOut&&!sawThinking)failure={...failure,reason:'等待上游首字超时'}
+        if(timedOut&&!sawThinking)failure={...failure,reason:body.stream===true?'等待上游首字超时':'等待上游响应超时'}
         status=0
       }finally{
         clearTimeout(timer)
         if(stop)requestSignal.removeEventListener('abort',stop)
         if(!keepLinked)linked?.dispose()
       }
-      const keyRetryable=failure.retryable&&(status===0||isRetryableKeyStatus(status)||failure.kind==='quota')
+      const keyRetryable=failure.retryable&&(failure.kind==='quota'||[401,402,403,429].includes(status))
       if(ki+1<r.apiKeys.length&&keyRetryable)continue
       break
     }

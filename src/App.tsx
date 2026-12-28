@@ -127,7 +127,7 @@ import {loadChatMcpMount,formatChatMcpMount} from './chatMcpMount.mjs'
 const ToolDashboard = lazy(() => import('./ToolDashboard').then(module => ({ default: module.ToolDashboard })))
 const MemorySpace = lazy(() => import('./MemorySpace').then(module => ({ default: module.MemorySpace })))
 const MemoryPanel = lazy(() => import('./MemoryPanel').then(module => ({ default: module.MemoryPanel })))
-import { observeAuxiliaryRequest, resolveAuxiliarySlot, noThinkingParams, readAuxiliarySlot, writeAuxiliarySlot, isBackgroundAuxTrigger } from './auxiliaryModel.mjs'
+import { observeAuxiliaryRequest, resolveAuxiliarySlot, noThinkingParams, readAuxiliarySlot, isBackgroundAuxTrigger } from './auxiliaryModel.mjs'
 import { validateBackgroundOutput, validateBackgroundText, deliverValidatedBackgroundText, withBackgroundTimeout, nextBackgroundFailure, backgroundRetryGate } from './backgroundOutput.mjs'
 import { shouldResetStuckSend, runWithPipelineTimeout, resolveMcpToolTimeoutMs } from './chatSendState.mjs'
 import { readVectorConfig, resolveVectorTarget, vectorModelKey, embedQuery, rerankDocuments, vectorStore, sharedVectorIndexer, syncVectorIndex, messageVectorItems, runHistoryPreRetrieval, canVectorizeQuery } from './vectorRecall.mjs'
@@ -191,7 +191,8 @@ import { createToolExecutionBudget, ownTimeRoundLimit } from './toolExecutionBud
 import { clipContextText, takeWithinBudget, guardRequestBudget } from './contextBudget.mjs'
 import { restoreModelConfigs, emptyBinding, normalizeProfiles, normalizeBindings, normalizePool, resolveModelConfig, legacyFallbackNotice, isWorldEntryBound, toggleWorldEntryBinding, type ModelProfile, type PersonBinding, type ChatPool } from './resourceBindings.mjs'
 // 供应商中心：预置服务商 + 模型多选 + 多 KEY；勾选结果同步进模型预设池。
-import { normalizeVendors, resolveChatAccess, chatRequestUrl, providerProtocolOf, orderedKeys, syncVendorProfiles, vendorAllowsChat, type Vendor } from './vendors.mjs'
+import { normalizeVendors, resolveChatAccess, chatRequestUrl, providerProtocolOf, orderedKeys, syncVendorProfiles, chatModelBlockReason, reconcileVendorProfiles, type Vendor } from './vendors.mjs'
+import { readLocalModelReferences, vendorReferenceList, modelReferenceList, pruneVendorFromAggregates, clearVendorLocalReferences } from './vendorCleanup.mjs'
 // 订阅账号：本地持久化归一化；极简账号登录面板单独放一个文件。
 import { SUBSCRIPTION_STORAGE_KEY, normalizeSubscriptions, type SubscriptionAccount } from './subscriptionChannels.mjs'
 const SubscriptionAccounts = lazy(() => import('./SubscriptionAccounts').then(module => ({ default: module.SubscriptionAccounts })))
@@ -820,22 +821,54 @@ export default function App() {
   // 独立于 modelProfiles / bindings 存放，老快照与老配置完全不受影响。
   const [routeState, setRouteState] = useState<RouteState>(() => normalizeRouteState(read<unknown>(ROUTE_STATE_KEY, null)))
   const [lastRouteInfo, setLastRouteInfo] = useState('')
-  // 存量旧线路自动迁进聚合（删1）：不丢 Key、不悄悄启用停用线路；
-  // 地址无效迁不了的保留并明说，不假装迁完。
+  // 开机校正模型池（复扫 P1-3）：存量 profile 指向已切功能专用/
+  // 隐藏/停用的供应商或已隐藏/取消勾选/被删的模型，移出池子；
+  // 绑定 id 保留，重新勾选后 profile 同 id 回来、助手自动恢复。
+  const profileReconcileRef=useRef(false)
+  // 旧配置回退/槽位失效明示去重：同一件事本次打开只弹一次横幅，
+  // 不让后台每轮都刷屏；诊断里仍留记录。
+  const modelFallbackNoticeRef=useRef(new Set<string>())
+  const noticeModelFallback=(key:string,message:string)=>{
+    if(modelFallbackNoticeRef.current.has(key))return
+    modelFallbackNoticeRef.current.add(key)
+    recordUserNotice(message,'模型回退明示')
+  }
+  useEffect(()=>{
+    if(profileReconcileRef.current)return
+    profileReconcileRef.current=true
+    setModelProfiles(old=>{
+      const next=reconcileVendorProfiles(vendors,old)
+      return next.length===old.length?old:next
+    })
+  },[vendors])
+  // 存量旧线路自动迁进聚合（删1 + 复扫 P1-1/2）：不丢 Key/地址、
+  // 不偷改隐藏/用途/勾选、不悄悄启用停用线路；聚合满了或地址
+  // 无效迁不了的保留原样并明说原因，迁完用不了的也明说。
   const legacyRouteMigrationRef=useRef('')
   useEffect(()=>{
     if(!routeState.routes.length)return
-    const signature=routeState.routes.map(r=>r.id).join(',')
+    const signature=routeState.routes.map(r=>r.id).join(',')+'|'+routeState.aggregates.length
     if(legacyRouteMigrationRef.current===signature)return
     legacyRouteMigrationRef.current=signature
-    const result=migrateLegacyRoutes(routeState,vendors,()=>crypto.randomUUID().slice(0,8))
-    if(!result.migrated&&result.vendors===vendors)return
+    const result=migrateLegacyRoutes(routeState,vendors,()=>crypto.randomUUID().slice(0,8),subscriptions)
+    if(!result.migrated&&result.vendors===vendors){
+      if(result.unmigrated.length){
+        const note='旧线路没迁：'+result.unmigrated.map(u=>u.reason).join('；')+'。'
+        setLastRouteInfo(note);recordUserNotice(note,'旧线路迁移')
+      }
+      return
+    }
     if(result.vendors!==vendors){setVendors(result.vendors);setModelProfiles(old=>syncVendorProfiles(result.vendors,old))}
     setRouteState(result.state)
-    const left=result.state.routes.length
-    const note='旧线路已迁进聚合线路 '+result.migrated+' 条'+(left?'，还有 '+left+' 条地址无效没迁，已保留原样':'')+'。'
-    setLastRouteInfo(note);genDebug('legacy_routes_migrated',{migrated:result.migrated,left})
-  },[routeState.routes,vendors])
+    const parts=['旧线路已迁进聚合线路 '+result.migrated+' 条']
+    for(const u of result.unmigrated)parts.push(u.reason)
+    for(const issue of result.issues)
+      parts.push('「'+issue.groupName+'」暂时用不了（'+issue.reasons.join('；')+'），改好供应商设置后自动可用')
+    const note=parts.join('；')+'。'
+    setLastRouteInfo(note)
+    if(result.unmigrated.length||result.issues.length)recordUserNotice(note,'旧线路迁移')
+    genDebug('legacy_routes_migrated',{migrated:result.migrated,left:result.state.routes.length,issues:result.issues.length})
+  },[routeState.routes,routeState.aggregates.length,vendors,subscriptions])
   const [projects,setProjects]=useState<ProjectRecord[]>(()=>read('ai-home.projects',[]))
   // 用户配置的 IANA 时区：只影响服务端生成的时间上下文（日期/星期/时间/时段），
   // 不发起任何网络请求。非法或空值由 normalizeTimeZone 回退到 Asia/Shanghai。
@@ -2308,11 +2341,18 @@ export default function App() {
     const subscriptionProtocol = routeMode ? '' : access.protocol
     const subscriptionAccountId = access.accountId
     if (aggregate && !routeConfig.length) { showSendError(aggregateUnavailableText(aggregate,logicalId,vendors,subscriptions)); return 'fail' }
-    if (!aggregate && activeVendor && !vendorAllowsChat(activeVendor)) {
-      showSendError('「'+activeVendor.name+'」现在'+(activeVendor.hidden?'已隐藏':activeVendor.enabled===false?'已停用':'是功能专用，不参与聊天')+'，请重新选聊天模型。'); return 'fail'
+    // 发送侧全查（复扫 P1-3）：存量 profile 指向功能专用/隐藏/停用
+    // 供应商或隐藏/取消勾选/已删模型，真拦明说，不照发。走聚合/
+    // 旧线路计划时由计划自己的口径拦，这里只查直连 profile。
+    if (!routeMode && activeModel.vendorId) {
+      const blockReason=chatModelBlockReason(activeVendor,activeModel.model)
+      if (blockReason) { showSendError(blockReason+'，请重新选聊天模型。'); return 'fail' }
     }
-    {const legacyNote=legacyFallbackNotice({profileId:bindings[target]?.modelProfileId||defaultModelId||'',profiles:modelProfiles,keyId:bindings[target]?.keyId||'',vendors,fallback:modelConfig[target],fallbackKey:apiKey[target]||''})
-     if(legacyNote)genDebug('legacy_fallback',{person:target,note:legacyNote})}
+    // 旧配置回退聊天可见明示（复扫 P1-3）：不悄悄烧旧配置的钱；
+    // 横幅在用户消息上屏后亮（下面 showSendError('') 之后补上）。
+    const legacyNote=routeMode?'':legacyFallbackNotice({profileId:bindings[target]?.modelProfileId||defaultModelId||'',profiles:modelProfiles,keyId:bindings[target]?.keyId||'',vendors,fallback:modelConfig[target],fallbackKey:apiKey[target]||'',vendorId:activeModel.vendorId||''})
+    if(legacyNote){genDebug('legacy_fallback',{person:target,note:legacyNote});
+      if(options.agent)recordUserNotice(legacyNote+'。旧配置在 设置 → 中转 里可清理。','旧配置回退')}
     if (!routeMode && access.error) { showSendError(access.error); return 'fail' }
     // 订阅令牌聊天链路续期：过期/将过期先续，不等 401 才发现。
     if (subscriptionAccountId) {
@@ -2461,6 +2501,7 @@ export default function App() {
     if(options.insertUser!==false && !options.preserveDraft)setChatDraft(pendingScopeKey(target,sendConversationId),'')
     if(options.clearRetryDraft)setChatDraftIf(pendingScopeKey(target,sendConversationId),retryDraftOriginal,'')
     showSendError('');sendingRef.current[sendScope]=true;setSendingScopes(prev=>({...prev,[sendScope]:true}));setGenerationStages(prev=>({...prev,[sendScope]:'preparing'}))
+    if(legacyNote)showSendError(legacyNote+'。旧配置在 设置 → 中转 里可清理。')
     // 进程被系统回收时靠这条标记恢复「上次未完成的生成」，不丢空白占位气泡。
     if (!options.agent) startGeneration(localStorage,{person:target,conversationId:sendConversationId,messageId:assistantMessageId},Date.now())
     genDebug('generation_started',{person:target,conversationId:sendConversationId,messageId:assistantMessageId})
@@ -4204,8 +4245,13 @@ export default function App() {
     const effectivePreferred = preferred ?? (isBackgroundAuxTrigger(trigger) ? readAuxiliarySlot(target,localStorage) ?? undefined : undefined)
     const slotCheck = resolveAuxiliarySlot(effectivePreferred, vendors)
     const chosen = slotCheck.vendor
-    // 槽位供应商不存在/已停用：回退助手自己的模型继续，不整轮抛错停摆。
-    if (slotCheck.fallback) genDebug('auxiliary_slot_fallback',{assistantId:target,trigger,slotModel:effectivePreferred?.model})
+    // 槽位失效（没 Key/没地址/停用/隐藏/模型删了）：回退聊天模型
+    // 继续，不整轮抛错停摆，但明示原因（复扫 P1-5）。
+    if (slotCheck.fallback) {
+      genDebug('auxiliary_slot_fallback',{assistantId:target,trigger,slotModel:effectivePreferred?.model,reason:slotCheck.reason})
+      noticeModelFallback('aux-slot:'+target+':'+effectivePreferred?.vendorId+':'+effectivePreferred?.model+':'+slotCheck.reason,
+        '后台便宜模型「'+(effectivePreferred?.model||'')+'」不能用（'+slotCheck.reason+'），'+trigger+'本轮回退聊天模型。')
+    }
     const activeModel = chosen ? {...base, vendorId:chosen.id, endpoint:chosen.endpoint, model:effectivePreferred!.model} : base
     const activeVendor = activeModel.vendorId ? vendors.find(v => v.id === activeModel.vendorId) : undefined
     const activeChatUrl = activeVendor ? chatRequestUrl(activeVendor) : ''
@@ -4219,6 +4265,18 @@ export default function App() {
     const routeMode = !!aggregate || routePlan.length > 0
     const subscriptionProtocol = routeMode ? '' : access.protocol
     if (aggregate && !routePlan.length) throw new Error(aggregateUnavailableText(aggregate,logicalId,vendors,subscriptions))
+    // 发送侧全查（复扫 P1-3）：群聊/游戏/翻译/后台走直连 profile
+    // 时与私聊同口径真拦——功能专用/隐藏/停用/隐藏模型照发在此堵。
+    // 便宜槽位 chosen 已由 resolveAuxiliarySlot 查过（功能专用可用）。
+    if (!routeMode && !chosen && activeModel.vendorId) {
+      const blockReason=chatModelBlockReason(activeVendor,activeModel.model)
+      if (blockReason) throw new Error(blockReason+'，请重新选聊天模型。')
+    }
+    if (!routeMode && !chosen) {
+      const legacyNote=legacyFallbackNotice({profileId:bindings[target]?.modelProfileId||defaultModelId||'',profiles:modelProfiles,keyId:bindings[target]?.keyId||'',vendors,fallback:modelConfig[target],fallbackKey:apiKey[target]||'',vendorId:activeModel.vendorId||''})
+      if (legacyNote) noticeModelFallback('legacy:'+target+':'+legacyNote,
+        legacyNote+'（'+trigger+'）。旧配置在 设置 → 中转 里可清理。')
+    }
     if (!routeMode && access.error) throw new Error(access.error)
     if (subscriptionProtocol && isLocalMode() && !nativeHttpStreamAvailable()) throw new Error('订阅模型需要 App 原生网络桥，请用最新 APK 或连接服务器。')
     if (!routeMode && !subscriptionProtocol && (!activeModel.endpoint.trim() || !activeModel.model.trim() || !activeApiKey.trim())) throw new Error('尚未配置可用的模型。')
@@ -6261,41 +6319,40 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
       if(section==='工具看板') return <ToolDashboard key={target} person={target} personLabel={displayName(target)}/>
       if(section==='全局主题') return <ThemeSettings value={themePrefs} onChange={setThemePrefs}/>
 if(section==='中转'){
-        const boundAssistants=(vendorId:string)=>assistants.filter(a=>{
-          const profile=modelProfiles.find(p=>p.id===(bindings[a.id]?.modelProfileId||''))
-          return profile?.vendorId===vendorId||(bindings[a.id]?.modelProfileId||'').startsWith(vendorId+':')
-        }).map(a=>displayName(a.id))
-        const vendorReferences=(vendor:Vendor)=>{
-          const refs:string[]=[]
-          const bound=boundAssistants(vendor.id)
-          if(bound.length)refs.push(bound.join('、')+' 的聊天绑定')
-          const aggs=routeState.aggregates.filter(g=>g.nodes.some(n=>n.vendorId===vendor.id))
-          if(aggs.length)refs.push('聚合线路：'+aggs.map(g=>g.name).join('、'))
-          for(const a of assistants){
-            const slot=readAuxiliarySlot(a.id,localStorage)
-            if(slot?.vendorId===vendor.id)refs.push(displayName(a.id)+' 的后台便宜模型')
-            try{const h=JSON.parse(localStorage.getItem('ai-home.hearing.'+a.id)||'null');if(h?.vendor===vendor.id)refs.push(displayName(a.id)+' 的听觉')}catch{}
-          }
-          try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i)||''
-            if(/speech|image/.test(k)&&(localStorage.getItem(k)||'').includes('"'+vendor.id+'"'))refs.push('语音/生图配置')}}catch{}
-          return [...new Set(refs)]
-        }
+        // 引用清点/清理（复扫 P1-7）：弹窗数全影响、确认后才清理，
+        // 聚合删空整组移除、选中它的助手解除选择并明示，不悬空。
+        const referenceInput=(vendor?:Vendor)=>({
+          vendor,
+          assistants:assistants.map(a=>({id:a.id,name:displayName(a.id)})),
+          bindings,profiles:modelProfiles,defaultModelId,
+          aggregates:routeState.aggregates,
+          local:readLocalModelReferences(localStorage,assistants.map(a=>a.id)),
+        })
+        const vendorReferences=(vendor:Vendor,mode?:'delete'|'function')=>
+          vendorReferenceList(referenceInput(vendor),mode||'delete')
+        const modelReferences=(vendor:Vendor,modelId:string)=>
+          modelReferenceList(referenceInput(vendor),vendor.id,modelId)
         const onUnbindVendor=(vendorId:string,mode?:'delete'|'function')=>{
+          const vendor=vendors.find(v=>v.id===vendorId)
           setBindings(old=>Object.fromEntries(Object.entries(old).map(([id,b])=>{
             const profile=modelProfiles.find(p=>p.id===b.modelProfileId)
-            return [id,profile?.vendorId===vendorId||b.modelProfileId.startsWith(vendorId+':')?{...b,modelProfileId:'',keyId:''}:b]
+            const profileHit=profile?.vendorId===vendorId||b.modelProfileId.startsWith('vendor:'+vendorId+':')
+            const keyHit=!!b.keyId&&(vendor?.keys||[]).some(k=>k.id===b.keyId)
+            return [id,profileHit?{...b,modelProfileId:'',keyId:''}:keyHit?{...b,keyId:''}:b]
           })) as typeof old)
-          setRouteState(state=>({...state,aggregates:state.aggregates.map(g=>({...g,nodes:g.nodes.filter(n=>n.vendorId!==vendorId)}))}))
-          if(mode==='delete'){
-            for(const a of assistants){
-              if(readAuxiliarySlot(a.id,localStorage)?.vendorId===vendorId)writeAuxiliarySlot(a.id,null,localStorage)
-              try{const h=JSON.parse(localStorage.getItem('ai-home.hearing.'+a.id)||'null')
-                if(h?.vendor===vendorId)centralRemove(localStorage,'ai-home.hearing.'+a.id)}catch{}
-            }
-          }
+          const defaultProfile=modelProfiles.find(p=>p.id===defaultModelId)
+          if(defaultProfile?.vendorId===vendorId||defaultModelId.startsWith('vendor:'+vendorId+':'))
+            setDefaultModelId('')
+          const pruned=pruneVendorFromAggregates(routeState,vendorId)
+          setRouteState(pruned.state)
+          if(pruned.affected.length)
+            recordUserNotice(pruned.affected.map(id=>displayName(id)).join('、')
+              +' 选的聚合线路已删空，已解除选择，请重新选聊天模型。','聚合线路清理')
+          if(mode==='delete')
+            clearVendorLocalReferences(localStorage,vendorId,assistants.map(a=>a.id),pruned.removedGroups)
         }
         return <ProviderManagement person={target} section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}
-        boundAssistants={boundAssistants} onUnbindVendor={onUnbindVendor} vendorReferences={vendorReferences}
+        onUnbindVendor={onUnbindVendor} vendorReferences={vendorReferences} modelReferences={modelReferences}
         legacy={{model:modelConfig[target]?.model||'',endpoint:modelConfig[target]?.endpoint||'',hasKey:!!apiKey[target],defaultModelId,keyId:bindings[target]?.keyId||''}}
         onClearLegacy={()=>{
           setModelConfig(old=>({...old,[target]:{endpoint:'',model:''}}))

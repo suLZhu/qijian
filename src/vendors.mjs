@@ -217,15 +217,47 @@ export function vendorAllowsChat(vendor) {
 export function vendorAllowsFunction(vendor) {
   return !!vendor && vendor.enabled !== false && vendor.hidden !== true
 }
-// 某个模型在某家是否真可用：已勾选、没隐藏。聚合取消勾选真拦（并11）
-// 与隐藏排除都走这一处。
+// 某个模型在某家是否真可用：目录里有、已勾选、没隐藏。聚合取消
+// 勾选真拦（并11）与隐藏排除都走这一处；目录里根本没有 = 模型已
+// 被删，与取消勾选同口径真拦（复扫 P1-4，此前查不到当可用、删了
+// 照样发，和 aggregateNodeIssues 的口径打架）。
 export function vendorModelUsable(vendor, modelId) {
   const models=Array.isArray(vendor?.models)?vendor.models:[]
   const model=models.find(m=>m?.id===modelId)
-  // 目录里明确取消勾选/隐藏 = 真拦（并11/拍板6）；目录里根本没有的
-  // 手填/旧映射模型保留可用，不把存量线路一刀切死。
-  if(!model) return !!modelId
+  if(!model) return false
   return model.selected===true && model.hidden!==true
+}
+// 聊天发送侧阻断原因（复扫 P1-3）：存量 profile 指向功能专用/隐藏/
+// 停用供应商或隐藏/取消勾选/已删模型时，私聊/群聊/游戏/翻译/后台
+// 全查这一处，明说原因真拦，不照发。pausedSelection 是顾惟把模型
+// 移出可选目录但已绑助手继续用的既定口径，不拦。
+export function chatModelBlockReason(vendor, modelId) {
+  if (!vendor) return '模型所属供应商已被删除'
+  const name = '「' + (vendor.name || vendor.id) + '」'
+  if (vendor.hidden === true) return name + '已隐藏，不参与聊天'
+  if (vendor.enabled === false) return name + '已停用，不参与聊天'
+  if (vendor.usage === 'function') return name + '是功能专用，不参与聊天'
+  const model = (Array.isArray(vendor.models) ? vendor.models : []).find(m => m?.id === modelId)
+  if (!model) return '模型「' + modelId + '」已从' + name + '删除'
+  if (model.hidden === true) return '模型「' + modelId + '」已隐藏'
+  if (model.selected !== true && model.pausedSelection !== true) return '模型「' + modelId + '」已取消勾选'
+  return ''
+}
+// 开机校正模型池（复扫 P1-3）：存量 profile 里供应商还在、但已切
+// 功能专用/隐藏/停用，或模型已隐藏/取消勾选/被删的，移出池子，
+// 不让同步回来的旧 profile 继续照发。供应商整个不在本机（换机
+// 只恢复了快照、供应商还没配回来）时保留 profile 不丢配置，
+// 发送侧 chatModelBlockReason 会明说。手动预设原样保留。
+export function reconcileVendorProfiles(vendors, profiles) {
+  const list = Array.isArray(vendors) ? vendors : []
+  return (Array.isArray(profiles) ? profiles : []).filter(p => {
+    if (!p || typeof p.id !== 'string') return false
+    if (!p.id.startsWith('vendor:')) return true
+    const vendor = list.find(v => v?.id === p.vendorId)
+      || list.find(v => p.id.startsWith('vendor:' + v.id + ':'))
+    if (!vendor) return true
+    return !chatModelBlockReason(vendor, p.model)
+  })
 }
 export const KEY_ORDER_NOTE='多把 Key 按「备用先用、主号兜底」排队，失败自动换下一把；聊天/聚合/生图/语音/听觉/拉模型/试连通都是这个顺序。'
 

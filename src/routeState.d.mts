@@ -34,4 +34,4 @@ export function selectAggregateModel(state:RouteState,person:string,id:string,lo
 
 export function selectDirectModel(state:RouteState,person:string):RouteState
 export function isDirectModel(state:unknown,person:string):boolean
-export function migrateLegacyRoutes(state: RouteState, vendors: import('./vendors.mjs').Vendor[], makeId?: () => string): {state: RouteState; vendors: import('./vendors.mjs').Vendor[]; migrated: number; groups: RouteAggregate[]}
+export function migrateLegacyRoutes(state: RouteState, vendors: import('./vendors.mjs').Vendor[], makeId?: () => string, subscriptions?: unknown[]): {state: RouteState; vendors: import('./vendors.mjs').Vendor[]; migrated: number; groups: RouteAggregate[]; unmigrated: {logicalId:string;routeIds:string[];reason:string}[]; issues: {logicalId:string;groupName:string;reasons:string[]}[]}
