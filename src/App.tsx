@@ -110,7 +110,7 @@ import { isStudyTool, runStudyTool, studyToolSchemas, STUDY_KEY, STUDY_UPDATED }
 import {sugarJarToolSchema,runSugarJarTool} from './sugarJar.mjs'
 import { isCandyTool, runCandyTool, candyToolSchemas, CANDY_KEY, CANDY_UPDATED } from './candyCabinet.mjs'
 import { isPrivateAlbumTool, runPrivateAlbumTool, privateAlbumToolSchemas } from './privateAlbum.mjs'
-import { MEMORY_TOOLS, runMemoryTool, identityContext, applyIdentityCorrection, surfaceRecords, sessionStartContext, coreHistoryAllowed, createCoreHistoryFilter, coreHistoryEpoch, mergeCoreStates, mergeIdentityCards, migrateLegacyToCore, collectLegacyMemoryEntries, parseStructuredJsonText } from './memoryCore.mjs'
+import { MEMORY_TOOLS, runMemoryTool, identityContext, applyIdentityCorrection, surfaceRecords, sessionStartContext, coreHistoryAllowed, createCoreHistoryFilter, mergeCoreStates, mergeIdentityCards, migrateLegacyToCore, collectLegacyMemoryEntries, parseStructuredJsonText } from './memoryCore.mjs'
 import { readIdentityCard, saveIdentityCard, readCoreState, saveCoreState, isCoreCorrupt, ensureIdentityMigrated, identityMigratedBeforeMirrorWrite, readDreamSchedule, migrateLegacyMemoryOnce } from './memoryCoreStore.mjs'
 import { propagateDestroy } from './destroyPropagation.mjs'
 import { warmupLocalMemory } from './memoryDatabase.mjs'
@@ -153,7 +153,8 @@ type WorkspaceConfig = {
   defaultRoot?: string
 }
 import { alertDialog, confirmDialog } from './uiDialog'
-import { createHistoryIndex, historyPreflight, searchMemoryChat, HISTORY_TOOL_LIMITS } from './historyIndex.mjs'
+import { HISTORY_TOOL_LIMITS } from './historyIndex.mjs'
+import { backgroundHistoryIndex, searchHistoryInWorker, warmHistoryIndex } from './historyWorkerClient.mjs'
 import { CONTEXT_LIMITS, planCompaction, conversationExcerpt, buildSummarySystemMessage, searchCurrentConversation, searchMessageList, asksForCurrentDetail, asksForOlderChat, leanHistoryStart, clipLeanHistoryContent } from './contextCompression.mjs'
 import { assembleRequestMessages, sortToolsStable, summarizeToolResult, partitionWorldEntries, triggeredWorldBySlot, insertDepthWorldMessages, excludeRecallHitsById } from './contextAssembly.mjs'
 import { IconPlus, IconEye, IconEyeOff, IconClose, IconEdit, IconWarning, IconMail, IconCheck, IconPlug, QjChevron } from './icons'
@@ -580,8 +581,6 @@ function useKeyboardViewport(){
   },[])
 }
 
-const historyIndexCache=new Map<string,any>()
-function historyIndexFor(target:string){let idx=historyIndexCache.get(target);if(!idx){idx=createHistoryIndex();historyIndexCache.set(target,idx)}return idx}
 export default function App() {
   useKeyboardViewport()
   useEffect(()=>{bootLog('app-mounted');void import('./safeMode.mjs').then(m=>m.markBootOk(localStorage)).catch(()=>{})},[])
@@ -1302,6 +1301,15 @@ export default function App() {
   const [loginPassword, setLoginPassword] = useState('')
   const [authError, setAuthError] = useState('')
   const [cloudReady, setCloudReady] = useState(false)
+  useEffect(()=>{
+    if(!cloudReady||!chatOpen)return
+    const timer=window.setTimeout(()=>{
+      const target=personRef.current
+      if(isCoreCorrupt(target)||largeChatPending()&&!largeChatEnabled())return
+      void warmHistoryIndex(target,conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),[readCoreState(target)]).catch(()=>{})
+    },250)
+    return()=>window.clearTimeout(timer)
+  },[cloudReady,chatOpen,person])
   const [apiKeysReady, setApiKeysReady] = useState(false)
   const [cloudStatus, setCloudStatus] = useState<'loading'|'saving'|'saved'|'error'>('loading')
   useEffect(()=>{ if(cloudStatus==='error')recordUserNotice(isLocalMode()?'本地保存失败，请检查浏览器存储空间':'云端暂不可用，本地数据已保留','横幅提示 · 保存') },[cloudStatus])
@@ -2692,8 +2700,7 @@ export default function App() {
       // 同一条消息绝不在请求里出现两次（气泡也不重复插入）。
       const queuedFilter=options.queuedIds?new Set(options.queuedIds):null
       const availableForHistory=(m:ChatMessage)=>!m.workflowFolded && (asksForDream || !m.nonFactual) && !(m.id && queuedFilter?.has(m.id))
-        &&allowTurnHistory(m)
-      const priorHistory=freeLifeTurn?recallSafeHistory.filter(availableForHistory).slice(-8):recallSafeHistory.filter(availableForHistory) // lean 窗口分块滞后需要绝对下标，不能先 slice(-64) 让起点每轮漂移
+      const priorHistory=freeLifeTurn?worldHistory.filter(availableForHistory).slice(-8):worldHistory.filter(availableForHistory) // lean 窗口分块滞后需要绝对下标，不能先 slice(-64) 让起点每轮漂移
       // ── 上下文压缩 ──────────────────────────────────────────────
       // 早段仅生成有限摘录；未送入模型的原文仍留在会话中，可按当前话题检索。
       const activeConv=(conversations[target]||[]).find(c=>c.id===sendConversationId)
@@ -2789,10 +2796,9 @@ export default function App() {
       let historyIndex:any=null;let historyPre:any={context:'',hits:[],diagnostic:null}
       if(!options.agent&&text.length>=2){
         try{
-          historyIndex=historyIndexFor(target)
           const allowCurrentHistory=createCoreHistoryFilter(coreState,{excludeL3Anchors:true})
           const allowHistorySource=(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&allowCurrentHistory({...msg,content:msg.rawContent??msg.content})
-          historyIndex.sync(conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),{allow:allowHistorySource,allowEpoch:coreHistoryEpoch(coreState)})
+          historyIndex=backgroundHistoryIndex(target,conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),[coreState])
           const visibleIds=new Set(visibleHistory.map((m:any)=>m.id).filter(Boolean))
           const currentId=options.existingUserMessageId||userMessage.id
           if(currentId)visibleIds.add(currentId)
@@ -2808,13 +2814,12 @@ export default function App() {
             queryVector:preVector?.queryVector||null,messageRows:preVector?.rows||[],model:preVector?.modelKey||'',
             semanticIncomplete:!!preVector?.target&&!preVector?.queryVector,
             // reranker 外发门：查询含敏感词整批不发（rerankDocuments 内再查候选原文）。
-            rerank:preVector?.target?.rerankUrl&&navigator.onLine!==false&&canVectorizeQuery(text)?(docs:string[])=>rerankDocuments(preVector.target,text,docs,undefined,recordVectorUsage(target,'向量重排')):null}),1600,null)
-          // 超时降级关键词路是「没查完」不是「查不到」：标记 incomplete，
+            rerank:preVector?.target?.rerankUrl&&navigator.onLine!==false&&canVectorizeQuery(text)?(docs:string[])=>rerankDocuments(preVector.target,text,docs,undefined,recordVectorUsage(target,'向量重排')):null}),lookBack||lookupQuery?30000:1600,null)
+          // 超时不在主线程重新建索引是「没查完」不是「查不到」：标记 incomplete，
           // 明确问旧事时注入状态说明，不许把未完成说成不存在。
-          historyPre=preRetrieval||{...historyPreflight(historyIndex,text,recallSafeHistory.slice(-6),{now:historyClock,timeZone:injection.timeZone,excludeIds:visibleIds}),
-            diagnostic:{outcome:'incomplete',semanticIncomplete:true}}
+          historyPre=preRetrieval||{context:'',hits:[],diagnostic:{outcome:'incomplete',semanticIncomplete:true}}
           genDebug('history_preflight',{person:target,conversationId:sendConversationId,...historyPre.diagnostic})
-        }catch{historyPre={context:'',hits:[],diagnostic:null}}
+        }catch{historyPre={context:'',hits:[],diagnostic:{outcome:'incomplete',semanticIncomplete:true}}}
       }
       const acrossWindow=!historyPre.context&&lookupQuery&&!detailContext&&!hasTopicMemory?await findOldChatHook(
         conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),lookupQuery,coreState,{sessionId:sendConversationId,now:historyClock,timeZone:injection.timeZone,signal:abortController.signal,excludeIds:memorySourceIds},
@@ -3670,10 +3675,10 @@ export default function App() {
                 destroyConfirmed=await confirmDialog({title:'永久销毁记忆',message:'助手请求永久销毁这条记忆'+(destroyTarget?'：「'+String(destroyTarget.text).slice(0,120)+'」':'')+'。销毁后永不复活，旧备份恢复也不会带回。确认销毁吗？',danger:true,confirmLabel:'永久销毁'})
               }
               const anchorMessageId=options.existingUserMessageId||(regen?history.findLast(m=>m.role==='user')?.id:options.insertUser===false?(options.agent?.deliverToChat?assistantMessageId:''):userMessage.id)
-              const coreRun=runMemoryTool(beforeCore,call.function.name,args,{by:target,allowL3:privateTurn,destroyConfirmed,anchor:anchorMessageId?{conversationId:sendConversationId,messageId:anchorMessageId}:null,identityCard:readIdentityCard(),readHistory:(query:any)=>{
-                if(largeChatPending()&&!largeChatEnabled())return{ok:false,error:'记忆或历史数据暂不可用，请稍后重试'}
-                return searchMemoryChat(historyIndexFor(target),conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),[beforeCore],query,{timeZone:injection.timeZone,excludeIds:new Set([userMessage.id,assistantMessageId])})
-              }});if(!['memory_search','memory_session_start'].includes(call.function.name))saveCoreState(target,coreRun.state);if(coreRun.identityCard)saveIdentityCard(coreRun.identityCard)
+              const historyResult=call.function.name==='memory_search'&&args.source==='chat'
+                ?largeChatPending()&&!largeChatEnabled()?{ok:false,error:'记忆或历史数据暂不可用，请稍后重试'}
+                :await searchHistoryInWorker(target,conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),[beforeCore],args,{timeZone:injection.timeZone,excludeIds:new Set([userMessage.id,assistantMessageId])}).catch(()=>({ok:false,error:'历史检索未完成，请稍后重试'})):undefined
+              const coreRun=runMemoryTool(beforeCore,call.function.name,args,{by:target,allowL3:privateTurn,destroyConfirmed,anchor:anchorMessageId?{conversationId:sendConversationId,messageId:anchorMessageId}:null,identityCard:readIdentityCard(),readHistory:()=>historyResult});if(!['memory_search','memory_session_start'].includes(call.function.name))saveCoreState(target,coreRun.state);if(coreRun.identityCard)saveIdentityCard(coreRun.identityCard)
               if(args?.destroy&&destroyConfirmed&&coreRun.result?.destroyed&&destroyTarget){
                 const propagated=await propagateDestroy(target,destroyTarget,{people:assistantsRef.current.map(a=>a.id)})
                 if(propagated.failures.length){
@@ -5325,8 +5330,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
       let circleIndex:any=null
       const syncCircleIndex=()=>{
         if(!circleIndex){
-          circleIndex=historyIndexFor('__circle_shared__')
-          circleIndex.sync(conversationsForCircle(conversationsRef.current,circleMembers),{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&coreAllowedAll({...msg,content:msg.rawContent??msg.content}),allowEpoch:circleMembers.map(m=>coreHistoryEpoch(circleCores.get(m.id))).join('|')})
+          circleIndex=backgroundHistoryIndex('__circle_shared__',conversationsForCircle(conversationsRef.current,circleMembers),circleMembers.map(m=>circleCores.get(m.id)))
         }
         return circleIndex
       }
@@ -5346,10 +5350,10 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
           const pre=await settleWithin(runHistoryPreRetrieval({index,text:currentUserText,recent:safeHistory.slice(-6).map(row=>({content:row.text})),now:Date.now(),timeZone,excludeIds:new Set([...history.map(row=>row.id),currentUser.id]),
             queryVector:circleQueryVector,messageRows:circleVectorRows,model:circleModelKey,
             semanticIncomplete:!!circleResolved.target&&!circleQueryVector,
-            rerank:circleResolved.target?.rerankUrl&&navigator.onLine!==false&&canVectorizeQuery(currentUserText)?(docs:string[])=>rerankDocuments(circleResolved.target!,currentUserText,docs,undefined,recordVectorUsage(target,'向量重排')):null}),1600,null)
-            ||historyPreflight(index,currentUserText,safeHistory.slice(-6).map(row=>({content:row.text})),{now:Date.now(),timeZone,excludeIds:new Set([...history.map(row=>row.id),currentUser.id])})
-          if(pre.context)historyContext='【私聊与群聊相通的历史原话】与本轮话题相关的旧话，带【私聊·…】的是私聊里说的、【群聊·…】的是群里说的，分清说话人，自然接上，不要逐条复述：'+pre.context
-        }catch{historyContext=''}
+            rerank:circleResolved.target?.rerankUrl&&navigator.onLine!==false&&canVectorizeQuery(currentUserText)?(docs:string[])=>rerankDocuments(circleResolved.target!,currentUserText,docs,undefined,recordVectorUsage(target,'向量重排')):null}),asksForOlderChat(currentUserText)?30000:1600,null)
+          if(!pre)historyContext='【历史检索尚未完成】不要把未检完当成没有旧事。'
+          if(pre?.context)historyContext='【私聊与群聊相通的历史原话】与本轮话题相关的旧话，带【私聊·…】的是私聊里说的、【群聊·…】的是群里说的，分清说话人，自然接上，不要逐条复述：'+pre.context
+        }catch{historyContext='【历史检索尚未完成】不要把未检完当成没有旧事。'}
       }
       // 双人 core 浮现（够格才递、否则留空；L3 不进群聊）+ 未解决/便条/线索。
       const circleSurfaceParts:string[]=[]
@@ -5600,10 +5604,10 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
             if(args?.destroy){
               destroyConfirmed=await confirmDialog({title:'永久销毁记忆',message:'助手请求永久销毁这条记忆'+(destroyTarget?'：「'+String(destroyTarget.text).slice(0,120)+'」':'')+'。销毁后永不复活，旧备份恢复也不会带回。确认销毁吗？',danger:true,confirmLabel:'永久销毁'})
             }
-            const coreRun=runMemoryTool(beforeCore,name,args,{by:target,allowL3:false,destroyConfirmed,anchor:{conversationId:binding.conversationId,messageId:currentUser?.id||binding.messageId},identityCard:readIdentityCard(),readHistory:(query:any)=>{
-              if(circleMembers.some(m=>isCoreCorrupt(m.id))||largeChatPending()&&!largeChatEnabled())return{ok:false,error:'记忆或历史数据暂不可用，请稍后重试'}
-              return searchMemoryChat(historyIndexFor('__circle_shared__'),conversationsForCircle(conversationsRef.current,circleMembers),circleMembers.map(m=>readCoreState(m.id)),query,{timeZone:loadChatInjection(target,timeZone).timeZone,excludeIds:new Set(currentUser?.id?[currentUser.id]:[])})
-            }});if(!['memory_search','memory_session_start'].includes(name))saveCoreState(target,coreRun.state);if(coreRun.identityCard)saveIdentityCard(coreRun.identityCard)
+            const historyResult=name==='memory_search'&&args.source==='chat'
+              ?circleMembers.some(m=>isCoreCorrupt(m.id))||largeChatPending()&&!largeChatEnabled()?{ok:false,error:'记忆或历史数据暂不可用，请稍后重试'}
+              :await searchHistoryInWorker('__circle_shared__',conversationsForCircle(conversationsRef.current,circleMembers),circleMembers.map(m=>readCoreState(m.id)),args,{timeZone:loadChatInjection(target,timeZone).timeZone,excludeIds:new Set(currentUser?.id?[currentUser.id]:[])}).catch(()=>({ok:false,error:'历史检索未完成，请稍后重试'})):undefined
+            const coreRun=runMemoryTool(beforeCore,name,args,{by:target,allowL3:false,destroyConfirmed,anchor:{conversationId:binding.conversationId,messageId:currentUser?.id||binding.messageId},identityCard:readIdentityCard(),readHistory:()=>historyResult});if(!['memory_search','memory_session_start'].includes(name))saveCoreState(target,coreRun.state);if(coreRun.identityCard)saveIdentityCard(coreRun.identityCard)
             if(args?.destroy&&destroyConfirmed&&coreRun.result?.destroyed&&destroyTarget){
               const propagated=await propagateDestroy(target,destroyTarget,{people:assistantsRef.current.map(a=>a.id)})
               if(propagated.failures.length){

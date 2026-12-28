@@ -46,7 +46,7 @@ try{
  await until(()=>q('[data-message-id="exclusive-row"]'),'群聊未读取真实持久数据')
  let injected=0
  IDBObjectStore.prototype.put=function(value,key){
-  if(typeof key==='string'&&key.startsWith('group.')&&Array.isArray(value?.messages)&&!value.messages.some(m=>m.id==='exclusive-row')){
+  if(typeof key==='string'&&key.startsWith('group.')&&value?.format==='qijian-chat-chunks-v3'&&value.streams[0]?.length===1){
    injected++;throw Error('synthetic write failure')
   }
   return originalPut.apply(this,arguments)

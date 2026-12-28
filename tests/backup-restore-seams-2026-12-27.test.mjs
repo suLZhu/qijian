@@ -43,7 +43,7 @@ test('私聊落盘后群聊失败：私聊回滚，原群聊和标记均正确',
  const before=JSON.stringify(currentLargeChats().conversations),group=JSON.stringify(currentGroupChat().messages)
  const original=IDBObjectStore.prototype.put
  IDBObjectStore.prototype.put=function(value,key){
-  if(typeof key==='string'&&key.startsWith('group.')&&value?.messages?.some(m=>m.id==='injected'))throw Error('synthetic group write failure')
+  if(typeof key==='string'&&(key.startsWith('group.')||key.startsWith('chat-chunk:group.'))&&value?.messages?.some(m=>m.id==='injected'))throw Error('synthetic group write failure')
   return original.call(this,value,key)
  }
  try{
@@ -75,7 +75,7 @@ test('回滚本身失败则保留 journal，禁止把混合代当正常数据',a
  const original=IDBObjectStore.prototype.put
  let groupFailed=false
  IDBObjectStore.prototype.put=function(value,key){
-  if(typeof key==='string'&&key.startsWith('group.')&&value?.messages?.some(m=>m.id==='inject-failure')){groupFailed=true;throw Error('synthetic group write failure')}
+  if(typeof key==='string'&&(key.startsWith('group.')||key.startsWith('chat-chunk:group.'))&&value?.messages?.some(m=>m.id==='inject-failure')){groupFailed=true;throw Error('synthetic group write failure')}
   if(groupFailed&&(key==='current'||key==='previous'))throw Error('synthetic rollback failure')
   return original.call(this,value,key)
  }

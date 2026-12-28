@@ -1008,9 +1008,12 @@ const tombstoneCtx=s=>({
 })
 const isDestroyed=(s,text,ctx=null)=>{
   const c=ctx&&ctx.fingerprints?ctx:tombstoneCtx(s)
-  const nb=normText(text)
-  return c.fingerprints.has(fingerprint(text))||c.norms.some(n=>nb.includes(n))
-    ||textMatchesDestroyedPrints(text,c.prints)
+  // Common case: no destruction rules. Do not normalize/hash every
+  // historical message just to test an empty set. Nonempty rules retain
+  // the exact existing match semantics.
+  if(c.fingerprints.size&&c.fingerprints.has(fingerprint(text)))return true
+  if(c.norms.length){const nb=normText(text);if(c.norms.some(n=>nb.includes(n)))return true}
+  return c.prints.size>0&&textMatchesDestroyedPrints(text,c.prints)
 }
 // 原话锚点归一：{conversationId,messageId} 为准，sessionId 同值
 // 兼容旧面板跳回；只有会话没有消息时保留会话锚（翻原话定位到窗），

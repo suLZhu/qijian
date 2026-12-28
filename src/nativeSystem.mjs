@@ -5,6 +5,7 @@
 import { systemSettingTarget } from './systemCapabilities.mjs'
 import { genDebug } from './generationDebug.mjs'
 import { assertPublicUrl } from './webRead.mjs'
+import { yieldToMain } from './perfYield.mjs'
 
 const BRIDGE = 'AiHomeSystem'
 const CALLBACKS = {
@@ -504,7 +505,7 @@ function bytesToBase64Chunk(bytes) {
   for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
   return btoa(binary)
 }
-export function savePoolFile(name, bytes, mime) {
+export async function savePoolFile(name, bytes, mime) {
   const b = bridge()
   if (!poolBridge(b)) return { ok: false, cleanupHandled: true, errorCode: 'unavailable', error: '图片池不可用，需要新版 App' }
   let id = ''
@@ -516,6 +517,7 @@ export function savePoolFile(name, bytes, mime) {
     id = String(begin.id || '')
     if (!id) return { ok: false, cleanupHandled: false, errorCode: 'bridge', error: '原生图片池桥未返回写入会话' }
     for (let offset = 0; offset < bytes.length; offset += POOL_CHUNK_BYTES) {
+      await yieldToMain()
       const chunk = parse(b.savePoolChunk(id, bytesToBase64Chunk(bytes.subarray(offset, Math.min(offset + POOL_CHUNK_BYTES, bytes.length)))))
       if (!chunk?.ok) {
         const aborted = abort()
@@ -537,7 +539,7 @@ export function savePoolFile(name, bytes, mime) {
     return bridgeError(error, aborted?.cleanupHandled === true)
   }
 }
-export function readPoolFile(name) {
+export async function readPoolFile(name) {
   const b = bridge()
   if (!poolBridge(b)) return { ok: false, errorCode: 'unavailable', error: '图片池不可用，需要新版 App' }
   let id = ''
@@ -550,6 +552,7 @@ export function readPoolFile(name) {
     const parts = []
     let total = 0, emptyChunks = 0
     for (;;) {
+      await yieldToMain()
       const chunk = parse(b.readPoolChunk(id))
       if (!chunk?.ok) { endSession(); return { ok: false, errorCode: chunk?.errorCode || 'io', error: chunk?.error || '读取图片池文件失败' } }
       const data = String(chunk.data || '')
@@ -578,12 +581,28 @@ export function deletePoolFile(name) {
   if (!poolBridge(b)) return false
   try { return parse(b.deletePool(String(name || '')))?.ok === true } catch { return false }
 }
+async function verifyPoolFile(name,hash){
+  const b=bridge()
+  if(typeof b?.beginPoolVerification!=='function'||typeof b?.takePoolVerification!=='function')return null
+  try{
+    const started=parse(b.beginPoolVerification(String(name),String(hash)))
+    if(!started?.ok||!started.id)return started||{ok:false,error:'原生图片校验未启动'}
+    const deadline=Date.now()+180000
+    while(Date.now()<deadline){
+      const result=parse(b.takePoolVerification(started.id))
+      if(!result?.pending)return result||{ok:false,error:'原生图片校验回执丢失'}
+      await new Promise(resolve=>setTimeout(resolve,20))
+    }
+    return {ok:false,error:'原生图片校验超时'}
+  }catch(error){return bridgeError(error,true)}
+}
 export function nativePoolOps() {
   return {
     available: poolFilesAvailable,
     list: listPoolFilesStrict,
     save: savePoolFile,
     read: readPoolFile,
+    verify: verifyPoolFile,
     remove: deletePoolFile,
     ensureNomedia: ensurePoolNomedia,
   }

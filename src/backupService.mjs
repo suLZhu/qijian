@@ -1,4 +1,4 @@
-import {CHAT_KEYS, GROUP_CHAT_KEY_PREFIX, GROUP_REPLY_KEY_PREFIX, currentGroupChat, currentLargeChats, largeChatEnabled, largeChatGroupWarmupError, readChatStorage, warmupLargeChats} from './largeChatStore.mjs'
+import {GROUP_CHAT_KEY_PREFIX, GROUP_REPLY_KEY_PREFIX, currentGroupChat, currentLargeChats, largeChatEnabled, largeChatGroupWarmupError, warmupLargeChats} from './largeChatStore.mjs'
 import {overlayIdbBackupLocal, heavyLocalEntries, warmupIdbState} from './idbStateStore.mjs'
 import {exportAlbumIndex, exportAlbumSnapshot, readAlbumAssetBytes} from './albumStore.mjs'
 import { exportEmotionMemorySnapshot } from './emotionStore.mjs'
@@ -16,6 +16,7 @@ import {createChunkedHasher, createValueHashCache, hashTextSync, noteFingerprint
 import { buildRoster, collectSecretValues, extractEmbeddedMedia, redactSecretValues, slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS } from './backupSlim.mjs'
 import { beginBackupOperation, syncSlimPayloadMedia } from './backupPool.mjs'
 import { buildBundle, saveVerifiedBackupFile, splitFullPayload } from './backupPlan.mjs'
+import {yieldToMain} from './perfYield.mjs'
 
 // 指纹成本（scan77 P1-12）：全量哈希口径不变，重复扫描靠精确值
 // 缓存（逐字相等才复用）+ 分片 yield + 在飞去重控成本。缓存按
@@ -33,19 +34,47 @@ function fingerprintCacheFor(storage) {
 // 身份、相册索引、附件引用；内嵌图片/语音抽成池引用。模型/世界书/
 // MCP/主题/设置不收集，密钥值出现在哪都剥除。服务器模式新收集已
 // 删（拍板I，就本地已定），旧服务器包跨模式恢复保留。
+// Export the same portable JSON keys without one giant main-thread stringify.
+// A captured committed conversation/group reference is immutable while later
+// saves replace it. Restoration still verifies the same backup manifest.
+async function stringifyChatRows(rows){
+  const pieces=[]
+  for(let i=0;i<rows.length;i+=64){
+    pieces.push(JSON.stringify(rows.slice(i,i+64)).slice(1,-1))
+    if(i+64<rows.length)await yieldToMain()
+  }
+  return '['+pieces.join(',')+']'
+}
+async function stringifyChatConversations(conversations){
+  const owners=[]
+  for(const [owner,list] of Object.entries(conversations)){
+    const convs=[]
+    for(const conv of list){
+      const {messages,...meta}=conv
+      const json=JSON.stringify(meta)
+      convs.push(messages===undefined?json:json.slice(0,-1)+',"messages":'+await stringifyChatRows(messages)+'}')
+      await yieldToMain()
+    }
+    owners.push(JSON.stringify(owner)+':['+convs.join(',')+']')
+  }
+  return '{'+owners.join(',')+'}'
+}
 async function overlayChatBackupLocal(local,storage){
   if(storage!==globalThis.localStorage)return
   await warmupLargeChats().catch(error => { if (largeChatEnabled(storage)) throw error })
   if (largeChatGroupWarmupError()) throw largeChatGroupWarmupError()
+  const group = currentGroupChat(),chats=currentLargeChats()
   if (largeChatEnabled(storage)) {
-    for (const key of CHAT_KEYS) local[key] = key === 'ai-home.messages' ? '{}' : readChatStorage(key, storage)
+    if(!chats)throw Error('聊天库未加载，备份已中止')
+    local['ai-home.conversations']=await stringifyChatConversations(chats.conversations)
+    local['ai-home.activeConversationIds']=JSON.stringify(chats.activeConversationIds)
+    local['ai-home.messages']='{}'
   }
-  const group = currentGroupChat()
   if (group) {
     for (const key of Object.keys(local))
       if (key.startsWith(GROUP_CHAT_KEY_PREFIX) || key.startsWith(GROUP_REPLY_KEY_PREFIX)) delete local[key]
     const legacyGroupKey = group.legacyGroupKey || JSON.stringify([...(group.memberIds || [])].sort())
-    local[GROUP_CHAT_KEY_PREFIX + legacyGroupKey] = JSON.stringify(group.messages)
+    local[GROUP_CHAT_KEY_PREFIX + legacyGroupKey] = await stringifyChatRows(group.messages)
     if (group.replyPrefs) local[GROUP_REPLY_KEY_PREFIX + legacyGroupKey] = JSON.stringify(group.replyPrefs)
   }
 }

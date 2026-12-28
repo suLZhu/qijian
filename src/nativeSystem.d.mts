@@ -29,8 +29,8 @@ export declare function poolFilesAvailable(): boolean
 export declare function listPoolFiles(): { name: string; size: number; modifiedAt: number }[]
 export declare function listPoolFilesStrict(): { name: string; size: number; modifiedAt: number }[]
 export declare function ensurePoolNomedia(): any
-export declare function savePoolFile(name: string, bytes: Uint8Array, mime: string): any
-export declare function readPoolFile(name: string): any
+export declare function savePoolFile(name: string, bytes: Uint8Array, mime: string): Promise<any>
+export declare function readPoolFile(name: string): Promise<any>
 export declare function deletePoolFile(name: string): boolean
 export declare function nativePoolOps(): any
 

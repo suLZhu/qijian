@@ -179,8 +179,8 @@ function chatTime(at:string){
   return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
 }
 
-export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=true,userAvatar,userName,reply,showToolCalls=true,showReasoning=true,streamOutput=true,chatOpen,onBack,onOpenSearch,onCloseSearch,transcribe,libraryStickerSources,worldbookStickerSources}:{
-  assistants:Member[];avatarFrameTheme?:AvatarFrameTheme;avatarFrameRound?:boolean;userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;showReasoning?:boolean;streamOutput?:boolean;chatOpen:boolean;onBack:()=>void;onOpenSearch?:()=>void;onCloseSearch?:()=>void
+export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=true,userAvatar,userName,reply,showToolCalls=true,showReasoning=true,streamOutput=true,chatOpen,jumpRequest,onJumpConsumed,onBack,onOpenSearch,onCloseSearch,transcribe,libraryStickerSources,worldbookStickerSources}:{
+  assistants:Member[];avatarFrameTheme?:AvatarFrameTheme;avatarFrameRound?:boolean;userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;showReasoning?:boolean;streamOutput?:boolean;chatOpen:boolean;jumpRequest?:{id:string;nonce:number}|null;onJumpConsumed?:()=>void;onBack:()=>void;onOpenSearch?:()=>void;onCloseSearch?:()=>void
   libraryStickerSources?:ReadonlySet<string>;worldbookStickerSources?:ReadonlyMap<string,ReadonlySet<string>>
   transcribe?:(file:File,signal:AbortSignal)=>Promise<string>
 }){
@@ -334,7 +334,30 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   // 225 窗口化：只渲染近 40 条，点「加载更早」扩窗；草稿每键重渲染
   // 也只碰这 40 行，不再全历史 DOM+lexer。
   const [historyLimit,setHistoryLimit]=useState(40)
-  const visibleMessages=messages.slice(-historyLimit)
+  const [historyPage,setHistoryPage]=useState<{start:number;end:number}|null>(null)
+  const historyStart=historyPage?Math.min(historyPage.start,Math.max(0,messages.length-1)):Math.max(0,messages.length-historyLimit)
+  const historyEnd=historyPage?Math.min(historyPage.end,messages.length):messages.length
+  const visibleMessages=messages.slice(historyStart,historyEnd)
+  function loadOlderGroup(){
+    scrolling.pause()
+    if(historyPage||historyLimit>=120){
+      const start=Math.max(0,historyStart-40)
+      setHistoryPage({start,end:Math.min(messages.length,start+120)})
+    }else setHistoryLimit(n=>Math.min(120,n+40))
+  }
+  function loadNewerGroup(){
+    const end=Math.min(messages.length,historyEnd+40)
+    if(end===messages.length){setHistoryPage(null);setHistoryLimit(120)}
+    else setHistoryPage({start:Math.max(0,end-120),end})
+  }
+  function jumpLatestGroup(){if(historyPage){setHistoryPage(null);setHistoryLimit(40)}scrolling.jump()}
+  useEffect(()=>{
+    if(!jumpRequest)return
+    const index=messages.findIndex(row=>row.id===jumpRequest.id)
+    if(index<0){setNotice('原消息已删除或不在当前群聊');onJumpConsumed?.();return}
+    jumpToGroupMessage(jumpRequest.id,index)
+    onJumpConsumed?.()
+  },[jumpRequest?.nonce,messages])
   const memberById=useMemo(()=>new Map(members.map(m=>[m.id,m])),[members])
   const toolsByMessage=useMemo(()=>{
     const map=new Map<string,typeof toolCalls>()
@@ -462,10 +485,15 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   function jumpToGroupQuote(quote:ChatQuote){
     const index=messages.findIndex(row=>row.id===quote.messageId)
     if(index<0){setNotice('原消息已删除，引用快照还留着');return}
-    setHistoryLimit(limit=>Math.max(limit,messages.length-index+5))
+    jumpToGroupMessage(quote.messageId,index)
+  }
+  function jumpToGroupMessage(messageId:string,index:number){
+    scrolling.pause()
+    const start=Math.max(0,Math.min(index-20,messages.length-40))
+    setHistoryPage({start,end:Math.min(messages.length,start+40)})
     let tries=0
     const locate=()=>{
-      const el=document.querySelector('[data-message-id="'+CSS.escape(quote.messageId)+'"]') as HTMLElement|null
+      const el=document.querySelector('[data-message-id="'+CSS.escape(messageId)+'"]') as HTMLElement|null
       if(el){el.scrollIntoView({block:'center',behavior:'smooth'})
         el.style.outline='2px solid var(--accent-color,#c46a5a)';el.style.outlineOffset='2px'
         window.setTimeout(()=>{el.style.outline='';el.style.outlineOffset=''},2400);return}
@@ -634,7 +662,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     // 群聊登记：晚安/别查/回来对每位成员登记哨兵，回复清未回计数
     // （与私聊同一口径，群里回了私聊不再追）。
     for(const m of members){try{sentinelEventFromUserText(m.id,userMessage.text);relievePulse(m.id,{id:userMessage.id})}catch{}}
-    scrolling.jump()
+    jumpLatestGroup()
     if(delivery.lastSpeaker)savePrefs({...prefs,lastSpeaker:delivery.lastSpeaker})
     const fishRoundId=fishRoundToken(toolConversationId)
     // 与私聊同一口径：有回复目标时等首个成功回复再结算（先用户后助手）；
@@ -681,7 +709,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     const userMessage:CircleMessage={id:id(),at:iso(),authorId:null,authorName:'用户',text:'',
       attachments:storedAttachments([attachment])}
     if(!saveHistory(old=>[...old,userMessage]))return false
-    scrolling.jump()
+    jumpLatestGroup()
     void (async()=>{
       const {transcript,failure}=await resolveUserVoiceTranscript({
         supplied:'',canRecognize:!!transcribe,
@@ -823,7 +851,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       return [...old.map(item=>item.id===row.id?{...item,tagletChoices:applyTagletResolution(item.tagletChoices,blockKey,resolution)}:item),userMessage]
     })
     if(!saved||!applied){tagletFlight.current.delete(flightKey);return}
-    scrolling.jump()
+    jumpLatestGroup()
     if(delivery.lastSpeaker)savePrefs({...prefs,lastSpeaker:delivery.lastSpeaker})
     // 点选发言与手打发言同一鱼塘判定，不绕过。
     const fishRoundId=fishRoundToken(toolConversationId)
@@ -876,8 +904,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     <div className="qj-circle-messages" ref={log} role="log" aria-label="群聊消息" {...scrolling.events}>
       <div className="qj-circle-entries" ref={entries}>
         {!messages.length&&<p className="qj-circle-chat-empty">打个招呼吧。</p>}
-        {messages.length>visibleMessages.length&&<button type="button" className="qj-action qj-circle-load-older"
-          onClick={()=>setHistoryLimit(n=>n+40)}>加载更早消息（还有 {messages.length-visibleMessages.length} 条）</button>}
+        {historyStart>0&&<button type="button" className="qj-action qj-circle-load-older" onClick={loadOlderGroup}>加载更早消息（还有 {historyStart} 条）</button>}
         {visibleMessages.map((row,i)=>{
           const member=row.authorId===null?me:memberById.get(row.authorId)||{id:'',name:row.authorName}
           const tools=showToolCalls&&row.authorId?callsForReply(toolsByMessage.get(row.id)||[],toolConversationId,row.authorId,row.id,row.id):[]
@@ -991,6 +1018,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
             </div></div>
           </article>
           :<ChatWaitingIndicator className="qj-circle-typing" label={live.member.name+'正在回复'}/>)}
+        {historyEnd<messages.length&&<button type="button" className="qj-action qj-circle-load-older" onClick={loadNewerGroup}>加载更新消息</button>}
       </div>
     </div>
     {groupError&&<small className="qj-circle-chat-error" role="alert">{groupError}</small>}
@@ -1014,7 +1042,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       <button type="button" disabled={!selected.length} onClick={()=>void removeMessages(selected)}><IconTrash size={15}/>删除</button>
       <button type="button" onClick={()=>setSelected(null)}><IconClose size={15}/>关闭</button>
     </div>:null}<div className="qj-circle-compose" hidden={!!selected}>
-      {!following&&<button type="button" className="qj-icon qj-circle-latest" aria-label="回到最新" onClick={scrolling.jump}><IconArrowBottom size={15}/></button>}
+      {(!following||historyPage)&&<button type="button" className="qj-icon qj-circle-latest" aria-label="回到最新" onClick={jumpLatestGroup}><IconArrowBottom size={15}/></button>}
       {tray==='emoji'&&<div className="qj-circle-compose-tray" data-circle-tray><EmojiPicker onClose={()=>dismissTray()} onEmoji={insertDraft} onSticker={url=>void addGroupSticker(url)}/></div>}
       <input ref={cameraPicker} hidden type="file" accept="image/*" capture="environment" aria-label="群聊拍照" onChange={event=>{
         const files=Array.from(event.currentTarget.files||[]);event.currentTarget.value=''

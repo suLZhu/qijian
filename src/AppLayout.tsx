@@ -66,9 +66,11 @@ import { ChatPoster } from './ChatPoster'
 import { ChatDraftAttachment } from './ChatDraftAttachment'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
 import {readCircleConversation,readCircleRows} from './circleHistory.mjs'
+import {GROUP_CHAT_EVENT} from './largeChatStore.mjs'
 import {makeQuote,planFavoriteCards,type ChatQuote} from './chatQuote.mjs'
 import {saveUserFavorite,readUserFavorites} from './sugarJar.mjs'
-import {searchChatHistory,type ChatSearchHit} from './chatSearch.mjs'
+import {type ChatSearchHit} from './chatSearch.mjs'
+import {searchUserHistoryInWorker,releaseUserHistoryIndex} from './historyWorkerClient.mjs'
 import {stripTagletCards} from './tagletCards.mjs'
 
 // The two swipe surfaces are Home and the assistant's phone desktop.
@@ -410,6 +412,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [messageAction,setMessageAction]=useState<{scope:string;id:string;photo?:number;selectedText?:string}|null>(null)
   const [pendingQuote,setPendingQuote]=useState<{scope:string;quote:ChatQuote}|null>(null)
   const [searchQuery,setSearchQuery]=useState('')
+  const [searchResult,setSearchResult]=useState<{hits:ChatSearchHit[];total:number;truncated:boolean}|null>(null)
+  const [searchError,setSearchError]=useState('')
+  const [searchGroupTick,setSearchGroupTick]=useState(0)
+  useEffect(()=>{if(!searchOpen)return;const changed=()=>setSearchGroupTick(v=>v+1);window.addEventListener(GROUP_CHAT_EVENT,changed);return()=>{window.removeEventListener(GROUP_CHAT_EVENT,changed);releaseUserHistoryIndex()}},[searchOpen])
   const [messageEdit,setMessageEdit]=useState<{scope:string;id:string;text:string;canResend:boolean}|null>(null)
   const [chatPhoto,setChatPhoto]=useState<(ChatPhotoView&{scope:string;attachment:Attachment;message:MessageView;index:number})|null>(null)
   const [shownMessageInfo,setShownMessageInfo]=useState<{scope:string;id:string}|null>(null)
@@ -600,6 +606,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [readingHistory,setReadingHistory]=useState<{scope:string;count:number}|null>(null)
   const readingThisHistory=readingHistory?.scope===scope?readingHistory:null
   const [historyWindow, setHistoryWindow] = useState({ scope: '', limit: 40 })
+  const [historicalPage,setHistoricalPage]=useState<{scope:string;start:number;end:number}|null>(null)
+  const fixedPage=historicalPage?.scope===scope?historicalPage:null
+  const [circleJump,setCircleJump]=useState<{id:string;nonce:number}|null>(null)
   const baseHistoryLimit = historyWindow.scope === scope ? historyWindow.limit : 40
   // Keep the visible history window stable if a new message arrives while reading older ones.
   const historyLimit = baseHistoryLimit + (readingThisHistory ? Math.max(0,actualMessages.length-readingThisHistory.count) : 0)
@@ -607,11 +616,22 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const stage = props.generationStage
   const generationLabel = stage === 'tools' ? '调用工具' : stage === 'connecting' ? '连接中' : stage === 'buffering' ? '生成中' : '准备中'
 
-  const historyStart = Math.max(0, actualMessages.length - historyLimit)
+  const pinnedReadingStart=readingThisHistory&&historyLimit>120?Math.max(0,readingThisHistory.count-baseHistoryLimit):null
+  const historyEnd=fixedPage?Math.min(actualMessages.length,fixedPage.end):pinnedReadingStart!==null?Math.min(actualMessages.length,pinnedReadingStart+120):actualMessages.length
+  const historyStart=fixedPage?Math.min(fixedPage.start,Math.max(0,historyEnd-1)):pinnedReadingStart??Math.max(0,actualMessages.length-Math.min(120,historyLimit))
 
   function loadOlderMessages(){
     scrolling.pause()
-    setHistoryWindow({scope,limit:baseHistoryLimit+40})
+    if(fixedPage||baseHistoryLimit>=120){
+      const start=Math.max(0,historyStart-40)
+      setHistoricalPage({scope,start,end:Math.min(actualMessages.length,start+120)})
+    }else setHistoryWindow({scope,limit:Math.min(120,baseHistoryLimit+40)})
+  }
+  function loadNewerMessages(){
+    scrolling.pause()
+    const end=Math.min(actualMessages.length,historyEnd+40)
+    if(end===actualMessages.length){setHistoricalPage(null);setHistoryWindow({scope,limit:120})}
+    else setHistoricalPage({scope,start:Math.max(0,end-120),end})
   }
   // 记忆「跳回来源会话」：先把历史窗口扩到包含目标消息，再滚动定位并短暂描边。
   const actualMessagesRef=useRef(actualMessages);actualMessagesRef.current=actualMessages
@@ -621,11 +641,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     const onJump=(event:Event)=>{
       const detail=(event as CustomEvent).detail||{}
       if(!detail.messageId)return
+      if(detail.person&&detail.conversationId&&scopeRef.current!==JSON.stringify([detail.person,detail.conversationId]))return
       const rows=actualMessagesRef.current
       const index=rows.findIndex((m:any)=>m.id===detail.messageId)
       if(index<0)return
       scrollingRef.current?.pause()
-      setHistoryWindow({scope:scopeRef.current,limit:Math.max(40,rows.length-index+5)})
+      const start=Math.max(0,Math.min(index-20,rows.length-40))
+      setHistoricalPage({scope:scopeRef.current,start,end:Math.min(rows.length,start+40)})
       let tries=0
       const locate=()=>{
         const el=document.querySelector('[data-message-id="'+CSS.escape(String(detail.messageId))+'"]') as HTMLElement|null
@@ -642,16 +664,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       const detail=(event as CustomEvent).detail||{}
       socialReturn.current=detail.returnView==='phone'?'phone':'settings'
       goRef.current('circle-chat')
-      if(!detail.messageId)return
-      let tries=0
-      const locate=()=>{
-        const el=document.querySelector('[data-message-id="'+CSS.escape(String(detail.messageId))+'"]') as HTMLElement|null
-        if(el){el.scrollIntoView({block:'center',behavior:'smooth'})
-          el.style.outline='2px solid var(--hatch-widget-accent,#c46a5a)';el.style.outlineOffset='2px'
-          window.setTimeout(()=>{el.style.outline='';el.style.outlineOffset=''},2400);return}
-        if(++tries<16)window.setTimeout(locate,200)
-      }
-      window.setTimeout(locate,250)
+      if(detail.messageId)setCircleJump({id:String(detail.messageId),nonce:Date.now()})
     }
     window.addEventListener('qijian:open-circle',onOpenCircle)
     return ()=>{window.removeEventListener('qijian:jump-message',onJump);window.removeEventListener('qijian:open-circle',onOpenCircle)}
@@ -675,7 +688,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     onFollowChange:following=>setReadingHistory(current=>following?null:current?.scope===scope?current:{scope,count:actualMessages.length}),
   })
   scrollingRef.current=scrolling
-  const jumpToLatest=scrolling.jump
+  const jumpToLatest=()=>{if(fixedPage){setHistoricalPage(null);setHistoryWindow({scope,limit:40})}scrolling.jump()}
 
   function openSection(name: string) {
     if (view === 'settings' && !section) settingsScrollRef.current = mainRef.current?.scrollTop || 0
@@ -935,13 +948,20 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     // 无锚点的收藏：去糖罐看它（小手机公共区糖罐入口同一页）。
     go('phone');setPhoneApp({owner:person,id:'sugar-jar',title:'糖罐',builtin:'sugar-jar'})
   }
-  const searchResult=searchOpen?searchChatHistory({
-    conversationsByAssistant:data.conversations,assistants:data.assistants,
-    groupMessages:readCircleRows(data.assistants).rows,
-    groupConversationId:readCircleRows(data.assistants).conversationId,
-    favorites:(()=>{try{return readUserFavorites(localStorage)}catch{return []}})(),
-    query:searchQuery,
-  }):null
+  useEffect(()=>{
+    let cancelled=false
+    setSearchResult(null);setSearchError('')
+    if(!searchOpen||!searchQuery.trim())return
+    const timer=window.setTimeout(()=>{
+      const group=readCircleRows(data.assistants)
+      void searchUserHistoryInWorker({
+        conversationsByAssistant:data.conversations,assistants:data.assistants,
+        groupMessages:group.rows,groupConversationId:group.conversationId,
+        favorites:(()=>{try{return readUserFavorites(localStorage)}catch{return []}})(),query:searchQuery,
+      }).then(result=>{if(!cancelled)setSearchResult(result)},()=>{if(!cancelled)setSearchError('历史检索未完成，请重新搜索')})
+    },180)
+    return()=>{cancelled=true;window.clearTimeout(timer)}
+  },[searchOpen,searchQuery,data.conversations,data.assistants,searchGroupTick])
   const messageLatest=useRef<any>(null)
   messageLatest.current={props,scope,person,copyMessage,openChatPhoto,confirmDeleteMessages,toggleSelected,openHearingSetup,quoteMessage,favoriteMessage,jumpToAnchor}
   const messageActions=useMemo<ChatMessageActions>(()=>({
@@ -1061,7 +1081,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view==='circle-chat'&&<CompanionCircle key={view+circleKey}
         assistants={data.assistants} avatarFrameTheme={props.avatarFrameTheme} avatarFrameRound={display.avatarShape!=='square'} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} showToolCalls={display.showToolCalls} showReasoning={display.showReasoning} streamOutput={display.streamOutput}
         libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources}
-        chatOpen onBack={handleBack} onOpenSearch={()=>openChatPanel('search')} onCloseSearch={()=>setChatPanel(current=>current==='search'?null:current)}
+        chatOpen jumpRequest={circleJump} onJumpConsumed={()=>setCircleJump(null)} onBack={handleBack} onOpenSearch={()=>openChatPanel('search')} onCloseSearch={()=>setChatPanel(current=>current==='search'?null:current)}
         transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}
       {view==='home'&&<WindowHome
         sceneTheme={sceneTheme} scrapbook={scrapbook} radio={radio} gingerbread={gingerbread} windowArt={props.homeWindowArt} clawArt={props.clawArt} main={mainOwner} onPin={pinWindow}
@@ -1076,7 +1096,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         onRename={props.onRenameConversation} onArchive={props.onArchiveConversation} onDelete={props.onDeleteConversation}
       />}
       {view === 'chat' && <div className="qj-chat assistant-theme-scope" ref={chatRef} data-conversation-id={activeConversation?.id} data-background={props.chatBackground} data-stitch-layout={props.assistantStitchLayout??props.stitchLayout??(activeChatStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']} data-bubble={props.bubbleStyle} style={{ fontSize: display.fontSize, backgroundImage:props.chatBackgroundUrl?`url(${assetUrl(props.chatBackgroundUrl)})`:undefined, ...(props.bubbleImageUrl?{"--qj-bubble-image":`url(${assetUrl(props.bubbleImageUrl)})`}:{}) } as CSSProperties}>
-        <ChatMessageList messages={actualMessages} historyStart={historyStart} onLoadOlder={loadOlderMessages}
+        <ChatMessageList messages={actualMessages} historyStart={historyStart} historyEnd={historyEnd} onLoadOlder={loadOlderMessages} onLoadNewer={loadNewerMessages}
           scope={scope} person={person} personName={displayName(person)} assistantAvatarSrc={avatarSource(person)}
           userAvatar={props.userAvatar} userName={props.userName} avatarFrameTheme={props.avatarFrameTheme}
           display={display} stickerSources={stickerSources} toolCalls={toolCalls}
@@ -1211,6 +1231,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       <header><strong>搜历史</strong><button type="button" className="qj-icon" aria-label="关闭搜索" onClick={()=>setChatPanel(current=>current==='search'?null:current)}><IconClose size={16}/></button></header>
       <input autoFocus value={searchQuery} onChange={e=>setSearchQuery(e.target.value)}
         placeholder="搜私聊、群聊和收藏里的话…" aria-label="搜索关键词"/>
+      {searchQuery.trim()&&!searchResult&&<small role="status">{searchError||'正在检索历史…'}</small>}
       {searchQuery.trim()&&searchResult&&<>
         <small role="status">{searchResult.total?('找到 '+searchResult.total+' 条'+(searchResult.truncated?'，先显示最近 '+searchResult.hits.length+' 条':'')):'没有找到'}</small>
         <ul>{searchResult.hits.map((hit,index)=><li key={hit.kind+hit.conversationId+hit.messageId+index}>
@@ -1225,7 +1246,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onSend={file=>props.onSendVoice!(person,activeConversation.id,file,'')}
       onTranscribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}
       onUse={text=>{writeDraft([readDraft(),text].filter(Boolean).join('\n'));setChatPanel(current=>current==='voice'?null:current);setVoiceMode(false);requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))}}/>}
-    {view==='chat'&&readingThisHistory&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button data-icon-action="" type="button" className="qj-action" aria-label="回到最新" title="回到最新" onClick={jumpToLatest}><IconArrowBottom size={16}/></button></div>}
+    {view==='chat'&&(readingThisHistory||fixedPage)&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button data-icon-action="" type="button" className="qj-action" aria-label="回到最新" title="回到最新" onClick={jumpToLatest}><IconArrowBottom size={16}/></button></div>}
     {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setChatPanel(current=>current==='emoji'?null:current)} onEmoji={emoji=>{const field=composeRef.current,current=readDraft(),start=field?.selectionStart??current.length,end=field?.selectionEnd??start;writeDraft(current.slice(0,start)+emoji+current.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>void addSticker(url)}/></div>}
     {view==='chat'&&(bindingPanel||tokensOpen)&&<div ref={quickPanelRef} className="qj-chat-quick-panels">
     {bindingPanel&&<div className="qj-tool-tray qj-binding-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="工具">

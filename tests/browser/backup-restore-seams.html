@@ -31,7 +31,7 @@ try {
  check(currentGroupChat().messages.length===4,'group union')
  clearRestoreCommittedForTests()
  const before=JSON.stringify(currentLargeChats().conversations), orig=IDBObjectStore.prototype.put
- IDBObjectStore.prototype.put=function(v,k){if(typeof k==='string'&&k.startsWith('group.')&&v?.messages?.some(m=>m.id==='fail'))throw Error('fixture group failure');return orig.call(this,v,k)}
+ IDBObjectStore.prototype.put=function(v,k){if(typeof k==='string'&&(k.startsWith('group.')||k.startsWith('chat-chunk:group.'))&&v?.messages?.some(m=>m.id==='fail'))throw Error('fixture group failure');return orig.call(this,v,k)}
  let rejected=false
  try{await restore({[CHAT_CONVERSATIONS]:JSON.stringify({a:[c('new2',['m4'])]}),[key]:JSON.stringify(g(['fail']).messages)})}catch(e){rejected=e.message.includes('fixture group failure')}finally{IDBObjectStore.prototype.put=orig}
  check(rejected&&JSON.stringify(currentLargeChats().conversations)===before&&!restoreJournalStatus(localStorage).present,'transaction rollback')

@@ -1592,6 +1592,59 @@ final class SystemBridge {
         return new java.io.BufferedInputStream(new FileInputStream(new File(poolDir(), name)), 65536);
     }
 
+    // Verify pool bytes where they live. The WebView receives only a small
+    // receipt, not base64 copies of every unchanged image on every backup.
+    private final java.util.concurrent.ConcurrentHashMap<String, String> poolVerificationResults =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private static final String POOL_VERIFY_PENDING = "{\"pending\":true}";
+
+    @JavascriptInterface
+    public synchronized String beginPoolVerification(String filename, String expectedHash) {
+        try {
+            final String name = filename == null ? "" : filename.trim();
+            if (!safePoolName(name) || expectedHash == null || !expectedHash.matches("[a-fA-F0-9]{64}"))
+                return backupErrorJson("invalid", "图片池校验参数无效", true);
+            if (poolVerificationResults.size() >= 4)
+                return backupErrorJson("session", "图片池校验任务过多", true);
+            final String id = java.util.UUID.randomUUID().toString();
+            poolVerificationResults.put(id, POOL_VERIFY_PENDING);
+            // Bound abandoned jobs; never publish into a cancelled/expired slot.
+            modelBufferExpiry.postDelayed(() -> poolVerificationResults.remove(id), 300000L);
+            new Thread(() -> {
+                String result;
+                try (InputStream input = openPoolInput(name)) {
+                    java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+                    byte[] buffer = new byte[65536];
+                    long total = 0;
+                    int size;
+                    while ((size = input.read(buffer)) != -1) {
+                        if (size > 0) { digest.update(buffer, 0, size); total += size; }
+                    }
+                    StringBuilder hex = new StringBuilder(64);
+                    for (byte b : digest.digest()) {
+                        int n = b & 0xff;
+                        if (n < 16) hex.append('0');
+                        hex.append(Integer.toHexString(n));
+                    }
+                    result = new JSONObject().put("ok", true)
+                        .put("match", total > 0 && hex.toString().equalsIgnoreCase(expectedHash))
+                        .put("bytes", total).toString();
+                } catch (Throwable e) { result = backupErrorJson(e, true); }
+                poolVerificationResults.replace(id, POOL_VERIFY_PENDING, result);
+            }, "qijian-pool-verify").start();
+            return new JSONObject().put("ok", true).put("id", id).toString();
+        } catch (Throwable e) { return backupErrorJson(e, true); }
+    }
+
+    @JavascriptInterface
+    public String takePoolVerification(String id) {
+        if (id == null) return backupErrorJson("session", "校验会话无效", true);
+        String result = poolVerificationResults.get(id);
+        if (result == null) return backupErrorJson("session", "校验会话已失效", true);
+        if (!POOL_VERIFY_PENDING.equals(result)) poolVerificationResults.remove(id, result);
+        return result;
+    }
+
     @JavascriptInterface
     public String readPoolBegin(String filename) {
         BackupReadSession session = null;

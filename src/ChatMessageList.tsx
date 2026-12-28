@@ -292,7 +292,9 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
 export type ChatMessageListProps = {
   messages: ChatMessageView[]
   historyStart: number
+  historyEnd?: number
   onLoadOlder: () => void
+  onLoadNewer?: () => void
   scope: string
   person: string
   personName: string
@@ -344,7 +346,7 @@ export function ChatMessageList(props: ChatMessageListProps) {
   useLayoutEffect(() => () => {
     if (press.current.timer !== null) { clearTimeout(press.current.timer); press.current.timer = null }
   }, [props.scope])
-  const visible = props.messages.slice(props.historyStart)
+  const visible = props.messages.slice(props.historyStart,props.historyEnd)
   const workflowTraces = groupWorkflowTraces(visible)
   return <>
     {props.historyStart > 0 && <button type="button" className="qj-history-more" onClick={props.onLoadOlder}>加载更早消息</button>}
@@ -388,5 +390,6 @@ export function ChatMessageList(props: ChatMessageListProps) {
         hasTranslate={props.hasTranslate} hasPhoneWidgetEvent={props.hasPhoneWidgetEvent} hasTagletChoose={props.hasTagletChoose} attachmentTick={props.attachmentTick}
         press={press} actions={props.actions}/>
     })}
+    {props.historyEnd!==undefined&&props.historyEnd<props.messages.length&&<button type="button" className="qj-history-more" onClick={props.onLoadNewer}>加载更新消息</button>}
   </>
 }

@@ -9,8 +9,11 @@ export function worldEntryMatches(entry, text, history) {
   if (!entry?.enabled || isWorldGroupMuted(entry)) return false
   if (entry.always) return true
   const depth = Math.max(1, Number(entry.scanDepth) || 4)
-  const userHistory = (Array.isArray(history) ? history : []).filter(message => message?.role === 'user')
-  const scanText = [String(text || ''), ...userHistory.slice(-depth).reverse().map(message => String(message?.content || ''))].join('\n')
+  const rows=Array.isArray(history)?history:[],recent=[]
+  for(let i=rows.length-1;i>=0&&recent.length<Math.trunc(depth);i--){
+    if(rows[i]?.role==='user')recent.push(String(rows[i]?.content||''))
+  }
+  const scanText=[String(text||''),...recent].join('\n')
   return String(entry.keywords || '').split(/[,，、\n]/).map(word => word.trim()).filter(Boolean).some(word => {
     if (entry.useRegex) {
       try { return new RegExp(word, entry.caseSensitive ? 'u' : 'iu').test(scanText) } catch { return false }

@@ -39,6 +39,19 @@ export function writePoolKnownIndex(storage, index) {
 // 返回 {index:[{hash,mime,size,kind,id?}], added, skipped, bytesAdded,
 //       totalBytes, nomedia, known} —— index 随包走，known 回写本地索引
 // （附件 id+戳 → 哈希，下次不用重读字节算哈希）。
+async function verifyPoolFileContents(pool,name,hash){
+  if(typeof pool.verify==='function'){
+    const result=await pool.verify(name,hash)
+    if(result!==null&&result!==undefined){
+      if(result.ok!==true||typeof result.match!=='boolean')throw Error(result.error||'无法确认图片池文件')
+      return result.match
+    }
+  }
+  const back=await pool.read(name)
+  if(!back?.ok)throw Error(back?.error||'无法读取图片池文件')
+  return !!back.bytes?.length&&await sha256HexBytes(back.bytes)===hash
+}
+
 export async function syncMediaPool(descriptors, pool, { known = {}, onProgress } = {}) {
   if (!pool || typeof pool.list !== 'function' || typeof pool.save !== 'function' || typeof pool.read !== 'function')
     throw new Error('图片池不可用（需要新版 App 的原生桥），已中止备份，旧备份未动；聊天文字不会单独冒充完整备份')
@@ -79,9 +92,10 @@ export async function syncMediaPool(descriptors, pool, { known = {}, onProgress 
       if (!file) return false
       if (verified.has(candidate)) return true
       await yieldToMain()
-      const back = pool.read(file.name)
-      if (!back?.ok) throw new Error('无法读取已有图片池文件（' + file.name + '），已中止备份，未删除旧图')
-      if (!back.bytes?.length || await sha256HexBytes(back.bytes) !== candidate) return false
+      let match
+      try{match=await verifyPoolFileContents(pool,file.name,candidate)}
+      catch(error){throw new Error('无法读取已有图片池文件（'+file.name+'），已中止备份，未删除旧图',{cause:error})}
+      if(!match)return false
       verified.add(candidate)
       return true
     }
@@ -115,7 +129,7 @@ export async function syncMediaPool(descriptors, pool, { known = {}, onProgress 
         if (!removed) throw new Error('图片池文件已损坏且删不掉（' + badName + '），已中止备份，旧备份未动')
         existing.delete(hash)
       }
-      const saved = pool.save(name, bytes, item.mime || 'application/octet-stream')
+      const saved = await pool.save(name, bytes, item.mime || 'application/octet-stream')
       if (!saved?.ok)
         throw new Error('图片写入图片池失败（' + name + '）：' + String(saved?.error || '原生桥未给出原因') + '；已写入的图片保留，下次备份续跑，旧备份未动')
       // MediaStore 竞态可能把文件改名成「hash (1).png」：恢复按
@@ -127,9 +141,9 @@ export async function syncMediaPool(descriptors, pool, { known = {}, onProgress 
       }
       // 回读验哈希：写进去的必须真是这张图，验不过删本次文件明示。
       if (typeof pool.read === 'function') {
-        const back = pool.read(saved.name || name)
-        const backBytes = back?.bytes || null
-        if (!back?.ok || !backBytes || await sha256HexBytes(backBytes) !== hash) {
+        let match=false
+        try{match=await verifyPoolFileContents(pool,saved.name||name,hash)}catch{}
+        if (!match) {
           try { pool.remove(saved.name || name) } catch { /* 残文件下次对账明示 */ }
           throw new Error('图片池回读校验失败（' + name + '），已中止备份，旧备份未动')
         }
@@ -171,7 +185,7 @@ function unboundMedia(data) {
 
 async function readVerifiedPoolBytes(pool, name, hash) {
   try {
-    const back = pool.read(name)
+    const back = await pool.read(name)
     return back?.ok && back.bytes?.length && await sha256HexBytes(back.bytes) === hash ? back.bytes : null
   } catch { return null }
 }
@@ -190,7 +204,7 @@ export async function inspectPoolReferences(data, pool, { includeIndex = false }
   for (const hash of refs) {
     if (!names.has(hash)) { missing++; continue }
     await yieldToMain()
-    if (!await readVerifiedPoolBytes(pool, names.get(hash), hash)) missing++
+    try{if(!await verifyPoolFileContents(pool,names.get(hash),hash))missing++}catch{missing++}
   }
   return { wanted: refs.size, missing, unbound, complete: !missing && !unbound }
 }

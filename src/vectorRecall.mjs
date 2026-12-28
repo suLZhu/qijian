@@ -413,10 +413,11 @@ export async function runHistoryPreRetrieval({
   // 原文替代；今天/最近等当下词不硬锁（P1-12，见 parseRecallTimeRange）。
   const range = parseRecallTimeRange(query, now, timeZone)
   const inRange = at => { if (!range) return true; const t = Date.parse(at || ''); return Number.isFinite(t) && t >= range.from && t < range.to }
-  const [keyword, semantic] = await Promise.all([
-    Promise.resolve().then(() => index ? historyPreflight(index, query, recent, { now, excludeIds, budget: 100000, timeZone }) : { hits: [], diagnostic: null }),
-    Promise.resolve().then(() => semanticHits(messageRows, queryVector, { kind: 'message', limit: 8, model: model || undefined })),
-  ])
+  const semantic = semanticHits(messageRows, queryVector, { kind: 'message', limit: 8, model: model || undefined })
+  const prepared = index?.prepare
+    ? await index.prepare(query,recent,{now,excludeIds,timeZone},semantic.map(({row})=>({sessionId:row.sessionId,refId:row.refId})))
+    : null
+  const keyword = prepared?.keyword || (index ? historyPreflight(index, query, recent, { now, excludeIds, budget: 100000, timeZone }) : { hits: [], diagnostic: null })
   const merged = new Map()
   const add = (hit, lane, patch) => {
     const key = (hit.sessionId || '') + '\u0000' + hit.id
@@ -439,16 +440,16 @@ export async function runHistoryPreRetrieval({
   // 关键词路的 searchable 弱命中也进候选池（与语义互证时可升级），但单独不注入。
   if (index) {
     try {
-      for (const hit of index.search(query, { limit: 10, excludeIds, ...(range ? { from: range.from, to: range.to } : {}) })) {
+      for (const hit of (prepared?.weak ?? index.search(query, { limit: 10, excludeIds, ...(range ? { from: range.from, to: range.to } : {}) }))) {
         if (!merged.has((hit.sessionId || '') + '\u0000' + hit.id)) add(hit, 'keyword', { keywordScore: hit.score || 0, visibility: hit.visibility || '' })
       }
     } catch { /* 索引异常只丢这一路 */ }
   }
-  for (const { row, score } of semantic) {
+  for (const [semanticIndex,{ row, score }] of semantic.entries()) {
     if (excludeIds?.has(row.refId) || !inRange(row.at)) continue
     // 向量行是旧快照：入上下文前按当前索引状态复核。已删/已排除/私密来源
     // 已不在索引里，一律不注入；仍在的用当前原文，不用旧 snippet。
-    const current = index?.get ? index.get(row.sessionId, row.refId, query) : null
+    const current = prepared ? prepared.current[semanticIndex] : index?.get ? index.get(row.sessionId, row.refId, query) : null
     if (index && !current) continue
     if (current && !inRange(current.at)) continue
     add({ id: row.refId, sessionId: row.sessionId, title: current?.title || row.title, role: current?.role || row.role,

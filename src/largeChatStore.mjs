@@ -9,6 +9,7 @@ import {bootLog} from './bootLog.mjs'
 import {idbDelete,mergeColdValues,purgeStateHeavyFields,removeHeavyLocal} from './idbStateStore.mjs'
 import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive,leftoverRestoreJournal,restoreCommittedError,restoreJournalError,restoreWriteGateError} from './restoreWriteGate.mjs'
 import {preserveCorruptRaw} from './corruptBackup.mjs'
+import {createChatChunkStorage} from './chatChunkStorage.mjs'
 
 export const CHAT_STORE_MARKER='ai-home.chatStorage.v1'
 export const CHAT_CONVERSATIONS='ai-home.conversations'
@@ -32,6 +33,7 @@ export function largeChatWarmupError(){return lastWarmupError}
 export function largeChatGroupWarmupError(){return lastGroupWarmupError}
 export function __resetLargeChatForTests(){
   dbPromise=undefined;warming=undefined;cache=undefined;cacheSlot=undefined
+  chunks.reset()
   groupCache=undefined;groupSlot=undefined;groupLoaded=false
   pending=0;saving=null;saveQueue=[];groupSaving=null;groupSaveQueue=[]
   lastGeneration=0;lastGroupGeneration=0;lastWarmupError=null;lastGroupWarmupError=null
@@ -86,28 +88,27 @@ function database() {
   }).catch(error=>{dbPromise=undefined;throw error})
   return dbPromise
 }
+const chunks=createChatChunkStorage(database)
 async function access(mode,slot,row) {
-  const db=await database()
-  return new Promise((resolve,reject)=>{
-    const tx=db.transaction('snapshots',mode==='get'?'readonly':'readwrite')
-    const table=tx.objectStore('snapshots')
-    const req=mode==='get'?table.get(slot):mode==='delete'?table.delete(slot):table.put(row,slot)
-    tx.oncomplete=()=>resolve(req.result)
-    tx.onabort=()=>reject(tx.error || new Error('聊天数据库写入未完成'))
-  })
+  if(mode==='delete')return chunks.remove(slot)
+  return chunks.write(slot,row,slot.startsWith('group.')?groupSlot:cacheSlot,slot.startsWith('group.')?groupCache:cache)
 }
-// 双代选读：两槽都读，形状合法者按 generation 取新；一槽坏一槽
-// 好用好槽（坏槽下次写被新代覆盖自愈）；两槽都坏且有内容 =
-// 损坏明示抛错，绝不当空、绝不覆盖原文。
+// Read both small directories, but only decode the latest valid generation.
+// An older legacy snapshot remains a fallback until both slots have migrated.
 async function readDualSlots(slots,valid,label){
-  const rows=await Promise.all(slots.map(slot=>access('get',slot)))
+  const rows=await Promise.all(slots.map(slot=>chunks.raw(slot)))
   const candidates=rows.map((row,index)=>({row,slot:slots[index]}))
     .filter(entry=>entry.row!==undefined&&entry.row!==null)
   if(!candidates.length)return null
-  const good=candidates.filter(entry=>valid(entry.row))
-  if(!good.length)throw new Error(label+'记录形状损坏，未覆盖现有聊天；请从备份恢复')
-  good.sort((a,b)=>generationOf(b.row)-generationOf(a.row)||slots.indexOf(a.slot)-slots.indexOf(b.slot))
-  return good[0]
+  candidates.sort((a,b)=>generationOf(b.row)-generationOf(a.row)||slots.indexOf(a.slot)-slots.indexOf(b.slot))
+  for(const candidate of candidates){
+    try{
+      const row=await chunks.decode(candidate.slot,candidate.row)
+      if(valid(row))return {row,slot:candidate.slot}
+      chunks.invalidate(candidate.slot)
+    }catch{chunks.invalidate(candidate.slot)/* corrupted latest generation: try independent previous slot */}
+  }
+  throw new Error(label+'记录形状损坏，未覆盖现有聊天；请从备份恢复')
 }
 const otherSlot=(slots,slot)=>slots.find(name=>name!==slot)||slots[0]
 
@@ -165,6 +166,7 @@ export async function warmupLargeChats() {
     const data=picked.row
     bootLog('idb-read-done')
     const stripped=stripInlineAttachmentPreviews(data.conversations)
+    if(stripped)chunks.invalidate(picked.slot) // 删除内嵌重复字节后不得复用其旧 revision
     bootLog('idb-strip-previews',`stripped=${stripped}`)
     // activeIds 的小键比快照新（切换会话只写小键），启动时以它为准合并。
     const localActiveRaw=globalThis.localStorage?.getItem(CHAT_ACTIVE)??null
@@ -282,7 +284,7 @@ export function saveLargeChats(conversations,activeConversationIds,options={}) {
     const job={row,waiters:[waiter],bypass,warmedAtCall,enabledAtCall}
     if(saving){
       const tail=saveQueue[saveQueue.length-1]
-      if(tail&&tail.bypass===bypass){
+      if(tail&&!tail.purge&&tail.bypass===bypass){
         tail.row=row;tail.waiters.push(waiter)
         tail.warmedAtCall=tail.warmedAtCall&&warmedAtCall
         tail.enabledAtCall=tail.enabledAtCall||enabledAtCall
@@ -299,6 +301,12 @@ async function runSaveJob(current){
     if(gatedNow)throw gatedNow
     let finalRow=current.row
     if(largeChatEnabled()&&!cache)await warmupLargeChats()
+    if(current.purge){
+      if(largeChatEnabled()&&!cache)throw Error('聊天库未装载，上一代副本未能覆盖')
+      if(cache&&cacheSlot)await access('put',otherSlot(PRIVATE_SLOTS,cacheSlot),cache)
+      for(const w of current.waiters)w.resolve(cache)
+      return
+    }
     if(largeChatEnabled()&&cache&&!current.warmedAtCall&&!current.bypass){
       finalRow={
         conversations:mergeColdValues(cache.conversations,current.row.conversations),
@@ -362,6 +370,12 @@ async function runGroupSaveJob(current){
       catch(error){if(!groupLoaded)throw lastGroupWarmupError||error}
       if(lastGroupWarmupError&&!current.bypass)throw lastGroupWarmupError
     }
+    if(current.purge){
+      if(lastGroupWarmupError)throw lastGroupWarmupError
+      if(groupCache&&groupSlot)await access('put',otherSlot(GROUP_SLOTS,groupSlot),groupCache)
+      for(const w of current.waiters)w.resolve(groupCache)
+      return
+    }
     if(current.mutator){
       const next=current.mutator(groupCache)
       if(next==null){for(const w of current.waiters)w.resolve(groupCache);return}
@@ -407,10 +421,16 @@ export async function purgeChatPreviousGenerations(){
   if((largeChatEnabled()&&!cache)||!groupLoaded)await warmupLargeChats()
   if(largeChatEnabled()&&!cache)throw new Error('聊天库未装载，上一代副本未能覆盖')
   if(lastGroupWarmupError)throw lastGroupWarmupError
-  const jobs=[]
-  if(cache&&cacheSlot)jobs.push(access('put',otherSlot(PRIVATE_SLOTS,cacheSlot),cache))
-  if(groupCache&&groupSlot)jobs.push(access('put',otherSlot(GROUP_SLOTS,groupSlot),groupCache))
-  await Promise.all(jobs)
+  // Take the actual newest cache inside each existing serial queue. A
+  // purge must not overwrite a generation concurrently being saved.
+  const privatePurge=new Promise((resolve,reject)=>{
+    pending++
+    const job={purge:true,bypass:false,waiters:[{
+      resolve:value=>{pending--;resolve(value)},reject:error=>{pending--;reject(error)}
+    }]}
+    if(saving)saveQueue.push(job);else void runSaveJob(job)
+  })
+  await Promise.all([privatePurge,enqueueGroupSave({purge:true,bypass:false})])
   await cleanupResidualChatCopies()
 }
 
