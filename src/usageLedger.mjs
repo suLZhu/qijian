@@ -51,6 +51,120 @@ export function usageAltIds(usage) {
   return ids
 }
 
+// ---- media 存量无 id 行的稳定身份（账侧复扫 P1-2/3）---------------
+// 此前三处各编一套：折算用下标 media:<助手>:<下标>、recordMediaUsage
+// 盖 legacy-media:<内容+下标哈希>、恢复并集无 id 直接追加——折算后
+// 盖章再折算整批双计，恢复同一包几次涨几份。现统一：内容键（用量
+// 本体去掉 id 字段 + 时间，键序无关）+ 同内容第几条（occurrence）。
+// 同一时刻同模型同 Token 的真两条靠 occurrence 分开；无时间极旧行
+// 内容全同也靠 occurrence 分开，取舍是：恢复/裁剪后同内容条数对不
+// 上时按条数对齐（多出的才算新），宁可少算一条 indistinguishable
+// 的旧行，也不整批双计。旧下标 id 与旧盖章 id 作为 altIds 一并认，
+// 旧账 seen 里存的是哪套都不双加（入账侧 alt 命中时把新 id 也登记）。
+const stableStringify = value => {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null'
+  if (Array.isArray(value)) return '[' + value.map(stableStringify).join(',') + ']'
+  return '{' + Object.keys(value).sort()
+    .filter(k => value[k] !== undefined)
+    .map(k => JSON.stringify(k) + ':' + stableStringify(value[k])).join(',') + '}'
+}
+const cyrb53 = (str, seed = 0) => {
+  let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i)
+    h1 = Math.imul(h1 ^ ch, 2654435761)
+    h2 = Math.imul(h2 ^ ch, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36)
+}
+export const mediaRowUsage = row =>
+  row?.usage && typeof row.usage === 'object' ? row.usage : row
+export function mediaRowContentKey(row) {
+  const usage = mediaRowUsage(row)
+  if (!usage || typeof usage !== 'object') return ''
+  const { ledgerId, ledgerRunId, ...rest } = usage
+  return stableStringify({ u: rest, at: text(usage.at) || text(row?.at) })
+}
+export const legacyMediaLedgerId = (row, occurrence = 0) =>
+  'legacy-media:' + cyrb53(mediaRowContentKey(row)) + '#' + occurrence
+const fnvLegacy = str => {
+  let h = 0x811c9dc5
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) }
+  return (h >>> 0).toString(36)
+}
+// 一行 media 的入账基 id + 旧形态 altIds。occurrence = 本行之前
+// 同内容行条数（调用方按列表顺序数，盖章/折算/恢复同口径）。
+export function mediaRowLedgerIds(assistantId, row, index, occurrence = 0) {
+  const usage = mediaRowUsage(row)
+  const contentId = 'u:' + legacyMediaLedgerId(row, occurrence)
+  const altIds = ['media:' + assistantId + ':' + index]
+  if (usage && typeof usage === 'object') {
+    const { ledgerId, ledgerRunId, ...bare } = usage
+    altIds.push('u:legacy-media:' + fnvLegacy(JSON.stringify(bare) + '|' + index))
+  }
+  const baseId = usageBaseId(usage, contentId)
+  return { baseId, altIds: [...new Set([contentId, ...altIds, ...usageAltIds(usage)])].filter(id => id !== baseId) }
+}
+// 恢复并集（整包/按助手共用）：按 id 去重，无 id 行按内容键多重集
+// 去重并盖稳定 id，恢复同一包几次都不涨；两边都有 id 且 id 不同
+// 的同内容行是真两条，不误合并。
+export function mergeMediaUsageRows(currentRows, incomingRows) {
+  const current = Array.isArray(currentRows) ? currentRows : []
+  const incoming = Array.isArray(incomingRows) ? incomingRows : []
+  const idOf = row => text(mediaRowUsage(row)?.ledgerId) || text(mediaRowUsage(row)?.ledgerRunId)
+  const merged = []
+  const mergedContentCounts = new Map()
+  const pushMerged = row => {
+    merged.push(row)
+    const key = mediaRowContentKey(row)
+    if (key) mergedContentCounts.set(key, (mergedContentCounts.get(key) || 0) + 1)
+  }
+  // 本机行：无 id 的顺手盖稳定 id（occurrence 按合并后顺序），
+  // 之后裁剪/再恢复都不靠下标。
+  for (const row of current) {
+    const usage = mediaRowUsage(row)
+    if (usage && typeof usage === 'object' && !idOf(row)) {
+      const occurrence = mergedContentCounts.get(mediaRowContentKey(row)) || 0
+      const stamped = { ...usage, ledgerId: legacyMediaLedgerId(row, occurrence) }
+      pushMerged(row?.usage && typeof row.usage === 'object' ? { ...row, usage: stamped } : stamped)
+    } else pushMerged(row)
+  }
+  const currentIds = new Set(current.map(idOf).filter(Boolean))
+  // 内容池：本机每行一份，包内行匹配掉一份就少一份（多重集）。
+  const contentPool = new Map(mergedContentCounts)
+  const noIdContentPool = new Map()
+  for (const row of current) {
+    if (idOf(row)) continue
+    const key = mediaRowContentKey(row)
+    if (key) noIdContentPool.set(key, (noIdContentPool.get(key) || 0) + 1)
+  }
+  const take = (pool, key) => {
+    const left = pool.get(key) || 0
+    if (left <= 0) return false
+    pool.set(key, left - 1)
+    return true
+  }
+  for (const row of incoming) {
+    const usage = mediaRowUsage(row)
+    if (!usage || typeof usage !== 'object') continue
+    const rid = idOf(row)
+    const key = mediaRowContentKey(row)
+    if (rid && currentIds.has(rid)) { take(contentPool, key); continue }
+    // 包内无 id：本机有同内容行（含已盖章的同一条）就是已恢复过。
+    if (!rid && take(contentPool, key)) continue
+    // 包内有 id、本机同内容无 id：同一条在本机还没盖章，不重复加。
+    if (rid && take(noIdContentPool, key)) { take(contentPool, key); currentIds.add(rid); continue }
+    if (rid) { currentIds.add(rid); pushMerged(row); continue }
+    const occurrence = mergedContentCounts.get(key) || 0
+    const stamped = { ...usage, ledgerId: legacyMediaLedgerId(row, occurrence) }
+    currentIds.add(stamped.ledgerId)
+    pushMerged(row?.usage && typeof row.usage === 'object' ? { ...row, usage: stamped } : stamped)
+  }
+  return merged
+}
+
 export const USAGE_KIND_LABEL = {
   chat: '聊天', image: '生图', voice: '语音', hearing: '听觉', dream: '夜梦',
   organize: '整理', auxiliary: '后台', vector: '向量', agent: 'Agent',
@@ -68,10 +182,10 @@ export function ledgerCallRows({ conversationsByAssistant = {}, mediaByAssistant
   const vendorNames = new Map((vendors || []).map(v => [v.id, v.name]))
   const nullableCount = v => v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Math.max(0, Number(v))
   const rows = [], seen = new Set()
-  const pushUsage = (assistantId, usage, fallbackId, source, entryAt = '') => {
+  const pushUsage = (assistantId, usage, fallbackId, source, entryAt = '', extraAltIds = []) => {
     if (!usage || typeof usage !== 'object') return
     const baseId = usageBaseId(usage, fallbackId)
-    const altIds = usageAltIds(usage)
+    const altIds = [...usageAltIds(usage), ...extraAltIds].filter(id => id !== baseId)
     if (seen.has(baseId) || altIds.some(id => seen.has(id))) return
     seen.add(baseId)
     for (const id of altIds) seen.add(id)
@@ -135,11 +249,17 @@ export function ledgerCallRows({ conversationsByAssistant = {}, mediaByAssistant
       })
     }
   }
-  // 2) mediaUsage（群聊/后台/媒体/失败/试测）。
+  // 2) mediaUsage（群聊/后台/媒体/失败/试测）。无 id 存量行与
+  // Token 累计账同口径稳定 id（内容+occurrence），旧下标形态作 alt。
   for (const [assistantId, list] of Object.entries(mediaByAssistant || {})) {
+    const contentCounts = new Map()
     ;(Array.isArray(list) ? list : []).forEach((entry, entryIndex) => {
       const usage = entry?.usage && typeof entry.usage === 'object' ? entry.usage : entry
-      pushUsage(assistantId, usage, 'media:' + assistantId + ':' + entryIndex, 'media', text(entry?.at))
+      const key = mediaRowContentKey(entry)
+      const occurrence = contentCounts.get(key) || 0
+      if (key) contentCounts.set(key, occurrence + 1)
+      const { baseId, altIds } = mediaRowLedgerIds(assistantId, entry, entryIndex, occurrence)
+      pushUsage(assistantId, usage, baseId, 'media', text(entry?.at), altIds)
     })
   }
   // 3) agent 运行记录（工作流/自主回合的运行副本）。
@@ -223,11 +343,6 @@ export function readMediaUsageState(storage,person){
 export function readMediaUsage(storage,person){
   return readMediaUsageState(storage,person).rows
 }
-const fnv = str => {
-  let h = 0x811c9dc5
-  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) }
-  return (h >>> 0).toString(36)
-}
 export function recordMediaUsage(storage,person,usage){
   // 残留 journal 期间用量表与 Token 账本都不落盘拼代（聊天本体
   // 同样被 safeLocalSet 拒绝，界面已有 journal 明示）。
@@ -240,12 +355,16 @@ export function recordMediaUsage(storage,person,usage){
     const state=readMediaUsageState(storage,person)
     if(!state.corrupt){
       const rows=state.rows
-      // 存量无 id 行盖稳定键（内容+当时下标，只盖一次），之后裁剪/
-      // 恢复都不靠下标，折算不漏不双（修44）。
-      rows.forEach((row, index) => {
+      // 存量无 id 行盖稳定键（内容+同内容序号，与折算/恢复同口径，
+      // 只盖一次），之后裁剪/恢复都不靠下标，折算不漏不双。
+      const contentCounts = new Map()
+      rows.forEach(row => {
+        const key = mediaRowContentKey(row)
+        const occurrence = contentCounts.get(key) || 0
+        if (key) contentCounts.set(key, occurrence + 1)
         const u = row?.usage && typeof row.usage === 'object' ? row.usage : row
         if (u && typeof u === 'object' && !u.ledgerId && !u.ledgerRunId)
-          u.ledgerId = 'legacy-media:' + fnv(JSON.stringify(u) + '|' + index)
+          u.ledgerId = legacyMediaLedgerId(row, occurrence)
       })
       rows.push({role:'assistant',usage:stamped})
       const kept = rows.length > MEDIA_USAGE_MAX ? rows.slice(rows.length - MEDIA_USAGE_MAX) : rows
@@ -262,5 +381,53 @@ export function recordMediaUsage(storage,person,usage){
     // 记账失败不静默（修43）：进诊断，账少了能查到原因。
     try { recordError(storage, error, { source: '用量记账' }) } catch { /* 诊断也写不进 */ }
     return false
+  }
+}
+
+// 语音合成入账（账侧复扫 P1-5）：成功失败都记一条。attempt 是
+// synthesizeConfiguredSpeech 在真发出请求前回调的来源信息
+// （model/vendor/endpoint/sourceType），失败时靠它记账；没发出
+// （配置校验就拦下）调用方不记，不虚增。Token 未知不填 0。
+export function recordVoiceAttempt(storage, person, attempt, { ok, trial = false, status, at } = {}) {
+  if (!person || !attempt) return false
+  const httpStatus = Number(status) > 0 ? Number(status) : undefined
+  return recordMediaUsage(storage, person, {
+    at: at || new Date().toISOString(),
+    model: attempt.model || '', vendorId: attempt.vendorId || '', vendor: attempt.vendor || '',
+    site: attempt.endpoint ? usageSite(attempt.endpoint) : (attempt.site || ''),
+    subscription: false, sourceType: attempt.sourceType || '', kind: 'voice',
+    ok: ok === true, failed: ok !== true, status: httpStatus,
+    ...(trial ? { trial: true } : {}),
+  })
+}
+export const httpStatusFromError = error => {
+  const match = /\bHTTP ([45][0-9]{2})\b/i.exec(error instanceof Error ? error.message : String(error || ''))
+  return match ? Number(match[1]) : undefined
+}
+
+// 私聊/agent 失败用量组装（账侧复扫 P1-5）：首轮就失败（HTTP 错误/
+// 流中途断/网络断）时 usageRounds 还是空，此前整笔不记。attempted
+// 是已发出那一轮的来源（无 Token = 未知），attemptSent 为真才补进
+// rounds；已在 usageRounds 里的轮次不重复加。没发出（配置错误等
+// 前置失败）且无已完成轮次时返回 undefined，不虚记。
+export function failedChatUsage({ rounds = [], attempted = null, attemptSent = false, agentId = '', at, ledgerId } = {}) {
+  const list = [...rounds]
+  if (attemptSent && attempted && !list.includes(attempted)) list.push(attempted)
+  if (!list.length) return undefined
+  const totals = { promptTokens: 0, completionTokens: 0, cachedTokens: 0, cacheReadTokens: 0, reasoningTokens: 0 }
+  for (const round of list) {
+    const input = round.promptTokens || 0
+    const cacheRead = round.cacheReadTokens || 0
+    totals.promptTokens += input
+    totals.completionTokens += round.completionTokens || 0
+    totals.cachedTokens += Math.min(input, Math.max(round.cachedTokens || 0, cacheRead))
+    totals.cacheReadTokens += Math.min(input, cacheRead)
+    totals.reasoningTokens += round.reasoningTokens || 0
+  }
+  return {
+    ...totals, at: at || new Date().toISOString(), rounds: list,
+    ledgerId: agentId ? 'run:' + agentId : (ledgerId || crypto.randomUUID()),
+    ledgerRunId: agentId || undefined,
+    model: list.at(-1)?.model, kind: agentId ? 'workflow' : 'chat', ok: false, failed: true,
   }
 }

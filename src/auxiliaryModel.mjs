@@ -55,7 +55,9 @@ export async function observeAuxiliaryRequest({ storage, person, trigger, body, 
       // HTTP 失败也入账（补27）：已发出的调用看得见，Token 未知不冒充 0。
       if (actual.known !== false) recordUsage({}, false, response.status)
     } else if (actual.known !== false) {
-      const record=usage=>recordUsage(usage,true,response.status)
+      // 流中途断记失败（P1-4）：已收到的 usage 帧照记 Token，
+      // 没收到就是未知，不冒充 0 也不冒充成功。
+      const record=(usage,meta)=>recordUsage(usage,meta?.ok!==false,response.status)
       if(body.stream&&/text\/event-stream/i.test(response.headers?.get?.('Content-Type')||'')){
         // 真流式由既有 readChatStream 在接收实际 usage 帧后统一入账，
         // 不等待另一个 clone 到 EOF，否则未关连接的代理会一直卡住入口。

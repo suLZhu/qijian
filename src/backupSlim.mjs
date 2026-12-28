@@ -124,9 +124,14 @@ export function collectSecretValues(storage) {
     for (let i = 0; i < (storage?.length || 0); i++) {
       const key = storage.key(i)
       if (!key) continue
-      if (key.startsWith('ai-home.speech.local-key.') || key.startsWith('ai-home.image.local-key.')) {
+      if (key.includes('.local-key.') || key.startsWith('ai-home.speech.local-key.') || key.startsWith('ai-home.image.local-key.')) {
+        // 分助手独立 Key 存的是 JSON 形状 {binding|endpoint, value}：
+        // 整串当密钥值采，聊天里只引用裸 Key 时剥不掉、明文进包
+        // （账侧复扫 P1-1）。解析采裸 value，整串也留一份防整段引用。
         const raw = storage.getItem(key)
-        if (typeof raw === 'string' && raw.length >= 8) values.add(raw)
+        if (typeof raw !== 'string' || !raw) continue
+        if (raw.length >= 8) values.add(raw)
+        try { walk(JSON.parse(raw), '', '') } catch { add(raw) }
       } else if (key.startsWith('ai-home.vectorRecall.')) {
         const raw = storage.getItem(key)
         if (typeof raw !== 'string' || !raw) continue

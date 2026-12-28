@@ -17,6 +17,7 @@ import { isCorruptBackupKey, preserveCorruptRawDetailed } from './corruptBackup.
 import { recordUserNotice } from './safeMode.mjs'
 import { slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS } from './backupSlim.mjs'
 import { mergeTokenLedgerValues } from './tokenLedger.mjs'
+import { mergeMediaUsageRows } from './usageLedger.mjs'
 
 const SNAPSHOT_KEY = 'ai-home.local.state'
 // 销毁拦截指纹（Latent 活副本拦截）与销毁标记同级：恢复永不删、
@@ -524,13 +525,10 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
       try {
         const incomingRows = JSON.parse(restored[key])
         const currentRows = JSON.parse(currentRaw(key) || '[]')
-        if (Array.isArray(incomingRows) && Array.isArray(currentRows)) {
-          const seenIds = new Set(currentRows.map(row => row?.usage?.ledgerId || row?.usage?.ledgerRunId).filter(Boolean))
-          restored[key] = JSON.stringify([...currentRows, ...incomingRows.filter(row => {
-            const rid = row?.usage?.ledgerId || row?.usage?.ledgerRunId
-            return !rid || !seenIds.has(rid)
-          })])
-        }
+        if (Array.isArray(incomingRows) && Array.isArray(currentRows))
+          // 无 id 行按内容键多重集去重并盖稳定 id（账侧复扫 P1-3）：
+          // 此前无 id 直接追加，恢复同一包几次涨几份。
+          restored[key] = JSON.stringify(mergeMediaUsageRows(currentRows, incomingRows))
       } catch { /* 形状坏的用量表不合并，原样走恢复校验 */ }
     }
     if (typeof restored['ai-home.usagePricing'] === 'string') {

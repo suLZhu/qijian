@@ -84,7 +84,8 @@ export function normalizeLedgerCallRow(raw) {
     estimatedTokens: nullableNum(raw.estimatedTokens),
     assistantId: str(raw.assistantId || raw.assistant_id),
     vendorId: str(raw.vendorId),
-    vendorName: str(raw.vendorName || raw.vendor) || str(raw.vendorId),
+    vendorName: str(raw.vendorName || raw.vendor) || str(raw.vendorId)
+      || (!str(raw.site) ? '未记录来源' : ''),
     site: str(raw.site),
     model: str(raw.model),
     responseModel: str(raw.responseModel) || null,
@@ -164,13 +165,19 @@ export function groupLedgerSites(vendors, records) {
   }
   for (const raw of Array.isArray(records) ? records : []) {
     const record = normalizeLedgerCallRow(raw)
-    if (!record || (!record.vendorId && !record.site)) continue
-    let site = siteByVendorId.get(record.vendorId)
+    if (!record) continue
+    // 无供应商无站点的失败行（网络断/线路未知）此前整行跳过、
+    // 中转账本看不见（账侧复扫近 P1）：归「未记录来源」站点行，
+    // 记录照常可见，不编供应商不编站点。
+    let site = record.vendorId ? siteByVendorId.get(record.vendorId) : undefined
     if (!site && record.site) site = siteByHost.get(record.site)
     if (!site) {
-      const id = record.site ? 'record:' + record.site : 'record:' + record.vendorId
+      const unknownSource = !record.vendorId && !record.site
+      const id = unknownSource ? 'record:unknown-source'
+        : record.site ? 'record:' + record.site : 'record:' + record.vendorId
       site = ensure(id, {
-        host: record.site, name: record.vendorName || record.site || record.vendorId,
+        host: record.site,
+        name: unknownSource ? '未记录来源' : record.vendorName || record.site || record.vendorId,
         kind: 'relay', recordOnly: true,
       })
     }

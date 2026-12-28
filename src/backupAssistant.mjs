@@ -12,6 +12,7 @@ import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
 import { DREAM_TABLES } from './dreamStore.mjs'
 import { backupStorageMode } from './backupStorage.mjs'
 import { mergeTokenLedgerValues } from './tokenLedger.mjs'
+import { mergeMediaUsageRows } from './usageLedger.mjs'
 
 const CONVS = 'ai-home.conversations', MESSAGES = 'ai-home.messages', ACTIVE = 'ai-home.activeConversationIds'
 const chatKeys = [CONVS, MESSAGES, ACTIVE]
@@ -342,11 +343,8 @@ export function mergeAssistantChatRestore(storage, incoming, id) {
       if(key!=='ai-home.mediaUsage.'+id)throw Error('用量记录恢复归属无效')
       const incomingRows=rows(read(value,null),'用量记录备份')
       const raw=currentComponent(storage,key),currentRows=raw==null?[]:rows(read(raw,null),'用量记录备份')
-      const seenIds=new Set(currentRows.map(row=>row?.usage?.ledgerId||row?.usage?.ledgerRunId).filter(Boolean))
-      merged[key]=JSON.stringify([...currentRows,...incomingRows.filter(row=>{
-        const rid=row?.usage?.ledgerId||row?.usage?.ledgerRunId
-        return !rid||!seenIds.has(rid)
-      })])
+      // 无 id 行内容键去重+盖稳定 id，与整包恢复同口径（P1-3）。
+      merged[key]=JSON.stringify(mergeMediaUsageRows(currentRows,incomingRows))
     }else if(key==='ai-home.usagePricing'){
       const incomingPricing=map(read(value,null),'价格备份')
       const raw=currentComponent(storage,key),currentPricing=raw==null?{}:map(read(raw,null),'价格备份')

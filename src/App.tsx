@@ -74,7 +74,7 @@ import {SettingsInjection} from './SettingsInjection'
 import {loadChatInjection,type ChatInjectionPrefs} from './chatInjectionPrefs.mjs'
 const MediaSettings = lazy(() => import('./MediaSettings').then(module => ({ default: module.MediaSettings })))
 import { readWeatherContext } from './weatherContext.mjs'
-import { recordMediaUsage, requestUsageSource, usageSite, type LedgerRound } from './usageLedger.mjs'
+import { recordMediaUsage, requestUsageSource, usageSite, recordVoiceAttempt, httpStatusFromError, failedChatUsage, type LedgerRound } from './usageLedger.mjs'
 import { noteBackgroundBudget } from './backgroundBudget.mjs'
 import { recordTokenLedgerUsage } from './tokenLedger.mjs'
 import { ERROR_LOG_EVENT, formatErrorEntry, loadErrorLog, recordUserNotice, type ErrorLogEntry } from './safeMode.mjs'
@@ -778,10 +778,9 @@ export default function App() {
   const recordFailedImageAttempt=(target:string)=>(attempt:any)=>{
     try{recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:attempt.model,vendorId:attempt.vendorId,vendor:attempt.vendorName,site:attempt.subscription?'':usageSite(attempt.endpoint||''),subscription:!!attempt.subscription,sourceType:attempt.sourceType,kind:'image',ok:attempt.ok!==false,failed:attempt.ok===false,status:attempt.status||undefined})}catch{}
   }
-  // 语音合成一返回就入账（补27/修46），再做保存/中止检查。
-  const recordVoiceUsage=(target:string,result:any)=>{
-    try{recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:result.model,vendorId:result.vendorId,vendor:result.vendor,site:result.endpoint?usageSite(result.endpoint):'',subscription:false,sourceType:result.sourceType,kind:'voice',ok:true})}catch{}
-  }
+  // 语音合成成功失败都入账（账侧复扫 P1-5）：真发出请求前
+  // onAttempt 记下源，失败靠它补记未知一笔；配置校验没过、
+  // 没发出就不记。此前只成功后在各调用点记，失败整笔漏账。
   // 向量用量入账（补27/28）：有实报记实报，没有只记估算并标明；
   // 索引批次按 batch 里各人条数比例拆估算，不串助手不重复。
   const recordVectorUsage=(person:string,trigger:string)=>(info:any,batch?:any[])=>{
@@ -801,8 +800,16 @@ export default function App() {
       for(const [who,count] of counts)write(who,count/batch.length)
     }else write(person,1)
   }
-  function synthesizeForAssistant(assistantId:Person,text:string,signal?:AbortSignal) {
-    return synthesizeConfiguredSpeech({vendors,text,assistantId,signal})
+  async function synthesizeForAssistant(assistantId:Person,text:string,signal?:AbortSignal) {
+    let attempt:any=null
+    try{
+      const result=await synthesizeConfiguredSpeech({vendors,text,assistantId,signal,onAttempt:(info:any)=>{attempt=info}})
+      try{recordVoiceAttempt(localStorage,assistantId,result,{ok:true})}catch{}
+      return result
+    }catch(error){
+      if(attempt)try{recordVoiceAttempt(localStorage,assistantId,attempt,{ok:false,status:httpStatusFromError(error)})}catch{}
+      throw error
+    }
   }
   // 默认模型：助手没单独选模型时用它兜底，只存本机。
   const [defaultModelId,setDefaultModelId] = useState<string>(() => String(read<unknown>(DEFAULT_MODEL_KEY, '') || ''))
@@ -2616,6 +2623,13 @@ export default function App() {
     let agentFinalText:string|undefined
     const usageRounds: LedgerRound[] = []
     let usageTotals=summarizeUsageRounds(usageRounds)
+    // 已发出那一轮的来源（账侧复扫 P1-5）：首轮 HTTP 错误/流断/
+    // 网络断时 usageRounds 还空，靠它补记失败未知一笔；没发出
+    // （attemptSent=false）不虚记。finalUsage 已入账后 catch 不再
+    // 补记，防同一笔换新 id 双计。
+    let attemptedRoundUsage: LedgerRound|null=null
+    let attemptSent=false
+    let finalUsageRecorded=false
     // 真机证据：流式过程中每 2s 打一次「仍在接收」，用于判断后台是否被系统暂停。
     let lastStreamLog=0
     // 声明在 try 之外：catch 需要读取 answer，保留已流式到达的文本（块级作用域 let 进不了 catch）。
@@ -3020,6 +3034,12 @@ export default function App() {
           saveDiagLogs(localStorage,appendDiagLog(loadDiagLogs(localStorage),snapshot))
         } catch { /* 诊断存储不可用时继续聊天 */ }
         let aggregateResult=''
+        attemptSent=false
+        attemptedRoundUsage=requestUsageSource(new Headers(),{
+          routed:routeMode,routes:routeConfig,vendors,
+          direct:{model:activeModel.model,vendorId:activeModel.vendorId,vendor:activeVendor?.name||activeModel.vendor,
+            endpoint:activeChatUrl||activeModel.endpoint,subscription:!!subscriptionProtocol},
+        })
         const chatProxy=async()=>{
           if(privateTurn&&!currentMemoryScope())throw Error('已离开当前会话，本轮未发送私密记忆。')
           if(aggregate&&!routeConfig.length){
@@ -3029,6 +3049,7 @@ export default function App() {
             return new Response(JSON.stringify({error:aggregateResult}),{status:503})
           }
           const routes=aggregate?refreshRouteHealth(routeConfig,localStorage):routeConfig
+          attemptSent=true
           const response=await apiFetch('/api/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:abortController.signal,body:JSON.stringify({
             assistantId:target,timeZone:injection.timeZone,timeEnabled:injection.timeEnabled,body:requestBody,
             ...(routeMode?{routes}:{endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates}),
@@ -3084,6 +3105,7 @@ export default function App() {
           direct:{model:activeModel.model,vendorId:activeModel.vendorId,vendor:activeVendor?.name||activeModel.vendor,
             endpoint:activeChatUrl||activeModel.endpoint,subscription:!!subscriptionProtocol},
         })
+        attemptedRoundUsage=roundUsage
         const reportedRound:{promptTokens?:number;completionTokens?:number}={}
         if(turnTokens)reportedRounds.push(reportedRound)
         // 私聊与群聊同一真流式解析（chatStream）：SSE 增量
@@ -3339,7 +3361,6 @@ export default function App() {
                 if(!spoken)throw Error('语音需要 1–2000 字口语台词')
                 voiceFallback=spoken
                 const voiceResult=await synthesizeForAssistant(target,spoken,abortController.signal)
-                recordVoiceUsage(target,voiceResult)
                 const {audio,text:voiceTranscript}=voiceResult
                 const file=await generatedVoiceFile(audio)
                 abortController.signal.throwIfAborted()
@@ -3685,7 +3706,7 @@ export default function App() {
       const finalUsage:TokenUsage|undefined=usageRounds.length?{...usageTotals,rounds:usageRounds,ledgerId:options.agent?'run:'+options.agent.id:crypto.randomUUID(),ledgerRunId:options.agent?.id,model:usageRounds.at(-1)?.model,at:new Date().toISOString(),elapsedMs,preflightMs,firstTokenMs,streamMs,tokensPerSecond:completionTokens&&streamMs?Math.round(completionTokens/(streamMs/1000)*10)/10:undefined}:undefined
       // 226 累计账：用量一出现就入账（空回复/重新生成挪去 media 的副本
       // 自带同一 ledgerId，seen 挡双加）；agent 的运行记录副本同理。
-      if(finalUsage)recordTokenLedgerUsage(localStorage,target,finalUsage)
+      if(finalUsage){recordTokenLedgerUsage(localStorage,target,finalUsage);finalUsageRecorded=true}
       const reportedTurnTokens=turnTokens?{
         promptTokens:reportedRounds.length&&reportedRounds.every(round=>round.promptTokens!==undefined)?usageTotals.promptTokens:undefined,
         completionTokens:reportedRounds.length&&reportedRounds.every(round=>round.completionTokens!==undefined)?usageTotals.completionTokens:undefined,
@@ -3776,11 +3797,10 @@ export default function App() {
       // 此前 onResult 只在成功时调，失败时工具已执行也无人知晓。
       // 失败已烧入账（补26）：agent/工作流与私聊同口径，已完成的
       // 轮次补记 media + 累计账，run id 去重不双计。
-      const failedUsage=usageRounds.length?{...usageTotals,at:new Date().toISOString(),rounds:usageRounds,
-        ledgerId:options.agent?'run:'+options.agent.id:crypto.randomUUID(),ledgerRunId:options.agent?.id,
-        model:usageRounds.at(-1)?.model,kind:options.agent?'workflow':'chat',ok:false,failed:true}:undefined
+      const failedUsage=finalUsageRecorded?undefined:failedChatUsage({rounds:usageRounds,
+        attempted:attemptedRoundUsage,attemptSent,agentId:options.agent?.id||''})
       if(failedUsage){recordMediaUsage(localStorage,target,failedUsage);recordTokenLedgerUsage(localStorage,target,failedUsage)}
-      if(options.agent)options.agent.onResult({ answer, usage: failedUsage, rounds: usageRounds.length, toolCalls: agentToolCalls, finishReason:agentFinishReason, finalText:agentFinalText, attachments:stagedAttachments })
+      if(options.agent)options.agent.onResult({ answer, usage: failedUsage, rounds: failedUsage?.rounds.length??usageRounds.length, toolCalls: agentToolCalls, finishReason:agentFinishReason, finalText:agentFinalText, attachments:stagedAttachments })
       if (streamPainter.pending) flushStreamPaint()
       // If the audio was already saved, a later model-stream failure is not a failed delivery.
       // Keep the playable voice and never append mechanical failure text or retransmit it.
@@ -5373,7 +5393,6 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
               const spoken=cleanVoiceToolText(args.text,{filterDirections:circleVoice.filterDirections!==false})
               if(!spoken)throw Error('语音需要 1–2000 字口语台词')
               const voiceResult=await synthesizeForAssistant(target,spoken,timed)
-              recordVoiceUsage(target,voiceResult)
               const {audio,text:voiceTranscript}=voiceResult
               const attachment=await readChatAttachment(await generatedVoiceFile(audio),timed,{localOnly:true})
               if(!('assetId' in attachment)||!attachment.assetId)throw Error('语音未保存')
@@ -6167,7 +6186,6 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
           const voiceResult=await synthesizeForAssistant(target,text,signal)
           const {audio}=voiceResult
           timing?.mark('ttsFirstChunk')
-          recordVoiceUsage(target,voiceResult)
           if(!signal.aborted)hooks.onAudio(audio)
         }).catch(error=>{if(!signal.aborted&&!ttsError){ttsError=error instanceof Error?error:Error('语音合成失败');recordUserNotice('通话语音合成失败，后续句子已停止合成：'+ttsError.message,'语音通话')}})
       }
@@ -6185,7 +6203,6 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
       if(!hooks?.onAudio){
         const voiceResult=await callStage('助手已回复，但语音合成失败',()=>synthesizeForAssistant(target,stripTagletCards(cleanupMessageText(answer)),signal))
         const {audio}=voiceResult
-        recordVoiceUsage(target,voiceResult)
         return audio
       }
       feed(answer,true)

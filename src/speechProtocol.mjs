@@ -249,7 +249,7 @@ function compatibleVoice(config,vendor){
   return /^voice_[A-Za-z0-9_-]+$/u.test(value)&&/^https:\/\/api\.openai\.com(?:[:/]|$)/iu.test(vendor.endpoint)?{id:value}:value
 }
 
-async function postCompatibleSpeech({vendor,config,text,signal,fetchImpl}) {
+async function postCompatibleSpeech({vendor,config,text,signal,fetchImpl,onAttempt}) {
   if (!vendor || !trimmed(config?.model)) throw new Error('请选择语音接口并填写模型')
   const endpoint=normalizeSpeechEndpoint(vendor.endpoint,config.source!=='independent')
   if(!endpoint) throw new Error('请填写有效的语音 Base URL')
@@ -261,6 +261,10 @@ async function postCompatibleSpeech({vendor,config,text,signal,fetchImpl}) {
   if (!keys.length) throw new Error('请填写有效的语音 API Key')
   const speed=config.speed??1
   let lastError=null
+  // 真发出请求前回调来源（账侧复扫 P1-5）：失败入账靠它；配置
+  // 校验没过不回调、不虚记。多 Key 中间尝试只记一笔（P2 不追）。
+  try{onAttempt?.({model:config.model.trim(),vendorId:vendor.id,vendor:vendor.name||vendor.id,
+    sourceType:config.source==='independent'?'independent':'vendor',endpoint:vendor.endpoint||''})}catch{/* 记账回调不挡合成 */}
   for(let i=0;i<keys.length;i++){
     let response
     try{
@@ -360,7 +364,7 @@ export async function synthesizeConfiguredSpeech(args) {
     { timeoutMs: args?.timeoutMs ?? SPEECH_SYNTHESIS_TIMEOUT_MS, signal: args?.signal, label: '语音合成' })
 }
 async function synthesizeConfiguredSpeechInner({vendors=[],text:rawText,assistantId,voiceId,signal,fetchImpl=directModelFetch,
-  settings,apiKey,elevenLabsApiKey,storage=globalThis.localStorage}) {
+  settings,apiKey,elevenLabsApiKey,storage=globalThis.localStorage,onAttempt}) {
   signal?.throwIfAborted()
   const config = settings===undefined ? readAssistantSpeechSettings(assistantId,storage).settings : normalizeSpeechSettings(settings)
   const text = requireSpokenText(rawText,config.filterDirections!==false,config.provider==='elevenlabs'&&['eleven_v3','eleven_v4'].includes(config.elevenLabs.model))
@@ -374,6 +378,7 @@ async function synthesizeConfiguredSpeechInner({vendors=[],text:rawText,assistan
     const model=config.elevenLabs.model, speed=config.speed??1
     const endpoint=config.source==='independent'?independentEndpoint(config):ELEVENLABS_ENDPOINT
     if(!endpoint) throw new Error('请填写有效的语音 Base URL')
+    try{onAttempt?.({model,vendorId:'elevenlabs',vendor:'ElevenLabs',sourceType:'credits',endpoint})}catch{/* 记账回调不挡合成 */}
     const response=await fetchImpl(endpoint+'/text-to-speech/'+encodeURIComponent(selectedVoice),{
       method:'POST',redirect:'error',signal,
       headers:{'xi-api-key':key,'Content-Type':'application/json',Accept:'audio/mpeg'},
@@ -389,7 +394,7 @@ async function synthesizeConfiguredSpeechInner({vendors=[],text:rawText,assistan
   const vendor=config.source==='independent'
     ?{id:'speech-custom',name:'独立语音接口',endpoint:config.endpoint,keys:[{value:getKey(),enabled:true}]}
     :vendors.find(v=>v?.id===config.vendor&&speechVendorUsable(v))
-  const audio=await postCompatibleSpeech({vendor,config:{...config,voice:voiceOverride||config.voice},text,signal,fetchImpl})
+  const audio=await postCompatibleSpeech({vendor,config:{...config,voice:voiceOverride||config.voice},text,signal,fetchImpl,onAttempt})
   signal?.throwIfAborted()
   return {audio,text,model:config.model,vendorId:vendor.id,vendor:vendor.name||vendor.id,sourceType:config.source==='independent'?'independent':'vendor',endpoint:vendor.endpoint||''}
 }

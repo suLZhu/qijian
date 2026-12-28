@@ -4,7 +4,7 @@
 // ai-home.tokenLedger.v1，随瘦备份走（模型与账块补29），恢复时与
 // 本机账合并取大、只增不减；新机无账本时存量一次性折算补齐历史。
 // 未上报的 Token 记未知条数，不冒充真 0（修40）；向量估算单列。
-import { usageSite, usageBaseId, usageAltIds } from './usageLedger.mjs'
+import { usageSite, usageBaseId, usageAltIds, mediaRowContentKey, mediaRowLedgerIds } from './usageLedger.mjs'
 export { usageBaseId }
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
 import { isRestoreCommittedAwaitingReload, isRestoreWriteGateActive, leftoverRestoreJournal, restoreCommittedError } from './restoreWriteGate.mjs'
@@ -47,7 +47,7 @@ export function ledgerRecordHash(id) {
 
 // 一条 usage（可含 rounds）拆成逐轮入账条目。渠道口径与 usageRows 一致：
 // vendor 名优先，其次站点 host，订阅单独标记，都没有记「未记录来源」。
-export function ledgerEntriesFromUsage(assistantId, usage, baseId, vendors = []) {
+export function ledgerEntriesFromUsage(assistantId, usage, baseId, vendors = [], extraAltIds = []) {
   if (!usage || typeof usage !== 'object') return []
   const vendorNames = vendors instanceof Map ? vendors : new Map((vendors || []).map(v => [v.id, v.name]))
   const rounds = Array.isArray(usage.rounds) && usage.rounds.length ? usage.rounds : [usage]
@@ -66,7 +66,7 @@ export function ledgerEntriesFromUsage(assistantId, usage, baseId, vendors = [])
     const cacheRaw = nullableCount(round.cachedTokens) ?? nullableCount(round.cacheReadTokens)
     entries.push({
       id: baseId + '#' + index,
-      altIds: usageAltIds(usage).map(id => id + '#' + index),
+      altIds: [...usageAltIds(usage), ...extraAltIds].map(id => id + '#' + index),
       assistantId,
       channelKey,
       channel: vendor || unknownChannel,
@@ -125,16 +125,21 @@ export function ledgerEntriesFromConversations(assistantId, conversations, vendo
   return entries
 }
 
-// mediaUsage 是追加型列表：存量无 id 时用下标作 id（只追加不重排，稳定）；
-// 新记录在 recordMediaUsage 时就写入 ledgerId。
+// mediaUsage 存量无 id 行用内容+同内容序号稳定 id（与盖章/恢复
+// 同口径，usageLedger.mediaRowLedgerIds），旧下标/旧盖章形态作
+// altIds：折算→盖章→再折算、恢复换位再折算都不双计。
 export function ledgerEntriesFromMedia(assistantId, rows, vendors = []) {
   const vendorNames = vendors instanceof Map ? vendors : new Map((vendors || []).map(v => [v.id, v.name]))
   const entries = []
+  const contentCounts = new Map()
   ;(rows || []).forEach((row, index) => {
-    const usage = row?.usage
-    if (!usage) return
-    entries.push(...ledgerEntriesFromUsage(assistantId, usage,
-      usageBaseId(usage, 'media:' + assistantId + ':' + index), vendorNames))
+    const usage = row?.usage && typeof row.usage === 'object' ? row.usage : row
+    const key = mediaRowContentKey(row)
+    const occurrence = contentCounts.get(key) || 0
+    if (key) contentCounts.set(key, occurrence + 1)
+    if (!usage || typeof usage !== 'object') return
+    const { baseId, altIds } = mediaRowLedgerIds(assistantId, row, index, occurrence)
+    entries.push(...ledgerEntriesFromUsage(assistantId, usage, baseId, vendorNames, altIds))
   })
   return entries
 }
@@ -311,8 +316,14 @@ export function ingestTokenEntries(ledger, entries, sharedSeen) {
     if (!entry?.id || !entry.assistantId) continue
     const hash = ledgerRecordHash(entry.id)
     const altHashes = (entry.altIds || []).map(id => ledgerRecordHash(id))
-    if (seen.has(hash) || altHashes.some(h => seen.has(h))) continue
     const day = entryDayOf(entry)
+    if (seen.has(hash) || altHashes.some(h => seen.has(h))) {
+      // 同一条的旧形态 id 已入账：把新形态 id 一并登记，之后下标
+      // 漂移/盖章换形态再折算仍认得出，不双加。
+      if (!seen.has(hash)) seen.set(hash, day ? hash + '@' + day : hash)
+      for (const h of altHashes) if (!seen.has(h)) seen.set(h, day ? h + '@' + day : h)
+      continue
+    }
     // 已淘汰区间：cutoff 日及更早视为此前已入账，不重扫双加。
     if (day && ledger.seenCutoffDay && day <= ledger.seenCutoffDay) continue
     seen.set(hash, day ? hash + '@' + day : hash)
@@ -350,7 +361,8 @@ export function ingestTokenEntries(ledger, entries, sharedSeen) {
     row.totalTokens += (entry.promptTokens || 0) + (entry.completionTokens || 0)
     if (entry.at > row.lastAt) row.lastAt = entry.at
   }
-  if (added && !sharedSeen) { ledger.seen = [...seen.values()]; pruneTokenLedgerSeen(ledger) }
+  // alt 登记也算 seen 变化要落盘，否则下标漂移后旧形态认不出。
+  if (!sharedSeen && (added || seen.size !== (ledger.seen || []).length)) { ledger.seen = [...seen.values()]; pruneTokenLedgerSeen(ledger) }
   return added
 }
 
@@ -373,10 +385,11 @@ export function recordTokenLedgerUsage(storage, assistantId, usage, fallbackId =
       try { recordError(storage, Error('Token 账本损坏，用量未入账（原文已保留）'), { source: '用量记账' }) } catch { /* ignore */ }
       return 0
     }
+    const seenBefore = (ledger.seen || []).length
     const added = ingestTokenEntries(ledger, entries)
-    if (added) {
+    if (added || (ledger.seen || []).length !== seenBefore) {
       scheduleLedgerFlush(storage)
-      dispatchLedgerChanged(assistantId)
+      if (added) dispatchLedgerChanged(assistantId)
     }
     return added
   } catch (error) {
@@ -393,6 +406,7 @@ export function foldTokenLedgerStock(storage, { conversationsByAssistant = {}, m
   const ledger = loadTokenLedger(storage)
   if (ledger.corrupt) return { ledger, added: 0, corrupt: true }
   const seen = seenMapOf(ledger)
+  const seenSizeBefore = seen.size
   let added = 0
   const assistants = new Set([
     ...Object.keys(conversationsByAssistant),
@@ -410,13 +424,14 @@ export function foldTokenLedgerStock(storage, { conversationsByAssistant = {}, m
         usageBaseId(message.usage, 'run:' + (message.runId || 'unknown')), vendors), seen)
     }
   }
-  if (added) ledger.seen = [...seen.values()]
+  const seenGrew = seen.size !== seenSizeBefore
+  if (added || seenGrew) ledger.seen = [...seen.values()]
   const pruned = pruneTokenLedgerSeen(ledger)
   const firstMigration = !ledger.migratedAt
   if (firstMigration) ledger.migratedAt = new Date().toISOString()
   // 31：无新增不写盘。旧实现每次打开 Token 页都全量 stringify +
   // 同步写数百 KB，哪怕一条没加。
-  if (added || firstMigration || pruned) saveTokenLedger(storage, ledger)
+  if (added || seenGrew || firstMigration || pruned) saveTokenLedger(storage, ledger)
   if (added && notify) dispatchLedgerChanged('')
   return { ledger, added }
 }
@@ -429,6 +444,7 @@ export async function foldTokenLedgerStockAsync(storage, sources = {}, yieldFn) 
   const ledger = loadTokenLedger(storage)
   if (ledger.corrupt) return { ledger, added: 0, corrupt: true }
   const seen = seenMapOf(ledger)
+  const seenSizeBefore = seen.size
   const vendorNames = vendors instanceof Map ? vendors : new Map((vendors || []).map(v => [v.id, v.name]))
   let added = 0
   let scanned = 0
@@ -460,11 +476,12 @@ export async function foldTokenLedgerStockAsync(storage, sources = {}, yieldFn) 
     }
     await give()
   }
-  if (added) ledger.seen = [...seen.values()]
+  const seenGrew = seen.size !== seenSizeBefore
+  if (added || seenGrew) ledger.seen = [...seen.values()]
   const pruned = pruneTokenLedgerSeen(ledger)
   const firstMigration = !ledger.migratedAt
   if (firstMigration) ledger.migratedAt = new Date().toISOString()
-  if (added || firstMigration || pruned) saveTokenLedger(storage, ledger)
+  if (added || seenGrew || firstMigration || pruned) saveTokenLedger(storage, ledger)
   if (added && notify) dispatchLedgerChanged('')
   return { ledger, added }
 }

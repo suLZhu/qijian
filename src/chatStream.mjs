@@ -86,6 +86,10 @@ export async function readChatStream(response,{onDelta,onChunk}={}){
   const usageObserver=streamUsageObservers.get(response)
   streamUsageObservers.delete(response)
   let usage={}
+  // 流是否完整走完（账侧复扫 P1-4）：中途断/报错/abort 时用量回调
+  // 必须带 ok:false，此前 finally 无条件回调、辅助侧写死成功，
+  // 流断被记成成功调用。finish 后关流宽限走正常返回，算成功。
+  let streamOk=false
   try {
   const contentCleanup=createStreamCleanup()
   const reasoningCleanup=createStreamCleanup()
@@ -183,8 +187,9 @@ export async function readChatStream(response,{onDelta,onChunk}={}){
     onDelta?.({content,reasoning,contentDelta:contentTail,reasoningDelta:reasoningTail})
   }
   const toolCalls=Object.keys(calls).map(k=>calls[Number(k)]).filter(c=>c.id&&c.function.name)
+  streamOk=true
   return {content,reasoning,toolCalls,finishReason}
   } finally {
-    try{usageObserver?.(usage)}catch{/* 用量落盘不影响回复 */}
+    try{usageObserver?.(usage,{ok:streamOk})}catch{/* 用量落盘不影响回复 */}
   }
 }

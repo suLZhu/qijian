@@ -4,7 +4,7 @@ import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react'
 import type {Vendor} from './vendors.mjs'
 import {orderedKeys} from './vendors.mjs'
 import {SoftSelect} from './SoftSelect'
-import {recordMediaUsage,usageSite} from './usageLedger.mjs'
+import {recordVoiceAttempt,httpStatusFromError} from './usageLedger.mjs'
 import {SPEECH_COMPATIBLE_PRESETS,DEFAULT_ELEVENLABS_MODEL,ELEVENLABS_ENDPOINT,ELEVENLABS_MODELS,elevenLabsSupportsSpeed,availableSpeechVoices,normalizeSpeechEndpoint,readAssistantSpeechKey,readAssistantSpeechSettings,saveAssistantSpeechSettings,speechVoiceId,speechVoiceScope,synthesizeConfiguredSpeech,generatedVoiceFile,withSpeechVoiceId,speechModelOptions,speechVendorUsable,type SpeechSettings} from './speechProtocol.mjs'
 import {VoiceMessage} from './VoiceMessage'
 import {readClipboardText} from './nativeSystem.mjs'
@@ -90,15 +90,18 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
     let timedOut=false
     const timer=setTimeout(()=>{timedOut=true;controller.abort()},45000)
     setBusy(true);setResult('');setNotice('正在生成试听…')
+    // 试测成功失败都入账（账侧复扫 P1-5）：真发出才记，没发出不虚记。
+    let attempt:any=null
     try{
-      const speechResult=await synthesizeConfiguredSpeech({assistantId,vendors,settings:draft,apiKey:independent?key:undefined,text:sample,signal:controller.signal})
-      const {audio,model,vendorId,vendor}=speechResult
-      if(assistantId)try{recordMediaUsage(localStorage,assistantId,{at:new Date().toISOString(),model,vendorId,vendor,site:speechResult.endpoint?usageSite(speechResult.endpoint):'',subscription:false,sourceType:speechResult.sourceType,kind:'voice',ok:true,trial:true})}catch{}
+      const speechResult=await synthesizeConfiguredSpeech({assistantId,vendors,settings:draft,apiKey:independent?key:undefined,text:sample,signal:controller.signal,onAttempt:(info:any)=>{attempt=info}})
+      const {audio}=speechResult
+      if(assistantId)try{recordVoiceAttempt(localStorage,assistantId,speechResult,{ok:true,trial:true})}catch{}
       const file=await generatedVoiceFile(audio)
       controller.signal.throwIfAborted()
       setResult(URL.createObjectURL(file))
       setNotice('试听已生成；若未自动播放，可点语音条。试听不会保存配置。')
     }catch(error){
+      if(assistantId&&attempt)try{recordVoiceAttempt(localStorage,assistantId,attempt,{ok:false,trial:true,status:httpStatusFromError(error)})}catch{}
       if(controller.signal.aborted&&!timedOut)setNotice('已停止等待，已发出的请求可能仍在执行')
       else if(timedOut||(error instanceof Error&&/timeout|超时/iu.test(error.message)))setNotice('语音请求超时，请重试')
       else if(error instanceof TypeError)setNotice('无法连接语音服务，请检查网络和接口地址')

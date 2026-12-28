@@ -33,3 +33,10 @@ export declare function readMediaUsage(storage: Storage, person: string): unknow
 export declare function recordMediaUsage(storage: Storage, person: string, usage: unknown): boolean
 export declare function mediaUsageKey(person: string): string
 export declare function readMediaUsageState(storage: Storage, person: string): { rows: unknown[]; corrupt: boolean; corruptBackupKey?: string }
+export declare function mediaRowContentKey(row: unknown): string
+export declare function legacyMediaLedgerId(row: unknown, occurrence?: number): string
+export declare function mediaRowLedgerIds(assistantId: string, row: unknown, index: number, occurrence?: number): { baseId: string; altIds: string[] }
+export declare function mergeMediaUsageRows(currentRows: unknown[], incomingRows: unknown[]): unknown[]
+export declare function recordVoiceAttempt(storage: Storage, person: string, attempt: { model?: string; vendorId?: string; vendor?: string; endpoint?: string; site?: string; sourceType?: string }, options: { ok: boolean; trial?: boolean; status?: number; at?: string }): boolean
+export declare function httpStatusFromError(error: unknown): number | undefined
+export declare function failedChatUsage(input: { rounds?: LedgerRound[]; attempted?: LedgerRound | null; attemptSent?: boolean; agentId?: string; at?: string; ledgerId?: string }): (Record<string, unknown> & { rounds: LedgerRound[]; failed: boolean }) | undefined
