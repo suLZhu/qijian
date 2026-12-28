@@ -22,6 +22,7 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
 import {requestIncomingAssistantCall} from '/src/phoneCallEvents.ts'
+import {configurePulse} from '/src/autonomyPulse.mjs'
 import {readPhoneCallHistory} from '/src/phoneCallHistory.mjs'
 const q=s=>document.querySelector(s)
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
@@ -33,6 +34,7 @@ Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:noWebMic
 const root=createRoot(q('#app'))
 const turns=[]
 try{
+ configurePulse('a',{enabled:true,allowCalls:true})
  const cv=document.createElement('canvas');cv.width=cv.height=96
  const c=cv.getContext('2d');c.fillStyle='#832323';c.fillRect(0,0,96,96)
  const img=cv.toDataURL('image/png')

@@ -1,4 +1,8 @@
 import {NIGHT_WHITE_THEME_ID,loadBuiltInNightWhite} from './builtinNightWhite'
+import {DEFAULT_THEME,THEMES} from './theme'
+
+export const FLOWER_THEME_ID='flower-notes'
+export const FLOWER_THEME=THEMES.find(theme=>theme.id===DEFAULT_THEME.theme)!
 
 export const CRAYON_THEME_ID='qijian-crayon-childbook'
 export const PIG_CLAW_THEME_ID='qijian-pig-claw'

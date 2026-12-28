@@ -12,7 +12,7 @@ const TZ = 'Asia/Shanghai'
 
 
 test('A5 账本/mediaUsage 损坏保留原文禁止写回', async () => {
-  const { loadTokenLedger, saveTokenLedger, recordTokenLedgerUsage, foldTokenLedgerStock, TOKEN_LEDGER_KEY } = await import('../src/tokenLedger.mjs')
+  const { loadTokenLedger, saveTokenLedger, recordTokenLedgerUsage, foldTokenLedgerStockAsync, TOKEN_LEDGER_KEY } = await import('../src/tokenLedger.mjs')
   const { readMediaUsageState, recordMediaUsage, mediaUsageKey } = await import('../src/usageLedger.mjs')
   const store = fakeStorage()
   store.setItem(TOKEN_LEDGER_KEY, '{损坏的账本')
@@ -23,7 +23,7 @@ test('A5 账本/mediaUsage 损坏保留原文禁止写回', async () => {
   assert.throws(() => saveTokenLedger(store, { version: 1, migratedAt: '', rows: {}, seen: [] }), /损坏/)
   assert.equal(store.getItem(TOKEN_LEDGER_KEY), '{损坏的账本', '原文未被覆盖')
   assert.equal(recordTokenLedgerUsage(store, 'yan', { model: 'm', promptTokens: 10, completionTokens: 5 }), 0)
-  assert.equal(foldTokenLedgerStock(store, {}).corrupt, true)
+  assert.equal((await foldTokenLedgerStockAsync(store, {})).corrupt, true)
   assert.equal(store.getItem(TOKEN_LEDGER_KEY), '{损坏的账本')
 
   const store2 = fakeStorage()

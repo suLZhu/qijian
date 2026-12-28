@@ -114,7 +114,7 @@ test('接线：助手工具、哨兵执行、追问投递、卡片 UI', () => {
   assert.match(app, /dueLifeWorkflows\(target,Date\.now\(\),localStorage,\{lastUserAt:/)
   assert.match(app, /claimLifeWorkflow\(target,wf\.id,Date\.now\(\),localStorage,\{requireReceipt:true\}\)/)
   assert.match(app, /finishLifeWorkflow\(target,wf\.id/)
-  assert.match(app, /followCandidateFor\(target,conversation\.messages\)/)
+  assert.match(app, /followTargetFor\(target\)/)
   assert.match(app, /recordFollowup\(target,candidate\.messageId\)/)
   assert.doesNotMatch(app, /taskDetails:'追问/,'追问投递不带标记细线')
   const panel = readFileSync(new URL('../src/WorkflowPanel.tsx', import.meta.url), 'utf8')

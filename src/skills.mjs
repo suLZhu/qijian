@@ -29,7 +29,7 @@ export function normalizeTriggers(raw) {
 export function normalizeSkill(raw) {
   const x = raw && typeof raw === 'object' ? raw : {}
   return {
-    id: String(x.id || ''),
+    id: String(x.id || '').trim(),
     name: String(x.name || '').trim().slice(0, 100),
     description: String(x.description || '').trim().slice(0, 300),
     instructions: String(x.instructions || '').trim().slice(0, 20000),
@@ -40,7 +40,18 @@ export function normalizeSkill(raw) {
 }
 
 export function normalizeSkills(list) {
-  return (Array.isArray(list) ? list : []).map(normalizeSkill).filter((s) => s.name && s.instructions)
+  const rows = (Array.isArray(list) ? list : []).map(normalizeSkill).filter((s) => s.name && s.instructions)
+  // 老条目可能没有 id，甚至重复 id；读取、目录和写回共用稳定且唯一的身份。
+  // 保留所有原有非空 id，缺失/后出现的重复 id 才补位，首次保存后自然持久化。
+  const reserved = new Set(rows.map(s => s.id).filter(Boolean))
+  const seen = new Set()
+  return rows.map((s, index) => {
+    if (s.id && !seen.has(s.id)) { seen.add(s.id); return s }
+    let id = 'legacy-skill-' + index
+    while (reserved.has(id) || seen.has(id)) id += '-'
+    seen.add(id)
+    return { ...s, id }
+  })
 }
 
 // 形状校验（rescan P1-1）：存成对象/标量算损坏，原文保留，不再
@@ -174,9 +185,10 @@ const publicSkill = (s, { full = false } = {}) => ({
 function findSkill(skills, args) {
   const id = String(args?.id || '').trim()
   const name = String(args?.name || '').trim()
-  const found = (id && skills.find(s => s.id === id))
-    || (name && skills.find(s => s.name === name))
-    || (name && skills.find(s => s.name.toLowerCase() === name.toLowerCase()))
+  const matches = id ? skills.filter(s => s.id === id) : name
+    ? skills.filter(s => s.name.toLowerCase() === name.toLowerCase()) : []
+  if (matches.length > 1) throw Error('技能名称不唯一，请用 ID')
+  const found = matches[0]
   if (!found) throw Error('找不到技能' + (id || name ? '「' + clip(id || name, 60) + '」' : '') + '，先 skill_list 看有哪些')
   return found
 }

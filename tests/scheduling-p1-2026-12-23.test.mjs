@@ -159,7 +159,7 @@ test('整轮守卫：查岗/暂缓追问不跌落整轮，忙不消费检查点�
   const busyBranch = app.slice(app.indexOf("summary:'本轮没有可用会话或助手正在聊天'") - 400,
     app.indexOf("summary:'本轮没有可用会话或助手正在聊天'") + 200)
   assert.ok(!busyBranch.includes('failCheckpoint'), '忙/无会话是暂缓，不消费重试预算')
-  assert.ok(app.includes('followupEffectiveNextAt(followCandidateFor(id,fc.messages),proactiveGate(id),now)'),
+  assert.ok(app.includes('followupEffectiveNextAt(followTargetFor(id),proactiveGate(id),now)'),
     '调度 arm 用追问有效时刻')
   assert.ok(app.includes('earliest<=now?15000:15000'), '逾期 arm 15 秒内补跑，不干等 5 分钟')
   assert.ok(app.includes('earliestDue<=now?now+300000:now+1000'), '原生闹钟逾期暂缓不 60 秒循环')

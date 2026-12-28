@@ -2,16 +2,15 @@ import {Capacitor} from '@capacitor/core'
 import {launcherVariantForTheme} from './themeLauncher.mjs'
 import {UiRange} from './UiRange'
 import { useEffect, useRef, useState } from 'react'
-import { DEFAULT_THEME, THEMES, type ThemePrefs } from './theme'
+import { DEFAULT_THEME, type ThemePrefs } from './theme'
 import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThemePack, setActivePack, upsertThemePack, applyPackVars, warmThemePackAssets, type ThemePack } from './themePack.mjs'
 import './ThemeSettings.css'
-import {BUILTIN_THEME_PACKS,builtInThemePack,legacyExportedPack} from './builtinThemes'
+import {BUILTIN_THEME_PACKS,builtInThemePack,legacyExportedPack,FLOWER_THEME} from './builtinThemes'
 import { IconTrash } from './icons'
 import { confirmDialog } from './uiDialog'
 import { ENABLE_THEME_SKINS } from './plainBase'
 
 // 花笺是程序内置外观，不计入导入包，不会被同名包覆盖或删除。
-const flowerNotes=THEMES.find(theme=>theme.id===DEFAULT_THEME.theme)!
 export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange: (v: ThemePrefs) => void }) {
   const [packs, setPacks] = useState<ThemePack[]>(() => loadThemePacks())
   const [activeId, setActiveId] = useState<string>(() => getActivePackId())
@@ -19,6 +18,11 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
   const [notice, setNotice] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const selection = useRef(0)
+  useEffect(()=>{
+    const on=()=>{selection.current++;setActiveId(getActivePackId());setPacks(loadThemePacks())}
+    window.addEventListener('aihome:theme-pack',on)
+    return ()=>window.removeEventListener('aihome:theme-pack',on)
+  },[])
 
   // 224：进主题页就空闲预载内置包（蜡笔/电台 zip 解包+图片转 data URL
   // 不压在点击上），点切换时直接应用。失败静默，点击时照常重试报错。
@@ -44,8 +48,8 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
   const applyPack = (pack: ThemePack | null, resetPreferences=false) => {
     selection.current++
     // 211 素胚模式：选择照常记录保存，皮肤注入旁路暂存，不丢数据。
+    try{setActivePack(pack ? pack.id : '')}catch(error){setError(error instanceof Error?error.message:'主题选择保存失败');return false}
     if(ENABLE_THEME_SKINS)applyPackVars(pack)
-    setActivePack(pack ? pack.id : '')
     window.dispatchEvent(new Event('aihome:theme-pack'))
     setActiveId(pack ? pack.id : '')
     if (!pack) {
@@ -56,6 +60,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
     const androidRadio = Capacitor.getPlatform()==='android' && launcherVariantForTheme(pack?.id)==='radio'
     setNotice(androidRadio ? note+'。回到安卓桌面后会尝试刷新图标。' : note)
     window.setTimeout(() => setNotice(''), androidRadio ? 3200 : 1800)
+    return true
   }
 
   const importPack = async (file: File | undefined) => {
@@ -70,7 +75,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
       }
       const next = upsertThemePack(pack)
       setPacks(next)
-      applyPack(pack)
+      if(!applyPack(pack))return
       setNotice(ENABLE_THEME_SKINS?`已导入并应用「${pack.name}」`:`已导入并暂存「${pack.name}」，皮肤层恢复后生效`)
     } catch (e: any) {
       setError(e?.message || '导入失败，请检查 JSON。')
@@ -94,8 +99,8 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
       <div className="theme-pack-list">
         <div className={'theme-pack-row theme-pack-builtin'+(builtInActive?' active':'')}>
           <button type="button" className="theme-pack-main" aria-pressed={builtInActive} onClick={()=>applyPack(null)}>
-            <span className="theme-pack-swatches" aria-hidden="true">{flowerNotes.swatches.map(color=><i key={color} style={{background:color}}/>)}</span>
-            <span className="theme-pack-text"><b>{flowerNotes.name}</b><small>内置默认主题</small></span>
+            <span className="theme-pack-swatches" aria-hidden="true">{FLOWER_THEME.swatches.map(color=><i key={color} style={{background:color}}/>)}</span>
+            <span className="theme-pack-text"><b>{FLOWER_THEME.name}</b><small>内置默认主题</small></span>
             <span className="theme-pack-state">{builtInActive?'使用中':'应用'}</span>
           </button>
         </div>

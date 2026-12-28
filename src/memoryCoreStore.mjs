@@ -1,10 +1,11 @@
 // 记忆 core 存储层：唯一源的读写、损坏守卫、旧管线全量迁移与清理。
 // 整包 localStorage 只解析一次（raw 串缓存），写时容量上限+墓碑 scrub。
 import { normalizeIdentityCard, normalizeMemoryState, migrateIdentityFromUserSettings,
-  mergeIdentityCards, migrateLegacyToCore, enforceCoreCaps, scrubDestroyed,
+  mergeIdentityCards, mergeCoreStates, migrateLegacyToCore, enforceCoreCaps, scrubDestroyed,
   collectLegacyMemoryEntries, parseStructuredJsonText,
   summariesFromLegacyMidTerm, traitsFromLegacyProfile } from './memoryCore.mjs'
-import { centralSet, centralRemove } from './centralWriteGate.mjs'
+import { centralSet, centralRemove, centralAssertNoLeftover } from './centralWriteGate.mjs'
+import { readVectorConfig, writeVectorConfig, vectorConfigKey, validVectorConfigShape } from './vectorRecall.mjs'
 import { preserveCorruptRawDetailed } from './corruptBackup.mjs'
 import { recordUserNotice } from './safeMode.mjs'
 
@@ -101,6 +102,35 @@ export function saveCoreState(person, state, storage) {
   const value = enforceCoreCaps(scrubDestroyed(state))
   writeGuarded(storage, coreKey(person), value, validCoreShape)
   return value
+}
+// 本地快照中的 core / 身份卡只是历史兼容投影。先将这份可能是唯一
+// 存量的内容合并入唯一源并逐字回读，再允许本地快照移除字段。
+// 失败时抛错保留原快照；云端仍使用原有完整投影协议。
+export function convergeLocalMemorySnapshot(snapshot, storage) {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return snapshot
+  if (!Object.hasOwn(snapshot,'memoryCore') && !Object.hasOwn(snapshot,'identityCard')) return snapshot
+  const store = storageOf(storage)
+  if (!store) throw new Error('记忆迁移失败：本地存储不可用')
+  const { memoryCore, identityCard, ...rest } = snapshot
+  const map = typeof memoryCore === 'string' ? parseStructuredJsonText(memoryCore) : memoryCore
+  const card = typeof identityCard === 'string' ? parseStructuredJsonText(identityCard) : identityCard
+  if (memoryCore !== undefined && memoryCore !== null && (!map || typeof map !== 'object' || Array.isArray(map))) throw new Error('本地快照记忆形状无法解析，原快照保留')
+  if (identityCard !== undefined && identityCard !== null && !validIdentityShape(card)) throw new Error('本地快照身份卡形状无法解析，原快照保留')
+  const cores = Object.entries(map || {}).map(([person, raw]) => {
+    const parsed = typeof raw === 'string' ? parseStructuredJsonText(raw) : raw
+    if (!person || !validCoreShape(parsed)) throw new Error('本地快照记忆条目形状无法解析，原快照保留')
+    const normalized=normalizeMemoryState(parsed)
+    for(const field of ['records','notes','unresolved','threads'])if(parsed[field]?.length!==undefined&&normalized[field].length!==parsed[field].length)throw new Error('本地快照存在未识别记忆行，原快照保留')
+    for(const tomb of parsed.tombstones||[])if(!normalizeMemoryState({tombstones:[tomb]}).tombstones.length)throw new Error('本地快照存在未识别墓碑，原快照保留')
+    return [person, parsed]
+  })
+  if(card){const current=readIdentityCard(store),next=mergeIdentityCards(current,card).card
+    if(JSON.stringify(next)!==JSON.stringify(current)||store.getItem(IDENTITY_KEY)===null)saveIdentityCard(next,store)}
+  for(const [person, raw] of cores){
+    const current=readCoreState(person,store),next=mergeCoreStates(current,raw)
+    if(JSON.stringify(next)!==JSON.stringify(current)||store.getItem(coreKey(person))===null)saveCoreState(person,next,store)
+  }
+  return rest
 }
 export const isCoreCorrupt = (person, storage) => storedValueCorrupt(storage, coreKey(person), validCoreShape)
 export const isIdentityCorrupt = (storage) => storedValueCorrupt(storage, IDENTITY_KEY, validIdentityShape)
@@ -300,7 +330,7 @@ function legacyLocalHarvest(store, knownPeople = []) {
   }
   return { buckets, problems }
 }
-const LEGACY_IDB_TABLES = ['items', 'userProfiles', 'assistantProfiles', 'procedures', 'memoryRelations', 'memoryControls']
+const LEGACY_IDB_TABLES = ['records', 'items', 'userProfiles', 'assistantProfiles', 'procedures', 'memoryRelations', 'memoryControls']
 async function readLegacyIdb(db) {
   if (!db) return null
   const names = LEGACY_IDB_TABLES.filter(n => db.objectStoreNames.contains(n))
@@ -322,7 +352,7 @@ async function readLegacyIdb(db) {
         for (const row of rows) {
           if (!row || typeof row !== 'object') continue
           const owner = ownerOf(row)
-          if (name === 'items') bucket(owner).entries.push(row)
+          if (name === 'items' || name === 'records') bucket(owner).entries.push(row)
           else if (name === 'memoryRelations') bucket(owner).relations.push(row)
           else if (name === 'memoryControls') {
             if (String(row.id || '').startsWith('destroyed:'))
@@ -344,16 +374,28 @@ async function readLegacyIdb(db) {
 }
 // 选择性删已迁行：memoryControls 只删 destroyed: 行，其余表删已读行；
 // 构造不出主键的行保留并报告，不整表 clear。
-async function clearLegacyIdb(db, legacy) {
+async function clearLegacyIdb(db, legacy, storage) {
   if (!db || !legacy) return { retained: 0 }
   const names = LEGACY_IDB_TABLES.filter(n => db.objectStoreNames.contains(n) && (legacy.rowsByTable[n] || []).length)
   if (!names.length) return { retained: 0 }
   let retained = 0
+  // v1 records 原表一度只复制未清；必须逐条确认当前 core 里有来源 ID
+  // 或对应墓碑再删，不能把任何形态异常/未归属的旧条目整表清空。
+  const checked = new Map()
+  for (const row of legacy.rowsByTable.records || []) {
+    const owner = ownerOf(row)
+    if (!checked.has(owner)) {
+      const state = readCoreState(owner, storage)
+      checked.set(owner, new Set([...state.records.map(r => r.legacyId), ...state.tombstones.map(t => t.legacyId)].filter(Boolean)))
+    }
+  }
+  centralAssertNoLeftover(storage, '清理已迁移旧记忆表')
   await new Promise((resolve, reject) => {
     const tx = db.transaction(names, 'readwrite')
     for (const name of names) {
       const store = tx.objectStore(name)
       for (const row of legacy.rowsByTable[name] || []) {
+        if (name === 'records' && (!row?.id || !checked.get(ownerOf(row))?.has(String(row.id)))) { retained++; continue }
         if (name === 'memoryControls' && !String(row?.id || '').startsWith('destroyed:')) { retained++; continue }
         const keyPath = store.keyPath
         const key = Array.isArray(keyPath) ? keyPath.map(field => row?.[field]) : row?.[keyPath]
@@ -366,7 +408,7 @@ async function clearLegacyIdb(db, legacy) {
   })
   return { retained }
 }
-const LEGACY_LOCAL_PREFIXES = ['ai-home.midTermMemory.', 'ai-home.profileTraits.', 'ai-home.memoryAuto', 'ai-home.memoryModels',
+const LEGACY_LOCAL_PREFIXES = ['ai-home.midTermMemory.', 'ai-home.profileTraits.', 'ai-home.memoryAuto',
   'ai-home.destroyedIntercept.', 'ai-home.injectionCooldown', 'ai-home.vectorFullSync.', 'ai-home.repeatedMentionScan.',
   'ai-home.memoryDebug.', 'ai-home.latentWindow.']
 function clearLegacyLocal(store, migratedPeople, problemKeys) {
@@ -392,6 +434,29 @@ function clearLegacyLocal(store, migratedPeople, problemKeys) {
     if (clear) { try { centralRemove(store, key) } catch { /* 下次再清 */ } }
   }
 }
+// 向量配置在迁移前还是旧 memoryModels 的有效开关，不可算死键清掉。
+// 独立新配置（尤其主动关闭）优先，落盘+回读验证后才清旧键。
+function migrateLegacyVectorConfigs(store) {
+  const prefix = 'ai-home.memoryModels.'
+  const keys = []
+  for (let i = 0; i < (store?.length || 0); i++) { const k = store.key(i); if (k?.startsWith(prefix)) keys.push(k) }
+  const problems = []
+  for (const key of keys) {
+    const person = key.slice(prefix.length)
+    try {
+      const old = JSON.parse(store.getItem(key) || 'null')
+      if (!old?.embed?.model) continue // 不识别的旧格式保留，不擅删
+      const nextKey = vectorConfigKey(person), raw = store.getItem(nextKey)
+      if (raw !== null && !validVectorConfigShape(JSON.parse(raw))) throw new Error('现行配置损坏')
+      if (raw === null) {
+        const config = writeVectorConfig(person, readVectorConfig(person, store), store)
+        if (store.getItem(nextKey) !== JSON.stringify(config)) throw new Error('向量设置回读失败')
+      }
+      centralRemove(store, key)
+    } catch { problems.push({key, reason:'向量配置未确认迁移，旧键保留'}) }
+  }
+  return problems
+}
 const bucketHasData = b => !!(b && (b.entries.length || b.summaries.length || b.traits.length ||
   b.relations.length || b.tombstones.length || b.destroyedPrints.length))
 // 全量迁移：幂等（legacyId/同文去重）。全部落 core 并回读校验后才
@@ -406,6 +471,7 @@ export async function migrateLegacyMemoryOnce(people, { storage, db, openDb } = 
     legacy = await readLegacyIdb(idbHandle)
   } catch (error) { idbError = error instanceof Error ? error.message : String(error) }
   const local = legacyLocalHarvest(store, knownPeople)
+  local.problems.push(...migrateLegacyVectorConfigs(store))
   const buckets = new Map()
   const mergeBucket = (person, b) => {
     if (!buckets.has(person)) buckets.set(person, emptyBucket())
@@ -456,7 +522,7 @@ export async function migrateLegacyMemoryOnce(people, { storage, db, openDb } = 
   }
   let retained = legacy?.retainedControls || 0
   if (anyLegacy) {
-    const cleared = await clearLegacyIdb(idbHandle, legacy)
+    const cleared = await clearLegacyIdb(idbHandle, legacy, store)
     retained += cleared.retained
     clearLegacyLocal(store, migratedPeople, new Set(local.problems.map(p => p.key)))
   }

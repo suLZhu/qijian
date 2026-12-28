@@ -298,3 +298,25 @@ test('P1-7 引用数全、删空聚合不悬空、本地引用清理保留其余
   const image = JSON.parse(storage.getItem('ai-home.media.image.yan'))
   assert.equal(image.aggregateId, '', '生图聚合引用清掉')
 })
+
+test('删除供应商清除未迁移旧线路及固定选择，旧引用不能借内联 Key 发送或复活', () => {
+  const state = normalizeRouteState({
+    routes: [
+      {id:'old', logicalId:'m1', vendorId:'v1', apiKey:'fake-inline', baseUrl:'https://a.example.com/v1', model:'m1'},
+      {id:'key-only', logicalId:'m2', keyId:'k1', apiKey:'fake-inline', baseUrl:'https://a.example.com/v1',model:'m2'},
+      {id:'independent',logicalId:'m3', apiKey:'fake-independent',baseUrl:'https://b.example.com/v1',model:'m3'}
+    ], active:{yan:'m1',shuo:'m2',other:'m3'}, fixed:{yan:'old',shuo:'key-only'}
+  })
+  assert.match(vendorReferenceList({vendor:vendor(),routes:state.routes}).join(' '),/待迁移旧线路/)
+  const next = pruneVendorFromAggregates(state,'v1',['k1'])
+  assert.deepEqual(next.state.routes.map(r=>r.id),['independent'])
+  assert.deepEqual(next.state.active,{other:'m3'})
+  assert.deepEqual(next.state.fixed,{})
+  assert.equal(routeRequestParams(state.routes[0],[],['fake-fallback']),null)
+  assert.equal(routeRequestParams(state.routes[1],[],['fake-fallback']),null)
+  assert.ok(routeRequestParams(state.routes[2],[]))
+  const migrated = migrateLegacyRoutes(state,[],makeId)
+  assert.equal(migrated.migrated,1,'仅真正独立的旧线路可迁入新供应商')
+  assert.equal(migrated.vendors.length,1)
+  assert.deepEqual(migrated.state.routes.map(r=>r.id),['old','key-only'])
+})

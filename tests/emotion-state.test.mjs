@@ -118,3 +118,21 @@ test('迟到标注只能匹配原始有效回复，编辑、重新生成和虚�
   assert.equal(isCurrentEmotionReply([{id:'s',messages:[{...reply,nonFactual:true}]}],'s','r','新回复'),false)
   assert.equal(isCurrentEmotionReply(conversations,'other','r','新回复'),false)
 })
+
+test('统一回合情绪：已投递群聊、自主、纯语音使用同一助手状态；未投递不写', async()=>{
+  const {recordReplyEmotion,emotionReplyText,isCurrentEmotionReply}=await import('../src/emotionStore.mjs')
+  const assistantId='delivery-mood'
+  const voice={type:'audio/webm',voiceTranscript:'我很开心！'}
+  const text=emotionReplyText('',[voice])
+  assert.equal(text,'我很开心！')
+  assert.equal(isCurrentEmotionReply([{id:'voice',messages:[{role:'assistant',id:'m',content:'',attachments:[voice]}]}],'voice','m',text),true)
+  assert.equal(await recordReplyEmotion({assistantId,sessionId:'voice',assistantMessageId:'m',text}),true)
+  assert.equal((await readLatestEmotion(assistantId)).primaryEmotion,'雀跃')
+  assert.equal(await recordReplyEmotion({assistantId,sessionId:'circle:g',assistantMessageId:'m2',text:'我很想你。'}),true)
+  assert.equal((await readLatestEmotion(assistantId)).primaryEmotion,'思念')
+  assert.equal(await recordReplyEmotion({assistantId,sessionId:'task',assistantMessageId:'m3',text:'我有点委屈。',isCurrent:()=>false}),false)
+  assert.equal((await readLatestEmotion(assistantId)).primaryEmotion,'思念')
+  assert.equal(await recordReplyEmotion({assistantId,sessionId:'task',assistantMessageId:'m3',text:'我有点委屈。'}),true)
+  assert.equal((await readLatestEmotion(assistantId)).primaryEmotion,'委屈')
+  assert.equal(await readLatestEmotion('unrelated-mood'),null)
+})

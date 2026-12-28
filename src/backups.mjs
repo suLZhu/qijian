@@ -6,7 +6,7 @@ import {FISH_KEY,FISH_PENDING_KEY,validFishState,validFishPending} from './fishp
 import { pulseOwnerFromStorageKey } from './autonomyPulse.mjs'
 import { PULSE_SURFACE_STORAGE_KEY } from './pulseSurfaces.mjs'
 import { RELAY_LEDGER_KEY, sanitizeRelayLedgerBackupValue } from './relayLedger.mjs'
-import { slimCategoryOfKey } from './backupSlim.mjs'
+import { slimCategoryOfKey, backupPolicyRows } from './backupSlim.mjs'
 
 export const BACKUP_APP = 'qijian'
 export const BACKUP_VERSION = 1
@@ -134,7 +134,8 @@ function cropSnapshotForKind(raw, kindId) {
   for (const field of Object.keys(fields)) if (Object.hasOwn(snapshot, field)) part[field] = snapshot[field]
   return Object.keys(part).length ? JSON.stringify(part) : null
 }
-const backupValue=(key,value)=>key==='ai-home.local.mcp'?dropLatentRows(value)
+const backupValue=(key,value)=>key==='ai-home.local.policies'?JSON.stringify(backupPolicyRows(value))
+  :key==='ai-home.local.mcp'?dropLatentRows(value)
   :key===RELAY_LEDGER_KEY?sanitizeRelayLedgerBackupValue(value):stripDeadBindingFields(key,value)
 
 // 名册组装的暂存键：收集时带上供 buildRoster 抽最小身份，抽完即删，
@@ -218,6 +219,7 @@ export const RESTORE_CORE_KEYS = Object.keys(CORE_RESTORE_KEYS)
 export function validateRestoreCoreKeys(local, { replace = false, slim = false } = {}) {
   if (!isPlainObject(local)) throw new Error('恢复数据格式无效，未修改本机数据')
   for (const [key, raw] of Object.entries(local)) {
+    if (key === 'ai-home.local.policies') backupPolicyRows(raw)
     if (key.startsWith('ai-home.companionCircle.chat.v1.')) {
       let value; try { value = JSON.parse(raw) } catch { value = null }
       if (!Array.isArray(value) || !value.every(row => isPlainObject(row) && typeof row.id === 'string' && typeof row.text === 'string'))
@@ -294,12 +296,15 @@ export function localKeysForRestore(payload, kindId) {
   const kind = backupKind(kindId)
   if (!kind) throw new Error('未知的恢复类型')
   if (!payload || payload.app !== BACKUP_APP || !payload.data || typeof payload.data !== 'object') throw new Error('不是栖间的备份文件')
+  const matches = key => payload.data.slim === 1 && !kind.exportDisabled
+    ? !excludedLocalKey(key) && slimCategoryOfKey(key) === kindId
+    : matchesKindKey(kind,key)
   if (payload.kind === kindId) {
     const source = payload.data.local && typeof payload.data.local === 'object' ? payload.data.local : {}
     // A category restore must never overwrite unrelated settings, even with a malformed file.
     if (kind.all) return sanitizeRestore(Object.fromEntries(Object.entries(source).filter(([key,value]) =>
       isWholeBackupKey(key) && typeof value === 'string')))
-    const out = Object.fromEntries(Object.entries(source).filter(([key,value]) => typeof value === 'string' && matchesKindKey(kind,key)))
+    const out = Object.fromEntries(Object.entries(source).filter(([key,value]) => typeof value === 'string' && matches(key)))
     const snapshotPart = cropSnapshotForKind(source['ai-home.local.state'], kindId)
     if (snapshotPart) out['ai-home.local.state'] = snapshotPart
     return sanitizeRestore(out)
@@ -307,7 +312,7 @@ export function localKeysForRestore(payload, kindId) {
   if (payload.kind === 'full' && kindId !== 'full') {
     const out = {}
     const local = payload.data.local && typeof payload.data.local === 'object' ? payload.data.local : {}
-    for (const [key, value] of Object.entries(local)) if (typeof value === 'string' && matchesKindKey(kind,key)) out[key] = value
+    for (const [key, value] of Object.entries(local)) if (typeof value === 'string' && matches(key)) out[key] = value
     const snapshotPart = cropSnapshotForKind(local['ai-home.local.state'], kindId)
     if (snapshotPart) out['ai-home.local.state'] = snapshotPart
     return sanitizeRestore(out)
@@ -326,7 +331,7 @@ export function cropBackupLocalToKind(local, kindId) {
   const out = {}
   for (const [key, value] of Object.entries(local)) {
     if (typeof value !== 'string') continue
-    if (matchesKindKey(kind,key) || ROSTER_SOURCE_KEYS.includes(key))
+    if ((!excludedLocalKey(key) && (slimCategoryOfKey(key) === kindId || (kind.exportDisabled && matchesKindKey(kind,key)))) || ROSTER_SOURCE_KEYS.includes(key))
       out[key] = backupValue(key, value)
   }
   const fields = SNAPSHOT_FIELDS_BY_KIND[kindId]

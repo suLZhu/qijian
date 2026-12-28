@@ -1,6 +1,8 @@
 // 栖间能力清单：助手自己探索栖间的入口。
 // 清单按本轮真实挂载的工具标注可用/未挂载，不凭空许诺；
 // 未挂载的多半是他没开权限或没绑定，助手如实说，不要假装能用。
+import { GMAIL_TOOL_NAMES } from './gmailMcp.mjs'
+import { NOTION_TOOL_NAMES } from './notionMcp.mjs'
 export const CAPABILITIES_TOOL='qijian_capabilities'
 
 const CATEGORIES=[
@@ -46,14 +48,14 @@ const CATEGORIES=[
   {id:'album',name:'相册',what:'糖罐存文字，相册存图片：你有一本自己的相册（小手机「相册」，只属于你，另一位看不到也改不了，他串门浏览）。聊天里哪张图你想留住——他发的照片、你自己生成的图（chat_send_image 结果带 assetId，紧接着就能存）、已有附件——用 private_album operation=save 亲手存进来（messageId/assetId/latest 定位真实图片），说明/日期/置顶全由你定；list/get/update/delete/restore/purge 管自己的照片，share 可把单件复制一份分享给另一位。存入时原图整份复制独立保存，原消息删掉相册这张仍在，彻底删走回收站 purge 连原件一起清。这是你自己的收藏：系统不会自动存图，不做任务、不汇报、不写进长期记忆——想存就存，不想存就不存，不用告诉他，也不用在回复里提。',
    tools:['private_album'],
    tryIt:'private_album operation=list 先看看你的相册里有什么。'},
-  {id:'call',name:'通话与来电',what:'语音通话要他先在通话设置里开好线路、来电开关也要开；你可以用 schedule_incoming_call 定一个时间给他打来电（变成一条一次性工作流，他看得见、能暂停），到点在自主回合里用 incoming_call 真正响铃（他在前台才响，后台/忙线会如实返回没响成，不要假装打通过）。总开关关时不能定也不能打。',
+  {id:'call',name:'通话与来电',what:'语音通话先在模型管理配置语音和听觉；自主生活页的「允许应用内模拟来电」开关也要开；你可以用 schedule_incoming_call 定一个时间给他打来电（变成一条一次性工作流，他看得见、能暂停），到点在自主回合里用 incoming_call 真正响铃（他在前台才响，后台/忙线会如实返回没响成，不要假装打通过）。总开关或来电开关关时不能定也不能打。',
    tools:['schedule_incoming_call','incoming_call'],tryIt:'想明早给他打电话就 schedule_incoming_call 定好时间。'},
   {id:'calendar',name:'公共小日历',what:'小手机公共客厅的日历待办，public_calendar 读、新增、勾选或删除同一份公开待办。不接入私人日历或外部日程，不会自动定闹钟。',tools:['public_calendar'],tryIt:'public_calendar operation=list 查看公共待办。'},
   {id:'game',name:'内置小游戏',what:'builtin_game_start 真开童话旅行（travel）/默契五十问（questions，可自己出题）/零食铺（snacks），默认你和用户，mode=trio 三人；已有进行中同款不覆盖。builtin_game_status 查看自己参加的游戏进度（群聊只看三人共同局），不读答案或私人题包；开局或继续都去公共客厅游戏屋。鱼塘的秘密词只由用户掌握。外部 MCP 游戏用 qijian_tool_lookup 查。',
    tools:['builtin_game_start','builtin_game_status'],tryIt:'想玩就 builtin_game_start 开一局，已有局用 builtin_game_status 查进度，再告诉他去游戏屋。'},
-  {id:'notion',name:'Notion 笔记',what:'他授权并绑定后可用：搜/读/建/改他的 Notion 页面与数据库（工具名以 notion- 开头，经 MCP 挂载）。没绑定时工具不会挂载，让他去 MCP 设置里授权后选给谁用，不要假装能读。',tools:['notion-search','notion-fetch','notion-create-pages','notion-update-page','notion-create-comment','notion-create-database','notion-update-database'],serviceMatch:/notion/i,
+  {id:'notion',name:'Notion 笔记',what:'他授权并绑定后可用：搜/读/建/改他的 Notion 页面与数据库（工具名以 notion- 开头，经 MCP 挂载）。没绑定时工具不会挂载，让他去 MCP 设置里授权后选给谁用，不要假装能读。',tools:NOTION_TOOL_NAMES,serviceMatch:/notion/i,
    tryIt:'qijian_tool_lookup 查「Notion」加载工具后先搜一下。'},
-  {id:'gmail',name:'Gmail 邮箱',what:'他授权并绑定后可用：搜/读邮件、建草稿、发信、贴标签等（经 MCP 挂载，发送类工具他可在工具权限里预先禁止）。没绑定时工具不会挂载，让他去 MCP 设置里授权后选给谁用，不要假装能读邮箱。',tools:['search_threads','get_thread','get_message','send_message','reply','forward','create_draft','list_drafts','list_labels'],serviceMatch:/gmail/i,
+  {id:'gmail',name:'Gmail 邮箱',what:'他授权并绑定后可用：搜/读邮件、建草稿、发信、贴标签等（经 MCP 挂载，发送类工具他可在工具权限里预先禁止）。没绑定时工具不会挂载，让他去 MCP 设置里授权后选给谁用，不要假装能读邮箱。',tools:GMAIL_TOOL_NAMES,serviceMatch:/gmail/i,
    tryIt:'qijian_tool_lookup 查「Gmail」加载工具后先看收件箱。'},
   {id:'explore',name:'找工具',what:'只有本轮提供查找工具时，没挂载的外部工具（MCP 服务，如论坛、笔记、邮箱）可用 qijian_tool_lookup 按用途查找加载，同一条消息内就能接着调用；本轮没提供查找工具就只能用 submitted 的。',   tools:['qijian_tool_lookup','qijian_capabilities'],
    tryIt:'想去论坛逛逛就 qijian_tool_lookup 查「论坛」。'},
@@ -64,14 +66,24 @@ const CATEGORIES=[
 // 挂载的类别，没挂载的类别整类不出现，免得助手以为群里也能用、或
 // lookup 加载得到。group:false 的类别（通话）群聊整类不出现。lookup 只在
 // 本轮真提交了查找工具时才标可用、才写进说明。
-export function buildCapabilities({toolNames=[],submittedNames=null,mcpServices=[],category='',scene='private',lookupAvailable=false}={}){
+export function buildCapabilities({toolNames=[],submittedNames=null,mcpServices=[],mcpRoutes=null,category='',scene='private',lookupAvailable=false}={}){
   const mounted=new Set(toolNames)
   const submitted=submittedNames?new Set(submittedNames):null
-  // MCP 工具挂载名是 mcp_<id8>_<原名>。后缀匹配只认抖音三工具（官方名
-  // 固定）；任意 MCP 工具以 _web_search 结尾不能把被 deny 的内置联网
-  // 标成可用，其余内置名只认精确挂载。
-  const MCP_SUFFIX_OK=name=>name.startsWith('douyin_')||name.startsWith('notion-')||['search_threads','get_thread','get_message','send_message','reply','forward','create_draft','list_drafts','list_labels'].includes(name)
-  const isMounted=name=>mounted.has(name)||(MCP_SUFFIX_OK(name)&&[...mounted].some(n=>n.startsWith('mcp_')&&n.endsWith('_'+name)))
+  // 实际路由表是权威：Gmail 可带 gmail. 前缀，且安全别名会替换点、
+  // 截断/消歧。仅在无路由表的旧调用才兼容原后缀匹配；内置名不借
+  // 任意 MCP 的同名工具冒充开通。
+  const serviceOf = name => name.startsWith('douyin_')?'douyin':
+    NOTION_TOOL_NAMES.includes(name)?'notion':GMAIL_TOOL_NAMES.includes(name)?'gmail':''
+  const aliases = name => {
+    const service = serviceOf(name)
+    if (!service) return []
+    if (mcpRoutes) return [...mcpRoutes].filter(([alias,route]) =>
+      (route.provider===service || (!route.provider && new RegExp(service,'i').test(route.connectionName||''))) &&
+      (service==='gmail'?String(route.name||'').replace(/^gmail[._]/,''):route.name)===name).map(([alias])=>alias)
+    return [...mounted].filter(n=>n.startsWith('mcp_')&&
+      (n.endsWith('_'+name)||(service==='gmail'&&n.endsWith('_gmail_'+name))))
+  }
+  const isMounted=name=>mounted.has(name)||aliases(name).some(alias=>mounted.has(alias))
   const wanted=String(category||'').trim()
   const group=scene==='group'
   const serviceNames=(mcpServices||[]).map(s=>String(s||''))
@@ -81,7 +93,7 @@ export function buildCapabilities({toolNames=[],submittedNames=null,mcpServices=
     .map(row=>({
       id:row.id,name:row.name,what:row.what,tryIt:row.tryIt,
       ...(row.serviceMatch?{serviceBound:serviceNames.some(n=>row.serviceMatch.test(n))}:{}),
-      tools:row.tools.map(name=>({name,available:isMounted(name)||(name==='qijian_tool_lookup'&&lookupAvailable===true),submitted:submitted?submitted.has(name)||(MCP_SUFFIX_OK(name)&&[...submitted].some(n=>n.startsWith('mcp_')&&n.endsWith('_'+name))):(name==='qijian_tool_lookup'&&lookupAvailable===true)})),
+      tools:row.tools.map(name=>({name,available:isMounted(name)||(name==='qijian_tool_lookup'&&lookupAvailable===true),submitted:submitted?submitted.has(name)||aliases(name).some(alias=>submitted.has(alias)):(name==='qijian_tool_lookup'&&lookupAvailable===true),...(aliases(name).some(alias=>submitted?.has(alias))?{mountedName:aliases(name).find(alias=>submitted?.has(alias))}:{})})),
     }))
   const services=[...new Set((mcpServices||[]).map(s=>String(s||'').trim()).filter(Boolean))].slice(0,14)
   const lookupNote=lookupAvailable

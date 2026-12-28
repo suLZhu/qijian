@@ -125,6 +125,7 @@ type AppLayoutProps = {
   onCircleReply?:CircleReply
   onGameReply?:GameReply
   onVoiceTurn?: (person:string,conversationId:string,file:File,signal:AbortSignal,hooks?:any)=>Promise<Blob|null>
+  canVoiceCall?: (person:string)=>boolean
   voiceRealtimeAsr?: (person:string)=>any
   onResolveCallConversation?: (assistantId:string,preferredId?:string)=>string|null
   renderSettings?: (section: string, person: string, checkSlot?: Record<string, HTMLElement | null>) => ReactNode
@@ -395,7 +396,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const toolCalls=useToolCalls(view==='chat'?activeConversation?.id||'':'')
   useLayoutEffect(()=>{setChatPanel(null)},[scope,view])
   const phoneCalls=usePhoneCalls({
-    canCall:!!props.onVoiceTurn,
+    canCall:id=>!!props.onVoiceTurn&&(props.canVoiceCall?.(id)??true),
     hasAssistant:id=>people.includes(id),
     resolveConversation:(id,preferred)=>{
       if(props.onResolveCallConversation)return props.onResolveCallConversation(id,preferred)
@@ -549,10 +550,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
   async function addFiles(list:FileList|null){
     if(!list)return
-    setReadingFiles(true);setAttachmentError(null)
+    const files=Array.from(list),allowed=files.slice(0,Math.max(0,8-attachments.length))
+    const overflow=files.length-allowed.length
+    setReadingFiles(true);setAttachmentError(overflow?{scope,message:'每条消息最多 8 个附件，另外 '+overflow+' 个未添加。'}:null)
     const added:Attachment[]=[]
     try {
-      for(const file of Array.from(list).slice(0,8-attachments.length)){
+      for(const file of allowed){
         try { added.push({...await readChatAttachment(file),sticker:false}) }
         catch (error) { setAttachmentError({scope,message:file.name+' · '+(error instanceof Error?error.message:'附件读取失败')}) }
       }
@@ -1126,7 +1129,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view === 'album' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} style={phoneThemeStyle}><PaperFooterPrint slot={paperSlot}/><PhotoAlbum key={person} person={person}/></div>}
       {view==='phone-call'&&<div className="assistant-theme-scope phone-theme-scope phone-call-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         <PaperFooterPrint slot={paperSlot}/>
-        <PhoneCallPage assistantId={person} name={displayName(person)} avatar={avatar(person)} canCall={!!props.onVoiceTurn}
+        <PhoneCallPage assistantId={person} name={displayName(person)} avatar={avatar(person)} canCall={!!props.onVoiceTurn&&(props.canVoiceCall?.(person)??true)}
           busy={!!phoneCalls.active} version={phoneCalls.version} activeId={phoneCalls.active?.id} onDial={()=>{phoneCalls.dial(person)}}/>
       </div>}
       {view === 'memory-space' && <div className="assistant-theme-scope phone-theme-scope memory-scene-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>

@@ -36,8 +36,15 @@ export function needsUpload(attachment) {
   return !isStablePreview(attachment.preview)
 }
 
+// 稳定地址可能出现在旧 preview、Markdown 或组件文本里；正式 UUID
+// 的字节库引用必须保留，即使没有独立 assetId 字段。
+function addUrlIds(value, ids) {
+  if (typeof value !== 'string') return
+  for (const match of value.matchAll(/\/api\/attachments\/([0-9a-f-]{36})(?![0-9a-f-])/gi)) ids.add(match[1])
+}
+
 // 从一批消息中提取所有 assetId。
-export function assetIdsOfMessages(list) {
+export function assetIdsOfMessages(list, { includeBody = false } = {}) {
   const ids = new Set()
   if (!Array.isArray(list)) return ids
   for (const m of list) {
@@ -45,9 +52,16 @@ export function assetIdsOfMessages(list) {
     // 旧版 assetId 也要进待释放集（全局扫描仍决定真删与否）。
     const holders = [m, ...(Array.isArray(m?.versions) ? m.versions : [])]
     for (const holder of holders) {
-      for (const a of (holder && holder.attachments) || []) {
-        if (a?.assetId && a.type !== 'application/x-qijian-widget') ids.add(a.assetId)
+      for (const a of Array.isArray(holder?.attachments) ? holder.attachments : []) {
+        if (a?.type === 'application/x-qijian-widget') continue
+        if (a?.assetId) ids.add(a.assetId)
+        addUrlIds(a?.preview, ids)
+        addUrlIds(a?.dataUrl, ids)
       }
+      // 群聊早期单图/表情格式没有 attachments。
+      for (const legacy of [holder?.imageId, holder?.stickerId])
+        if (typeof legacy === 'string' && /^[0-9a-f-]{36}$/i.test(legacy)) ids.add(legacy)
+      if (includeBody) for (const text of [holder?.content, holder?.text, holder?.rawContent]) addUrlIds(text, ids)
     }
   }
   return ids
@@ -57,11 +71,11 @@ export function assetIdsOfMessages(list) {
 // 删除前必须以「全局仍被引用」为准，否则会误删其他消息还在用的文件。
 // excludeMessageIds：这些消息即将被删除，它们持有的引用不算数——否则会把
 // 「只有待删消息在用」的文件误判成仍被引用而漏删，或反过来。
-export function collectReferencedAssetIds({ conversations, messages, pendingSends, excludeMessageIds } = {}) {
+export function collectReferencedAssetIds({ conversations, messages, pendingSends, groupMessages, excludeMessageIds } = {}) {
   const used = new Set()
   const skip = excludeMessageIds instanceof Set ? excludeMessageIds : new Set(excludeMessageIds || [])
   const visit = (list) => {
-    for (const m of assetIdsOfMessages(list)) used.add(m)
+    for (const m of assetIdsOfMessages(list, { includeBody: true })) used.add(m)
   }
   const visitKeeping = (list) => {
     if (!Array.isArray(list)) return
@@ -71,12 +85,27 @@ export function collectReferencedAssetIds({ conversations, messages, pendingSend
     for (const conv of convs || []) visitKeeping(conv && conv.messages)
   }
   for (const list of Object.values(messages || {})) visitKeeping(list)
+  // Private delete IDs do not exclude group rows (another scope).
+  visit(groupMessages)
   for (const item of Object.values(pendingSends || {})) {
     if (!item || !Array.isArray(item.attachments)) continue
     // 待发送卡片尚未进聊天记录：把它当一条带附件的虚拟消息纳入引用扫描。
     visitKeeping([{ id: item.id, attachments: item.attachments }])
   }
   return used
+}
+
+// 备份收集只需要从实际进包的序列化内容中找出字节引用，不必再
+// 读全库，包含旧群聊字段、版本和 Markdown 稳定 URL；未知字段引用
+// 宁可保留，不能误删。widgetId 不当成字节附件。
+export function assetIdsOfStoredValues(local) {
+  const ids = new Set()
+  for (const raw of Object.values(local || {})) {
+    if (typeof raw !== 'string') continue
+    addUrlIds(raw, ids)
+    for (const match of raw.matchAll(/"(?:assetId|imageId|stickerId)"\s*:\s*"([0-9a-f-]{36})"/gi)) ids.add(match[1])
+  }
+  return ids
 }
 
 // 差集：本次被移除、且全局已无人引用的 assetId —— 只有这些才允许调 DELETE。

@@ -5,6 +5,7 @@ import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
 import {handleBack} from '/src/backStack.mjs'
 import {requestIncomingAssistantCall} from '/src/phoneCallEvents.ts'
+import {configurePulse} from '/src/autonomyPulse.mjs'
 import {makePhoneCall,phoneCallDuration,readPhoneCallHistory,savePhoneCall,transitionPhoneCall} from '/src/phoneCallHistory.mjs'
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const q=selector=>document.querySelector(selector)
@@ -36,8 +37,10 @@ window.MediaRecorder=class{
 }
 window.Audio=class{pause(){} play(){setTimeout(()=>this.onended?.(),20);return Promise.resolve()}}
 const root=createRoot(q('#app'))
+let voiceReady=true
 try{
   localStorage.clear()
+  for(const id of ['a','b'])configurePulse(id,{enabled:true,allowCalls:true})
   const yesterday=new Date();yesterday.setDate(yesterday.getDate()-1)
   const old=makePhoneCall({id:'old',assistantId:'a',conversationId:'a-fixed',direction:'outgoing'},+yesterday)
   savePhoneCall(transitionPhoneCall(old,'dismiss',+yesterday+500))
@@ -45,6 +48,7 @@ try{
     assistants:[{id:'a',name:'晏未晞'},{id:'b',name:'言朔'}],person:'a',
     conversations:{a:[{id:'a-fixed',title:'聊天',messages:[]}],b:[]},activeIds:{a:'a-fixed'},
     onResolveCallConversation:(id,preferred)=>{resolves.push({id,preferred});return id==='b'?'b-created':preferred||'a-fixed'},
+    canVoiceCall:()=>voiceReady,
     onVoiceTurn:async(id,conversationId,file)=>{turns.push({id,conversationId,bytes:file.size});return new Blob(['fixture-voice'],{type:'audio/mpeg'})},
   }))
   ;(await until(()=>q('.qj-home-chat-entry'),'无法进入聊天')).click()
@@ -67,6 +71,14 @@ try{
   const outgoing=history('a')[0]
   if(outgoing.direction!=='outgoing'||outgoing.state!=='completed'||phoneCallDuration(outgoing)<1||!stops)throw Error('去电方向、真实时长或麦克风释放不正确')
 
+  configurePulse('b',{allowCalls:false})
+  if(requestIncomingAssistantCall({assistantId:'b'}))throw Error('模拟来电关仍响铃')
+  configurePulse('b',{allowCalls:true,enabled:false})
+  if(requestIncomingAssistantCall({assistantId:'b'}))throw Error('总开关关仍响铃')
+  configurePulse('b',{enabled:true})
+  voiceReady=false
+  if(requestIncomingAssistantCall({assistantId:'b'}))throw Error('语音未配置仍响铃')
+  voiceReady=true
   if(!requestIncomingAssistantCall({assistantId:'b',timeoutMs:1200}))throw Error('不能从电话页触发来电')
   if(requestIncomingAssistantCall({assistantId:'a'}))throw Error('已有来电，仍堆叠了第二个来电')
   await until(()=>modal()?.getAttribute('aria-label')==='模拟来电'&&modal().textContent.includes('言朔'),'来电弹窗错绑助手')

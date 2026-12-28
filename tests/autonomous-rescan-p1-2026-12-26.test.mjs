@@ -143,7 +143,7 @@ test('P1-4 群聊回复登记缓存：缓存命中与群聊最后发言取 max',
   const app = src('src/App.tsx')
   assert.match(app, /cached\.ref===list\)return Math\.max\(cached\.last,groupLastUserAtRef\.current\(\)\)/,
     '缓存命中也要 max 群聊最后发言')
-  assert.match(app, /const repliedSince=lastPulseUserAt\(target\)>candidate\.askedAt/,
+  assert.match(app, /const stillUnanswered=\(\)=>lastPulseUserAt\(target\)<=candidate\.askedAt&&followTargetFor\(target\)/,
     '追问投递复查走 lastPulseUserAt（含群聊）')
   assert.match(app, /dueLifeWorkflows\(target,Date\.now\(\),localStorage,\{lastUserAt:lastPulseUserAt\(target\),durableReceipt:/,
     'silence 顺延走 lastPulseUserAt（含群聊）')

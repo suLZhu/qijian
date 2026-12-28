@@ -18,7 +18,7 @@ export declare function appendRecord(state:any,opts:any):any
 export declare function supersedeRecord(state:any,id:string,opts:any):any
 export declare function correctRecord(state:any,id:string,opts:any):any
 export declare function cleanupRecord(state:any,id:string,opts?:any):any
-export declare function restoreRecord(state:any,id:string):any
+export declare function restoreRecord(state:any,id:string,opts?:any):any
 export declare function unresolvedOp(state:any,opts:any):any
 export declare function threadClose(state:any,opts:any):any
 export declare function addNote(state:any,opts:any):any

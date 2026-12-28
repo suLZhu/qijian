@@ -4,7 +4,7 @@ import { buildBackupPayload } from '../src/backupService.mjs'
 import { loadLedgerPricing, lookupLedgerPrice, saveLedgerPrice, priceCost, isPriced } from '../src/ledgerPricing.mjs'
 import { ledgerCallRows, recordMediaUsage, readMediaUsage, MEDIA_USAGE_MAX, mergeMediaUsageRows, recordVoiceAttempt, httpStatusFromError, failedChatUsage } from '../src/usageLedger.mjs'
 import { applyLedgerEstimates, groupLedgerSites, summarizeLedgerCosts, isLowBalance } from '../src/relayLedger.mjs'
-import { foldTokenLedgerStock, tokenLedgerRows, mergeTokenLedgerValues, normalizeLedgerRows, ledgerRecordHash } from '../src/tokenLedger.mjs'
+import { foldTokenLedgerStockAsync, tokenLedgerRows, mergeTokenLedgerValues, normalizeLedgerRows, ledgerRecordHash } from '../src/tokenLedger.mjs'
 import { executeBackupRestore } from '../src/backupRestore.mjs'
 import { mergeAssistantChatRestore } from '../src/backupAssistant.mjs'
 import { clearRestoreCommittedForTests } from '../src/restoreWriteGate.mjs'
@@ -114,9 +114,9 @@ test('价格源唯一：旧 modelPricing 迁移、改价三处同价、同名模
   assert.equal(lookupLedgerPrice(pricing, 'yan', 'v1', 'model-x', true), undefined)
 })
 
-test('未知不冒充 0：无 usage 入账未知条数、订阅不进未知/估算汇总', () => {
+test('未知不冒充 0：无 usage 入账未知条数、订阅不进未知/估算汇总', async () => {
   const s = storage()
-  const { ledger } = foldTokenLedgerStock(s, {
+  const { ledger } = await foldTokenLedgerStockAsync(s, {
     conversationsByAssistant: { yan: [{ messages: [
       { role: 'assistant', usage: { model: 'm', vendorId: 'v1', vendor: '中转' } },
       { role: 'assistant', usage: { model: 'm', vendorId: 'v1', vendor: '中转', promptTokens: 10, completionTokens: 2 } },
@@ -219,7 +219,7 @@ test('P1-1 分助手语音/生图独立 Key 裸值不进瘦包（聊天引用后
   assert.equal(exported.includes(imageKey), false, '生图裸 Key 漏进瘦包')
 })
 
-test('P1-2 存量无 id media 折算→盖章→再折算不双计（3 条 + 新 1 条 = 4 条）', () => {
+test('P1-2 存量无 id media 折算→盖章→再折算不双计（3 条 + 新 1 条 = 4 条）', async () => {
   const legacy = [1, 2, 3].map(i => ({ role: 'assistant', usage: {
     at: '2026-12-2' + i + 'T10:00:00Z', model: 'm', vendorId: 'v1', vendor: '中转',
     promptTokens: 10 * i, completionTokens: i, kind: 'image',
@@ -234,7 +234,7 @@ test('P1-2 存量无 id media 折算→盖章→再折算不双计（3 条 + 新
         promptTokens: 60, completionTokens: 6, cachedTokens: 0, reasoningTokens: 0,
         totalTokens: 66, unknownCalls: 0, cacheUnknownCalls: 0, estimatedTokens: 0, estimatedCalls: 0, lastAt: '' } } }),
   })
-  let { ledger, added } = foldTokenLedgerStock(s, { mediaByAssistant: { yan: readMediaUsage(s, 'yan') }, notify: false })
+  let { ledger, added } = await foldTokenLedgerStockAsync(s, { mediaByAssistant: { yan: readMediaUsage(s, 'yan') }, notify: false })
   assert.equal(added, 0)
   assert.equal(tokenLedgerRows(ledger, 'yan')[0].calls, 3)
   // 新记一条：存量三条被盖稳定 id；再折算整批只多新的一条。
@@ -242,11 +242,11 @@ test('P1-2 存量无 id media 折算→盖章→再折算不双计（3 条 + 新
   const rows = readMediaUsage(s, 'yan')
   assert.equal(rows.length, 4)
   assert.ok(rows.every(row => row.usage.ledgerId))
-  ;({ ledger, added } = foldTokenLedgerStock(s, { mediaByAssistant: { yan: rows }, notify: false }))
+  ;({ ledger, added } = await foldTokenLedgerStockAsync(s, { mediaByAssistant: { yan: rows }, notify: false }))
   const [row] = tokenLedgerRows(ledger, 'yan')
   assert.deepEqual([row.calls, row.totalTokens], [4, 110])
   // 再折算一次仍是 4 条。
-  ;({ ledger, added } = foldTokenLedgerStock(s, { mediaByAssistant: { yan: readMediaUsage(s, 'yan') }, notify: false }))
+  ;({ ledger, added } = await foldTokenLedgerStockAsync(s, { mediaByAssistant: { yan: readMediaUsage(s, 'yan') }, notify: false }))
   assert.equal(added, 0)
   assert.equal(tokenLedgerRows(ledger, 'yan')[0].calls, 4)
 })
@@ -380,4 +380,11 @@ test('近P1 无供应商无站点失败行在中转账本有未记录来源站�
   assert.equal(sites.length, 1)
   assert.equal(sites[0].name, '未记录来源')
   assert.deepEqual(sites[0].recordIds, [rows[0].id])
+})
+
+test('累计账含缓存未知轮次，不得把已知缓存小计冒充全部缓存计价', () => {
+  const row = {calls:2,promptTokens:1000,completionTokens:100,cachedTokens:100,cacheUnknownCalls:1}
+  assert.equal(priceCost({mode:'perToken',price:'',inputPrice:'1',outputPrice:'1',cachePrice:'0.1',currency:'¥'},row),null)
+  assert.equal(priceCost({mode:'perToken',price:'',inputPrice:'1',outputPrice:'1',cachePrice:'1',currency:'¥'},row).cost,1.1)
+  assert.equal(priceCost({mode:'perToken',price:'',inputPrice:'',outputPrice:'1',currency:'¥'},row),null)
 })

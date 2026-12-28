@@ -5,7 +5,7 @@ import {tokenUsageParts,type TokenUsageRecord} from './tokenUsageHistory'
 import './TokenUsageHistory.css'
 import {recordUserNotice} from './safeMode.mjs'
 import {
-  loadLedgerPricing,lookupLedgerPrice,saveLedgerPrice,isPriced,
+  loadLedgerPricing,lookupLedgerPrice,saveLedgerPrice,isPriced,priceCost,
   type LedgerPrice,type LedgerPricing,
 } from './ledgerPricing.mjs'
 import {vendorBalanceConfig} from './relayMonitor.mjs'
@@ -56,29 +56,16 @@ function vendorEstimatePrice(vendorId:string|undefined):ModelPrice|undefined{
       :undefined
   }catch{return undefined}
 }
-const num=(raw:string)=>{const n=Number(raw);return Number.isFinite(n)&&n>=0?n:null}
-export function recordCostInfo(record:TokenUsageRecord,price:ModelPrice):{cost:number;estimated:boolean}|undefined{
-  if(price.mode==='perCall'){
-    const per=num(price.perCall)
-    return per===null?undefined:{cost:record.calls*per,estimated:false}
-  }
-  const input=num(price.input),output=num(price.output)
-  const cache=num(price.cache)??input
-  if(input===null&&output===null&&cache===null)return undefined
-  const prompt=record.promptTokens??record.estimatedPromptTokens
-  const completion=record.completionTokens??record.estimatedCompletionTokens
-  if(prompt===undefined||completion===undefined)return undefined
-  // 缓存未上报且缓存价与输入价不同：算不出，不按 0 冒充（修45）。
-  if(record.cachedTokens===undefined&&record.promptTokens!==undefined&&cache!==input)return undefined
-  const cached=Math.min(prompt,record.cachedTokens??0)
-  if(prompt-cached>0&&input===null)return undefined
-  if(completion>0&&output===null)return undefined
-  if(cached>0&&cache===null)return undefined
-  return{cost:((prompt-cached)*(input||0)+completion*(output||0)+cached*(cache||0))/1_000_000,
-    estimated:record.promptTokens===undefined||record.completionTokens===undefined}
-}
-export function recordCost(record:TokenUsageRecord,price:ModelPrice):number|undefined{
-  return recordCostInfo(record,price)?.cost
+const num=(raw:string)=>{const n=Number(raw);return raw.trim()!==''&&Number.isFinite(n)&&n>=0?n:null}
+function recordCostInfo(record:TokenUsageRecord,price:ModelPrice):{cost:number;estimated:boolean}|undefined{
+  // 统一按千 Token 价计算。实付是账本总额，不分摊成某一轮费用；
+  // 本轮即使 Token 实报，按配置单价计算出的金额仍是估算。
+  const priced=priceCost(toLedgerPrice(price),{
+    calls:record.calls,promptTokens:record.promptTokens??record.estimatedPromptTokens,
+    completionTokens:record.completionTokens??record.estimatedCompletionTokens,
+    cachedTokens:record.cachedTokens,
+  })
+  return priced?{cost:priced.cost,estimated:true}:undefined
 }
 const money=(currency:string,value:number)=>currency+'：'+(value===0?'0':value.toFixed(4).replace(/0+$/,'').replace(/\.$/,''))
 

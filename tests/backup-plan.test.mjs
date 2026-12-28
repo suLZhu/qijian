@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict'
-import {gzipText,gunzipText,bytesToBase64,base64ToBytes,dailyIncrementPlan,retentionPrunePlan,backupTableRows} from '../src/backupPlan.mjs'
+import {gzipText,gunzipText,bytesToBase64,base64ToBytes,dailyIncrementPlan,retentionPrunePlan} from '../src/backupPlan.mjs'
 test('大聊天JSON gzip压缩率与往返',async()=>{
   const chat=JSON.stringify(Array.from({length:5000},(_,i)=>({id:i,role:i%2?'assistant':'user',content:'今天天气不错，我们聊聊栖间的备份和记忆。'.repeat(3)})))
   const gz=await gzipText(chat);const back=await gunzipText(base64ToBytes(bytesToBase64(gz)))
@@ -18,10 +18,7 @@ test('保留清理不碰手动',()=>{
    {name:'栖间-恢复前保险.json',modifiedAt:now-90*864e5,size:100}]
   assert.deepEqual(retentionPrunePlan(files,{now}).sort(),['栖间-自动快照-recent-old.json','栖间-自动快照-weekly-old.json'])
 })
-test('表格日期行分类格',()=>{
-  const rows=backupTableRows([{date:'2026-12-16',category:'chat',size:100},{date:'2026-12-16',category:'memory',size:50},{date:'2026-12-15',category:'chat',size:80}])
-  assert.equal(rows[0].total,150);assert.equal(rows.length,2)
-})
+
 
 import {
   splitFullPayload, mergeCategoryPayloads, buildBundle, parseBundle, decodeBundle,

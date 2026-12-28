@@ -1,0 +1,40 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {openSettings} from './openSettings.js'
+import {loadErrorLog} from '/src/safeMode.mjs'
+const q=s=>document.querySelector(s), check=(ok,why)=>{if(!ok)throw Error(why)}, wait=ms=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,why)=>{for(let i=0;i<120;i++){const x=fn();if(x)return x;await wait(40)}throw Error(why)}
+const root=createRoot(q('#app'))
+const showAbout=async()=>{
+  ;(await until(()=>q('[data-settings-entry="说明"]'),'设置未打开')).click()
+  const row=await until(()=>q('.qj-about-version'),'说明未打开')
+  const fold=row.nextElementSibling
+  if(!fold.open)fold.querySelector('summary').click()
+  return fold
+}
+try{
+  root.render(React.createElement(App))
+  await until(()=>q('.qj-home-chat-entry'),'主页没加载')
+  await until(()=>typeof window.__aihomeUpdateProgress==='function','全局原生进度回调没有安装')
+  await openSettings()
+  await showAbout()
+  window.__aihomeUpdateProgress(15,'downloading',undefined,'15% fixture')
+  await until(()=>q('.update-progress')?.getAttribute('aria-valuenow')==='15','第一页没收到进度')
+  q('.qj-topbar [aria-label="返回"]').click()
+  await until(()=>q('[data-settings-entry="说明"]'),'不能返回设置')
+  window.__aihomeUpdateProgress(63,'downloading',undefined,'63% fixture')
+  await showAbout()
+  await until(()=>q('.update-progress')?.getAttribute('aria-valuenow')==='63','返回页进度丢失')
+  q('.qj-topbar [aria-label="返回"]').click()
+  await until(()=>q('[data-settings-entry="说明"]'),'不能返回设置')
+  window.__aihomeUpdateProgress(0,'failed','fixture下载失败：无空间')
+  await showAbout()
+  await until(()=>q('.update-error')?.textContent.includes('fixture下载失败：无空间'),'失败回调丢失')
+  check(loadErrorLog(localStorage).some(e=>e.message.includes('fixture下载失败：无空间')&&e.source==='应用更新'),'失败没进诊断')
+  q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{root.unmount()}
+</script></body></html>

@@ -89,3 +89,7 @@ export function migrateLegacyPlanNote(id:string,storage?:any):any
 export const SENTINEL_WATCH_MAX_MS:number
 export function sentinelExpired(sentinel:any,now?:number):boolean
 export const FOLLOWUP_EXPIRY_MS:number
+
+export const ONCE_WORKFLOW_GRACE_MS:number
+
+export function latestUnansweredFollowup<T extends {askedAt:number}>(candidates:(T|null|undefined)[],lastUserAt?:number):T|null

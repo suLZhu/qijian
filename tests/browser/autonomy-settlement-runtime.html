@@ -3,6 +3,7 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
+import {readLatestEmotion} from '/src/emotionStore.mjs'
 import {PULSE_STORAGE_PREFIX,readPulse} from '/src/autonomyPulse.mjs'
 import {readLife,createLifeWorkflow,ensureRandomWakeCard,setLifeWorkflowPaused,recordProactiveSent,LIFE_STORAGE_PREFIX,listLifeExecutions,LIFE_EVENT} from '/src/autonomyLife.mjs'
 import {readChatStorage} from '/src/largeChatStore.mjs'
@@ -33,20 +34,20 @@ window.fetch=async(input,init)=>{
  const b=JSON.parse(init.body),p=b.messages?.map(m=>typeof m.content==='string'?m.content:'').join('\n')||''
  const m=p.match(/你自己的生活工作流「([^」]+)」到点了/),random=p.includes('这是你自己随机醒来的自由时间')
  let content='{}'
- if(m){reqs.push(m[1]);if(scenario==='failed')return Response.json({error:{message:'fixture failure'}},{status:400});content='模拟验收结果 '+m[1];if(scenario==='pause')setLifeWorkflowPaused(owner,'probe-0',true)}
- if(random){reqs.push('random');content=JSON.stringify({actions:scenario==='random-message'?[{type:'message',text:'模拟自主聊天正文'}]:[]})}
+ if(m){reqs.push(m[1]);if(scenario==='failed')return Response.json({error:{message:'fixture failure'}},{status:400});content='模拟验收结果 '+m[1]+'。我很开心！';if(scenario==='pause')setLifeWorkflowPaused(owner,'probe-0',true)}
+ if(random){reqs.push('random');content=JSON.stringify({actions:scenario==='random-message'?[{type:'message',text:'模拟自主聊天正文。我很开心！'}]:[]})}
  return b.stream?new Response('data: '+JSON.stringify({choices:[{delta:{content},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}}):Response.json({choices:[{message:{content},finish_reason:'stop'}]})
 }
 root.render(React.createElement(App))
 await until(()=>reqs.length&&!readPulse(owner).runId,'没有完成真实后台回合')
 await wait(2500)
 const life=()=>readLife(owner)
-if(scenario==='normal'){assert(messages().length===1,'正常结果未落盘');assert(life().workflows.find(w=>w.id==='probe-0').runs.at(-1).failed===false,'未成功结算')}
+if(scenario==='normal'){assert(messages().length===1,'正常结果未落盘');assert((await readLatestEmotion(owner))?.primaryEmotion==='雀跃','已落盘工作流未更新情绪');assert(life().workflows.find(w=>w.id==='probe-0').runs.at(-1).failed===false,'未成功结算')}
 if(scenario==='cap'){assert(reqs.length===1&&messages().length===1&&life().proactive.unanswered===5,'第六条仍被生成或投递')}
 if(scenario==='pause'){assert(messages().length===0,'暂停后仍投递');assert(listLifeExecutions(owner).some(e=>e.id==='probe-0'&&e.status==='cancelled'),'缺取消回执')}
 if(scenario==='failed'){assert(!messages().length&&life().workflows.find(w=>w.id==='probe-0').runs.at(-1).failed,'失败冒充投递')}
 if(scenario==='silent'){assert(!messages().length,'沉默产生消息');const events=listLifeExecutions(owner);assert(events.some(e=>e.id==='random-wake'&&e.status==='silent')&&!events.some(e=>e.status==='delivered'||e.source==='pulse'),'随机回合双账')}
-if(scenario==='random-message'){assert(messages().length===1,'随机消息未落盘');assert(listLifeExecutions(owner).filter(e=>e.status==='delivered').length===1,'随机重复结算')}
+if(scenario==='random-message'){assert(messages().length===1,'随机消息未落盘');assert((await readLatestEmotion(owner))?.primaryEmotion==='雀跃','已落盘随机主动消息未更新情绪');assert(listLifeExecutions(owner).filter(e=>e.status==='delivered').length===1,'随机重复结算')}
 if(scenario==='finish-fail'){
  assert(messages().length===1&&life().workflows.find(w=>w.id==='probe-0').claimToken,'需保留已投递的认领')
  const raw=JSON.parse(localStorage.getItem(lifeKey));raw.workflows.find(w=>w.id==='probe-0').claimExpiresAt=Date.now()-1000;save(lifeKey,raw);window.dispatchEvent(new Event(LIFE_EVENT))

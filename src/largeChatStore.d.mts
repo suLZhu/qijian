@@ -9,6 +9,7 @@ export const GROUP_CHAT_EVENT: string
 export type GroupChatRecord={id:string;legacyGroupKey?:string;memberIds?:string[];messages:any[];replyPrefs?:any;version?:number;generation?:number}
 export function largeChatEnabled(storage?: Storage): boolean
 export function largeChatPending():boolean
+export function groupChatPending():boolean
 export function isChatQuota(error:unknown):boolean
 export function warmupLargeChats():Promise<void>
 export function noteActiveConversationIds(activeConversationIds:Record<string,string>):void

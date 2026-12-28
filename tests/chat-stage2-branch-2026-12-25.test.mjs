@@ -18,7 +18,7 @@ import {
 import { buildBackupPayload } from '../src/backupService.mjs'
 import { backupBeforeCloudApply, RECOVERY_BACKUP_KEY } from '../src/cloudRecovery.mjs'
 import { createChatDraftStore } from '../src/chatDrafts.mjs'
-import { foldTokenLedgerStock, tokenLedgerRows } from '../src/tokenLedger.mjs'
+import { foldTokenLedgerStockAsync, tokenLedgerRows } from '../src/tokenLedger.mjs'
 import { assetIdsOfMessages, collectReferencedAssetIds } from '../src/attachmentRefs.mjs'
 import { idbGet, idbSet } from '../src/idbStateStore.mjs'
 
@@ -204,17 +204,17 @@ test('分支版本：编辑/重生开新版、切换保锚点、上下文只用�
   assert.ok(collectReferencedAssetIds({ conversations: { [A]: [conv('c1', [committed])] } }).has('asset-old'))
 })
 
-test('用量对账：分支各版逐版入账、当前版不双计、重扫幂等', () => {
+test('用量对账：分支各版逐版入账、当前版不双计、重扫幂等', async () => {
   const storage = memoryStorage()
   const branched = withNewMessageVersion(
     msg('m1', 'assistant', '旧', { usage: { ledgerId: 'u-old', model: 'x', promptTokens: 100, completionTokens: 50 } }),
     { content: '新', usage: { ledgerId: 'u-new', model: 'x', promptTokens: 120, completionTokens: 60 } })
   const conversations = { [A]: [conv('c1', [branched])] }
-  const first = foldTokenLedgerStock(storage, { conversationsByAssistant: conversations })
+  const first = await foldTokenLedgerStockAsync(storage, { conversationsByAssistant: conversations })
   assert.ok(first.added >= 2)
   const total = tokenLedgerRows(first.ledger, A).reduce((sum, row) => sum + row.totalTokens, 0)
   assert.equal(total, 330)
-  const second = foldTokenLedgerStock(storage, { conversationsByAssistant: conversations })
+  const second = await foldTokenLedgerStockAsync(storage, { conversationsByAssistant: conversations })
   assert.equal(second.added, 0)
 })
 

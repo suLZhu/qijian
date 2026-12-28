@@ -8,7 +8,7 @@
 //    优先用 keyId 引用 vendors.keys（现成的安全方案），内联 apiKey 仅作兼容。
 // 4) 本阶段只留计费 / 延迟 / 活动价 / 优先级 / 启用状态的字段，不做自动成本算法。
 
-import { allVendorKeys, chatRequestUrl, resolveChatAccess, providerProtocolOf, vendorAllowsChat, vendorModelUsable, orderedKeys } from './vendors.mjs'
+import { chatRequestUrl, resolveChatAccess, providerProtocolOf, vendorAllowsChat, vendorModelUsable, orderedKeys } from './vendors.mjs'
 import { specRequestExtras } from './modelSpecs.mjs'
 
 const str = (v) => String(v ?? '').trim()
@@ -130,6 +130,10 @@ export function planRouteOrder(routes, logicalId, options = {}) {
 // 返回值里只有「值」，线路对象本身不出本机，方便服务端直接按数组换 Key。
 export function routeRequestParams(route, vendors = [], fallbackKeys = [], subscriptions = []) {
   if (!route) return null
+  // A legacy reference to a deleted provider is not an independent route.
+  // Inline credentials/fallback keys must not revive a removed provider.
+  if (route.vendorId && !vendors.some(v => v.id === route.vendorId)) return null
+  if (route.keyId && !vendors.some(v => v.keys?.some(k => k.id === route.keyId))) return null
   const keys = []
   const push = (v) => { const s = str(v); if (s && !keys.includes(s)) keys.push(s) }
   if (route.keyId) {

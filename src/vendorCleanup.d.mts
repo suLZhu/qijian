@@ -13,10 +13,11 @@ export type VendorReferenceInput = {
   profiles?: {id:string;vendorId?:string;model?:string}[]
   defaultModelId?: string
   aggregates?: {id:string;name:string;nodes:{vendorId:string;models?:Record<string,string>}[]}[]
+  routes?: RouteState['routes']
   local?: LocalModelReferences
 }
 export declare function readLocalModelReferences(storage: Storage, assistantIds?: string[]): LocalModelReferences
 export declare function vendorReferenceList(input: VendorReferenceInput, mode?: 'delete'|'function'): string[]
 export declare function modelReferenceList(input: VendorReferenceInput, vendorId: string, modelId: string): string[]
-export declare function pruneVendorFromAggregates(routeState: RouteState, vendorId: string): {state: RouteState; affected: string[]; removedGroups: string[]}
+export declare function pruneVendorFromAggregates(routeState: RouteState, vendorId: string, keyIds?: string[]): {state: RouteState; affected: string[]; removedGroups: string[]}
 export declare function clearVendorLocalReferences(storage: Storage, vendorId: string, assistantIds?: string[], removedAggregateIds?: string[]): string[]

@@ -186,8 +186,9 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
   }
 
   return <div className="qj-usage-ledger" aria-label="Token 累计账">
-    {(ledger.corrupt || pricingState.corrupt || mediaCorrupt || foldError || priceError) && <p className="qj-usage-note" role="alert">
+    {(ledger.corrupt || ledger.mergeUncertain || pricingState.corrupt || mediaCorrupt || foldError || priceError) && <p className="qj-usage-note" role="alert">
       {ledger.corrupt && 'Token 账本数据损坏：原文已保留在备份键，账本暂停写入，不会用空账覆盖。'}
+      {ledger.mergeUncertain && '旧备份账目存在分叉或已裁剪的去重记录，无法复算交集；当前累计可能偏低，不是精确总量。'}
       {pricingState.corrupt && '价格数据损坏：原文已保留在备份键，暂停改价写入。'}
       {mediaCorrupt && '媒体用量记录损坏：原文已保留在备份键，该表暂停写入。'}
       {foldError}
@@ -273,6 +274,6 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
         })}
       </section>)}
     </div>
-    <p className="qj-usage-note">累计账只增不减：删聊天、重新生成、恢复备份都不会让它变小或重复计；账随瘦备份走（面板令牌不进包）。订阅只统计 Token。没有记录来源的旧账保留用量，不计入金额。价格与聊天面板、中转账本共用一份。</p>
+    <p className="qj-usage-note">累计账只增不减：删聊天、重新生成、恢复备份不会让它变小；不能精确合并的旧分叉账会明确标记下界；账随瘦备份走（面板令牌不进包）。订阅只统计 Token。没有记录来源的旧账保留用量，不计入金额。价格与聊天面板、中转账本共用一份。</p>
   </div>
 }

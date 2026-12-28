@@ -6,7 +6,6 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {importImageStickers} from '/src/imageStickers.ts'
-import {warmupLocalAttachments} from '/src/localBackend.mjs'
 const q=s=>document.querySelector(s),wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const assert=(value,why)=>{if(!value)throw Error(why)}
 async function until(test,why){for(let i=0;i<180;i++){const v=test();if(v)return v;await wait(22)}throw Error(why)}
@@ -70,7 +69,6 @@ try{
     const stored=JSON.parse(localStorage.getItem('ai-home.imageStickers')||'[]')
     assert(imported.added===1||(imported.errors.length===1&&imported.errors[0].endsWith('已经存在')&&stored.includes('data:image/gif;base64,'+gif)),'通用 MIME 的 GIF 未能加入表情库')
   }
-  await warmupLocalAttachments()
   root.render(React.createElement(App))
   await click('.qj-home-chat-entry')
   const privateImages='.qj-message-attachment img[data-chat-photo]'

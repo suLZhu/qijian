@@ -11,3 +11,5 @@ export function beginBackupOperation(storage: any): (() => void) | null
 export function verifyPoolReferences(data: any, pool: any): Promise<boolean>
 export function syncSlimPayloadMedia(payload: any, pool: any, options?: any): Promise<any>
 export function inspectPoolReferences(data: any, pool: any, options?: { includeIndex?: boolean }): Promise<any>
+
+export function mediaReferences(data?: any): Set<string>

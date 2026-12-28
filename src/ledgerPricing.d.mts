@@ -13,4 +13,4 @@ export declare function isPriced(price: LedgerPrice | undefined): boolean
 export declare function loadLedgerPricing(storage: Storage): { pricing: LedgerPricing; corrupt: boolean }
 export declare function lookupLedgerPrice(pricing: LedgerPricing, person: string, channelKey: string, model: string, subscription?: boolean): LedgerPrice | undefined
 export declare function saveLedgerPrice(storage: Storage, pricing: LedgerPricing, person: string, channelKey: string, model: string, subscription: boolean, price: LedgerPrice): LedgerPricing
-export declare function priceCost(price: LedgerPrice | undefined, row: { calls?: number; promptTokens?: number | null; completionTokens?: number | null; cachedTokens?: number | null }): { kind: 'actual' | 'estimate'; cost: number; currency: string } | null
+export declare function priceCost(price: LedgerPrice | undefined, row: { calls?: number; promptTokens?: number | null; completionTokens?: number | null; cachedTokens?: number | null; cacheUnknownCalls?: number }): { kind: 'actual' | 'estimate'; cost: number; currency: string } | null

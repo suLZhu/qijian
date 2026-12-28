@@ -5,14 +5,14 @@ import {sharedWidgetStorageId,widgetStorageKey} from './widgetContext.mjs'
 import {CANDY_KEY} from './candyCabinet.mjs'
 import {isChatComponentKey} from './backups.mjs'
 // Project a backup by stable assistant ID, never by its displayed name.
-import { collectReferencedAssetIds } from './attachmentRefs.mjs'
-import { circleAttachments } from './circleAttachments.mjs'
+import { assetIdsOfMessages, collectReferencedAssetIds } from './attachmentRefs.mjs'
 import { pickActiveConversationIds, pickActiveMessagesFromSnapshot, restoreConversationLists } from './cloudRecovery.mjs'
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
 import { DREAM_TABLES } from './dreamStore.mjs'
 import { backupStorageMode } from './backupStorage.mjs'
 import { mergeTokenLedgerValues } from './tokenLedger.mjs'
 import { mergeMediaUsageRows } from './usageLedger.mjs'
+import { backupPolicyRows, mergeBackupPolicyValues } from './backupSlim.mjs'
 
 const CONVS = 'ai-home.conversations', MESSAGES = 'ai-home.messages', ACTIVE = 'ai-home.activeConversationIds'
 const chatKeys = [CONVS, MESSAGES, ACTIVE]
@@ -88,8 +88,6 @@ function chatLocal(source, id, exporting) {
     for (const message of messages ?? []) for (const attachment of message?.attachments ?? []) {
       const widgetId=attachment?.widgetId||attachment?.assetId
       if(attachment?.type==='application/x-qijian-widget'&&typeof widgetId==='string'&&/^[\w-]{1,80}$/.test(widgetId))widgetIds.add(widgetId)
-      const match = typeof attachment?.preview === 'string' && attachment.preview.match(/^\/api\/attachments\/([0-9a-f-]{36})$/i)
-      if (match) assets.add(match[1])
     }
   }
   visit(messages[id])
@@ -105,11 +103,7 @@ function chatLocal(source, id, exporting) {
     try { members=JSON.parse(key.slice(key.indexOf('.v1.')+4)) } catch { continue }
     if (!Array.isArray(members)||!members.includes(id)) continue
     if (isChat) {
-      for (const row of rows(read(value,null),'群聊备份')) {
-        // 新 attachments 与旧 imageId/stickerId 同一归一口径，字节都进备份。
-        for (const attachment of circleAttachments(row))
-          if (attachment.assetId) assets.add(attachment.assetId)
-      }
+      for (const asset of assetIdsOfMessages(rows(read(value,null),'群聊备份'),{includeBody:true})) assets.add(asset)
     }
     circle[key]=value
   }
@@ -139,8 +133,14 @@ function layoutDocument(raw){
   }
   return layout
 }
+function ownBackupBoundaryKeys(id) {
+  return ['ai-home.skills.'+id, 'ai-home.phoneCalls.v1.'+encodeURIComponent(id), 'ai-home.chat.voiceReplies.'+id]
+}
 function scopeChatComponents(source,id,widgetIds){
   const out={}
+  for (const key of ownBackupBoundaryKeys(id)) if (typeof source[key] === 'string') out[key] = source[key]
+  if (typeof source['ai-home.local.policies'] === 'string')
+    out['ai-home.local.policies'] = JSON.stringify(backupPolicyRows(source['ai-home.local.policies']).filter(row => row.person === id))
   // 助手自己的糖罐代码卡随聊天分类走（与糖果柜同口径按助手裁剪）；
   // 顾惟收藏罐（__user__）不进按助手备份，恢复时不覆盖他的收藏。
   const sugarKey='ai-home.sugarJar.v1.'+encodeURIComponent(id)
@@ -335,6 +335,12 @@ export function mergeAssistantChatRestore(storage, incoming, id) {
     }else if(key.startsWith('ai-home.sugarJar.v1.')){
       if(key!=='ai-home.sugarJar.v1.'+encodeURIComponent(id))throw Error('糖罐恢复归属无效')
       rows(read(value,null),'糖罐备份')
+      merged[key]=value
+    }else if(key==='ai-home.local.policies'){
+      if (backupPolicyRows(value).some(row => row.person !== id)) throw Error('工具权限恢复归属无效')
+      merged[key]=mergeBackupPolicyValues(currentComponent(storage,key),value)
+    }else if(key.startsWith('ai-home.skills.')||key.startsWith('ai-home.phoneCalls.v1.')||key.startsWith('ai-home.chat.voiceReplies.')){
+      if(!ownBackupBoundaryKeys(id).includes(key))throw Error('助手小件恢复归属无效')
       merged[key]=value
     }else if(key==='ai-home.tokenLedger.v1'){
       // 累计账只增不减：与本机账合并，不拿按助手包盖掉另一位。

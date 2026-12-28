@@ -147,11 +147,18 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
     if(ok)setDraft(null)
   }
   const toggleShare=async(item:StudyItem,target:string)=>{
+    const share=!item.sharedTo.includes(target)
+    if(share&&target!==USER_READER_ID&&!(await confirmDialog({
+      title:'分享私人书房单件？',
+      message:'将「'+item.title+'」从'+scope.name+'的书房分享给'+readerName(assistants,target,userName)+'，对方将能够阅读这件内容。其他单件仍保持私有。',
+      confirmLabel:'确认分享',
+    })))return
     await mutate(next=>{
       const row=studyOf(next,scope.id).items.find(entry=>entry.id===item.id)
       if(!row)throw Error('单件已不存在，请刷新后重试')
-      row.sharedTo=row.sharedTo.includes(target)
-        ?row.sharedTo.filter(entry=>entry!==target):[...row.sharedTo,target]
+      if(share&&target!==USER_READER_ID&&row.updatedAt!==item.updatedAt)throw Error('单件内容已变化，请重新确认分享')
+      row.sharedTo=share
+        ?[...new Set([...row.sharedTo,target])]:row.sharedTo.filter(entry=>entry!==target)
       row.updatedAt=new Date().toISOString()
     })
   }

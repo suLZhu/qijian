@@ -18,16 +18,13 @@ export function SkillWorkbench({person}:{person:string}){
   const [notice,setNotice]=useState('')
   const [query,setQuery]=useState('')
   const fileRef=useRef<HTMLInputElement>(null)
-  // Use a ref for asynchronous file/confirmation callbacks without sharing lists across assistants.
-  const current=useRef(skills)
   const needle=query.trim().toLowerCase()
   const visible=skills.filter(s=>[s.name,s.description,s.instructions].join(' ').toLowerCase().includes(needle))
 
   function update(apply:(old:SkillRecord[])=>SkillRecord[]){
     let updated:SkillRecord[]
-    try{updated=saveSkills(person,apply(current.current))}
+    try{updated=saveSkills(person,apply(loadSkills(person)))}
     catch(error){setNotice(error instanceof Error?error.message:'无法保存技能，请检查本地存储');return false}
-    current.current=updated
     setSkills(updated)
     return true
   }
@@ -38,9 +35,14 @@ export function SkillWorkbench({person}:{person:string}){
     const item={
       id:editing||crypto.randomUUID(),
       name:draft.name.trim(),description:draft.description.trim(),instructions:draft.instructions.trim(),triggers:draft.triggers.split(/[,，、\n]/).map(w=>w.trim()).filter(Boolean),
-      enabled:!editing||current.current.find(s=>s.id===editing)?.enabled!==false,updatedAt:new Date().toISOString(),
+      enabled:true,updatedAt:new Date().toISOString(),
     }
-    if(update(old=>editing?old.map(s=>s.id===editing?item:s):[item,...old])){setNotice('已保存 '+item.name);closeEditor()}
+    if(update(old=>{
+      if(!editing)return [item,...old]
+      const latest=old.find(s=>s.id===editing)
+      if(!latest)throw Error('这项技能已被删除，不能覆盖已删除的数据')
+      return old.map(s=>s.id===editing?{...item,enabled:latest.enabled}:s)
+    })){setNotice('已保存 '+item.name);closeEditor()}
   }
   async function importFile(event:ChangeEvent<HTMLInputElement>){
     const file=event.currentTarget.files?.[0]

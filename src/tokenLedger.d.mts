@@ -5,7 +5,7 @@ export type TokenLedgerRow = {
   cachedTokens: number; reasoningTokens: number; totalTokens: number; lastAt: string
   unknownCalls?: number; cacheUnknownCalls?: number; estimatedTokens?: number; estimatedCalls?: number
 }
-export type TokenLedger = { version: 1; migratedAt: string; rows: Record<string, TokenLedgerRow>; seen: string[]; seenCutoffDay?: number; corrupt?: boolean; corruptBackupKey?: string }
+export type TokenLedger = { version: 1; migratedAt: string; rows: Record<string, TokenLedgerRow>; seen: string[]; seenCutoffDay?: number; mergeUncertain?: boolean; corrupt?: boolean; corruptBackupKey?: string }
 export type TokenLedgerEntry = {
   id: string; assistantId: string; channelKey: string; channel: string; site: string
   subscription: boolean; identified: boolean; model: string
@@ -25,13 +25,6 @@ export declare function loadTokenLedger(storage: Storage): TokenLedger
 export declare function saveTokenLedger(storage: Storage, ledger: TokenLedger): void
 export declare function ingestTokenEntries(ledger: TokenLedger, entries: TokenLedgerEntry[]): number
 export declare function recordTokenLedgerUsage(storage: Storage, assistantId: string, usage: unknown, fallbackId?: string): number
-export declare function foldTokenLedgerStock(storage: Storage, sources: {
-  conversationsByAssistant?: Record<string, unknown[]>
-  mediaByAssistant?: Record<string, unknown[]>
-  agentMessagesByAssistant?: Record<string, Array<{ usage?: unknown; runId?: string }>>
-  vendors?: VendorName[]
-  notify?: boolean
-}): { ledger: TokenLedger; added: number; corrupt?: boolean }
 export declare function tokenLedgerRows(ledger: TokenLedger, assistantId?: string): TokenLedgerRow[]
 export declare function flushTokenLedger(storage: Storage): boolean
 export declare function foldTokenLedgerStockAsync(storage: Storage, sources?: {

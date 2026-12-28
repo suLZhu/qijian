@@ -6,7 +6,6 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import StartupErrorBoundary from './StartupErrorBoundary'
 import { API_BASE_STORAGE_KEY, resolveApiBase, setApiBase, isLocalMode } from './apiBase.mjs'
-import { warmupLocalAttachments } from './localBackend.mjs'
 import { gateMemoryDatabase, warmupLocalMemory } from './memoryDatabase.mjs'
 import { enterSafeMode, recordBootAttempt, recordCrash, recordUserNotice, safeModeState } from './safeMode.mjs'
 
@@ -104,12 +103,3 @@ else {
   void renderApp().catch(renderFatal)
 }
 bootLog('main-eval-done',`large=${largeChatEnabled()} safeMode=${safeMode}`)
-if (!safeMode) {
-  // Rehydrate attachment preview object URLs asynchronously. A delayed/failed
-  // attachment database must never block navigation or the Android back button.
-  void warmupLocalAttachments().then(() => {
-    window.dispatchEvent(new Event('aihome:attachments-warm'))
-  }).catch(error => {
-    console.warn('[startup] attachment previews unavailable', error)
-  })
-}

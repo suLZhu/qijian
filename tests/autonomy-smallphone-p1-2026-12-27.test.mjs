@@ -387,11 +387,11 @@ test('残留P1-C 助手新建同名同步骤绕不过他暂停/连败暂停，�
   const w = createLifeWorkflow('a', input, T, s)
   setLifeWorkflowPaused('a', w.id, true, T + MIN, s)
   assert.equal(createLifeWorkflow('a', input, T + 2 * MIN, s), null, '同名同步骤新建拒绝')
-  assert.match(pausedDuplicateWorkflowProblem(listLifeWorkflows('a', s), input), /他暂停.*同名同步骤.*绕过暂停/)
+  assert.match(pausedDuplicateWorkflowProblem(listLifeWorkflows('a', s), input), /他暂停.*同步骤.*绕过暂停/)
   assert.equal(listLifeWorkflows('a', s).length, 1)
   // 不同步骤 / 不同名字自由
   assert.ok(createLifeWorkflow('a', { ...input, steps: [{ kind: 'free', text: '去别处' }] }, T + 2 * MIN, s))
-  assert.ok(createLifeWorkflow('a', { ...input, name: '逛花园' }, T + 2 * MIN, s))
+  assert.equal(createLifeWorkflow('a', { ...input, name: '逛花园' }, T + 2 * MIN, s), null, '仅改名不应绕过')
   // 另一位助手同名同步骤不受影响（同助手才查重）
   assert.ok(createLifeWorkflow('b', input, T + 2 * MIN, s))
   // 他本人在面板新建不受限
@@ -404,7 +404,7 @@ test('残留P1-C 助手新建同名同步骤绕不过他暂停/连败暂停，�
   finishLifeWorkflow('a', w2.id, { summary: '败', failed: true, toolCalls: 1, claimToken: c.claimToken }, T + 6 * MIN, s2)
   assert.equal(listLifeWorkflows('a', s2)[0].pausedByFailure, true)
   assert.equal(createLifeWorkflow('a', input, T + 7 * MIN, s2), null, '连败暂停同名同步骤拒绝')
-  assert.match(pausedDuplicateWorkflowProblem(listLifeWorkflows('a', s2), input), /连败自动暂停.*同名同步骤/)
+  assert.match(pausedDuplicateWorkflowProblem(listLifeWorkflows('a', s2), input), /连败自动暂停.*同步骤/)
   assert.ok(createLifeWorkflow('a', { ...input, steps: [{ kind: 'free', text: '换个逛法' }] }, T + 7 * MIN, s2))
 
   // App 回执明说（create/set_alarm/来电三入口）
@@ -453,7 +453,7 @@ test('残留P1-D 助手编辑口绕不过暂停/待确认/中断：改名克隆�
   assert.equal(updateLifeWorkflow('a', other.id, clonePatch, T + 2 * MIN, s2), null,
     '改成暂停卡克隆拒绝')
   assert.match(workflowPatchProblem(listLifeWorkflows('a', s2).find(x => x.id === other.id),
-    clonePatch, { workflows: listLifeWorkflows('a', s2) }), /他暂停.*同名同步骤.*绕过暂停/)
+    clonePatch, { workflows: listLifeWorkflows('a', s2) }), /他暂停.*同步骤.*绕过暂停/)
   const otherStill = listLifeWorkflows('a', s2).find(x => x.id === other.id)
   assert.equal(otherStill.name, '逛花园'); assert.equal(otherStill.nextWakeAt, T + 60 * MIN)
   // 不同内容自由：同名不同步骤、不同名同步骤、改名改步骤改时间都行
@@ -495,7 +495,7 @@ test('残留P1-D 助手编辑口绕不过暂停/待确认/中断：改名克隆�
   assert.ok(pendingCard.pendingToolConfirmation && !pendingCard.pausedByUser && !pendingCard.pausedByFailure,
     'pending-only 形态成立')
   assert.match(pausedDuplicateWorkflowProblem(listLifeWorkflows('a', s4), input),
-    /工具已执行待他确认.*同名同步骤.*绕过待确认/)
+    /工具已执行待他确认.*同步骤.*绕过待确认/)
   assert.equal(createLifeWorkflow('a', input, T + 2 * MIN, s4), null, 'pending-only 同名同步骤新建拒绝')
   assert.ok(createLifeWorkflow('a', { ...input, steps: [{ kind: 'free', text: '换个逛法' }] },
     T + 2 * MIN, s4), '不同步骤新建自由')

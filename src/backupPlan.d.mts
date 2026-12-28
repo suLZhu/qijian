@@ -5,7 +5,7 @@ export const BACKUP_BUNDLE_FORMAT: string
 export const BACKUP_PLAN_STATE_KEY: string
 export const BACKUP_PLAN_INDEX_KEY: string
 export const RETENTION: { dailyKeepDays: number; weeklyKeepWeeks: number; maxTotalBytes: number }
-export function categoryOfLocalKey(key: string): string
+export function categoryOfLocalKey(key: string, slim?: boolean): string
 export const SNAPSHOT_KEY: string
 export function snapshotFieldCategory(field: string): string
 export function parseSnapshotValue(raw: any): any
@@ -32,7 +32,6 @@ export function decodeBundleCategory(bundle: any, categoryId: string): Promise<a
 export function decodeBundle(bundle: any, categoryIds?: string[]): Promise<any[]>
 export function retentionPrunePlan(files: any[], opts?: any): string[]
 export function formatBytes(n: number): string
-export function backupTableRows(entries: any[]): any[]
 export function bundleIndexEntry(name: string, bundle: any): any
 export function readBundleIndex(storage: any): any[]
 export function writeBundleIndex(storage: any, entries: any[]): boolean

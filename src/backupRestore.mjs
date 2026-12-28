@@ -15,7 +15,7 @@ import { LIFE_EVENT, LIFE_STORAGE_PREFIX, lifeStateForRestore } from './autonomy
 import { acquireRestoreWriteGate, beginRestoreJournal, clearRestoreJournal, markRestoreCommittedAwaitingReload, orphanRestoreJournal } from './restoreWriteGate.mjs'
 import { isCorruptBackupKey, preserveCorruptRawDetailed } from './corruptBackup.mjs'
 import { recordUserNotice } from './safeMode.mjs'
-import { slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS } from './backupSlim.mjs'
+import { slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS, mergeBackupPolicyValues } from './backupSlim.mjs'
 import { mergeTokenLedgerValues } from './tokenLedger.mjs'
 import { mergeMediaUsageRows } from './usageLedger.mjs'
 
@@ -518,6 +518,8 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
   // 里同口径处理，这里只管整包/分类。
   if (!chatAssistant) {
     const currentRaw = key => storage === globalThis.localStorage ? readHeavyLocal(key, storage) : storage?.getItem(key)
+    if (typeof restored['ai-home.local.policies'] === 'string')
+      restored['ai-home.local.policies'] = mergeBackupPolicyValues(currentRaw('ai-home.local.policies'), restored['ai-home.local.policies'])
     if (typeof restored['ai-home.tokenLedger.v1'] === 'string')
       restored['ai-home.tokenLedger.v1'] = mergeTokenLedgerValues(currentRaw('ai-home.tokenLedger.v1'), restored['ai-home.tokenLedger.v1'])
     for (const key of Object.keys(restored)) {
@@ -627,7 +629,11 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
       || key === 'ai-home.modelPricing' || key === 'ai-home.relayLedger.v1'
       || key === 'ai-home.relayMonitor.v1' || key === 'ai-home.backgroundBudget.v1'
       || key.startsWith('ai-home.mediaUsage.')
-    const inScope = key => !isLedgerKey(key) && (slim ? !!slimCategoryOfKey(key) : isWholeBackupKey(key))
+    // Older slim v1 files did not contain these keys. A missing field
+    // cannot prove a user deleted the current skills/logs or lifted a deny.
+    const preserveAbsentBoundary = key => key === 'ai-home.local.policies' || key.startsWith('ai-home.skills.')
+      || key.startsWith('ai-home.phoneCalls.v1.') || key.startsWith('ai-home.chat.voiceReplies.')
+    const inScope = key => !isLedgerKey(key) && (slim ? !!slimCategoryOfKey(key) && !preserveAbsentBoundary(key) : isWholeBackupKey(key))
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i)
       if (key && inScope(key) && !isCorruptBackupKey(key) && !Object.hasOwn(restored, key)) deleteKeys.push(key)

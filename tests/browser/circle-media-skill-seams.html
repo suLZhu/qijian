@@ -4,6 +4,7 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
+import {readLatestEmotion} from '/src/emotionStore.mjs'
 import {openGroup} from './openSettings.js'
 import {readCircleRows} from '/src/circleHistory.mjs'
 import {saveImageConfig} from '/src/chatImage.ts'
@@ -78,7 +79,7 @@ try{
    return call('chat_send_image',{prompt:'一颗星星'})
   }
   check(names.includes('chat_send_voice'),'群聊语音工具未提交')
-  return call('chat_send_voice',{text:'测试语音'})
+  return call('chat_send_voice',{text:'我很开心！测试语音'})
  }
  root.render(React.createElement(App))
  await openGroup()
@@ -91,7 +92,10 @@ try{
  }
  await send('@助手甲 发语音')
  const audio=await until(()=>rows().find(r=>r.authorId===A&&r.attachments?.some(a=>a.type.startsWith('audio/'))),'语音没有实际落盘')
- check(audio.attachments[0].voiceTranscript==='测试语音','语音转写遗漏')
+ check(audio.attachments[0].voiceTranscript==='我很开心！测试语音','语音转写遗漏')
+ for(let i=0;i<50&&(await readLatestEmotion(A))?.primaryEmotion!=='雀跃';i++)await wait(40)
+ check((await readLatestEmotion(A))?.primaryEmotion==='雀跃','已真实落盘的群聊纯语音未更新情绪')
+
  check((await localHandle('/api/attachments/'+audio.attachments[0].assetId)).ok,'实际语音附件缺失')
  await send('@助手乙 发图')
  const photo=await until(()=>rows().find(r=>r.authorId===B&&r.attachments?.some(a=>a.type.startsWith('image/'))),'图片没有实际落盘')

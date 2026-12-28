@@ -287,7 +287,7 @@ test('P1-2 组件接线：技能工作台/表情包/AppLayout/Token 定价/Heari
   const read = path => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8')
   const workbench = read('SkillWorkbench.tsx')
   assert.match(workbench, /loadSkills\(person\)/)
-  assert.match(workbench, /saveSkills\(person,apply\(current\.current\)\)/)
+  assert.match(workbench, /saveSkills\(person,apply\(loadSkills\(person\)\)\)/)
   assert.doesNotMatch(workbench, /localStorage\.setItem\(storageKey/)
   assert.match(read('imageStickers.ts'), /centralSet\(localStorage,IMAGE_STICKERS_KEY/)
   const layout = read('AppLayout.tsx')

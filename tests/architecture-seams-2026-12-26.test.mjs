@@ -61,5 +61,5 @@ test('模型桥不为网页放开重定向，网页桥独立入口',()=>{
  const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8')
  assert.match(app,/const preflightToolPolicy=chatPrefs.toolsEnabled&&!privateTurn&&options.agent\?\.allowTools!==false/)
  assert.match(app,/dynamicTail:\[\{content:dynamicCoreContext,priority:95\}/)
- assert.match(app,/submittedNames, mcpServices|submittedNames,mcpServices/)
+ assert.match(app,/submittedNames,mcpRoutes:mcp\?\.routes,mcpServices/)
 })

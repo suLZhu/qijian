@@ -5,17 +5,18 @@ import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
 import {readStoredJsonGuarded, storedShapeValidator, preserveCorruptRawDetailed} from './corruptBackup.mjs'
 import {linkAbortSignals} from './requestAbort.mjs'
 import {normalizeToolArguments,repairKnownToolSchema} from './toolSchema.mjs'
-import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
-import {markStateReadDelivered, readLocalState, readLocalStateSync, stripMirroredHeavyFields, writeLocalState} from './idbStateStore.mjs'
+import {currentLargeChats, currentGroupChat, durableSnapshot, largeChatEnabled, largeChatPending, groupChatPending, largeChatGroupWarmupError, readChatStorage, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
+import {heavyLocalEntries, markStateReadDelivered, readLocalState, readLocalStateSync, stripMirroredHeavyFields, writeLocalState} from './idbStateStore.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { readDestroyedIntercept, interceptDestroyedResult } from './destroyPropagation.mjs'
 import { parseLatentHarvest, assessLatentExport, createCoreHistoryFilter } from './memoryCore.mjs'
-import { readCoreState } from './memoryCoreStore.mjs'
+import { readCoreState, convergeLocalMemorySnapshot } from './memoryCoreStore.mjs'
 import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
 import { normalizeMcpHeaders } from './mcpCredentials.mjs'
 import { startLocalAgentRun, listLocalAgentRuns, getLocalAgentRun, cancelLocalAgentRun, subscribeLocalAgentEvents } from './localAgentRuns.mjs'
 import { createMcpConnectionPool } from './server/mcpConnectionPool.mjs'
 import { hashTextChunked } from './fingerprintHash.mjs'
+import { assetIdsOfMessages, assetIdsOfStoredValues } from './attachmentRefs.mjs'
 // 本地模式后端垫片（LocalBackend）：未配置服务器地址时，浏览器/WebView 内
 // 直接应答全部 /api/* 请求，让 App 开箱即用——不依赖任何云端或本机后端进程。
 //
@@ -183,7 +184,7 @@ const ATT_STAMP_INDEX = 'fpStamp'
 const ATT_DB_VERSION = 3
 let attDbPromise = null
 let attDbHandle = null
-// id → blob: URL。启动时由 warmupLocalAttachments() 预热，新上传即时注册。
+// id → blob: URL。展示时逐条懒加载，新上传即时注册。
 const attUrls = new Map()
 
 function attSchemaOk(db) {
@@ -258,8 +259,10 @@ export async function __resetAttachmentDbForTests() {
 
 function putAttachment(store, record) { return store.keyPath === null ? store.put(record, record.id) : store.put(record) }
 
-function attTx(mode, run) {
+function attTx(mode, run, { ordinaryWrite = false } = {}) {
   return openAttDb().then(db => new Promise((resolve, reject) => {
+    // Recheck after opening IndexedDB: a restore may have started while awaiting it.
+    if (ordinaryWrite) centralAssertNoLeftover(store(), '附件写入')
     const hasMeta = db.objectStoreNames.contains(ATT_META_STORE)
     const tx = db.transaction(hasMeta ? [ATT_STORE, ATT_META_STORE] : ATT_STORE, mode)
     const req = run(tx.objectStore(ATT_STORE), hasMeta ? tx.objectStore(ATT_META_STORE) : null)
@@ -347,6 +350,42 @@ function putAttachmentWithMeta(store, metaStore, record, meta) {
   if (!metaStore) return
   if (meta) metaStore.put(meta, record.id)
   else metaStore.delete(record.id)
+}
+// Last check at the authoritative byte-deletion endpoint, shared by private
+// and group deletion. The caller already persisted the message removal; any
+// remaining private/group/legacy/pending reference wins over physical cleanup.
+function attachmentStillReferenced(id) {
+  const storage = store()
+  const group = currentGroupChat()
+  if (assetIdsOfMessages(group?.messages,{includeBody:true}).has(id)) return true
+  const durable = currentLargeChats()
+  if (durable) {
+    for (const conversations of Object.values(durable.conversations || {}))
+      for (const conversation of conversations || [])
+        if (assetIdsOfMessages(conversation.messages,{includeBody:true}).has(id)) return true
+  } else {
+    const refs = assetIdsOfStoredValues({
+      conversations: readChatStorage('ai-home.conversations', storage),
+      messages: readChatStorage('ai-home.messages', storage),
+    })
+    if (refs.has(id)) return true
+  }
+  // Old sidecar group records can coexist before a migration. They need not
+  // be current to protect their media; don't use a corrupt/unknown row as a
+  // reason to delete it.
+  const sidecars = {}
+  const relevantKey = key => key && (
+    key.startsWith('ai-home.companionCircle.chat.v1.') ||
+    key.startsWith('ai-home.widgetContext.') || key.startsWith('ai-home.phoneLayout.') ||
+    key.startsWith('ai-home.sugarJar.v1.') ||
+    ['ai-home.pendingSends.v1','ai-home.chatDrafts','ai-home.imageStickers','ai-home.study.v1','ai-home.miniPhone.v1','ai-home.candy.v1','ai-home.chatNotebook.v1'].includes(key))
+  // A stale LS copy must not overwrite a different IDB reference while scanning.
+  for (const [key, value] of heavyLocalEntries()) if (relevantKey(key)) sidecars['idb:'+key] = value
+  for (let i = 0; i < (storage?.length || 0); i++) {
+    const key = storage.key(i)
+    if (relevantKey(key)) sidecars['ls:'+key] = storage.getItem(key)
+  }
+  return assetIdsOfStoredValues(sidecars).has(id)
 }
 function deleteAttachmentWithMeta(store, metaStore, id) {
   store.delete(id)
@@ -589,8 +628,6 @@ export function ensureLocalAttachment(id) {
   }
   return task
 }
-// 兼容旧调用点：不再预热全部附件，首帧不被附件库拖住。
-export async function warmupLocalAttachments() { return undefined }
 
 // assetUrl() 在本地模式下用它把稳定引用换成 blob: URL；未命中先触发
 // 单条懒加载并返回透明占位图，加载完成后界面靠 aihome:attachments-warm
@@ -929,6 +966,19 @@ export async function localHandle(path, init) {
       // 兜底并带回 stateStorageError 供界面提示重试，绝不丢数据）。
       const localState = await readLocalState(store())
       markStateReadDelivered()
+      if (!localState.error) {
+        try {
+          const converged = convergeLocalMemorySnapshot(localState.state, store())
+          if (converged !== localState.state) {
+            // 唯一源写入并回读通过，才借已有快照写入事务收掉重复投影。
+            await writeLocalState(largeChatEnabled()&&currentLargeChats()?stripChatSnapshot(converged):converged, store())
+            localState.state = converged
+          }
+        } catch (error) {
+          // 本地旧快照可能含唯一存量/损坏行。保留它并明示，绝不空覆盖。
+          localState.error = '记忆快照收口未完成，原数据保留：' + String(error?.message || error)
+        }
+      }
       // 大聊天模式下会话已由 largeChatStore 直接装进 App 内存，启动路径
       // 带 settingsOnly=1 时只回设置部分，避免整包历史再走一次全量
       // stringify+parse 往返（启动卡死的主因之一）；applySnapshot 无
@@ -946,11 +996,16 @@ export async function localHandle(path, init) {
     if (p === '/api/state' && method === 'PUT') {
       const b = await readBody(init)
       if (!b.state || typeof b.state !== 'object' || Array.isArray(b.state)) return json(400, { error: 'state 格式无效' })
-      const nextState=stripChatSnapshot(b.state) // 快照聊天字段删写路：聊天只写专库
-      try { JSON.stringify(nextState) } catch { return json(400, { error: 'state 无法序列化' }) }
+      const snapshot=stripChatSnapshot(b.state) // 快照聊天字段删写路：聊天只写专库
+      try { JSON.stringify(snapshot) } catch { return json(400, { error: 'state 无法序列化' }) }
       // 大字段进 IndexedDB、轻字段进 localStorage（idbStateStore 冷热
       // 分离），解除旧 4.5MB 上限；写失败已在 store 内回滚上一代。
       try {
+        // 防直接 PUT 跳过启动迁移：已有轻快照可能持有唯一记忆，双方
+        // 都先读回合并再剔投影。恢复本身仍走 backupRestore 唯一事务。
+        const oldRaw = store()?.getItem(K.state)
+        if(oldRaw)convergeLocalMemorySnapshot(JSON.parse(oldRaw),store())
+        const nextState=convergeLocalMemorySnapshot(snapshot,store())
         // lightOnly：App 确认大字段未变、只发轻字段时跳过大字段整包重写。
         const saved = await writeLocalState(nextState, store(), { heavyUnchanged: b.lightOnly === true })
         return json(200, { ok: true, updatedAt: saved.updatedAt, stateStorage: saved.storage })
@@ -1506,6 +1561,7 @@ export async function localHandle(path, init) {
     }
     // ── 附件（字节进 IndexedDB；GET 兜底走二进制响应） ──
     if (p === '/api/attachments' && method === 'POST') {
+      centralAssertNoLeftover(store(), '附件写入')
       const b = await readBody(init)
       const name = String(b.name || '未命名').slice(0, 200)
       const mime = String(b.mime || 'application/octet-stream').slice(0, 120)
@@ -1516,8 +1572,8 @@ export async function localHandle(path, init) {
       const record = { id, name, mime, data, createdAt: nowISO() }
       try {
         const meta = await attachmentMetaFor(record)
-        await attTx('readwrite', (s, m) => putAttachmentWithMeta(s, m, record, meta))
-      } catch (error) { return json(500, { error: '附件保存失败：' + (error && error.message) }) }
+        await attTx('readwrite', (s, m) => putAttachmentWithMeta(s, m, record, meta), { ordinaryWrite: true })
+      } catch (error) { return json(error?.status || 500, { error: '附件保存失败：' + (error && error.message) }) }
       const url = makeAttUrl(record)
       if (url) attUrls.set(id, url)
       return json(201, { id, url: '/api/attachments/' + id })
@@ -1539,9 +1595,21 @@ export async function localHandle(path, init) {
     }
     if (attMatch && method === 'DELETE') {
       const id = attMatch[1]
-      try {
-        await attTx('readwrite', (s, m) => deleteAttachmentWithMeta(s, m, id))
-      } catch { /* 删除失败不阻断（下次启动自然不再引用） */ }
+      centralAssertNoLeftover(store(), '附件删除')
+      await warmupLargeChats()
+      if (largeChatGroupWarmupError()) throw largeChatGroupWarmupError()
+      let retained = false
+      await attTx('readwrite', (s, m) => {
+        if (largeChatPending() || groupChatPending()) {
+          const error = new Error('聊天仍在落盘，附件字节暂保留')
+          error.status = 409
+          throw error
+        }
+        // Recheck after opening the attachment transaction.
+        retained = attachmentStillReferenced(id)
+        if (!retained) deleteAttachmentWithMeta(s, m, id)
+      }, { ordinaryWrite: true })
+      if (retained) return json(200, { ok: true, deleted: 0, retained: true })
       const url = attUrls.get(id)
       if (url) { try { URL.revokeObjectURL(url) } catch { /* 忽略 */ }; attUrls.delete(id) }
       return json(200, { ok: true, deleted: 1 })

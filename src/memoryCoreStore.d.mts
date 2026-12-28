@@ -22,3 +22,5 @@ export declare function storedValueCorrupt(storage:any,key:string,validate:(valu
 export declare function isCoreCorrupt(person:string,storage?:any):boolean
 export declare function isIdentityCorrupt(storage?:any):boolean
 export declare function resetCorruptCore(person:string,storage?:any):any
+
+export declare function convergeLocalMemorySnapshot(snapshot:any,storage?:any):any

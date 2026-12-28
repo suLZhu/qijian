@@ -19,3 +19,6 @@ export function poolRefsInLocal(local: Record<string, string>): Set<string>
 export function buildRoster(local: Record<string, string>): any
 export function applyRosterToLocal(currentLocal: Record<string, string>, roster: any): Record<string, string>
 export function restoreSelfCheck(local: Record<string, string>): { conversations: number; messages: number; memoryRecords: number }
+
+export function backupPolicyRows(raw: string | null | undefined): Array<{person:string;tool:string;mode:string}>
+export function mergeBackupPolicyValues(currentRaw: string | null | undefined, incomingRaw: string): string

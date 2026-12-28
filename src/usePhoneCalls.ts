@@ -2,9 +2,10 @@ import {useEffect,useRef,useState} from 'react'
 import {activePhoneCall,makePhoneCall,savePhoneCall,transitionPhoneCall,type PhoneCallAction,type PhoneCallRecord} from './phoneCallHistory.mjs'
 import {subscribeIncomingAssistantCalls} from './phoneCallEvents'
 import {hasNativePhone} from './nativePhoneCall'
+import {incomingCallAllowed} from './autonomyPulse.mjs'
 
 type CallOptions={
-  canCall:boolean
+  canCall:(id:string)=>boolean
   hasAssistant:(id:string)=>boolean
   resolveConversation:(id:string,preferredId?:string)=>string|null
   onOpening:()=>void
@@ -38,7 +39,7 @@ export function usePhoneCalls(options:CallOptions){
 
   function dial(assistantId:string,preferredId?:string){
     const config=optionsRef.current
-    if(current.current||!config.canCall||!config.hasAssistant(assistantId)||document.hidden)return false
+    if(current.current||!config.canCall(assistantId)||!config.hasAssistant(assistantId)||document.hidden)return false
     let conversationId:string|null=null
     try{conversationId=config.resolveConversation(assistantId,preferredId)}catch{/* Surface an unavailable conversation below. */}
     if(!conversationId){setNotice('没有可用的会话，请先新建聊天。');return false}
@@ -54,7 +55,7 @@ export function usePhoneCalls(options:CallOptions){
     if(Date.now()>=(call.deadlineAt??0)){change(id,'timeout');return}
     const config=optionsRef.current
     let conversationId:string|null=null
-    if(config.canCall&&config.hasAssistant(call.assistantId)){
+    if(config.canCall(call.assistantId)&&config.hasAssistant(call.assistantId)&&(call.direction!=='incoming'||incomingCallAllowed(call.assistantId))){
       try{conversationId=config.resolveConversation(call.assistantId,call.conversationId||undefined)}catch{/* No session to accept. */}
     }
     if(!conversationId){setNotice('没有可用的会话，无法接听。');change(id,'error');return}
@@ -65,7 +66,7 @@ export function usePhoneCalls(options:CallOptions){
   useEffect(()=>{
     const unsubscribe=subscribeIncomingAssistantCalls(request=>{
       const config=optionsRef.current
-      if(current.current||!config.canCall||!config.hasAssistant(request.assistantId)||document.hidden)return false
+      if(current.current||!config.canCall(request.assistantId)||!incomingCallAllowed(request.assistantId)||!config.hasAssistant(request.assistantId)||document.hidden)return false
       setNotice('')
       config.onOpening()
       // Do not create a chat or start microphone capture while merely ringing.

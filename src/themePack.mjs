@@ -154,8 +154,8 @@ export function normalizeThemePack(input) {
     radius: input.controls.radius != null && Number.isFinite(Number(input.controls.radius)) ? Math.min(32, Math.max(0, Number(input.controls.radius))) : undefined,
     motionMs: input.controls.motionMs != null && Number.isFinite(Number(input.controls.motionMs)) ? Math.min(600, Math.max(0, Number(input.controls.motionMs))) : undefined,
   } : undefined
-  // 226：主题包自带 CSS（原主包里的主题专属规则随包走）。只剥能执行
-  // 脚本/外链拉取的部分；选择器作用域由包作者负责，导入即信任该文件。
+  // CSS 是未信任的文件内容；注入前走 CSSOM 白名单。只有本仓库
+  // 发出的、精确匹配签名摘要的独立包保留原有场景排版规则。
   const css = typeof input.css === 'string' && input.css.trim() ? sanitizePackCss(input.css) : undefined
   const avatarFrames = {}
   if (input.avatarFrames && typeof input.avatarFrames === 'object') {
@@ -440,14 +440,72 @@ const SKIN_BRIDGE_VARS={
 let baseThemeVars={}
 let appliedThemeKeys=new Set()
 const PACK_CSS_STYLE_ID='qijian-pack-css'
+// 只信任仓库发出的三套独立主题的完整 CSS 字节（含 ZIP 内图案展开的
+// data URL）。主题 ID/作者可伪造，绝不能据它们放行布局规则。更新这些
+// 官方主题时用 build-theme-packs 生成包，更新摘要并通过往返测试。
+const shippedCssDigests={
+  'qijian-pig-claw':'bfbb3c5fffe89fc75b9a9ac79759e0efad4bff4198ff5eb535545a6e78798dc2',
+  'qijian-crayon-childbook':'706bbdf4f946f92e301117293fc2ffa7ef492e2c89ee979f6ff1fc4f7d0f7353',
+  'qijian-rain-radio':'b5bb496493c816037c830dae607a9773e66acccb94a313842d78b26581c7a32f',
+}
+const trustedCss=new Map()
+async function verifyShippedCss(pack){
+  const expected=shippedCssDigests[pack?.id]
+  if(!expected||!pack.css||!globalThis.crypto?.subtle)return false
+  try{
+    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(pack.css))
+    const digest=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
+    if(digest!==expected)return false
+    trustedCss.set(pack.id,pack.css)
+    return true
+  }catch{return false}
+}
+// 任意来源的 CSS 仅允许绘制：CSSOM 先解析，逐声明明确白名单。
+// 不接受第三方规则的变量覆盖、尺寸/位置、显示/遮罩、伪元素内容、
+// 点击热区、层级、动效、远程请求或嵌套 @ 规则。无需手写 CSS 解析器。
+const paintProperties=new Set(['color','background-color','background-image','border-color','border-top-color','border-right-color','border-bottom-color','border-left-color','outline-color','text-decoration-color','text-decoration-style','font-style','font-weight','fill','stroke'])
+function paintOnlyCss(css){
+  if(typeof globalThis.CSSStyleSheet!=='function')return ''
+  try{
+    const sheet=new CSSStyleSheet()
+    sheet.replaceSync(css)
+    const output=[]
+    for(const rule of sheet.cssRules){
+      if(rule.type!==1||!rule.style||!rule.selectorText)continue
+      const declarations=[]
+      for(const key of Array.from(rule.style)){
+        if(!paintProperties.has(key))continue
+        const value=rule.style.getPropertyValue(key)
+        // 只支持纯色、渐变、已有 token；图案请通过主题 art token
+        // 接入，拒绝 CSS URL 及其它间接资源表达式。
+        if(/\\|url\s*\(|image-set\s*\(|cross-fade\s*\(|element\s*\(|attr\s*\(|expression\s*\(/i.test(value))continue
+        declarations.push(key+':'+value)
+      }
+      if(declarations.length)output.push(rule.selectorText+'{'+declarations.join(';')+'}')
+    }
+    return output.join('\n')
+  }catch{return ''}
+}
+let currentCssPackId='',currentCssSource='',cssRevision=0
 export function applyPackCss(pack){
   const doc=globalThis.document
   if(!doc)return
-  let el=doc.getElementById(PACK_CSS_STYLE_ID)
-  if(pack?.css){
-    if(!el){el=doc.createElement('style');el.id=PACK_CSS_STYLE_ID;doc.head.appendChild(el)}
-    if(el.textContent!==pack.css)el.textContent=pack.css
-  }else if(el){el.remove()}
+  const id=pack?.id||'',css=pack?.css||''
+  if(id===currentCssPackId&&css===currentCssSource)return
+  currentCssPackId=id;currentCssSource=css
+  const revision=++cssRevision
+  const install=(text)=>{
+    if(cssRevision!==revision)return
+    let el=doc.getElementById(PACK_CSS_STYLE_ID)
+    if(text){
+      if(!el){el=doc.createElement('style');el.id=PACK_CSS_STYLE_ID;doc.head.appendChild(el)}
+      if(el.textContent!==text)el.textContent=text
+    }else if(el){el.remove()}
+  }
+  if(!css){install('');return}
+  if(trustedCss.get(id)===css){install(css);return}
+  install(paintOnlyCss(css))
+  if(shippedCssDigests[id])void verifyShippedCss(pack).then(ok=>{if(ok)install(css)})
 }
 export function applyPackVars(pack, fallback){
   if(fallback!==undefined)baseThemeVars={...fallback}
@@ -557,7 +615,9 @@ export async function packFromZip(buffer) {
         return bytes ? 'url("' + bytesToDataUrl(bytes, mimeOf(clean)) + '")' : whole
       })
   }
-  return normalizeThemePack(raw)
+  const pack=normalizeThemePack(raw)
+  await verifyShippedCss(pack)
+  return pack
 }
 
 // ── 从背景取色：手机主题那种「跟着壁纸走」的配色 ─────────────────────

@@ -219,6 +219,12 @@ export function migrateLegacyRoutes(state, vendors, makeId, subscriptions = []) 
       const { endpoint, apiPath } = routeEndpointOf(route)
       const byId = nextVendors.find(v => v.id === route.vendorId)
       const byKey = nextVendors.find(v => route.keyId && v.keys?.some(k => k.id === route.keyId))
+      if ((route.vendorId && !byId) || (route.keyId && !byKey)) {
+        skipped.push(route)
+        unmigrated.push({ logicalId, routeIds: [route.id],
+          reason: '线路「' + route.label + '」引用的供应商或 Key 已不存在，保留原配置但禁止发送' })
+        continue
+      }
       let vendor = byId || byKey
       // 线路自带的 Key 值：内联的，或 keyId 指向别家的那把。
       const carriedKeyValue = String(route.apiKey || '').trim()

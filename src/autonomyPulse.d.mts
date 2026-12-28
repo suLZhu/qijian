@@ -28,6 +28,7 @@ export type PulseDecisionContext = {assistantId:string;dominant:PulseDrive;drive
 export type PulseActionContext = {assistantId:string;dominant:PulseDrive;signal:AbortSignal;turnId:string;quiet:boolean;canFallback:boolean}
 type PulseStorage = Pick<Storage,'getItem'|'setItem'>
 export function readPulse(assistantId:string,storage?:PulseStorage):PulseState
+export function incomingCallAllowed(assistantId:string,storage?:PulseStorage):boolean
 export function configurePulse(assistantId:string,patch?:Partial<PulseSettings>,storage?:PulseStorage):PulseState
 export function relievePulse(assistantId:string,interaction:{id:string;now?:number;random?:()=>number},storage?:PulseStorage):PulseState
 export const PULSE_MESSAGE_MIN_GAP_MS:number

@@ -26,13 +26,14 @@ import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment,type ReactNode} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconChevronRight,IconMore,IconSearch,IconPhoto,IconPlus,IconSend,IconShare} from './icons'
+import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconCamera,IconChevronRight,IconMore,IconSearch,IconPhoto,IconPlus,IconSend,IconShare} from './icons'
 import {ChatNotebookButton} from './ChatNotebook'
 import {EmojiPicker} from './EmojiPicker'
 import {groupStickerParts} from './chatStickerDisplay.mjs'
 import {stickerAttachment} from './imageStickers'
 import {persistChatMedia,readChatAttachment} from './chatAttachment'
 import {circleAttachments,type CircleAttachment} from './circleAttachments.mjs'
+import {assetIdsOfMessages} from './attachmentRefs.mjs'
 import {loadCircleQueue,saveCircleQueue,enqueueCircleJob,patchCircleJob,removeCircleJob,recoverCircleQueue,type CircleQueueJob} from './circleQueue.mjs'
 import {createStreamPainter} from './chatStream.mjs'
 import {MessageReasoning} from './MessageReasoning'
@@ -51,12 +52,13 @@ import {PaperFooterPrint,PaperHeaderPrint} from './PaperHeaderPrint'
 import {confirmDialog} from './uiDialog'
 import {recordUserNotice} from './safeMode.mjs'
 import {centralWriteError} from './centralWriteGate.mjs'
-import {assetUrl} from './apiBase.mjs'
+import {assetUrl,isLocalMode} from './apiBase.mjs'
 import {circleDay,circleMonth,circleMonthDays} from './circleDates.mjs'
 import {readPublicCalendar,updatePublicCalendar,PUBLIC_CALENDAR_KEY,PUBLIC_CALENDAR_EVENT,type PublicTodo as Todo} from './publicCalendar.mjs'
 import './CompanionCircle.css'
 import {sentinelEventFromUserText} from './autonomyLife.mjs'
 import {relievePulse} from './autonomyPulse.mjs'
+import {recordCircleReplyEmotion} from './emotionStore.mjs'
 
 // Keep standalone pictographs visually attached to the sender, not to an empty stitched bubble.
 const emojiOnly=/^@?\s*(?:(?:[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}|\p{Regional_Indicator})(?:[\uFE0E\uFE0F]|\p{Emoji_Modifier}|[\u{E0020}-\u{E007F}])*[\s\u200D]*)+$/u
@@ -283,6 +285,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   const entries=useRef<HTMLDivElement>(null)
   const field=useRef<HTMLTextAreaElement>(null)
   const imagePicker=useRef<HTMLInputElement>(null)
+  const cameraPicker=useRef<HTMLInputElement>(null)
   const filePicker=useRef<HTMLInputElement>(null)
   const fileRead=useRef<AbortController|null>(null)
   const trayFocus=useRef<HTMLButtonElement>(null)
@@ -384,11 +387,35 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     deleteBusy.current=true
     try{
       if(!await confirmDialog({title:'删除消息',message:ids.length===1?'删除这条群聊消息？':'删除选中的 '+ids.length+' 条群聊消息？',danger:true,confirmLabel:'删除'}))return
-      if(activeChat.current&&saveHistory(old=>old.filter(row=>!ids.includes(row.id)))){
+      if(!activeChat.current)return
+      const removed = assetIdsOfMessages(historyRef.current.filter(row=>ids.includes(row.id)))
+      const before = historyRef.current
+      if(saveHistory(old=>old.filter(row=>!ids.includes(row.id)))){
+        const receipt = groupPersistRef.current
+        if(!await receipt){
+          // A failed deletion must not revoke jobs/media or leave an optimistic
+          // empty transcript on screen. Don't overwrite newer concurrent edits.
+          if(groupPersistRef.current===receipt){
+            const durable = currentGroupChat()?.messages as CircleMessage[]|undefined
+            historyRef.current = durable || before
+            setHistory(historyRef.current)
+          }
+          return
+        }
         setSelected(null)
-        // 排队任务随用户消息删除一并撤下，不留孤儿任务等恢复才清。
+        // 排队任务随已确认落盘的用户消息删除一并撤下。
         if(queueRef.current.some(job=>ids.includes(job.userMessageId)&&job.status!=='running'))
           persistQueue(queueRef.current.filter(job=>job.status==='running'||!ids.includes(job.userMessageId)))
+        // Shared physical DELETE checks both private/group references again
+        // after the transaction is open. Only explicitly removed assets enter it.
+        for(const asset of removed){
+          try{
+            const response=await localHandle(chatMediaPath(asset),{method:'DELETE'})
+            if(!response.ok)throw Error('HTTP '+response.status)
+          }catch(error){
+            recordUserNotice('群聊消息已删除，附件字节暂保留：'+(error instanceof Error?error.message:String(error)),'附件清理')
+          }
+        }
       }
     }finally{deleteBusy.current=false}
   }
@@ -488,6 +515,11 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   function stopGroupReply(){request.current?.abort()}
   // 重生成/继续生成与私聊一致：原位、messageId 锚点不变、流式上屏；
   // 停止/失败保留已流文本标 incomplete 可继续，空白失败恢复原行。
+  function noteDeliveredEmotion(row:CircleMessage){
+    if(!isLocalMode()||!row.authorId)return
+    void recordCircleReplyEmotion(row.authorId,toolConversationId,row.id)
+      .catch(error=>recordUserNotice('群聊情绪未能保存：'+(error instanceof Error?error.message:String(error)),'存储落盘'))
+  }
   async function rerunGroup(row:CircleMessage,mode:'regenerate'|'continue'){
     if(!reply||!row.authorId||request.current||groupRunning.current||sendGesture.current||messages.at(-1)?.id!==row.id)return
     const member=members.find(author=>author.id===row.authorId)
@@ -504,8 +536,11 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
         {onDelta:liveRun.onDelta,...(mode==='continue'?{continuePrefix:row.text}:{})})
       if(!result.text.trim()&&!result.attachments?.length)throw Error('模型没有返回可显示的文字或媒体')
       if(saveHistory(old=>old.map(item=>item.id===row.id
-        ?withNewMessageVersion(item,{text:result.text,attachments:mode==='continue'?[...circleAttachments(item),...(result.attachments||[])]:result.attachments,reasoning:result.reasoning||undefined,incomplete:result.incomplete||undefined,at:iso()}):item))&&await groupPersistRef.current&&fishRoundId)
-        recordFishMessage({roundId:fishRoundId,conversationId:toolConversationId,assistantId:member.id,messageId:row.id,role:'assistant',text:result.text})
+        ?withNewMessageVersion(item,{text:result.text,attachments:mode==='continue'?[...circleAttachments(item),...(result.attachments||[])]:result.attachments,reasoning:result.reasoning||undefined,incomplete:result.incomplete||undefined,at:iso()}):item))&&await groupPersistRef.current){
+        const delivered=currentGroupChat()?.messages.find((item:CircleMessage)=>item.id===row.id)
+        if(delivered)noteDeliveredEmotion(delivered)
+        if(fishRoundId)recordFishMessage({roundId:fishRoundId,conversationId:toolConversationId,assistantId:member.id,messageId:row.id,role:'assistant',text:result.text})
+      }
       if(result.warnings?.length)setGroupError(member.name+'：'+result.warnings.join('；'))
     }catch(error){
       const partial=liveRef.current
@@ -551,12 +586,13 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     requestAnimationFrame(()=>{field.current?.focus({preventScroll:true});field.current?.setSelectionRange(start+value.length,start+value.length)})
   }
   async function pickGroupFiles(files:FileList|File[]){
-    const list=Array.from(files).slice(0,Math.max(0,8-groupAttachments.length))
-    if(!list.length)return
+    const all=Array.from(files), list=all.slice(0,Math.max(0,8-groupAttachments.length))
+    const overflow=all.length-list.length
+    if(!list.length){if(overflow)setGroupError('每条消息最多 8 个附件，请移除已有附件后再添加。');return}
     fileRead.current?.abort()
     const controller=new AbortController()
     fileRead.current=controller
-    setReadingMedia(true);setGroupError('')
+    setReadingMedia(true);setGroupError(overflow?'每条消息最多 8 个附件，另外 '+overflow+' 个未添加。':'')
     const added:DraftAttachment[]=[]
     try{
       for(const file of list){
@@ -694,6 +730,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
           if(!saveHistory(old=>[...old,row])||!await groupPersistRef.current)break
           if(job.fishRoundId)recordFishMessage({roundId:job.fishRoundId,conversationId:toolConversationId,assistantId:target.id,messageId:userMessage.id,role:'user',text:userMessage.text})
           if(job.fishRoundId)recordFishMessage({roundId:job.fishRoundId,conversationId:toolConversationId,assistantId:target.id,messageId:row.id,role:'assistant',text:row.text})
+          noteDeliveredEmotion(row)
           recent.push(row)
           // 助手回复里 @对方 → 对方接话一次，防循环。
           for(const next of circleMentionFollowUps(members,target.id,result.text,replied))queue.push(next)
@@ -979,13 +1016,17 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     </div>:null}<div className="qj-circle-compose" hidden={!!selected}>
       {!following&&<button type="button" className="qj-icon qj-circle-latest" aria-label="回到最新" onClick={scrolling.jump}><IconArrowBottom size={15}/></button>}
       {tray==='emoji'&&<div className="qj-circle-compose-tray" data-circle-tray><EmojiPicker onClose={()=>dismissTray()} onEmoji={insertDraft} onSticker={url=>void addGroupSticker(url)}/></div>}
+      <input ref={cameraPicker} hidden type="file" accept="image/*" capture="environment" aria-label="群聊拍照" onChange={event=>{
+        const files=Array.from(event.currentTarget.files||[]);event.currentTarget.value=''
+        if(files.length)void pickGroupFiles(files)
+      }}/>
       <input ref={imagePicker} hidden type="file" multiple aria-label="选择群聊图片" accept="image/*" onChange={event=>{
-        const input=event.currentTarget,files=input.files;input.value=''
-        if(files?.length)void pickGroupFiles(files)
+        const files=Array.from(event.currentTarget.files||[]);event.currentTarget.value=''
+        if(files.length)void pickGroupFiles(files)
       }}/>
       <input ref={filePicker} hidden type="file" multiple aria-label="选择群聊文件" onChange={event=>{
-        const input=event.currentTarget,files=input.files;input.value=''
-        if(files?.length)void pickGroupFiles(files)
+        const files=Array.from(event.currentTarget.files||[]);event.currentTarget.value=''
+        if(files.length)void pickGroupFiles(files)
       }}/>
       {groupAttachments.length>0&&<div className="qj-attachment-list" aria-label="待发送附件">
         {groupAttachments.map((a,index)=><ChatDraftAttachment key={(a.assetId||a.name)+index}
@@ -1036,6 +1077,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
               insert={(text,inline)=>{setGroupDraft(current=>inline?current+text:[current,text].filter(Boolean).join('\n'));requestAnimationFrame(()=>field.current?.focus({preventScroll:true}))}}/>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="表情" aria-expanded={tray==='emoji'} onClick={()=>toggleTray('emoji')}><IconEmoji size={19}/></button>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="语音条" onClick={()=>toggleTray('voice')}><IconMic size={19}/></button>
+            <button type="button" className="qj-icon" data-circle-tray-button aria-label="拍照" disabled={readingMedia||groupAttachments.length>=8} onClick={()=>{if(canSwitchTray()){setTray(null);onCloseSearch?.();cameraPicker.current?.click()}}}><IconCamera size={18}/></button>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="添加图片或动图" disabled={readingMedia||groupAttachments.length>=8} onClick={()=>{if(canSwitchTray()){setTray(null);onCloseSearch?.();imagePicker.current?.click()}}}><IconPhoto size={18}/></button>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="添加文件" disabled={readingMedia||groupAttachments.length>=8} onClick={()=>{if(canSwitchTray()){setTray(null);onCloseSearch?.();filePicker.current?.click()}}}><IconFile size={18}/></button>
             {busy&&<button type="button" className="qj-send qj-stop" data-circle-tray-button aria-label="停止生成" onClick={stopGroupReply}><IconStop size={16}/></button>}

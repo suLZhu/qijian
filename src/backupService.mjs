@@ -7,6 +7,7 @@ import {isLocalMode} from './apiBase.mjs'
 import {backupKind, collectBackupLocal, collectLegacyWholeLocal, cropBackupLocalToKind, makeBackupEnvelope, backupFileName, ROSTER_SOURCE_KEYS} from './backups.mjs'
 import {isAssistantBackupKind, scopeAssistantBackup, scopedChatAssetIds} from './backupAssistant.mjs'
 import {collectBackupIndexed} from './backupIndexed.mjs'
+import {assetIdsOfStoredValues} from './attachmentRefs.mjs'
 import {backupFilesAvailable, saveBackupFile, readBackupFile, listBackupFilesStrict, deleteBackupFile, nativePoolOps} from './nativeSystem.mjs'
 import {attachBackupManifest, verifyBackupManifest} from './backupManifest.mjs'
 import {parseBackup} from './backups.mjs'
@@ -99,7 +100,9 @@ async function collectBackupPayloadOnce(kindId, people, options = {}) {
     return { local, roster }
   }
   const { local, roster } = await readLocal()
-  const ids = selected && kindId === 'chat' ? scopedChatAssetIds(local, selected.id) : undefined
+  // The slim export contains only references that are actually in its scope.
+  // Never pass undefined (all bytes) to the IndexedDB collector for ordinary backups.
+  const ids = selected && kindId === 'chat' ? scopedChatAssetIds(local, selected.id) : assetIdsOfStoredValues(local)
   let emotionStates, dreaming, memoryTombstones
   if (kind.serverMemory) {
     delete local[LEGACY_MEMORY_KEY]

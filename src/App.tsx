@@ -9,14 +9,14 @@ import { acknowledgeNotionAuth,cancelNotionAuth,notionAvailable,notionStatus,sta
 import { acknowledgeGmailAuth,cancelGmailAuth,gmailAvailable,gmailStatus,startGmailAuth } from './gmailMcp.mjs'
 import { douyinAuthorizeUrl,douyinStatus,exchangeDouyinCode } from './douyinMcp.mjs'
 import {workflowConversation} from './workflowChatReply.mjs'
-import {currentLargeChats, largeChatEnabled, largeChatPending, saveLargeChats, noteActiveConversationIds, readChatStorage, reserveChatMarker, stripChatSnapshot} from './largeChatStore.mjs'
+import {currentLargeChats, largeChatEnabled, largeChatPending, saveLargeChats, noteActiveConversationIds, readChatStorage, reserveChatMarker, stripChatSnapshot,GROUP_CHAT_EVENT} from './largeChatStore.mjs'
 import {isHeavyLocalKey, markStateReadDelivered, clearColdReadMarkers, readHeavyLocal, writeHeavyLocal,idbStateWarmed} from './idbStateStore.mjs'
 import {centralSet,centralRemove,tryCentralSet} from './centralWriteGate.mjs'
 import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {fitWebReadPayloadText, assertPublicUrl} from './webRead.mjs'
 import {bootLog} from './bootLog.mjs'
-import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,classifyPulseDecision,pulseMessageTooSoon,autonomyGate,autonomyDeliveryGate,pulseDeliveryCapBlocked,pulseNextWakeAt,recordAutonomyMessage,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
-import {readLife,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,sentinelEvent,sentinelEventFromUserText,pickGoodnightDuty,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,deferRoutines,deferCheckpoint,wakeReason,ideaDue,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,deferLifeWorkflow,deferLifeWorkflowForGate,releaseLifeWorkflowClaim,claimSentinelDuty,migrateLegacyLifeToWorkflows,ensureRandomWakeCard,isRandomWakeCard,readPlanNote,writePlanNote,migrateLegacyPlanNote,workflowInputProblem,workflowPatchProblem,followupCandidate,followupEffectiveNextAt,recordFollowup,recordFollowupDecision,setFollowupPrefs,recordLifeExecution,recoverExpiredWorkflowClaims,sanitizeLifeWorkflowToolArgs,followupDeliveryAllowed,settleCheckpointOutcome,pausedDuplicateWorkflowProblem,pulseOutcomeAfterToolCalls} from './autonomyLife.mjs'
+import {createPulseRuntime,readPulse,incomingCallAllowed,PULSE_EVENT,relievePulse,classifyPulseDecision,pulseMessageTooSoon,autonomyGate,autonomyDeliveryGate,pulseDeliveryCapBlocked,pulseNextWakeAt,recordAutonomyMessage,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
+import {readLife,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,sentinelEvent,sentinelEventFromUserText,pickGoodnightDuty,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,deferRoutines,deferCheckpoint,wakeReason,ideaDue,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,deferLifeWorkflow,deferLifeWorkflowForGate,releaseLifeWorkflowClaim,claimSentinelDuty,migrateLegacyLifeToWorkflows,ensureRandomWakeCard,isRandomWakeCard,readPlanNote,writePlanNote,migrateLegacyPlanNote,workflowInputProblem,workflowPatchProblem,followupCandidate,latestUnansweredFollowup,followupEffectiveNextAt,recordFollowup,recordFollowupDecision,setFollowupPrefs,recordLifeExecution,recoverExpiredWorkflowClaims,sanitizeLifeWorkflowToolArgs,followupDeliveryAllowed,settleCheckpointOutcome,pausedDuplicateWorkflowProblem,pulseOutcomeAfterToolCalls} from './autonomyLife.mjs'
 import {migrateWorkflowsToLifeWorkflows,WORKFLOW_RETIRED_NOTE} from './workflowRetirement.mjs'
 import {scheduleAutonomyWake,finishAutonomyWake,renewAutonomyWake} from './autonomyWake.mjs'
 import {subscriptionNeedsRefresh,refreshSubscriptionToken} from './subscriptionRefresh.mjs'
@@ -64,8 +64,7 @@ import { DREAM_UPDATED } from './dreamRunner.mjs'
 import {runNightDream,peekDreamTraceNote,takeDreamTrace,markDreamTraceConsumed} from './nightDream.mjs'
 import { isDreamQuery, dreamScheduledDay} from './dreamRules.mjs'
 import { readDreamDashboard } from './dreamStore.mjs'
-import { nextEmotionForReply } from './emotionState.mjs'
-import { EMOTION_UPDATED, isCurrentEmotionReply, readLatestEmotion, readRecentTurnEmotions, saveTurnEmotion } from './emotionStore.mjs'
+import { isCurrentEmotionReply, readLatestEmotion, readRecentTurnEmotions, emotionReplyText, recordReplyEmotion, recordCircleReplyEmotion } from './emotionStore.mjs'
 import { readChatAttachment } from './chatAttachment'
 import {cacheSentChatThumbnails,readChatThumbnail,maintainChatThumbnails} from './chatThumbnailCache'
 const HearingSettings = lazy(() => import('./HearingSettings').then(module => ({ default: module.HearingSettings })))
@@ -96,7 +95,7 @@ import { ApiBaseSettings, WebCacheSettings } from './SettingsMaintenancePanels'
 const ThemeSettings = lazy(() => import('./ThemeSettings').then(module => ({ default: module.ThemeSettings })))
 import './ThemePage.css'
 import {syncNativeAppTheme} from './nativeAppTheme'
-import {BUILTIN_THEME_PACKS,builtInThemePack,exportedThemePack,CRAYON_THEME_ID,legacyExportedPack} from './builtinThemes'
+import {BUILTIN_THEME_PACKS,builtInThemePack,exportedThemePack,CRAYON_THEME_ID,legacyExportedPack,FLOWER_THEME,FLOWER_THEME_ID} from './builtinThemes'
 import {syncThemeLauncherIcon,syncThemeFavicon} from './themeLauncher.mjs'
 import { DEFAULT_THEME,themeStyle,type ThemePrefs,type CustomAssets,EMPTY_ASSETS } from './theme'
 import { ENABLE_THEME_SKINS,plainBaseStyle } from './plainBase'
@@ -198,7 +197,7 @@ import { SUBSCRIPTION_STORAGE_KEY, normalizeSubscriptions, type SubscriptionAcco
 const SubscriptionAccounts = lazy(() => import('./SubscriptionAccounts').then(module => ({ default: module.SubscriptionAccounts })))
 // 统一模型线路层：一个逻辑模型可挂多条线路，主线路优先 + 自动 fallback。
 // 线路配置（可能含内联 Key）只存本机，整包不进云端快照。
-import { logicalModelId, buildRoutePlan, buildAggregatePlan, aggregateUnavailableText, MAX_ROUTE_ATTEMPTS } from './modelRoutes.mjs'
+import { logicalModelId, routesForModel, buildRoutePlan, buildAggregatePlan, aggregateUnavailableText, MAX_ROUTE_ATTEMPTS } from './modelRoutes.mjs'
 import { ROUTE_STATE_KEY, normalizeRouteState, activeLogicalId, fixedRouteId, isDirectModel, selectedAggregate, saveRouteAggregate, removeRouteAggregate, migrateLegacyRoutes, type RouteState } from './routeState.mjs'
 import { specRequestExtras, specForModel } from './modelSpecs.mjs'
 import { summarizeRouteReport } from './routeFallback.mjs'
@@ -627,6 +626,7 @@ export default function App() {
   // 冷启动点击通知时会话还没装载：先暂存，等鉴权 / 快照就绪再路由。
   const authStatusRef = useRef<string>('checking')
   useEffect(()=>{ authStatusRef.current = authStatus },[authStatus])
+  const apkUpdate=useAppUpdateStatus()
   const [themePrefs,setThemePrefs]=useState<ThemePrefs>(()=>{
     const prefs:ThemePrefs={...DEFAULT_THEME,...read<Partial<ThemePrefs>>('ai-home.themePrefs',DEFAULT_THEME)}
     if(retireBuiltInGingerbreadSelection()){
@@ -1328,7 +1328,7 @@ export default function App() {
   // 不会被服务端 v2->v3 迁移填回默认助手。
   // 不再合并保留了却在重存时丢掉。已知字段永远以本机 state 为准。
   const cloudExtrasRef = useRef<Record<string,any>>({})
-  const getSnapshot = useCallback(() => ({ ...cloudExtrasRef.current, version: CLOUD_SNAPSHOT_VERSION, themePrefs, assistants, messages, conversations, activeConversationIds, modelConfig, prompt, characters, userSettings, worldEntries, worldbook, projects, timeZone, modelProfiles, bindings, chatPool, memoryCore:Object.fromEntries(assistants.map(a=>[a.id,readCoreState(a.id)])), identityCard:readIdentityCard() }), [themePrefs, assistants, messages, conversations, activeConversationIds, modelConfig, prompt, characters, userSettings, worldEntries, worldbook, projects, timeZone, modelProfiles, bindings, chatPool])
+  const getSnapshot = useCallback((includeMemory=true) => ({ ...cloudExtrasRef.current, version: CLOUD_SNAPSHOT_VERSION, themePrefs, assistants, messages, conversations, activeConversationIds, modelConfig, prompt, characters, userSettings, worldEntries, worldbook, projects, timeZone, modelProfiles, bindings, chatPool, ...(includeMemory?{memoryCore:Object.fromEntries(assistants.map(a=>[a.id,readCoreState(a.id)])), identityCard:readIdentityCard()}: {}) }), [themePrefs, assistants, messages, conversations, activeConversationIds, modelConfig, prompt, characters, userSettings, worldEntries, worldbook, projects, timeZone, modelProfiles, bindings, chatPool])
   // Keep the latest snapshot available without making the one-time cloud-load callback
   // change identity on every edit. Otherwise the session-check effect reloads stale cloud
   // state after every local change and can resurrect deleted conversations.
@@ -1797,7 +1797,7 @@ export default function App() {
       // 本地模式：聊天只写专库，快照永不带聊天字段（阶段2删写路）。
       // 云端模式快照是导出投影（现组装、协议同构），只保兼容读，
       // 本机仍以专库为唯一写入源，不收第二份多写。
-      const snapshot = isLocalMode() ? stripChatSnapshot(getSnapshot()) : getSnapshot()
+      const snapshot = isLocalMode() ? stripChatSnapshot(getSnapshot(false)) : getSnapshot()
       if (cloudSaveInFlight.current) {
         queuedCloudSnapshot.current = snapshot
         return
@@ -2251,6 +2251,9 @@ export default function App() {
     try{validateHearingConfig(vendor,config)}catch{return null}
     return {vendor,config}
   }
+  function canVoiceCall(target:string){
+    return !!recognitionRoute(target)&&hasConfiguredSpeech(target,vendors)
+  }
   async function transcribeForAssistant(target:string,file:File,signal?:AbortSignal){
     const source=recognitionRoute(target)
     if(!source)throw Error('请先在「模型管理 → 听觉」配置该助手的语音识别。')
@@ -2341,6 +2344,10 @@ export default function App() {
     const subscriptionProtocol = routeMode ? '' : access.protocol
     const subscriptionAccountId = access.accountId
     if (aggregate && !routeConfig.length) { showSendError(aggregateUnavailableText(aggregate,logicalId,vendors,subscriptions)); return 'fail' }
+    if (!aggregate && !isDirectModel(routeState,target) && !routeConfig.length &&
+      (fixedRouteId(routeState,target) || routesForModel(routeState.routes,logicalId).length)) {
+      showSendError('旧线路没有可用供应商或 Key，请重新选聊天模型。'); return 'fail'
+    }
     // 发送侧全查（复扫 P1-3）：存量 profile 指向功能专用/隐藏/停用
     // 供应商或隐藏/取消勾选/已删模型，真拦明说，不照发。走聚合/
     // 旧线路计划时由计划自己的口径拦，这里只查直连 profile。
@@ -2562,7 +2569,7 @@ export default function App() {
     const memoryAllowed=options.agent?.allowMemorySearch!==false
     const identityCard=ensureIdentityMigrated(userSettings,roomName)
     const realUserTurn=!options.agent&&!options.onAnswer&&!regen
-    const correction=(()=>{try{if(!realUserTurn)return{card:identityCard,applied:null};const c=applyIdentityCorrection(identityCard,text);if(c.applied)saveIdentityCard(c.card);return c}catch{return{card:identityCard,applied:null}}})()
+    const correction=(()=>{try{if(!realUserTurn)return{card:identityCard,applied:null};const c=applyIdentityCorrection(identityCard,text);if(c.applied){saveIdentityCard(c.card);void alertDialog(c.applied.receipt,'身份卡纠正')}return c}catch(error){void alertDialog('身份卡纠正未保存：'+String((error as Error)?.message||error),'身份卡纠正');return{card:identityCard,applied:null}}})()
     const coreSurface=(()=>{try{if(!memoryAllowed)return[];const r=options.agent?.trial?{surfaced:[]}:surfaceRecords(coreState,{query:text,queries:options.agent?(options.agent.surfaceQueries||[]):null,allowL3:privateTurn});if(r.surfaced.length)saveCoreState(target,r.state);return r.surfaced}catch{return[]}})()
     const allowTurnHistory=createCoreHistoryFilter(coreState,{historyQuery:wantsFactHistory,excludeL3Anchors:!privateTurn})
     const worldHistory=recallSafeHistory.filter(allowTurnHistory)
@@ -2953,8 +2960,8 @@ export default function App() {
 
       // 美化包：让助手自己设计配色并应用。
       openAITools.push({type:'function',function:{name:'theme_pack_list',description:'列出用户已安装的美化包（名字、作者、主色）。想改主题前先看看已有的包。',parameters:{type:'object',properties:{},additionalProperties:false}}})
-      openAITools.push({type:'function',function:{name:'theme_pack_apply',description:'按名字或 id 暂存一个已安装的美化包为待生效选择。皮肤当前冻结（素胚），暂存不会立即改变界面，不要声称已生效。',parameters:{type:'object',properties:{name:{type:'string',description:'包名'},id:{type:'string',description:'包 id（可选）'}},additionalProperties:false}}})
-      openAITools.push({type:'function',function:{name:'theme_pack_save',description:'创建或更新一个美化包并暂存为待生效选择（皮肤冻结中，不立即生效，不要声称界面已变）。pack 含 name、tokens（accent/accentSoft/surface/field/ink/muted/line）、background（color 或 image）、bubble（style/me/ai）、icons（emoji）、font（family）。颜色用 #hex 或 rgb()。',parameters:{type:'object',properties:{pack:{type:'object',description:'美化包定义',properties:{name:{type:'string'},author:{type:'string'},description:{type:'string'},tokens:{type:'object'},background:{type:'object'},bubble:{type:'object'},icons:{type:'object'},font:{type:'object'}},required:['name','tokens']}},required:['pack'],additionalProperties:false}}})
+      openAITools.push({type:'function',function:{name:'theme_pack_apply',description:ENABLE_THEME_SKINS?'按名字或 id 选择已安装或内置美化包（花笺、夜白），并立即应用。':'按名字或 id 暂存已安装或内置美化包，素胚模式不改变界面。',parameters:{type:'object',properties:{name:{type:'string',description:'包名'},id:{type:'string',description:'包 id（可选）'}},additionalProperties:false}}})
+      openAITools.push({type:'function',function:{name:'theme_pack_save',description:(ENABLE_THEME_SKINS?'创建或更新一个美化包并应用。':'创建或更新一个美化包并暂存，素胚模式不改变界面。')+'pack 含 name、tokens（accent/accentSoft/surface/field/ink/muted/line）、background（color 或 image）、bubble（style/me/ai）、icons（emoji）、font（family）。颜色用 #hex 或 rgb()。',parameters:{type:'object',properties:{pack:{type:'object',description:'美化包定义',properties:{name:{type:'string'},author:{type:'string'},description:{type:'string'},tokens:{type:'object'},background:{type:'object'},bubble:{type:'object'},icons:{type:'object'},font:{type:'object'}},required:['name','tokens']}},required:['pack'],additionalProperties:false}}})
       const workspace=workspaceConfigs[target]
       if(workspace?.enabled&&!isLocalMode()){
         const rootNote='根目录：'+workspace.root
@@ -2996,8 +3003,8 @@ export default function App() {
         openAITools.push(...MEMORY_TOOLS.map(t=>({type:'function',function:t})))
       if (chatPrefs.toolsEnabled && !privateTurn && options.agent?.allowTools !== false) {
         openAITools.push({type:'function',function:{name:'plan_note',description:'读/写你自己的自主生活计划便签（最长 1000 字）：operation=read 读，write 写 note。不能更改用户权限、预算或定时任务。',parameters:{type:'object',properties:{operation:{type:'string',enum:['read','write']},note:{type:'string'}},required:['operation'],additionalProperties:false}}})
-        openAITools.push({type:'function',function:{name:'schedule_incoming_call',description:'定一个时间给他打来电：变成一条一次性工作流（他看得见、能暂停），到点你在自主回合里用 incoming_call 响铃。minutesFromNow 多少分钟后，或 time 每天 HH:MM（daily=true 每天打）。总开关关时定不了，如实返回。',parameters:{type:'object',properties:{minutesFromNow:{type:'number'},time:{type:'string',description:'HH:MM'},daily:{type:'boolean'},reason:{type:'string',maxLength:120}},additionalProperties:false}}})
-        if(options.agent)openAITools.push({type:'function',function:{name:'incoming_call',description:'现在给他打来电响铃（只在自主/工作流回合可用）。他在前台才响；后台、忙线或通话未开会返回没响成，不要假装打通过，可改发消息。',parameters:{type:'object',properties:{reason:{type:'string',maxLength:120}},additionalProperties:false}}})
+        if(incomingCallAllowed(target)&&canVoiceCall(target))openAITools.push({type:'function',function:{name:'schedule_incoming_call',description:'定一个时间给他打来电：变成一条一次性工作流（他看得见、能暂停），到点你在自主回合里用 incoming_call 响铃。minutesFromNow 多少分钟后，或 time 每天 HH:MM（daily=true 每天打）。总开关关时定不了，如实返回。',parameters:{type:'object',properties:{minutesFromNow:{type:'number'},time:{type:'string',description:'HH:MM'},daily:{type:'boolean'},reason:{type:'string',maxLength:120}},additionalProperties:false}}})
+        if(options.agent&&incomingCallAllowed(target)&&canVoiceCall(target))openAITools.push({type:'function',function:{name:'incoming_call',description:'现在给他打来电响铃（只在自主/工作流回合可用）。他在前台才响；后台、忙线或通话未开会返回没响成，不要假装打通过，可改发消息。',parameters:{type:'object',properties:{reason:{type:'string',maxLength:120}},additionalProperties:false}}})
         openAITools.push(...builtinGameToolSchemas(),publicCalendarToolSchema())
         openAITools.push({type:'function',function:{name:'send_group_message',description:'往三人群聊发一条消息（自主回合也可以）。发之前想清楚是不是要在群里说；发了会记进未回计数。',parameters:{type:'object',properties:{text:{type:'string',description:'要发到群聊的话'}},required:['text'],additionalProperties:false}}})
       }
@@ -3420,10 +3427,12 @@ export default function App() {
               }else resultContent=JSON.stringify({ok:true,planNote:readPlanNote(target)})
             }else if(call.function.name==='schedule_incoming_call'){
               const gate=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone})
-              if(!gate.allowed)throw Error('自主生活总开关已关，不能定来电（'+(gate.message||'总开关关')+'）')
+              if(!gate.allowed||!incomingCallAllowed(target))throw Error('自主生活或模拟来电开关已关，不能定来电')
+              if(!canVoiceCall(target))throw Error('请先配置该助手的语音与听觉线路，不能定来电')
               const reason=String(args.reason||'想跟你说会儿话').slice(0,120)
               const daily=args.daily===true&&/^([01]\d|2[0-3]):[0-5]\d$/.test(String(args.time||''))
-              const minutes=Math.max(1,Math.min(60*24*30,Number(args.minutesFromNow)||0))
+              const requestedMinutes=Number(args.minutesFromNow)
+              const minutes=Number.isFinite(requestedMinutes)&&requestedMinutes>0?Math.max(1,Math.min(60*24*30,requestedMinutes)):0
               if(!daily&&!minutes)throw Error('定来电需要 minutesFromNow（多少分钟后）或 time+daily（每天 HH:MM）')
               const callInput={name:'来电：'+reason,description:'到点用 incoming_call 给他打来电响铃；没响成（后台/忙线）就发一条消息说明，不要假装打通过。来电原因：'+reason,
                 trigger:daily?{type:'daily',time:String(args.time)}:{type:'once'},nextWakeInMinutes:daily?undefined:minutes,nextWakeReason:'来电：'+reason,
@@ -3435,7 +3444,8 @@ export default function App() {
             }else if(call.function.name==='incoming_call'){
               if(!options.agent)throw Error('incoming_call 只在自主/工作流回合可用；想定时间打用 schedule_incoming_call')
               const gate=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone})
-              if(!gate.allowed)throw Error('自主生活总开关已关，不能打来电')
+              if(!gate.allowed||!incomingCallAllowed(target))throw Error('自主生活或模拟来电开关已关，不能打来电')
+              if(!canVoiceCall(target))throw Error('请先配置该助手的语音与听觉线路，不能打来电')
               const rang=requestIncomingAssistantCall({assistantId:target,conversationId:sendConversationId})
               resultContent=JSON.stringify(rang?{ok:true,message:'来电已响铃，等他接听'}:{ok:false,message:'没响成（他不在前台、正在通话或通话未开），不要假装打通过，可改发消息'})
             }else if(BUILTIN_GAME_TOOL_NAMES.includes(call.function.name)){
@@ -3449,7 +3459,9 @@ export default function App() {
               const fromRandom=String(options.agent?.id||'').startsWith('pulse-') // 群聊发送没预占每日账，上限按 capReached 拦，不借投递闸的预占口径超发
               if(options.agent&&(!gate.allowed||!proactiveGate(target).allowed||(fromRandom&&(gate.capReached||gate.quiet))))throw new Error(fromRandom&&gate.quiet?'安静时段随机醒暂停，本次不发群聊':fromRandom&&gate.capReached?'今日随机消息已达上限，本次不发群聊':'自主生活总开关/未回暂停中，本次不发群聊')
               const member=assistantsRef.current.find(a=>a.id===target)
-              await appendCircleRow(assistantsRef.current,{id:crypto.randomUUID(),at:new Date().toISOString(),authorId:target,authorName:member?.name||target,text:groupText})
+              const groupMessageId=crypto.randomUUID()
+              const groupSessionId=await appendCircleRow(assistantsRef.current,{id:groupMessageId,at:new Date().toISOString(),authorId:target,authorName:member?.name||target,text:groupText})
+              if(isLocalMode())void recordCircleReplyEmotion(target,groupSessionId,groupMessageId).catch(error=>recordUserNotice('群聊情绪未能保存：'+(error instanceof Error?error.message:String(error)),'存储落盘'))
               if(options.agent)recordAutonomySent(target)
               resultContent=JSON.stringify({ok:true,message:'已发到群聊'})
             }else if(webTool){
@@ -3489,22 +3501,30 @@ export default function App() {
             }else if(themeTool){
               const name=call.function.name
               if(name==='theme_pack_list'){
-                const packs=loadThemePacks().map(pk=>({id:pk.id,name:pk.name,author:pk.author,accent:pk.tokens.accent,active:pk.id===getActivePackId()}))
-                resultContent=JSON.stringify({packs,message:packs.length?'':'还没有美化包，可以用 theme_pack_save 创建一个。'})
+                const active=getActivePackId()
+                const builtin=[{id:FLOWER_THEME_ID,name:FLOWER_THEME.name,author:'栖间',accent:FLOWER_THEME.swatches[0],active:!active},...BUILTIN_THEME_PACKS.map(pk=>({id:pk.id,name:pk.name,author:'栖间',accent:pk.colors[0],active:pk.id===active}))]
+                const packs=[...builtin,...loadThemePacks().filter(pk=>!builtInThemePack(pk.id)&&pk.id!==FLOWER_THEME_ID).map(pk=>({id:pk.id,name:pk.name,author:pk.author,accent:pk.tokens.accent,active:pk.id===active}))]
+                resultContent=JSON.stringify({packs,skinsEnabled:ENABLE_THEME_SKINS})
               }else if(name==='theme_pack_apply'){
-                const packs=loadThemePacks()
-                const target=packs.find(pk=>pk.id===String(args.id||''))||packs.find(pk=>pk.name===String(args.name||''))
-                if(!target)throw new Error('找不到这个美化包，先用 theme_pack_list 查看名字。')
-                setStoredActivePack(target.id)
+                const id=String(args.id||'').trim(),label=String(args.name||'').trim()
+                const flower=id===FLOWER_THEME_ID||(!id&&label===FLOWER_THEME.name)
+                const builtIn=BUILTIN_THEME_PACKS.find(pk=>id?pk.id===id:pk.name===label)
+                const selected=flower?null:builtIn?await builtIn.load():loadThemePacks().find(pk=>id?pk.id===id:pk.name===label)
+                if(!flower&&!selected)throw new Error('找不到这个美化包，先用 theme_pack_list 查看名字。')
+                setStoredActivePack(selected?.id||'')
+                if(flower)setThemePrefs(old=>({...old,theme:DEFAULT_THEME.theme}))
                 window.dispatchEvent(new Event('aihome:theme-pack'))
-                resultContent=JSON.stringify({ok:true,staged:target.name,message:'已暂存「'+target.name+'」为待生效选择；皮肤冻结中，界面暂未改变，解冻后才会生效。'})
+                const selectedName=flower?FLOWER_THEME.name:selected!.name
+                resultContent=JSON.stringify({ok:true,selected:selectedName,skinsEnabled:ENABLE_THEME_SKINS,message:ENABLE_THEME_SKINS?'已选择「'+selectedName+'」，界面将按当前选择更新。':'已暂存「'+selectedName+'」，素胚下界面不变。'})
               }else{
                 if(!args.pack||typeof args.pack!=='object')throw new Error('缺少 pack 对象。')
+                if(args.pack.css!=null)throw new Error('助手只能使用主题变量设计，不允许通过 CSS 改写页面骨架。')
                 const pack=normalizeThemePack(args.pack)
+                if(pack.id===FLOWER_THEME_ID||builtInThemePack(pack.id)||[FLOWER_THEME.name,...BUILTIN_THEME_PACKS.map(pk=>pk.name)].includes(pack.name))throw new Error('不能覆盖内置主题，请使用新名字。')
                 upsertThemePack(pack)
                 setStoredActivePack(pack.id)
                 window.dispatchEvent(new Event('aihome:theme-pack'))
-                resultContent=JSON.stringify({ok:true,pack:{id:pack.id,name:pack.name},message:'美化包「'+pack.name+'」已保存并暂存；皮肤冻结中，界面暂未改变，解冻后才会生效。'})
+                resultContent=JSON.stringify({ok:true,pack:{id:pack.id,name:pack.name},skinsEnabled:ENABLE_THEME_SKINS,message:ENABLE_THEME_SKINS?'美化包「'+pack.name+'」已保存并选择，界面将更新。':'美化包「'+pack.name+'」已保存并暂存，素胚下界面不变。'})
               }
             }else if(appLockTool){
               abortController.signal.throwIfAborted()
@@ -3554,7 +3574,7 @@ export default function App() {
               },{timeoutMs:150000,signal:abortController.signal,label:'工作区操作'})
               resultContent=JSON.stringify(data.result)
             }else if(call.function.name===CAPABILITIES_TOOL){
-              resultContent=JSON.stringify(buildCapabilities({toolNames:eligibleTools.map(tool=>tool.function.name),submittedNames:[...submittedTools],mcpServices:[...toolRoutes.values()].map(route=>route.connectionName),category:typeof args.category==='string'?args.category:'',scene:options.agent?'autonomous':'private',lookupAvailable:submittedTools.has(TOOL_LOOKUP)&&!deniedNames.has('qijian_tool_lookup')}))
+              resultContent=JSON.stringify(buildCapabilities({toolNames:eligibleTools.map(tool=>tool.function.name),submittedNames:[...submittedTools],mcpRoutes:toolRoutes,mcpServices:[...toolRoutes.values()].map(route=>route.connectionName),category:typeof args.category==='string'?args.category:'',scene:options.agent?'autonomous':'private',lookupAvailable:submittedTools.has(TOOL_LOOKUP)&&!deniedNames.has('qijian_tool_lookup')}))
             }else if(call.function.name==='set_alarm'){
               // 一次性醒来也是工作流样式：他看到的卡和你定的一样，跑完可自删。
               const mins=Number(args.wakeInMinutes)
@@ -3564,14 +3584,15 @@ export default function App() {
                 steps:[{kind:'wake',text:'到点唤醒：'+String(args.reason||'')},
                   {kind:'free',text:[args.goal,args.state,args.stopCondition].filter(Boolean).join('；')||String(args.reason||'自由活动，自己决定做什么，记得调用工具')},
                   {kind:'report',text:'回来汇报，并决定需不需要下一次主动唤醒'}]}
+              const gateNow=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone})
+              if(!gateNow.allowed)throw Error('自主生活总开关已关，不能定闹钟')
               const alarmProblem=mins>0?pausedDuplicateWorkflowProblem(listLifeWorkflows(target),alarmInput):''
               const w=mins>0&&!alarmProblem?createLifeWorkflow(target,alarmInput):null
-              const gateNow=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone})
               resultContent=JSON.stringify(w?{ok:true,workflowId:w.id,wakeAt:new Date(w.nextWakeAt).toISOString(),reason:w.nextWakeReason,deleteAfterRun:w.deleteAfterRun,gate:{allowed:gateNow.allowed,message:gateNow.message}}:{ok:false,message:alarmProblem||workflowInputProblem({trigger:{type:'once'},nextWakeInMinutes:mins})||'工作流已满 20 条，先删一条再定'})
             }else if(call.function.name.startsWith('life_workflow_')||call.function.name==='followup_prefs'){
               const brief=(w:any)=>w&&{id:w.id,name:w.name,steps:w.steps,trigger:w.trigger,paused:w.paused,pausedByUser:!!w.pausedByUser,pausedByFailure:!!w.pausedByFailure,pendingToolConfirmation:w.pendingToolConfirmation||null,nextWakeAt:w.nextWakeAt?new Date(w.nextWakeAt).toISOString():null,nextWakeReason:w.nextWakeReason,lastRunAt:w.lastRunAt?new Date(w.lastRunAt).toISOString():null,runs:w.runs?.slice(-3)}
               if(call.function.name==='life_workflow_list')resultContent=JSON.stringify({ok:true,workflows:listLifeWorkflows(target).map(brief)})
-              else if(call.function.name==='life_workflow_create'){const cleanArgs=sanitizeLifeWorkflowToolArgs(args);const problem=workflowInputProblem(cleanArgs)||pausedDuplicateWorkflowProblem(listLifeWorkflows(target),cleanArgs);const w=problem?null:createLifeWorkflow(target,{...cleanArgs,timeZone:loadChatInjection(target,timeZone).timeZone});const gateNow=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone});resultContent=JSON.stringify(w?{ok:true,workflow:brief(w),gate:{allowed:gateNow.allowed,message:gateNow.message}}:{ok:false,message:problem||'工作流创建失败：名字必填，最多 20 条（随机卡不占名额）'})}
+              else if(call.function.name==='life_workflow_create'){if(!autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone}).allowed)throw Error('自主生活总开关已关，不能创建工作流');const cleanArgs=sanitizeLifeWorkflowToolArgs(args);const problem=workflowInputProblem(cleanArgs)||pausedDuplicateWorkflowProblem(listLifeWorkflows(target),cleanArgs);const w=problem?null:createLifeWorkflow(target,{...cleanArgs,timeZone:loadChatInjection(target,timeZone).timeZone});const gateNow=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone});resultContent=JSON.stringify(w?{ok:true,workflow:brief(w),gate:{allowed:gateNow.allowed,message:gateNow.message}}:{ok:false,message:problem||'工作流创建失败：名字必填，最多 20 条（随机卡不占名额）'})}
               else if(call.function.name==='life_workflow_update'){
                 if((options.agent as any)?.trial&&args.nextWakeInMinutes!==undefined)throw new Error('试运行不改下一次唤醒')
                 const cleanArgs=sanitizeLifeWorkflowToolArgs(args,{update:true})
@@ -3799,24 +3820,20 @@ export default function App() {
       if(!options.agent&&!options.onAnswer&&!options.regenerate&&(answer||voiceSent||widgetSent||imageSent)&&(options.insertUser!==false||options.existingUserMessageId)){
         relievePulse(target,{id:options.existingUserMessageId||userMessage.id||assistantMessageId})
       }
-      if (answer.trim() && sendConversationId && isLocalMode() && !asksForDream && !privateTurn && !options.agent) {
-        const streakKey='ai-home.emotion-streak.'+target
-        const decided=nextEmotionForReply(answer,Number(localStorage.getItem(streakKey))||0)
-        safeLocalSet(streakKey,String(decided.streak))
-        const state=decided.state
-        if(state){
-          const turnOrder = Math.max(Date.now(),emotionTurnOrder.current+1)
-          emotionTurnOrder.current = turnOrder
-          pendingEmotions.current.set(emotionKey,turnOrder)
-          void Promise.resolve().then(async()=>{
-            if(!isLocalMode()||pendingEmotions.current.get(emotionKey)!==turnOrder||
-                !isCurrentEmotionReply(conversationsRef.current[target] || [],sendConversationId,assistantMessageId,answer))return
-            if (await saveTurnEmotion({assistantId:target,sessionId:sendConversationId,assistantMessageId,turnOrder,state}))
-              window.dispatchEvent(new CustomEvent(EMOTION_UPDATED,{detail:target}))
-          }).catch((error:unknown)=>{if((error as {code?:string})?.code?.startsWith('RESTORE_'))recordUserNotice('回合情绪未能保存：'+(error instanceof Error?error.message:String(error)),'存储落盘')}).finally(()=>{
-            if(pendingEmotions.current.get(emotionKey)===turnOrder)pendingEmotions.current.delete(emotionKey)
-          })
-        }
+      if ((answer.trim()||voiceSent) && sendConversationId && isLocalMode() && !asksForDream && !privateTurn && !options.agent) {
+        const turnOrder = Math.max(Date.now(),emotionTurnOrder.current+1)
+        emotionTurnOrder.current = turnOrder
+        pendingEmotions.current.set(emotionKey,turnOrder)
+        void Promise.resolve().then(async()=>{
+          const current=conversationsRef.current[target]?.find(c=>c.id===sendConversationId)?.messages.find(m=>m.id===assistantMessageId)
+          const text=emotionReplyText(current?.content,current?.attachments)
+          const isCurrent=()=>isLocalMode()&&pendingEmotions.current.get(emotionKey)===turnOrder&&
+            isCurrentEmotionReply(conversationsRef.current[target]||[],sendConversationId,assistantMessageId,text)
+          if(!voiceSent&&text!==answer.trim())return
+          await recordReplyEmotion({assistantId:target,sessionId:sendConversationId,assistantMessageId,text,isCurrent})
+        }).catch((error:unknown)=>recordUserNotice('回合情绪未能保存：'+(error instanceof Error?error.message:String(error)),'存储落盘')).finally(()=>{
+          if(pendingEmotions.current.get(emotionKey)===turnOrder)pendingEmotions.current.delete(emotionKey)
+        })
       }
       options.agent?.onResult({ answer, usage: finalUsage, model: finalUsage?.model, rounds: usageRounds.length, toolCalls: agentToolCalls, finishReason:agentFinishReason, finalText:agentFinalText, attachments:stagedAttachments })
       if(answer&&recentAlbum){
@@ -4033,7 +4050,13 @@ export default function App() {
       if(!current)throw Error('原会话已不可用')
       if(current.messages.some(m=>m.id===messageId)){
         const saved=await saveLargeChats(conversationsRef.current,activeConversationIdsRef.current)
-        if(!saved.conversations[target]?.find((c:Conversation)=>c.id===conversationId)?.messages.some((m:ChatMessage)=>m.id===messageId))throw Error('聊天专库未确认投递')
+        const delivered=saved.conversations[target]?.find((c:Conversation)=>c.id===conversationId)?.messages.find((m:ChatMessage)=>m.id===messageId)
+        if(!delivered)throw Error('聊天专库未确认投递')
+        const text=emotionReplyText(delivered.content,delivered.attachments)
+        if(isLocalMode()&&text)void recordReplyEmotion({assistantId:target,sessionId:conversationId,assistantMessageId:messageId,text,
+          isCurrent:()=>{const row=conversationsRef.current[target]?.find(c=>c.id===conversationId)?.messages.find(m=>m.id===messageId)
+            return !!row&&emotionReplyText(row.content,row.attachments)===text}
+        }).catch(error=>recordUserNotice('回合情绪未能保存：'+(error instanceof Error?error.message:String(error)),'存储落盘'))
         return
       }
       await new Promise(resolve=>setTimeout(resolve,30))
@@ -4265,6 +4288,9 @@ export default function App() {
     const routeMode = !!aggregate || routePlan.length > 0
     const subscriptionProtocol = routeMode ? '' : access.protocol
     if (aggregate && !routePlan.length) throw new Error(aggregateUnavailableText(aggregate,logicalId,vendors,subscriptions))
+    if (!chosen && !aggregate && !isDirectModel(routeState,target) && !routePlan.length &&
+      (fixedRouteId(routeState,target) || routesForModel(routeState.routes,logicalId).length))
+      throw new Error('旧线路没有可用供应商或 Key，请重新选聊天模型。')
     // 发送侧全查（复扫 P1-3）：群聊/游戏/翻译/后台走直连 profile
     // 时与私聊同口径真拦——功能专用/隐藏/停用/隐藏模型照发在此堵。
     // 便宜槽位 chosen 已由 resolveAuxiliarySlot 查过（功能专用可用）。
@@ -4372,21 +4398,37 @@ export default function App() {
   const groupLastUserAtRef=useRef<()=>number>(()=>0)
   // 追问候选按 messages 引用缓存 30s：同一 tick 多处问、15s tick 反复问
   // 都不再全表 filter；到期时刻在缓存内按 now 重判 due，不误报/漏报。
-  const followCache=useRef(new WeakMap<object,{at:number;id:string;candidate:any}>())
+  const followCache=useRef(new WeakMap<object,{at:number;id:string;candidate:any;signature:string}>())
   const followCandidateFor=(id:string,messages:any[])=>{
-    const now=Date.now()
+    const now=Date.now(),prefs=readLife(id).followup
     const cached=messages&&followCache.current.get(messages)
-    if(cached&&cached.id===id&&now-cached.at<30000){
+    const signatureFor=(candidate:any)=>JSON.stringify([prefs.maxTimes,prefs.userLocked,prefs.afterMinutes,candidate?prefs.seen[candidate.messageId]:null])
+    if(cached&&cached.id===id&&now-cached.at<30000&&cached.signature===signatureFor(cached.candidate)){
       const c=cached.candidate
       if(!c)return null
-      // 判断退避刚记录时缓存还没过期：以退避时间为准，不重复打模型。
-      const retryAt=readLife(id).followup.seen[c.messageId]?.retryAt||0
-      const nextAt=Math.max(c.nextAt,retryAt)
-      return {...c,nextAt,due:now>=nextAt}
+      return {...c,due:now>=c.nextAt}
     }
-    const candidate=followupCandidate(id,messages,now) // 安静时段只管随机醒，追问夜里照常
-    if(messages)followCache.current.set(messages,{at:now,id,candidate})
+    const candidate=followupCandidate(id,messages,now)
+    if(messages)followCache.current.set(messages,{at:now,id,candidate,signature:signatureFor(candidate)})
     return candidate
+  }
+  const circleFollowCache=useRef(new Map<string,{rows:any[];messages:any[]}>())
+  const followTargetFor=(id:string)=>{
+    const conversation=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id])
+    const privateCandidate=conversation?followCandidateFor(id,conversation.messages):null
+    const candidates=privateCandidate?[{...privateCandidate,conversationId:conversation!.id,group:false}]:[]
+    const members=assistantsRef.current
+    if(members.slice(0,2).some(member=>member.id===id)){
+      const {rows,conversationId}=readCircleRows(members)
+      const cached=circleFollowCache.current.get(id)
+      const messages=cached?.rows===rows?cached.messages:rows.filter(row=>row&&(row.authorId===null||row.authorId===id)&&!isPrivateMemory(row)).map(row=>({
+        id:row.id,at:row.at,role:row.authorId===null?'user':'assistant',content:row.text||'',pending:row.pending,streaming:row.streaming
+      }))
+      if(cached?.rows!==rows)circleFollowCache.current.set(id,{rows,messages})
+      const groupCandidate=followCandidateFor(id,messages)
+      if(groupCandidate)candidates.push({...groupCandidate,conversationId,group:true})
+    }
+    return latestUnansweredFollowup(candidates,lastPulseUserAt(id))
   }
   const pulseBusy=(target:string)=>Object.entries(sendingRef.current).some(([key,busy])=>{
     try{return busy&&JSON.parse(key)[0]===target}catch{return false}
@@ -4514,7 +4556,7 @@ export default function App() {
     },
     decide:async input=>{
       const {assistantId:target,signal}=input
-      if(hiddenBlocked(target)||(pulseBusy(target)&&!input.eligible.includes('call')))return {actions:[]}
+      if(hiddenBlocked(target)||(pulseBusy(target)&&(!input.eligible.includes('call')||!incomingCallAllowed(target)||!canVoiceCall(target))))return {actions:[]}
       // 自主生活真闸（总开关全停；安静/上限只停随机醒）：恢复写闸
       // 期间同样不跑后台回合写回。被拦原因在设置页
       // 自主生活状态行可见，这里记诊断不静默。
@@ -4642,14 +4684,15 @@ export default function App() {
       }
       // 追问（独立机制）：问句长时间没回，读原问句+上下文，自己决定追不追。
       {
-        const conversation=workflowConversation(conversationsRef.current[target]||[],activeConversationIdsRef.current[target])
-        const candidate=conversation?followCandidateFor(target,conversation.messages):null
-        if(candidate?.due&&conversation&&!pulseBusy(target)&&!userChattingNow()&&messagesAllowed&&proactiveGate(target).allowed&&backgroundGateOpen('followup',target)&&autonomyDeliveryGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone}).ok&&!isRestoreWriteGateActive()){
+        const candidate=followTargetFor(target)
+        if(candidate?.due&&!pulseBusy(target)&&!userChattingNow()&&messagesAllowed&&proactiveGate(target).allowed&&backgroundGateOpen('followup',target)&&autonomyDeliveryGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone}).ok&&!isRestoreWriteGateActive()){
           const card=charactersRef.current[target]
           const followRunId='followup-'+target+'-'+Date.now()
+          const followId=followRunId+'-reply'
+          const stillUnanswered=()=>lastPulseUserAt(target)<=candidate.askedAt&&followTargetFor(target)?.messageId===candidate.messageId
           recordLifeExecution(target,{source:'followup',status:'triggered',id:followRunId,name:'聊天追问'})
           const response=await autonomousModelRef.current(target,{stream:false,temperature:0.7,messages:[
-            {role:'system',content:'你是'+(card?.name||target)+'。'+[card?.description,card?.language].filter(Boolean).join('；').slice(0,800)+' '+identityContext(readIdentityCard())+' '+sessionStartContext(readCoreState(target),{allowL3:false,lean:true})+' 你之前问了用户一个问题，用户到现在没回。读原问句和上下文，你自己决定追不追、追什么：追就结合上下文问具体的，像惦记着这件事，不要模板催促、不要责备、不要提系统或定时。回多少字你自己定。不追就只回 {"follow":false}。追就只回 {"follow":true,"text":"你的追问"}。只输出 JSON。'},
+            {role:'system',content:'你是'+(card?.name||target)+'。'+[card?.description,card?.language].filter(Boolean).join('；').slice(0,800)+' '+identityContext(readIdentityCard())+' '+sessionStartContext(readCoreState(target),{allowL3:false,lean:true})+' 你之前在'+(candidate.group?'三人群聊':'私聊')+'问了用户一个问题，用户到现在没回。读原问句和上下文，你自己决定追不追、追什么：追就结合上下文问具体的，像惦记着这件事，不要模板催促、不要责备、不要提系统或定时。回多少字你自己定。不追就只回 {"follow":false}。追就只回 {"follow":true,"text":"你的追问"}。只输出 JSON。'},
             {role:'user',content:JSON.stringify({question:candidate.question,askedHoursAgo:Math.round((Date.now()-candidate.askedAt)/360000)/10,alreadyFollowed:candidate.count,context:candidate.context})},
           ]},undefined,'自主生活 · 追问',signal,{timeZone:loadChatInjection(target,timeZone).timeZone,timeEnabled:false}).catch((error:any)=>{
             recordFollowupDecision(target,candidate.messageId,'failed');recordLifeExecution(target,{source:'followup',status:'failed',id:followRunId,name:'聊天追问',summary:'模型请求失败'});throw error
@@ -4669,7 +4712,7 @@ export default function App() {
             parsed?.follow===false?'declined':'failed');recordLifeExecution(target,{source:'followup',status:parsed?.follow===false?'silent':'failed',id:followRunId,name:'聊天追问',summary:parsed?.follow===false?'本次选择不追问':'未收到有效追问'})}
           const followGate=autonomyGate(target,{timeZone:loadChatInjection(target,timeZone).timeZone})
           // 投递前复查：生成期间他已回复（私聊或群聊）就不追了。
-          const repliedSince=lastPulseUserAt(target)>candidate.askedAt
+          const repliedSince=!stillUnanswered()
           if(text&&repliedSince){
             recordFollowupDecision(target,candidate.messageId,'declined')
             recordLifeExecution(target,{source:'followup',status:'silent',id:followRunId,name:'聊天追问',summary:'生成期间他已回复，本次不追'})
@@ -4678,13 +4721,27 @@ export default function App() {
             // 不记追问次数，重新打开后还能追。
             recordLifeExecution(target,{source:'followup',status:'silent',id:followRunId,name:'聊天追问',summary:'投递前开关已关闭，本次未发'})
           }else if(text){
-            recordFollowup(target,candidate.messageId)
             const runId=followRunId
-            // 追问就是普通聊天消息：不带 contextNote/taskRunId/taskDetails 标记细线，只留 nonFactual。
-            updateActiveConversationMessages(target,prev=>prev.some(m=>m.id===runId+'-reply')?prev:[...prev,
-              {id:runId+'-reply',at:new Date().toISOString(),role:'assistant',content:text,nonFactual:true}],conversation.id)
-            markConversationDirty()
-            notifyAfterWrite({kind:'proactive_result',person:target,conversationId:conversation.id,messageId:runId+'-reply',runId,text:text.slice(0,600),at:Date.now()})
+            // 回原会话；等真实保存后才计追问和发通知。
+            try{
+              if(candidate.group){
+                const member=assistantsRef.current.find(a=>a.id===target)
+                const groupSessionId=await appendCircleRow(assistantsRef.current,{id:followId,at:new Date().toISOString(),authorId:target,authorName:member?.name||target,text,nonFactual:true})
+                if(isLocalMode())void recordCircleReplyEmotion(target,groupSessionId,followId).catch(error=>recordUserNotice('群聊情绪未能保存：'+(error instanceof Error?error.message:String(error)),'存储落盘'))
+              }else{
+                updateActiveConversationMessages(target,prev=>prev.some(m=>m.id===followId)?prev:[...prev,
+                  {id:followId,at:new Date().toISOString(),role:'assistant',content:text,nonFactual:true}],candidate.conversationId)
+                await confirmTaskReply(target,candidate.conversationId,followId)
+                markConversationDirty()
+                notifyAfterWrite({kind:'proactive_result',person:target,conversationId:candidate.conversationId,messageId:followId,runId,text:text.slice(0,600),at:Date.now()})
+              }
+            }catch(error){
+              if(!candidate.group)withdrawTaskReply(target,candidate.conversationId,runId)
+              recordFollowupDecision(target,candidate.messageId,'failed')
+              recordLifeExecution(target,{source:'followup',status:'failed',id:runId,name:'聊天追问',summary:'结果未确认落盘'})
+              throw error
+            }
+            recordFollowup(target,candidate.messageId)
             recordAutonomySent(target);recordLifeExecution(target,{source:'followup',status:'delivered',id:runId,name:'聊天追问',summary:text})
           }
           return {actions:[]}
@@ -4782,7 +4839,7 @@ export default function App() {
       const checkpointOnly=!!dueCheckpoint&&!randomDueNow
       const runId=(checkpointOnly?'checkpoint-':'pulse-')+target+'-'+(randomClaimToken||input.turnId)
       const time=loadChatInjection(target,timeZone).timeZone
-      const eligible=input.eligible.filter(kind=>kind!=='message'&&kind!=='call'||!pulseMessageTooSoon(since)&&proactiveGate(target).allowed)
+      const eligible=input.eligible.filter(kind=>(kind!=='call'||incomingCallAllowed(target)&&canVoiceCall(target))&&(kind!=='message'&&kind!=='call'||!pulseMessageTooSoon(since)&&proactiveGate(target).allowed))
       if(!conversation||pulseBusy(target)||userChattingNow()||hiddenBlocked(target)){
         // 忙/无会话/正聊天是暂缓不是失败：检查点推后，随机卡释放认领顺延。
         if(dueCheckpoint)deferCheckpoint(target,dueCheckpoint)
@@ -4875,7 +4932,7 @@ export default function App() {
 
         return true
       }
-      if(action.type==='call'){if(!proactiveGate(target).allowed)return false;const outcome=dispatchPulseCall({quiet:quiet||document.hidden,interrupting:callInterruptsUser()||document.hidden,canFallback,
+      if(action.type==='call'){if(!proactiveGate(target).allowed||!incomingCallAllowed(target)||!canVoiceCall(target))return false;const outcome=dispatchPulseCall({quiet:quiet||document.hidden,interrupting:callInterruptsUser()||document.hidden,canFallback,
         ring:()=>requestIncomingAssistantCall({assistantId:target,conversationId}),
         nudge:()=>deliver('想跟你说会儿话。你有空再来找我就好。')});
         if(outcome==='quiet-message'){try{await confirmTaskReply(target,conversationId,id)}catch(error){withdrawTaskReply(target,conversationId,id);throw error};recordAutonomySent(target,{countDaily:false})}
@@ -4943,7 +5000,7 @@ export default function App() {
       if(!alive||ticking)return
       const wakeToken=pendingWakeToken;pendingWakeToken=0
       // 后台同样跑到期随机主动窗口，主页短语仍留在前台。
-      if(document.hidden&&!assistantsRef.current.some(({id})=>{const c=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id]);const randomAt=pulseNextWakeAt(id,{timeZone:loadChatInjection(id,timeZone).timeZone});const lifeAt=nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone,{excludeRandomWake:true});return (lifeAt>0&&lifeAt<=Date.now())||!!(c&&followCandidateFor(id,c.messages)?.due)||randomAt>0&&randomAt<=Date.now()})){
+      if(document.hidden&&!assistantsRef.current.some(({id})=>{const randomAt=pulseNextWakeAt(id,{timeZone:loadChatInjection(id,timeZone).timeZone});const lifeAt=nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone,{excludeRandomWake:true});return (lifeAt>0&&lifeAt<=Date.now())||!!followTargetFor(id)?.due||randomAt>0&&randomAt<=Date.now()})){
         void finishAutonomyWake(wakeToken) // 闸关/无到期：立刻停原生服务，不挂 WakeLock
         return
       }
@@ -4953,7 +5010,7 @@ export default function App() {
         await Promise.all(assistantsRef.current.map(async({id})=>{
           const state=readPulse(id)
           if(state.enabled&&!isRestoreWriteGateActive())recoverExpiredWorkflowClaims(id,Date.now(),localStorage,w=>durableWorkflowReceipt(id,w))
-          const followConv=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id]);const followDue=followConv?followCandidateFor(id,followConv.messages):null;const followActionable=!!followDue?.due&&proactiveGate(id).allowed;ensureRandomWakeCard(id,{legacyNextAt:state.legacyNextAt,legacyEnabled:state.enabled});migrateLegacyPlanNote(id);const lifeAt=nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone,{excludeRandomWake:true});const lifeDue=state.enabled&&((lifeAt>0&&lifeAt<=Date.now())||followActionable)
+          const followDue=followTargetFor(id);const followActionable=!!followDue?.due&&proactiveGate(id).allowed;ensureRandomWakeCard(id,{legacyNextAt:state.legacyNextAt,legacyEnabled:state.enabled});migrateLegacyPlanNote(id);const lifeAt=nextWakeAt(id,Date.now(),localStorage,loadChatInjection(id,timeZone).timeZone,{excludeRandomWake:true});const lifeDue=state.enabled&&((lifeAt>0&&lifeAt<=Date.now())||followActionable)
           const randomAt=pulseNextWakeAt(id,{timeZone:loadChatInjection(id,timeZone).timeZone})
           const randomDue=randomAt>0&&randomAt<=Date.now(),backgroundDue=lifeDue||randomDue
           if(document.hidden&&!backgroundDue)return
@@ -4964,12 +5021,12 @@ export default function App() {
           if((!gate.allowed||isRestoreWriteGateActive())&&lifeDue){
             genDebug('autonomy_gate_blocked',{person:id,reason:isRestoreWriteGateActive()?'restore-write-gate':gate.reason,message:gate.message})
           }
-          if(gate.allowed&&!isRestoreWriteGateActive()&&(randomDue||lifeDue)&&(!pulseBusy(id)||state.allowCalls)){
+          if(gate.allowed&&!isRestoreWriteGateActive()&&(randomDue||lifeDue)&&(!pulseBusy(id)||state.allowCalls&&canVoiceCall(id))){
             // 到期任务前台启动也算后台放行：中途切后台/锁屏照样投递+通知。
             if(backgroundDue)backgroundLifeWakeRef.current.add(id)
             try{
               const environment=await pulseCallbacks.current.environment(id)
-              if(alive&&(!document.hidden||backgroundDue)&&(!pulseBusy(id)||state.allowCalls))await runtime.tick(id,environment,{force:lifeDue,background:backgroundDue,pulseDue:randomDue})
+              if(alive&&(!document.hidden||backgroundDue)&&(!pulseBusy(id)||state.allowCalls&&canVoiceCall(id)))await runtime.tick(id,environment,{force:lifeDue,background:backgroundDue,pulseDue:randomDue})
             }catch{/* keep other assistants and the chat usable */}
             finally{if(backgroundDue)backgroundLifeWakeRef.current.delete(id)}
           }
@@ -4992,7 +5049,7 @@ export default function App() {
         const due=assistantsRef.current.flatMap(({id})=>{
           const pulse=readPulse(id)
           const phrases=nextHomePhraseRefresh(readPulseSurface(id).phrases)
-          const fc=workflowConversation(conversationsRef.current[id]||[],activeConversationIdsRef.current[id]);const fn=fc?followupEffectiveNextAt(followCandidateFor(id,fc.messages),proactiveGate(id),now)||Infinity:Infinity
+          const fn=followupEffectiveNextAt(followTargetFor(id),proactiveGate(id),now)||Infinity
           const gate=autonomyGate(id,{timeZone:loadChatInjection(id,timeZone).timeZone})
           // 安静/上限时随机卡已从 lifeNext 排除（它走 pulseNextWakeAt
           // 的错开补跑），不 15 秒空转；总开关关靠开关事件唤醒。
@@ -5018,14 +5075,14 @@ export default function App() {
     wake()
     window.addEventListener('qijian-autonomy-wake',wake)
     window.addEventListener(PULSE_EVENT,wake);window.addEventListener(LIFE_EVENT,wake)
-    window.addEventListener(PULSE_SURFACE_EVENT,wake)
+    window.addEventListener(PULSE_SURFACE_EVENT,wake);window.addEventListener(GROUP_CHAT_EVENT,wake)
     window.addEventListener('storage',wake)
     document.addEventListener('visibilitychange',visibility)
     return ()=>{
       alive=false;runtime.stop();phraseControllers.forEach(controller=>controller.abort())
       if(timer!==undefined)window.clearTimeout(timer)
       window.removeEventListener('qijian-autonomy-wake',wake);window.removeEventListener(LIFE_EVENT,wake)
-      window.removeEventListener(PULSE_EVENT,wake);window.removeEventListener(PULSE_SURFACE_EVENT,wake);window.removeEventListener('storage',wake)
+      window.removeEventListener(PULSE_EVENT,wake);window.removeEventListener(PULSE_SURFACE_EVENT,wake);window.removeEventListener(GROUP_CHAT_EVENT,wake);window.removeEventListener('storage',wake)
       document.removeEventListener('visibilitychange',visibility)
     }
   },[authStatus,cloudReady,assistants.length])
@@ -5037,8 +5094,7 @@ export default function App() {
         const tz=loadChatInjection(a.id,timeZone).timeZone,gate=autonomyGate(a.id,{now,timeZone:tz})
         const randomAt=pulseNextWakeAt(a.id,{now,timeZone:tz})
         if(!gate.allowed&&!gate.retryAt)return []
-        const c=workflowConversation(conversationsRef.current[a.id]||[],activeConversationIdsRef.current[a.id])
-        const followAt=c?followupEffectiveNextAt(followCandidateFor(a.id,c.messages),proactiveGate(a.id),now):0
+        const followAt=followupEffectiveNextAt(followTargetFor(a.id),proactiveGate(a.id),now)
         const due=(gate.messagesAllowed?[nextWakeAt(a.id,now,localStorage,tz,{excludeRandomWake:true}),randomAt,followAt]:[randomAt]).filter(at=>at>0)
         if(!due.length)return []
         const earliestDue=Math.min(...due)
@@ -5051,7 +5107,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
         if(ok?.reason==='error'&&entries.length)recordUserNotice('原生闹钟排程同步失败：后台到点可能只留通知，打开栖间会补跑','自主生活')
       }).catch(()=>{ if(entries.length)recordUserNotice('原生闹钟排程同步失败：后台到点可能只留通知，打开栖间会补跑','自主生活') })
     }
-    sync();window.addEventListener(LIFE_EVENT,sync);window.addEventListener(PULSE_EVENT,sync)
+    sync();window.addEventListener(LIFE_EVENT,sync);window.addEventListener(PULSE_EVENT,sync);window.addEventListener(GROUP_CHAT_EVENT,sync)
     let lastForegroundDay=''
     const onVisibility=()=>{
       for(const a of assistantsRef.current){
@@ -5073,7 +5129,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
       sync()
     }
     document.addEventListener('visibilitychange',onVisibility)
-    return ()=>{window.removeEventListener(LIFE_EVENT,sync);window.removeEventListener(PULSE_EVENT,sync);document.removeEventListener('visibilitychange',onVisibility)}
+    return ()=>{window.removeEventListener(LIFE_EVENT,sync);window.removeEventListener(PULSE_EVENT,sync);window.removeEventListener(GROUP_CHAT_EVENT,sync);document.removeEventListener('visibilitychange',onVisibility)}
   },[assistants.length])
   const autonomousPublishRef=useRef<(target:string,content:string)=>boolean>(()=>false)
   const lockEventRef=useRef<any>(null)
@@ -5257,9 +5313,9 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
         if(localStorage.getItem(seenKey)===String(currentUser.id))return null
         const card=ensureIdentityMigrated(userSettings,roomName)
         const c=applyIdentityCorrection(card,currentUser.text)
-        if(c.applied){saveIdentityCard(c.card);try{centralSet(localStorage,seenKey,String(currentUser.id))}catch{}}
+        if(c.applied){saveIdentityCard(c.card);try{centralSet(localStorage,seenKey,String(currentUser.id))}catch{};void alertDialog(c.applied.receipt,'身份卡纠正')}
         return c.applied
-      }catch{return null}})()
+      }catch(error){void alertDialog('身份卡纠正未保存：'+String((error as Error)?.message||error),'身份卡纠正');return null}})()
       const circleFilters=circleMembers.map(m=>createCoreHistoryFilter(circleCores.get(m.id),{excludeL3Anchors:true}))
       const coreAllowedAll=(msg:any)=>circleFilters.every(allow=>allow(msg))
       const safeHistory=history.filter(row=>row===currentUser&&!isPrivateMemory(row)||
@@ -5617,7 +5673,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
             throw error
           }
         }
-        if(name===CAPABILITIES_TOOL)return buildCapabilities({toolNames:tools.map(tool=>tool.function.name),submittedNames,mcpServices:mcp?[...mcp.routes.values()].map(route=>route.connectionName):[],category:typeof args.category==='string'?args.category:'',scene:'group',lookupAvailable:submittedNames.includes(TOOL_LOOKUP)&&!deniedNames.has('qijian_tool_lookup')})
+        if(name===CAPABILITIES_TOOL)return buildCapabilities({toolNames:tools.map(tool=>tool.function.name),submittedNames,mcpRoutes:mcp?.routes,mcpServices:mcp?[...mcp.routes.values()].map(route=>route.connectionName):[],category:typeof args.category==='string'?args.category:'',scene:'group',lookupAvailable:submittedNames.includes(TOOL_LOOKUP)&&!deniedNames.has('qijian_tool_lookup')})
         const route=mcp?.routes.get(name)
         if(name!=='web_search'&&name!=='web_read'&&(!route||route.person!==target))throw Error('未绑定的工具')
         const tool=route?.name??name
@@ -6218,6 +6274,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     onResolveCallConversation={(owner,preferred)=>resolveConversation(owner,preferred)?.id??null}
     renderSystem={target=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''} assistantId={target}/>}
     onTranscribeVoice={transcribeForAssistant}
+    canVoiceCall={canVoiceCall}
     voiceRealtimeAsr={(target)=>{const source=recognitionRoute(target);return source?realtimeTranscriptionConfig(source.vendor,source.config):null}}
     onVoiceTurn={async(target,conversationId,file,signal,hooks)=>{
       if(sendingRef.current[pendingScopeKey(target,conversationId)])throw Error('助手正在回复，请稍后再试')
@@ -6325,7 +6382,7 @@ if(section==='中转'){
           vendor,
           assistants:assistants.map(a=>({id:a.id,name:displayName(a.id)})),
           bindings,profiles:modelProfiles,defaultModelId,
-          aggregates:routeState.aggregates,
+          aggregates:routeState.aggregates,routes:routeState.routes,
           local:readLocalModelReferences(localStorage,assistants.map(a=>a.id)),
         })
         const vendorReferences=(vendor:Vendor,mode?:'delete'|'function')=>
@@ -6343,11 +6400,11 @@ if(section==='中转'){
           const defaultProfile=modelProfiles.find(p=>p.id===defaultModelId)
           if(defaultProfile?.vendorId===vendorId||defaultModelId.startsWith('vendor:'+vendorId+':'))
             setDefaultModelId('')
-          const pruned=pruneVendorFromAggregates(routeState,vendorId)
+          const pruned=pruneVendorFromAggregates(routeState,vendorId,(vendor?.keys||[]).map(k=>k.id))
           setRouteState(pruned.state)
           if(pruned.affected.length)
             recordUserNotice(pruned.affected.map(id=>displayName(id)).join('、')
-              +' 选的聚合线路已删空，已解除选择，请重新选聊天模型。','聚合线路清理')
+              +' 选的线路已被清理，已解除选择，请重新选聊天模型。','线路清理')
           if(mode==='delete')
             clearVendorLocalReferences(localStorage,vendorId,assistants.map(a=>a.id),pruned.removedGroups)
         }
@@ -6397,7 +6454,7 @@ if(section==='中转'){
       if(section==='Token 金额') return <TokenLedgerPage person={target} conversations={conversations} vendors={vendors} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''},vendors).model]))}/>
       if(section==='说明') return <>
         <section className="qj-about-version" aria-label="当前版本"><b>当前版本</b><span>{appVersion()}{appVersionCode() ? '（' + appVersionCode() + '）' : ''}</span></section>
-        <details className="qj-settings-disclosure"><summary><b className="qj-disclosure-label">应用更新</b><QjChevron/></summary><div className="qj-settings-disclosure-content"><AppUpdateCard/></div></details>
+        <details className="qj-settings-disclosure"><summary><b className="qj-disclosure-label">应用更新</b><QjChevron/></summary><div className="qj-settings-disclosure-content"><AppUpdateCard update={apkUpdate}/></div></details>
         <details className="qj-settings-disclosure" onToggle={event=>{if(event.currentTarget.open)setGuideOpened(true)}}><summary><b className="qj-disclosure-label">栖间说明</b><QjChevron/></summary>{guideOpened&&<div className="qj-settings-disclosure-content"><SettingsGuidePage/></div>}</details>
       </>
       if(section==='诊断') return <><RequestDiagnostics person={target} lastRouteInfo={lastRouteInfo}/><WebCacheSettings/></>
@@ -6480,25 +6537,23 @@ if(section==='中转'){
 
 
 
-function AppUpdateCard() {
-  const [url, setUrl] = useState(() => { try { return localStorage.getItem('ai-home.updateUrl') || '' } catch { return '' } })
+function useAppUpdateStatus() {
   const [msg, setMsg] = useState('')
-  const [auto, setAuto] = useState(() => { try { return localStorage.getItem('ai-home.autoUpdate') !== '0' } catch { return true } })
   // 官方仓库更新状态：idle/checking/up-to-date/available/unknown/error/
   // confirming/waiting/downloading/paused/retrying/installing
   const [official, setOfficial] = useState<{status:string; latest?:any; progress?:number; detail?:string}>({status:'idle'})
   // 报错常驻显示（195）：不许只闪 toast，用户没看清就没了；可复制。
   const [updateError, setUpdateError] = useState('')
-  const [copied, setCopied] = useState(false)
   const lastProgressRef = useRef(0)
-  const currentCode = appVersionCode()
   useEffect(() => {
     // 原生下载进度回调（DownloadManager 轮询推送）；失败也走这里，可重试。
     ;(window as any).__aihomeUpdateProgress = (percent: number, state: string, error?: string, detail?: string) => {
       lastProgressRef.current = Date.now()
       if (state === 'failed') {
         setOfficial(old => ({...old, status:'error', progress:undefined, detail:undefined}))
-        setUpdateError(error || '更新失败，请重试')
+        const reason=error || '更新失败，请重试'
+        setUpdateError(reason)
+        recordUserNotice(reason,'应用更新')
         setMsg('')
       }
       else if (state === 'cancelled') { setOfficial(old => ({...old, status: old.latest ? 'available' : 'idle', progress:undefined, detail:undefined})); setMsg('已取消更新。') }
@@ -6517,12 +6572,25 @@ function AppUpdateCard() {
     const timer = setInterval(() => {
       if (Date.now() - lastProgressRef.current > 60000) {
         setOfficial(old => ({...old, status:'error', progress:undefined, detail:undefined}))
-        setUpdateError('下载超过 1 分钟没有任何进度回报，可能被系统下载服务卡住了。点「重新下载并安装」重试，或先检查网络。')
+        clearInterval(timer)
+        const reason='下载超过 1 分钟没有任何进度回报，可能被系统下载服务卡住了。点「重新下载并安装」重试，或先检查网络。'
+        setUpdateError(reason)
+        recordUserNotice(reason,'应用更新')
         setMsg('')
       }
     }, 5000)
     return () => clearInterval(timer)
   }, [official.status])
+  return {msg,setMsg,official,setOfficial,updateError,setUpdateError,lastProgressRef}
+}
+
+function AppUpdateCard({update}:{update:ReturnType<typeof useAppUpdateStatus>}) {
+  const {msg,setMsg,official,setOfficial,updateError,setUpdateError,lastProgressRef}=update
+  const [url, setUrl] = useState(() => { try { return localStorage.getItem('ai-home.updateUrl') || '' } catch { return '' } })
+  const [auto, setAuto] = useState(() => { try { return localStorage.getItem('ai-home.autoUpdate') !== '0' } catch { return true } })
+  const [copied, setCopied] = useState(false)
+  const currentCode = appVersionCode()
+  const reportUpdateError=(message:string)=>{setUpdateError(message);recordUserNotice(message,'应用更新')}
   const checkOfficial = async () => {
     setOfficial(old => ({...old, status:'checking'}))
     setMsg('')
@@ -6540,10 +6608,10 @@ function AppUpdateCard() {
       else if (result.status === 'up-to-date') { setOfficial({status:'up-to-date', latest:result.latest}); setMsg('已是最新版本：' + appVersion() + '（' + currentCode + '）。') }
       else if (result.status === 'unknown-version') { setOfficial({status:'unknown', latest:result.latest}); setMsg('官方仓库最新包还没有版本号标记，无法确认新旧；下一包起可自动比对。') }
       else if (result.status === 'unknown-current') { setOfficial({status:'unknown', latest:result.latest}); setMsg('当前环境读不到版本号，官方最新是 ' + (result.latest.versionName || result.latest.tag) + '。') }
-      else { setOfficial({status:'error'}); setUpdateError('官方仓库还没有可用的测试包。') }
+      else { setOfficial({status:'error'}); reportUpdateError('官方仓库还没有可用的测试包。') }
     } catch (e: any) {
       setOfficial(old => ({...old, status:'error'}))
-      setUpdateError('检查更新失败：' + (e?.name === 'AbortError' ? '连接 GitHub 超时（15 秒），请检查网络后重试' : (e?.message || String(e))))
+      reportUpdateError('检查更新失败：' + (e?.name === 'AbortError' ? '连接 GitHub 超时（15 秒），请检查网络后重试' : (e?.message || String(e))))
       setMsg('')
     }
   }
@@ -6568,13 +6636,16 @@ function AppUpdateCard() {
       bridge.installAppUpdate(latest.apkUrl, (latest.versionName || latest.tag) + '（' + latest.versionCode + '）', latest.notes || '')
     } catch (e: any) {
       setOfficial(old => ({...old, status:'error'}))
-      setUpdateError('拉起更新失败：' + (e?.message || String(e)))
+      reportUpdateError('拉起更新失败：' + (e?.message || String(e)))
       setMsg('')
     }
   }
   const cancelOfficial = () => {
     const bridge = (window as any).AiHomeSystem
-    try { bridge?.cancelAppUpdate?.() } catch {}
+    try {
+      if(typeof bridge?.cancelAppUpdate!=='function')throw new Error('当前环境不能取消原生下载')
+      bridge.cancelAppUpdate()
+    } catch (e:any) { reportUpdateError('取消更新失败：'+(e?.message||String(e))); return }
     setOfficial(old => ({...old, status: old.latest ? 'available' : 'idle', progress:undefined, detail:undefined}))
     setMsg('已取消更新。')
   }

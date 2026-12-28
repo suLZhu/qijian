@@ -1,3 +1,4 @@
+export const GMAIL_TOOL_NAMES:readonly string[]
 export const GMAIL_MCP_URL: string
 export const isGmailReadTool: (name: string) => boolean
 export const isGmailWriteTool: (name: string) => boolean

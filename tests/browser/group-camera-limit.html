@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {openGroup} from './openSettings.js'
+const q=s=>document.querySelector(s),wait=t=>new Promise(r=>setTimeout(r,t))
+const check=(x,m)=>{if(!x)throw Error(m)}
+const until=async(fn,msg)=>{for(let i=0;i<200;i++){const x=fn();if(x)return x;await wait(25)}throw Error(msg)}
+const root=createRoot(q('#app'))
+try{
+ root.render(React.createElement(App))
+ await openGroup()
+ const camera=await until(()=>q('input[aria-label="群聊拍照"]'),'没有群聊相机输入')
+ check(camera.getAttribute('capture')==='environment','相机没有使用后摄 capture')
+ let clicked=false
+ camera.click=()=>{clicked=true}
+ q('.qj-circle-chat button[aria-label="拍照"]').click()
+ check(clicked,'群聊拍照入口没有连到相机')
+ const pick=()=>q('.qj-circle-chat input[aria-label="选择群聊文件"]')
+ const transfer=new DataTransfer()
+ for(let i=0;i<9;i++)transfer.items.add(new File(['示例 '+i],'fixture-'+i+'.txt',{type:'text/plain'}))
+ pick().files=transfer.files
+ pick().dispatchEvent(new Event('change',{bubbles:true}))
+ await until(()=>q('.qj-attachment-list')?.children.length===8,'没有保留 8 个附件')
+ check(q('.qj-circle-chat-error')?.textContent.includes('另外 1 个未添加'),'超过 8 个附件静默丢弃')
+ const actions=q('.qj-circle-chat .qj-compose-actions'),send=q('.qj-circle-chat .qj-send')
+ check(send.getBoundingClientRect().right<=innerWidth+1 && actions.scrollWidth<=actions.clientWidth+1,'加相机后窄屏工具栏横向溢出')
+ q('#result').textContent='PASS camera entry; cap notice; no horizontal overflow '+innerWidth
+}catch(error){q('#result').textContent='FAIL '+error.stack}
+finally{root.unmount()}
+</script></body></html>

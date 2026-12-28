@@ -162,7 +162,7 @@ export function priceCost(price, row) {
   const inputPrice = priceNumber(hasSplit ? price.inputPrice : price.price)
   const outputPrice = priceNumber(hasSplit ? price.outputPrice : price.price)
   const cachePrice = priceNumber(price.cachePrice) ?? inputPrice
-  const cachedRaw = row?.cachedTokens
+  const cachedRaw = row?.cacheUnknownCalls > 0 ? undefined : row?.cachedTokens
   let cached = 0
   if (Number.isFinite(cachedRaw)) cached = Math.min(prompt, Math.max(0, cachedRaw))
   else if (cachePrice !== inputPrice) return null // 缓存未上报且价不同，算不出

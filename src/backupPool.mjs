@@ -152,7 +152,7 @@ export async function syncMediaPool(descriptors, pool, { known = {}, onProgress 
 }
 
 // The index deduplicates physical files, never the individual attachment bindings.
-function mediaReferences(data = {}) {
+export function mediaReferences(data = {}) {
   const wanted = new Set()
   for (const hash of poolRefsInLocal(data.local || {})) wanted.add(hash)
   for (const row of data.indexed?.attachments || []) if (row?.pool) wanted.add(row.pool)

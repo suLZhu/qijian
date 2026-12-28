@@ -12,6 +12,7 @@ const writeTools = new Set(['create_draft', 'update_draft', 'send_message', 'rep
   'update_message_labels', 'apply_sensitive_message_label', 'apply_sensitive_thread_label',
   'mark_message_spam', 'mark_thread_spam', 'unmark_message_spam', 'unmark_thread_spam',
   'trash_message', 'trash_thread', 'untrash_message', 'untrash_thread', 'create_filter'])
+export const GMAIL_TOOL_NAMES = Object.freeze([...readTools, ...writeTools])
 export const isGmailReadTool = name => readTools.has(bare(name))
 export const isGmailWriteTool = name => writeTools.has(bare(name))
 export const isGmailAllowedTool = name => readTools.has(bare(name)) || writeTools.has(bare(name))

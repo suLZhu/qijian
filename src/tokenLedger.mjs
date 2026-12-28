@@ -107,22 +107,19 @@ function versionUsages(message) {
   return out
 }
 
+function ledgerEntriesFromMessage(assistantId, conversation, message, index, vendorNames) {
+  if (message?.role !== 'assistant') return []
+  const fallback = 'msg:' + assistantId + ':' + (conversation.id || '') + ':' + (message.id || index)
+  // 分支各版逐笔计费；顶层是镜像，不重复计。
+  return versionUsages(message).flatMap(({usage, versionIndex}) =>
+    ledgerEntriesFromUsage(assistantId, usage,
+      usageBaseId(usage, versionIndex ? fallback + ':v' + versionIndex : fallback), vendorNames))
+}
 export function ledgerEntriesFromConversations(assistantId, conversations, vendors = []) {
   const vendorNames = vendors instanceof Map ? vendors : new Map((vendors || []).map(v => [v.id, v.name]))
-  const entries = []
-  for (const conversation of conversations || []) {
-    const messages = conversation?.messages || []
-    messages.forEach((message, index) => {
-      if (message?.role !== 'assistant') return
-      const fallback = 'msg:' + assistantId + ':' + (conversation.id || '') + ':' + (message.id || index)
-      // 分支版本：每版生成都真实花了钱，逐版入账对账；顶层是当前版
-      // 镜像不重复计。无 ledgerId 的存量第 1 版沿用旧 fallback 防双计。
-      for (const { usage, versionIndex } of versionUsages(message))
-        entries.push(...ledgerEntriesFromUsage(assistantId, usage,
-          usageBaseId(usage, versionIndex ? fallback + ':v' + versionIndex : fallback), vendorNames))
-    })
-  }
-  return entries
+  return (conversations || []).flatMap(conversation =>
+    (conversation?.messages || []).flatMap((message, index) =>
+      ledgerEntriesFromMessage(assistantId, conversation, message, index, vendorNames)))
 }
 
 // mediaUsage 存量无 id 行用内容+同内容序号稳定 id（与盖章/恢复
@@ -243,6 +240,7 @@ export function loadTokenLedger(storage) {
       rows: normalizeLedgerRows(raw.rows),
       seen: raw.seen.filter(s => typeof s === 'string'),
       seenCutoffDay: Number.isFinite(raw.seenCutoffDay) ? raw.seenCutoffDay : 0,
+      ...(raw.mergeUncertain===true?{mergeUncertain:true}:{}),
     }
   }
   if (cache) { cache.raw = rawText; cache.ledger = ledger; cache.dirty = false }
@@ -399,55 +397,36 @@ export function recordTokenLedgerUsage(storage, assistantId, usage, fallbackId =
   }
 }
 
-// 存量折算：扫全部助手会话 + media + agent 运行记录，幂等入账。
-// 首次折算记 migratedAt；之后每次打开 Token 页仍重扫对账（seen 挡重复），
-// 只恢复聊天分类、账本比消息旧这类错位也能补齐，不丢历史。
-export function foldTokenLedgerStock(storage, { conversationsByAssistant = {}, mediaByAssistant = {}, agentMessagesByAssistant = {}, vendors = [], notify = true } = {}) {
-  const ledger = loadTokenLedger(storage)
-  if (ledger.corrupt) return { ledger, added: 0, corrupt: true }
-  const seen = seenMapOf(ledger)
-  const seenSizeBefore = seen.size
-  let added = 0
-  const assistants = new Set([
-    ...Object.keys(conversationsByAssistant),
-    ...Object.keys(mediaByAssistant),
-    ...Object.keys(agentMessagesByAssistant),
-  ])
-  for (const assistantId of assistants) {
-    added += ingestTokenEntries(ledger,
-      ledgerEntriesFromConversations(assistantId, conversationsByAssistant[assistantId], vendors), seen)
-    added += ingestTokenEntries(ledger,
-      ledgerEntriesFromMedia(assistantId, mediaByAssistant[assistantId], vendors), seen)
-    for (const message of agentMessagesByAssistant[assistantId] || []) {
-      if (!message?.usage) continue
-      added += ingestTokenEntries(ledger, ledgerEntriesFromUsage(assistantId, message.usage,
-        usageBaseId(message.usage, 'run:' + (message.runId || 'unknown')), vendors), seen)
-    }
-  }
-  const seenGrew = seen.size !== seenSizeBefore
-  if (added || seenGrew) ledger.seen = [...seen.values()]
-  const pruned = pruneTokenLedgerSeen(ledger)
-  const firstMigration = !ledger.migratedAt
-  if (firstMigration) ledger.migratedAt = new Date().toISOString()
-  // 31：无新增不写盘。旧实现每次打开 Token 页都全量 stringify +
-  // 同步写数百 KB，哪怕一条没加。
-  if (added || seenGrew || firstMigration || pruned) saveTokenLedger(storage, ledger)
-  if (added && notify) dispatchLedgerChanged('')
-  return { ledger, added }
-}
-
 // 分片异步折算（31）：页面先用缓存账本渲染，折算在后台每 2000 条
 // 消息让一次主线程，点进 Token 页不再同步冻结数百毫秒。
 export async function foldTokenLedgerStockAsync(storage, sources = {}, yieldFn) {
   const { conversationsByAssistant = {}, mediaByAssistant = {}, agentMessagesByAssistant = {}, vendors = [], notify = true } = sources
   const give = yieldFn || (() => new Promise(resolve => setTimeout(resolve, 0)))
+  centralAssertNoLeftover(storage, 'Token 账本折算')
   const ledger = loadTokenLedger(storage)
   if (ledger.corrupt) return { ledger, added: 0, corrupt: true }
-  const seen = seenMapOf(ledger)
-  const seenSizeBefore = seen.size
+  let seen = seenMapOf(ledger)
+  let seenSizeBefore = seen.size
   const vendorNames = vendors instanceof Map ? vendors : new Map((vendors || []).map(v => [v.id, v.name]))
   let added = 0
   let scanned = 0
+  // Rows and seen marks are one accounting transaction within each synchronous
+  // chunk. Publish both before yielding so realtime writes and another fold
+  // cannot observe one without the other or overwrite each other's marks.
+  const publishChunk = () => {
+    if (seen.size !== seenSizeBefore) {
+      ledger.seen = [...seen.values()]
+      scheduleLedgerFlush(storage)
+    }
+  }
+  const yieldChunk = async () => {
+    publishChunk()
+    await give()
+    centralAssertNoLeftover(storage, 'Token 账本折算')
+    if (loadTokenLedger(storage) !== ledger) throw Error('Token 账本已换代，取消旧折算')
+    seen = seenMapOf(ledger)
+    seenSizeBefore = seen.size
+  }
   const assistants = new Set([
     ...Object.keys(conversationsByAssistant),
     ...Object.keys(mediaByAssistant),
@@ -457,14 +436,9 @@ export async function foldTokenLedgerStockAsync(storage, sources = {}, yieldFn) 
     for (const conversation of conversationsByAssistant[assistantId] || []) {
       const messages = conversation?.messages || []
       for (let index = 0; index < messages.length; index++) {
-        const message = messages[index]
-        if (message?.role === 'assistant') {
-          const fallback = 'msg:' + assistantId + ':' + (conversation.id || '') + ':' + (message.id || index)
-          for (const { usage, versionIndex } of versionUsages(message))
-            added += ingestTokenEntries(ledger, ledgerEntriesFromUsage(assistantId, usage,
-              usageBaseId(usage, versionIndex ? fallback + ':v' + versionIndex : fallback), vendorNames), seen)
-        }
-        if (++scanned % 2000 === 0) await give()
+        added += ingestTokenEntries(ledger,
+          ledgerEntriesFromMessage(assistantId, conversation, messages[index], index, vendorNames), seen)
+        if (++scanned % 2000 === 0) await yieldChunk()
       }
     }
     added += ingestTokenEntries(ledger,
@@ -474,14 +448,13 @@ export async function foldTokenLedgerStockAsync(storage, sources = {}, yieldFn) 
       added += ingestTokenEntries(ledger, ledgerEntriesFromUsage(assistantId, message.usage,
         usageBaseId(message.usage, 'run:' + (message.runId || 'unknown')), vendorNames), seen)
     }
-    await give()
+    await yieldChunk()
   }
-  const seenGrew = seen.size !== seenSizeBefore
-  if (added || seenGrew) ledger.seen = [...seen.values()]
+  publishChunk()
   const pruned = pruneTokenLedgerSeen(ledger)
   const firstMigration = !ledger.migratedAt
   if (firstMigration) ledger.migratedAt = new Date().toISOString()
-  if (added || seenGrew || firstMigration || pruned) saveTokenLedger(storage, ledger)
+  if (cacheFor(storage)?.dirty || firstMigration || pruned) saveTokenLedger(storage, ledger)
   if (added && notify) dispatchLedgerChanged('')
   return { ledger, added }
 }
@@ -492,8 +465,9 @@ export function tokenLedgerRows(ledger, assistantId) {
     .sort((a, b) => b.totalTokens - a.totalTokens || b.calls - a.calls)
 }
 
-// 恢复合并（补29）：账本只增不减，恢复旧包/按助手包时与本机账
-// 合并——同行取总量大的一份，seen 并集，绝不因恢复变小或双计。
+// 恢复合并：有完整且互不相交的去重标记时两份可相加；
+// 分叉交叠的旧版累计行没有每笔分项，不能反算交集。保留可靠下界，
+// 标记不完整，绝不把两份重复相加冒充精确账。
 export function mergeTokenLedgerValues(currentRaw, incomingRaw) {
   const parse = raw => {
     try {
@@ -505,16 +479,32 @@ export function mergeTokenLedgerValues(currentRaw, incomingRaw) {
   if (!incoming) return typeof currentRaw === 'string' ? currentRaw : JSON.stringify(emptyTokenLedger())
   if (!current) return JSON.stringify({ ...incoming, rows: normalizeLedgerRows(incoming.rows) })
   const rows = normalizeLedgerRows(current.rows)
-  for (const [key, row] of Object.entries(normalizeLedgerRows(incoming.rows))) {
-    const existing = rows[key]
-    if (!existing || row.totalTokens > existing.totalTokens
-      || (row.totalTokens === existing.totalTokens && row.calls > existing.calls)) rows[key] = row
+  const incomingRows=normalizeLedgerRows(incoming.rows)
+  const hashes=value=>new Set((value.seen||[]).filter(v=>typeof v==='string').map(seenHashOf))
+  const aIds=hashes(current),bIds=hashes(incoming)
+  const countRows=value=>Object.values(value).reduce((n,r)=>n+r.calls,0)
+  const completeA=!current.seenCutoffDay&&aIds.size>=countRows(rows)&&!current.mergeUncertain
+  const completeB=!incoming.seenCutoffDay&&bIds.size>=countRows(incomingRows)&&!incoming.mergeUncertain
+  const disjoint=completeA&&completeB&&![...aIds].some(id=>bIds.has(id))
+  const nested=[...aIds].every(id=>bIds.has(id))||[...bIds].every(id=>aIds.has(id))
+  let mergeUncertain=!!(current.mergeUncertain||incoming.mergeUncertain)
+  const sums=['calls','promptTokens','completionTokens','cachedTokens','reasoningTokens','totalTokens','unknownCalls','cacheUnknownCalls','estimatedTokens','estimatedCalls']
+  for (const [key, row] of Object.entries(incomingRows)) {
+    const existing=rows[key]
+    if(!existing){rows[key]=row;continue}
+    if(disjoint){
+      rows[key]={...(row.lastAt>existing.lastAt?row:existing),sites:[...new Set([...existing.sites,...row.sites])]}
+      for(const field of sums) rows[key][field]=existing[field]+row[field]
+    }else{
+      if((!nested||!completeA||!completeB)&&existing.calls>0&&row.calls>0)mergeUncertain=true
+      if(row.totalTokens>existing.totalTokens||(row.totalTokens===existing.totalTokens&&row.calls>existing.calls))rows[key]=row
+    }
   }
   const seen = [...new Set([...(current.seen || []), ...(incoming.seen || [])].filter(v => typeof v === 'string'))]
   return JSON.stringify({
     version: 1,
     migratedAt: [text(current.migratedAt), text(incoming.migratedAt)].filter(Boolean).sort()[0] || '',
-    rows, seen,
+    rows, seen,...(mergeUncertain?{mergeUncertain:true}:{}),
     seenCutoffDay: Math.max(Number(current.seenCutoffDay) || 0, Number(incoming.seenCutoffDay) || 0),
   })
 }

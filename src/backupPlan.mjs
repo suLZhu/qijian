@@ -11,7 +11,7 @@ import { isCorruptBackupKey, parseStoredJson, preserveCorruptRaw } from './corru
 import { RELAY_LEDGER_KEY, sanitizeRelayLedgerBackupValue } from './relayLedger.mjs'
 import {centralSet} from './centralWriteGate.mjs'
 import { slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS } from './backupSlim.mjs'
-import { beginBackupOperation, syncSlimPayloadMedia, verifyPoolReferences } from './backupPool.mjs'
+import { beginBackupOperation, syncSlimPayloadMedia, verifyPoolReferences, mediaReferences } from './backupPool.mjs'
 
 export const BACKUP_CATEGORIES = [
   { id: 'chat', label: '聊天', kinds: ['chat'] },
@@ -43,13 +43,17 @@ const inKind = (key, spec) => spec.keys.has(key) || spec.prefixes.some(prefix =>
 // 本地键归类：聊天/记忆/世界书工具按现有分项 kinds + 明确前缀，
 // 其余（模型、主题、助手、偏好、自主生活…）全归设置主题，保证四类
 // 是整体 payload 的无遗漏划分，拼回不丢键。
-export function categoryOfLocalKey(key) {
+export function categoryOfLocalKey(key, slim = false) {
   const text = String(key || '')
-  const slim = slimCategoryOfKey(text)
-  if (slim) return slim
+  if (slim) return slimCategoryOfKey(text)
+  // Old four-category bundles stored SKILL in world and permissions in settings.
+  if (text.startsWith('ai-home.skills.')) return 'world'
+  if (text === 'ai-home.local.policies' || text.startsWith('ai-home.phoneCalls.v1.') || text.startsWith('ai-home.chat.voiceReplies.')) return 'settings'
+  const category = slimCategoryOfKey(text)
+  if (category) return category
   // 以下只为旧包分类恢复裁剪认路（旧束 settings/world 格），
   // 新收集走白名单，未知键不进包、也不再默认归设置（删5）。
-  if (inKind(text, WORLD) || inKind(text, MCP) || text.startsWith('ai-home.skills.')
+  if (inKind(text, WORLD) || inKind(text, MCP)
     || text.startsWith('ai-home.toolPolicies.') || text.startsWith('ai-home.toolMount.')
     || text === 'ai-home.chatPool' || text === 'ai-home.toolCalls.v1') return 'world'
   return 'settings'
@@ -104,7 +108,6 @@ export function splitFullPayload(payload) {
   if (slim) for (const c of categories) {
     out[c.id].data.slim = 1
     if (data.roster !== undefined) out[c.id].data.roster = data.roster
-    if (data.mediaIndex !== undefined) out[c.id].data.mediaIndex = data.mediaIndex
   }
   const local = data.local && typeof data.local === 'object' ? data.local : {}
   // 诊断原始查询/片段（记忆调试等）不进束文件，哪怕上游 payload 混了进来。
@@ -148,8 +151,12 @@ export function splitFullPayload(payload) {
   for (const [field, category] of Object.entries(EXTRA_CATEGORY)) {
     if (data[field] !== undefined) out[category].data[field] = data[field]
   }
+  if (slim && Array.isArray(data.mediaIndex)) for (const c of categories) {
+    const wanted = mediaReferences(out[c.id].data)
+    out[c.id].data.mediaIndex = data.mediaIndex.filter(row => wanted.has(row?.hash))
+  }
   // 旧包未知 data 段不丢：归设置主题，拼回时原样带回。瘦包未知段
-  // 不进包（白名单，删5），roster/mediaIndex 已随两类走。
+  // 不进包（白名单，删5），roster 共享，各分类只带自身媒体索引。
   if (!slim) {
     const known = new Set(['local', 'server', 'indexed', 'storageMode', ...Object.keys(EXTRA_CATEGORY)])
     for (const [field, value] of Object.entries(data)) {
@@ -157,6 +164,13 @@ export function splitFullPayload(payload) {
     }
   }
   return out
+}
+
+function mergedMediaIndex(indexLists) {
+  const byHash = new Map()
+  for (const list of indexLists) for (const row of list || [])
+    if (row?.hash && !byHash.has(row.hash)) byHash.set(row.hash, row)
+  return [...byHash.values()].sort((a,b) => a.hash.localeCompare(b.hash))
 }
 
 // 若干分类 payload → 一份整体 payload（整行恢复）。同键后者覆盖，
@@ -180,7 +194,9 @@ export function mergeCategoryPayloads(payloads) {
     Object.assign(merged.data.server, data.server || {})
     if (data.indexed) Object.assign((merged.data.indexed ||= {}), data.indexed)
     for (const [field, value] of Object.entries(data)) {
-      if (!['local', 'server', 'indexed'].includes(field) && value !== undefined) merged.data[field] = value
+      if (field === 'mediaIndex' && data.slim === 1 && Array.isArray(value)) {
+        merged.data.mediaIndex = mergedMediaIndex([merged.data.mediaIndex || [], value])
+      } else if (!['local', 'server', 'indexed'].includes(field) && value !== undefined) merged.data[field] = value
     }
     if (payload.exportedAt) merged.exportedAt = payload.exportedAt
   }
@@ -269,7 +285,7 @@ export async function buildBundle({ mode, date = new Date(), categories, onProgr
       + ',"rawBytes":' + rawBytes + ',"gzBytes":' + gzBytes + ',"data":"' + data + '"}')
   }
   if (!packedParts.length) throw new Error('没有可备份的分类')
-  const mediaIndex = slim ? (categories?.chat?.data?.mediaIndex || categories?.memory?.data?.mediaIndex || []) : []
+  const mediaIndex = slim ? mergedMediaIndex(Object.values(categories || {}).map(c => c?.data?.mediaIndex)) : []
   const mediaBytes = mediaIndex.reduce((sum, row) => sum + (Number(row?.size) || 0), 0)
   return '{"app":"qijian","format":' + JSON.stringify(BACKUP_BUNDLE_FORMAT) + ',"version":' + BACKUP_BUNDLE_VERSION
     + (slim ? ',"slim":1,"mediaCount":' + mediaIndex.length + ',"mediaBytes":' + mediaBytes : '')
@@ -355,13 +371,6 @@ export function retentionPrunePlan(files, { now = Date.now(), protect = [] } = {
   return prune
 }
 export function formatBytes(n) { if (!n) return '—'; if (n < 1024) return n + 'B'; if (n < 1048576) return (n / 1024).toFixed(1) + 'KB'; return (n / 1048576).toFixed(1) + 'MB' }
-
-// 表格行：日期 × 分类大小。entries: [{date,category,size,...}]
-export function backupTableRows(entries) {
-  const byDate = new Map()
-  for (const e of entries || []) { if (!byDate.has(e.date)) byDate.set(e.date, { date: e.date, cells: {}, total: 0 }); const r = byDate.get(e.date); r.cells[e.category] = (r.cells[e.category] || 0) + (e.size || 0); r.total += e.size || 0 }
-  return [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date))
-}
 
 // 束文件索引（表格不用每次读大文件）：[{name,date,mode,createdAt,categories:{id:gzBytes}}]
 export function bundleIndexEntry(name, bundle) {

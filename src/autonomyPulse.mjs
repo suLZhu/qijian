@@ -108,6 +108,11 @@ function save(assistantId,state,storage){
 }
 const push=(p,row)=>({...p,trace:[row,...p.trace].slice(0,10)})
 
+// 同一份用户开关约束随机来电和显式工作流来电，不另存第二份。
+export function incomingCallAllowed(assistantId, storage=fallbackStorage()) {
+  const state=readPulse(assistantId,storage)
+  return state.enabled && state.allowCalls
+}
 export function configurePulse(assistantId,patch={},storage=fallbackStorage()){
   const old=readPulse(assistantId,storage)
   const next={...old}

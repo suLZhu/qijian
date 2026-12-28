@@ -3,18 +3,12 @@ import { MEMORY_PARTITION, MEMORY_SCOPE } from './memorySchema.mjs'
 export const MEMORY_DATABASE = 'qijian-memory-v1'
 export const MEMORY_DB_VERSION = 6
 let startupGate
-// 225：记忆数据版本号，写事务成功即 +1。列表分页/账本等读侧按版本缓存，
-// 版本没变不重读全库 getAll+sort。
-let dataVersion = 0
-export const memoryDataVersion = () => dataVersion
-export const bumpMemoryDataVersion = () => { dataVersion++ }
 export function gateMemoryDatabase(promise) { startupGate=promise }
 export const LEGACY_MEMORY_KEY = 'ai-home.local.memoryRecords'
 // Destroyed memories leave only this content-free marker in memoryControls.
 // Backups carry it and restores honour it, so an older backup that still
 // contains the record cannot resurrect what the user destroyed.
 export const DESTROYED_CONTROL_PREFIX = 'destroyed:'
-export const destroyedControlId = id => DESTROYED_CONTROL_PREFIX + id
 export function memoryTombstoneOf(control) {
   if (!control || typeof control.id !== 'string' || !control.id.startsWith(DESTROYED_CONTROL_PREFIX)) return null
   const id = control.memoryId || control.id.slice(DESTROYED_CONTROL_PREFIX.length)

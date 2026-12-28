@@ -117,7 +117,7 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2
         const size=JSON.stringify(toolDef).length
         if(cost+size>MAX_MCP_TOOL_CHARS){stats.limited++;continue}
         cost+=size
-        routes.set(safeName,{id:connection.id,person,name:tool.name,connectionName,
+        routes.set(safeName,{id:connection.id,person,name:tool.name,connectionName,provider:connection.provider,
           // 长工具超时可配置：工具元数据优先，其次服务（连接）
           // 元数据；都没有则默认 180s，App 侧还有本机覆盖。
           timeoutMs:resolveMcpToolTimeoutMs(tool,connection),

@@ -7,7 +7,6 @@ export const memoryScope = (assistantId, partition = MEMORY_PARTITION) =>
 export function inMemoryPartition(value,partition=MEMORY_PARTITION) {
   return Object.keys(MEMORY_PARTITION).every(key=>(value?.[key] ?? MEMORY_PARTITION[key])===partition[key])
 }
-export const memoryKey = record => [...MEMORY_SCOPE.map(key => record[key]), record.id]
 export function memoryIdempotencyKey(sessionId, assistantMessageId, taskType) {
   if (![sessionId, assistantMessageId, taskType].every(value => typeof value === 'string' && value)) return undefined
   return JSON.stringify([sessionId, assistantMessageId, taskType])

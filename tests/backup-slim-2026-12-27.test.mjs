@@ -98,7 +98,7 @@ test('图片池：同哈希去重、增量跳过、写后验哈希、目录不�
 test('瘦束：两类完整、名册随行、媒体索引随行、旧四类口径不变', async () => {
   const payload = { app: 'qijian', version: 1, kind: 'full', data: {
     slim: 1, local: { 'ai-home.chatNotebook.v1': '[]', 'ai-home.memoryCore.a1': '{"records":[]}' },
-    roster: { assistants: [{ id: 'a1', name: '小晏' }], userAvatar: '' },
+    roster: { assistants: [{ id: 'a1', name: '小晏', avatar: 'qijian-pool://' + 'a'.repeat(64) }], userAvatar: '' },
     mediaIndex: [{ hash: 'a'.repeat(64), name: 'a'.repeat(64) + '.png', size: 3 }],
     albums: { rows: [], assets: [] }, dreaming: {}, emotionStates: {}, indexed: { attachments: [] },
   } }

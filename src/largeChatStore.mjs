@@ -42,6 +42,7 @@ export function largeChatEnabled(storage=globalThis.localStorage) {
   catch { return false }
 }
 export function largeChatPending(){return pending>0}
+export function groupChatPending(){return !!groupSaving||groupSaveQueue.length>0}
 export function reserveChatMarker(){
   try{const storage=globalThis.localStorage;if(storage&&storage.getItem(CHAT_STORE_MARKER)===null) storage.setItem(CHAT_STORE_MARKER,'legacy0')}
   catch{/* A low-quota browser can still use its existing legacy chats. */}

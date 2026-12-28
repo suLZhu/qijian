@@ -922,7 +922,7 @@ function protectedWorkflowReasons(w) {
 // 步骤/暂停/下一次唤醒/删后自删都不行，他暂停更不能靠 update 解开
 // （面板 setLifeWorkflowPaused 是他本人的开关）；普通卡不许改成 pulse。
 // 助手侧另查两堵：目标卡受保护时拒改 name/steps/nextWake（见上）；
-// 改完的结果与另一张暂停/待确认卡同名同步骤也拒（同 create 查重，
+// 改完的结果与另一张暂停/待确认卡同步骤也拒（同 create 查重，
 // 排除自身）——把未暂停卡改成克隆再定 nextWake 同样绕不过。
 export function workflowPatchProblem(before, patch = {}, { byUser = false, now = Date.now(), workflows = null } = {}) {
   if (!before) return '找不到这条工作流'
@@ -947,7 +947,7 @@ export function workflowPatchProblem(before, patch = {}, { byUser = false, now =
         return '不能改：这条「' + before.name + '」是' + reasons.join('、') +
           '，助手不能改它的 ' + changed.join('/') +
           '，改了等于绕过暂停/待确认（也不能预排下一次唤醒等恢复后重跑）；' +
-          '等他本人恢复或处理后再改，或新建不同名字/不同步骤的卡'
+          '等他本人恢复或处理后再改，或新建真正不同步骤的卡'
     }
     if (workflows) {
       const dup = pausedDuplicateWorkflowProblem(workflows, candidate, { excludeId: before.id, verb: '改' })
@@ -971,25 +971,31 @@ export function workflowPatchProblem(before, patch = {}, { byUser = false, now =
   return ''
 }
 const countableWorkflows = life => life.workflows.filter(w => !isRandomWakeCard(w)).length
-// 同名同步骤查重（残留 P1-C/D）：他暂停/连败暂停/工具已执行待确认
-// 的卡，助手新建一张（或把另一张改成）同名同步骤（同助手）等于
-// 绕过暂停/待确认，拒绝并明说；不同名字或不同步骤自由。步骤按
+// 同步骤查重（暂停/待确认硬边界）：他暂停/连败暂停/工具已执行待确认
+// 的卡，助手新建一张（或把另一张改成）同步骤（同助手）等于
+// 绕过暂停/待确认，拒绝并明说；真正不同步骤自由。步骤按
 // 规范化 kind+text 逐条比，省略 steps 时按默认三步比。他本人在
 // 面板新建/编辑（byUser）不受此限，调用方负责不查。update 查改完
 // 的结果时传 excludeId 排除自身、verb:'改'。
 export function pausedDuplicateWorkflowProblem(workflows = [], input = {}, { excludeId = '', verb = '新建' } = {}) {
   const candidate = workflowFromInput(input, Date.now())
   if (!candidate.name || !candidate.steps.length) return ''
+  const candidateIsGeneric = sameWorkflowSteps(candidate.steps, defaultWorkflowSteps())
+  // 纯默认模板的三步不包含任务内容，描述才代表实际任务；否则一条
+  // 暂停的通用卡会挡住其余完全无关的通用卡。
   const hit = (workflows || []).find(w => w.id !== excludeId &&
     (w.pausedByUser || w.pausedByFailure || w.pendingToolConfirmation) &&
-    clean(w.name, 80) === candidate.name && sameWorkflowSteps(w.steps || [], candidate.steps))
+    sameWorkflowSteps(w.steps || [], candidate.steps) &&
+    (!candidateIsGeneric || (clean(w.description,600) === candidate.description &&
+      (candidate.description || clean(w.nextWakeReason,300) === candidate.nextWakeReason) &&
+      (candidate.description || candidate.nextWakeReason || clean(w.name,80) === candidate.name))))
   if (!hit) return ''
   const label = hit.pausedByUser ? '他暂停'
     : hit.pausedByFailure ? '连败自动暂停' : '工具已执行待他确认'
   const action = verb === '改' ? '改成这样' : verb
   return '不能' + action + '：与' + label + '的「' + hit.name +
-    '」同名同步骤，' + action + '等于绕过' + (label === '工具已执行待他确认' ? '待确认' : '暂停') +
-    '；换名字或改步骤，或等他本人' + (hit.pendingToolConfirmation ? '处理/恢复' : '恢复') + '那条'
+    '」同步骤，' + action + '等于绕过' + (label === '工具已执行待他确认' ? '待确认' : '暂停') +
+    '；改成真正不同步骤的任务，或等他本人' + (hit.pendingToolConfirmation ? '处理/恢复' : '恢复') + '那条'
 }
 export function listLifeWorkflows(id, storage = fallbackStorage()) {
   return readLife(id, storage).workflows
@@ -1057,7 +1063,7 @@ export function updateLifeWorkflow(id, workflowId, patch = {}, now = Date.now(),
     : patch
   const entry = workflowFromInput(effectivePatch, now, before, { byUser })
   if (!entry.name || !entry.steps.length) return null
-  // 改完的结果再查一遍同名同步骤（排除自身）：不与暂停/待确认卡
+  // 改完的结果再查一遍同步骤（排除自身）：不与暂停/待确认卡
   // 克隆，随机卡频率等 effectivePatch 路径也不漏。他本人编辑不限。
   if (!byUser && pausedDuplicateWorkflowProblem(life.workflows, entry, { excludeId: before.id, verb: '改' })) return null
   if (byUser && !entry.paused) { entry.pausedByFailure = false; entry.failureStreak = 0; entry.gateDeferStreak = 0; entry.pendingToolConfirmation = null }
@@ -1162,6 +1168,18 @@ export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), s
   w.updatedAt = now
   return save(id, life, storage)
 }
+// 一次性闹钟不能在总开关重新开启多天后突然补跑。保留卡与执行账，
+ // 由本人明确恢复再排程；本次过期不算执行或失败。正常的短暂推迟仍补跑。
+export const ONCE_WORKFLOW_GRACE_MS = 24 * HOUR
+function expireOnceWorkflow(life, w, now) {
+  if (w.trigger.type !== 'once' || w.paused || w.claimToken || w.interruptedClaimToken || w.pendingToolConfirmation ||
+      !w.nextWakeAt || now - w.nextWakeAt <= ONCE_WORKFLOW_GRACE_MS) return false
+  w.paused = true; w.pausedByUser = false; w.nextWakeAt = 0; w.updatedAt = now; w.deferred = false
+  const run = { at: now, summary: '一次性闹钟已错过原定时间超过 24 小时，已暂停不补跑；手动恢复可重新排程', toolCalls: 0, nextWakeAt: 0, trial: false, failed: false }
+  w.runs = [...w.runs, run].slice(-10)
+  appendWorkflowExecution(life, w, 'cancelled', now, run)
+  return true
+}
 export function dueLifeWorkflows(id, now = Date.now(), storage = fallbackStorage(), { lastUserAt = 0, durableReceipt } = {}) {
   recoverExpiredWorkflowClaims(id, now, storage, durableReceipt)
   const life = readLife(id, storage)
@@ -1170,6 +1188,7 @@ export function dueLifeWorkflows(id, now = Date.now(), storage = fallbackStorage
     if (w.interruptedClaimToken && w.interruptedClaimExpiresAt <= now) {
       w.interruptedClaimToken = ''; w.interruptedClaimExpiresAt = 0; w.interruptedClaimedWakeAt = 0; changed = true
     }
+    if (expireOnceWorkflow(life, w, now)) { changed = true; continue }
     // silence：他刚说过话就不醒，顺延到沉默时长满再到期。
     if (!w.paused && w.trigger.type === 'silence' && w.trigger.silenceMinutes &&
         lastUserAt > 0 && now - lastUserAt < w.trigger.silenceMinutes * MIN &&
@@ -1205,6 +1224,7 @@ export function claimLifeWorkflow(id, workflowId, now = Date.now(), storage = fa
   const life = readLife(id, storage)
   const w = life.workflows.find(item => item.id === workflowId)
   if (!w || w.paused || w.pendingToolConfirmation || !w.nextWakeAt || w.nextWakeAt > now) return null
+  if (expireOnceWorkflow(life, w, now)) { save(id, life, storage); return null }
   if (w.interruptedClaimToken && w.interruptedClaimExpiresAt > now) return null // 暂停中断回合未结算，不双跑
   if (w.claimExpiresAt > now || w.claimRequiresReceipt && w.claimToken) return null // 已被认领且租约未过期，不双跑
   w.interruptedClaimToken = ''; w.interruptedClaimExpiresAt = 0; w.interruptedClaimedWakeAt = 0
@@ -1634,8 +1654,8 @@ export function followupDeliveryAllowed(id, storage = fallbackStorage()) {
 }
 export function followupCandidate(id, messages = [], now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage), prefs = life.followup
-  if (!prefs.maxTimes || !Array.isArray(messages)) return null
-  const rows = messages.filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+  if (!prefs.maxTimes || prefs.userLocked || !Array.isArray(messages)) return null
+  const rows = messages.filter(m => m && !m.pending && !m.streaming && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
   const lastUserAt = rows.reduce((acc, m, i) => m.role === 'user' ? i : acc, -1)
   const after = rows.slice(lastUserAt + 1)
   // 追问消息本身不当新问句，堵住追问追追问的链式触发。
@@ -1666,6 +1686,12 @@ export function followupCandidate(id, messages = [], now = Date.now(), storage =
     count: seen.count, maxTimes: prefs.maxTimes, afterMinutes: prefs.afterMinutes,
     nextAt, due: now >= nextAt, circuitRetryAt,
     context: rows.filter(m => m.id !== question.id).slice(-8).map(m => ({ role: m.role, content: m.content.trim().slice(0, 400) })) }
+}
+// 群聊和私聊共用追问账/节奏。跨面已回复即不发起模型判断；
+ // 只追最近的未回答问题，不因切窗把同一问句重复排程。
+export function latestUnansweredFollowup(candidates, lastUserAt = 0) {
+  return candidates.filter(c => c && c.askedAt >= lastUserAt)
+    .sort((a,b) => b.askedAt-a.askedAt)[0] || null
 }
 // 追问已到期但被暂缓（连发未回暂停等）时，下一次调度取暂缓解除时刻，
 // 不让调度器每 15 秒空转、更不跌落成整轮脉冲烧量。proactive 为

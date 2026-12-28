@@ -16,12 +16,14 @@ import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
 import {packCssVars} from '/src/themePack.mjs'
 import {phoneLayoutKey} from '/src/phoneGrid.mjs'
 import {requestIncomingAssistantCall} from '/src/phoneCallEvents.ts'
+import {configurePulse} from '/src/autonomyPulse.mjs'
 import '/src/index.css'
 const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
 const check=(value,why)=>{if(!value)throw Error(why)}
 const wait=async(fn,why)=>{for(let i=0;i<140;i++){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,23))}throw Error(why)}
 const button=(root,txt)=>all(root+' button').find(b=>b.textContent.trim()===txt)
 try{
+ configurePulse('a',{enabled:true,allowCalls:true})
  const params=new URL(location.href).searchParams
  const variant=params.get('view')||'chat', basic=params.has('default'), plain=params.has('plain')
  // 226：噗叽是独立主题包，夹具走真实 zip 导入路径

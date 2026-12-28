@@ -44,7 +44,7 @@ export function readLocalModelReferences(storage, assistantIds = []) {
 // hearing,auxSlots}}
 export function vendorReferenceList(input, mode = 'delete') {
   const { vendor, assistants = [], bindings = {}, profiles = [],
-    defaultModelId = '', aggregates = [], local = {} } = input || {}
+    defaultModelId = '', aggregates = [], routes = [], local = {} } = input || {}
   if (!vendor?.id) return []
   const refs = []
   const nameOf = (id) => assistants.find(a => a.id === id)?.name || id
@@ -68,6 +68,8 @@ export function vendorReferenceList(input, mode = 'delete') {
   const aggs = aggregates.filter(g => g.nodes?.some(n => n.vendorId === vendor.id))
   if (aggs.length) refs.push('聚合线路节点：' + aggs.map(g => g.name).join('、')
     + '（确认后删掉这些节点，删空的聚合整组移除）')
+  const oldRoutes = routes.filter(r => routeReferencesVendor(r, vendor.id, (vendor.keys || []).map(k => k.id)))
+  if (oldRoutes.length) refs.push('待迁移旧线路：' + oldRoutes.map(r => r.label).join('、') + '（一并清理）')
   if (mode === 'function') return [...new Set(refs)]
   for (const [person, slot] of Object.entries(local.auxSlots || {}))
     if (slot?.vendorId === vendor.id) refs.push(nameOf(person) + ' 的后台便宜模型')
@@ -125,18 +127,35 @@ export function modelReferenceList(input, vendorId, modelId) {
 // 从聚合里删掉某家的全部节点；删空的组整组移除，选中它的助手
 // 解除聚合选择（normalizeRouteState 清 aggregate+active），
 // 返回受影响助手名单给调用方明示。
-export function pruneVendorFromAggregates(routeState, vendorId) {
+const routeReferencesVendor = (route, vendorId, keyIds) =>
+  route.vendorId === vendorId || (!!route.keyId && keyIds.includes(route.keyId))
+
+export function pruneVendorFromAggregates(routeState, vendorId, keyIds = []) {
   const before = normalizeRouteState(routeState)
   const aggregates = before.aggregates
     .map(g => ({ ...g, nodes: g.nodes.filter(n => n.vendorId !== vendorId) }))
     .filter(g => g.nodes.length > 0)
   const surviving = new Set(aggregates.map(g => g.id))
-  const affected = Object.entries(before.aggregate)
+  const affected = new Set(Object.entries(before.aggregate)
     .filter(([, groupId]) => !surviving.has(groupId))
-    .map(([person]) => person)
+    .map(([person]) => person))
+  const routes = before.routes.filter(r => !routeReferencesVendor(r, vendorId, keyIds))
+  const dropped = before.routes.filter(r => !routes.some(x => x.id === r.id))
+  const fixed = {...before.fixed}, active = {...before.active}
+  for (const [person, id] of Object.entries(fixed)) {
+    if (dropped.some(r => r.id === id)) {
+      delete fixed[person]; delete active[person]; affected.add(person)
+    }
+  }
+  for (const [person, logicalId] of Object.entries(active)) {
+    if (before.aggregate[person] || before.direct[person]) continue
+    if (dropped.some(r => r.logicalId === logicalId) && !routes.some(r => r.logicalId === logicalId)) {
+      delete fixed[person]; delete active[person]; affected.add(person)
+    }
+  }
   return {
-    state: normalizeRouteState({ ...before, aggregates }),
-    affected,
+    state: normalizeRouteState({ ...before, aggregates, routes, fixed, active }),
+    affected: [...affected],
     removedGroups: before.aggregates.filter(g => !surviving.has(g.id)).map(g => g.id),
   }
 }

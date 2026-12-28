@@ -56,8 +56,9 @@ export function PhoneCallPage({assistantId,name,avatar,canCall,busy,version,acti
             </li>)}</ul>
         </section>)}
     </section>
+    {!canCall&&<p role="status">请先在模型管理配置该助手的语音与听觉线路。</p>}
     <footer className="phone-call-footer">
-      <button data-icon-action="" type="button" className="phone-call-dial" aria-label="发起通话" title="发起通话" disabled={!canCall||busy} onClick={onDial}><IconPhone size={19}/></button>
+      <button data-icon-action="" type="button" className="phone-call-dial" aria-label="发起通话" title={canCall?"发起通话":"请先配置语音与听觉"} disabled={!canCall||busy} onClick={onDial}><IconPhone size={19}/></button>
     </footer>
   </section>
 }

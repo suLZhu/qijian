@@ -5,7 +5,7 @@ import { indexedDB } from 'fake-indexeddb'
 // node 环境没有 localStorage —— 注入内存实现（localBackend 按需读取，不依赖 import 时机）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { localHandle, localAttachmentUrl, warmupLocalAttachments } from '../src/localBackend.mjs'
+import { localHandle, localAttachmentUrl } from '../src/localBackend.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from '../src/backupRestore.mjs'
 import { syncRestoredSnapshot } from '../src/cloudRecovery.mjs'
 import { clearRestoreCommittedForTests } from '../src/restoreWriteGate.mjs'
@@ -266,12 +266,11 @@ test('附件：缺数据 400；无 IndexedDB 环境下保存失败也收敛为�
   assert.equal(missing.status, 404)
 })
 
-test('附件引用：未注册的 preview 原样返回；启动预热在无 IDB 时不抛', async () => {
+test('附件引用：本地未命中返回占位图，外部 preview 原样返回', async () => {
   assert.match(localAttachmentUrl('/api/attachments/00000000-0000-4000-8000-000000000000'), /^data:image\/gif/) // 未命中返回占位图，不让 <img> 发网络请求
   assert.match(localAttachmentUrl('/api/attachments/not-a-url'), /^data:image\/gif/)
   assert.equal(localAttachmentUrl('https://example.com/x.png'), 'https://example.com/x.png')
   assert.equal(localAttachmentUrl(null), null)
-  await warmupLocalAttachments() // 不应 reject
 })
 
 test('路由收敛：未匹配 404、坏 JSON 400、未知异常 500 均为中文结构化错误', async () => {

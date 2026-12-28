@@ -287,7 +287,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         if (key === 'ai-home.local.state') {
           const cropped = cropSnapshotToCategory(converted.local[key], opts.categoryId)
           if (cropped === '{}') delete converted.local[key]; else converted.local[key] = cropped
-        } else if (!['ai-home.assistants', 'ai-home.characters', 'ai-home.userSettings'].includes(key) && categoryOfLocalKey(key) !== opts.categoryId) delete converted.local[key]
+        } else if (!['ai-home.assistants', 'ai-home.characters', 'ai-home.userSettings'].includes(key) && categoryOfLocalKey(key, slim) !== opts.categoryId) delete converted.local[key]
       }
       for (const field of Object.keys(converted.server)) if (!(serverFields[opts.categoryId] || []).includes(field)) delete converted.server[field]
     }

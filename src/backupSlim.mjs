@@ -21,7 +21,7 @@ const CHAT_KEYS = new Set([
   'ai-home.fishpond.v1', 'ai-home.fishpond.pending.v1',
   'ai-home.gameTravel.v1', 'ai-home.gameQuestions.v1', 'ai-home.gameSnacks.v1',
   'ai-home.study.v1', 'ai-home.miniPhone.v1', 'ai-home.workflows.v1',
-  'ai-home.companionCircle.todos.v1',
+  'ai-home.companionCircle.todos.v1', 'ai-home.local.policies',
   // 账小件随聊天类走（每日/每周都带，账不断档）。
   'ai-home.tokenLedger.v1', 'ai-home.usagePricing', 'ai-home.modelPricing',
   'ai-home.relayLedger.v1', 'ai-home.relayMonitor.v1',
@@ -32,6 +32,7 @@ const CHAT_KEYS = new Set([
 const CHAT_PREFIXES = [
   'ai-home.companionCircle.chat.v1.', 'ai-home.companionCircle.reply.v1.',
   'ai-home.sugarJar.v1.', 'ai-home.phoneLayout.', 'ai-home.mediaUsage.',
+  'ai-home.skills.', 'ai-home.phoneCalls.v1.', 'ai-home.chat.voiceReplies.',
   'qijian.autonomyLife.v1.', 'qijian.autonomyPulse.v1.',
 ]
 const MEMORY_KEYS = new Set([
@@ -65,6 +66,25 @@ export const isSlimBackupKey = key => !!slimCategoryOfKey(key)
 export const SLIM_SNAPSHOT_FIELDS = {
   conversations: 'chat', messages: 'chat', activeConversationIds: 'chat',
   memory: 'memory', memoryEntries: 'memory', memoryCore: 'memory', identityCard: 'memory',
+}
+
+// Tool deny rows are boundary data, not credentials. Export only known
+// fields and never silently treat a malformed policy table as empty.
+export function backupPolicyRows(raw) {
+  const rows = JSON.parse(raw ?? '[]')
+  if (!Array.isArray(rows) || rows.some(row => !row || typeof row.person !== 'string' || !row.person
+    || typeof row.tool !== 'string' || !row.tool || !['auto','ask','deny'].includes(row.mode)))
+    throw new Error('工具权限备份格式无效，权限数据未修改')
+  return rows.map(({person,tool,mode}) => ({person,tool,mode}))
+}
+export function mergeBackupPolicyValues(currentRaw, incomingRaw) {
+  // Old files do not grant permission: retain denials on either side.
+  const byKey = new Map()
+  for (const row of [...backupPolicyRows(currentRaw), ...backupPolicyRows(incomingRaw)]) {
+    const key = JSON.stringify([row.person,row.tool])
+    if (byKey.get(key)?.mode !== 'deny') byKey.set(key,row)
+  }
+  return JSON.stringify([...byKey.values()])
 }
 
 // 密钥键：收集时从这些键里采密钥值，瘦包里出现同值一律剥除（哪怕被
@@ -109,12 +129,12 @@ export function collectSecretValues(storage) {
     let raw = null
     try { raw = storage?.getItem(key) } catch { raw = null }
     if (typeof raw !== 'string' || !raw) continue
-    if ((key === 'ai-home.apiKey' || key === 'ai-home.sessionToken') && raw.length >= 8 && !raw.startsWith('{')) { add(raw); continue }
     try {
       const parsed = JSON.parse(raw)
       // local.keys 是 {person: Key} 平铺映射，值全是密钥。
-      if (key === 'ai-home.local.keys' && parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+      if (['ai-home.local.keys', 'ai-home.apiKey'].includes(key) && parsed && typeof parsed === 'object' && !Array.isArray(parsed))
         for (const row of Object.values(parsed)) add(row)
+      else if (typeof parsed === 'string' && ['ai-home.apiKey', 'ai-home.sessionToken'].includes(key)) add(parsed)
       else walk(parsed, '', '')
     } catch { add(raw) }
   }

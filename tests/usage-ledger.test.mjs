@@ -1,22 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ledgerCallRows, requestUsageSource, usageSite } from '../src/usageLedger.mjs'
-import { foldTokenLedgerStock, tokenLedgerRows } from '../src/tokenLedger.mjs'
+import { foldTokenLedgerStockAsync, tokenLedgerRows } from '../src/tokenLedger.mjs'
 
 const storage = () => {
   const data = new Map()
   return { getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, String(v)), removeItem: k => data.delete(k) }
 }
-const foldedRows = (conversations, vendors) => {
-  const { ledger } = foldTokenLedgerStock(storage(), {
+const foldedRows = async (conversations, vendors) => {
+  const { ledger } = await foldTokenLedgerStockAsync(storage(), {
     conversationsByAssistant: { a: conversations }, vendors, notify: false,
   })
   return tokenLedgerRows(ledger, 'a')
 }
 
-test('一次回复的多次模型调用按实际站点、模型和订阅类型分账，旧记录保留', () => {
+test('一次回复的多次模型调用按实际站点、模型和订阅类型分账，旧记录保留', async () => {
   const round = { model: 'same', vendorId: 'a', vendor: 'A', promptTokens: 2, completionTokens: 3 }
-  const rows = foldedRows([{ messages: [
+  const rows = await foldedRows([{ messages: [
     { role: 'assistant', usage: { rounds: [round, round, { ...round, subscription: true }, { ...round, vendorId: 'b' }] } },
     { role: 'assistant', usage: { model: 'same', completionTokens: 8 } },
   ] }])
@@ -24,12 +24,12 @@ test('一次回复的多次模型调用按实际站点、模型和订阅类型�
   assert.equal(rows.find(r => r.totalTokens === 8).channel, '未记录来源')
 })
 
-test('分别汇总输入、输出和缓存，不把缓存重复计入总量', () => {
-  const rows = foldedRows([{ messages: [{ role: 'assistant', usage: { promptTokens: 100, completionTokens: 20, cachedTokens: 40 } }] }])
+test('分别汇总输入、输出和缓存，不把缓存重复计入总量', async () => {
+  const rows = await foldedRows([{ messages: [{ role: 'assistant', usage: { promptTokens: 100, completionTokens: 20, cachedTokens: 40 } }] }])
   assert.deepEqual([rows[0].promptTokens, rows[0].completionTokens, rows[0].cachedTokens, rows[0].totalTokens], [100,20,40,120])
 })
 
-test('同名模型按站点隔离，直连和聚合命中同一站同一模型合并，保留实际域名', () => {
+test('同名模型按站点隔离，直连和聚合命中同一站同一模型合并，保留实际域名', async () => {
   const vendors = [{id:'a',name:'我的 A 中转'},{id:'b',name:'我的 B 中转'}]
   const direct = {model:'shared',vendorId:'a',vendor:vendors[0].name,endpoint:'https://user:pass@a.example:9443/v1/key?token=x',subscription:false}
   const routes = [
@@ -38,7 +38,7 @@ test('同名模型按站点隔离，直连和聚合命中同一站同一模型�
   ]
   const source = used => requestUsageSource(new Headers(used?{'X-Route-Used':used}:{}), {routed:!!used,routes,direct,vendors})
   const rounds = [source(),source(routes[0].routeId),source(routes[1].routeId),source('lost')].map(row=>({...row,promptTokens:10}))
-  const rows = foldedRows([{messages:[{role:'assistant',usage:{at:'2026-12-01',model:'聚合名称',rounds}}]}], vendors)
+  const rows = await foldedRows([{messages:[{role:'assistant',usage:{at:'2026-12-01',model:'聚合名称',rounds}}]}], vendors)
   assert.deepEqual(rows.map(row=>[row.channel,row.model,row.totalTokens,row.sites]),[
     ['我的 A 中转','shared',20,['a.example:9443']],
     ['我的 B 中转','shared',10,['b.example']],
@@ -48,11 +48,11 @@ test('同名模型按站点隔离，直连和聚合命中同一站同一模型�
   assert.equal(usageSite('https://name:password@relay.example/v1/private?token=x#private'),'relay.example')
 })
 
-test('旧账没有来源不靠同名猜测；订阅、API 和重复工作流副本不会串账', () => {
+test('旧账没有来源不靠同名猜测；订阅、API 和重复工作流副本不会串账', async () => {
   const entry = usage => ({role:'assistant',usage})
   const paid = {vendorId:'a',vendor:'我的中转',model:'m',promptTokens:5}
   const agent = entry({...paid,ledgerRunId:'run',at:'2026-12-04'})
-  const rows = foldedRows([{messages:[
+  const rows = await foldedRows([{messages:[
     entry({model:'m',promptTokens:3}),
     entry({...paid,subscription:true,at:'2026-12-02'}),
     agent,
