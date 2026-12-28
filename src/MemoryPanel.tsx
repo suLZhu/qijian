@@ -281,6 +281,12 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
       <label>端点（可空）
         <input value={vector.endpoint} onChange={e=>setVector({...vector,endpoint:e.target.value})}
           onBlur={()=>writeVectorConfig(person,vector)}/></label>
+      <label>嵌入模型（可空，默认 BAAI/bge-m3；换兼容端点时填那家的模型名，改了会重建向量）
+        <input value={vector.embedModel||''} placeholder="BAAI/bge-m3" onChange={e=>setVector({...vector,embedModel:e.target.value})}
+          onBlur={()=>writeVectorConfig(person,vector)}/></label>
+      <label>重排模型（可空，默认 BAAI/bge-reranker-v2-m3）
+        <input value={vector.rerankModel||''} placeholder="BAAI/bge-reranker-v2-m3" onChange={e=>setVector({...vector,rerankModel:e.target.value})}
+          onBlur={()=>writeVectorConfig(person,vector)}/></label>
     </section>
 
     {local&&<section aria-label="夜梦回响"><h3>夜梦回响</h3>

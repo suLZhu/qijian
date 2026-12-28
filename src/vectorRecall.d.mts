@@ -3,7 +3,7 @@ export const VECTOR_RERANK_MODEL: string
 export const SILICONFLOW_ENDPOINT: string
 export const VECTOR_DB: string
 export function estimateTokens(text: unknown): number
-export type VectorConfig = { enabled: boolean; rerank: boolean; apiKey: string; endpoint: string }
+export type VectorConfig = { enabled: boolean; rerank: boolean; apiKey: string; endpoint: string; embedModel: string; rerankModel: string }
 export function vectorConfigKey(person: string): string
 export function normalizeVectorConfig(raw: unknown): VectorConfig
 export function readVectorConfig(person?: string, storage?: Pick<Storage, 'getItem'>): VectorConfig

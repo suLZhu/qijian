@@ -4,7 +4,7 @@ import './uiTokens.css'
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { ProviderDialog } from './ProviderDialog'
 import { confirmDialog } from './uiDialog'
-import { channelById, SUBSCRIPTION_CHANNELS, SUBSCRIPTION_STORAGE_KEY, blankSubscription, type SubscriptionAccount } from './subscriptionChannels.mjs'
+import { channelById, SUBSCRIPTION_CHANNELS, SUBSCRIPTION_STORAGE_KEY, blankSubscription, subscriptionLoginState, type SubscriptionAccount } from './subscriptionChannels.mjs'
 import { syncVendorProfiles, type Vendor } from './vendors.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
 import { makePkce, buildLoginConfig, chatGptAccountIdFromToken } from './subscriptionOAuth.mjs'
@@ -408,8 +408,9 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
       const Mark=marks[channel.id]
       return <section className="sub-channel" data-sub-channel={channel.id} key={channel.id}>
         {mode!=='account'&&<header className="sub-channel-head"><Mark size={15}/><h3>{channel.name}</h3>
-          <button type="button" className="sub-add" disabled={!canLogin||!!authBusy||!!oauth||!!device}
-            onClick={canLogin?()=>login(channel.id):undefined}><IconPlus size={13}/> {canLogin&&authBusy===channel.id?'授权中':canLogin&&accounts.length?'添加账号':'登录'}</button>
+          {canLogin?<button type="button" className="sub-add" disabled={!!authBusy||!!oauth||!!device}
+            onClick={()=>login(channel.id)}><IconPlus size={13}/> {authBusy===channel.id?'授权中':accounts.length?'添加账号':'登录'}</button>
+          :<span className="sub-state">用 API Key 接入：在供应商列表点 + 添加</span>}
         </header>}
         {accounts.map(a=>{
           const state=sync[a.id]
@@ -425,7 +426,7 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
                 <b title={accountLabel(a)}>{accountLabel(a)}</b>
                 <span className="sub-state" role="status">{state?.loading?'同步中…':state?.status==='已自动同步'
                   ?(windows.length?'订阅有效':'订阅有效 · 已自动同步')
-                  :state?.status||(a.loggedIn?'已登录':'未授权')}</span>
+                  :state?.status||subscriptionLoginState(a).label}</span>
               </div>
               <div className="sub-actions">
                 {a.loggedIn&&!!catalogRoutes[a.channelId]&&<button data-icon-action="" type="button" className="sub-icon" aria-label={'刷新 '+accountLabel(a)} disabled={state?.loading||!!authBusy} onClick={()=>void refreshAccount(a.id)}><IconRefresh size={15}/></button>}

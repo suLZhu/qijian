@@ -27,6 +27,7 @@ import { readWebPage } from './webRead.mjs'
 import { lookup as dnsLookup } from 'node:dns/promises'
 import { injectTimeContext } from './timeContext.mjs'
 import { readKeyCandidates, isRetryableKeyStatus } from './vendors.mjs'
+import { applySpecExtras, normalizeSpecExtras } from './modelSpecs.mjs'
 import { subscriptionOperations } from './subscriptionOperations.mjs'
 import { fetchProviderModels } from './providerModels.mjs'
 import { runRouteChat } from './chatRouteRunner.mjs'
@@ -847,7 +848,7 @@ const apiServer = createServer(async (req, res) => {
           protocol: String(b.subscriptionProtocol),
           token: String(b.apiKey || ''),
           accountId: String(b.subscriptionAccountId || ''),
-          body: b.body,
+          body: b.body, specExtras: normalizeSpecExtras(b.specExtras),
           res,
           signal: controller.signal,
           fetchImpl: subscriptionFetch,
@@ -860,7 +861,7 @@ const apiServer = createServer(async (req, res) => {
       // （主线路优先 → 只对网络/超时/429/部分 5xx 自动 fallback → 最多 3 次）。
       // 没有 routes 时沿用下面的老链路，多 KEY 行为与旧客户端完全一致。
       if ((Array.isArray(b.routes) && b.routes.length) || b.providerProtocol) {
-        const routes = Array.isArray(b.routes) && b.routes.length ? b.routes : [{routeId:'provider',label:'供应商',source:'api',endpoint:b.endpoint,chatUrl:b.chatUrl,providerProtocol:b.providerProtocol,apiKeys:readKeyCandidates(b)}]
+        const routes = Array.isArray(b.routes) && b.routes.length ? b.routes : [{routeId:'provider',label:'供应商',source:'api',endpoint:b.endpoint,chatUrl:b.chatUrl,providerProtocol:b.providerProtocol,apiKeys:readKeyCandidates(b),specExtras:normalizeSpecExtras(b.specExtras)}]
         const result = await runRouteChat({
           routes, timeEnabled: b.timeEnabled, body: b.body, timeZone: b.timeZone,
           signal: controller.signal, fetchImpl: directFetch, subscriptionFetchImpl: subscriptionFetch,
@@ -912,8 +913,8 @@ const apiServer = createServer(async (req, res) => {
         try {
           upstream = await directFetch(target, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKeys[i]}` },
-            body: JSON.stringify(chatBody),
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKeys[i]}`, ...(normalizeSpecExtras(b.specExtras)?.headers || {}) },
+            body: JSON.stringify(applySpecExtras(chatBody, b.specExtras, 'openai')),
             redirect: 'error',
             signal: controller.signal,
           })

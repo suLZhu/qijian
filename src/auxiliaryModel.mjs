@@ -2,7 +2,8 @@ import {observeChatStreamUsage} from './chatStream.mjs'
 import {routeInfoFromError,readHttpErrorDetail} from './chatHttpError.mjs'
 // 为非流式辅助模型请求记录真实回包用量；诊断只保留角色与参数，不保存对话或记忆正文。
 import { summarizeRouteReport } from './routeFallback.mjs'
-import { recordMediaUsage, readMediaUsage } from './usageLedger.mjs'
+import { recordMediaUsage } from './usageLedger.mjs'
+import { centralSet, centralRemove } from './centralWriteGate.mjs'
 import { noteBackgroundBudget } from './backgroundBudget.mjs'
 import { appendDiagLog, buildDiagSnapshot, loadDiagLogs, saveDiagLogs } from './requestDiag.mjs'
 
@@ -10,19 +11,36 @@ import { appendDiagLog, buildDiagSnapshot, loadDiagLogs, saveDiagLogs } from './
 // 让中期/画像永久停摆；回退事实由调用方记录明示。
 export function resolveAuxiliarySlot(preferred, vendors) {
   if (!preferred?.model) return { slot: undefined, vendor: undefined, fallback: false }
-  const vendor = (vendors || []).find(v => v.id === preferred.vendorId && v.enabled !== false)
-  if (vendor) return { slot: preferred, vendor, fallback: false }
+  // 便宜槽位全线口径：停用/隐藏的供应商不用，模型被取消勾选或隐藏
+  // 也不用；功能专用供应商可以（这正是给后台活准备的）。
+  const vendor = (vendors || []).find(v => v.id === preferred.vendorId && v.enabled !== false && v.hidden !== true)
+  const model = vendor?.models?.find(m => m?.id === preferred.model)
+  if (vendor && model && model.selected === true && model.hidden !== true) return { slot: preferred, vendor, fallback: false }
   return { slot: undefined, vendor: undefined, fallback: true }
 }
 
-// 整理证据金额脱敏判定（R3）：redactAmounts=false 只在能证明整理请求
-// 与聊天去同一接收方时才传——整理槽位供应商与聊天供应商相同（槽位
-// 请求直达该供应商、不走线路），或未设槽位且聊天直连（整理用助手
-// 自己的聊天配置原样请求）。设了不同供应商槽位、或聊天走线路/聚合
-// 可能落到别的供应商时一律脱敏，不把工资额发给新接收方。
-export function shouldRedactOrganizeAmounts({ slotVendorId = '', chatVendorId = '', directChat = false } = {}) {
-  if (slotVendorId) return !(chatVendorId && slotVendorId === chatVendorId)
-  return !directChat
+// 后台便宜槽位（拍板1）：按助手存 {vendorId, model}，只存本机。
+// 夜梦/主页短语/追问判断/查岗晚安走它，聊天模型不动；没配就跟
+// 聊天模型。假的整理日预算已删，后台软上限与可见账在账侧
+// backgroundBudget（别重复造）。
+export const auxiliarySlotKey = person => 'ai-home.auxiliaryModel.' + encodeURIComponent(person || '')
+export function readAuxiliarySlot(person, storage = globalThis.localStorage) {
+  try {
+    const raw = JSON.parse(storage?.getItem(auxiliarySlotKey(person)) || 'null')
+    if (raw && typeof raw.vendorId === 'string' && raw.vendorId && typeof raw.model === 'string' && raw.model)
+      return { vendorId: raw.vendorId, model: raw.model }
+  } catch { /* 坏数据当没配 */ }
+  return null
+}
+export function writeAuxiliarySlot(person, slot, storage = globalThis.localStorage) {
+  if (!slot?.vendorId || !slot?.model) { centralRemove(storage, auxiliarySlotKey(person)); return null }
+  const clean = { vendorId: String(slot.vendorId), model: String(slot.model) }
+  centralSet(storage, auxiliarySlotKey(person), JSON.stringify(clean))
+  return clean
+}
+const BACKGROUND_AUX_TRIGGER = /夜梦|主页短语|追问|临时应用锁|查岗|晚安/
+export function isBackgroundAuxTrigger(trigger) {
+  return BACKGROUND_AUX_TRIGGER.test(String(trigger || ''))
 }
 
 export async function observeAuxiliaryRequest({ storage, person, trigger, body, request, identify }) {
@@ -91,25 +109,4 @@ export function noThinkingParams(model) {
   if (/qwen|qwq/.test(id)) return { enable_thinking: false }
   if (/gemini/.test(id)) return { reasoning_effort: 'none' }
   return {}
-}
-
-// 整理降本 · 日预算提示：按账本里 kind=organize 的真实用量算今日消耗
-// （含缓存命中读数，cachedTokens 已含 cache_hit）。超预算只停自动
-// 整理，手动仍可跑；面板明示用了多少，不静默停摆。
-export const ORGANIZE_DAILY_TOKEN_BUDGET = 300000
-export function organizeBudgetState(storage, person, { now = Date.now(), budget = ORGANIZE_DAILY_TOKEN_BUDGET, timeZone } = {}) {
-  const dayKey = at => {
-    try { return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at)) }
-    catch { return new Date(at).toISOString().slice(0, 10) }
-  }
-  const today = dayKey(now)
-  let used = 0, cached = 0, calls = 0
-  for (const row of readMediaUsage(storage, person)) {
-    const usage = row?.usage || row
-    if (usage?.kind !== 'organize' || !usage.at || dayKey(usage.at) !== today) continue
-    used += (Number(usage.promptTokens) || 0) + (Number(usage.completionTokens) || 0)
-    cached += Number(usage.cachedTokens) || 0
-    calls++
-  }
-  return { used, cached, calls, budget, remaining: Math.max(0, budget - used), over: used >= budget, day: today }
 }

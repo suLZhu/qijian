@@ -5,7 +5,7 @@ import {
   inferModelSpec, resolveModelSpec, withModelSpec, clearModelSpec,
   specBadges, specSummary, normalizeModelSpec, formatTokens,
 } from '../src/modelSpecs.mjs'
-import { groupModels, normalizeVendors, syncVendorProfiles, allVendorKeys } from '../src/vendors.mjs'
+import { normalizeVendors, syncVendorProfiles, allVendorKeys } from '../src/vendors.mjs'
 
 test('按名称推断：GPT 系列能看图、能调工具、会推理', () => {
   const spec = inferModelSpec('gpt-5.6')
@@ -14,15 +14,6 @@ test('按名称推断：GPT 系列能看图、能调工具、会推理', () => {
   assert.ok(spec.abilities.includes('tool'))
   assert.ok(spec.abilities.includes('reasoning'))
   assert.equal(spec.contextWindow, 400000)
-})
-
-test('按名称推断：gpt-6 / gpt-4o 都归 GPT 大类', () => {
-  const groups = groupModels(['gpt-5.6', 'gpt-6', 'gpt-4o', 'claude-4.5-sonnet', 'gemini-3-pro'])
-  const gpt = groups.find(g => g.id === 'gpt')
-  assert.ok(gpt, '应该有一个 GPT 分组')
-  assert.deepEqual(gpt.models, ['gpt-5.6', 'gpt-6', 'gpt-4o'])
-  assert.ok(groups.some(g => g.id === 'claude'))
-  assert.ok(groups.some(g => g.id === 'gemini'))
 })
 
 test('按名称推断：嵌入模型与绘图模型不会被当成聊天模型', () => {

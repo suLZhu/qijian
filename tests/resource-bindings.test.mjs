@@ -7,9 +7,9 @@ import {
 } from '../src/resourceBindings.mjs'
 import {
   BUILTIN_VENDORS, normalizeVendors, vendorModelProfileId, syncVendorProfiles,
-  allVendorKeys, resolveVendorKey, resolveKeyCandidates, readKeyCandidates,
+  allVendorKeys, resolveKeyCandidates, readKeyCandidates,
   isRetryableKeyStatus, orderedKeys, keyRoleLabel,
-  DEFAULT_API_PATH, normalizeApiPath, chatRequestUrl, modelListUrl, groupModels,
+  DEFAULT_API_PATH, normalizeApiPath, chatRequestUrl, modelListUrl,
 } from '../src/vendors.mjs'
 
 const A = 'assistant-yanweixi'
@@ -133,9 +133,6 @@ test('多 KEY：按 id 取到对应 Key，未选或失效时回退空串', () =>
   }])
   assert.equal(allVendorKeys(vendors).length, 2)
   assert.equal(allVendorKeys(vendors)[0].vendorName, 'DeepSeek')
-  assert.equal(resolveVendorKey(vendors, 'k2'), 'sk-b')
-  assert.equal(resolveVendorKey(vendors, ''), '')
-  assert.equal(resolveVendorKey(vendors, 'ghost'), '')
 })
 
 // ── 多 KEY：备用优先、主号兜底、失败自动换 ──
@@ -186,28 +183,6 @@ test('按 Base URL 推导聊天 / 模型列表地址，自定义 API 路径真�
   assert.equal(modelListUrl({ endpoint: 'https://my.example/v1', modelsPath: 'v1/models/mine' }), 'https://my.example/v1/v1/models/mine')
   assert.equal(chatRequestUrl({ endpoint: '' }), '')
   assert.equal(modelListUrl(null), '')
-})
-
-test('从网址拉到的模型按大系列折叠（GPT / Claude / DeepSeek…），组内保持上游顺序', () => {
-  const groups = groupModels([
-    'claude-opus-4.6', 'claude-haiku-5.5', 'claude-opus-5', 'Qwen/Qwen3-8B', 'gpt-4o-mini',
-    'deepseek-r1', 'deepseek-v3.2', 'deepseek-v4', 'o3-mini', 'mystery-model-1', '', null,
-    '反重力Claude-3.5', '按次gpt-4o', 'GeminiPro', '深度求索R1',
-    'Aeon 3.0', 'Aeon Rplora',
-  ])
-  // 同一个系列的 sonnet / opus / R1 / V3.2 / V4 全部并进一组，不再一条一个类。
-  assert.deepEqual(groups.map(g => g.id), ['gpt', 'claude', 'deepseek', 'gemini', 'qwen', 'name:mystery', 'name:aeon'])
-  assert.deepEqual(groups.find(g => g.id === 'gpt').models, ['gpt-4o-mini', 'o3-mini', '按次gpt-4o'])
-  assert.deepEqual(groups.find(g => g.id === 'claude').models,
-    ['claude-opus-4.6', 'claude-haiku-5.5', 'claude-opus-5', '反重力Claude-3.5'])
-  assert.deepEqual(groups.find(g => g.id === 'deepseek').models,
-    ['deepseek-r1', 'deepseek-v3.2', 'deepseek-v4', '深度求索R1'])
-  assert.deepEqual(groups.find(g => g.id === 'gemini').models, ['GeminiPro'])
-  assert.deepEqual(groups.find(g => g.id === 'qwen').models, ['Qwen/Qwen3-8B'])
-  assert.equal(groups.find(g => g.id === 'claude').label, 'Claude')
-  assert.equal(groups.find(g => g.id === 'name:aeon').label, 'Aeon')
-  assert.deepEqual(groups.find(g => g.id === 'name:aeon').models, ['Aeon 3.0', 'Aeon Rplora'])
-  assert.deepEqual(groupModels(null), [])
 })
 
 test('服务端读候选队列兼容旧客户端，并限制最多 6 把', () => {

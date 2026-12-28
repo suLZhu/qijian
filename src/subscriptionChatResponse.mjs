@@ -3,6 +3,7 @@ import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { subscriptionProtocolConfig } from './server/subscriptionChat.mjs'
 import {readStreamChunkWithIdleTimeout,BACKGROUND_STREAM_IDLE_MS} from './backgroundOutput.mjs'
 import {STREAM_MAX_DELTA_CHARS,assertToolArgsWithinCap} from './chatSendState.mjs'
+import {applySpecExtras} from './modelSpecs.mjs'
 
 const json = (status, body) => Response.json(body, { status })
 
@@ -68,6 +69,12 @@ export async function subscriptionChatResponse(b, init, fetchImpl) {
   const protocol = String(b.subscriptionProtocol || '')
   const config = subscriptionProtocolConfig(protocol, String(b.apiKey || ''), String(b.subscriptionAccountId || ''))
   if (!config) return json(400, { error: '未知的订阅聊天协议' })
+  if (b.specExtras) {
+    const buildBase = config.build
+    const specProtocol = protocol === 'anthropic' ? 'anthropic' : 'responses'
+    config.build = (input) => applySpecExtras(buildBase(input), b.specExtras, specProtocol)
+    config.headers = { ...config.headers, ...(b.specExtras.headers || {}) }
+  }
   return mappedChatResponse(b, init, fetchImpl, config)
 }
 

@@ -15,6 +15,7 @@ import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { canExternalizeText, containsSensitiveExternal } from './sensitiveText.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
 import {centralSet,centralRemove,centralAssertNoLeftover} from './centralWriteGate.mjs'
+import { orderedKeys } from './vendors.mjs'
 
 export const VECTOR_EMBED_MODEL = 'BAAI/bge-m3'
 export const VECTOR_RERANK_MODEL = 'BAAI/bge-reranker-v2-m3'
@@ -36,9 +37,11 @@ export function normalizeVectorConfig(raw) {
   const v = raw && typeof raw === 'object' ? raw : {}
   return {
     enabled: v.enabled === true, // 默认关；主动开启后无 Key 时 resolve 自动关
-    rerank: v.rerank !== false,
+    rerank: v.rerank === true, // 重排默认关（补22），主动勾了才开
     apiKey: typeof v.apiKey === 'string' ? v.apiKey.trim() : '',
     endpoint: typeof v.endpoint === 'string' ? v.endpoint.trim() : '',
+    embedModel: typeof v.embedModel === 'string' ? v.embedModel.trim().slice(0,160) : '',
+    rerankModel: typeof v.rerankModel === 'string' ? v.rerankModel.trim().slice(0,160) : '',
   }
 }
 // 形状校验（rescan P1-1）：存成数组/标量、字段类型不对算损坏保留原文。
@@ -47,7 +50,9 @@ export const validVectorConfigShape = value =>
   (value.enabled === undefined || typeof value.enabled === 'boolean') &&
   (value.rerank === undefined || typeof value.rerank === 'boolean') &&
   (value.apiKey === undefined || typeof value.apiKey === 'string') &&
-  (value.endpoint === undefined || typeof value.endpoint === 'string')
+  (value.endpoint === undefined || typeof value.endpoint === 'string') &&
+  (value.embedModel === undefined || typeof value.embedModel === 'string') &&
+  (value.rerankModel === undefined || typeof value.rerankModel === 'string')
 export function readVectorConfig(person = '', storage) {
   const store = storage || globalThis.localStorage
   const raw = readStoredJsonGuarded(store, vectorConfigKey(person), null, validVectorConfigShape).value
@@ -67,9 +72,9 @@ export function writeVectorConfig(person, next, storage) {
   return normalized
 }
 
-const pickKey = vendor => (Array.isArray(vendor?.keys) ? vendor.keys.find(k => k && k.value)?.value : '') || ''
+const pickKey = vendor => orderedKeys(vendor?.keys).find(k => k.value)?.value || ''
 const isSiliconVendor = vendor => !!vendor && (vendor.id === 'siliconflow' || /siliconflow\.(cn|com)/i.test(String(vendor.endpoint || '')))
-const usableVendor = vendor => !!vendor && vendor.enabled !== false && !vendor.subscription && !vendor.subscriptionAccountId && !vendor.subscriptionChannel
+const usableVendor = vendor => !!vendor && vendor.enabled !== false && vendor.hidden !== true && !vendor.subscription && !vendor.subscriptionAccountId && !vendor.subscriptionChannel
 function baseEndpoint(endpoint) {
   const base = String(endpoint || '').trim().replace(/\/+$/, '').replace(/\/(embeddings|rerank)$/, '')
   if (!base) return ''
@@ -89,7 +94,7 @@ export function resolveVectorTarget({ vendors = [], config } = {}) {
         endpoint: base, embeddingsUrl: base + '/embeddings',
         rerankUrl: cfg.rerank ? base + '/rerank' : '',
         apiKey, model: model || VECTOR_EMBED_MODEL,
-        rerankModel: cfg.rerank ? VECTOR_RERANK_MODEL : '',
+        rerankModel: cfg.rerankModel || VECTOR_RERANK_MODEL,
         silicon,
       },
       source, reason: '',
@@ -97,13 +102,13 @@ export function resolveVectorTarget({ vendors = [], config } = {}) {
   }
   // 1) 单独填的 Key（可配自有兼容端点，默认硅基流动）
   if (cfg.apiKey) {
-    const made = make(cfg.endpoint || SILICONFLOW_ENDPOINT, cfg.apiKey, VECTOR_EMBED_MODEL, 'separate')
+    const made = make(cfg.endpoint || SILICONFLOW_ENDPOINT, cfg.apiKey, cfg.embedModel || VECTOR_EMBED_MODEL, 'separate')
     if (made) return made
   }
   // 2) 复用现有硅基流动供应商配置的 Key
   const silicon = (vendors || []).find(v => usableVendor(v) && isSiliconVendor(v) && pickKey(v))
   if (silicon) {
-    const made = make(silicon.endpoint || SILICONFLOW_ENDPOINT, pickKey(silicon), VECTOR_EMBED_MODEL, 'siliconflow-vendor')
+    const made = make(silicon.endpoint || SILICONFLOW_ENDPOINT, pickKey(silicon), cfg.embedModel || VECTOR_EMBED_MODEL, 'siliconflow-vendor')
     if (made) return made
   }
   return { target: null, source: null, reason: '无可用 Key（自动关）' }

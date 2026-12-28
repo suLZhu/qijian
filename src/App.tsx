@@ -83,7 +83,7 @@ import {createChatToolMountPlan,TOOL_LOOKUP} from './chatToolMountPlan.mjs'
 import {buildCapabilities,CAPABILITIES_TOOL} from './capabilities.mjs'
 import {TAGLET_CARD_PROMPT,applyTagletResolution,stripTagletCards,type TagletResolution,type TagletResolutions} from './tagletCards.mjs'
 import { addTurnTokens, estimateTokenText, estimateToolFollowup, estimateTurnTokens, zeroTurnTokens, type TurnTokens } from './chatTurnTokens'
-import { synthesizeConfiguredSpeech, generatedVoiceFile, readAssistantSpeechSettings } from './speechProtocol.mjs'
+import { synthesizeConfiguredSpeech, generatedVoiceFile, readAssistantSpeechSettings, hasConfiguredSpeech } from './speechProtocol.mjs'
 import { DEFAULT_HEARING_PATH, recognizeAudio, validateHearingConfig, type HearingConfig } from './hearingProtocol.mjs'
 import { realtimeTranscriptionConfig } from './hearingRealtime.mjs'
 import { splitSpeakable } from './voicePipeline.mjs'
@@ -127,7 +127,7 @@ import {loadChatMcpMount,formatChatMcpMount} from './chatMcpMount.mjs'
 const ToolDashboard = lazy(() => import('./ToolDashboard').then(module => ({ default: module.ToolDashboard })))
 const MemorySpace = lazy(() => import('./MemorySpace').then(module => ({ default: module.MemorySpace })))
 const MemoryPanel = lazy(() => import('./MemoryPanel').then(module => ({ default: module.MemoryPanel })))
-import { observeAuxiliaryRequest, resolveAuxiliarySlot, noThinkingParams } from './auxiliaryModel.mjs'
+import { observeAuxiliaryRequest, resolveAuxiliarySlot, noThinkingParams, readAuxiliarySlot, writeAuxiliarySlot, isBackgroundAuxTrigger } from './auxiliaryModel.mjs'
 import { validateBackgroundOutput, validateBackgroundText, deliverValidatedBackgroundText, withBackgroundTimeout, nextBackgroundFailure, backgroundRetryGate } from './backgroundOutput.mjs'
 import { shouldResetStuckSend, runWithPipelineTimeout, resolveMcpToolTimeoutMs } from './chatSendState.mjs'
 import { readVectorConfig, resolveVectorTarget, vectorModelKey, embedQuery, rerankDocuments, vectorStore, sharedVectorIndexer, syncVectorIndex, messageVectorItems, runHistoryPreRetrieval, canVectorizeQuery } from './vectorRecall.mjs'
@@ -189,16 +189,17 @@ import { backupBeforeCloudApply, syncRestoredSnapshot, restoreConversationLists,
 // 资源库绑定层：设置区一次性添加模型/MCP/世界书，聊天窗口按助手选择由哪个使用。
 import { createToolExecutionBudget, ownTimeRoundLimit } from './toolExecutionBudget.mjs'
 import { clipContextText, takeWithinBudget, guardRequestBudget } from './contextBudget.mjs'
-import { restoreModelConfigs, emptyBinding, normalizeProfiles, normalizeBindings, normalizePool, resolveModelConfig, isWorldEntryBound, toggleWorldEntryBinding, type ModelProfile, type PersonBinding, type ChatPool } from './resourceBindings.mjs'
+import { restoreModelConfigs, emptyBinding, normalizeProfiles, normalizeBindings, normalizePool, resolveModelConfig, legacyFallbackNotice, isWorldEntryBound, toggleWorldEntryBinding, type ModelProfile, type PersonBinding, type ChatPool } from './resourceBindings.mjs'
 // 供应商中心：预置服务商 + 模型多选 + 多 KEY；勾选结果同步进模型预设池。
-import { normalizeVendors, resolveChatAccess, chatRequestUrl, providerProtocolOf, orderedKeys, type Vendor } from './vendors.mjs'
+import { normalizeVendors, resolveChatAccess, chatRequestUrl, providerProtocolOf, orderedKeys, syncVendorProfiles, vendorAllowsChat, type Vendor } from './vendors.mjs'
 // 订阅账号：本地持久化归一化；极简账号登录面板单独放一个文件。
 import { SUBSCRIPTION_STORAGE_KEY, normalizeSubscriptions, type SubscriptionAccount } from './subscriptionChannels.mjs'
 const SubscriptionAccounts = lazy(() => import('./SubscriptionAccounts').then(module => ({ default: module.SubscriptionAccounts })))
 // 统一模型线路层：一个逻辑模型可挂多条线路，主线路优先 + 自动 fallback。
 // 线路配置（可能含内联 Key）只存本机，整包不进云端快照。
-import { logicalModelId, buildRoutePlan, buildAggregatePlan, MAX_ROUTE_ATTEMPTS } from './modelRoutes.mjs'
-import { ROUTE_STATE_KEY, normalizeRouteState, activeLogicalId, fixedRouteId, isDirectModel, selectedAggregate, saveRouteAggregate, removeRouteAggregate, type RouteState } from './routeState.mjs'
+import { logicalModelId, buildRoutePlan, buildAggregatePlan, aggregateUnavailableText, MAX_ROUTE_ATTEMPTS } from './modelRoutes.mjs'
+import { ROUTE_STATE_KEY, normalizeRouteState, activeLogicalId, fixedRouteId, isDirectModel, selectedAggregate, saveRouteAggregate, removeRouteAggregate, migrateLegacyRoutes, type RouteState } from './routeState.mjs'
+import { specRequestExtras, specForModel } from './modelSpecs.mjs'
 import { summarizeRouteReport } from './routeFallback.mjs'
 import { observeRouteTrace, refreshRouteHealth, readRouteHealth } from './routeHealth.mjs'
 // 统一简洁下拉：替换原生 select，避免 Android WebView 弹系统白方框。
@@ -804,7 +805,7 @@ export default function App() {
     return synthesizeConfiguredSpeech({vendors,text,assistantId,signal})
   }
   // 默认模型：助手没单独选模型时用它兜底，只存本机。
-  const [defaultModelId] = useState<string>(() => String(read<unknown>(DEFAULT_MODEL_KEY, '') || ''))
+  const [defaultModelId,setDefaultModelId] = useState<string>(() => String(read<unknown>(DEFAULT_MODEL_KEY, '') || ''))
   // 订阅账号含 API Key，只存本机；云端快照里永远不含这一项。
   const [subscriptions, setSubscriptions] = useState<SubscriptionAccount[]>(() => normalizeSubscriptions(read<unknown>(SUBSCRIPTION_STORAGE_KEY, [])))
   const [chatPool, setChatPool] = useState<ChatPool>(() => normalizePool(read<unknown>(CHAT_POOL_KEY, null)))
@@ -812,6 +813,22 @@ export default function App() {
   // 独立于 modelProfiles / bindings 存放，老快照与老配置完全不受影响。
   const [routeState, setRouteState] = useState<RouteState>(() => normalizeRouteState(read<unknown>(ROUTE_STATE_KEY, null)))
   const [lastRouteInfo, setLastRouteInfo] = useState('')
+  // 存量旧线路自动迁进聚合（删1）：不丢 Key、不悄悄启用停用线路；
+  // 地址无效迁不了的保留并明说，不假装迁完。
+  const legacyRouteMigrationRef=useRef('')
+  useEffect(()=>{
+    if(!routeState.routes.length)return
+    const signature=routeState.routes.map(r=>r.id).join(',')
+    if(legacyRouteMigrationRef.current===signature)return
+    legacyRouteMigrationRef.current=signature
+    const result=migrateLegacyRoutes(routeState,vendors,()=>crypto.randomUUID().slice(0,8))
+    if(!result.migrated&&result.vendors===vendors)return
+    if(result.vendors!==vendors){setVendors(result.vendors);setModelProfiles(old=>syncVendorProfiles(result.vendors,old))}
+    setRouteState(result.state)
+    const left=result.state.routes.length
+    const note='旧线路已迁进聚合线路 '+result.migrated+' 条'+(left?'，还有 '+left+' 条地址无效没迁，已保留原样':'')+'。'
+    setLastRouteInfo(note);genDebug('legacy_routes_migrated',{migrated:result.migrated,left})
+  },[routeState.routes,vendors])
   const [projects,setProjects]=useState<ProjectRecord[]>(()=>read('ai-home.projects',[]))
   // 用户配置的 IANA 时区：只影响服务端生成的时间上下文（日期/星期/时间/时段），
   // 不发起任何网络请求。非法或空值由 normalizeTimeZone 回退到 Asia/Shanghai。
@@ -2187,8 +2204,9 @@ export default function App() {
   function recognitionRoute(target:string){
     const cfg=read<(HearingConfig & {vendor:string})|null>('ai-home.hearing.'+target,null)
     if(!cfg||typeof cfg.vendor!=='string'||typeof cfg.model!=='string')return null
-    const vendor=vendors.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
+    const vendor=vendors.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.hidden&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
     if(!vendor||!cfg.model.trim()||cfg.mode==='understand'||!orderedKeys(vendor.keys).some(key=>key.value))return null
+    if(vendor.models?.length&&!vendor.models.some(m=>m.id===cfg.model&&m.selected&&!m.hidden))return null
     const config={...cfg,path:typeof cfg.path==='string'&&cfg.path.trim()?cfg.path:DEFAULT_HEARING_PATH,mode:'transcribe' as const}
     try{validateHearingConfig(vendor,config)}catch{return null}
     return {vendor,config}
@@ -2282,6 +2300,12 @@ export default function App() {
     const routeMode = !!aggregate || routeConfig.length > 0
     const subscriptionProtocol = routeMode ? '' : access.protocol
     const subscriptionAccountId = access.accountId
+    if (aggregate && !routeConfig.length) { showSendError(aggregateUnavailableText(aggregate,logicalId,vendors,subscriptions)); return 'fail' }
+    if (!aggregate && activeVendor && !vendorAllowsChat(activeVendor)) {
+      showSendError('「'+activeVendor.name+'」现在'+(activeVendor.hidden?'已隐藏':activeVendor.enabled===false?'已停用':'是功能专用，不参与聊天')+'，请重新选聊天模型。'); return 'fail'
+    }
+    {const legacyNote=legacyFallbackNotice({profileId:bindings[target]?.modelProfileId||defaultModelId||'',profiles:modelProfiles,keyId:bindings[target]?.keyId||'',vendors,fallback:modelConfig[target],fallbackKey:apiKey[target]||''})
+     if(legacyNote)genDebug('legacy_fallback',{person:target,note:legacyNote})}
     if (!routeMode && access.error) { showSendError(access.error); return 'fail' }
     // 订阅令牌聊天链路续期：过期/将过期先续，不等 401 才发现。
     if (subscriptionAccountId) {
@@ -2795,7 +2819,7 @@ export default function App() {
           .then(rows=>{cacheToolPolicies(localStorage,target,rows);return rows})
           .catch(()=>readCachedToolPolicies(localStorage,target)),2500,readCachedToolPolicies(localStorage,target)):null
       let mcpNote=formatChatMcpMount({status:chatPrefs.toolsEnabled?'policy-disabled':'tools-disabled'})
-      const allowAssistantVoice=chatPrefs.toolsEnabled&&!privateTurn&&options.agent?.allowTools!==false&&!options.onAnswer&&!!sendConversationId&&assistantVoiceRepliesEnabled(target)
+      const allowAssistantVoice=chatPrefs.toolsEnabled&&!privateTurn&&options.agent?.allowTools!==false&&!options.onAnswer&&!!sendConversationId&&assistantVoiceRepliesEnabled(target)&&hasConfiguredSpeech(target,vendors)
       const allowImageTool=chatPrefs.toolsEnabled&&!privateTurn&&options.agent?.allowTools!==false&&!options.onAnswer&&!!sendConversationId&&!blocksChatImage(textInput)&&
         hasConfiguredImage({vendors,subscriptions,aggregates:routeState.aggregates},target)
       // The active assistant may manage only worldbook entries bound to itself.
@@ -2938,7 +2962,7 @@ export default function App() {
         requestMessages.splice(at,0,{role:'system',content:'【本轮工具状态】工具权限读取失败，本轮没有提交任何工具（联网/记忆/MCP 都用不了）。不要假装能查、能记或已执行；如实说这次工具暂时不可用，凭已有上下文回复。'})}
       // 技能目录已随 system 注入（buildSkillsInjection.catalog，含触发词），
       // 不再后 append 第二份目录；预算守卫在 deny 纠正条之后统一跑。
-      {const guarded=guardRequestBudget(requestMessages,90000);requestMessages.splice(0,requestMessages.length,...guarded.messages);contextTrimmedChars=guarded.trimmed;if(guarded.trimmed)genDebug('context_budget_guard',{person:target,total:guarded.total,trimmed:guarded.trimmed})}
+      {const specContext=activeVendor?specForModel(activeVendor,activeModel.model||'').contextWindow:0;const guarded=guardRequestBudget(requestMessages,specContext>0?Math.min(90000,Math.max(8000,Math.floor(specContext*0.7))):90000);requestMessages.splice(0,requestMessages.length,...guarded.messages);contextTrimmedChars=guarded.trimmed;if(guarded.trimmed)genDebug('context_budget_guard',{person:target,total:guarded.total,trimmed:guarded.trimmed})}
       const baseTurnTokens=options.agent?undefined:estimateTurnTokens({
         system:systemWorld.reduce<string>((text,part)=>part?text.replace(part,''):text,system).trim(),
         world:[...systemWorld,triggeredSystemWorld,userTop,userTail,...assistantWorld,...depthWorld].filter(Boolean),
@@ -2999,7 +3023,7 @@ export default function App() {
         const chatProxy=async()=>{
           if(privateTurn&&!currentMemoryScope())throw Error('已离开当前会话，本轮未发送私密记忆。')
           if(aggregate&&!routeConfig.length){
-            aggregateResult='聚合线路没有可用节点，请检查模型映射、节点开关和凭据。'
+            aggregateResult=aggregateUnavailableText(aggregate,logicalId,vendors,subscriptions)
             setLastRouteInfo(aggregateResult)
             writeRouteDiagnostic(diagnosticId,aggregateResult)
             return new Response(JSON.stringify({error:aggregateResult}),{status:503})
@@ -3008,7 +3032,8 @@ export default function App() {
           const response=await apiFetch('/api/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:abortController.signal,body:JSON.stringify({
             assistantId:target,timeZone:injection.timeZone,timeEnabled:injection.timeEnabled,body:requestBody,
             ...(routeMode?{routes}:{endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates}),
-            ...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{})
+            ...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{}),
+            ...(!routeMode&&activeVendor?{specExtras:specRequestExtras(activeVendor,activeModel.model||'')}:{})
           })})
           if(aggregate){
             const trace=observeRouteTrace(localStorage,response.headers.get('X-Route-Trace'),routes)
@@ -4122,7 +4147,7 @@ export default function App() {
           ? conversations() : [],
         // 非流式请求带超时（P1-5）：供应商挂起不堵死维护 tick。
         generate:(messages)=>withBackgroundTimeout(async(signal)=>{
-          // 同模型：走该助手当前绑定的聊天模型线路（requestAuxiliaryModel 无 preferred 即同模型）。
+          // 夜梦走后台便宜槽位（没设则跟聊天模型），聊天模型不动。
           const response=await requestAuxiliaryModel(target,{stream:false,temperature:0.9,max_tokens:4000,
             messages:messages as CircleRequestPart['messages']},undefined,'夜梦回响 · 做梦',signal,
             {timeZone:loadChatInjection(target,timeZone).timeZone,timeEnabled:false})
@@ -4154,11 +4179,14 @@ export default function App() {
 
   async function requestAuxiliaryModel(target: string, body: {stream:boolean; stream_options?:{include_usage:boolean}; temperature?:number; max_tokens?:number; messages:CircleRequestPart['messages'];tools?:CircleRequestPart['tools'];tool_choice?:'auto';thinking?:{type:string};enable_thinking?:boolean;reasoning_effort?:string}, preferred?: {vendorId:string;model:string}, trigger = '辅助模型', signal?:AbortSignal,timing?:{timeZone:string;timeEnabled:boolean}): Promise<Response> {
     const base = resolveModelConfig(bindings[target]?.modelProfileId || defaultModelId || '', modelProfiles, modelConfig[target] || {endpoint:'',model:''}, vendors)
-    const slotCheck = resolveAuxiliarySlot(preferred, vendors)
+    // 后台便宜槽位（拍板1）：夜梦/短语/追问判断/查岗自动读槽位；
+    // 群聊、游戏、翻译不走，聊天模型不动。
+    const effectivePreferred = preferred ?? (isBackgroundAuxTrigger(trigger) ? readAuxiliarySlot(target,localStorage) ?? undefined : undefined)
+    const slotCheck = resolveAuxiliarySlot(effectivePreferred, vendors)
     const chosen = slotCheck.vendor
     // 槽位供应商不存在/已停用：回退助手自己的模型继续，不整轮抛错停摆。
-    if (slotCheck.fallback) genDebug('auxiliary_slot_fallback',{assistantId:target,trigger,slotModel:preferred?.model})
-    const activeModel = chosen ? {...base, vendorId:chosen.id, endpoint:chosen.endpoint, model:preferred!.model} : base
+    if (slotCheck.fallback) genDebug('auxiliary_slot_fallback',{assistantId:target,trigger,slotModel:effectivePreferred?.model})
+    const activeModel = chosen ? {...base, vendorId:chosen.id, endpoint:chosen.endpoint, model:effectivePreferred!.model} : base
     const activeVendor = activeModel.vendorId ? vendors.find(v => v.id === activeModel.vendorId) : undefined
     const activeChatUrl = activeVendor ? chatRequestUrl(activeVendor) : ''
     const sameVendor = !chosen || chosen.id === base.vendorId
@@ -4170,16 +4198,16 @@ export default function App() {
     const routePlan = aggregate?buildAggregatePlan(aggregate,logicalId,vendors,subscriptions):chosen||isDirectModel(routeState,target) ? [] : buildRoutePlan({routes:routeState.routes,logicalId,vendors,subscriptions,fallbackKeys:[],binding:{fixedRouteId:fixedRouteId(routeState,target)},maxAttempts:MAX_ROUTE_ATTEMPTS})
     const routeMode = !!aggregate || routePlan.length > 0
     const subscriptionProtocol = routeMode ? '' : access.protocol
+    if (aggregate && !routePlan.length) throw new Error(aggregateUnavailableText(aggregate,logicalId,vendors,subscriptions))
     if (!routeMode && access.error) throw new Error(access.error)
     if (subscriptionProtocol && isLocalMode() && !nativeHttpStreamAvailable()) throw new Error('订阅模型需要 App 原生网络桥，请用最新 APK 或连接服务器。')
     if (!routeMode && !subscriptionProtocol && (!activeModel.endpoint.trim() || !activeModel.model.trim() || !activeApiKey.trim())) throw new Error('尚未配置可用的模型。')
     const observed=await observeAuxiliaryRequest({storage:localStorage,person:target,trigger,body,
-      request:()=>aggregate&&!routePlan.length
-        ?Promise.resolve(new Response(null,{status:503}))
-        :apiFetch('/api/chat',{method:'POST',signal,credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      request:()=>apiFetch('/api/chat',{method:'POST',signal,credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
           assistantId:target,timeZone:timing?.timeZone??timeZone,...(timing?{timeEnabled:timing.timeEnabled}:{}),body:{...body,model:aggregate?logicalId:activeModel.model.trim()},
           ...(routeMode?{routes:aggregate?refreshRouteHealth(routePlan,localStorage):routePlan}:{endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates}),
-          ...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId:access.accountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{})
+          ...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId:access.accountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{}),
+          ...(!routeMode&&activeVendor?{specExtras:specRequestExtras(activeVendor,activeModel.model||'')}:{})
         })}),
       identify:response=>{
         const routeTrace=aggregate?(observeRouteTrace(localStorage,response.headers.get('X-Route-Trace'),routePlan)||(!response.ok?'聚合线路没有完成请求（HTTP '+response.status+'）':'')):''
@@ -5264,7 +5292,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
       const deniedNames=deniedToolNames(circlePolicies)
       const circleVoice=readAssistantSpeechSettings(target).settings
       const circleMediaTools=prefs.toolsEnabled?[
-        ...(assistantVoiceRepliesEnabled(target)?[assistantVoiceToolSchema(circleVoice.provider==='elevenlabs'&&['eleven_v3','eleven_v4'].includes(circleVoice.elevenLabs.model))]:[]),
+        ...(assistantVoiceRepliesEnabled(target)&&hasConfiguredSpeech(target,vendors)?[assistantVoiceToolSchema(circleVoice.provider==='elevenlabs'&&['eleven_v3','eleven_v4'].includes(circleVoice.elevenLabs.model))]:[]),
         ...(!blocksChatImage(currentUserText)&&hasConfiguredImage({vendors,subscriptions,aggregates:routeState.aggregates},target)?[chatImageToolSchema()]:[])
       ]:[]
       const studyTools=prefs.toolsEnabled?[...studyToolSchemas(),...candyToolSchemas(),...privateAlbumToolSchemas(),...worldbookToolSchemas(),...skillToolSchemas(),sugarJarToolSchema(),...builtinGameToolSchemas(),publicCalendarToolSchema(),...MEMORY_TOOLS.map(t=>({type:'function',function:t}))]:[]
@@ -6215,7 +6243,49 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
       if(section==='SKILL') return <SkillWorkbench key={target} person={target}/>
       if(section==='工具看板') return <ToolDashboard key={target} person={target} personLabel={displayName(target)}/>
       if(section==='全局主题') return <ThemeSettings value={themePrefs} onChange={setThemePrefs}/>
-      if(section==='中转') return <ProviderManagement person={target} section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}
+if(section==='中转'){
+        const boundAssistants=(vendorId:string)=>assistants.filter(a=>{
+          const profile=modelProfiles.find(p=>p.id===(bindings[a.id]?.modelProfileId||''))
+          return profile?.vendorId===vendorId||(bindings[a.id]?.modelProfileId||'').startsWith(vendorId+':')
+        }).map(a=>displayName(a.id))
+        const vendorReferences=(vendor:Vendor)=>{
+          const refs:string[]=[]
+          const bound=boundAssistants(vendor.id)
+          if(bound.length)refs.push(bound.join('、')+' 的聊天绑定')
+          const aggs=routeState.aggregates.filter(g=>g.nodes.some(n=>n.vendorId===vendor.id))
+          if(aggs.length)refs.push('聚合线路：'+aggs.map(g=>g.name).join('、'))
+          for(const a of assistants){
+            const slot=readAuxiliarySlot(a.id,localStorage)
+            if(slot?.vendorId===vendor.id)refs.push(displayName(a.id)+' 的后台便宜模型')
+            try{const h=JSON.parse(localStorage.getItem('ai-home.hearing.'+a.id)||'null');if(h?.vendor===vendor.id)refs.push(displayName(a.id)+' 的听觉')}catch{}
+          }
+          try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i)||''
+            if(/speech|image/.test(k)&&(localStorage.getItem(k)||'').includes('"'+vendor.id+'"'))refs.push('语音/生图配置')}}catch{}
+          return [...new Set(refs)]
+        }
+        const onUnbindVendor=(vendorId:string,mode?:'delete'|'function')=>{
+          setBindings(old=>Object.fromEntries(Object.entries(old).map(([id,b])=>{
+            const profile=modelProfiles.find(p=>p.id===b.modelProfileId)
+            return [id,profile?.vendorId===vendorId||b.modelProfileId.startsWith(vendorId+':')?{...b,modelProfileId:'',keyId:''}:b]
+          })) as typeof old)
+          setRouteState(state=>({...state,aggregates:state.aggregates.map(g=>({...g,nodes:g.nodes.filter(n=>n.vendorId!==vendorId)}))}))
+          if(mode==='delete'){
+            for(const a of assistants){
+              if(readAuxiliarySlot(a.id,localStorage)?.vendorId===vendorId)writeAuxiliarySlot(a.id,null,localStorage)
+              try{const h=JSON.parse(localStorage.getItem('ai-home.hearing.'+a.id)||'null')
+                if(h?.vendor===vendorId)centralRemove(localStorage,'ai-home.hearing.'+a.id)}catch{}
+            }
+          }
+        }
+        return <ProviderManagement person={target} section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}
+        boundAssistants={boundAssistants} onUnbindVendor={onUnbindVendor} vendorReferences={vendorReferences}
+        legacy={{model:modelConfig[target]?.model||'',endpoint:modelConfig[target]?.endpoint||'',hasKey:!!apiKey[target],defaultModelId,keyId:bindings[target]?.keyId||''}}
+        onClearLegacy={()=>{
+          setModelConfig(old=>({...old,[target]:{endpoint:'',model:''}}))
+          setApiKey(old=>({...old,[target]:''}))
+          setDefaultModelId('')
+          setBindings(old=>({...old,[target]:{...old[target],keyId:''}}))
+        }}
         subscriptions={subscriptions}
         renderSubscriptionAccount={accountId=><SubscriptionAccounts key={accountId} mode="account" accountId={accountId} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions}/>}
         renderSubscriptionAdd={channelId=><SubscriptionAccounts key={channelId} mode="add" channelId={channelId} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions}/>}
@@ -6223,6 +6293,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
           profiles={modelProfiles} subscriptions={subscriptions} routeHealth={readRouteHealth(localStorage)}
           onSave={group=>{setRouteState(state=>saveRouteAggregate(state,group))}}
           onRemove={id=>{setRouteState(state=>removeRouteAggregate(state,id))}}/>}/>
+      }
       if(section==='生图'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} aggregates={routeState.aggregates} fixedMode={section==='生图'?'image':'audio'} voiceAssistantId={section==='语音'?target:undefined} imageAssistantId={section==='生图'?target:undefined}/>
       if(section==='听觉') return <HearingSettings key={target} vendors={vendors} person={target}/>
       if(section==='记忆') return <MemoryPanel key={target+section} person={target} assistants={assistants}

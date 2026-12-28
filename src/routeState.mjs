@@ -2,7 +2,7 @@
 // 单独一个 localStorage key，整包都不进云端快照（线路里可能有内联 API Key）。
 // 所有变更都是纯函数，App.tsx 只需要持有一个 state 和一次持久化。
 
-import { logicalModelId, normalizeRoutes, blankRoute, setPrimaryRoute, ROUTES_STORAGE_KEY, MAX_ROUTES_PER_MODEL } from './modelRoutes.mjs'
+import { logicalModelId, normalizeRoutes, ROUTES_STORAGE_KEY } from './modelRoutes.mjs'
 
 const str = (v) => String(v ?? '').trim()
 const cleanMap = (raw) => {
@@ -82,52 +82,6 @@ export function setFixedRoute(state, person, routeId) {
   return { ...s, fixed,aggregate,direct }
 }
 
-export function addRoute(state, logicalId, patch = {}, id = '') {
-  const s = normalizeRouteState(state)
-  const key = str(logicalId)
-  if (!key) return s
-  const existing = s.routes.filter((r) => r.logicalId === key)
-  if (existing.length >= MAX_ROUTES_PER_MODEL) return s
-  const route = blankRoute(key, {
-    ...patch,
-    // 第一条线路自动成为主线路，用户之后再手动改。
-    primary: existing.length === 0,
-    createdAt: str(patch.createdAt) || new Date().toISOString(),
-  }, id)
-  return { ...s, routes: [...s.routes, route] }
-}
-
-export function updateRoute(state, routeId, patch) {
-  const s = normalizeRouteState(state)
-  return { ...s, routes: normalizeRoutes(s.routes.map((r) => r.id === routeId ? { ...r, ...patch } : r)) }
-}
-
-export function removeRoute(state, routeId) {
-  const s = normalizeRouteState(state)
-  const routes = s.routes.filter((r) => r.id !== routeId)
-  // 删掉主线路时把同模型的下一条顶上来，避免出现「没有主线路」的悬空状态。
-  const removed = s.routes.find((r) => r.id === routeId)
-  if (removed?.primary) {
-    const next = routes.find((r) => r.logicalId === removed.logicalId)
-    if (next) return { ...s, routes: setPrimaryRoute(routes, removed.logicalId, next.id) }
-  }
-  return { ...s, routes }
-}
-
-export function primaryRoute(state, logicalId, routeId) {
-  const s = normalizeRouteState(state)
-  return { ...s, routes: setPrimaryRoute(s.routes, logicalId, routeId) }
-}
-
-// 导出 / 诊断用：绝不带出内联 Key。
-export function exportRouteState(state) {
-  const s = normalizeRouteState(state)
-  return {
-    ...s,
-    routes: s.routes.map((r) => { const c = { ...r }; delete c.apiKey; return c }),
-  }
-}
-
 export { ROUTES_STORAGE_KEY }
 
 // Named aggregate lines are opt-in, scoped to a selected logical model, and
@@ -191,3 +145,82 @@ export function selectDirectModel(state,person){
   return key?{...s,direct:{...s.direct,[key]:'1'}}:s
 }
 export function isDirectModel(state,person){return normalizeRouteState(state).direct[str(person)]==='1'}
+
+// 存量「单模型多线路」迁进聚合（删1）：旧面板没入口、线路停用不了，
+// 现在整批迁成聚合链，routes 清空。引用现有供应商的直接成节点；
+// 内联 Key/独立地址的先落成一家供应商（Key 只在本机供应商里，
+// 不丢不外发），模型勾选上。停用的线路迁成停用节点，不悄悄启用。
+// 正在用这些线路的助手（active 逻辑模型对上、没选直连）切到新聚合。
+export function migrateLegacyRoutes(state, vendors, makeId) {
+  const s = normalizeRouteState(state)
+  if (!s.routes.length) return { state: s, vendors: vendors || [], migrated: 0, groups: [] }
+  const idOf = typeof makeId === 'function' ? makeId : () => Math.random().toString(36).slice(2, 10)
+  const nextVendors = [...(Array.isArray(vendors) ? vendors : [])]
+  const byLogical = new Map()
+  for (const route of s.routes) {
+    if (!byLogical.has(route.logicalId)) byLogical.set(route.logicalId, [])
+    byLogical.get(route.logicalId).push(route)
+  }
+  const aggregates = [...s.aggregates]
+  const migratedIds = new Set()
+  const groups = []
+  const usedNames = new Set(aggregates.map(g => g.name.toLowerCase()))
+  for (const [logicalId, routes] of byLogical) {
+    const ordered = routes.map((r, i) => ({ r, i }))
+      .sort((a, b) => Number(b.r.primary) - Number(a.r.primary) || a.r.priority - b.r.priority || a.i - b.i)
+      .map(x => x.r)
+    const nodes = []
+    for (const route of ordered.slice(0, MAX_AGGREGATE_NODES)) {
+      let vendor = nextVendors.find(v => v.id === route.vendorId)
+        || nextVendors.find(v => route.keyId && v.keys?.some(k => k.id === route.keyId))
+      if (!vendor) {
+        const endpoint = String(route.baseUrl || route.chatUrl || '').replace(/\/chat\/completions$/i, '')
+        if (!/^https?:\/\//i.test(endpoint)) continue
+        vendor = {
+          id: 'custom-' + idOf(), name: route.label || '旧线路供应商', endpoint,
+          apiPath: route.apiPath || '', modelsPath: '', builtin: false, enabled: true,
+          usage: 'chat', group: '', avatar: '', providerType: 'openai', apiProtocol: 'openai',
+          responseApi: false, promptCacheKey: false,
+          keys: route.apiKey ? [{ id: 'key-' + idOf(), label: '主号', value: route.apiKey, role: 'primary' }] : [],
+          models: [], modelOverrides: {},
+        }
+        nextVendors.push(vendor)
+      }
+      const entry = (vendor.models || []).find(m => m.id === route.model)
+      const models = entry
+        ? vendor.models.map(m => m.id === route.model ? { ...m, selected: true, hidden: false } : m)
+        : [...(vendor.models || []), { id: route.model, name: route.model, selected: true, source: '', hidden: false }]
+      const at = nextVendors.findIndex(v => v.id === vendor.id)
+      nextVendors[at] = { ...vendor, models, ...(vendor.usage === 'function' ? {} : {}), hidden: false }
+      migratedIds.add(route.id)
+      nodes.push({
+        id: 'node-' + idOf(), vendorId: vendor.id,
+        keyId: route.keyId && vendor.keys?.some(k => k.id === route.keyId) ? route.keyId : '',
+        enabled: route.enabled !== false,
+        models: { [AGGREGATE_CHAIN_TARGET]: route.model },
+      })
+    }
+    if (!nodes.length) continue
+    let name = '旧线路 · ' + logicalId
+    let suffix = 2
+    while (usedNames.has(name.toLowerCase())) name = '旧线路 · ' + logicalId + ' ' + suffix++
+    usedNames.add(name.toLowerCase())
+    const group = { id: 'agg-' + idOf(), name, chain: true, logicalIds: [AGGREGATE_CHAIN_TARGET], nodes, cooldownMs: DEFAULT_ROUTE_COOLDOWN_MS }
+    aggregates.push(group)
+    groups.push({ logicalId, group })
+  }
+  const kept = s.routes.filter(route => !migratedIds.has(route.id))
+  const active = { ...s.active }, aggregate = { ...s.aggregate }, fixed = { ...s.fixed }, direct = { ...s.direct }
+  for (const [person, logicalId] of Object.entries(active)) {
+    const hit = groups.find(g => g.logicalId === logicalId)
+    if (!hit || direct[person] === '1' || aggregate[person]) continue
+    active[person] = AGGREGATE_CHAIN_TARGET
+    aggregate[person] = hit.group.id
+    delete fixed[person]
+  }
+  for (const person of Object.keys(fixed)) {
+    if (!kept.some(r => r.id === fixed[person])) delete fixed[person]
+  }
+  const nextState = normalizeRouteState({ ...s, aggregates, aggregate, active, fixed, direct, routes: kept })
+  return { state: nextState, vendors: nextVendors, migrated: s.routes.length - kept.length, groups: groups.map(g => g.group) }
+}

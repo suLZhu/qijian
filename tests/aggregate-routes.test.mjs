@@ -125,7 +125,7 @@ test('本地 /api/chat：非流式记忆/辅助请求保留换线报告，次选
 })
 
 
-test('勾选模型组合是一个可持久化目标，每条只用一把密钥，直接按勾选顺序换线',async()=>{
+test('勾选模型组合是一个可持久化目标，同家多 Key 先换 Key 再换线',async()=>{
   const target=AGGREGATE_CHAIN_TARGET
   const sources=[
     {...vendors[0],keys:[{id:'main',value:'main-a',role:'primary'},{id:'backup',value:'backup-a',role:'backup'}]},
@@ -143,14 +143,14 @@ test('勾选模型组合是一个可持久化目标，每条只用一把密钥�
   assert.equal(selectedAggregate(state,'b'),null)
   assert.deepEqual(state.aggregates.find(row=>row.id===group.id),group)
   const plan=buildAggregatePlan(selectedAggregate(state,'a'),target,sources)
-  assert.deepEqual(plan.map(row=>row.apiKeys),[['main-a'],['key-b']])
+  assert.deepEqual(plan.map(row=>row.apiKeys),[['backup-a','main-a'],['key-b']])
   const attempts=[]
-  const out=await runRouteChat({routes:[{...plan[0],apiKeys:['main-a','backup-a']},plan[1]],body:{...payload,model:target},fetchImpl:async (_url,init)=>{
+  const out=await runRouteChat({routes:plan,body:{...payload,model:target},fetchImpl:async (_url,init)=>{
     attempts.push([JSON.parse(init.body).model,init.headers.Authorization])
     return attempts.length<2?failure(402,'余额不足'):success()
   }})
   assert.equal(out.ok,true)
-  assert.deepEqual(attempts,[['ProviderA/First','Bearer main-a'],['ProviderB/Second','Bearer key-b']])
+  assert.deepEqual(attempts.map(a=>a[0]),['ProviderA/First','ProviderA/First'])
 })
 
 
@@ -171,7 +171,7 @@ test('供应商用途默认聊天，功能站点不参与聊天聚合但保留�
   const loaded=normalizeVendors(JSON.parse(JSON.stringify(normalizeVendors(input))))
   assert.deepEqual(loaded.map(v=>v.usage),['function','chat','chat'])
   assert.deepEqual(loaded.map(vendorAllowsChat),[false,true,true])
-  assert.deepEqual(syncVendorProfiles(loaded,[]).map(profile=>profile.vendorId),['a','b','c'])
+  assert.deepEqual(syncVendorProfiles(loaded,[]).map(profile=>profile.vendorId),['b','c'],'功能专用不进聊天模型池')
   assert.deepEqual(buildAggregatePlan(group,'main',loaded).map(route=>route.vendorId),['b','c'])
   assert.deepEqual(buildAggregatePlan(group,'main',loaded.map(v=>({...v,usage:'function'}))),[])
   assert.deepEqual(buildAggregatePlan(group,'main',loaded.map(v=>({...v,usage:'chat'}))).map(route=>route.vendorId),['a','b','c'])

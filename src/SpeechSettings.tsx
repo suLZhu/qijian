@@ -5,7 +5,7 @@ import type {Vendor} from './vendors.mjs'
 import {orderedKeys} from './vendors.mjs'
 import {SoftSelect} from './SoftSelect'
 import {recordMediaUsage,usageSite} from './usageLedger.mjs'
-import {SPEECH_COMPATIBLE_PRESETS,DEFAULT_ELEVENLABS_MODEL,ELEVENLABS_ENDPOINT,ELEVENLABS_MODELS,elevenLabsSupportsSpeed,availableSpeechVoices,normalizeSpeechEndpoint,readAssistantSpeechKey,readAssistantSpeechSettings,saveAssistantSpeechSettings,speechVoiceId,speechVoiceScope,synthesizeConfiguredSpeech,generatedVoiceFile,withSpeechVoiceId,type SpeechSettings} from './speechProtocol.mjs'
+import {SPEECH_COMPATIBLE_PRESETS,DEFAULT_ELEVENLABS_MODEL,ELEVENLABS_ENDPOINT,ELEVENLABS_MODELS,elevenLabsSupportsSpeed,availableSpeechVoices,normalizeSpeechEndpoint,readAssistantSpeechKey,readAssistantSpeechSettings,saveAssistantSpeechSettings,speechVoiceId,speechVoiceScope,synthesizeConfiguredSpeech,generatedVoiceFile,withSpeechVoiceId,speechModelOptions,speechVendorUsable,type SpeechSettings} from './speechProtocol.mjs'
 import {VoiceMessage} from './VoiceMessage'
 import {readClipboardText} from './nativeSystem.mjs'
 import {QjChevron} from './icons'
@@ -34,7 +34,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
   const keySlot=settings.provider+'|'+(supportedEndpoint||settings.endpoint||'')
   const key=keys[keySlot]??readAssistantSpeechKey(assistantId,settings)
   const vendor=!independent?vendors.find(v=>v.id===settings.vendor):undefined
-  const models=(vendor?.models||[]).map(({id})=>({value:id,label:id}))
+  const models=speechModelOptions(vendor)
   const [presetName,setPresetName]=useState('')
   const [presetId,setPresetId]=useState('')
   const [voiceMode,setVoiceMode]=useState('')
@@ -144,7 +144,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
     </div></>
     :<div className="settings-form-row"><span>供应商</span>
       <SoftSelect ariaLabel="供应商" disabled={busy} value={settings.vendor} onChange={value=>{setVoiceMode('');patch({vendor:value,model:'',profileVoiceId:''})}}
-        options={[{value:'',label:'请选择'},...vendors.map(v=>({value:v.id,label:v.name}))]}/>
+        options={[{value:'',label:'请选择'},...vendors.filter(speechVendorUsable).map(v=>({value:v.id,label:v.name}))]}/>
     </div>}
     {!official&&<div className="settings-form-row">
       <label htmlFor={modelInputId}>模型</label>

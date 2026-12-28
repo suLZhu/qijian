@@ -1,121 +1,15 @@
-import {MaskedInput} from './MaskedInput'
 import { useEffect, useState } from 'react'
 import { pushBackHandler } from './backStack.mjs'
 import './ModelRoutesPanel.css'
-import { SoftSelect, type SoftOption } from './SoftSelect'
-import { buildAggregatePlan, type ModelRoute } from './modelRoutes.mjs'
+import { SoftSelect } from './SoftSelect'
+import { buildAggregatePlan } from './modelRoutes.mjs'
 import { AGGREGATE_CHAIN_TARGET, DEFAULT_ROUTE_COOLDOWN_MS, MAX_AGGREGATE_GROUPS, MAX_AGGREGATE_NODES, type RouteAggregate, type RouteAggregateNode } from './routeState.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
 import type { SubscriptionAccount } from './subscriptionChannels.mjs'
 import type { Vendor } from './vendors.mjs'
-import { IconEdit, IconPlus, IconSearch, IconTrash, QjChevron } from './icons'
+import { IconEdit, IconPlus, IconSearch, IconTrash } from './icons'
 import './ModelPickerSheet.css'
 import { confirmDialog } from './uiDialog'
-
-// 模型面板里的线路编辑区：和「选择模型 / 账号登录」同一套半屏视觉，
-// 不新造弹窗。用户在这里看线路、设主线路、手动固定、启用/停用、增删线路。
-type Props = {
-  logicalId: string
-  defaultModel: string
-  routes: ModelRoute[]
-  vendors: Vendor[]
-  fixedRouteId: string
-  onAdd: (patch: Partial<ModelRoute>) => void
-  onUpdate: (routeId: string, patch: Partial<ModelRoute>) => void
-  onRemove: (routeId: string) => void
-  onPrimary: (routeId: string) => void
-  onFixed: (routeId: string) => void
-}
-
-const str = (v: string) => v.trim()
-
-export function ModelRoutesPanel({ logicalId, defaultModel, routes, vendors, fixedRouteId, onAdd, onUpdate, onRemove, onPrimary, onFixed }: Props) {
-  const [label, setLabel] = useState('')
-  const [baseUrl, setBaseUrl] = useState('')
-  const [model, setModel] = useState(defaultModel)
-  const [keyChoice, setKeyChoice] = useState('')
-  const [inlineKey, setInlineKey] = useState('')
-  const [error, setError] = useState('')
-  const [adding, setAdding] = useState(false)
-  const [showMore, setShowMore] = useState(false)
-  useEffect(() => adding ? pushBackHandler(() => { if (showMore) setShowMore(false); else setAdding(false); return true }) : undefined, [adding, showMore])
-
-  const keyOptions: SoftOption[] = [
-    { value: '__inline__', label: '手动填写 API Key' },
-    ...(Array.isArray(vendors) ? vendors : []).flatMap(v => (Array.isArray(v.keys) ? v.keys : [])
-      .filter(k => k && k.id && k.value && v.enabled !== false && v.endpoint?.trim())
-      .map(k => ({ value: k.id, label: (v.name || v.id) + ' · ' + (k.label || 'Key') }))),
-  ]
-
-  const source = keyChoice || keyOptions.find(option => option.value !== '__inline__')?.value || '__inline__'
-  const vendor = vendors.find(v => v.keys?.some(k => k.id === source))
-
-  const submit = () => {
-    const url = vendor ? str(vendor.endpoint) : str(baseUrl)
-    const key = source === '__inline__' ? str(inlineKey) : ''
-    if (!url) { setError('请填写接口地址'); return }
-    if (!/^https?:\/\//i.test(url)) { setError('接口地址需以 http:// 或 https:// 开头'); return }
-    if (!key && source === '__inline__') { setError('请填写 API Key，或改用「引用现有 Key」'); return }
-    onAdd({
-      label: str(label) || vendor?.name || '线路 ' + (routes.length + 1),
-      baseUrl: url.replace(/\/+$/, ''),
-      apiPath: vendor?.apiPath || '',
-      model: str(model) || defaultModel || logicalId,
-      keyId: source === '__inline__' ? '' : source,
-      apiKey: key,
-      vendorId: source === '__inline__' ? '' : (vendor?.id || ''),
-      enabled: true,
-    })
-    setLabel(''); setBaseUrl(''); setInlineKey(''); setError('')
-  }
-
-  return <div className="route-panel" id="model-routes-panel" data-logical-id={logicalId}>
-    <div className="route-panel-head">
-      <b>线路 · {logicalId}</b>
-      <small>主线路优先，网络 / 限流故障自动切下一条</small>
-    </div>
-    <div className="route-list">
-      {routes.length === 0 && <p className="route-empty">还没有线路。下面添加一条，或用现有模型预设直接聊天。</p>}
-      {routes.map(r => <div className={'route-item' + (r.primary ? ' primary' : '') + (r.enabled ? '' : ' off')} key={r.id} data-route-id={r.id}>
-        <div className="route-item-top">
-          <span className="route-dot" aria-hidden="true" />
-          <b>{r.label}</b>
-          {r.primary && <em>主线路</em>}
-          {fixedRouteId === r.id && <em className="fixed">已固定</em>}
-          {!r.enabled && <em className="muted">已停用</em>}
-        </div>
-        <small>{r.baseUrl || r.chatUrl || '未填地址'} · {r.model}</small>
-        <div className="route-actions">
-          <button type="button" onClick={() => onPrimary(r.id)}>设为首选</button>
-          <button type="button" className={fixedRouteId === r.id ? 'active' : ''} onClick={() => onFixed(fixedRouteId === r.id ? '' : r.id)}>
-            {fixedRouteId === r.id ? '取消固定' : '固定'}
-          </button>
-          <button type="button" onClick={() => onUpdate(r.id, { enabled: !r.enabled })}>{r.enabled ? '停用' : '启用'}</button>
-          <button type="button" className="route-remove" onClick={() => void confirmDialog({title:'删除线路',message:'删除「'+r.label+'」？',confirmLabel:'删除',danger:true}).then(ok=>{if(ok)onRemove(r.id)})}>删除</button>
-        </div>
-      </div>)}
-    </div>
-    <details className="route-add" open={adding} onToggle={event => { const open = event.currentTarget.open; setAdding(open); if (!open) setShowMore(false) }}>
-      <summary><span className="qj-disclosure-label">添加线路</span><QjChevron/></summary>
-      <div className="route-add-grid">
-        <SoftSelect value={source} options={keyOptions} onChange={setKeyChoice} ariaLabel="选择账号"/>
-        {source === '__inline__' && <>
-          <input aria-label="接口地址" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="接口地址"/>
-          <MaskedInput aria-label="线路 API Key" value={inlineKey} onChange={e => setInlineKey(e.target.value)} placeholder="API Key"/>
-        </>}
-        <details open={showMore} onToggle={event => setShowMore(event.currentTarget.open)}><summary><span className="qj-disclosure-label">更多设置</span><QjChevron/></summary>
-          <input aria-label="线路名称" value={label} onChange={e => setLabel(e.target.value)} placeholder={vendor?.name || '线路名称'}/>
-          <input aria-label="实际模型 ID" value={model} onChange={e => setModel(e.target.value)} placeholder="实际模型 ID"/>
-        </details>
-      </div>
-      <div className="route-add-foot">
-        <small>API Key 只保存在这台设备，不进云端快照、不写入仓库。</small>
-        <button type="button" className="route-add-btn" onClick={submit}><IconPlus className="ui-icon-inline" size={14}/> 添加线路</button>
-      </div>
-      {error && <p className="route-error">{error}</p>}
-    </details>
-  </div>
-}
 
 type AggregateProps={
   groups:RouteAggregate[]
@@ -126,11 +20,11 @@ type AggregateProps={
   onSave:(group:RouteAggregate)=>void
   onRemove:(groupId:string)=>void
 }
-type Member={vendorId:string;model:string}
-type Editor={id:string;name:string;members:Member[];error:string}
-const memberKey=({vendorId,model}:Member)=>JSON.stringify([vendorId,model])
+type Member={vendorId:string;model:string;keyId:string;enabled:boolean}
+type Editor={id:string;name:string;members:Member[];cooldownMin:number;error:string}
+const memberKey=({vendorId,model}:Pick<Member,'vendorId'|'model'>)=>JSON.stringify([vendorId,model])
 const target=AGGREGATE_CHAIN_TARGET
-const memberOf=(node:RouteAggregateNode):Member=>({vendorId:node.vendorId,model:node.models[target]||''})
+const memberOf=(node:RouteAggregateNode):Member=>({vendorId:node.vendorId,model:node.models[target]||Object.values(node.models)[0]||'',keyId:node.keyId||'',enabled:node.enabled!==false})
 
 export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,routeHealth,onSave,onRemove}:AggregateProps){
   const [editor,setEditor]=useState<Editor|null>(null)
@@ -168,7 +62,7 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
     catalog.set(member.vendorId,options)
   }
   for(const row of profilesByModel.values()){
-    const member={vendorId:row.vendorId!,model:row.model}
+    const member:Member={vendorId:row.vendorId!,model:row.model,keyId:'',enabled:true}
     const available=availableVendors.has(member.vendorId)
     if(available||chosenKeys.includes(memberKey(member)))addOption(member,row.name||row.model,available)
   }
@@ -179,7 +73,7 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
     if(!draft)return draft
     const key=memberKey(member)
     const members=draft.members.filter(item=>memberKey(item)!==key)
-    if(checked&&members.length<MAX_AGGREGATE_NODES)members.push(member)
+    if(checked&&members.length<MAX_AGGREGATE_NODES)members.push({...member,keyId:'',enabled:true})
     return {...draft,members,error:''}
   })
   const submit=()=>{
@@ -188,14 +82,21 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
     const fail=(error:string)=>setEditor(draft=>draft?{...draft,error}:null)
     if(!name)return fail('请填写线路名称')
     if(groups.some(group=>group.id!==editor.id&&group.name.toLocaleLowerCase()===name.toLocaleLowerCase()))return fail('已有同名线路，请换个名称')
-    if(legacy&&previous){onSave({...previous,name});closeEditor();return}
+    const cooldownMs=Math.min(1800000,Math.max(15000,Math.round(editor.cooldownMin*60000)||DEFAULT_ROUTE_COOLDOWN_MS))
+    if(legacy&&previous){
+      const nodes=previous.nodes.map(node=>{
+        const member=editor.members.find(m=>m.vendorId===node.vendorId)
+        return member?{...node,keyId:member.keyId,enabled:member.enabled}:node
+      })
+      onSave({...previous,name,nodes,cooldownMs});closeEditor();return
+    }
     if(!editor.members.length)return fail('请至少勾选一个模型')
     const oldNodes=new Map(previous?.nodes.map(node=>[memberKey(memberOf(node)),node]))
     const nodes=editor.members.map(member=>{
       const old=oldNodes.get(memberKey(member))
-      return {id:old?.id||crypto.randomUUID(),vendorId:member.vendorId,keyId:'',enabled:true,models:{[target]:member.model}}
+      return {id:old?.id||crypto.randomUUID(),vendorId:member.vendorId,keyId:member.keyId,enabled:member.enabled,models:{[target]:member.model}}
     })
-    const group:RouteAggregate={id:editor.id,name,chain:true,logicalIds:[target],nodes,cooldownMs:previous?.cooldownMs??DEFAULT_ROUTE_COOLDOWN_MS}
+    const group:RouteAggregate={id:editor.id,name,chain:true,logicalIds:[target],nodes,cooldownMs}
     if(!previous&&buildAggregatePlan(group,target,vendors,subscriptions).length===0)return fail('当前没有可用模型，请检查供应商配置')
     onSave(group)
     closeEditor()
@@ -212,12 +113,12 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
       <b>聚合线路</b>
       {!editor&&<button data-icon-action="" type="button" className="aggregate-icon" aria-label="新建聚合线路" title="新建聚合线路"
         disabled={groups.length>=MAX_AGGREGATE_GROUPS}
-        onClick={()=>setEditor({id:crypto.randomUUID(),name:'',members:[],error:''})}><IconPlus size={17}/></button>}
+        onClick={()=>setEditor({id:crypto.randomUUID(),name:'',members:[],cooldownMin:DEFAULT_ROUTE_COOLDOWN_MS/60000,error:''})}><IconPlus size={17}/></button>}
     </header>
     {editor?<form className="aggregate-editor" aria-label="编辑聚合线路" onSubmit={event=>{event.preventDefault();submit()}}>
       <label className="aggregate-name"><span>线路名称</span><input value={editor.name} maxLength={60}
         onChange={event=>setEditor({...editor,name:event.target.value,error:''})} placeholder="例如：常用线路"/></label>
-      {legacy?<p className="aggregate-note">原线路的模型映射和优先级保留不变。</p>:<>
+      {legacy?<p className="aggregate-note">原线路的模型映射保留不变；下面仍可改每个节点的启用、Key 和冷却。</p>:<>
         <div className="aggregate-head">
           <b>勾选模型 <small>{editor.members.length} / {MAX_AGGREGATE_NODES}</small></b>
           <button data-icon-action="" type="button" className="aggregate-icon" aria-label={searchOpen?'收起搜索':'搜索模型'} aria-expanded={searchOpen}
@@ -246,6 +147,25 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
         </div>
         {!!visible.length&&<small className="aggregate-note">按勾选顺序尝试，线路不可用就直接换下一条。</small>}
       </>}
+
+      <div className="aggregate-node-controls">
+        <b>节点设置</b>
+        {editor.members.length===0?<p className="aggregate-note">勾选模型后，这里可以单独停用某个节点、指定用哪把 Key。</p>:
+          editor.members.map((member,index)=>{
+            const vendor=vendors.find(v=>v.id===member.vendorId)
+            return <div className="aggregate-node-row" key={memberKey(member)+index}>
+              <span>{index+1}. {vendor?.name||member.vendorId} · {member.model||'（映射模型）'}</span>
+              <label><input type="checkbox" checked={member.enabled} onChange={e=>setEditor(d=>d?{...d,members:d.members.map((m,i)=>i===index?{...m,enabled:e.target.checked}:m)}:d)}/> 启用</label>
+              <SoftSelect ariaLabel={'节点 Key '+(index+1)} value={member.keyId}
+                options={[{value:'',label:'自动（备用先用）'},...(vendor?.keys||[]).map(k=>({value:k.id,label:k.label||k.id}))]}
+                onChange={keyId=>setEditor(d=>d?{...d,members:d.members.map((m,i)=>i===index?{...m,keyId}:m)}:d)}/>
+            </div>
+          })}
+        <label className="aggregate-name"><span>失败冷却（分钟，0.25–30）</span>
+          <input type="number" min={0.25} max={30} step={0.25} value={editor.cooldownMin}
+            onChange={e=>setEditor({...editor,cooldownMin:Number(e.target.value)})}/></label>
+        <p className="aggregate-note">一家失败先换它自己的下一把 Key，全换完才换下一家；模型在思考时不算故障、不冷却。</p>
+      </div>
       {editor.error&&<p className="aggregate-error" role="alert">{editor.error}</p>}
       <div className="aggregate-foot">
         <button type="button" className="aggregate-action" onClick={closeEditor}>取消</button>
@@ -254,18 +174,17 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
     </form>:<div className="aggregate-list">
       {!groups.length&&<p className="model-sheet-empty">暂无聚合线路</p>}
       {groups.map(group=>{
-        const members=group.chain?group.nodes.map(memberOf):[]
         const isCooling=(node:RouteAggregateNode)=>Number(routeHealth?.['aggregate:'+group.id+':'+node.id])>Date.now()
         const cooling=group.nodes.filter(isCooling).length
         return <div className="aggregate-item" key={group.id} data-aggregate-id={group.id}>
           <div className="aggregate-item-head">
             <div className="aggregate-summary"><b>{group.name}</b>
-              <small className="aggregate-summary-meta"><span>{group.nodes.length} 个节点</span><span>{group.chain?'按顺序切换':'保留模型映射'}</span>
+              <small className="aggregate-summary-meta"><span>{group.nodes.length} 个节点</span><span>{group.chain?'按顺序切换':'保留模型映射'}</span><span>冷却 {Math.round((group.cooldownMs||DEFAULT_ROUTE_COOLDOWN_MS)/60000*10)/10} 分钟</span>
                 {cooling>0&&<span className="aggregate-cooling">{cooling} 个冷却中</span>}
               </small>
             </div>
             <button data-icon-action="" type="button" className="aggregate-icon" aria-label={'编辑聚合 '+group.name} onClick={()=>{
-              setEditor({id:group.id,name:group.name,members,error:''})
+              setEditor({id:group.id,name:group.name,members:group.nodes.map(memberOf),cooldownMin:Math.round((group.cooldownMs||DEFAULT_ROUTE_COOLDOWN_MS)/60000*10)/10,error:''})
             }}><IconEdit size={16}/></button>
             <button data-icon-action="" type="button" className="aggregate-icon" aria-label={'删除聚合 '+group.name} onClick={()=>{
               void confirmDialog({title:'删除聚合',message:'删除「'+group.name+'」？原模型和供应商不受影响。',confirmLabel:'删除',danger:true}).then(ok=>{if(ok)onRemove(group.id)})
@@ -280,7 +199,7 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
                 <span className="aggregate-chain-index" aria-hidden="true">{String(index+1).padStart(2,'0')}</span>
                 <div className="aggregate-chain-copy">
                   <span className="aggregate-chain-title">{title||'未填写模型'}</span>
-                  <small>{vendor}{title!==member.model&&member.model?' · '+member.model:''}</small>
+                  <small>{vendor}{title!==member.model&&member.model?' · '+member.model:''}{node.keyId?' · 指定 Key':''}</small>
                 </div>
                 {node.enabled===false?<span className="aggregate-step-state">已停用</span>:isCooling(node)?<span className="aggregate-step-state aggregate-cooling">冷却中</span>:null}
               </li>

@@ -1,23 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  SUBSCRIPTION_CHANNELS, SUBSCRIPTION_QUICK_TERMS, SUBSCRIPTION_STORAGE_KEY,
-  channelById, searchSubscriptionChannels, normalizeSubscriptions, blankSubscription,
+  SUBSCRIPTION_CHANNELS, SUBSCRIPTION_STORAGE_KEY,
+  channelById, normalizeSubscriptions, blankSubscription, subscriptionLoginState,
 } from '../src/subscriptionChannels.mjs'
 
 test('渠道目录：先列出 GPT / Grok，再列出 Claude / Gemini', () => {
   assert.deepEqual(SUBSCRIPTION_CHANNELS.map(c => c.id), ['gpt', 'grok', 'claude', 'gemini'])
-  assert.deepEqual(SUBSCRIPTION_QUICK_TERMS, ['GPT', 'Claude', 'Grok', 'Gemini'])
-  for (const [q, id] of [['gpt', 'gpt'], ['GPT', 'gpt'], ['claude', 'claude'], ['Claude', 'claude'], ['grok', 'grok'], ['GROK', 'grok'], ['openai', 'gpt'], ['codex', 'gpt']]) {
-    assert.equal(searchSubscriptionChannels(q)[0]?.id, id, `搜索 ${q} 应优先命中 ${id}`)
-  }
-  assert.equal(searchSubscriptionChannels('').length, 4)
-  assert.equal(searchSubscriptionChannels('Gemini')[0]?.id, 'gemini')
-  assert.deepEqual(searchSubscriptionChannels('硅基流动'), [])
-  assert.deepEqual(searchSubscriptionChannels('自定义'), [])
-  assert.deepEqual(searchSubscriptionChannels('不存在的渠道xyz'), [])
-  assert.ok(searchSubscriptionChannels('gpt openai').some(c => c.id === 'gpt'))
-  assert.deepEqual(searchSubscriptionChannels('gpt 智谱'), [])
+  assert.equal(subscriptionLoginState({loggedIn:false}).label,'未授权')
+  assert.equal(subscriptionLoginState({loggedIn:true,tokenExpiresAt:Date.now()-1000}).label,'需重新登录')
+  assert.equal(subscriptionLoginState({loggedIn:true,tokenExpiresAt:Date.now()-1000,refreshToken:'r'}).label,'令牌待续期')
+  assert.equal(subscriptionLoginState({loggedIn:true,tokenExpiresAt:Date.now()+60000}).label,'已登录')
 })
 
 test('渠道目录：只用官方公开地址，Claude 不预填来路不明的网址', () => {

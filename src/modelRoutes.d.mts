@@ -1,23 +1,3 @@
-export type RoutePricing = {
-  inputPerM: number
-  outputPerM: number
-  cachedInputPerM: number
-  perRequest: number
-  currency: string
-  rechargeDiscount: number
-  promoPrice: number
-  promoExpiresAt: string
-}
-
-export type RouteStats = {
-  avgLatencyMs: number
-  lastLatencyMs: number
-  successCount: number
-  failureCount: number
-  lastUsedAt: string
-  lastError: string
-}
-
 export type ModelRoute = {
   id: string
   logicalId: string
@@ -34,8 +14,6 @@ export type ModelRoute = {
   primary: boolean
   priority: number
   createdAt: string
-  pricing: RoutePricing
-  stats: RouteStats
 }
 
 export type RouteRequestParams = {
@@ -52,6 +30,7 @@ export type RouteRequestParams = {
   apiPath: string
   apiKeys: string[]
   model: string
+  specExtras?: import('./modelSpecs.mjs').SpecExtras | null
 }
 
 export declare const ROUTES_STORAGE_KEY: string
@@ -59,12 +38,9 @@ export declare const MAX_ROUTE_ATTEMPTS: number
 export declare const MAX_ROUTES_PER_MODEL: number
 
 export declare function logicalModelId(value: unknown): string
-export declare function blankPricing(): RoutePricing
-export declare function blankStats(): RouteStats
 export declare function blankRoute(logicalId: string, patch?: Partial<ModelRoute>, id?: string): ModelRoute
 export declare function normalizeRoute(raw: unknown): ModelRoute | null
 export declare function normalizeRoutes(raw: unknown): ModelRoute[]
-export declare function sanitizeRoutes(routes: unknown): Partial<ModelRoute>[]
 export declare function routesForModel(routes: unknown, logicalId: string): ModelRoute[]
 export declare function setPrimaryRoute(routes: ModelRoute[], logicalId: string, routeId: string): ModelRoute[]
 export declare function planRouteOrder(routes: ModelRoute[], logicalId: string, options?: { fixedRouteId?: string; maxAttempts?: number }): ModelRoute[]
@@ -80,3 +56,5 @@ export declare function buildRoutePlan(args: {
 }): RouteRequestParams[]
 
 export function buildAggregatePlan(group:import('./routeState.mjs').RouteAggregate,logicalId:string,vendors?:import('./vendors.mjs').Vendor[],subscriptions?:import('./subscriptionChannels.mjs').SubscriptionAccount[],health?:Record<string,number>):RouteRequestParams[]
+export function aggregateNodeIssues(group:import('./routeState.mjs').RouteAggregate,logicalId:string,vendors?:import('./vendors.mjs').Vendor[],subscriptions?:import('./subscriptionChannels.mjs').SubscriptionAccount[]):{label:string;reason:string}[]
+export function aggregateUnavailableText(group:import('./routeState.mjs').RouteAggregate,logicalId:string,vendors?:import('./vendors.mjs').Vendor[],subscriptions?:import('./subscriptionChannels.mjs').SubscriptionAccount[]):string

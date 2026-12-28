@@ -9,6 +9,3 @@ export declare function buildSubscriptionModels(
   available: unknown,
   picked?: string[] | null,
 ): { id: string; name: string; selected: boolean; source: string }[]
-export declare function applySubscriptionModels(vendors: unknown, vendorId: string, models: unknown): any[]
-export declare function clearSubscriptionModels(vendors: unknown, vendorId: string): any[]
-export declare function pickedModelIds(vendor: unknown): string[]

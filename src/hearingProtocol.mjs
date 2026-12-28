@@ -1,5 +1,5 @@
 import {friendlyHttpError,readHttpErrorDetail} from './chatHttpError.mjs'
-import { modelListUrl, orderedKeys, providerProtocolOf } from './vendors.mjs'
+import { modelListUrl, orderedKeys, providerProtocolOf, isRetryableKeyStatus } from './vendors.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
 
 export const DEFAULT_HEARING_PATH = 'audio/transcriptions'
@@ -30,7 +30,7 @@ const speechRecognitionId = /whisper|transcribe|transcript|speech[-_ ]?to[-_ ]?t
 
 export function hearingModelPresets(vendor) {
   if (!vendor) return []
-  const listed = (vendor.models || []).filter(model => !model.hidden && speechRecognitionId.test(model.id)).map(model => ({value:model.id,label:model.name || model.id}))
+  const listed = vendor.hidden ? [] : (vendor.models || []).filter(model => model.selected !== false && !model.hidden && speechRecognitionId.test(model.id)).map(model => ({value:model.id,label:model.name || model.id}))
   const protocol = providerProtocolOf(vendor)
   const compatible = protocol !== 'anthropic' && protocol !== 'gemini'
   let host = ''
@@ -66,8 +66,10 @@ export async function recognizeAudio({ vendor, config, file, signal, onAttempt, 
   signal?.throwIfAborted()
   if (!file || !file.size || file.size > 25 * 1024 * 1024) throw new Error('请选择不超过25 MB的非空音频')
   const url = hearingUrl(vendor,config.path)
-  const key = orderedKeys(vendor.keys).find(k => k.value)?.value
-  if (!key) throw new Error('请先配置识别供应商的 API Key')
+  if (vendor.hidden) throw new Error('这家供应商已隐藏，听觉不用它')
+  const keys = [...new Set(orderedKeys(vendor.keys).map(k => k.value).filter(Boolean))]
+  if (!keys.length) throw new Error('请先配置识别供应商的 API Key')
+  const key = keys[0]
   if (config.mode === 'understand') throw new Error('音频理解模式已退役，请在听觉设置改用转写模式')
   if (config.mode !== 'transcribe') throw new Error('不支持的听觉模式')
   let options
@@ -95,11 +97,15 @@ export async function recognizeAudio({ vendor, config, file, signal, onAttempt, 
   signal?.addEventListener('abort',cancel,{once:true})
   try {
     onAttempt?.()
-    const response = await fetchImpl(url.href,{...options,signal:controller.signal,timeoutMs})
-    controller.signal.throwIfAborted()
-    if (!response.ok) {
+    let response=null
+    // 多 Key 统一顺序（并12）：备用先用、主号兜底，额度/鉴权/限流换下一把。
+    for(let i=0;i<keys.length;i++){
+      response = await fetchImpl(url.href,{...options,headers:{...options.headers,Authorization:'Bearer '+keys[i]},signal:controller.signal,timeoutMs})
+      controller.signal.throwIfAborted()
+      if (response.ok) break
       const status = response.status
       const detail = await readHttpErrorDetail(response)
+      if(i+1<keys.length&&isRetryableKeyStatus(status))continue
       throw Object.assign(new Error(friendlyHttpError(status,detail,{label:'识别接口',includeHint:false})),{status})
     }
     let data

@@ -95,7 +95,7 @@ type ImageCandidate={vendor:Vendor;key:string;account:any;model:string;url:strin
 // 聊天请求路径。独立配置才有手填路径。原生 Gemini/Claude 不是该图片协议。
 function imageCompatibleVendor(vendor:Vendor){
   const protocol=providerProtocolOf(vendor)
-  return vendor.enabled!==false&&!vendor.subscription&&!vendor.subscriptionChannel&&!vendor.subscriptionAccountId
+  return vendor.enabled!==false&&vendor.hidden!==true&&!vendor.subscription&&!vendor.subscriptionChannel&&!vendor.subscriptionAccountId
     &&protocol!=='gemini'&&protocol!=='anthropic'
 }
 function imageModelAllowed(vendor:Vendor,model:string){
@@ -108,10 +108,7 @@ function imageModelAllowed(vendor:Vendor,model:string){
   return /(?:gemini[^/]*[-_.]image(?:$|[-_.])|grok-imagine-image|qwen-image|cogview|hunyuan-image|wanx|recraft|ideogram)/i.test(model)
 }
 function selectedImageModels(vendor:Vendor){
-  return (vendor.models||[]).filter(model=>model.selected&&imageModelAllowed(vendor,model.id))
-}
-function vendorImageKey(vendor:Vendor,keyId=''){
-  return (keyId?vendor.keys?.find(key=>key.id===keyId&&key.value):orderedKeys(vendor.keys).find(key=>key.value))?.value
+  return (vendor.models||[]).filter(model=>model.selected&&!model.hidden&&imageModelAllowed(vendor,model.id))
 }
 function imageVendorNodes(config:ChatImageConfig,sources:Sources){
   const group=sources.aggregates?.find(row=>row.id===config.aggregateId)
@@ -121,9 +118,12 @@ function imageVendorNodes(config:ChatImageConfig,sources:Sources){
     if(node.enabled===false)continue
     const vendor=sources.vendors.find(v=>v.id===node.vendorId&&imageCompatibleVendor(v))
     if(!vendor)continue
-    const key=vendorImageKey(vendor,node.keyId)
     const url=imageEndpoint(vendor,DEFAULT_CONFIG.path)
-    if(key&&url&&!/[\r\n]/.test(key)&&!found.some(row=>row.vendor.id===vendor.id&&row.key===key))found.push({vendor,key,url})
+    // 多 Key 统一顺序（并12）：节点选了哪把哪把先，其余备用→主号兜底。
+    const ordered=orderedKeys(vendor.keys).filter(item=>item.value&&!/[\r\n]/.test(item.value))
+    const picked=node.keyId?ordered.find(item=>item.id===node.keyId):undefined
+    const queue=picked?[picked,...ordered.filter(item=>item.id!==picked.id)]:ordered
+    for(const item of queue){if(url&&!found.some(row=>row.vendor.id===vendor.id&&row.key===item.value))found.push({vendor,key:item.value,url})}
   }
   return found
 }

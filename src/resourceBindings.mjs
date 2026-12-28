@@ -68,7 +68,7 @@ export function resolveModelConfig(profileId, profiles, fallback, vendors = []) 
   if (!found && profileId?.startsWith('vendor:')) {
     for (const vendor of vendors) {
       const prefix = 'vendor:' + vendor.id + ':'
-      if (vendor.enabled === false || !profileId.startsWith(prefix)) continue
+      if (vendor.enabled === false || vendor.hidden || vendor.usage === 'function' || !profileId.startsWith(prefix)) continue
       const id = profileId.slice(prefix.length)
       if (vendor.models.some(model => model.id === id && !model.selected && model.pausedSelection === true)) {
         return { endpoint: vendor.endpoint, model: id, vendor: vendor.name, vendorId: vendor.id }
@@ -105,4 +105,16 @@ export function toggleWorldEntryBinding(entries, person, entryId, checked) {
         : bound.filter((x) => x !== person),
     }
   })
+}
+
+// 旧三件套回退明示（并13）：绑定失效悄悄用旧 modelConfig/旧 Key
+// 是最难查的「删了还在烧」。返回一句人话或空串，调用方显示/记诊断。
+export function legacyFallbackNotice({ profileId = '', profiles = [], keyId = '', vendors = [], fallback = null, fallbackKey = '' } = {}) {
+  const notes = []
+  const found = normalizeProfiles(profiles).find(p => p.id === profileId)
+  if (profileId && (!found || !found.model.trim()) && (fallback?.endpoint || fallback?.model))
+    notes.push('绑定的模型已不存在，本轮用了旧配置「' + (fallback.model || fallback.endpoint) + '」')
+  if (keyId && !(vendors || []).some(v => v.keys?.some(k => k.id === keyId)) && String(fallbackKey || '').trim())
+    notes.push('绑定的 Key 已不存在，本轮用了旧的按助手 Key')
+  return notes.join('；')
 }

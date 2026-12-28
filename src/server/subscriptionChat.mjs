@@ -2,6 +2,7 @@ import {createSubscriptionUsage,mergeSubscriptionUsage,finalizeSubscriptionUsage
 import {upstreamErrorBody,readHttpErrorDetail} from '../chatHttpError.mjs'
 import {CODEX_CLIENT_USER_AGENT} from '../codexClientVersion.mjs'
 import {STREAM_MAX_DELTA_CHARS,assertToolArgsWithinCap} from '../chatSendState.mjs'
+import {applySpecExtras} from '../modelSpecs.mjs'
 // 订阅账号聊天协议适配：ChatGPT(Codex Responses) / Claude(Messages) / Grok(xAI Responses)。
 // 前端仍按 OpenAI Chat Completions 发请求，这里做「请求转换 + 流式事件转回 Chat Completions」。
 // 请求保留文本、用户图片和客户端工具调用；转换失败时显式报错。
@@ -488,16 +489,19 @@ export function subscriptionProtocolConfig(protocol, token, accountId) {
  * 执行一次订阅聊天。streaming 时直接写 res 的 SSE；非流式返回 json。
  * 返回 { status, streamed, json?, error? }。
  */
-export async function handleSubscriptionChat({ protocol, token, accountId = '', body, res, signal, fetchImpl = fetch }) {
+export async function handleSubscriptionChat({ protocol, token, accountId = '', body, res, signal, fetchImpl = fetch, specExtras }) {
   if (!isSubscriptionProtocol(protocol)) return { status: 400, error: '未知的订阅聊天协议' }
   if (!token) return { status: 400, error: '订阅令牌为空，请重新登录' }
   const config = subscriptionProtocolConfig(protocol, token, accountId)
-  const request = config.build(body || {})
+  const request = specExtras
+    ? applySpecExtras(config.build(body || {}), specExtras, protocol === 'anthropic' ? 'anthropic' : 'responses')
+    : config.build(body || {})
+  const requestHeaders = specExtras ? { ...config.headers, ...(specExtras.headers || {}) } : config.headers
   const streaming = body?.stream !== false
   let upstream
   try {
     upstream = await fetchImpl(config.url, {
-      method: 'POST', headers: config.headers, body: JSON.stringify(request),
+      method: 'POST', headers: requestHeaders, body: JSON.stringify(request),
       redirect: 'error', signal,
     })
   } catch (error) {

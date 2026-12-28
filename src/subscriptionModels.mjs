@@ -69,28 +69,3 @@ export function buildSubscriptionModels(existing, available, picked) {
   const manualIds = new Set(manual.map(m => m.id))
   return [...injected.filter(m => !manualIds.has(m.id)), ...manual]
 }
-
-// 把模型清单写回某个供应商，并打上订阅标记（模型面板据此显示「订阅」）。
-export function applySubscriptionModels(vendors, vendorId, models) {
-  const id = str(vendorId)
-  const list = Array.isArray(vendors) ? vendors : []
-  return list.map((v) => v && v.id === id
-    ? { ...v, subscription: true, models: Array.isArray(models) ? models : [] }
-    : v)
-}
-
-// 退出登录：只清订阅注入的模型，用户自己加的模型与其它供应商原样保留。
-export function clearSubscriptionModels(vendors, vendorId) {
-  const id = str(vendorId)
-  return (Array.isArray(vendors) ? vendors : []).map((v) => v && v.id === id
-    ? { ...v, models: (Array.isArray(v.models) ? v.models : []).filter((m) => m?.source !== 'subscription') }
-    : v)
-}
-
-// 统计某供应商当前已勾选进模型池的模型数。
-export function pickedModelIds(vendor) {
-  return (Array.isArray(vendor?.models) ? vendor.models : [])
-    .filter((m) => m && m.selected)
-    .map((m) => str(m.id))
-    .filter(Boolean)
-}

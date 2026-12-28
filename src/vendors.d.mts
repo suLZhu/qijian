@@ -44,7 +44,6 @@ export declare function normalizeAntigravityToken(raw:unknown):string
 export declare function normalizeApiPath(raw?: string): string
 export declare function chatRequestUrl(vendor: Partial<Vendor> | null | undefined): string
 export declare function modelListUrl(vendor: Partial<Vendor> | null | undefined): string
-export declare function groupModels(ids: unknown): { id: string; label: string; models: string[] }[]
 export declare function vendorAllowsChat(vendor: Partial<Vendor> | null | undefined): boolean
 export declare function normalizeVendors(raw: unknown): Vendor[]
 export declare function vendorModelProfileId(vendorId: string, modelId: string): string
@@ -54,10 +53,12 @@ export declare function syncVendorProfiles(vendors: unknown, profiles: unknown):
   inputPrice: string; outputPrice: string; cachedInputPrice: string; usdToCny: string
 }[]
 export declare function allVendorKeys(vendors: unknown): VendorKeyOption[]
-export declare function resolveVendorKey(vendors: unknown, keyId: string): string
 export declare function resolveKeyCandidates(vendors: unknown, keyId: string, fallbackKey?: string, vendorId?: string): string[]
 export declare function isRetryableKeyStatus(status: number): boolean
 export declare function readKeyCandidates(body: unknown): string[]
-export declare function blankVendor(name?: string, endpoint?: string): Vendor
+export declare function vendorAllowsFunction(vendor: Partial<Vendor> | null | undefined): boolean
+export declare function vendorModelUsable(vendor: Partial<Vendor> | null | undefined, modelId: string): boolean
+export declare const KEY_ORDER_NOTE: string
+export declare function validateVendorDraft(input?: {name?:string;endpoint?:string;key?:string;vendors?:Vendor[];excludeId?:string}): {errors:string[];warnings:string[];name:string;endpoint:string}
 
 export declare function resolveChatAccess(vendors: Vendor[], subscriptions: import('./subscriptionChannels.mjs').SubscriptionAccount[], vendorId: string, keyId: string, fallbackKey: string): { apiKeys: string[]; protocol: string; accountId: string; error?: string }

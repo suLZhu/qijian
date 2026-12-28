@@ -37,7 +37,7 @@ export function HearingSettings({vendors,person}:{vendors:Vendor[];person:string
 }
 
 function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
-  const available=vendors.filter(v=>v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
+  const available=vendors.filter(v=>v.enabled!==false&&!v.hidden&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
   const [cfg,setCfg]=useState(()=>initialConfig(person))
   const [notice,setNotice]=useState('')
   const [testing,setTesting]=useState(false)

@@ -51,3 +51,6 @@ export declare function synthesizeConfiguredSpeech(options:{
   timeoutMs?:number
 }):Promise<{audio:Blob;text:string;model:string;vendorId:string;vendor:string;sourceType:string;endpoint:string}>
 export declare function generatedVoiceFile(audio: Blob): Promise<File>
+export declare function speechVendorUsable(vendor: Vendor | null | undefined): boolean
+export declare function speechModelOptions(vendor: Vendor | null | undefined): {value:string;label:string}[]
+export declare function hasConfiguredSpeech(assistantId: string, vendors?: Vendor[], storage?: Storage): boolean

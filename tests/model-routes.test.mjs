@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  logicalModelId, blankRoute, normalizeRoute, normalizeRoutes, sanitizeRoutes,
+  logicalModelId, blankRoute, normalizeRoute, normalizeRoutes,
   routesForModel, setPrimaryRoute, planRouteOrder, routeRequestParams, buildRoutePlan,
-  blankPricing, blankStats, MAX_ROUTE_ATTEMPTS, MAX_ROUTES_PER_MODEL,
+  MAX_ROUTE_ATTEMPTS, MAX_ROUTES_PER_MODEL,
 } from '../src/modelRoutes.mjs'
 
 const route = (id, patch = {}) => blankRoute('gemini-2.5-pro', { id, label: id, ...patch })
@@ -15,7 +15,7 @@ test('逻辑模型 id：大小写 / 路径前缀归一，但不会把不同模�
   assert.equal(logicalModelId(''), '')
 })
 
-test('线路配置：字段清洗、计费与统计扩展点都有默认值', () => {
+test('线路配置：字段清洗，不再带从未写过的计费/统计字段', () => {
   const r = normalizeRoute({
     id: 'r1', logicalId: 'Gemini-2.5-Pro', label: '  线路 A  ',
     baseUrl: 'https://a.example.com/v1', model: 'gemini-2.5-pro',
@@ -26,12 +26,8 @@ test('线路配置：字段清洗、计费与统计扩展点都有默认值', ()
   assert.equal(r.source, 'api')
   assert.equal(r.enabled, true)
   assert.equal(r.primary, false)
-  assert.deepEqual(r.pricing, blankPricing())
-  assert.deepEqual(r.stats, blankStats())
-  assert.equal(r.pricing.inputPerM, 0, '按 token 单价字段留好，本阶段不算成本')
-  assert.equal(r.pricing.rechargeDiscount, 1)
-  assert.equal(r.pricing.promoExpiresAt, '')
-  assert.equal(r.stats.avgLatencyMs, 0)
+  assert.equal(r.pricing, undefined)
+  assert.equal(r.stats, undefined)
 })
 
 test('线路配置：脏数据、重复 id 与单模型上限', () => {
@@ -45,14 +41,6 @@ test('线路配置：脏数据、重复 id 与单模型上限', () => {
   assert.equal(list.filter(r => r.logicalId === 'gemini-2.5-pro').length, MAX_ROUTES_PER_MODEL)
   assert.equal(list.filter(r => r.id === 'other').length, 1)
   assert.equal(normalizeRoute({ id: 'bad\x01id', logicalId: 'gpt-4o' }), null)
-})
-
-test('安全：内联 API Key 只在本机，导出/快照用的线路一律剥掉', () => {
-  const list = [route('r1', { apiKey: 'sk-secret' }), route('r2', { keyId: 'key-1' })]
-  const safe = sanitizeRoutes(list)
-  assert.equal(safe[0].apiKey, undefined)
-  assert.equal(safe[1].keyId, 'key-1', 'keyId 只是引用，不含明文')
-  assert.equal(list[0].apiKey, 'sk-secret', '原对象不被就地修改')
 })
 
 test('主线路：同一逻辑模型下最多一条，且只影响该模型', () => {

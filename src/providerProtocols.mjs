@@ -1,6 +1,7 @@
 import { convertAnthropicStream, convertResponsesStream, toResponsesRequest, toAnthropicRequest, imageDataParts, sseEvents } from './server/subscriptionChat.mjs'
 import { mappedChatResponse } from './subscriptionChatResponse.mjs'
 import {STREAM_MAX_DELTA_CHARS} from './chatSendState.mjs'
+import {applySpecExtras} from './modelSpecs.mjs'
 
 // Responses 保持原始图像与工具调用，不支持的内容必须报错，不能悄悄丢弃。
 export function buildResponsesRequest(body) {
@@ -112,10 +113,13 @@ export function geminiUrl(base,model){
   const id=String(model||'').replace(/^models\//,'');if(!/^[A-Za-z0-9._-]+$/.test(id))throw new Error('Gemini 模型 ID 无效')
   const path=url.pathname.replace(/\/+$/,'').replace(/\/models$/i,'');url.pathname=path+'/models/'+encodeURIComponent(id)+':streamGenerateContent';url.searchParams.set('alt','sse');return url.href
 }
-export function providerChatResponse({protocol,endpoint,apiKey,body},init,fetchImpl) {
+export function providerChatResponse({protocol,endpoint,apiKey,body,specExtras},init,fetchImpl) {
   if(!['responses','anthropic','gemini'].includes(protocol)) return Promise.resolve(Response.json({error:'供应商协议不受支持'},{status:400}))
   let url
   try{url=protocol==='responses'?responsesUrl(endpoint):protocol==='anthropic'?anthropicUrl(endpoint):geminiUrl(endpoint,body?.model)}catch(error){return Promise.resolve(Response.json({error:error.message},{status:400}))}
-  const headers=protocol==='anthropic'?{'Content-Type':'application/json','x-api-key':apiKey,'anthropic-version':'2023-06-01',Accept:'text/event-stream'}:protocol==='gemini'?{'Content-Type':'application/json','x-goog-api-key':apiKey,Accept:'text/event-stream'}:{'Content-Type':'application/json',Authorization:'Bearer '+apiKey,Accept:'text/event-stream'}
-  return mappedChatResponse({body},init,fetchImpl,{url,errorLabel:'供应商',headers,build:protocol==='anthropic'?buildAnthropicRequest:protocol==='gemini'?buildGeminiRequest:buildResponsesRequest,convert:protocol==='anthropic'?convertAnthropicStream:protocol==='gemini'?convertGeminiStream:convertResponsesStream})
+  const headers={...(protocol==='anthropic'?{'Content-Type':'application/json','x-api-key':apiKey,'anthropic-version':'2023-06-01',Accept:'text/event-stream'}:protocol==='gemini'?{'Content-Type':'application/json','x-goog-api-key':apiKey,Accept:'text/event-stream'}:{'Content-Type':'application/json',Authorization:'Bearer '+apiKey,Accept:'text/event-stream'}),...(specExtras?.headers||{})}
+  const buildBase=protocol==='anthropic'?buildAnthropicRequest:protocol==='gemini'?buildGeminiRequest:buildResponsesRequest
+  // 规格 Headers/Body/内置工具真进请求（补20），按协议翻译。
+  const build=specExtras?(input)=>applySpecExtras(buildBase(input),specExtras,protocol):buildBase
+  return mappedChatResponse({body},init,fetchImpl,{url,errorLabel:'供应商',headers,build,convert:protocol==='anthropic'?convertAnthropicStream:protocol==='gemini'?convertGeminiStream:convertResponsesStream})
 }

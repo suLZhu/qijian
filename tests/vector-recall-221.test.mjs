@@ -9,7 +9,7 @@ import {
 import { createHistoryIndex } from '../src/historyIndex.mjs'
 
 const siliconVendor = { id: 'siliconflow', name: '硅基流动', endpoint: 'https://api.siliconflow.cn/v1', keys: [{ value: 'sk-test' }], models: [] }
-const target = resolveVectorTarget({ vendors: [siliconVendor], config: { enabled: true } }).target
+const target = resolveVectorTarget({ vendors: [siliconVendor], config: { enabled: true, rerank: true } }).target
 const okJson = body => ({ ok: true, status: 200, json: async () => body, text: async () => '' })
 
 test('221 向量目标：默认关（隐私需主动开）、无 Key 自动关、单独 Key 优先、复用硅基流动', () => {

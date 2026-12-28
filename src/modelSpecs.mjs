@@ -261,10 +261,15 @@ export function withModelSpec(vendor, modelId, spec) {
   if (!vendor || !id) return vendor
   const overrides = { ...(vendor.modelOverrides && typeof vendor.modelOverrides === 'object' ? vendor.modelOverrides : {}) }
   const clean = normalizeModelSpec(spec)
-  // 和推断完全一样时删掉覆盖，保持数据干净、也方便以后改进推断规则。
+  // 只存和推断不一样的字段（补20）：保存不再把推断值整份写成覆盖，
+  // 以后推断规则更新，没改过的字段跟得上；全一样就删覆盖。
   const inferred = inferModelSpec(id)
-  if (JSON.stringify(clean) === JSON.stringify(inferred)) delete overrides[id]
-  else overrides[id] = clean
+  const diff = {}
+  for (const key of Object.keys(clean)) {
+    if (JSON.stringify(clean[key]) !== JSON.stringify(inferred[key])) diff[key] = clean[key]
+  }
+  if (!Object.keys(diff).length) delete overrides[id]
+  else overrides[id] = diff
   return { ...vendor, modelOverrides: overrides }
 }
 
@@ -315,4 +320,104 @@ export function specSummary(spec) {
 // 模型面板/规格页共用的「显示名」：用户填了就用用户的，否则用模型 ID 的最后一段。
 export function modelDisplayName(modelId, spec) {
   return str(spec?.displayName) || str(modelId)
+}
+
+// ── 规格真进请求（补20/拍板2）────────────────────────────────────────
+// 自定义 Headers/Body/内置工具保存了就必须出现在真实请求里。
+// Headers 不许覆盖鉴权与传输头（那会把 Key 发错地方）；Body 不许
+// 覆盖 model/messages/stream 等核心字段，其余用户填的赢。
+const BLOCKED_HEADERS = new Set(['authorization','x-api-key','x-goog-api-key','cookie','host','content-length','content-type','connection','transfer-encoding'])
+const PROTECTED_BODY_KEYS = new Set(['model','messages','stream','input','instructions','contents','system','systemInstruction'])
+export function sanitizeSpecHeaders(raw) {
+  const out = {}
+  const entries = Array.isArray(raw) ? raw.map(p => [p?.key, p?.value]) : Object.entries(raw && typeof raw === 'object' ? raw : {})
+  for (const [k, v] of entries) {
+    const key = str(k)
+    if (!key || BLOCKED_HEADERS.has(key.toLowerCase()) || /[\r\n:]/.test(key)) continue
+    const value = String(v ?? '')
+    if (/[\r\n]/.test(value)) continue
+    out[key] = value.slice(0, 2000)
+  }
+  return out
+}
+function parseBodyValue(value) {
+  const text = str(value)
+  if (text === 'true') return true
+  if (text === 'false') return false
+  if (text === 'null') return null
+  if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text)
+  if (/^[[{"]/.test(text)) { try { return JSON.parse(text) } catch { return value } }
+  return value
+}
+export function specBodyPatch(raw) {
+  const out = {}
+  const entries = Array.isArray(raw) ? raw.map(p => [p?.key, p?.value]) : Object.entries(raw && typeof raw === 'object' ? raw : {})
+  for (const [k, v] of entries) {
+    const key = str(k)
+    if (!key || PROTECTED_BODY_KEYS.has(key) || ['__proto__','constructor','prototype'].includes(key)) continue
+    out[key] = Array.isArray(raw) ? parseBodyValue(v) : v
+  }
+  return out
+}
+// 从供应商覆盖表取某模型的请求 extras；没改过就是空，不发任何多余字段。
+export function specRequestExtras(vendor, modelId) {
+  const spec = specForModel(vendor, modelId)
+  const headers = sanitizeSpecHeaders(spec.headers)
+  const body = specBodyPatch(spec.body)
+  const builtinTools = {
+    search: spec.builtinTools?.search === true,
+    urlContext: spec.builtinTools?.urlContext === true,
+    imageGeneration: spec.builtinTools?.imageGeneration === true,
+  }
+  if (!Object.keys(headers).length && !Object.keys(body).length && !Object.values(builtinTools).some(Boolean)) return null
+  return { headers, body, builtinTools }
+}
+export function normalizeSpecExtras(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const headers = sanitizeSpecHeaders(raw.headers)
+  const body = specBodyPatch(raw.body)
+  const bt = raw.builtinTools && typeof raw.builtinTools === 'object' ? raw.builtinTools : {}
+  const builtinTools = { search: bt.search === true, urlContext: bt.urlContext === true, imageGeneration: bt.imageGeneration === true }
+  if (!Object.keys(headers).length && !Object.keys(body).length && !Object.values(builtinTools).some(Boolean)) return null
+  return { headers, body, builtinTools }
+}
+// 把 extras 落到已组装好的请求体上，按协议翻译内置工具：
+// responses: web_search/image_generation 工具；anthropic: web_search/web_fetch
+// 服务端工具；gemini: google_search/url_context + 图片输出模态；
+// openai 兼容: tools 里放同名内置工具条目（网关认哪种由它决定，
+// 用户显式开启才发）。返回新对象，不改原 body。
+export function applySpecExtras(body, extras, protocol = 'openai') {
+  const clean = normalizeSpecExtras(extras)
+  const out = { ...(body && typeof body === 'object' ? body : {}) }
+  if (!clean) return out
+  for (const [k, v] of Object.entries(clean.body)) out[k] = v
+  const bt = clean.builtinTools
+  const tools = Array.isArray(out.tools) ? [...out.tools] : []
+  const has = (pred) => tools.some(pred)
+  if (protocol === 'responses' || protocol === 'grok' || protocol === 'codex') {
+    if (bt.search && !has(t => t?.type === 'web_search')) tools.push({ type: 'web_search' })
+    if (bt.imageGeneration && !has(t => t?.type === 'image_generation')) tools.push({ type: 'image_generation' })
+    // Responses 没有单独的 URL 上下文工具，web_search 本身能读网页。
+    if (bt.urlContext && !bt.search && !has(t => t?.type === 'web_search')) tools.push({ type: 'web_search' })
+  } else if (protocol === 'anthropic') {
+    if (bt.search && !has(t => t?.name === 'web_search')) tools.push({ type: 'web_search_20250305', name: 'web_search' })
+    if (bt.urlContext && !has(t => t?.name === 'web_fetch')) tools.push({ type: 'web_fetch_20250910', name: 'web_fetch' })
+    // Anthropic 没有内置生图工具，不硬塞会 400 的条目。
+  } else if (protocol === 'gemini') {
+    if (bt.search && !has(t => t?.google_search || t?.googleSearch)) tools.push({ google_search: {} })
+    if (bt.urlContext && !has(t => t?.url_context || t?.urlContext)) tools.push({ url_context: {} })
+    if (bt.imageGeneration) {
+      const gen = { ...(out.generationConfig || {}) }
+      const modalities = new Set(Array.isArray(gen.responseModalities) ? gen.responseModalities : ['TEXT'])
+      modalities.add('IMAGE')
+      gen.responseModalities = [...modalities]
+      out.generationConfig = gen
+    }
+  } else {
+    if (bt.search && !has(t => t?.type === 'web_search')) tools.push({ type: 'web_search' })
+    if (bt.urlContext && !has(t => t?.type === 'url_context')) tools.push({ type: 'url_context' })
+    if (bt.imageGeneration && !has(t => t?.type === 'image_generation')) tools.push({ type: 'image_generation' })
+  }
+  if (tools.length) out.tools = tools
+  return out
 }

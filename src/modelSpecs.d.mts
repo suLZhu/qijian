@@ -63,3 +63,9 @@ export declare function specBadges(spec: unknown): SpecBadge[]
 export declare function formatTokens(n: unknown): string
 export declare function specSummary(spec: unknown): string
 export declare function modelDisplayName(modelId: string, spec: unknown): string
+export type SpecExtras = { headers: Record<string,string>; body: Record<string,unknown>; builtinTools: {search:boolean;urlContext:boolean;imageGeneration:boolean} }
+export declare function sanitizeSpecHeaders(raw: unknown): Record<string,string>
+export declare function specBodyPatch(raw: unknown): Record<string,unknown>
+export declare function specRequestExtras(vendor: unknown, modelId: string): SpecExtras | null
+export declare function normalizeSpecExtras(raw: unknown): SpecExtras | null
+export declare function applySpecExtras(body: Record<string,unknown>, extras: unknown, protocol?: string): Record<string,unknown>

@@ -36,32 +36,8 @@ export const SUBSCRIPTION_CHANNELS = [
   },
 ]
 
-export const SUBSCRIPTION_QUICK_TERMS = ['GPT', 'Claude', 'Grok', 'Gemini']
-
 export function channelById(id) {
   return SUBSCRIPTION_CHANNELS.find((c) => c.id === str(id))
-}
-
-// 支持空格分词的 AND 匹配；命中 id / 别名给高分，命中说明文字给低分。
-export function searchSubscriptionChannels(query = '', limit = SUBSCRIPTION_CHANNELS.length) {
-  const q = str(query).toLowerCase()
-  if (!q) return SUBSCRIPTION_CHANNELS.slice(0, limit)
-  const terms = q.split(/\s+/).filter(Boolean)
-  const scored = []
-  for (const ch of SUBSCRIPTION_CHANNELS) {
-    const exact = [ch.id, ...(ch.aliases || [])].map((x) => x.toLowerCase())
-    const hay = [ch.id, ch.name, ch.category, ch.hint, ...(ch.aliases || [])].join(' ').toLowerCase()
-    let score = 0
-    let hit = true
-    for (const t of terms) {
-      if (exact.includes(t)) score += 10
-      else if (exact.some((a) => a.startsWith(t))) score += 6
-      else if (hay.includes(t)) score += 2
-      else { hit = false; break }
-    }
-    if (hit) scored.push({ ch, score })
-  }
-  return scored.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.ch)
 }
 
 // 本机存储归一化：非法条目丢弃、字段补默认值、id 去重、模型清单限长。
@@ -151,4 +127,17 @@ export function blankSubscription(channel) {
     pickedModels: [],
     manualModels: [],
   }
+}
+
+// 修32：过期要明说。token 过期且没 refreshToken = 需重新登录；
+// 有 refreshToken = 待续期（下次用时自动续）；没过期记录按已登录。
+export function subscriptionLoginState(account, now = Date.now()) {
+  if (!account?.loggedIn) return { state: 'unauthorized', label: '未授权' }
+  const raw = account.tokenExpiresAt
+  const expires = typeof raw === 'number' ? raw : raw ? Date.parse(raw) : NaN
+  if (Number.isFinite(expires) && expires <= now)
+    return account.refreshToken
+      ? { state: 'refresh-pending', label: '令牌待续期' }
+      : { state: 'expired', label: '需重新登录' }
+  return { state: 'logged-in', label: '已登录' }
 }

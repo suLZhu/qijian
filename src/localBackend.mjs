@@ -38,6 +38,7 @@ import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { inMemoryPartition } from './memorySchema.mjs'
 import { injectTimeContext, buildTimeContext } from './timeContext.mjs'
 import { readKeyCandidates, isRetryableKeyStatus } from './vendors.mjs'
+import { applySpecExtras, normalizeSpecExtras } from './modelSpecs.mjs'
 import { subscriptionOperations } from './subscriptionOperations.mjs'
 import { fetchProviderModels } from './providerModels.mjs'
 import { runRouteChat } from './chatRouteRunner.mjs'
@@ -703,7 +704,7 @@ async function handleChat(init) {
     return subscriptionChatResponse(b, init, subscriptionModelFetch)
   }
   if (Array.isArray(b.routes) && b.routes.length) return handleRouteChat(b, init)
-  if (b.providerProtocol) return handleRouteChat({...b,routes:[{routeId:'provider',label:'供应商',source:'api',endpoint:b.endpoint,chatUrl:b.chatUrl,providerProtocol:b.providerProtocol,apiKeys:readKeyCandidates(b)}]},init)
+  if (b.providerProtocol) return handleRouteChat({...b,routes:[{routeId:'provider',label:'供应商',source:'api',endpoint:b.endpoint,chatUrl:b.chatUrl,providerProtocol:b.providerProtocol,apiKeys:readKeyCandidates(b),specExtras:normalizeSpecExtras(b.specExtras)}]},init)
   const raw = String(b.endpoint || '').trim().replace(/\/+$/, '')
   if (!raw) return json(400, { error: '请先填写 API 地址' })
   if (!/^https?:\/\//i.test(raw)) return json(400, { error: 'API 地址需以 http:// 或 https:// 开头' })
@@ -723,8 +724,8 @@ async function handleChat(init) {
     try {
       upstream = await fetchModel(target, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKeys[i] },
-        body: JSON.stringify(chatBody),
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKeys[i], ...(normalizeSpecExtras(b.specExtras)?.headers || {}) },
+        body: JSON.stringify(applySpecExtras(chatBody, b.specExtras, 'openai')),
         redirect: 'error',
         signal: init && init.signal,
       })

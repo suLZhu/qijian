@@ -1,5 +1,6 @@
 import {friendlyHttpError,readHttpErrorDetail} from './chatHttpError.mjs'
-import { modelListUrl, orderedKeys } from './vendors.mjs'
+import { modelListUrl, orderedKeys, providerProtocolOf, isRetryableKeyStatus, vendorAllowsFunction } from './vendors.mjs'
+import { specForModel } from './modelSpecs.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
 import { readAssistantVoiceId,writeAssistantVoiceId } from './assistantVoice.mjs'
 import { runWithPipelineTimeout } from './chatSendState.mjs'
@@ -255,17 +256,71 @@ async function postCompatibleSpeech({vendor,config,text,signal,fetchImpl}) {
   const base = (config.source==='independent'||endpoint==='https://api.deepinfra.com/v1/openai')?new URL(endpoint+'/'):new URL('./',modelListUrl({ ...vendor, endpoint, modelsPath: '' }))
   const url = new URL(config.path || 'audio/speech', base)
   if (url.protocol!==base.protocol || url.origin !== base.origin || url.username || url.password) throw new Error('接口路径必须属于所选供应商')
-  const key = orderedKeys(vendor.keys).find(item => item.value)?.value
-  if (!key || /[\r\n]/u.test(key)) throw new Error('请填写有效的语音 API Key')
+  // 多 Key 统一顺序（并12）：备用先用、主号兜底，额度/鉴权/限流换下一把。
+  const keys=[...new Set(orderedKeys(vendor.keys).map(item=>item.value).filter(value=>value&&!/[\r\n]/u.test(value)))]
+  if (!keys.length) throw new Error('请填写有效的语音 API Key')
   const speed=config.speed??1
-  const response = await fetchImpl(url.href, {
-    method: 'POST', redirect:'error',headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model:config.model.trim(), input:text, voice:compatibleVoice(config,vendor),...(url.hostname==='api.groq.com'?{response_format:'wav'}:speed!==1?{speed}:{}) }), signal,
-  })
-  if (!response.ok) throw new Error(friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:'语音接口',includeHint:false}))
-  const audio = await response.blob()
-  if (!audio.size) throw new Error('语音接口没有返回音频')
-  return audio
+  let lastError=null
+  for(let i=0;i<keys.length;i++){
+    let response
+    try{
+      response = await fetchImpl(url.href, {
+        method: 'POST', redirect:'error',headers: { Authorization: 'Bearer ' + keys[i], 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model:config.model.trim(), input:text, voice:compatibleVoice(config,vendor),...(url.hostname==='api.groq.com'?{response_format:'wav'}:speed!==1?{speed}:{}) }), signal,
+      })
+    }catch(error){
+      if(signal?.aborted)throw error
+      lastError=error
+      if(i+1<keys.length)continue
+      throw error
+    }
+    if (!response.ok) {
+      const detail=await readHttpErrorDetail(response)
+      lastError=new Error(friendlyHttpError(response.status,detail,{label:'语音接口',includeHint:false}))
+      if(i+1<keys.length&&isRetryableKeyStatus(response.status))continue
+      throw lastError
+    }
+    const audio = await response.blob()
+    if (!audio.size) throw new Error('语音接口没有返回音频')
+    return audio
+  }
+  throw lastError||new Error('语音接口请求失败')
+}
+
+// 语音模型下拉口径（并15，照生图筛）：已勾选、没隐藏、不是绘图/嵌入，
+// 有明确语音命名的只列那些；原生 Claude/Gemini 协议供应商不进语音。
+export function speechVendorUsable(vendor){
+  if(!vendorAllowsFunction(vendor)||vendor.subscription||vendor.subscriptionAccountId||vendor.subscriptionChannel)return false
+  const protocol=providerProtocolOf(vendor)
+  return protocol!=='anthropic'&&protocol!=='gemini'
+}
+const SPEECH_MODEL_RE=/tts|speech|voice|audio|cosyvoice|fish[-_ ]?speech|eleven|orpheus|kokoro|edge[-_ ]?tts/i
+export function speechModelOptions(vendor){
+  if(!speechVendorUsable(vendor))return []
+  const picked=(vendor.models||[]).filter(model=>model.selected&&!model.hidden
+    &&specForModel(vendor,model.id).type==='chat')
+  const named=picked.filter(model=>SPEECH_MODEL_RE.test(model.id))
+  return (named.length?named:picked).map(model=>({value:model.id,label:model.name&&model.name!==model.id?model.name+' · '+model.id:model.id}))
+}
+// 语音工具真配好才挂（补25，照生图口径）：没配不宣称可用。
+export function hasConfiguredSpeech(assistantId,vendors=[],storage=globalThis.localStorage){
+  try{
+    const {settings:config}=readAssistantSpeechSettings(assistantId,storage)
+    if(config.provider==='elevenlabs'){
+      const key=readAssistantSpeechKey(assistantId,config,storage)
+      const voice=config.profileVoiceId||config.elevenLabs.voiceId
+      return !!key&&/^[A-Za-z0-9_-]{1,128}$/u.test(voice||'')
+    }
+    if(!trimmed(config.model))return false
+    if(config.source==='independent')
+      return !!normalizeSpeechEndpoint(config.endpoint)&&!!readAssistantSpeechKey(assistantId,config,storage)
+    const vendor=(vendors||[]).find(v=>v?.id===config.vendor)
+    if(!speechVendorUsable(vendor))return false
+    if(!orderedKeys(vendor.keys).some(item=>item.value))return false
+    // 目录里有这个模型就必须勾选且没隐藏；老手填配置（目录为空）保留。
+    const entry=(vendor.models||[]).find(model=>model.id===config.model)
+    return !entry||(entry.selected===true&&entry.hidden!==true)
+  }catch{return false}
 }
 
 // P2-6c：语音合成总超时。接口挂死（连接不断、无响应）时此前
@@ -333,7 +388,7 @@ async function synthesizeConfiguredSpeechInner({vendors=[],text:rawText,assistan
   }
   const vendor=config.source==='independent'
     ?{id:'speech-custom',name:'独立语音接口',endpoint:config.endpoint,keys:[{value:getKey(),enabled:true}]}
-    :vendors.find(v=>v?.id===config.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
+    :vendors.find(v=>v?.id===config.vendor&&speechVendorUsable(v))
   const audio=await postCompatibleSpeech({vendor,config:{...config,voice:voiceOverride||config.voice},text,signal,fetchImpl})
   signal?.throwIfAborted()
   return {audio,text,model:config.model,vendorId:vendor.id,vendor:vendor.name||vendor.id,sourceType:config.source==='independent'?'independent':'vendor',endpoint:vendor.endpoint||''}
