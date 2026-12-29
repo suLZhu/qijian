@@ -1,8 +1,9 @@
+import {FrozenChatPage,type FrozenPageData} from './FrozenChatPage'
 import {FishRoundStatus} from './GameHouse'
 import {fishRoundToken,recordFishMessage} from './fishpond.mjs'
 import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
 import {circleConversationId,readCircleRows} from './circleHistory.mjs'
-import {currentGroupChat,largeChatGroupWarmupError,saveGroupChat,GROUP_CHAT_EVENT} from './largeChatStore.mjs'
+import {currentGroupChat,largeChatGroupWarmupError,saveGroupChat,GROUP_CHAT_EVENT,frozenGroupCount,hasFrozenGroupMessage,readFrozenGroupPage} from './largeChatStore.mjs'
 import {messageVersionCount,messageVersionIndex,switchMessageVersion,withNewMessageVersion} from './messageVersions.mjs'
 import {MessageBubbleMenu,type BubbleMenuItem} from './MessageBubbleMenu'
 import {IconCopy,IconEdit,IconFile,IconList,IconQuote,IconRefresh,IconStar,IconStop,IconTrash} from './icons'
@@ -335,6 +336,21 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   // 也只碰这 40 行，不再全历史 DOM+lexer。
   const [historyLimit,setHistoryLimit]=useState(40)
   const [historyPage,setHistoryPage]=useState<{start:number;end:number}|null>(null)
+  const [frozenPage,setFrozenPage]=useState<FrozenPageData|null>(null)
+  const frozenRequest=useRef(0)
+  const frozenCount=frozenGroupCount(toolConversationId)
+  function clearFrozenGroup(){++frozenRequest.current;setFrozenPage(null)}
+  useEffect(()=>{clearFrozenGroup()},[toolConversationId,chatOpen])
+  async function openFrozenGroup(start?:number,messageId?:string){
+    const request=++frozenRequest.current
+    try{
+      const page=await readFrozenGroupPage(toolConversationId,{start,count:40,messageId})
+      if(request!==frozenRequest.current)return
+      if(!page.rows.length){setNotice('没有找到冻结原文');return}
+      scrolling.pause();setFrozenPage(page)
+      if(messageId)window.setTimeout(()=>document.querySelector('[data-message-id="'+CSS.escape(messageId)+'"]')?.scrollIntoView({block:'center'}),120)
+    }catch(error){if(request===frozenRequest.current)setNotice('冻结聊天包读取失败：'+String((error as Error).message||error))}
+  }
   const historyStart=historyPage?Math.min(historyPage.start,Math.max(0,messages.length-1)):Math.max(0,messages.length-historyLimit)
   const historyEnd=historyPage?Math.min(historyPage.end,messages.length):messages.length
   const visibleMessages=messages.slice(historyStart,historyEnd)
@@ -350,11 +366,12 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     if(end===messages.length){setHistoryPage(null);setHistoryLimit(120)}
     else setHistoryPage({start:Math.max(0,end-120),end})
   }
-  function jumpLatestGroup(){if(historyPage){setHistoryPage(null);setHistoryLimit(40)}scrolling.jump()}
+  function jumpLatestGroup(){clearFrozenGroup();if(historyPage){setHistoryPage(null);setHistoryLimit(40)}scrolling.jump()}
   useEffect(()=>{
     if(!jumpRequest)return
     const index=messages.findIndex(row=>row.id===jumpRequest.id)
-    if(index<0){setNotice('原消息已删除或不在当前群聊');onJumpConsumed?.();return}
+    if(index<0){if(hasFrozenGroupMessage(toolConversationId,jumpRequest.id))void openFrozenGroup(undefined,jumpRequest.id);else setNotice('原消息已删除或不在当前群聊');onJumpConsumed?.();return}
+    clearFrozenGroup()
     jumpToGroupMessage(jumpRequest.id,index)
     onJumpConsumed?.()
   },[jumpRequest?.nonce,messages])
@@ -903,7 +920,9 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     <FishRoundStatus conversationId={toolConversationId}/>
     <div className="qj-circle-messages" ref={log} role="log" aria-label="群聊消息" {...scrolling.events}>
       <div className="qj-circle-entries" ref={entries}>
-        {!messages.length&&<p className="qj-circle-chat-empty">打个招呼吧。</p>}
+        {frozenPage?<FrozenChatPage page={frozenPage} group older={()=>void openFrozenGroup(Math.max(0,frozenPage.start-40))} newer={()=>void openFrozenGroup(frozenPage.start+40)} latest={jumpLatestGroup}/>:<>
+        {!messages.length&&!frozenCount&&<p className="qj-circle-chat-empty">打个招呼吧。</p>}
+        {frozenCount>0&&historyStart===0&&<button type="button" className="qj-action qj-circle-load-older" onClick={()=>void openFrozenGroup(Math.max(0,frozenCount-40))}>加载更早消息（冻结 {frozenCount} 条）</button>}
         {historyStart>0&&<button type="button" className="qj-action qj-circle-load-older" onClick={loadOlderGroup}>加载更早消息（还有 {historyStart} 条）</button>}
         {visibleMessages.map((row,i)=>{
           const member=row.authorId===null?me:memberById.get(row.authorId)||{id:'',name:row.authorName}
@@ -1018,7 +1037,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
             </div></div>
           </article>
           :<ChatWaitingIndicator className="qj-circle-typing" label={live.member.name+'正在回复'}/>)}
-        {historyEnd<messages.length&&<button type="button" className="qj-action qj-circle-load-older" onClick={loadNewerGroup}>加载更新消息</button>}
+        {historyEnd<messages.length&&<button type="button" className="qj-action qj-circle-load-older" onClick={loadNewerGroup}>加载更新消息</button>}</>}
       </div>
     </div>
     {groupError&&<small className="qj-circle-chat-error" role="alert">{groupError}</small>}

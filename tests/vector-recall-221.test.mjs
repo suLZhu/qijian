@@ -133,3 +133,13 @@ test('预检按消息 ID 排除本轮提问，不按文本抹掉历史真实同�
  }
 })
 
+
+test('热区权威同步保留已冻结原话向量，只清确实无来源的旧向量',async()=>{
+ const person='archive-vector'
+ const rows=[{key:'hot',kind:'message',person,refId:'m-hot',sessionId:'c',model:'m',hash:'x'},{key:'cold',kind:'message',person,refId:'m-cold',sessionId:'c',model:'m',hash:'x'},{key:'orphan',kind:'message',person,refId:'m-deleted',sessionId:'c',model:'m',hash:'x'}]
+ const deleted=[]
+ const store={getAll:async()=>rows,deleteKeys:async keys=>deleted.push(...keys)}
+ const out=await syncVectorIndex({person,desired:[{key:'hot',kind:'message',person,refId:'m-hot',sessionId:'c',model:'m',text:'hot'}],kinds:['message'],store,authoritative:true,preserveStale:r=>r.refId==='m-cold'})
+ assert.deepEqual(deleted,['orphan'])
+ assert.equal(out.stale,1)
+})

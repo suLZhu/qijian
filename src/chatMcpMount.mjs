@@ -4,6 +4,8 @@ import {resolveMcpToolTimeoutMs} from './chatSendState.mjs'
 const unavailable = {ok:false}
 const MAX_MCP_TOOLS = 64
 const MAX_MCP_TOOL_CHARS = 80000
+const MAX_DISCOVERABLE_TOOLS = 512
+const MAX_DISCOVERABLE_CHARS = 2_000_000
 // 工具目录缓存：远程 MCP 冷启动 initialize+tools/list 常超过单轮超时，
 // 助手就会说看不到工具。绑定与服务目录每轮仍现读（解绑/停用立即生效），
 // 只缓存工具清单 5 分钟；拉取失败时用旧清单兜底而不是整轮无工具。
@@ -11,7 +13,11 @@ const catalogCache=new Map()
 const catalogPending=new Set()
 const CATALOG_TTL_MS=5*60_000
 export function clearChatMcpCatalogCache(){catalogCache.clear()}
-function cacheKey(connection,context){return connection.id+'|'+(context||'private')+'|'+(connection.updated_at||connection.updatedAt||connection.url||connection.name||'')}
+export function invalidateChatMcpCatalog(person,serviceId){
+  const prefix=person+'|'+serviceId+'|'
+  for(const key of catalogCache.keys())if(key.startsWith(prefix))catalogCache.delete(key)
+}
+function cacheKey(connection,context,person){return person+'|'+connection.id+'|'+(context||'private')+'|'+(connection.updated_at||connection.updatedAt||connection.url||connection.name||'')}
 
 // Provider-safe aliases must keep distinct names distinct, even when sanitizing
 // Unicode or clipping a namespace at the provider's 64-character limit.
@@ -19,7 +25,7 @@ function aliasFor(connectionId,name,routes){
   const base=('mcp_'+connectionId.replace(/-/g,'').slice(0,8)+'_'+name).replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,64)
   if(!routes.has(base))return base
   let index=2
-  while(index<=MAX_MCP_TOOLS+1){
+  while(index<=MAX_DISCOVERABLE_TOOLS+1){
     const suffix='_'+index++
     const alias=base.slice(0,64-suffix.length)+suffix
     if(!routes.has(alias))return alias
@@ -45,7 +51,7 @@ function getJson(fetcher,path,init,signal,limit){
   return Promise.race([read,stop]).finally(()=>{clearTimeout(timer);signal?.removeEventListener('abort',cancel)})
 }
 
-export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2500,toolTimeoutMs=3500,matchConnection=()=>true,matchTool=()=>true,context}={}){
+export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2500,toolTimeoutMs=3500,matchConnection=()=>true,matchTool=()=>true,context,discoverable=false}={}){
   const tools=[],routes=new Map()
   const stats={status:'loaded',bound:0,unavailable:0,empty:0,limited:0,mounted:0,timedOutServices:[],retiredServices:[]}
   // Read the same authoritative binding store as the assistant's checkboxes.
@@ -72,7 +78,7 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2
   }
   stats.unavailable=stats.bound-active.size-stats.retiredServices.length
   const loaded=await Promise.all([...active.values()].map(async connection=>{
-    const key=cacheKey(connection,context),cached=catalogCache.get(key)
+    const key=cacheKey(connection,context,person),cached=catalogCache.get(key)
     let rawTools=cached&&Date.now()-cached.at<CATALOG_TTL_MS?cached.tools:null
     if(!rawTools){
       const list=await getJson(fetcher,'/api/mcp/'+encodeURIComponent(connection.id)+'/tools',
@@ -105,17 +111,18 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2
     for(const {connection,available} of entries){
       const tool=available[n]
       if(!tool)continue
-      if(tools.length>=MAX_MCP_TOOLS){stats.limited++;continue}
+      if(tools.length>=(discoverable?MAX_DISCOVERABLE_TOOLS:MAX_MCP_TOOLS)){stats.limited++;continue}
       const safeName=aliasFor(connection.id,tool.name,routes)
       const connectionName=typeof connection.name==='string'?connection.name:'MCP'
       const description=typeof tool.description==='string'?tool.description:''
       try{
+        if(discoverable&&tool.inputSchema?.type!=='object'){stats.limited++;continue}
         const rawSchema=tool.inputSchema?.type==='object'?tool.inputSchema:{type:'object',properties:{},additionalProperties:true}
-        const parameters=compactToolSchemaPreserving(repairKnownToolSchema(tool.name,rawSchema),5000)
+        const parameters=discoverable?repairKnownToolSchema(tool.name,rawSchema):compactToolSchemaPreserving(repairKnownToolSchema(tool.name,rawSchema),5000)
         const cleanDescription=summarizeToolDescription(description,{mountedNames,toolName:tool.name})
         const toolDef={type:'function',function:{name:safeName,description:('MCP 服务：'+connectionName+'；工具：'+tool.name+'。'+cleanDescription).slice(0,1100),parameters}}
         const size=JSON.stringify(toolDef).length
-        if(cost+size>MAX_MCP_TOOL_CHARS){stats.limited++;continue}
+        if(cost+size>(discoverable?MAX_DISCOVERABLE_CHARS:MAX_MCP_TOOL_CHARS)){stats.limited++;continue}
         cost+=size
         routes.set(safeName,{id:connection.id,person,name:tool.name,connectionName,provider:connection.provider,
           // 长工具超时可配置：工具元数据优先，其次服务（连接）
@@ -127,6 +134,7 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2
     }
   }
   stats.mounted=tools.length
+  if(discoverable)stats.discoverable=true
   stats.services=[...new Set([...routes.values()].map(route=>route.connectionName).filter(Boolean))]
   return {tools,routes,stats}
 }
@@ -137,10 +145,10 @@ export function formatChatMcpMount(stats) {
   if(stats.status==='bindings-unavailable')return '未能读取当前助手的 MCP 绑定，本轮未发送。'
   if(stats.status==='catalog-unavailable')return '已绑定 '+stats.bound+' 个 MCP 服务，但本轮未能读取服务目录。'
   if(!stats.bound)return '当前助手没有绑定 MCP 服务。'
-  return '已绑定 '+stats.bound+' 个服务，随请求提交 '+stats.mounted+' 个 MCP 工具'
+  return '已绑定 '+stats.bound+' 个服务，'+(stats.discoverable?'目录可用 ':'随请求提交 ')+stats.mounted+' 个 MCP 工具'
     +(stats.retiredServices?.length?'；'+stats.retiredServices.join('、')+' 已退役不挂载（去设置→记忆一次性导入后删除连接）':'')
     +(stats.timedOutServices?.length?'；'+[...new Set(stats.timedOutServices)].join('、')+' 目录拉取超时（冷启动），本轮 lookup 也加载不到，后台正在续拉，下一条消息再试，不要说没绑定':'')
     +(stats.unavailable?'；'+stats.unavailable+' 个服务停用、未就绪或超时':'')
     +(stats.empty?'；'+stats.empty+' 个服务没有返回工具':'')
-    +(stats.limited?'；'+stats.limited+' 个工具因定义或请求预算限制未提交':'')+'。'
+    +(stats.limited?'；'+stats.limited+' 个工具因目录安全容量限制未列入':'')+'。'
 }

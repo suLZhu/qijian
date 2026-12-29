@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {createChatToolMountPlan,TOOL_LOOKUP} from '../src/chatToolMountPlan.mjs'
+import {createChatToolMountPlan,TOOL_LOOKUP,TOOL_DESCRIBE,TOOL_EXECUTE,TOOL_BRIDGE_NAMES} from '../src/chatToolMountPlan.mjs'
 import {runCircleToolTurn} from '../src/circleTools.mjs'
 import {normalizeChatDisplay} from '../src/chatDisplayPrefs.mjs'
 
@@ -19,10 +19,10 @@ const all=[...local,...[...routes.keys()].map(name=>def(name,1500))]
 test('纯闲聊只发极简核心（能力清单+查找），隐藏 MCP/记忆/工作流不常驻',()=>{
  const withCore=[...all,def('qijian_capabilities'),def('life_workflow_create'),def('memory_search'),def('followup_prefs')]
  const plan=createChatToolMountPlan(withCore,{text:'晚安，做个好梦',routes})
- assert.deepEqual(names(plan.schemas()),['qijian_capabilities',TOOL_LOOKUP])
- assert.ok(JSON.stringify(plan.schemas()).length<JSON.stringify(withCore).length/10)
+ assert.deepEqual(names(plan.schemas()),['qijian_capabilities',...TOOL_BRIDGE_NAMES])
+ assert.ok(JSON.stringify(plan.schemas()).length<JSON.stringify(withCore).length/3)
  assert.deepEqual(names(plan.schemas(false)),['qijian_capabilities'])
- assert.deepEqual(names(createChatToolMountPlan(withCore,{text:'今天下雨了，论坛也挺热闹。',routes}).schemas()),['qijian_capabilities',TOOL_LOOKUP])
+ assert.deepEqual(names(createChatToolMountPlan(withCore,{text:'今天下雨了，论坛也挺热闹。',routes}).schemas()),['qijian_capabilities',...TOOL_BRIDGE_NAMES])
  // 命中关键词/意图才挂载对应工具
  assert(names(createChatToolMountPlan(withCore,{text:'帮我查一下天气',routes}).schemas()).includes('web_search'))
  assert(names(createChatToolMountPlan(withCore,{text:'帮我定个每天提醒我的工作流',routes}).schemas()).includes('life_workflow_create'))
@@ -38,10 +38,13 @@ test('routing keeps capabilities separate and expands only permitted, matching t
  assert(names(plan.schemas()).includes('mcp_a_forum_search'))
  assert(!names(plan.schemas()).includes('mcp_a_latent_search'))
  assert.deepEqual(plan.lookup('不在绑定中的 ghost').loaded,[])
- assert.deepEqual(plan.lookup('weather_fetch').loaded,[{name:'mcp_a_weather_fetch',category:'weather'}])
- assert(names(plan.schemas()).includes('mcp_a_weather_fetch'))
+ const before=names(plan.schemas())
+ const receipt=plan.lookup('weather_fetch')
+ assert.equal(receipt.loaded[0].name,'mcp_a_weather_fetch')
+ assert.equal(receipt.loaded[0].category,'weather')
+ assert.deepEqual(names(plan.schemas()),before)
  plan.lookup('forum_search')
- assert(!names(plan.schemas()).includes(TOOL_LOOKUP))
+ assert(names(plan.schemas()).includes(TOOL_LOOKUP))
 })
 
 test('note intent mounts bound Notion read tools without naming the service',()=>{
@@ -59,34 +62,33 @@ test('note intent mounts bound Notion read tools without naming the service',()=
 test('caps total serialized schema bytes even when a service has many large tools',()=>{
  const entries=Array.from({length:40},(_,i)=>['mcp_a_forum_'+i,{name:'forum_'+i,connectionName:'论坛'}])
  const plan=createChatToolMountPlan(entries.map(([n])=>def(n,6000)),{text:'论坛',routes:new Map(entries)})
- assert(names(plan.schemas()).length<4)
+ assert(names(plan.schemas()).length<=4)
  plan.lookup('论坛')
  assert(Buffer.byteLength(JSON.stringify(plan.schemas()))<19_000)
 })
 
-test('adaptive group lookup adds only matching schemas, never executes an unadvertised/replayed tool',async()=>{
+test('adaptive group lookup routes via stable execute only; never executes an unadvertised/replayed raw tool',async()=>{
  const plan=createChatToolMountPlan(all,{text:'问个问题',routes})
  const seen=[],executed=[]
  const call=(name,id,arguments_)=>({id,function:{name,arguments:JSON.stringify(arguments_)}})
- const steps=[
-  [call(TOOL_LOOKUP,'look',{query:'weather_fetch'}),call('mcp_a_post_reply','replay',{})],
-  [call('mcp_a_weather_fetch','go',{city:'测试'})],
-  [],
- ]
- const answer=await runCircleToolTurn({messages:[],tools:all,plan,roundLimit:5,
+ const answer=await runCircleToolTurn({messages:[],tools:all,plan,roundLimit:5,authorizeLookup:async()=>{},
   request:async body=>{
    const n=seen.length;seen.push(names(body.tools||[]))
-   return Response.json({choices:[{message:{content:n===2?'完成':null,tool_calls:steps[n]}}]})
+   let calls=[]
+   if(n===0)calls=[call(TOOL_LOOKUP,'look',{query:'weather_fetch'}),call('mcp_a_post_reply','replay',{})]
+   if(n===1){const receipt=JSON.parse(body.messages.find(x=>x.tool_call_id==='look').content)
+    assert.equal(receipt.complete,true)
+    const {name,schemaVersion}=receipt.loaded[0]
+    calls=[call(TOOL_EXECUTE,'go',{name,schemaVersion,arguments:{city:'测试'}})]}
+   return Response.json({choices:[{message:{content:n===2?'完成':null,tool_calls:calls}}]})
   },
   execute:async (name,args)=>{executed.push([name,args]);return {ok:true}},
  })
  assert.equal(answer.text,'完成')
  assert.deepEqual(executed,[['mcp_a_weather_fetch',{city:'测试'}]])
- assert.deepEqual(seen[0],[TOOL_LOOKUP])
- assert(seen[1].includes('mcp_a_weather_fetch'))
- assert(!seen[1].includes('mcp_a_post_reply'))
+ assert.deepEqual(seen[0],TOOL_BRIDGE_NAMES)
+ assert.deepEqual(seen[1],seen[0])
 })
-
 test('用户问工具/MCP 时直接挂上 MCP 工具，不让助手说看不到',()=>{
  const plan=createChatToolMountPlan(all,{text:'你看得到工具吗？MCP 还在吗',routes})
  const mounted=names(plan.schemas())
@@ -98,7 +100,8 @@ test('lookup 加载的工具下一条消息直接挂上，文案不让模型等�
  const found=first.lookup('weather_fetch')
  assert.match(found.message,/同一条消息内/)
  assert.match(found.message,/不需要等用户再发消息/)
- const loadedIds=found.loaded.map(row=>row.name)
+ first.markExecuted(found.loaded[0].name)
+ const loadedIds=first.nextRemembered()
  // 粘性只在仍有任务意图时带回；纯闲聊不带，工具集自然衰减。
  const next=createChatToolMountPlan(all,{text:'继续帮我查一下',routes,remembered:loadedIds})
  assert(names(next.schemas()).includes('mcp_a_weather_fetch'))
@@ -122,14 +125,14 @@ test('web_read 走工具发现：纯闲聊不常驻，lookup 按用途加载',()
   {type:'function',function:{name:'context_diagnose',description:'诊断上下文结构，挂载工具及公开参数，世界书条目',parameters:{type:'object'}}},
   {type:'function',function:{name:'mini_phone_desktop',description:'查看布置小手机私人房间，你用工具写进配置',parameters:{type:'object'}}}]
  const idle=createChatToolMountPlan(tools,{text:'晚安，睡个好觉'})
- assert.deepEqual(names(idle.schemas()),['qijian_capabilities',TOOL_LOOKUP])
+ assert.deepEqual(names(idle.schemas()),['qijian_capabilities',...TOOL_BRIDGE_NAMES])
  // 通用话术撞长描述 bigram 不在初始挂载期误挂无关工具进粘性集
  const generic=createChatToolMountPlan(tools,{text:'用工具获取公开信息'})
  assert(!names(generic.schemas()).includes('context_diagnose'))
  assert(!names(generic.schemas()).includes('mini_phone_desktop'))
  const plan=createChatToolMountPlan(tools,{text:'晚安'})
  assert(plan.lookup('读网页正文').loaded.some(row=>row.name==='web_read'))
- assert(names(plan.schemas()).includes('web_read'))
+ assert(!names(plan.schemas()).includes('web_read'))
 })
 
 test('自然生图、语音请求首轮挂载；明确拒绝时连粘性和 lookup 都不开放生图',()=>{

@@ -845,7 +845,7 @@ export function levelOfLegacy(e={},depth=0,ctx=null){
   }
   return best
 }
-const CORE_ROW_KEYS=new Set(['id','text','currentState','summary','level','anchor','by','state','hits','createdAt','createdAtMs','updatedAtMs','chain','legacyId','supersededBy','trashedAt','status','at','reply','applied','repliedAt','closedAt'])
+const CORE_ROW_KEYS=new Set(['id','text','currentState','summary','level','anchor','anchorDetachedAtMs','anchorSetAtMs','by','state','hits','createdAt','createdAtMs','updatedAtMs','chain','legacyId','supersededBy','trashedAt','status','at','reply','applied','repliedAt','closedAt'])
 const levelOfRow=r=>{
   const explicit=['L1','L2','L3'].includes(r?.level)?r.level:'L1'
   // core 自有行快路：只有已知字段时只查正文标记，不全字段深扫
@@ -1027,6 +1027,35 @@ export function normalizeAnchor(anchor){
   return {conversationId,messageId,sessionId:conversationId,
     ...(str(a.at)?{at:str(a.at)}:{}),...(str(a.quote)?{quote:str(a.quote).slice(0,300)}:{})}
 }
+// 真删会话只拆原话证据，不销毁已经形成的独立正式记忆。
+// 保留断锚的版本戳，使旧 core 合并不能借 fallback 恢复已删原话。
+const LEGACY_SOURCE_FIELDS=['source','sourceConversationId','source_conversation_id','sourceMessageIds','source_message_ids','conversationId','conversation_id','messageId','message_id','coreQuote','core_quote']
+function clearRowSource(row){
+  row.anchor=null
+  for(const field of LEGACY_SOURCE_FIELDS)delete row[field]
+}
+export function detachCoreConversationSource(state,sessionId,{at=Date.now()}={}){
+  const s=normalizeMemoryState(state);let changed=0
+  const matches=value=>{const a=normalizeAnchor(anchorOfLegacy(value));return a?.conversationId===sessionId}
+  for(const list of [s.records,s.unresolved,s.threads,s.notes])for(const row of list){
+    let detached=false
+    if(matches(row)){
+      clearRowSource(row)
+      touchRecord(row,at);row.anchorDetachedAtMs=row.updatedAtMs;delete row.anchorSetAtMs
+      detached=true
+    }
+    if(Array.isArray(row.evidenceRefs)){
+      const refs=row.evidenceRefs.filter(ref=>(ref?.sessionId||ref?.conversationId)!==sessionId)
+      if(refs.length!==row.evidenceRefs.length){row.evidenceRefs=refs;detached=true}
+    }
+    if(Array.isArray(row.chain)){
+      const chain=row.chain.map(item=>{if(!item||typeof item!=='object'||!matches(item))return item;const copy={...item};clearRowSource(copy);detached=true;return copy})
+      if(detached)row.chain=chain
+    }
+    if(detached)changed++
+  }
+  return {state:s,changed}
+}
 // 助手判断后写回：正文+当下状态；销毁过的永不复活；10分钟内同文去重
 export function appendRecord(state,opts={}){
   return appendRecordRaw(normalizeMemoryState(state),opts)
@@ -1062,7 +1091,7 @@ function appendRecordRaw(s,{text,currentState='',summary='',level='L1',anchor=nu
     ? (id?ctx.idIndex.get(id):legacyId?ctx.legacyIndex.get(legacyId):recordState==='current'?ctx.recentText.get(body):undefined)
     : id?s.records.find(r=>r.id===id):legacyId?s.records.find(r=>r.legacyId===legacyId):s.records.find(r=>r.state==='current'&&r.text===body&&recordState==='current'&&Math.abs(t-(r.createdAtMs||0))<600000)
   if(dup&&!id&&!legacyId&&Math.abs(t-(dup.createdAtMs||0))>=600000)return appendRecordRaw(s,{text,currentState,summary,level,anchor,by,at,id,legacyId,recordState,hits,chain,supersededBy},null)
-  if(dup){if(LEVEL_RANK[level]>LEVEL_RANK[dup.level||'L1'])dup.level=level;const a=normalizeAnchor(anchor);if(a&&!normalizeAnchor(dup.anchor)?.messageId)dup.anchor=a;return{state:s,record:dup,deduped:true}}
+  if(dup){if(LEVEL_RANK[level]>LEVEL_RANK[dup.level||'L1'])dup.level=level;const a=normalizeAnchor(anchor);if(a&&!normalizeAnchor(dup.anchor)?.messageId){dup.anchor=a;touchRecord(dup,t);dup.anchorSetAtMs=dup.updatedAtMs}return{state:s,record:dup,deduped:true}}
   const record={id:id||newMemoryId(),text:body.slice(0,8000),currentState:str(currentState).slice(0,2000),summary:str(summary).slice(0,1000)||body.slice(0,80),level:['L1','L2','L3'].includes(level)?level:'L1',anchor:normalizeAnchor(anchor),by:str(by),state:recordState,hits:hits||0,createdAt:nowIso(t),createdAtMs:t,updatedAtMs:t,chain:Array.isArray(chain)?chain.map(c=>c&&typeof c==='object'&&typeof c.text==='string'?{...c,text:stripPrivateMarkersInText(c.text)}:c):[],...(legacyId?{legacyId}:{}),...(supersededBy?{supersededBy}:{})}
   s.records.push(record)
   s.rejected=s.rejected.filter(f=>f!==fingerprint(body))
@@ -1815,7 +1844,16 @@ export function mergeCoreStates(a,b){
     for(const field of ['trashedAt','supersededBy','retractedAt','retractReason']){
       if(statusRow[field]!==undefined)merged[field]=statusRow[field];else delete merged[field]
     }
-    merged.anchor=newer.anchor||old.anchor||r.anchor
+    const detachedAt=Math.max(Number(old.anchorDetachedAtMs)||0,Number(r.anchorDetachedAtMs)||0)
+    if(detachedAt){
+      // 没有新一轮明确挂上的锚点，就不要恢复早期备份的源引用/引语。
+      const anchored=[old,r].filter(x=>x.anchor&&(Number(x.anchorSetAtMs)||Number(x.createdAtMs)||0)>detachedAt)
+        .sort((a,b)=>(Number(b.anchorSetAtMs)||Number(b.createdAtMs)||0)-(Number(a.anchorSetAtMs)||Number(a.createdAtMs)||0))[0]
+      clearRowSource(merged)
+      merged.anchorDetachedAtMs=detachedAt
+      if(anchored){merged.anchor=anchored.anchor;merged.anchorSetAtMs=Number(anchored.anchorSetAtMs)||Number(anchored.createdAtMs)||0}
+      else delete merged.anchorSetAtMs
+    }else merged.anchor=newer.anchor||old.anchor||r.anchor
     merged.hits=Math.max(old.hits||0,r.hits||0)
     merged.createdAtMs=Math.min(old.createdAtMs||Infinity,r.createdAtMs||Infinity)
     if(!Number.isFinite(merged.createdAtMs))delete merged.createdAtMs

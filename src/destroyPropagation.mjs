@@ -2,7 +2,7 @@
 // 指纹留 core 墓碑，旧备份/Latent 导入回来时拦截，永不复活。
 import { vectorStore} from './vectorRecall.mjs'
 import { readCoreState, saveCoreState } from './memoryCoreStore.mjs'
-import { cleanupRecord, scrubDestroyed, mergeTombstones, textMatchesDestroyedPrints, destroyedWindowHash } from './memoryCore.mjs'
+import { cleanupRecord, detachCoreConversationSource, scrubDestroyed, mergeTombstones, textMatchesDestroyedPrints, destroyedWindowHash } from './memoryCore.mjs'
 import { dreamTransaction } from './dreamStore.mjs'
 import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
 import {purgeChatPreviousGenerations} from './largeChatStore.mjs'
@@ -229,4 +229,25 @@ export async function propagateDestroy(person, record, { storage = defaultStorag
   try { await purgeChatPreviousGenerations() }
   catch (error) { failures.push('chat-copies: ' + (error instanceof Error ? error.message : String(error))) }
   return { failures, persons: targets }
+}
+
+// 与删除会话调用同一权威 core 写入/回读；不走已经退役的
+// /api/memory/source。只删指向该会话的原文证据和 message 向量，
+// 与销毁独立记忆严格区分。仅在用户确认真删时调用。
+export async function detachConversationSource(person,sessionId,{storage=defaultStorage(),people,vectorStoreImpl}={}){
+  if(!person||!sessionId)throw Error('删除原话来源缺少会话标识')
+  centralAssertNoLeftover(storage,'删除原话来源')
+  const targets=[...new Set([person,...(people||[]),...discoverCorePersons(storage)].filter(Boolean))]
+  const vectors=vectorStoreImpl||vectorStore()
+  const at=Date.now(), changed=[]
+  // 收集所有目标后才写；即使其他助手保留了同一原话的引用，亦要拆锚。
+  const plans=targets.map(target=>({target,...detachCoreConversationSource(readCoreState(target,storage),sessionId,{at})}))
+  const keys=[]
+  for(const target of targets){
+    const rows=await vectors.getAll(target)
+    for(const row of rows)if(row.kind==='message'&&row.sessionId===sessionId)keys.push(row.key)
+  }
+  for(const plan of plans)if(plan.changed){saveCoreState(plan.target,plan.state,storage);changed.push(plan.target)}
+  if(keys.length)await vectors.deleteKeys([...new Set(keys)])
+  return {changed,removedVectors:new Set(keys).size}
 }

@@ -1,5 +1,11 @@
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { yieldToMain } from './perfYield.mjs'
+import { readFrozenRecall,currentLargeChats,currentGroupChat,historyGenerationChanged } from './largeChatStore.mjs'
+import { circleConversationFor, labelledPrivateConversations,releaseCircleHistoryCache } from './circleHistory.mjs'
+import { historyQueryTokens, parseRecallTimeRange, numericTokens } from './historyIndex.mjs'
+import { asksForOlderChat } from './contextCompression.mjs'
+import { isGenericTimeAsk } from './explicitRecall.mjs'
+
 let worker,serial=0
 const inflight=new Map(),scopes=new Map()
 const BATCH=128
@@ -8,6 +14,12 @@ function unavailable(error){
   for(const pending of inflight.values())pending.reject(error)
   inflight.clear()
   for(const s of scopes.values())s.synced.clear()
+}
+export function invalidateHistoryIndexes(){
+  releaseUserHistoryIndex()
+  unavailable(Error('聊天包已更新，请重试历史检索'))
+  scopes.clear()
+  releaseCircleHistoryCache()
 }
 function getWorker(){
   if(worker)return worker
@@ -88,30 +100,132 @@ function scoped(scope,conversations,command){
   state.tail=job
   return job
 }
-// Adapter supplies the exact keyword result, weak candidates and current
-// source checks in one RPC so concurrent turns cannot blend scopes.
-export function backgroundHistoryIndex(scope,conversations,cores){
-  return { prepare:(text,recent,options,refs)=>scoped(scope,conversations,{op:'prepare',cores,text,recent,options,refs}) }
+// The hot worker scope stays warm. A cold lookup opens a short-lived scope
+// and releases its source rows and index after the result. Ordinary chat and
+// hot hits never read the on-disk cold package.
+const DAY=86400000
+function archiveOwners(scope,members){
+  return scope==='__circle_shared__'?(members||[]).map(m=>m.id):[scope]
+}
+function archiveConversations(scope,archive,members){
+  const group=archive.group?circleConversationFor(archive.group.messages,archive.group.id):null
+  if(scope==='__circle_shared__'){
+    const privateRows=(members||[]).flatMap(m=>labelledPrivateConversations(archive.conversations[m.id]||[],m))
+    return group?[...privateRows,group]:privateRows
+  }
+  const list=archive.conversations[scope]||[]
+  return group?[...list,group]:list
+}
+function joinConversations(cold,hot){
+  const result=[...hot]
+  for(const c of cold){
+    const at=result.findIndex(x=>x.id===c.id&&(x.workerOwner||'')===(c.workerOwner||''))
+    if(at<0)result.push(c)
+    else{
+      const h=result[at],seen=new Set((h.messages||[]).map(m=>m.id))
+      result[at]={...h,messages:[...(c.messages||[]).filter(m=>!seen.has(m.id)),...(h.messages||[])]}
+    }
+  }
+  return result
+}
+async function transient(conversations,command){
+  const scope='__frozen_history__:'+ ++serial
+  const privateRow=currentLargeChats(),groupRow=currentGroupChat()
+  try{const result=await scoped(scope,conversations,command);if(privateRow!==currentLargeChats()||groupRow!==currentGroupChat())throw historyGenerationChanged();return result}
+  finally{
+    const state=scopes.get(scope)
+    state?.synced.clear()
+    try{if(worker)await rpc({scope,op:'reset'})}catch{}
+    scopes.delete(scope)
+  }
+}
+function coldIntent(text,range,now){
+  return !!range&&range.from<now-7*DAY||asksForOlderChat(text)||/^\d{2,}(?:\.\d+)?$/.test(String(text).normalize('NFKC').trim())||
+    /(?:来着|以前|之前|那次|上回|上个|原话|聊过|说过|约定|暗号|编号|口令).*(?:什么|多少|哪|吗|呢|？|\?)/u.test(text)
+}
+function coldTerms(text){
+  const pure=String(text||'').normalize('NFKC').trim()
+  // A pure number must not expand to a neighboring digit substring.
+  return /^\d+(?:\.\d+)?$/.test(pure)?numericTokens(pure):historyQueryTokens(text)
+}
+async function coldRows(scope,members,text,options={},refs=[],rangeOnly=false){
+  const range=parseRecallTimeRange(text,options.now??Date.now(),options.timeZone)
+  const archive=await readFrozenRecall(archiveOwners(scope,members),{terms:coldTerms(text),range:range||undefined,rangeOnly:rangeOnly||isGenericTimeAsk(text),refs})
+  return archiveConversations(scope,archive,members)
+}
+// Adapter supplies precise recent result then fallback, weak candidates and
+// source checks. Explicit old dates bypass the hot-only shortcut. Weak cold
+// matches remain searchable; no lowering the automatic injection threshold.
+export function backgroundHistoryIndex(scope,conversations,cores,members=[]){
+  const prepare=async(text,recent,options,refs,conversations)=>{
+    const args={op:'prepare',cores,text,recent,options,refs}
+    const now=options.now??Date.now(),range=parseRecallTimeRange(text,now,options.timeZone)
+    const direct=!!range&&range.from<now-7*DAY
+    if(direct){
+      const cold=await coldRows(scope,members,text,options,refs)
+      if(cold.length){
+        const result=await transient(joinConversations(cold,conversations),args)
+        if(result.keyword?.hits?.length)return result
+      }
+      const dateSample=await coldRows(scope,members,text,options,refs,true)
+      if(dateSample.length)return transient(joinConversations(dateSample,conversations),args)
+    }
+    const hot=await scoped(scope,conversations,args)
+    const missing=(refs||[]).filter((_,i)=>!hot.current[i])
+    if(!coldIntent(text,range,now)||hot.keyword?.hits?.length&&!missing.length||range&&range.from>=now-7*DAY)return hot
+    const cold=await coldRows(scope,members,text,options,missing)
+    if(!cold.length)return hot
+    const found=await transient(joinConversations(cold,conversations),args)
+    // A semantic old anchor may be relevant only when explicitly requested;
+    // all results still use the current core filter.
+    return found
+  }
+  // A regular send may commit while a frozen segment is being read or its
+  // worker is still indexing. Retry the entire retrieval from a fresh
+  // committed snapshot; never retry a checksum, permission or other failure.
+  return {prepare:async(text,recent,options,refs)=>{
+    const deadline=Date.now()+28000
+    for(let attempt=0;;attempt++){
+      const snapshot=attempt?currentLargeChats():null
+      const rows=snapshot?archiveConversations(scope,{conversations:snapshot.conversations,group:currentGroupChat()},members):conversations
+      try{return await prepare(text,recent,options,refs,rows)}
+      catch(error){
+        if(error?.code!=='CHAT_HISTORY_GENERATION_CHANGED'||attempt>=2||Date.now()>=deadline)throw error
+        await new Promise(resolve=>setTimeout(resolve,80))
+      }
+    }
+  }}
 }
 export const warmHistoryIndex=(scope,conversations,cores)=>scoped(scope,conversations,{op:'warm',cores})
-export const searchHistoryInWorker=(scope,conversations,cores,query,options)=>scoped(scope,conversations,{op:'explicit',cores,query,options})
+export async function searchHistoryInWorker(scope,conversations,cores,query,options={},members=[]){
+  if(query?.conversationId?.startsWith('circle:')&&currentGroupChat()?.id)query={...query,conversationId:currentGroupChat().id}
+  const command={op:'explicit',cores,query,options}
+  const text=String(query?.query||''),range=parseRecallTimeRange(text,options.now??Date.now(),options.timeZone)
+  const anchors=query?.conversationId&&query?.messageId?[{sessionId:query.conversationId,refId:query.messageId}]:[]
+  if(!range||range.from>=(options.now??Date.now())-7*DAY){
+    const hot=await scoped(scope,conversations,command)
+    if(hot.rows?.length||hot.hits?.some(h=>h.visibility==='inject')||range)return hot
+  }
+  const cold=await coldRows(scope,members,text,options,anchors)
+  // Preserve normal explicit tool failure semantics on no match.
+  return cold.length?transient(joinConversations(cold,conversations),command):scoped(scope,conversations,command)
+}
 
-// User search keeps its own scope, separate from assistant recall rules (same
-// original user-visible search semantics, no whole-library scan on UI thread).
-export function searchUserHistoryInWorker(input){
+// User search is explicitly global, so it scans all matching scope's cold rows
+// only during a search, never during startup or normal turns. UI substring
+// matching cannot safely use the history tokenizer as an exclusion rule.
+let userSearchController
+export async function searchUserHistoryInWorker(input){
+  userSearchController?.abort();const controller=new AbortController();userSearchController=controller
   const {conversationsByAssistant,groupMessages,groupConversationId,...rest}=input
+  const frozen=await readFrozenRecall(Object.keys(conversationsByAssistant||{}),{substringQuery:input.query,signal:controller.signal})
+  controller.signal.throwIfAborted()
   const conversations=Object.entries(conversationsByAssistant||{}).flatMap(([owner,list])=>
-    (list||[]).map(conv=>({...conv,workerOwner:owner})))
-  if(groupConversationId)conversations.push({id:groupConversationId,workerGroup:true,messages:groupMessages||[]})
-  return scoped('__user_search__',conversations,{op:'ui-search',input:{...rest,groupConversationId}})
+    joinConversations(frozen.conversations[owner]||[],list||[]).map(conv=>({...conv,workerOwner:owner})))
+  if(groupConversationId){
+    const hotIds=new Set((groupMessages||[]).map(m=>m.id))
+    conversations.push({id:groupConversationId,workerGroup:true,messages:[...(frozen.group?.messages||[]).filter(m=>!hotIds.has(m.id)),...(groupMessages||[])]})
+  }
+  return transient(conversations,{op:'ui-search',input:{...rest,groupConversationId}})
 }
-
-export function releaseUserHistoryIndex(){
-  const scope='__user_search__',state=scopes.get(scope)
-  if(!state)return
-  const release=state.tail.catch(()=>{}).then(async()=>{
-    state.synced.clear()
-    if(worker)await rpc({scope,op:'reset'})
-  }).catch(()=>{})
-  state.tail=release
-}
+export function releaseUserHistoryIndex(){userSearchController?.abort();userSearchController=undefined}

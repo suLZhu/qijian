@@ -1,6 +1,7 @@
 // 栖间能力清单：助手自己探索栖间的入口。
 // 清单按本轮真实挂载的工具标注可用/未挂载，不凭空许诺；
 // 未挂载的多半是他没开权限或没绑定，助手如实说，不要假装能用。
+import {TOOL_BRIDGE_NAMES} from './chatToolMountPlan.mjs'
 import { GMAIL_TOOL_NAMES } from './gmailMcp.mjs'
 import { NOTION_TOOL_NAMES } from './notionMcp.mjs'
 export const CAPABILITIES_TOOL='qijian_capabilities'
@@ -54,10 +55,10 @@ const CATEGORIES=[
   {id:'game',name:'内置小游戏',what:'builtin_game_start 真开童话旅行（travel）/默契五十问（questions，可自己出题）/零食铺（snacks），默认你和用户，mode=trio 三人；已有进行中同款不覆盖。builtin_game_status 查看自己参加的游戏进度（群聊只看三人共同局），不读答案或私人题包；开局或继续都去公共客厅游戏屋。鱼塘的秘密词只由用户掌握。外部 MCP 游戏用 qijian_tool_lookup 查。',
    tools:['builtin_game_start','builtin_game_status'],tryIt:'想玩就 builtin_game_start 开一局，已有局用 builtin_game_status 查进度，再告诉他去游戏屋。'},
   {id:'notion',name:'Notion 笔记',what:'他授权并绑定后可用：搜/读/建/改他的 Notion 页面与数据库（工具名以 notion- 开头，经 MCP 挂载）。没绑定时工具不会挂载，让他去 MCP 设置里授权后选给谁用，不要假装能读。',tools:NOTION_TOOL_NAMES,serviceMatch:/notion/i,
-   tryIt:'qijian_tool_lookup 查「Notion」加载工具后先搜一下。'},
+   tryIt:'qijian_tool_lookup 查「Notion」，按回执读定义再执行搜索。'},
   {id:'gmail',name:'Gmail 邮箱',what:'他授权并绑定后可用：搜/读邮件、建草稿、发信、贴标签等（经 MCP 挂载，发送类工具他可在工具权限里预先禁止）。没绑定时工具不会挂载，让他去 MCP 设置里授权后选给谁用，不要假装能读邮箱。',tools:GMAIL_TOOL_NAMES,serviceMatch:/gmail/i,
-   tryIt:'qijian_tool_lookup 查「Gmail」加载工具后先看收件箱。'},
-  {id:'explore',name:'找工具',what:'只有本轮提供查找工具时，没挂载的外部工具（MCP 服务，如论坛、笔记、邮箱）可用 qijian_tool_lookup 按用途查找加载，同一条消息内就能接着调用；本轮没提供查找工具就只能用 submitted 的。',   tools:['qijian_tool_lookup','qijian_capabilities'],
+   tryIt:'qijian_tool_lookup 查「Gmail」，按回执读定义再执行查看。'},
+  {id:'explore',name:'找工具',what:'只有本轮提供查找工具时，没挂载的外部工具（MCP 服务，如论坛、笔记、邮箱）可用 qijian_tool_lookup 按用途查找；小定义可直接以 qijian_tool_execute 执行，否则 qijian_tool_describe 顺序读完后执行。仅真实执行回执算完成；本轮没有发现入口就只能调用 submitted 的。',   tools:[...TOOL_BRIDGE_NAMES,'qijian_capabilities'],
    tryIt:'想去论坛逛逛就 qijian_tool_lookup 查「论坛」。'},
 ]
 
@@ -93,23 +94,23 @@ export function buildCapabilities({toolNames=[],submittedNames=null,mcpServices=
     .map(row=>({
       id:row.id,name:row.name,what:row.what,tryIt:row.tryIt,
       ...(row.serviceMatch?{serviceBound:serviceNames.some(n=>row.serviceMatch.test(n))}:{}),
-      tools:row.tools.map(name=>({name,available:isMounted(name)||(name==='qijian_tool_lookup'&&lookupAvailable===true),submitted:submitted?submitted.has(name)||aliases(name).some(alias=>submitted.has(alias)):(name==='qijian_tool_lookup'&&lookupAvailable===true),...(aliases(name).some(alias=>submitted?.has(alias))?{mountedName:aliases(name).find(alias=>submitted?.has(alias))}:{})})),
+      tools:row.tools.map(name=>({name,available:isMounted(name)||submitted?.has(name)||(TOOL_BRIDGE_NAMES.includes(name)&&lookupAvailable===true),submitted:submitted?submitted.has(name)||aliases(name).some(alias=>submitted.has(alias)):(TOOL_BRIDGE_NAMES.includes(name)&&lookupAvailable===true),...(aliases(name).some(alias=>submitted?.has(alias))?{mountedName:aliases(name).find(alias=>submitted?.has(alias))}:{})})),
     }))
   const services=[...new Set((mcpServices||[]).map(s=>String(s||'').trim()).filter(Boolean))].slice(0,14)
   const lookupNote=lookupAvailable
-    ?'工具按需挂载，纯闲聊轮次可能没带上定义，需要时用 qijian_tool_lookup 按用途查找加载，加载后同一条消息内紧接着就能调用。'
+    ?'工具按需挂载，纯闲聊轮次可能没带上定义，需要时用 qijian_tool_lookup 查找，按回执读完整定义后用 qijian_tool_execute 执行。'
     :'本轮没有查找加载工具，只有 submitted=true 能直接调用。'
   return {
     ok:true,
     intro:(group
       ?'这是栖间群聊场景的能力清单，只列当前群聊实际挂载/允许的类别。群聊已经接了语音、生图、世界书和 SKILL 技能，不要再说群里发不了语音/图、用不了世界书/技能——本轮能不能用看各类别的 available/submitted，被禁止的不要假装能用。没列出的不代表栖间没有该功能（工作流、通话等在群聊里用不了，要用去私聊或工作流，不要在群里假装能用）。available=true 表示在群聊工具池里，submitted=true 表示本轮已提交可直接调用。'
-      :'这是栖间的能力清单。available=true 表示这项能力在本轮工具池里（已授权）；submitted=true 才是本轮请求已提交、可直接调用，available 但未 submitted 的只有查找工具可用时才可以加载。')
+      :'这是栖间的能力清单。available=true 表示这项能力在本轮工具池里（已授权）；submitted=true 才是本轮请求已提交、可直接调用，available 但未 submitted 的只有发现入口可用时才可以查定义并执行。')
       +lookupNote
       +'available=false 是没开权限/没绑定/当前场景不提供，不要假装能用，也不要因此说自己什么都不会。自己看、自己试、自己操作，权限全开不用先问他。想深入某一类，带 category 再调一次。',
     categories:rows,
     mcpServices:services.length?services:undefined,
     mcpNote:services.length
-      ?(lookupAvailable?'已绑定的 MCP 服务在上面，用 qijian_tool_lookup 按服务名或用途查找加载后调用。':'已绑定的 MCP 服务在上面，已挂载的工具可直接调用。')
+      ?(lookupAvailable?'已绑定的 MCP 服务在上面，用 qijian_tool_lookup 按服务名或用途查找后按回执读取定义并执行。':'已绑定的 MCP 服务在上面，已挂载的工具可直接调用。')
       :(lookupAvailable?'本轮没有拉到已绑定的 MCP 服务清单；不等于没绑定，想用外部服务时先 qijian_tool_lookup 查。':'本轮没有拉到已绑定的 MCP 服务清单；不等于没绑定。'),
   }
 }

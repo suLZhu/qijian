@@ -248,7 +248,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
   // 可预先禁止的面补全：内置工具全量列出（含自主生活/联网/论坛类
   // MCP 从日志补），不截断——没跑过也能先设禁止。
   const knownTools = ['life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','set_alarm','followup_prefs','plan_note','send_group_message',
-    'web_search','web_read','open_web_page','get_weather','qijian_capabilities','qijian_tool_lookup',
+    'web_search','web_read','open_web_page','get_weather','qijian_capabilities','qijian_tool_lookup','qijian_tool_describe','qijian_tool_execute',
     'autonomous_app_lock','autonomous_app_lock_status','autonomous_app_unlock',
     'chat_send_voice','chat_send_image','schedule_incoming_call','incoming_call','builtin_game_start','builtin_game_status','public_calendar','phone_widget_mount','mini_phone_desktop',
     'memory_session_start','memory_search','memory_append','memory_supersede','memory_correct','memory_cleanup','memory_unresolved','memory_thread_close',

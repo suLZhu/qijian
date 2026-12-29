@@ -1,5 +1,5 @@
 import {mergeConversationMaps,restoreConversationLists,pickActiveConversationIds,pickActiveMessagesFromSnapshot} from './cloudRecovery.mjs'
-import {applyLargeChatRestore,isChatQuota,largeChatEnabled,readChatStorage,warmupLargeChats,CHAT_CONVERSATIONS,CHAT_MESSAGES,CHAT_ACTIVE} from './largeChatStore.mjs'
+import {applyLargeChatRestore,isChatQuota,largeChatEnabled,readChatStorage,readCompleteLargeChats,CHAT_CONVERSATIONS,CHAT_MESSAGES,CHAT_ACTIVE} from './largeChatStore.mjs'
 import {applyIdbRestore,heavyLocalEntries,idbStateWarmed,isHeavyLocalKey,purgeStateHeavyFields,readHeavyLocal,readLocalStateSync,removeHeavyLocal,warmupIdbState,writeHeavyLocal} from './idbStateStore.mjs'
 import { mergeAssistantChatRestore } from './backupAssistant.mjs'
 import { restoreDreamData } from './dreamStore.mjs'
@@ -572,15 +572,16 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     const incomingConvs=parseObject(restored[CHAT_CONVERSATIONS])??incomingSnapshot.conversations
     const incomingMessages=parseObject(restored[CHAT_MESSAGES])??incomingSnapshot.messages
     if(incomingConvs!==undefined||incomingMessages!==undefined){
-      if(storage===globalThis.localStorage&&largeChatEnabled(storage))await warmupLargeChats()
+      const completeChat=storage===globalThis.localStorage&&largeChatEnabled(storage)?await readCompleteLargeChats():undefined
+      if(storage===globalThis.localStorage&&largeChatEnabled(storage)&&!completeChat)throw Error("聊天专库未完整读取，合并恢复已中止")
       const currentSnapshot=readLocalStateSync(storage)||parseObject(storage.getItem(SNAPSHOT_KEY))||{}
-      const currentConvs=parseObject(readChatStorage(CHAT_CONVERSATIONS,storage))??currentSnapshot.conversations
-      const currentMessages=parseObject(readChatStorage(CHAT_MESSAGES,storage))??currentSnapshot.messages
+      const currentConvs=completeChat?.conversations??parseObject(readChatStorage(CHAT_CONVERSATIONS,storage))??currentSnapshot.conversations
+      const currentMessages=completeChat?pickActiveMessagesFromSnapshot(completeChat.conversations,completeChat.activeConversationIds):parseObject(readChatStorage(CHAT_MESSAGES,storage))??currentSnapshot.messages
       const current=restoreConversationLists({conversations:currentConvs,messages:currentMessages})
       const incoming=restoreConversationLists({conversations:incomingConvs,messages:incomingMessages})
       // 备份独有消息补入，冲突保留本机当前条目，绝不拿旧版盖新编辑。
       const merged=mergeConversationMaps({},incoming,current,true)
-      const active=pickActiveConversationIds(merged,{...(parseObject(restored[CHAT_ACTIVE])??incomingSnapshot.activeConversationIds),...(parseObject(readChatStorage(CHAT_ACTIVE,storage))??currentSnapshot.activeConversationIds)})
+      const active=pickActiveConversationIds(merged,{...(parseObject(restored[CHAT_ACTIVE])??incomingSnapshot.activeConversationIds),...(completeChat?.activeConversationIds??parseObject(readChatStorage(CHAT_ACTIVE,storage))??currentSnapshot.activeConversationIds)})
       restored[CHAT_CONVERSATIONS]=JSON.stringify(merged)
       restored[CHAT_ACTIVE]=JSON.stringify(active)
       restored[CHAT_MESSAGES]=JSON.stringify(pickActiveMessagesFromSnapshot(merged,active))
@@ -671,7 +672,9 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     if (emotionBackup !== undefined) rollbackEmotions = await restoreTurnEmotions(emotionBackup, undefined, { replace })
     if (dreamBackup !== undefined) rollbackDream = await restoreDreamData(dreamBackup, undefined, { replace })
     if (albumBackup !== undefined) rollbackAlbum = await restoreAlbumSnapshot(albumBackup, { replace, keepKeys: keepAlbumKeys })
-    const writes = chatAssistant ? mergeAssistantChatRestore(storage,restored,chatAssistant) : restored
+    const completeChat=chatAssistant&&storage===globalThis.localStorage&&largeChatEnabled(storage)?await readCompleteLargeChats():undefined
+    if(chatAssistant&&storage===globalThis.localStorage&&largeChatEnabled(storage)&&!completeChat)throw Error("聊天专库未完整读取，按助手恢复已中止")
+    const writes = chatAssistant ? mergeAssistantChatRestore(storage,restored,chatAssistant,completeChat) : restored
     if (chatAssistant) previous = Object.fromEntries(keys.map(key => [key,
       isHeavyLocalKey(key) && storage === globalThis.localStorage ? readHeavyLocal(key, storage) : storage.getItem(key)]))
     const persist=values=>{for (const [key,value] of Object.entries(values)) if (typeof value === 'string') storage.setItem(key,value)}

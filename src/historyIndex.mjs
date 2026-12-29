@@ -56,6 +56,9 @@ for(const t of historyTokens(w))terms.set(t,Math.max(terms.get(t)||0,1))
 return terms
 }
 
+// Cold segment candidate filter must use the exact query expansion as the history engine.
+export const historyQueryTokens=query=>[...expandQuery(query).keys()]
+
 // 时间提及扫描（R6）：一句话可同时提今天+上周、今天+昨天、去年三月，
 // 只取首个命中会锁错范围。逐位置左最长匹配收集全部提及并分类：
 // past（昨天/上周/上月/去年/前阵子）、present（今天/早上/这周/本月/

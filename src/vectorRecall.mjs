@@ -363,14 +363,14 @@ export function sharedVectorIndexer(target, store = vectorStore(), onUsage) {
 // 候选轮换清空、反复重嵌入。desired 为空且已有行时拒绝清池
 // （多半是数据没加载完，不是真删光），除非 allowEmpty 明示。
 const vectorHashCache = new Map()
-export async function syncVectorIndex({ person, desired, kinds, store = vectorStore(), indexer, maxEnqueue = 1024, authoritative = false, allowEmpty = false }) {
+export async function syncVectorIndex({ person, desired, kinds, store = vectorStore(), indexer, maxEnqueue = 1024, authoritative = false, allowEmpty = false, preserveStale = () => false }) {
   const scope = new Set(kinds || [...new Set(desired.map(item => item.kind))])
   const existing = await store.getAll(person)
   const byKey = new Map(existing.map(row => [row.key, row]))
   const wanted = new Map(desired.map(item => [item.key, item]))
   const scopedExisting = existing.filter(row => scope.has(row.kind))
   const prune = authoritative && (desired.length > 0 || allowEmpty || !scopedExisting.length)
-  const stale = prune ? scopedExisting.filter(row => !wanted.has(row.key)).map(row => row.key) : []
+  const stale = prune ? scopedExisting.filter(row => !wanted.has(row.key) && !preserveStale(row)).map(row => row.key) : []
   if (stale.length) await store.deleteKeys(stale)
   const changed = desired.filter(item => {
     const row = byKey.get(item.key)

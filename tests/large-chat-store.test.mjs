@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import {CHAT_STORE_MARKER,CHAT_CONVERSATIONS,CHAT_MESSAGES,CHAT_ACTIVE,applyLargeChatRestore,currentLargeChats,durableSnapshot,readChatStorage,reserveChatMarker,saveLargeChats} from '../src/largeChatStore.mjs'
+import {CHAT_STORE_MARKER,CHAT_CONVERSATIONS,CHAT_MESSAGES,CHAT_ACTIVE,applyLargeChatRestore,currentLargeChats,readChatStorage,reserveChatMarker,saveLargeChats} from '../src/largeChatStore.mjs'
 import {localHandle} from '../src/localBackend.mjs'
 import {buildBackupPayload} from '../src/backupService.mjs'
 import {executeBackupRestore} from '../src/backupRestore.mjs'
@@ -28,11 +28,15 @@ test('promote only chat, keep raw backup portable, and roll back a scoped restor
   await saveLargeChats({[A]:a,[B]:b},{[A]:'long',[B]:'b'})
   assert.ok(!entries.has(CHAT_CONVERSATIONS)&&!entries.has(CHAT_ACTIVE)&&!entries.has(CHAT_MESSAGES))
   assert.deepEqual(JSON.parse(entries.get('ai-home.local.state')),{modelProfiles:['unchanged']})
-  assert.deepEqual(durableSnapshot({theme:'keep'}).messages[B],b[0].messages)
+  const got=await localHandle('/api/state',{method:'GET'})
+  assert.equal(got.status,200)
+  const snapshot=(await got.json()).state
+  assert.deepEqual(snapshot.messages[B],b[0].messages)
+  assert.deepEqual(snapshot.conversations,{[A]:a,[B]:b})
   assert.deepEqual(JSON.parse(readChatStorage(CHAT_CONVERSATIONS))[A],a)
-  const r=await localHandle('/api/state',{method:'PUT',body:JSON.stringify({state:{...durableSnapshot({}),theme:'new'}})})
+  const r=await localHandle('/api/state',{method:'PUT',body:JSON.stringify({state:{...snapshot,theme:'new'}})})
   assert.equal(r.status,200)
-  {const raw=JSON.parse(entries.get('ai-home.local.state'));delete raw.__qijianGeneration;assert.deepEqual(raw,{theme:'new',modelProfiles:['unchanged']},'GET未交付冷合并保留轻字段不整包覆盖')}
+  {const raw=JSON.parse(entries.get('ai-home.local.state'));delete raw.__qijianGeneration;assert.deepEqual(raw,{theme:'new',modelProfiles:['unchanged']},'快照PUT保留轻字段且不重复保存原文')}
   const backup=await buildBackupPayload('full',[A,B],{localMode:true,collectMemorySnapshot:async()=>({memories:[]}),collectIndexed:async()=>({})})
   assert.deepEqual(JSON.parse(backup.data.local[CHAT_CONVERSATIONS]),{[A]:a,[B]:b})
   assert.ok(!Object.hasOwn(backup.data.local,CHAT_STORE_MARKER))

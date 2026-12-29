@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {createChatToolMountPlan} from '../src/chatToolMountPlan.mjs'
+import {createChatToolMountPlan,TOOL_BRIDGE_NAMES} from '../src/chatToolMountPlan.mjs'
 import {runCircleToolTurn} from '../src/circleTools.mjs'
 import {LIFE_WORKFLOW_PERMISSION} from '../src/autonomyLife.mjs'
 
@@ -12,7 +12,7 @@ const tools=['search_history','web_search','open_web_page','life_workflow_list',
 
 test('纯闲聊只留极简核心；命中意图或助手 lookup 自开才挂联网/工作流',()=>{
   assert.deepEqual(names(createChatToolMountPlan(tools,{text:'晚安'}).schemas()),
-    ['set_alarm','qijian_capabilities','qijian_tool_lookup'],'纯闲聊核心含 set_alarm（补一等挂载）')
+    ['set_alarm','qijian_capabilities',...TOOL_BRIDGE_NAMES],'纯闲聊核心含 set_alarm（补一等挂载）')
   const web=names(createChatToolMountPlan(tools,{text:'帮我联网查一下最新消息'}).schemas())
   assert(web.includes('web_search')&&web.includes('open_web_page'),web.join(','))
   const flow=names(createChatToolMountPlan(tools,{text:'帮我定个每天提醒我的工作流'}).schemas())
@@ -20,7 +20,7 @@ test('纯闲聊只留极简核心；命中意图或助手 lookup 自开才挂联
   const plan=createChatToolMountPlan(tools,{text:'最近有什么好玩的'})
   const found=plan.lookup('联网搜索')
   assert(found.loaded.some(row=>row.name==='web_search'),JSON.stringify(found))
-  assert(names(plan.schemas()).includes('web_search'))
+  assert(!names(plan.schemas()).includes('web_search'))
 })
 
 test('夹具调用链：意图命中首轮直接调用 web_search 并拿到结果',async()=>{

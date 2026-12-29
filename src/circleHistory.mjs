@@ -56,6 +56,7 @@ return {rows:Array.isArray(rows)?rows:[],raw,conversationId:'circle:'+groupKey,l
 // 群聊原文未变时复用同一合成会话对象：避免每轮同步都重建消息，
 // 历史索引也能对未变内容走相等短路。原文一变立即重建。
 let circleCache={key:'',rows:null,raw:null,value:null}
+export function releaseCircleHistoryCache(){circleCache={key:'',rows:null,raw:null,value:null}}
 export function readCircleConversation(assistants,storage){
 try{
 const {rows,raw,conversationId}=readCircleRows(assistants,storage)
@@ -103,7 +104,7 @@ return (Array.isArray(conversations)?conversations:[]).filter(conv=>conv&&typeof
 const cached=labelledCache.get(conv)
 if(cached&&cached.name===name&&cached.messages===conv.messages)return cached.value
 const value={
-...conv,
+...conv,workerOwner:assistant?.id||'',
 title:'私聊·'+name+'·'+String(conv.title||'未命名会话'),
 messages:conv.messages.map(msg=>{
 const raw=typeof msg?.content==='string'?msg.content:''

@@ -212,7 +212,8 @@ test('清单7 附件引用：共享附件不误删，独占附件释放', () => 
   assert.deepEqual(releasedAssetIds(removed, still), ['only'])
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
   assert.match(app, /await persistConversationsNow\(next,activeConversationIdsRef\.current\)[\s\S]{0,400}releaseAssetsAfterPersist\(removed,next,idSet\)/)
-  assert.match(app, /releaseAssetsAfterPersist\(assetIdsOfMessages\(target\.messages/)
+  assert.match(app, /const complete=await readCompleteLargeChats\(\)[\s\S]{0,250}removedRows=\(complete\?\.conversations\[owner\]/)
+  assert.match(app, /if\(!await persistConversationsNow\(nextAll,nextActiveIds\)\)return[\s\S]{0,1800}releaseAssetsAfterPersist\(assetIdsOfMessages\(removedRows\),nextAll/)
 })
 
 test('清单13/14/15 MCP 描述可达、余额整回合、abort 透传接线', () => {

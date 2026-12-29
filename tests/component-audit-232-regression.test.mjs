@@ -70,11 +70,11 @@ test('GitHub 上游分支目录 README 403 不伪装为空；partial 首轮重�
  let calls=0;const fetchImpl=async url=>{calls++;return String(url).endsWith('/repos/qa/partial-test')?Response.json({full_name:'qa/partial-test',default_branch:'main'}):new Response('rate limit',{status:403})}
  const data=await readWebPage('https://github.com/qa/partial-test',{fetchImpl});assert.equal(data.partial,true);assert.match(data.markdown,/读取失败：.*HTTP 403/);assert.doesNotMatch(data.markdown,/没有 README/);const before=calls;await readWebPage('https://github.com/qa/partial-test',{fetchImpl});assert(calls>before)
 })
-test('真实收藏入口拒绝系统生成和工作流折叠消息',()=>{
- const src='function resolveCandySnapshot'+readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8').split('function resolveCandySnapshot')[1].split('// 卡片点选')[0]
+test('真实收藏入口拒绝系统生成和工作流折叠消息',async()=>{
+ const src='async function resolveCandySnapshot'+readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8').split('function resolveCandySnapshot')[1].split('// 卡片点选')[0]
  const js=ts.transpileModule(src,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
- const resolver=vm.runInNewContext(js+'\nresolveCandySnapshot',{circleRowContextText,readCircleRows:()=>({rows:[{id:'gerror',authorId:B,text:'假群聊',nonFactual:true},{id:'goodgroup',authorId:B,text:'群里真话'}],conversationId:'circle:["'+A+'","'+B+'"]'})})
+ const resolver=vm.runInNewContext(js+'\nresolveCandySnapshot',{readFrozenRecall:async()=>({conversations:{[A]:[{id:'old',messages:[{id:'coldfake',role:'user',content:'假话',nonFactual:true},{id:'coldreal',role:'user',content:'冷包真话'}]}]}}),circleRowContextText,readCircleRows:()=>({rows:[{id:'gerror',authorId:B,text:'假群聊',nonFactual:true},{id:'goodgroup',authorId:B,text:'群里真话'}],conversationId:'circle:["'+A+'","'+B+'"]'})})
  const conv={[A]:[{id:'s',messages:[{id:'error',role:'assistant',content:'假报错',nonFactual:true},{id:'folded',role:'assistant',content:'工作流标记',workflowFolded:true},{id:'real',role:'user',content:'真话'}]}]}
  const get=id=>resolver(A,people,conv,{messageId:id,conversationId:'',quote:''})
- assert.equal(get('error'),null);assert.equal(get('folded'),null);assert.equal(get('gerror'),null);assert.equal(get('real').text,'真话');assert.equal(get('goodgroup').text,'群里真话')
+ assert.equal(await get('error'),null);assert.equal(await get('folded'),null);assert.equal(await get('gerror'),null);assert.equal((await get('real')).text,'真话');assert.equal((await get('goodgroup')).text,'群里真话');assert.equal(await get('coldfake'),null);assert.equal((await get('coldreal')).text,'冷包真话')
 })

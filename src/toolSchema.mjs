@@ -214,7 +214,7 @@ export function classifyToolFailure(message, status, toolName = '') {
     return 'validation'
   if (/未开放|没有绑定|不属于当前|权限|禁止|拒绝调用|unauthorized|forbidden|permission/i.test(text) || code === 401 || code === 403)
     return 'permission'
-  if (/工具不存在|未启用这个工具|not found|unknown tool|no such tool/i.test(text) || code === 404)
+  if (/工具不存在|工具定义已变|未启用这个工具|not found|unknown tool|no such tool/i.test(text) || code === 404)
     return 'not_found'
   if (/超时|timed?\s?out|timeout|deadline/i.test(text) || code === 408 || code === 504)
     return 'timeout_unknown'

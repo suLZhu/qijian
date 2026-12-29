@@ -5,7 +5,8 @@ import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
 import {readStoredJsonGuarded, storedShapeValidator, preserveCorruptRawDetailed} from './corruptBackup.mjs'
 import {linkAbortSignals} from './requestAbort.mjs'
 import {normalizeToolArguments,repairKnownToolSchema} from './toolSchema.mjs'
-import {currentLargeChats, currentGroupChat, durableSnapshot, largeChatEnabled, largeChatPending, groupChatPending, largeChatGroupWarmupError, readChatStorage, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
+import {currentLargeChats, currentGroupChat, readCompleteLargeChats, readCompleteGroupChat, largeChatEnabled, largeChatPending, groupChatPending, largeChatGroupWarmupError, readChatStorage, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
+import {pickActiveMessagesFromSnapshot} from './cloudRecovery.mjs'
 import {heavyLocalEntries, markStateReadDelivered, readLocalState, readLocalStateSync, stripMirroredHeavyFields, writeLocalState} from './idbStateStore.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { readDestroyedIntercept, interceptDestroyedResult } from './destroyPropagation.mjs'
@@ -354,11 +355,9 @@ function putAttachmentWithMeta(store, metaStore, record, meta) {
 // Last check at the authoritative byte-deletion endpoint, shared by private
 // and group deletion. The caller already persisted the message removal; any
 // remaining private/group/legacy/pending reference wins over physical cleanup.
-function attachmentStillReferenced(id) {
+function attachmentStillReferenced(id, durable, group) {
   const storage = store()
-  const group = currentGroupChat()
   if (assetIdsOfMessages(group?.messages,{includeBody:true}).has(id)) return true
-  const durable = currentLargeChats()
   if (durable) {
     for (const conversations of Object.values(durable.conversations || {}))
       for (const conversation of conversations || [])
@@ -647,8 +646,9 @@ export function localAttachmentUrl(preview) {
 // ── 本地记忆检索（镜像 server 端 searchMemoryIndex 的分词与打分语义）──────
 const LEGACY_CONV_KEY = 'ai-home.conversations'
 
-function loadConversationsForSearch() {
-  const durable=currentLargeChats()
+async function loadConversationsForSearch() {
+  const durable=await readCompleteLargeChats()
+  if(largeChatEnabled()&&!durable)throw Error('聊天专库未完整读取，检索未完成')
   if(durable)return durable.conversations
   // 优先读 App 每次变更都镜像的本机键（最新），再回退本地快照。
   try {
@@ -663,7 +663,7 @@ function toAssistantId(key) {
   return ({ '晏未晞': 'assistant-yanweixi', '言朔': 'assistant-yanshuo' }[key]) || key
 }
 
-function searchLocalMemory({ person, query, exclude, limit = 5 }) {
+async function searchLocalMemory({ person, query, exclude, limit = 5 }) {
   const words = String(query || '').trim().slice(0, 160).split(/[\s，。！？、,.!?；;：:（）()]+/).filter(x => x.length >= 2).slice(0, 8)
   if (!words.length) return []
   const terms = [...new Set(words.flatMap(w => {
@@ -674,7 +674,7 @@ function searchLocalMemory({ person, query, exclude, limit = 5 }) {
   }))].slice(0, 20)
   if (!terms.length) return []
 
-  const convs = loadConversationsForSearch()
+  const convs = await loadConversationsForSearch()
   // 销毁抑制同口径：已销毁事实的改写版原文不经检索端点带回。
   let historyAllowed=null
   try{historyAllowed=createCoreHistoryFilter(readCoreState(person,store()))}catch{historyAllowed=null}
@@ -991,7 +991,10 @@ export async function localHandle(path, init) {
         const settings = stripMirroredHeavyFields(stripChatSnapshot(localState.state), store())
         return json(200, { state: settings, chatStorage: 'indexed', stateStorage: 'indexed', ...(localState.error ? { stateStorageError: localState.error } : {}), updatedAt: (store() && store().getItem(K.stateUpdatedAt)) || null })
       }
-      return json(200, { state: durableSnapshot(localState.state), stateStorage: 'indexed', ...(localState.error ? { stateStorageError: localState.error } : {}), updatedAt: (store() && store().getItem(K.stateUpdatedAt)) || null })
+      const complete=await readCompleteLargeChats()
+      if(largeChatEnabled()&&!complete)throw Error('聊天专库未完整读取，快照导出已中止')
+      const state=complete?{...stripChatSnapshot(localState.state||{}),conversations:complete.conversations,activeConversationIds:complete.activeConversationIds,messages:pickActiveMessagesFromSnapshot(complete.conversations,complete.activeConversationIds)}:localState.state
+      return json(200, { state, stateStorage: 'indexed', ...(localState.error ? { stateStorageError: localState.error } : {}), updatedAt: (store() && store().getItem(K.stateUpdatedAt)) || null })
     }
     if (p === '/api/state' && method === 'PUT') {
       const b = await readBody(init)
@@ -1023,7 +1026,7 @@ export async function localHandle(path, init) {
       const exclude = q.get('exclude') || ''
       if (!/^assistant-[a-zA-Z0-9-]{4,}$/.test(person)) return json(400, { error: '无效人物' })
       if (query.length < 2 || query.length > 160) return json(400, { error: '搜索内容长度应为 2 至 160 字' })
-      return json(200, { results: searchLocalMemory({ person, query, exclude, limit: 5 }) })
+      return json(200, { results: await searchLocalMemory({ person, query, exclude, limit: 5 }) })
     }
 
     // ── Latent 一次性导入（harvest）：只读工具拼凑取回云端内容。
@@ -1460,12 +1463,21 @@ export async function localHandle(path, init) {
         // 提交 MCP 前按该工具原始 Schema 再规范化一次（去可选空占位、
         // 新旧字段不双填），与发给模型的定义同源；Latent 场景注入在规范化后。
         const toolSchema = repairKnownToolSchema(name, tools.find((t) => t.name === name)?.inputSchema)
-        const normalizedArgs = normalizeToolArguments(
-          b.arguments && typeof b.arguments === 'object' && !Array.isArray(b.arguments) ? b.arguments : {},
-          toolSchema).args
-        const args = normalizedArgs
+        const rawArgs=b.arguments
+        let args
+        let verifyCurrent
+        if(b.schemaRevision!==undefined){
+          const {fullToolArgumentProblem,toolSchemaRevision}=await import('./bridgeToolSchema.mjs')
+          if(typeof b.schemaRevision!=='string'||!tools.find(t=>t.name===name)?.inputSchema||await toolSchemaRevision(toolSchema)!==b.schemaRevision)
+            return json(409,{error:'MCP 工具定义已变或不完整，本轮未执行，请下轮重新查找'})
+          const problem=fullToolArgumentProblem(rawArgs,toolSchema)
+          if(problem)return json(400,{error:problem})
+          args={...rawArgs}
+          verifyCurrent=()=>fullToolArgumentProblem(args,toolSchema)
+        }else args=normalizeToolArguments(rawArgs&&typeof rawArgs==='object'&&!Array.isArray(rawArgs)?rawArgs:{},toolSchema).args
         if (toolSchema?.properties && Object.hasOwn(toolSchema.properties, 'context')) args.context = sceneContext
         delete args.poolId; delete args.ownerId
+        if(verifyCurrent){const problem=verifyCurrent();if(problem)return json(400,{error:problem})}
         // 发起写操作前最后一查 abort：已按停就不发起；已发出的请求
         // 取消只能断开等待，外部服务可能已执行，不可撤（明示边界）。
         if (init?.signal?.aborted) return json(499, { error: '已停止：MCP 工具调用未发起，写操作没有落到外部服务' })
@@ -1598,15 +1610,21 @@ export async function localHandle(path, init) {
       centralAssertNoLeftover(store(), '附件删除')
       await warmupLargeChats()
       if (largeChatGroupWarmupError()) throw largeChatGroupWarmupError()
+      // 冷包也是真原文；必须完整读取并核对读取前后的已提交代，
+      // 避免异步加载期间新聊天引用到正要删除的附件。如果读取失败
+      // 或有并发保存，宁可保留字节，不以热窗口无引用判真删。
+      const chatBefore=currentLargeChats(),groupBefore=currentGroupChat()
+      const [completeChat,completeGroup]=await Promise.all([readCompleteLargeChats(),readCompleteGroupChat()])
+      if(largeChatEnabled()&&!completeChat)throw Error('聊天专库未完整读取，附件字节暂保留')
       let retained = false
       await attTx('readwrite', (s, m) => {
-        if (largeChatPending() || groupChatPending()) {
+        if (largeChatPending() || groupChatPending() || currentLargeChats()!==chatBefore || currentGroupChat()!==groupBefore) {
           const error = new Error('聊天仍在落盘，附件字节暂保留')
           error.status = 409
           throw error
         }
         // Recheck after opening the attachment transaction.
-        retained = attachmentStillReferenced(id)
+        retained = attachmentStillReferenced(id,completeChat,completeGroup)
         if (!retained) deleteAttachmentWithMeta(s, m, id)
       }, { ordinaryWrite: true })
       if (retained) return json(200, { ok: true, deleted: 0, retained: true })

@@ -74,7 +74,7 @@ const TOOL_PURPOSES = {
   plan_note:'自主生活 · 计划便签',
   send_group_message:'自主生活 · 发群聊消息',
   web_search:'联网搜索',web_read:'自主读网页',open_web_page:'打开网页（私聊）',get_weather:'查天气',
-  qijian_capabilities:'能力清单',qijian_tool_lookup:'查找加载工具',
+  qijian_capabilities:'能力清单',qijian_tool_lookup:'查找工具目录',qijian_tool_describe:'读取工具定义',qijian_tool_execute:'执行已发现工具',
   autonomous_app_lock_status:'查岗 · 查应用锁状态',
   workspace_list:'工作区 · 列目录',workspace_read:'工作区 · 读文件',workspace_search:'工作区 · 搜索',
   workspace_write:'工作区 · 写文件',workspace_replace:'工作区 · 修改文件',workspace_delete:'工作区 · 删除',

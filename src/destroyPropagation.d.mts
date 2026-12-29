@@ -13,3 +13,5 @@ export declare function interceptDestroyedText(text:string,fingerprints:Set<stri
 export declare function interceptDestroyedResult(result:any,fingerprints:Set<string>):{result:any,hit:boolean}
 export declare function discoverCorePersons(storage?:any):string[]
 export declare function propagateDestroy(person:string,record:any,opts?:any):Promise<{failures:string[],persons:string[]}>
+
+export function detachConversationSource(person:string,sessionId:string,options?:any):Promise<{changed:string[];removedVectors:number}>

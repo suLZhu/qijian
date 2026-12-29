@@ -9,7 +9,8 @@ import {bootLog} from './bootLog.mjs'
 import {idbDelete,mergeColdValues,purgeStateHeavyFields,removeHeavyLocal} from './idbStateStore.mjs'
 import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive,leftoverRestoreJournal,restoreCommittedError,restoreJournalError,restoreWriteGateError} from './restoreWriteGate.mjs'
 import {preserveCorruptRaw} from './corruptBackup.mjs'
-import {createChatChunkStorage} from './chatChunkStorage.mjs'
+import {createChatChunkStorage, CHAT_HOT_DAYS} from './chatChunkStorage.mjs'
+import {msSinceInteraction} from './perfYield.mjs'
 
 export const CHAT_STORE_MARKER='ai-home.chatStorage.v1'
 export const CHAT_CONVERSATIONS='ai-home.conversations'
@@ -19,6 +20,7 @@ export const CHAT_KEYS=[CHAT_CONVERSATIONS,CHAT_ACTIVE,CHAT_MESSAGES]
 export const GROUP_CHAT_KEY_PREFIX='ai-home.companionCircle.chat.v1.'
 export const GROUP_REPLY_KEY_PREFIX='ai-home.companionCircle.reply.v1.'
 export const GROUP_CHAT_EVENT='qijian:group-chat'
+export const CHAT_ARCHIVE_EVENT='qijian:chat-archive'
 const STATE='ai-home.local.state'
 const PRIVATE_SLOTS=['current','previous']
 const GROUP_SLOTS=['group.current','group.previous']
@@ -89,9 +91,9 @@ function database() {
   return dbPromise
 }
 const chunks=createChatChunkStorage(database)
-async function access(mode,slot,row) {
+async function access(mode,slot,row,options) {
   if(mode==='delete')return chunks.remove(slot)
-  return chunks.write(slot,row,slot.startsWith('group.')?groupSlot:cacheSlot,slot.startsWith('group.')?groupCache:cache)
+  return chunks.write(slot,row,slot.startsWith('group.')?groupSlot:cacheSlot,slot.startsWith('group.')?groupCache:cache,options)
 }
 // Read both small directories, but only decode the latest valid generation.
 // An older legacy snapshot remains a fallback until both slots have migrated.
@@ -103,7 +105,7 @@ async function readDualSlots(slots,valid,label){
   candidates.sort((a,b)=>generationOf(b.row)-generationOf(a.row)||slots.indexOf(a.slot)-slots.indexOf(b.slot))
   for(const candidate of candidates){
     try{
-      const row=await chunks.decode(candidate.slot,candidate.row)
+      const row=await chunks.decode(candidate.slot,candidate.row,{hotOnly:true})
       if(valid(row))return {row,slot:candidate.slot}
       chunks.invalidate(candidate.slot)
     }catch{chunks.invalidate(candidate.slot)/* corrupted latest generation: try independent previous slot */}
@@ -166,7 +168,7 @@ export async function warmupLargeChats() {
     const data=picked.row
     bootLog('idb-read-done')
     const stripped=stripInlineAttachmentPreviews(data.conversations)
-    if(stripped)chunks.invalidate(picked.slot) // 删除内嵌重复字节后不得复用其旧 revision
+    if(stripped)chunks.invalidateHot(picked.slot) // 删除内嵌重复字节后不得复用其旧 revision
     bootLog('idb-strip-previews',`stripped=${stripped}`)
     // activeIds 的小键比快照新（切换会话只写小键），启动时以它为准合并。
     const localActiveRaw=globalThis.localStorage?.getItem(CHAT_ACTIVE)??null
@@ -188,6 +190,77 @@ export async function warmupLargeChats() {
 }
 export function currentLargeChats(){return largeChatEnabled()?cache:undefined}
 export function currentGroupChat(){return groupCache}
+// Synchronous getters intentionally expose only the live seven-day projection.
+// Any consumer asserting complete history (backup/restore/destroy/export) must
+// explicitly await this read. A rotation during the read invalidates it; never
+// combine one generation's raw chunks with another generation's metadata.
+export async function readCompleteLargeChats(){
+  await warmupLargeChats()
+  const hot=cache,slot=cacheSlot
+  if(!hot||!largeChatEnabled())return undefined
+  const complete=await chunks.complete(slot)
+  if(cache!==hot||cacheSlot!==slot)throw Error('聊天记录正在变化，请重试完整读取')
+  return complete?{...complete,activeConversationIds:hot.activeConversationIds}:hot
+}
+export async function readCompleteGroupChat(){
+  await warmupLargeChats()
+  if(lastGroupWarmupError)throw lastGroupWarmupError
+  const hot=groupCache,slot=groupSlot
+  if(!hot)return undefined
+  const complete=await chunks.complete(slot)
+  if(groupCache!==hot||groupSlot!==slot)throw Error('群聊记录正在变化，请重试完整读取')
+  return complete||hot
+}
+export function frozenChatCount(owner,id){return cacheSlot?chunks.coldCount(cacheSlot,owner,id):0}
+export function frozenGroupCount(id){return groupSlot?chunks.coldCount(groupSlot,'',id===groupCache?.id||id?.startsWith('circle:')?groupCache.id:id):0}
+export function hasFrozenChatMessage(owner,id,messageId){return !!cacheSlot&&chunks.hasFrozenId(cacheSlot,owner,id,messageId)}
+export function hasFrozenGroupMessage(id,messageId){return !!groupSlot&&chunks.hasFrozenId(groupSlot,'',id===groupCache?.id||id?.startsWith('circle:')?groupCache.id:id,messageId)}
+export function hasFrozenPrivateSource(owner,record){
+  const points=[record?.anchor,...(Array.isArray(record?.life?.points)?record.life.points:[])].filter(Boolean)
+  const source=record?.source,id=source?.sessionId||record?.sourceConversationId
+  if(id)points.push({sessionId:id,ids:[source?.startMessageId,source?.endMessageId,...(Array.isArray(record.sourceMessageIds)?record.sourceMessageIds:[])].filter(Boolean)})
+  return points.some(point=>{
+    const sessionId=point.conversationId||point.sessionId
+    const ids=point.ids||[point.messageId].filter(Boolean)
+    if(typeof sessionId!=='string'||!sessionId)return false
+    if(groupSlot&&(sessionId===groupCache?.id||sessionId.startsWith('circle:')))return chunks.hasFrozenPrivateSource(groupSlot,'',groupCache.id,ids)
+    return !!cacheSlot&&chunks.hasFrozenPrivateSource(cacheSlot,owner,sessionId,ids)
+  })
+}
+export function hasFrozenWorkflowReceipt(owner,taskRunId){return !!cacheSlot&&chunks.hasFrozenReceipt(cacheSlot,owner,taskRunId)}
+export async function readFrozenChatPage(owner,id,options={}){
+  const row=cache,slot=cacheSlot
+  const result=slot?await chunks.readFrozen(slot,owner,id,options):{rows:[],start:0,total:0}
+  if(cache!==row||cacheSlot!==slot)throw Error('聊天记录正在变化，请重试翻页')
+  return result
+}
+export async function readFrozenGroupPage(id,options={}){
+  const row=groupCache,slot=groupSlot
+  const result=slot?await chunks.readFrozen(slot,'',id===groupCache?.id||id?.startsWith('circle:')?groupCache.id:id,options):{rows:[],start:0,total:0}
+  if(groupCache!==row||groupSlot!==slot)throw Error('群聊记录正在变化，请重试翻页')
+  return result
+}
+export function historyGenerationChanged(){return Object.assign(Error('聊天记录正在变化，请重试历史检索'),{code:'CHAT_HISTORY_GENERATION_CHANGED'})}
+export async function readFrozenRecall(owners,options={}){
+  const privateRow=cache,privateSlot=cacheSlot,groupRow=groupCache,circleSlot=groupSlot
+  const [privateRows,groupRows]=await Promise.all([
+    privateSlot?chunks.candidates(privateSlot,{...options,owners}):[],
+    circleSlot?chunks.candidates(circleSlot,options):[],
+  ])
+  if(cache!==privateRow||cacheSlot!==privateSlot||groupCache!==groupRow||groupSlot!==circleSlot)
+    throw historyGenerationChanged()
+  const conversations={}
+  for(const r of privateRows)(conversations[r.owner]??=[]).push({...r.meta,messages:r.messages})
+  return {conversations,group:groupRows.length?{...groupRows[0].meta,messages:groupRows[0].messages}:null}
+}
+const duePrefix=messages=>{const m=messages?.[0],at=Date.parse(m?.at||m?.createdAt||'');return !!m?.id&&Number.isFinite(at)&&at<Date.now()-CHAT_HOT_DAYS*86400000&&!m.pending&&!m.streaming}
+// Called only in a quiet foreground window; the usual serialization/writability
+// guards still hold. No backup file is rotated or created as an archive.
+export async function freezeDueChatHistory(expected){
+  if(cache&&cache.conversations===expected&&!largeChatPending()&&Object.values(cache.conversations).some(list=>list.some(c=>duePrefix(c.messages))))
+    await saveLargeChats(cache.conversations,cache.activeConversationIds,{freeze:true})
+  if(groupCache&&!groupChatPending()&&duePrefix(groupCache.messages))await saveGroupChat(groupCache,{freeze:true})
+}
 // 合成 id 双认：存量锚点 conversationId='circle:[成员id]' 与群聊
 // 记录 id（首次迁移时原样捕获、之后与成员解耦）都认作同一群聊。
 export function isGroupConversationId(id){
@@ -221,12 +294,6 @@ export function stripChatSnapshot(state) {
   const {conversations,messages,activeConversationIds,...settings}=state
   return settings
 }
-export function durableSnapshot(state) {
-  const row=currentLargeChats()
-  return row?{...(object(state)?stripChatSnapshot(state):{}),
-    conversations:row.conversations,activeConversationIds:row.activeConversationIds,
-    messages:pickActiveMessagesFromSnapshot(row.conversations,row.activeConversationIds)}:state
-}
 function removeLegacyCopies(storage) {
   // 专库新代已落盘后清 legacy 镜像与快照聊天字段，防复活占配额。
   try {
@@ -236,16 +303,18 @@ function removeLegacyCopies(storage) {
     void purgeStateHeavyFields(['conversations','messages','activeConversationIds'])
   } catch { /* marker 已阻止旧副本被本应用使用 */ }
 }
-async function writeLargeChats(conversations,activeConversationIds) {
+async function writeLargeChats(conversations,activeConversationIds,{complete=false,freeze=false}={}) {
   const storage=globalThis.localStorage
   if(!storage)throw new Error('本机聊天存储无法打开')
   const enabled=largeChatEnabled(storage)
   const generation=Math.max(lastGeneration,generationOf(cache))+1
   const row={version:2,generation,conversations,activeConversationIds}
   if(!validChatRowShape(row))throw new Error('本机聊天数据格式无效，未写入')
+  const oldSlot=cacheSlot,old=cache
+  const pureFreeze=freeze&&old?.conversations===conversations
   const slot=cacheSlot?otherSlot(PRIVATE_SLOTS,cacheSlot):PRIVATE_SLOTS[0]
   bootLog('idb-save-start')
-  await access('put',slot,row)
+  const saved=await access('put',slot,row,{complete,freeze})
   bootLog('idb-save-done')
   lastGeneration=generation
   if(!enabled){
@@ -255,9 +324,18 @@ async function writeLargeChats(conversations,activeConversationIds) {
   }else{
     try{storage.setItem(CHAT_ACTIVE,JSON.stringify(activeConversationIds))}catch{/* 专库仍是权威 */}
   }
-  cache=row;cacheSlot=slot
+  cache=saved;cacheSlot=slot
   lastWarmupError=null
-  return row
+  if(saved.conversations!==conversations)try{globalThis.window?.dispatchEvent(new CustomEvent(CHAT_ARCHIVE_EVENT,{detail:{before:conversations,after:saved.conversations}}))}catch{}
+  // A pure idle freeze does not change logical history. Normalize the
+  // independent former current generation to the same immutable segments
+  // while retaining its original generation number. Subsequent ordinary
+  // append need not copy the whole cold directory into a legacy slot.
+  if(pureFreeze&&oldSlot&&generationOf(old)>0&&saved.conversations!==conversations&&!saveQueue.length&&!globalThis.document?.hidden&&msSinceInteraction()>=8000){
+    try{await chunks.write(oldSlot,{...saved,generation:old.generation},slot,saved,{interruptible:true})}
+    catch(error){bootLog('chat-archive-second-slot-deferred',String(error?.message||error))}
+  }
+  return saved
 }
 function chatGateError(options){
   if(options?.restoreBypass)return null
@@ -281,10 +359,10 @@ export function saveLargeChats(conversations,activeConversationIds,options={}) {
   return new Promise((resolve,reject)=>{
     const waiter={resolve:value=>{pending--;resolve(value)},reject:error=>{pending--;reject(error)}}
     const bypass=!!options?.restoreBypass
-    const job={row,waiters:[waiter],bypass,warmedAtCall,enabledAtCall}
+    const job={row,waiters:[waiter],bypass,complete:bypass||!!options?.complete,freeze:!!options?.freeze,warmedAtCall,enabledAtCall}
     if(saving){
       const tail=saveQueue[saveQueue.length-1]
-      if(tail&&!tail.purge&&tail.bypass===bypass){
+      if(tail&&!tail.purge&&tail.bypass===bypass&&tail.complete===job.complete&&tail.freeze===job.freeze){
         tail.row=row;tail.waiters.push(waiter)
         tail.warmedAtCall=tail.warmedAtCall&&warmedAtCall
         tail.enabledAtCall=tail.enabledAtCall||enabledAtCall
@@ -314,7 +392,7 @@ async function runSaveJob(current){
           Object.entries(current.row.activeConversationIds).filter(([,id])=>typeof id==='string'&&id))},
       }
     }
-    const saved=await writeLargeChats(finalRow.conversations,finalRow.activeConversationIds)
+    const saved=await writeLargeChats(finalRow.conversations,finalRow.activeConversationIds,{complete:current.complete,freeze:current.freeze})
     if(!current.enabledAtCall)for(const q of saveQueue)q.warmedAtCall=true
     for(const w of current.waiters)w.resolve(saved)
   }catch(error){
@@ -341,13 +419,13 @@ export function saveGroupChat(group,options={}){
   const gated=chatGateError(options)
   if(gated)return Promise.reject(gated)
   return enqueueGroupSave({group,baseMessages:Array.isArray(options?.baseMessages)?options.baseMessages:null,
-    bypass:!!options?.restoreBypass})
+    bypass:!!options?.restoreBypass,complete:!!options?.restoreBypass||!!options?.complete,freeze:!!options?.freeze})
 }
 export function mutateGroupChat(mutator,options={}){
   if(typeof mutator!=='function')return Promise.reject(new Error('群聊修改无效，未写入'))
   const gated=chatGateError(options)
   if(gated)return Promise.reject(gated)
-  return enqueueGroupSave({mutator,bypass:!!options?.restoreBypass})
+  return enqueueGroupSave({mutator,bypass:!!options?.restoreBypass,complete:!!options?.restoreBypass||!!options?.complete,freeze:!!options?.freeze})
 }
 function enqueueGroupSave(job){
   return new Promise((resolve,reject)=>{
@@ -392,18 +470,24 @@ async function runGroupSaveJob(current){
     const generation=Math.max(lastGroupGeneration,generationOf(groupCache))+1
     const row={...current.group,version:2,generation}
     if(!validGroupShape(row))throw new Error('群聊数据格式无效，未写入')
+    const oldSlot=groupSlot,old=groupCache,pureFreeze=current.freeze&&current.group===old
     const slot=groupSlot?otherSlot(GROUP_SLOTS,groupSlot):GROUP_SLOTS[0]
-    await access('put',slot,row)
+    const saved=await access('put',slot,row,{complete:current.complete,freeze:current.freeze})
     lastGroupGeneration=generation
-    groupCache=row;groupSlot=slot;groupLoaded=true
+    groupCache=saved;groupSlot=slot;groupLoaded=true
+    if(pureFreeze&&oldSlot&&generationOf(old)>0&&saved.messages!==row.messages&&!groupSaveQueue.length&&!globalThis.document?.hidden&&msSinceInteraction()>=8000){
+      try{await chunks.write(oldSlot,{...saved,generation:old.generation},slot,saved,{interruptible:true})}
+      catch(error){bootLog('group-archive-second-slot-deferred',String(error?.message||error))}
+    }
     // 专库已是新源：legacy 群聊键/回复偏好键清掉，不留第二份。
     if(typeof row.legacyGroupKey==='string'&&row.legacyGroupKey){
       const storage=globalThis.localStorage
       try{await removeHeavyLocal(GROUP_CHAT_KEY_PREFIX+row.legacyGroupKey,storage,{restoreBypass:current.bypass})}catch{/* 下次保存再清 */}
       try{storage?.removeItem(GROUP_REPLY_KEY_PREFIX+row.legacyGroupKey)}catch{/* 同上 */}
     }
+    if(saved.messages!==row.messages)try{globalThis.window?.dispatchEvent(new CustomEvent(CHAT_ARCHIVE_EVENT,{detail:{group:true}}))}catch{}
     try{globalThis.window?.dispatchEvent(new CustomEvent(GROUP_CHAT_EVENT,{detail:{id:row.id}}))}catch{/* Node 无 window */}
-    for(const w of current.waiters)w.resolve(row)
+    for(const w of current.waiters)w.resolve(saved)
   }catch(error){
     for(const w of current.waiters)w.reject(error)
   }finally{
@@ -448,11 +532,12 @@ export async function applyLargeChatRestore(storage, values, allowMigration=fals
   if(!needed&&!groupKeys.length&&!clearMissingGroup)return {values}
   await warmupLargeChats()
   const current=key=>JSON.parse(readChatStorage(key,storage)||'{}')
-  const oldConvs=largeChatEnabled(storage)&&cache?cache.conversations
+  const complete=await readCompleteLargeChats()
+  const oldConvs=largeChatEnabled(storage)&&complete?complete.conversations
     :restoreConversationLists({conversations:current(CHAT_CONVERSATIONS),messages:current(CHAT_MESSAGES)})
   const oldActive=pickActiveConversationIds(oldConvs,
     largeChatEnabled(storage)&&cache?cache.activeConversationIds:current(CHAT_ACTIVE))
-  const oldGroup=groupCache
+  const oldGroup=await readCompleteGroupChat()
   const light=Object.fromEntries(Object.entries(values).filter(([key])=>
     !(needed&&CHAT_KEYS.includes(key))&&!groupKeys.includes(key)))
   if(needed&&typeof light[STATE]==='string') light[STATE]=JSON.stringify(stripChatSnapshot(JSON.parse(light[STATE])))

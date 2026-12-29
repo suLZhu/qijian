@@ -9,16 +9,26 @@ export function createToolExecutionBudget({ roundLimit = 10, maxCalls = 64 } = {
   if (!Number.isInteger(rounds) || rounds < 1 || rounds > 40) throw new RangeError('工具轮数必须为 1～40')
   if (!Number.isInteger(calls) || calls < 1 || calls > 64) throw new RangeError('工具调用次数必须为 1～64')
   let executedCalls = 0
+  let discoveryRounds = 0
   return {
     roundLimit: rounds,
     maxCalls: calls,
     get executedCalls() { return executedCalls },
+    get turnRoundLimit() { return rounds + discoveryRounds },
+    // Refund only a request containing exclusively successful discovery progress.
+    // Actual dispatch count and actual-tool rounds are unchanged; a malicious model
+    // cannot use discovery as an unlimited extra-request oracle.
+    extendForMetadataRound(progress) {
+      if (!progress || discoveryRounds >= 36) return false
+      discoveryRounds++
+      return true
+    },
     tryStartTool() {
       if (executedCalls >= calls) return false
       executedCalls++
       return true
     },
-    isLastRound(roundIndex) { return roundIndex + 1 >= rounds },
+    isLastRound(roundIndex) { return roundIndex + 1 >= rounds + discoveryRounds },
   }
 }
 

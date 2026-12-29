@@ -1,4 +1,4 @@
-import {readChatStorage,currentLargeChats} from './largeChatStore.mjs'
+import {readChatStorage,currentLargeChats,hasFrozenPrivateSource} from './largeChatStore.mjs'
 import { hasPrivateMemorySource,isPrivateMemory } from './memoryPrivacy.mjs'
 import { memoryScope } from './memorySchema.mjs'
 import { readCoreState } from './memoryCoreStore.mjs'
@@ -27,10 +27,12 @@ export async function readWidgetContext(person,partition){
     const state=currentLargeChats()?.conversations??JSON.parse(readChatStorage('ai-home.conversations')||'null')
     conversations=state?.[person]||[]
   }catch{/* Unavailable history doesn't expose it to the widget. */}
-  const latestDream=dashboard?.notes.find(row=>row.nonFactual===true&&!isPrivateMemory(row)&&!hasPrivateMemorySource(row,conversations))
+  const privateSource=row=>hasPrivateMemorySource(row,conversations)||hasFrozenPrivateSource(person,row)||
+    (!!row.anchor?.conversationId&&hasPrivateMemorySource({...row,sourceConversationId:row.anchor.conversationId,sourceMessageIds:[row.anchor.messageId].filter(Boolean)},conversations))
+  const latestDream=dashboard?.notes.find(row=>row.nonFactual===true&&!isPrivateMemory(row)&&!privateSource(row))
   return {
     emotion:normalizeEmotionState(emotion),
-    memories:memories.filter(row=>row.state==='current'&&row.level!=='L3'&&!isPrivateMemory(row)&&!hasPrivateMemorySource(row,conversations)&&typeof row.summary==='string'&&row.summary.trim())
+    memories:memories.filter(row=>row.state==='current'&&row.level!=='L3'&&!isPrivateMemory(row)&&!privateSource(row)&&typeof row.summary==='string'&&row.summary.trim())
       .sort((a,b)=>(b.updatedAtMs||0)-(a.updatedAtMs||0)).slice(0,5).map(row=>row.summary.trim().slice(0,240)),
     dream:typeof latestDream?.summary==='string'?{summary:latestDream.summary.slice(0,240),nonFactual:true}:null,
   }

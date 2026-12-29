@@ -61,3 +61,5 @@ export declare function normalizeAnchor(anchor:any):any
 export declare function isDestroyedText(state:any,text:string):boolean
 export declare function createCoreHistoryFilter(state:any,opts?:any):(message:any)=>boolean
 export const SESSION_CAPS:any
+
+export function detachCoreConversationSource(state:any,sessionId:string,options?:{at?:number}):{state:any;changed:number}

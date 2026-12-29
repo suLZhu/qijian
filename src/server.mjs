@@ -1064,10 +1064,24 @@ const apiServer = createServer(async (req, res) => {
       }
       const toolName = String(body.name || '')
       if (!toolName || toolName.length > 200) return send(res, 400, { error: '工具名称无效' })
-      const args = body.arguments && typeof body.arguments === 'object' && !Array.isArray(body.arguments) ? body.arguments : {}
+      let args = body.arguments && typeof body.arguments === 'object' && !Array.isArray(body.arguments) ? body.arguments : {}
       const result = await withMcpClient(row, async client => {
         const available = await listMcpToolCatalog(params=>client.listTools(params))
-        if (!available.some(t => t.name === toolName)) throw Object.assign(new Error('该工具不属于当前人物绑定的 MCP 服务'), { status: 403 })
+        const tool=available.find(t=>t.name===toolName)
+        if (!tool) throw Object.assign(new Error('该工具不属于当前人物绑定的 MCP 服务'), { status: 403 })
+        if(body.schemaRevision!==undefined){
+          const {fullToolArgumentProblem,toolSchemaRevision}=await import('./bridgeToolSchema.mjs')
+          const schema=tool.inputSchema
+          if(typeof body.schemaRevision!=='string'||!schema||await toolSchemaRevision(schema)!==body.schemaRevision)
+            throw Object.assign(new Error('MCP 工具定义已变或不完整，本轮未执行，请下轮重新查找'),{status:409})
+          const problem=fullToolArgumentProblem(body.arguments,schema)
+          if(problem)throw Object.assign(new Error(problem),{status:400})
+          args={...args}
+          if(schema.properties&&Object.hasOwn(schema.properties,'context'))args.context=body.context==='group'?'group':'private'
+          delete args.poolId;delete args.ownerId
+          const finalProblem=fullToolArgumentProblem(args,schema)
+          if(finalProblem)throw Object.assign(new Error(finalProblem),{status:400})
+        }
         return await client.callTool({ name: toolName, arguments: args })
       })
       return send(res, 200, { result })

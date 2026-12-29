@@ -1,4 +1,4 @@
-import {GROUP_CHAT_KEY_PREFIX, GROUP_REPLY_KEY_PREFIX, currentGroupChat, currentLargeChats, largeChatEnabled, largeChatGroupWarmupError, warmupLargeChats} from './largeChatStore.mjs'
+import {GROUP_CHAT_KEY_PREFIX, GROUP_REPLY_KEY_PREFIX, readCompleteGroupChat, readCompleteLargeChats, largeChatEnabled, largeChatGroupWarmupError, warmupLargeChats} from './largeChatStore.mjs'
 import {overlayIdbBackupLocal, heavyLocalEntries, warmupIdbState} from './idbStateStore.mjs'
 import {exportAlbumIndex, exportAlbumSnapshot, readAlbumAssetBytes} from './albumStore.mjs'
 import { exportEmotionMemorySnapshot } from './emotionStore.mjs'
@@ -63,7 +63,7 @@ async function overlayChatBackupLocal(local,storage){
   if(storage!==globalThis.localStorage)return
   await warmupLargeChats().catch(error => { if (largeChatEnabled(storage)) throw error })
   if (largeChatGroupWarmupError()) throw largeChatGroupWarmupError()
-  const group = currentGroupChat(),chats=currentLargeChats()
+  const [group,chats] = await Promise.all([readCompleteGroupChat(), readCompleteLargeChats()])
   if (largeChatEnabled(storage)) {
     if(!chats)throw Error('聊天库未加载，备份已中止')
     local['ai-home.conversations']=await stringifyChatConversations(chats.conversations)
@@ -210,7 +210,7 @@ async function addGroupFingerprint(parts,cache,storage){
   if(storage!==globalThis.localStorage)return
   await warmupLargeChats().catch(error=>{if(largeChatEnabled(storage))throw error})
   if(largeChatGroupWarmupError())throw largeChatGroupWarmupError()
-  const group=currentGroupChat()
+  const group=await readCompleteGroupChat()
   if(group)parts.push('group:'+group.id+':'+(await cache.hash('group:'+group.id,JSON.stringify([group.legacyGroupKey,group.memberIds,group.replyPrefs,group.messages]))).toString(36))
 }
 export async function localCollectStamp(storage) {
@@ -230,7 +230,7 @@ export async function localCollectStamp(storage) {
       parts.push('heavy:' + key + ':' + value.length + ':' + (await cache.hash('heavy:' + key, value)).toString(36))
     }
     await addGroupFingerprint(parts,cache,storage)
-    const chats = currentLargeChats()?.conversations
+    const chats = storage === globalThis.localStorage ? (await readCompleteLargeChats())?.conversations : undefined
     if (chats) for(const [person,list] of Object.entries(chats)){
       const hasher = createChunkedHasher()
       for(const c of list||[]){const {messages,...meta}=c;await hasher.add(JSON.stringify(meta)+';');for(const row of messages||[])await hasher.add(JSON.stringify(row)+';')}
@@ -442,7 +442,7 @@ async function cheapBackupFingerprintOnce(storage) {
   } catch { return '' }
   try {
     await addGroupFingerprint(parts,cache,storage)
-    const chats = currentLargeChats()?.conversations
+    const chats = storage === globalThis.localStorage ? (await readCompleteLargeChats())?.conversations : undefined
     if (chats) for (const [person, list] of Object.entries(chats)) {
       let messages = 0
       const hasher = createChunkedHasher()

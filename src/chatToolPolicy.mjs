@@ -39,13 +39,14 @@ export function isToolDenied(denied,name,route){
   return false
 }
 
-export async function authorizeChatTool({ person, tool, serviceId, signal, fetchPolicy }) {
+export async function authorizeChatTool({ person, tool, serviceId, signal, fetchPolicy, requiredTools=[] }) {
   const items=await readChatToolPolicies({person,signal,fetchPolicy})
   signal?.throwIfAborted()
   // 权限全开（顾惟定：权限都给他们，不设限）：所有工具默认自动，包括
   // Notion/Gmail 写操作，不逐次弹窗询问（ask 假模式已删，存量 ask 行
   // 按自动放行）。只有他明确设为 deny 的才拦：裸名或带服务键任一命中。
   const denied=deniedToolNames(items)
-  if (denied.has(tool)||(serviceId&&denied.has(qualifiedToolKey(serviceId,tool))))
+  if (denied.has(tool)||(serviceId&&denied.has(qualifiedToolKey(serviceId,tool)))||requiredTools.some(name=>denied.has(name)))
     throw new Error('工具权限策略禁止了这次调用')
+  return denied
 }

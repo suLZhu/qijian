@@ -26,3 +26,36 @@ test('被卸载的检查不再继续等待或大备份',async()=>{
  const controller=new AbortController();controller.abort()
  assert.equal(await waitForQuietIdle({foregroundOnly:true,signal:controller.signal}),false)
 })
+
+test('切回前台重置安静期，IME 输入也让行，不把后台停留时间视为空闲授权',async()=>{
+ const oldDoc=globalThis.document,oldWin=globalThis.window
+ const callbacks=new Map(),oldNow=Date.now
+ let now=3000
+ Date.now=()=>now
+ const doc={hidden:false,addEventListener(type,fn){callbacks.set(type,fn)}}
+ globalThis.document=doc;globalThis.window={addEventListener(type,fn){callbacks.set(type,fn)}}
+ try{
+  const perf=await import('../src/perfYield.mjs?resume-fixture')
+  now+=60000
+  doc.hidden=true;callbacks.get('visibilitychange')()
+  assert.equal(perf.msSinceInteraction(),60000)
+  doc.hidden=false;callbacks.get('visibilitychange')()
+  assert.equal(perf.msSinceInteraction(),0)
+  now+=9000;callbacks.get('compositionupdate')()
+  assert.equal(perf.msSinceInteraction(),0)
+  now+=9000;callbacks.get('input')()
+  assert.equal(perf.msSinceInteraction(),0)
+ }finally{globalThis.document=oldDoc;globalThis.window=oldWin;Date.now=oldNow}
+})
+
+test('仅超时触发的idle回调不启动后台重任务',async()=>{
+ const oldDoc=globalThis.document,oldWin=globalThis.window
+ const controller=new AbortController()
+ let attempts=0
+ globalThis.document={hidden:false,addEventListener(){}}
+ globalThis.window={requestIdleCallback(fn){attempts++;queueMicrotask(()=>{fn({didTimeout:true,timeRemaining:()=>0});controller.abort()});return attempts},cancelIdleCallback(){}}
+ try{
+  assert.equal(await waitForQuietIdle({quietMs:0,pollMs:1,foregroundOnly:true,signal:controller.signal}),false)
+  assert.equal(attempts,1)
+ }finally{globalThis.document=oldDoc;globalThis.window=oldWin}
+})

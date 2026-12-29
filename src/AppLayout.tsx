@@ -66,7 +66,8 @@ import { ChatPoster } from './ChatPoster'
 import { ChatDraftAttachment } from './ChatDraftAttachment'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
 import {readCircleConversation,readCircleRows} from './circleHistory.mjs'
-import {GROUP_CHAT_EVENT} from './largeChatStore.mjs'
+import {GROUP_CHAT_EVENT,frozenChatCount,hasFrozenChatMessage,hasFrozenGroupMessage,readFrozenChatPage} from './largeChatStore.mjs'
+import {FrozenChatPage,type FrozenPageData} from './FrozenChatPage'
 import {makeQuote,planFavoriteCards,type ChatQuote} from './chatQuote.mjs'
 import {saveUserFavorite,readUserFavorites} from './sugarJar.mjs'
 import {type ChatSearchHit} from './chatSearch.mjs'
@@ -608,6 +609,27 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [historyWindow, setHistoryWindow] = useState({ scope: '', limit: 40 })
   const [historicalPage,setHistoricalPage]=useState<{scope:string;start:number;end:number}|null>(null)
   const fixedPage=historicalPage?.scope===scope?historicalPage:null
+  const [frozenPage,setFrozenPage]=useState<(FrozenPageData&{scope:string})|null>(null)
+  const [frozenError,setFrozenError]=useState('')
+  const currentFrozen=frozenPage?.scope===scope?frozenPage:null
+  const frozenCount=activeConversation?frozenChatCount(person,activeConversation.id):0
+  const frozenRequest=useRef(0)
+  const clearFrozen=()=>{++frozenRequest.current;setFrozenPage(null);setFrozenError('')}
+  useEffect(()=>{clearFrozen()},[scope,view])
+  async function openFrozen(owner:string,conversationId:string,start?:number,messageId?:string){
+    const request=++frozenRequest.current,requestScope=JSON.stringify([owner,conversationId])
+    setFrozenError('')
+    try{
+      const page=await readFrozenChatPage(owner,conversationId,{start,count:40,messageId})
+      if(frozenRequest.current!==request||scopeRef.current!==requestScope)return
+      if(!page.rows.length){setFrozenError('没有找到冻结原文');return}
+      scrollingRef.current?.pause()
+      setFrozenPage({...page,scope:requestScope})
+      if(messageId)window.setTimeout(()=>document.querySelector('[data-message-id="'+CSS.escape(messageId)+'"]')?.scrollIntoView({block:'center'}),120)
+    }catch(error){
+      if(frozenRequest.current===request)setFrozenError('冻结聊天包读取失败：'+String((error as Error).message||error))
+    }
+  }
   const [circleJump,setCircleJump]=useState<{id:string;nonce:number}|null>(null)
   const baseHistoryLimit = historyWindow.scope === scope ? historyWindow.limit : 40
   // Keep the visible history window stable if a new message arrives while reading older ones.
@@ -644,7 +666,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       if(detail.person&&detail.conversationId&&scopeRef.current!==JSON.stringify([detail.person,detail.conversationId]))return
       const rows=actualMessagesRef.current
       const index=rows.findIndex((m:any)=>m.id===detail.messageId)
-      if(index<0)return
+      if(index<0){
+        if(detail.person&&detail.conversationId&&hasFrozenChatMessage(detail.person,detail.conversationId,detail.messageId))void openFrozen(detail.person,detail.conversationId,undefined,detail.messageId)
+        return
+      }
+      clearFrozen()
       scrollingRef.current?.pause()
       const start=Math.max(0,Math.min(index-20,rows.length-40))
       setHistoricalPage({scope:scopeRef.current,start,end:Math.min(rows.length,start+40)})
@@ -688,7 +714,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     onFollowChange:following=>setReadingHistory(current=>following?null:current?.scope===scope?current:{scope,count:actualMessages.length}),
   })
   scrollingRef.current=scrolling
-  const jumpToLatest=()=>{if(fixedPage){setHistoricalPage(null);setHistoryWindow({scope,limit:40})}scrolling.jump()}
+  const jumpToLatest=()=>{clearFrozen();if(fixedPage){setHistoricalPage(null);setHistoryWindow({scope,limit:40})}scrolling.jump()}
 
   function openSection(name: string) {
     if (view === 'settings' && !section) settingsScrollRef.current = mainRef.current?.scrollTop || 0
@@ -933,7 +959,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     }
     const owner=target.assistantId||person
     const exists=(data.conversations[owner]||[]).some(c=>c.id===target.conversationId&&c.messages.some(m=>m.id===target.messageId))
-    if(!exists){setAlbumNotice({scope,text:'原消息已删除，引用快照还留着',failed:true});return}
+    if(!exists&&!hasFrozenChatMessage(owner,target.conversationId,target.messageId)){setAlbumNotice({scope,text:'原消息已删除，引用快照还留着',failed:true});return}
     if(owner!==person||target.conversationId!==activeConversation?.id)openAssistantChat(owner,target.conversationId)
     window.setTimeout(()=>window.dispatchEvent(new CustomEvent('qijian:jump-message',
       {detail:{person:owner,conversationId:target.conversationId,messageId:target.messageId}})),350)
@@ -1096,6 +1122,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         onRename={props.onRenameConversation} onArchive={props.onArchiveConversation} onDelete={props.onDeleteConversation}
       />}
       {view === 'chat' && <div className="qj-chat assistant-theme-scope" ref={chatRef} data-conversation-id={activeConversation?.id} data-background={props.chatBackground} data-stitch-layout={props.assistantStitchLayout??props.stitchLayout??(activeChatStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']} data-bubble={props.bubbleStyle} style={{ fontSize: display.fontSize, backgroundImage:props.chatBackgroundUrl?`url(${assetUrl(props.chatBackgroundUrl)})`:undefined, ...(props.bubbleImageUrl?{"--qj-bubble-image":`url(${assetUrl(props.bubbleImageUrl)})`}:{}) } as CSSProperties}>
+        {frozenError&&<p role="alert">{frozenError}</p>}
+        {currentFrozen?<FrozenChatPage page={currentFrozen} assistantName={displayName(person)}
+          older={()=>void openFrozen(person,activeConversation!.id,Math.max(0,currentFrozen.start-40))}
+          newer={()=>void openFrozen(person,activeConversation!.id,currentFrozen.start+40)}
+          latest={jumpToLatest}/>:<>
+        {frozenCount>0&&historyStart===0&&<button type="button" className="qj-history-more" onClick={()=>void openFrozen(person,activeConversation!.id,Math.max(0,frozenCount-40))}>加载更早消息（冻结 {frozenCount} 条）</button>}
         <ChatMessageList messages={actualMessages} historyStart={historyStart} historyEnd={historyEnd} onLoadOlder={loadOlderMessages} onLoadNewer={loadNewerMessages}
           scope={scope} person={person} personName={displayName(person)} assistantAvatarSrc={avatarSource(person)}
           userAvatar={props.userAvatar} userName={props.userName} avatarFrameTheme={props.avatarFrameTheme}
@@ -1108,7 +1140,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           hasEditHandler={Boolean(props.onEditMessage)} hasEditAndResend={Boolean(props.onEditAndResend)}
           hasDelete={Boolean(props.onDeleteMessages)} hasContinue={Boolean(props.onContinueMessage)}
           hasRegenerate={Boolean(props.onRegenerateMessage)} hasTranslate={Boolean(props.onTranslateReasoning)}
-          hasPhoneWidgetEvent={Boolean(props.onPhoneWidgetEvent)} hasTagletChoose={Boolean(props.onTagletChoose)} attachmentTick={attachmentTick} actions={messageActions}/>
+          hasPhoneWidgetEvent={Boolean(props.onPhoneWidgetEvent)} hasTagletChoose={Boolean(props.onTagletChoose)} attachmentTick={attachmentTick} actions={messageActions}/></>}
         <FishRoundStatus conversationId={activeConversation?.id||''}/>
       </div>}
       {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
@@ -1116,7 +1148,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         <PaperFooterPrint slot={paperSlot}/>
         <PhoneDesktop userName={props.userName} sugarOwner={person} onSwitchInfo={setPhoneSwitchInfo} detailIcons={Boolean(sceneTheme)} desktopTop={<PhoneCalendar/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}
           onGameReply={props.onGameReply} fishConversations={data.conversations} fishActiveIds={data.activeIds}
-          fishMessageExists={target=>target.conversationId.startsWith('circle:')?!!readCircleConversation(data.assistants)?.messages.some((m:any)=>m.id===target.messageId):!!(data.conversations[target.owner]||[]).find(c=>c.id===target.conversationId)?.messages.some(m=>m.id===target.messageId)}
+          fishMessageExists={target=>target.conversationId.startsWith('circle:')?!!readCircleConversation(data.assistants)?.messages.some((m:any)=>m.id===target.messageId)||hasFrozenGroupMessage(target.conversationId,target.messageId||''):!!(data.conversations[target.owner]||[]).find(c=>c.id===target.conversationId)?.messages.some(m=>m.id===target.messageId)||hasFrozenChatMessage(target.owner,target.conversationId,target.messageId||'')}
           onOpenFishChat={target=>{
             if(target.conversationId.startsWith('circle:')){
               socialReturn.current='phone';go('circle-chat')
@@ -1131,10 +1163,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             // 不在了糖果柜界面明示已删，不假装能跳回。
             if(target.source==='group'){
               const circle=readCircleConversation(data.assistants)
-              return !!circle?.messages.some((m:any)=>m.id===target.messageId)
+              return !!circle?.messages.some((m:any)=>m.id===target.messageId)||hasFrozenGroupMessage(target.conversationId,target.messageId)
             }
             const conv=(data.conversations[target.owner]||[]).find(row=>row.id===target.conversationId)
-            return !!conv?.messages.some((m:any)=>m.id===target.messageId)
+            return !!conv?.messages.some((m:any)=>m.id===target.messageId)||hasFrozenChatMessage(target.owner,target.conversationId,target.messageId)
           }}
           onOpenCandyChat={target=>{
             if(target.source==='group'){

@@ -298,12 +298,13 @@ export function scopeAssistantBackup(payload, kind, id, {exporting = false, name
   return {app:payload.app,kind,version:payload.version,exportedAt:payload.exportedAt,assistant:{id,name:name ?? payload.assistant?.name ?? id},data}
 }
 
-export function mergeAssistantChatRestore(storage, incoming, id) {
+export function mergeAssistantChatRestore(storage, incoming, id, completeChat) {
   checkOwner(id)
   const merged = Object.fromEntries(chatKeys.map(key=>{
     const projected = readChat(incoming,key)
     if (!Object.hasOwn(projected,id) || Object.keys(projected).length !== 1) throw new Error('聊天恢复范围无效')
-    const current = map(read(readChatStorage(key,storage),{}),'当前聊天')
+    const complete = completeChat && (key === CONVS ? completeChat.conversations : key === ACTIVE ? completeChat.activeConversationIds : pickActiveMessagesFromSnapshot(completeChat.conversations,completeChat.activeConversationIds))
+    const current = map(complete ?? read(readChatStorage(key,storage),{}),'当前聊天')
     return [key,JSON.stringify({...current,[id]:projected[id]})]
   }))
   // 群聊键与快照分片不是 per-assistant map，原样带回（快照由恢复侧
