@@ -15,9 +15,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 /**
- * 保活设置桥：开关真相在 KeepAliveStore（原生），JS 只写闸门、
- * 读状态明示。状态如实：开着/被系统杀了/通知看不见/悬浮权限没给
- * 分得清，不拿「开关开着」冒充「服务在跑」。
+ * 保活无球版设置桥：开关真相在 KeepAliveStore（原生），JS 只写
+ * 闸门、读状态明示。状态如实：开着在跑/正在起/没停下来/被系统
+ * 杀了/通知看不见分得清，不拿「开关开着」冒充「服务在跑」，
+ * 不拿「开关关了」冒充「服务已停」。没有悬浮窗任何入口。
  * 权限引导只在设置页点按钮时跳系统页，拒绝/没开不反复弹窗。
  */
 @CapacitorPlugin(name = "KeepAlive")
@@ -36,26 +37,26 @@ public class KeepAlivePlugin extends Plugin {
         return new JSObject()
             .put("enabled", KeepAliveStore.enabled(context))
             .put("masterOn", KeepAliveStore.masterOn(context))
-            .put("overlayEnabled", KeepAliveStore.overlayEnabled(context))
-            .put("overlayPermission", Settings.canDrawOverlays(context))
-            .put("overlayShowing", KeepAliveService.overlayShowing())
             .put("running", KeepAliveService.isRunning())
+            .put("pendingStart", KeepAliveService.pendingGeneration() != 0L
+                && !KeepAliveService.isRunning())
             .put("uiSeen", KeepAliveService.uiSeen())
             .put("startedAt", KeepAliveService.startedAt())
             .put("notificationsEnabled", notificationsEnabled)
             .put("batteryUnrestricted", batteryUnrestricted)
+            .put("exactAlarm", AutonomyWakeStore.canExact(context))
             .put("lastError", KeepAliveStore.lastError(context))
             .put("lastErrorAt", KeepAliveStore.lastErrorAt(context));
     }
 
-    /** enabled/masterOn/overlay 任一可缺省；写完立刻启停并回最新状态。 */
+    /** enabled/masterOn 任一可缺省；写完立刻启停并回最新状态。
+     *  saved=false 是 commit 没落盘，JS 明示不假装保存上了。 */
     @PluginMethod public void configure(PluginCall call) {
         KeepAliveService.markUiSeen();
         Boolean enabled = call.getBoolean("enabled");
         Boolean masterOn = call.getBoolean("masterOn");
-        Boolean overlay = call.getBoolean("overlay");
-        KeepAliveStore.configure(getContext(), enabled, masterOn, overlay);
-        call.resolve(statusObject());
+        boolean saved = KeepAliveStore.configure(getContext(), enabled, masterOn);
+        call.resolve(statusObject().put("saved", saved));
     }
 
     @PluginMethod public void status(PluginCall call) {
@@ -76,16 +77,27 @@ public class KeepAlivePlugin extends Plugin {
         call.resolve(statusObject().put("opened", opened));
     }
 
-    /** 悬浮小窗权限直达系统页手动开；不给就降档 1，不反复催。 */
-    @PluginMethod public void openOverlaySettings(PluginCall call) {
+    /**
+     * 电池优化还没放行时直达系统列表页让他自己选栖间放行；
+     * 不弹强制申请框、不让他重做已设过的一加后台设置——文案与
+     * 实际一致：放行只是少被杀一点，不保证永不被杀。opened 如实回。
+     */
+    @PluginMethod public void openBatterySettings(PluginCall call) {
         boolean opened = false;
         try {
-            Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:" + getContext().getPackageName()))
+            Intent intent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(intent);
             opened = true;
-        } catch (Exception ignored) { }
+        } catch (Exception ignored) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getContext().getPackageName()))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(fallback);
+                opened = true;
+            } catch (Exception ignoredAgain) { }
+        }
         call.resolve(statusObject().put("opened", opened));
     }
 }

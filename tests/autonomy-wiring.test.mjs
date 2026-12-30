@@ -91,10 +91,15 @@ test('锁屏唤醒兜底：FGS 被拒不崩、进程已死通知留驻、过期 
   assert.ok(store.includes('remove("nextAt")'), '无未来条目清过期 nextAt')
 })
 
-test('后台唤醒不拉界面：服务只通知+轻推 JS，到期任务后台静默跑', () => {
+test('后台唤醒不抢屏：页面在只轻推 JS；被杀且保活开才无头拉起立刻退后台', () => {
   const service = readFileSync(new URL('../android/app/src/main/java/com/sulzhu/aihome/AutonomyWakeService.java', import.meta.url), 'utf8')
   assert.ok(!/startActivity\(open\)/.test(service), '唤醒服务不得 startActivity 拉前台')
-  assert.ok(service.includes('nudgeAutonomyWake'))
+  assert.ok(service.includes('beginAutonomyWake'))
+  // 无头拉起双闸：页面不在 + 保活两道闸都开；拉起带 headless 标记
+  assert.ok(service.includes('!pagePresent && KeepAliveStore.desired(this)'))
+  assert.ok(service.includes('autonomyWakeHeadless'))
+  const main = readFileSync(new URL('../android/app/src/main/java/com/sulzhu/aihome/MainActivity.java', import.meta.url), 'utf8')
+  assert.ok(main.includes('moveTaskToBack(true)'), '无头拉起立刻退后台不抢屏')
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
   assert.ok(app.includes('qijian-autonomy-wake'))
   assert.ok(app.includes('backgroundLifeWakeRef'))

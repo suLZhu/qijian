@@ -40,16 +40,41 @@ public class MainActivity extends BridgeActivity {
     // ackAutonomyWake 回执；服务等不到 ack 就留驻通知点开补跑。
     private static volatile long wakeNudgeToken = 0L;
     private static volatile long wakeAckToken = 0L;
-    static long nudgeAutonomyWake() {
+    private static volatile long wakeNudgeAt = 0L;
+
+    static boolean autonomyActivityPresent() {
         MainActivity activity = current.get();
-        if (activity == null || activity.isDestroyed() || activity.isFinishing() || activity.rendererGone) return 0L;
+        return activity != null && !activity.isDestroyed()
+            && !activity.isFinishing() && !activity.rendererGone;
+    }
+
+    private static void dispatchAutonomyWake(MainActivity activity, long token) {
+        activity.evalJs("window.dispatchEvent(new CustomEvent('qijian-autonomy-wake',{detail:{token:" + token + "}}))");
+    }
+
+    /**
+     * 开始一次到点唤醒：先记 token（进程刚被闹钟拉起、页面还没
+     * 加载时也不丢），页面在就轻推 JS；页面不在由唤醒服务决定
+     * 是否无头拉起（保活开着才拉，拉起立刻退后台不抢屏）。
+     * JS 挂好监听后经 consumeAutonomyWake 领 token 并 ack，
+     * 页面加载完成也会补推一次未 ack 的 token。
+     */
+    static long beginAutonomyWake() {
         long token = Math.max(System.currentTimeMillis(), wakeNudgeToken + 1); // 单调递增，同毫秒重复唤醒不撞 token
         wakeNudgeToken = token;
-        activity.evalJs("window.dispatchEvent(new CustomEvent('qijian-autonomy-wake',{detail:{token:" + token + "}}))");
+        wakeNudgeAt = System.currentTimeMillis();
+        MainActivity activity = current.get();
+        if (autonomyActivityPresent()) dispatchAutonomyWake(activity, token);
         return token;
     }
     static boolean autonomyWakeAcked(long token) {
         return token != 0L && wakeAckToken == token;
+    }
+    /** JS 领未 ack 的唤醒 token（24 小时内，与错过补跑窗口一致）。 */
+    static long pendingAutonomyWakeToken() {
+        if (wakeNudgeToken == 0L || wakeAckToken == wakeNudgeToken) return 0L;
+        if (System.currentTimeMillis() - wakeNudgeAt > 24L * 60 * 60 * 1000) return 0L;
+        return wakeNudgeToken;
     }
 
     // 不再把本 Activity 的 fontScale 固定为 1（那等于全局禁止用户放大字体）。
@@ -318,6 +343,13 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(KeepAlivePlugin.class);
         registerPlugin(ThemeLauncherPlugin.class);
         super.onCreate(savedInstanceState);
+        // 到点无头拉起（保活开着、进程被杀时闹钟叫醒干活）：页面
+        // 加载 JS 执行到期任务，但立刻退到后台，绝不抢屏跳到他
+        // 正在用的 App 前面。干完唤醒服务自停，保活服务按开关常驻。
+        if (getIntent() != null
+                && getIntent().getBooleanExtra("autonomyWakeHeadless", false)) {
+            moveTaskToBack(true);
+        }
         scheduleHealthyReclaimClear();
         setupEdgeToEdge();
         if (getBridge() != null) webStartupRecovery = new WebStartupRecovery(this, getBridge());
@@ -345,8 +377,7 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         // 保活按开关对齐：被杀/开机被拦后打开栖间在此恢复（JS 已活，
         // 不是假复活）；开关或总开关关着则真停。解锁路径不经这里。
-        // markUiSeen 先行：开机空壳服务的通知文案随重挂换成真保活版，
-        // 悬浮权限刚给/刚收回也在此对齐小窗。
+        // markUiSeen 先行：开机空壳服务的通知文案随重挂换成真保活版。
         KeepAliveService.markUiSeen();
         KeepAliveStore.apply(this);
         PhoneCallService.setAppVisible(true);
@@ -487,6 +518,10 @@ public class MainActivity extends BridgeActivity {
                 watchdogPageLoadedAt = System.currentTimeMillis();
                 watchdogLastPongAt = watchdogPageLoadedAt;
                 view.post(() -> { injectSafeArea(); applyFontScaleToWebView(); });
+                // 无头拉起/冷启动时唤醒轻推可能早于 JS 监听挂好：
+                // 页面加载完补推未 ack 的 token，JS 领到真执行才 ack。
+                long pending = pendingAutonomyWakeToken();
+                if (pending != 0L) dispatchAutonomyWake(MainActivity.this, pending);
             }
 
             // 渲染进程崩溃兜底：Chromium 渲染器崩溃若无人认领，会连带杀死整个 App
@@ -555,6 +590,10 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void ackAutonomyWake(long token) {
             if (token == wakeNudgeToken) wakeAckToken = token;
+        }
+        @JavascriptInterface
+        public long consumeAutonomyWake() {
+            return pendingAutonomyWakeToken();
         }
         @JavascriptInterface
         public boolean consumeWatchdogReload() {

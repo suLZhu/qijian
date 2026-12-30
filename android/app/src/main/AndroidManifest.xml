@@ -169,12 +169,12 @@
             </intent-filter>
         </receiver>
 
-        <!-- 保活档 2：常驻前台服务 specialUse 型 + 常驻悬浮小窗（不用
-             dataSync：Android 15 起 dataSync 24 小时上限 6 小时、开机不许起）。
-             不持 WakeLock、不轮询、小窗静态；开关/总开关/小窗三闸在
-             KeepAliveStore，保活关或总开关关服务与小窗全停，小窗可单独关。
-             悬浮权限走已有 SYSTEM_ALERT_WINDOW（系统页手动开，没给降档 1）。
-             specialUse 声明写全：类型 + 专用权限（见文件尾）+ 用途 property。 -->
+        <!-- 保活无球版：常驻前台服务 specialUse 型 + 到点精确闹钟
+             拉起执行（AutonomyWake）。没有悬浮小窗、没有任何悬浮层。
+             不用 dataSync：Android 15 起 dataSync 24 小时上限 6 小时、
+             开机不许起。开关/总开关两闸在 KeepAliveStore，任一关
+             服务真停、拉起执行撤掉。specialUse 声明写全：类型 +
+             专用权限（见文件尾）+ 用途 property。 -->
         <service
             android:name=".KeepAliveService"
             android:exported="false"
@@ -246,7 +246,7 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- 请求忽略电池优化（弹出系统标准对话框，不强制修改系统策略）。 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- 桌面通话小窗：仍需用户在系统设置中授权。 -->
+    <!-- 桌面通话小窗/生成进度小窗：仍需用户在系统设置中授权。保活无球版不用它。 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />

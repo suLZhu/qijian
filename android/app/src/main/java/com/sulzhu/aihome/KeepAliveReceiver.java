@@ -9,7 +9,7 @@ import android.content.Intent;
  * 关着什么都不做。specialUse 型允许从开机广播启动（dataSync
  * 在 Android 15 起不许，这正是保活不用 dataSync 的原因之一）；
  * 万一被厂商/系统拦下，KeepAliveStore 记明示错误，打开栖间再试，
- * 不假装已恢复。
+ * 不假装已恢复。常驻通知被划掉也经这里重挂（闸门还开着才挂）。
  */
 public class KeepAliveReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
@@ -18,6 +18,8 @@ public class KeepAliveReceiver extends BroadcastReceiver {
                 || "android.intent.action.QUICKBOOT_POWERON".equals(action)
                 || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
             KeepAliveStore.apply(context);
+        } else if (KeepAliveService.ACTION_REASSERT.equals(action)) {
+            KeepAliveService.repostNotification(context);
         }
     }
 }

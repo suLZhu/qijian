@@ -115,11 +115,13 @@ test('服务时序：每条停机路径先 startForeground 再停，通知关保
   const stopFn = code.slice(code.indexOf('private int stopAfterPromoting'))
   const promoteAt = stopFn.indexOf('promoteToForeground()')
   const stopFgAt = stopFn.indexOf('stopForeground(')
-  const stopSelfAt = stopFn.indexOf('stopSelf()')
+  const stopSelfAt = stopFn.indexOf('stopSelf(startId)')
   assert.ok(promoteAt >= 0 && promoteAt < stopFgAt && stopFgAt < stopSelfAt)
   // onStartCommand 三条停机分支（通知关/迟到启动/升前台抛错）都走 stopAfterPromoting，
   // 不许再出现绕过升前台的直接 stopSelf
   const onStart = code.slice(code.indexOf('public int onStartCommand'))
-  assert.equal((onStart.match(/stopAfterPromoting\(\)/g) || []).length, 3)
+  assert.equal((onStart.match(/stopAfterPromoting\(startId\)/g) || []).length, 3)
   assert.doesNotMatch(onStart, /stopSelf\(\)/)
+  // 只停自己那一份，快速连拨过期启动不误杀新服务
+  assert.match(code, /stopSelf\(startId\)/)
 })

@@ -2087,7 +2087,7 @@ export default function App() {
   useEffect(() => { safeLocalSet('ai-home.assistants', JSON.stringify(assistants)) }, [assistants])
   // 保活总开关闸全局对齐：App 启动（备份恢复重载后）、总开关变化、
   // 助手增删（删掉唯一开着的那位）都把聚合写给原生，不等他进设置页
-  // 才发现保活还按旧闸跑/停。只写聚合，不动保活与悬浮开关本身。
+  // 才发现保活还按旧闸跑/停。只写聚合，不动保活开关本身。
   const keepAliveAssistantIds=assistants.map((a:any)=>a?.id).filter(Boolean).join(',')
   useEffect(()=>{
     const sync=()=>{void syncKeepAliveMaster()}
@@ -5170,6 +5170,9 @@ export default function App() {
       if(ticking){if(token)wakeAgain=true}else arm(60)
     }
     const visibility=()=>{if(!document.hidden)wake()}
+    // 到点无头拉起时原生轻推可能早于监听挂好：领未 ack 的 token
+    // 当作一次唤醒真执行（wake 里 ack+记 pendingWakeToken）。
+    try{const pending=(window as any).AiHomeBars?.consumeAutonomyWake?.();if(pending)wake({detail:{token:pending}} as any)}catch{}
     wake()
     window.addEventListener('qijian-autonomy-wake',wake)
     window.addEventListener(PULSE_EVENT,wake);window.addEventListener(LIFE_EVENT,wake)

@@ -17,9 +17,11 @@ import androidx.core.app.NotificationCompat;
 import java.lang.ref.WeakReference;
 
 /**
- * 短时前台服务：闹钟唤醒后保活并轻推 JS 走自主决策链，干完即停。
- * 绝不 startActivity 拉界面——用户正用别的 App 时栖间自动跳出来就是它干的。
- * 进程活着时后台静默跑完发通知；进程已被杀时通知留驻，点开补跑。
+ * 短时前台服务：精确闹钟到点唤醒，轻推 JS 走自主决策链，干完即停。
+ * 进程活着时后台静默跑完发通知；进程已被杀且保活开着时无头拉起
+ * 页面执行（拉起立刻退后台，绝不跳到他正在用的 App 前面），
+ * 拉不起/等不到 JS 回执就通知留驻点开补跑，不假装执行了。
+ * 保活关着不拉起：只留通知，他说不想耗电就真停。
  *
  * 停机口径（复扫 P1）：JS 回合结束（或闸关/无事）经 finishWake(token)
  * 立刻停服务释放 WakeLock 与通知，不再硬撑满上限；长回合 JS 每几分钟
@@ -147,24 +149,49 @@ public class AutonomyWakeService extends Service {
             return START_NOT_STICKY;
         }
         acquireWakeLock();
-        // 只轻推 JS，不拉界面。通知点按才打开栖间。
-        nudgeToken = MainActivity.nudgeAutonomyWake();
+        // 保活按开关对齐：被杀后到点拉起，顺手把常驻服务恢复
+        // （闸门关着则真停/撤闹钟，不在这里复活关掉的保活）。
+        KeepAliveStore.apply(this);
+        // 记 token 并轻推 JS；页面不在（进程被杀/页面被回收）且
+        // 保活开着时无头拉起页面执行到期任务，拉起立刻退后台
+        // 不抢屏。保活关着不拉起，退回只留通知点开补跑——关了
+        // 就真停，不偷偷耗电。拉起被系统拦下（后台启动限制）
+        // 不假装执行：等不到 ack 留驻通知明示点开补跑。
+        boolean pagePresent = MainActivity.autonomyActivityPresent();
+        nudgeToken = MainActivity.beginAutonomyWake();
+        boolean headlessLaunch = false;
+        if (!pagePresent && KeepAliveStore.desired(this)) {
+            try {
+                startActivity(new Intent(this, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("autonomyWakeHeadless", true)
+                    .putExtra("autonomyWake", true));
+                headlessLaunch = true;
+            } catch (RuntimeException blocked) {
+                postFallbackNotification(this);
+            }
+        }
         AutonomyWakeStore.rearm(this);
         // 重复唤醒只顺延同一次停机，不让先排的停机砍掉后一次唤醒的窗口。
         if (ackTask != null) main.removeCallbacks(ackTask);
         final long token = nudgeToken;
-        // 15 秒等不到 JS ack 先留驻通知；60 秒仍未 ack 就停服务释放
-        // WakeLock（进程已死/JS 没收到时不硬撑），通知留驻点开补跑。
+        // 等不到 JS ack 先留驻通知，再等一截仍未 ack 就停服务释放
+        // WakeLock，通知留驻点开补跑。无头冷启动加载页面慢，给
+        // 更长窗口（45 秒留通知、90 秒停），不把正在加载误报失败；
+        // 页面本就在时 15/60 秒不变。
+        final long ackNotifyMs = headlessLaunch ? 45_000L : 15_000L;
+        final long ackStopMs = headlessLaunch ? 90_000L : ACK_TIMEOUT_MS;
         ackTask = () -> {
             if (token != nudgeToken) return;
             if (!MainActivity.autonomyWakeAcked(token)) {
                 postFallbackNotification(this);
                 main.postDelayed(() -> {
                     if (token == nudgeToken && !MainActivity.autonomyWakeAcked(token)) stopNow(false);
-                }, ACK_TIMEOUT_MS - 15_000L);
+                }, ackStopMs - ackNotifyMs);
             }
         };
-        main.postDelayed(ackTask, 15_000L);
+        main.postDelayed(ackTask, ackNotifyMs);
         // 硬上限兜底：JS 正常 finish 会提前停，长回合 renew 顺延。
         armStop(HARD_CAP_MS);
         return START_NOT_STICKY;
