@@ -107,7 +107,7 @@ export function plainBaseStyle(scale = 100): Record<string, string> {
     '--button-secondary-bg': s.bgControl, '--button-secondary-fg': s.textPrimary, '--button-secondary-border': s.lineColor,
     '--button-danger-bg': s.danger, '--button-danger-fg': s.accentText,
     '--theme-icon-color': s.textPrimary,
-    // 气泡（素胚：双向透明，只靠断角线与对齐区分，装饰皮肤冻结）
+    // 气泡（素胚回退模式：双向透明，只靠断角线与对齐区分，无皮肤装饰）
     '--user-bubble': s.bgSubtle, '--assistant-bubble': s.bgSurface,
     '--bubble-user': s.bgSubtle, '--bubble-assistant': s.bgSurface,
     '--bubble-me-bg': s.bgSubtle, '--bubble-ai-bg': s.bgSurface,

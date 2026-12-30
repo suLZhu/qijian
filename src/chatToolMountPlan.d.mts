@@ -5,6 +5,7 @@ export const TOOL_DESCRIBE:string
 export const TOOL_EXECUTE:string
 export const TOOL_BRIDGE_NAMES:string[]
 export const CORE_TOOL_NAMES:string[]
+export const MAX_TOOL_DEFINITION_CHARS:number
 export type ChatToolMountPlan={
   readonly metadataProgress:number
   beginRound():void

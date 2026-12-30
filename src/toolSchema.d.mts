@@ -1,5 +1,7 @@
 export function compactToolSchemaPreserving(schema: unknown, maxChars?: number): any
 export function repairKnownToolSchema(name: string, schema: unknown): any
+export function normalizeMcpInputSchema(schema: unknown): any
+export const MAX_TOOL_SCHEMA_CHARS: number
 export function summarizeToolDescription(description: unknown, options?: { mountedNames?: string[]; toolName?: string; maxChars?: number }): string
 export function normalizeToolArguments(args: unknown, schema: unknown): { args: Record<string, any>; notes: Array<{ path: string; action: string; kept?: string }> }
 export function requiredArgumentProblem(args: unknown, schema: unknown, toolName?: string): string

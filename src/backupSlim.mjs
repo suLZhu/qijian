@@ -87,6 +87,73 @@ export function mergeBackupPolicyValues(currentRaw, incomingRaw) {
   return JSON.stringify([...byKey.values()])
 }
 
+// 边界小件合并恢复（2026-12-30 复扫 P1-9）：SKILL/通话记录/语音
+// 回复开关与聊天、账、deny 同口径——合并恢复逐条并集，备份后新建
+// 的不被旧包整份盖掉；同 id 冲突本地较新值胜（时间戳严格更新的
+// 包内值才赢，相等/缺时间戳留本地）；只有明确 replace 回到那一
+// 天才整份覆盖（调用方在 replace 时不走这里）。形状坏抛错，恢复
+// 在写盘前中止、本地原样（失败保旧），不静默当空表覆盖。
+const backupRows = (raw, label) => {
+  if (raw === null || raw === undefined || raw === '') return []
+  let rows
+  try { rows = JSON.parse(raw) } catch { throw new Error(label + '备份格式无效，未修改本机数据') }
+  if (!Array.isArray(rows)) throw new Error(label + '备份格式无效，未修改本机数据')
+  return rows
+}
+const rowIdentity = (row, contentFields) => {
+  if (row && typeof row === 'object' && typeof row.id === 'string' && row.id) return 'id:' + row.id
+  // 旧条目可能没有 id：按内容认同一条，重复恢复同一包不增殖；
+  // 内容不同（本地改过）两条都留，不拿旧的盖新的。
+  return 'content:' + JSON.stringify(contentFields.map(field => row?.[field] ?? null))
+}
+const mergeBackupRows = (currentRaw, incomingRaw, label, contentFields, stampOf) => {
+  const byIdentity = new Map()
+  const order = []
+  for (const row of backupRows(currentRaw, label)) {
+    const identity = rowIdentity(row, contentFields)
+    if (!byIdentity.has(identity)) order.push(identity)
+    byIdentity.set(identity, row)
+  }
+  for (const row of backupRows(incomingRaw, label)) {
+    const identity = rowIdentity(row, contentFields)
+    const current = byIdentity.get(identity)
+    if (!current) { order.push(identity); byIdentity.set(identity, row); continue }
+    if (stampOf(row) > stampOf(current)) byIdentity.set(identity, row)
+  }
+  return order.map(identity => byIdentity.get(identity))
+}
+export function mergeBackupSkillValues(currentRaw, incomingRaw) {
+  const stamp = row => {
+    const at = Date.parse(row?.updatedAt || '')
+    return Number.isFinite(at) ? at : 0
+  }
+  return JSON.stringify(mergeBackupRows(currentRaw, incomingRaw, '技能',
+    ['name', 'description', 'instructions', 'triggers', 'enabled'], stamp))
+}
+export function mergeBackupPhoneCallValues(currentRaw, incomingRaw) {
+  const stamp = row => Number.isFinite(row?.updatedAt) ? row.updatedAt : 0
+  const merged = mergeBackupRows(currentRaw, incomingRaw, '通话记录',
+    ['assistantId', 'conversationId', 'direction', 'state', 'createdAt'], stamp)
+  // 与通话记录本机上限同口径：按创建时间倒序留最近 100 条。
+  merged.sort((a, b) => (Number(b?.createdAt) || 0) - (Number(a?.createdAt) || 0))
+  return JSON.stringify(merged.slice(0, 100))
+}
+export function mergeBackupVoiceReplyValues(currentRaw, incomingRaw) {
+  // 本机已明确设过（'true'/'false'）就以本机为准，旧包冲不回；
+  // 本机没设过（换机/首次）才用包里的值。
+  if (currentRaw === 'true' || currentRaw === 'false') return currentRaw
+  if (incomingRaw === 'true' || incomingRaw === 'false') return incomingRaw
+  return currentRaw ?? incomingRaw
+}
+export const isBackupBoundaryMergeKey = key => typeof key === 'string'
+  && (key.startsWith('ai-home.skills.') || key.startsWith('ai-home.phoneCalls.v1.')
+    || key.startsWith('ai-home.chat.voiceReplies.'))
+export function mergeBackupBoundaryValue(key, currentRaw, incomingRaw) {
+  if (key.startsWith('ai-home.skills.')) return mergeBackupSkillValues(currentRaw, incomingRaw)
+  if (key.startsWith('ai-home.phoneCalls.v1.')) return mergeBackupPhoneCallValues(currentRaw, incomingRaw)
+  return mergeBackupVoiceReplyValues(currentRaw, incomingRaw)
+}
+
 // 密钥键：收集时从这些键里采密钥值，瘦包里出现同值一律剥除（哪怕被
 // 引用进聊天/工作流配置），保证导出文件无明文。只采值不采键名。
 const SECRET_VALUE_KEYS = [
@@ -98,8 +165,35 @@ const SECRET_VALUE_KEYS = [
   // 此前漏采，聊天里引用了就明文进备份。
   'ai-home.routeState',
 ]
-const SECRET_FIELD = /(api[-_]?key|access[-_]?key|token|secret|password|passwd|authorization|credential|private[-_]?key)/i
-export function collectSecretValues(storage) {
+const SECRET_FIELD = /(api[-_]?key|access[-_]?key|token|secret|password|passwd|authorization|credential|private[-_]?key|cookie)/i
+// 内容大键不是配置键：正文里出现 token 等词不该反过来当密钥源
+// 扫（大库解析成本也扛不住）。聊天/记忆正文键跳过；小件配置键
+// （工作流/SKILL/账小件等）照扫，结构化字段里嵌的 Key 同样采。
+const SECRET_SCAN_SKIP_KEYS = new Set([
+  'ai-home.worldEntries', 'ai-home.worldbook', 'ai-home.characters',
+  'ai-home.projects', 'ai-home.prompt', 'ai-home.customAssets',
+  'ai-home.conversations', 'ai-home.messages', 'ai-home.memory',
+  'ai-home.memoryEntries', 'ai-home.chatDrafts', 'ai-home.imageStickers',
+])
+const SECRET_SCAN_SKIP_PREFIXES = [
+  'ai-home.memoryCore.', 'ai-home.midTermMemory.', 'ai-home.profileTraits.',
+  'ai-home.nightDream.', 'ai-home.companionCircle.chat.v1.',
+  'ai-home.companionCircle.reply.v1.', 'ai-home.widgetContext.',
+  'ai-home.fishpond.', 'ai-home.game',
+]
+const SNAPSHOT_HEAVY_FIELDS = new Set([
+  'conversations', 'messages', 'memory', 'memoryEntries', 'prompt',
+  'characters', 'worldEntries', 'worldbook', 'projects', 'memoryCore',
+])
+// 真实形状（复扫实测）：供应商 Key 在 vendors[].keys[].value、
+// local.keys 是 {person: Key}、MCP 分助手令牌在
+// assistantTokens{person: 令牌}、请求头在 headers{名: 值}——
+// 字段名都不带 key/token，只认字段名会整批漏采。walk 带父字段：
+// loose（已知密钥源键）父级是 keys/assistantTokens/headers 时
+// 值全收、value 字段就是令牌值；strict（通用配置扫描）只认
+// 密钥字段名与 assistantTokens 平铺，避免把普通配置的 value
+// 字段误采后剥掉聊天正文。
+function secretCollector() {
   const values = new Set()
   const add = value => {
     if (typeof value !== 'string' || value.length < 8) return
@@ -109,22 +203,22 @@ export function collectSecretValues(storage) {
     const bearer = /^Bearer\s+(.+)$/i.exec(value)
     if (bearer && bearer[1].length >= 8) values.add(bearer[1])
   }
-  // 真实形状（复扫实测）：供应商 Key 在 vendors[].keys[].value、
-  // local.keys 是 {person: Key}、MCP 分助手令牌在
-  // assistantTokens{person: 令牌}、请求头在 headers{名: 值}——
-  // 字段名都不带 key/token，只认字段名会整批漏采。walk 带父字段：
-  // 父级是 keys/assistantTokens/headers 时值全收；value 字段在
-  // 这些密钥源键里就是令牌值（vendors/subscriptions/账本）。
-  const walk = (value, fieldName, parentName) => {
+  const walk = (value, fieldName, parentName, loose) => {
     if (typeof value === 'string') {
-      if ((fieldName && SECRET_FIELD.test(fieldName)) || fieldName === 'value'
-        || ['keys', 'assistantTokens', 'headers'].includes(parentName)) add(value)
+      if ((fieldName && SECRET_FIELD.test(fieldName))
+        || parentName === 'assistantTokens'
+        || (loose && (fieldName === 'value'
+          || ['keys', 'headers'].includes(parentName)))) add(value)
       return
     }
-    if (Array.isArray(value)) { for (const row of value) walk(row, fieldName, parentName); return }
+    if (Array.isArray(value)) { for (const row of value) walk(row, fieldName, parentName, loose); return }
     if (value && typeof value === 'object')
-      for (const [name, row] of Object.entries(value)) walk(row, name, fieldName)
+      for (const [name, row] of Object.entries(value)) walk(row, name, fieldName, loose)
   }
+  return { values, add, walk, sorted: () => [...values].sort((a, b) => b.length - a.length) }
+}
+export function collectSecretValues(storage) {
+  const { values, add, walk, sorted } = secretCollector()
   for (const key of SECRET_VALUE_KEYS) {
     let raw = null
     try { raw = storage?.getItem(key) } catch { raw = null }
@@ -134,32 +228,81 @@ export function collectSecretValues(storage) {
       // local.keys 是 {person: Key} 平铺映射，值全是密钥。
       if (['ai-home.local.keys', 'ai-home.apiKey'].includes(key) && parsed && typeof parsed === 'object' && !Array.isArray(parsed))
         for (const row of Object.values(parsed)) add(row)
-      else if (typeof parsed === 'string' && ['ai-home.apiKey', 'ai-home.sessionToken'].includes(key)) add(parsed)
-      else walk(parsed, '', '')
+      else if (typeof parsed === 'string') add(parsed)
+      else walk(parsed, '', '', true)
     } catch { add(raw) }
   }
-  // speech/image 分助手本地 Key 前缀；向量单独 Key 在
-  // ai-home.vectorRecall.<助手> 的 apiKey 字段（修31，此前漏采）。
+  // 按能力槽位整类枚举（2026-12-30 复扫 P1-8）：聊天/语音/生图/
+  // 向量/听觉/后台槽位的存量内嵌 Key 形状各异（media.image 与
+  // media.audio 全局+分助手内嵌 apiKey、vectorRecall、hearing、
+  // auxiliaryModel、memoryModels、modelConfig……），逐个点名加
+  // 名单必然再漏边槽。改成扫全部配置键：非瘦包内容键、非内容大
+  // 键的 ai-home.*/qijian.* 键逐个解析，按密钥字段名 strict 采。
+  // 剥除只去密钥值本身，记录其余内容照常进包。
   try {
     for (let i = 0; i < (storage?.length || 0); i++) {
       const key = storage.key(i)
-      if (!key) continue
-      if (key.includes('.local-key.') || key.startsWith('ai-home.speech.local-key.') || key.startsWith('ai-home.image.local-key.')) {
-        // 分助手独立 Key 存的是 JSON 形状 {binding|endpoint, value}：
-        // 整串当密钥值采，聊天里只引用裸 Key 时剥不掉、明文进包
-        // （账侧复扫 P1-1）。解析采裸 value，整串也留一份防整段引用。
-        const raw = storage.getItem(key)
-        if (typeof raw !== 'string' || !raw) continue
+      if (!key || SECRET_VALUE_KEYS.includes(key)) continue
+      const raw = storage.getItem(key)
+      if (typeof raw !== 'string' || !raw) continue
+      if (key.includes('.local-key')) {
+        // 分助手/全局独立 Key 存的是 JSON 形状 {binding|endpoint,
+        // value}：解析采裸 value，整串也留一份防整段引用（账侧
+        // 复扫 P1-1）。裸存的旧形状整串就是 Key。
         if (raw.length >= 8) values.add(raw)
-        try { walk(JSON.parse(raw), '', '') } catch { add(raw) }
-      } else if (key.startsWith('ai-home.vectorRecall.')) {
-        const raw = storage.getItem(key)
-        if (typeof raw !== 'string' || !raw) continue
-        try { walk(JSON.parse(raw), '', '') } catch { add(raw) }
+        try { walk(JSON.parse(raw), '', '', true) } catch { add(raw) }
+        continue
       }
+      if (SECRET_SCAN_SKIP_KEYS.has(key)
+        || SECRET_SCAN_SKIP_PREFIXES.some(prefix => key.startsWith(prefix))) continue
+      if (key === 'ai-home.local.state') {
+        // 快照轻字段里有 modelConfig/bindings/modelProfiles 等配置，
+        // 重字段是聊天/记忆正文不扫。
+        try {
+          const snapshot = JSON.parse(raw)
+          if (snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot))
+            for (const [field, row] of Object.entries(snapshot))
+              if (!SNAPSHOT_HEAVY_FIELDS.has(field)) walk(row, field, '', false)
+        } catch { /* 快照坏了白名单仍挡住整键 */ }
+        continue
+      }
+      // 配置键不该有 MB 级体积；超限的是内容不是配置，跳过保导出
+      // 成本（已知密钥源键在上面已全采，不受此限）。
+      if (raw.length > 1000000) continue
+      const bareSecretKey = /(api[-_]?key|token|secret|password|credential)/i.test(key)
+      let parsed
+      try { parsed = JSON.parse(raw) } catch {
+        if (bareSecretKey) add(raw)
+        continue
+      }
+      if (typeof parsed === 'string') {
+        if (bareSecretKey) add(parsed)
+        continue
+      }
+      if (!parsed || typeof parsed !== 'object') continue
+      // {person: Key} 平铺映射形状（local.keys/apiKey 的同类边槽）：
+      // 键名以 keys/apiKey 结尾且值全是字符串时值全采。
+      if (!Array.isArray(parsed) && /(^|\.)(keys|apiKey)$/i.test(key)
+        && Object.values(parsed).every(row => typeof row === 'string'))
+        for (const row of Object.values(parsed)) add(row)
+      walk(parsed, '', '', false)
     }
   } catch { /* 枚举失败白名单仍挡住整键 */ }
-  return [...values].sort((a, b) => b.length - a.length)
+  return sorted()
+}
+// 进包内容自身再扫一遍（P1-8 接缝）：工作流/小手机等重键 spill
+// 到 IndexedDB 后 localStorage 里没有原文，collectSecretValues
+// 扫不到；导出组装好的 local 里结构化密钥字段（apiKey/token…）
+// 在此采出，剥除时连它自己一起剥。聊天/记忆正文键仍跳过。
+export function collectSecretValuesFromLocal(local) {
+  const { walk, sorted } = secretCollector()
+  for (const [key, raw] of Object.entries(local || {})) {
+    if (typeof raw !== 'string' || !raw || raw.length > 8000000) continue
+    if (SECRET_SCAN_SKIP_KEYS.has(key)
+      || SECRET_SCAN_SKIP_PREFIXES.some(prefix => key.startsWith(prefix))) continue
+    try { walk(JSON.parse(raw), '', '', false) } catch { /* 非 JSON 小件无结构化字段 */ }
+  }
+  return sorted()
 }
 export function redactSecretValues(text, secretValues) {
   let out = String(text ?? '')

@@ -6,9 +6,10 @@ export const USER_READER_ID: string
 export type StudyItem = {
   id: string; kind: string; title: string; body: string
   folderId: string | null; tags: string[]; sharedTo: string[]
-  archived: boolean; createdAt: string; updatedAt: string
+  archived: boolean; authorId: string; lastEditedBy: string
+  createdAt: string; updatedAt: string
 }
-export type StudyFolder = { id: string; name: string; createdAt: string }
+export type StudyFolder = { id: string; name: string; createdBy: string; createdAt: string }
 export type StudyBook = {
   id: string; title: string; author: string; source: string
   addedBy: string; note: string

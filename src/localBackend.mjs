@@ -1468,7 +1468,7 @@ export async function localHandle(path, init) {
         let verifyCurrent
         if(b.schemaRevision!==undefined){
           const {fullToolArgumentProblem,toolSchemaRevision}=await import('./bridgeToolSchema.mjs')
-          if(typeof b.schemaRevision!=='string'||!tools.find(t=>t.name===name)?.inputSchema||await toolSchemaRevision(toolSchema)!==b.schemaRevision)
+          if(typeof b.schemaRevision!=='string'||await toolSchemaRevision(toolSchema)!==b.schemaRevision)
             return json(409,{error:'MCP 工具定义已变或不完整，本轮未执行，请下轮重新查找'})
           const problem=fullToolArgumentProblem(rawArgs,toolSchema)
           if(problem)return json(400,{error:problem})

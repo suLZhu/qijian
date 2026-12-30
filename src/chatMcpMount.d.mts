@@ -1,6 +1,6 @@
 export type McpMountStats = {
   status: 'loaded'|'bindings-unavailable'|'catalog-unavailable'
-  bound:number; unavailable:number; empty:number; limited:number; mounted:number; discoverable?:boolean; services?:string[]; timedOutServices?:string[]; retiredServices?:string[]
+  bound:number; unavailable:number; empty:number; limited:number; failed?:number; mounted:number; discoverable?:boolean; services?:string[]; timedOutServices?:string[]; retiredServices?:string[]
 }
 export type ChatMcpRoute = {id:string;person:string;name:string;connectionName:string;provider?:string;timeoutMs?:number;rawSchema?:unknown;modelSchema?:unknown;rawDescription?:string;modelDescription?:string}
 export function loadChatMcpMount(fetcher:(path:string,init:RequestInit)=>Promise<Response>,person:string,signal?:AbortSignal,

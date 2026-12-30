@@ -13,7 +13,7 @@ import {attachBackupManifest, verifyBackupManifest} from './backupManifest.mjs'
 import {parseBackup} from './backups.mjs'
 import {isRestoreWriteGateActive, isRestoreCommittedAwaitingReload, restoreCommittedError, leftoverRestoreJournal, restoreJournalError, restoreWriteGateError} from './restoreWriteGate.mjs'
 import {createChunkedHasher, createValueHashCache, hashTextSync, noteFingerprintScan} from './fingerprintHash.mjs'
-import { buildRoster, collectSecretValues, extractEmbeddedMedia, redactSecretValues, slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS } from './backupSlim.mjs'
+import { buildRoster, collectSecretValues, collectSecretValuesFromLocal, extractEmbeddedMedia, redactSecretValues, slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS } from './backupSlim.mjs'
 import { beginBackupOperation, syncSlimPayloadMedia } from './backupPool.mjs'
 import { buildBundle, saveVerifiedBackupFile, splitFullPayload } from './backupPlan.mjs'
 import {yieldToMain} from './perfYield.mjs'
@@ -141,7 +141,10 @@ async function collectBackupPayloadOnce(kindId, people, options = {}) {
     memoryTombstones = snapshot.tombstones || []
   }
   // 内嵌媒体抽池 + 密钥值剥除（聊天里引用了 Key 也剥）
-  const secretValues = collectSecretValues(storage)
+  const secretValues = [...new Set([
+    ...collectSecretValues(storage),
+    ...collectSecretValuesFromLocal(local),
+  ])].sort((a, b) => b.length - a.length)
   const extracted = await extractEmbeddedMedia(local)
   const cleanLocal = {}
   for (const [key, value] of Object.entries(extracted.local))

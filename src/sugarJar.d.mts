@@ -2,6 +2,7 @@ export type SugarAnchor={conversationId:string;messageId:string;source?:'group';
 export type SugarCardInput={
   title?:string;source:string;kind:'html'|'code'|'text';id?:string
   ownerKind?:'user'|'assistant';language?:string;authorName?:string
+  authorId?:string;lastEditedBy?:string;actorId?:string
   partial?:boolean;private?:boolean;anchor?:SugarAnchor
 }
 export type SugarCard=Required<Pick<SugarCardInput,'title'|'source'|'kind'>>&

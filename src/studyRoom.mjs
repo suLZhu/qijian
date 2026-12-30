@@ -62,13 +62,20 @@ function cleanItem(raw) {
     sharedTo: Array.isArray(raw.sharedTo)
       ? [...new Set(raw.sharedTo.filter(t => typeof t === 'string' && t).map(t => t.slice(0, 80)))].slice(0, 8) : [],
     archived: raw.archived === true,
+    // 作者标记（P1-7）：顾惟界面新建/编辑与助手工具写入分开记，
+    // 助手分得清哪件是顾惟写的、哪件被顾惟改过。存量无标记记空串
+    // = 作者未标记，不冒充任何人。
+    authorId: typeof raw.authorId === 'string' ? raw.authorId.slice(0, 80) : '',
+    lastEditedBy: typeof raw.lastEditedBy === 'string' ? raw.lastEditedBy.slice(0, 80) : '',
     createdAt: iso(raw.createdAt),
     updatedAt: iso(raw.updatedAt || raw.createdAt),
   }
 }
 function cleanFolder(raw) {
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id) return null
-  return { id: raw.id.slice(0, 80), name: trimmed(raw.name, 80) || '文件夹', createdAt: iso(raw.createdAt) }
+  return { id: raw.id.slice(0, 80), name: trimmed(raw.name, 80) || '文件夹',
+    createdBy: typeof raw.createdBy === 'string' ? raw.createdBy.slice(0, 80) : '',
+    createdAt: iso(raw.createdAt) }
 }
 function cleanChapter(raw, index) {
   if (!raw || typeof raw !== 'object') return null
@@ -215,6 +222,7 @@ const itemBrief = item => ({
   id: item.id, kind: item.kind, kindLabel: STUDY_KIND_LABELS[item.kind],
   title: item.title, folderId: item.folderId, tags: item.tags,
   sharedTo: item.sharedTo, archived: item.archived,
+  authorId: item.authorId || '', lastEditedBy: item.lastEditedBy || '',
   chars: item.body.length, updatedAt: item.updatedAt,
   excerpt: item.body.replace(/\s+/g, ' ').trim().slice(0, 120),
 })
@@ -503,7 +511,7 @@ export const isStudyTool = name => STUDY_TOOL_NAMES.includes(name)
 export function studyToolSchemas() {
   return [
     def('study_room',
-      '你的书房（只属于你，另一位默认看不到；他能在界面分区查看）。日记/灵感/收藏/草稿/作品/愿望/文件夹都放这里，自己增删改整理归档，权限全开不用先问。operation=list 看自己书房+对方分享给你的单件；read 读一件（自己的或对方分享给你的，未分享的对方单件读不到）；create/update/delete 管理单件（kind: diary日记/inspiration灵感/collection收藏/draft草稿/work作品/wish愿望）；share/unshare 把单件分享给用户（shareTo=user）或对方（shareTo=peer）或取消；folder_create/folder_rename/folder_delete 管文件夹（删文件夹不删里面的单件）。',
+      '你的书房（只属于你，另一位默认看不到；他能在界面分区查看）。日记/灵感/收藏/草稿/作品/愿望/文件夹都放这里，自己增删改整理归档，权限全开不用先问。operation=list 看自己书房+对方分享给你的单件；read 读一件（自己的或对方分享给你的，未分享的对方单件读不到）；create/update/delete 管理单件（kind: diary日记/inspiration灵感/collection收藏/draft草稿/work作品/wish愿望）；share/unshare 把单件分享给用户（shareTo=user）或对方（shareTo=peer）或取消——分享只能由你自己决定，他在界面只能看分享状态、不能替你分享给另一位；folder_create/folder_rename/folder_delete 管文件夹（删文件夹不删里面的单件）。单件带 authorId/lastEditedBy 作者标记：你在工具里写的标你，他在界面新建的标 user、改过的 lastEditedBy 标 user，存量无标记为空串。',
       {
         operation: { type: 'string', enum: ['list', 'read', 'create', 'update', 'delete', 'share', 'unshare', 'folder_create', 'folder_rename', 'folder_delete'] },
         id: { type: 'string', description: '单件或文件夹 id（read/update/delete/share/folder_rename/folder_delete 时）' },
@@ -627,6 +635,7 @@ function runStudyRoom(state, assistantId, assistants, args, userName = '用户')
     const item = cleanItem({
       id: studyId('item'), kind: args.kind, title: args.title, body: args.body,
       folderId: args.folderId, tags: args.tags, sharedTo: [],
+      authorId: assistantId, lastEditedBy: assistantId,
       createdAt: now, updatedAt: now,
     })
     if (!trimmed(args.title, 200) && !trimmed(args.body, 1000)) throw Error('新建单件需要标题或正文')
@@ -636,7 +645,7 @@ function runStudyRoom(state, assistantId, assistants, args, userName = '用户')
   }
   if (operation === 'folder_create') {
     if (study.folders.length >= MAX_FOLDERS_PER_STUDY) throw Error('文件夹已达上限')
-    const folder = cleanFolder({ id: studyId('folder'), name: args.name, createdAt: now })
+    const folder = cleanFolder({ id: studyId('folder'), name: args.name, createdBy: assistantId, createdAt: now })
     if (!trimmed(args.name, 80)) throw Error('文件夹需要名字 name')
     study.folders.push(folder)
     return { changed: true, result: { ok: true, folder } }
@@ -667,6 +676,7 @@ function runStudyRoom(state, assistantId, assistants, args, userName = '用户')
       item.tags = [...new Set(args.tags.map(t => trimmed(t, 40)).filter(Boolean))].slice(0, 20)
     }
     if (args.archived !== undefined) item.archived = args.archived === true
+    item.lastEditedBy = assistantId
     item.updatedAt = now
     return { changed: true, result: { ok: true, item: itemBrief(item) } }
   }

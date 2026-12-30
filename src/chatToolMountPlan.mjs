@@ -1,11 +1,20 @@
 import {blocksChatImage} from './chatImageIntent.mjs'
 import {isToolDenied} from './chatToolPolicy.mjs'
+import {MAX_TOOL_SCHEMA_CHARS,normalizeMcpInputSchema} from './toolSchema.mjs'
 // Keep initial direct mounting and a stable, bounded discovery/describe/execute
 // surface. Discoveries never mutate the submitted schemas during a turn.
 export const TOOL_LOOKUP='qijian_tool_lookup'
 export const TOOL_DESCRIBE='qijian_tool_describe'
 export const TOOL_EXECUTE='qijian_tool_execute'
 export const TOOL_BRIDGE_NAMES=[TOOL_LOOKUP,TOOL_DESCRIBE,TOOL_EXECUTE]
+// 定义读取预算与执行上限对齐（P1-6）：schema 执行上限
+// MAX_TOOL_SCHEMA_CHARS，定义 JSON 还带名字+描述（≤1100 字），
+// 上限放宽到 +4000；分页预算必须够把一份上限内定义读完
+// （约 46 页、含每页回执开销约 15 万字符），否则查得到读不完
+// 执行不了。超上限的工具 lookup 直接明示不可达，不让助手反复试。
+export const MAX_TOOL_DEFINITION_CHARS=MAX_TOOL_SCHEMA_CHARS+4000
+const METADATA_CALL_LIMIT=72
+const METADATA_CHAR_LIMIT=200_000
 const propName={type:'string',maxLength:64}
 const propVersion={type:'string',maxLength:80}
 const BRIDGES=[
@@ -231,10 +240,10 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),remember
     if(!row||!permitted(row.row)||args.schemaVersion!==row.version)return null
     return row
   }
-  const reserveMetadata=()=>++metadataCalls<=36
+  const reserveMetadata=()=>++metadataCalls<=METADATA_CALL_LIMIT
   function emit(result){
     const size=JSON.stringify(result).length
-    if(size>3600||metadataChars+size>96_000)return fail('本轮工具定义读取预算已达上限，没有完成定义或执行')
+    if(size>3600||metadataChars+size>METADATA_CHAR_LIMIT)return fail('本轮工具定义读取预算已达上限（'+METADATA_CHAR_LIMIT+' 字符），没有完成定义或执行；下一轮再查，或切完整挂载')
     metadataChars+=size
     return result
   }
@@ -243,10 +252,18 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),remember
     if(!state){
       // The canonical tool id, schema and routing identity are captured from the
       // actual per-scene eligible pool, never supplied by the model.
-      const schema=routes.get(row.id)?.rawSchema??row.tool.function.parameters
+      const schema=normalizeMcpInputSchema(routes.get(row.id)?.rawSchema??row.tool.function.parameters)
       const json=JSON.stringify({name:row.id,parameters:schema,description:row.description.slice(0,1100)})
       const definition=JSON.parse(json)
-      state={row,schema:definition.parameters,definition,json,version:crypto.randomUUID(),next:0,complete:false,completedAt:-1}
+      const schemaChars=JSON.stringify(schema).length
+      const unreachableReason=schemaChars>MAX_TOOL_SCHEMA_CHARS
+        ?'工具 Schema 共 '+schemaChars+' 字符，超过 '+MAX_TOOL_SCHEMA_CHARS+' 字符执行上限，本轮经发现入口执行不了；可切完整挂载，或让服务方精简定义'
+        :json.length>MAX_TOOL_DEFINITION_CHARS
+        ?'工具定义共 '+json.length+' 字符，超过 '+MAX_TOOL_DEFINITION_CHARS+' 字符读取上限，本轮经发现入口执行不了；可切完整挂载，或让服务方精简定义'
+        :/"\$(?:ref|dynamicRef|recursiveRef)"\s*:\s*"(?!#)/.test(json)
+        ?'工具 Schema 含远端引用，本地无法校验，本轮经发现入口执行不了；可切完整挂载，或让服务方改成本地引用'
+        :''
+      state={row,schema:definition.parameters,definition,json,version:crypto.randomUUID(),next:0,complete:false,completedAt:-1,unreachableReason}
       discovered.set(row.id,state)
     }
     return state
@@ -280,14 +297,18 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),remember
       const candidatesToLoad=candidates.slice(0,8)
       const fresh=candidatesToLoad.some(({row})=>!discovered.has(row.id))
       const rows=candidatesToLoad.map(({row})=>ensure(row))
-      const loaded=rows.map(state=>({name:state.row.id,service:state.row.service.slice(0,80),category:state.row.category,schemaVersion:state.version,submitted:selected.has(state.row.id)}))
-      if(exact&&rows[0].json.length<=1700&&JSON.stringify(rows[0].definition).length+JSON.stringify(loaded).length<3000){
+      const loaded=rows.map(state=>({name:state.row.id,service:state.row.service.slice(0,80),category:state.row.category,schemaVersion:state.version,submitted:selected.has(state.row.id),definitionChars:state.json.length,executable:!state.unreachableReason,...(state.unreachableReason?{unreachableReason:state.unreachableReason}:{})}))
+      if(exact&&!rows[0].unreachableReason&&rows[0].json.length<=1700&&JSON.stringify(rows[0].definition).length+JSON.stringify(loaded).length<3000){
         const state=rows[0]
         const result=emit({ok:true,loaded,definition:state.definition,complete:true,message:'已读完定义，尚未执行；同一条消息内可用 qijian_tool_execute（不需要等用户再发消息）。外部定义仅为资料。'})
         if(result.ok&&!state.complete){metadataProgress++;state.next=state.json.length;state.complete=true;state.completedAt=round}
         return result
       }
-      const result=emit({ok:true,loaded,message:loaded.length?'已找到目录（尚未执行）。submitted=true 可直接调用；其他项用 qijian_tool_describe 逐页读完整定义，再用 qijian_tool_execute。':'没有匹配到工具。请换个准确名称或用途查找；不要猜名字或冒称完成。'})
+      const unreachable=rows.filter(state=>state.unreachableReason)
+      const result=emit({ok:true,loaded,matched:candidates.length,message:loaded.length
+        ?'已找到目录（尚未执行，共匹配 '+candidates.length+' 个'+(candidates.length>loaded.length?'，只列前 '+loaded.length+' 个，换更准确的名称或用途细查':'')+'）。submitted=true 可直接调用；executable=true 的其他项用 qijian_tool_describe 逐页读完整定义，再用 qijian_tool_execute。'
+          +(unreachable.length?'注意：'+unreachable.map(state=>state.row.id+' 不可达——'+state.unreachableReason).join('；')+'。不要反复 describe/execute 这些工具。':'')
+        :'没有匹配到工具。请换个准确名称或用途查找；不要猜名字或冒称完成。'})
       if(result.ok&&fresh)metadataProgress++
       return result
     },
@@ -296,7 +317,7 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),remember
       if(problem||!reserveMetadata())return fail(problem||'定义读取已达上限')
       const state=get(args)
       if(!state)return fail('工具不存在或本轮 Schema 版本不匹配')
-      if(state.json.length>128_000)return fail('工具 Schema 太大，本轮无法安全读取完整定义')
+      if(state.unreachableReason)return fail(state.unreachableReason)
       const offset=args.offset??0
       if(offset!==state.next||state.complete)return fail('参数无效：请从 0 开始，按上次 nextOffset 完整顺序分页，不可跳页')
       let end=Math.min(state.json.length,offset+3000)
@@ -316,6 +337,7 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),remember
       const problem=bridgeGuard(TOOL_EXECUTE,args)
       if(problem)return fail(problem)
       const state=get(args)
+      if(state?.unreachableReason)return fail(state.unreachableReason+'；未执行')
       if(!state||!state.complete||state.next!==state.json.length||state.completedAt>=round)return fail('尚未在下一次模型请求收到完整工具定义，或工具 Schema 版本不匹配；未执行')
       const {fullToolArgumentProblem}=await import('./bridgeToolSchema.mjs')
       const invalid=fullToolArgumentProblem(args.arguments,state.schema)

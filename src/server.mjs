@@ -1,4 +1,5 @@
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
+import {normalizeMcpInputSchema} from './toolSchema.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { subscriptionFetch, directFetch, publicWebFetch } from './server/outboundFetch.mjs'
 import { createServer } from 'node:http'
@@ -1071,8 +1072,10 @@ const apiServer = createServer(async (req, res) => {
         if (!tool) throw Object.assign(new Error('该工具不属于当前人物绑定的 MCP 服务'), { status: 403 })
         if(body.schemaRevision!==undefined){
           const {fullToolArgumentProblem,toolSchemaRevision}=await import('./bridgeToolSchema.mjs')
-          const schema=tool.inputSchema
-          if(typeof body.schemaRevision!=='string'||!schema||await toolSchemaRevision(schema)!==body.schemaRevision)
+          // 与目录/lookup 同源归一化（P1-5）：非 object 形状工具的
+          // revision 按归一化后 schema 比，不再查得到执行不了。
+          const schema=normalizeMcpInputSchema(tool.inputSchema)
+          if(typeof body.schemaRevision!=='string'||await toolSchemaRevision(schema)!==body.schemaRevision)
             throw Object.assign(new Error('MCP 工具定义已变或不完整，本轮未执行，请下轮重新查找'),{status:409})
           const problem=fullToolArgumentProblem(body.arguments,schema)
           if(problem)throw Object.assign(new Error(problem),{status:400})

@@ -12,7 +12,7 @@ import { DREAM_TABLES } from './dreamStore.mjs'
 import { backupStorageMode } from './backupStorage.mjs'
 import { mergeTokenLedgerValues } from './tokenLedger.mjs'
 import { mergeMediaUsageRows } from './usageLedger.mjs'
-import { backupPolicyRows, mergeBackupPolicyValues } from './backupSlim.mjs'
+import { backupPolicyRows, mergeBackupPolicyValues, mergeBackupBoundaryValue } from './backupSlim.mjs'
 
 const CONVS = 'ai-home.conversations', MESSAGES = 'ai-home.messages', ACTIVE = 'ai-home.activeConversationIds'
 const chatKeys = [CONVS, MESSAGES, ACTIVE]
@@ -342,7 +342,9 @@ export function mergeAssistantChatRestore(storage, incoming, id, completeChat) {
       merged[key]=mergeBackupPolicyValues(currentComponent(storage,key),value)
     }else if(key.startsWith('ai-home.skills.')||key.startsWith('ai-home.phoneCalls.v1.')||key.startsWith('ai-home.chat.voiceReplies.')){
       if(!ownBackupBoundaryKeys(id).includes(key))throw Error('助手小件恢复归属无效')
-      merged[key]=value
+      // 按助手恢复同为合并语义（P1-9）：逐条并集、本地较新胜，
+      // 不拿旧包整份盖掉备份后新建的技能/通话记录/语音开关。
+      merged[key]=mergeBackupBoundaryValue(key,currentComponent(storage,key),value)
     }else if(key==='ai-home.tokenLedger.v1'){
       // 累计账只增不减：与本机账合并，不拿按助手包盖掉另一位。
       merged[key]=mergeTokenLedgerValues(currentComponent(storage,key),value)

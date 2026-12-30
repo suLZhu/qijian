@@ -21,6 +21,14 @@ type Assistant={id:string;name:string}
 const newCard=():SugarCardInput=>({title:'',source:'',kind:'code'})
 const kindLabel=(card:SugarCard)=>card.kind==='html'?'HTML 动画'
   :card.kind==='text'?'文字':(card.language?card.language+' 代码':'代码片段')
+// 作者标记（P1-7）：助手罐里分清谁放的、谁最后改的；存量无标记
+// 如实说未标记。顾惟收藏区沿用 authorName（原话作者），不套这套。
+const authorLabel=(card:SugarCard,scopeName:string,userName:string)=>{
+  const name=(id?:string)=>id==='user'?userName:id?scopeName:''
+  const author=card.authorId?name(card.authorId)+'放的':'作者未标记（旧卡片）'
+  return card.lastEditedBy&&card.lastEditedBy!==card.authorId
+    ?author+' · '+name(card.lastEditedBy)+'改过':author
+}
 
 export function SugarJar({owner,assistants,onOpenChat,messageExists,userName='我',section:controlledSection,onSectionChange}:{
   owner:string;assistants:Assistant[];userName?:string;section?:'mine'|'assistant';onSectionChange?:(section:'mine'|'assistant')=>void
@@ -53,11 +61,11 @@ export function SugarJar({owner,assistants,onOpenChat,messageExists,userName='�
   function save(event:FormEvent){
     event.preventDefault()
     if(!draft||!scope)return
-    try{const result=saveSugarCard(localStorage,scope.id,draft);setOpen(result.id);setDraft(null);refresh(n=>n+1);setNotice('已存进糖罐')}
+    try{const result=saveSugarCard(localStorage,scope.id,{...draft,actorId:'user'});setOpen(result.id);setDraft(null);refresh(n=>n+1);setNotice('已保存，标明是你动的')}
     catch(error){setNotice(error instanceof Error?error.message:'保存失败')}
   }
   const remove=async(row:SugarCard)=>{
-    if(!await confirmDialog({title:mine?'取消收藏？':'移出糖罐？',message:'只删这张本地卡，不改原来的聊天。',confirmLabel:mine?'取消收藏':'移出'}))return
+    if(!await confirmDialog({title:mine?'取消收藏？':'移出糖罐？',message:mine?'只删这张本地卡，不改原来的聊天。':'这是'+(scope?.name||'助手')+'糖罐里的卡，移出后他那边就没有了。只删这张本地卡，不改原来的聊天。',confirmLabel:mine?'取消收藏':'移出'}))return
     try{
       const done=mine?removeUserFavorite(localStorage,row.id):scope?removeSugarCard(localStorage,scope.id,row.id):false
       if(done){refresh(n=>n+1);setOpen(current=>current===row.id?null:current);setNotice(mine?'已取消收藏':'已移出糖罐')}
@@ -83,6 +91,7 @@ export function SugarJar({owner,assistants,onOpenChat,messageExists,userName='�
       <button type="button" role="tab" aria-selected={!mine} aria-pressed={!mine}
         onClick={()=>{setSection('assistant');setOpen(null);setDraft(null);setNotice('')}}>{scope?.name||'助手'}的糖罐</button>
     </div>
+    {!mine&&<p className="qj-sugar-notice">{scope?.name}的糖罐，你串门查看；新建、编辑、移出会标明是你动的。这里没有分享给另一位的入口。</p>}
     {readError?<p role="alert">{readError}</p>:draft?<form className="qj-sugar-form" onSubmit={save}>
       <label>卡片名称<input maxLength={64} value={draft.title} onChange={e=>setDraft({...draft,title:e.currentTarget.value})}/></label>
       <label>类型<SelectField ariaLabel="类型" value={draft.kind} options={[{value:'code',label:'代码片段'},{value:'html',label:'HTML 动画'}]} onChange={next=>setDraft({...draft,kind:next==='html'?'html':'code'})}/></label>
@@ -99,14 +108,14 @@ export function SugarJar({owner,assistants,onOpenChat,messageExists,userName='�
       </div>
       <h2>{card.title}</h2>
       <p className="qj-sugar-meta">{kindLabel(card)}
-        {card.authorName?' · '+card.authorName:''}
+        {mine?(card.authorName?' · '+card.authorName:''):' · '+authorLabel(card,scope?.name||'助手',userName)}
         {card.partial?' · 选中的一句':''}
         {target&&!exists?' · 原消息已删除，快照还留着':''}</p>
       {card.kind==='html'?<SugarJarScopeContext.Provider value={{assistantId:card.anchor?.assistantId||selected,authorName:card.authorName,canFavorite:false,private:card.private}}><ChatHtmlPreview source={card.source}/></SugarJarScopeContext.Provider>
         :card.kind==='text'?<p className="qj-sugar-text">{card.source}</p>
         :<pre><code>{card.source}</code></pre>}
     </article>})():cards.length?<ul className="qj-sugar-cards">{cards.map(row=><li key={row.id}>
-      <button type="button" onClick={()=>{setOpen(row.id);setNotice('')}}><span className="qj-sugar-card-label"><i aria-hidden="true">{row.kind==='html'?'✧':row.kind==='text'?'❝':'⌘'}</i><b>{row.title}</b></span><small>{kindLabel(row)}{row.authorName?' · '+row.authorName:''}</small></button>
+      <button type="button" onClick={()=>{setOpen(row.id);setNotice('')}}><span className="qj-sugar-card-label"><i aria-hidden="true">{row.kind==='html'?'✧':row.kind==='text'?'❝':'⌘'}</i><b>{row.title}</b></span><small>{kindLabel(row)}{mine?(row.authorName?' · '+row.authorName:''):' · '+authorLabel(row,scope?.name||'助手',userName)}</small></button>
     </li>)}</ul>:<p className="qj-sugar-empty">{mine
       ?'收藏还是空的。聊天里轻点一句话选「收藏」，文字和代码都能收进这里。'
       :'糖罐还是空的。看到喜欢的网页预览，可以在聊天里存进来。'}</p>}

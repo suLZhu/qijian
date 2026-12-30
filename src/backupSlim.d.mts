@@ -5,6 +5,7 @@ export function slimCategoryOfKey(key: string): string
 export function isSlimBackupKey(key: string): boolean
 export const SLIM_SNAPSHOT_FIELDS: Record<string, string>
 export function collectSecretValues(storage: any): string[]
+export function collectSecretValuesFromLocal(local: Record<string, string>): string[]
 export function redactSecretValues(text: string, secretValues: string[]): { text: string; count: number }
 export function sha256HexBytes(bytes: Uint8Array): Promise<string>
 export function base64ToBytesLocal(b64: string): Uint8Array
@@ -22,3 +23,8 @@ export function restoreSelfCheck(local: Record<string, string>): { conversations
 
 export function backupPolicyRows(raw: string | null | undefined): Array<{person:string;tool:string;mode:string}>
 export function mergeBackupPolicyValues(currentRaw: string | null | undefined, incomingRaw: string): string
+export function mergeBackupSkillValues(currentRaw: string | null | undefined, incomingRaw: string): string
+export function mergeBackupPhoneCallValues(currentRaw: string | null | undefined, incomingRaw: string): string
+export function mergeBackupVoiceReplyValues(currentRaw: string | null | undefined, incomingRaw: string): string
+export function isBackupBoundaryMergeKey(key: string): boolean
+export function mergeBackupBoundaryValue(key: string, currentRaw: string | null | undefined, incomingRaw: string): string

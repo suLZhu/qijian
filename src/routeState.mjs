@@ -219,13 +219,19 @@ export function migrateLegacyRoutes(state, vendors, makeId, subscriptions = []) 
       const { endpoint, apiPath } = routeEndpointOf(route)
       const byId = nextVendors.find(v => v.id === route.vendorId)
       const byKey = nextVendors.find(v => route.keyId && v.keys?.some(k => k.id === route.keyId))
+      // 无引用线路内联 Key 与现存供应商同值（P1-10）：它就是那家
+      // 的线路，迁移按那家承接——隐藏/功能专用/停用照抄，不另建
+      // 一家可见供应商把顾惟的隐藏选择偷改掉，内联凭据不丢。
+      const byInlineKey = !route.vendorId && !route.keyId && String(route.apiKey || '').trim()
+        ? nextVendors.find(v => v.keys?.some(k => String(k?.value || '').trim() === String(route.apiKey).trim()))
+        : undefined
       if ((route.vendorId && !byId) || (route.keyId && !byKey)) {
         skipped.push(route)
         unmigrated.push({ logicalId, routeIds: [route.id],
           reason: '线路「' + route.label + '」引用的供应商或 Key 已不存在，保留原配置但禁止发送' })
         continue
       }
-      let vendor = byId || byKey
+      let vendor = byId || byKey || byInlineKey
       // 线路自带的 Key 值：内联的，或 keyId 指向别家的那把。
       const carriedKeyValue = String(route.apiKey || '').trim()
         || (byKey && byId && byKey.id !== byId.id

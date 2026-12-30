@@ -1,4 +1,4 @@
-import {compactToolSchemaPreserving,repairKnownToolSchema,summarizeToolDescription} from './toolSchema.mjs'
+import {compactToolSchemaPreserving,normalizeMcpInputSchema,summarizeToolDescription} from './toolSchema.mjs'
 import {resolveMcpToolTimeoutMs} from './chatSendState.mjs'
 
 const unavailable = {ok:false}
@@ -116,9 +116,12 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2
       const connectionName=typeof connection.name==='string'?connection.name:'MCP'
       const description=typeof tool.description==='string'?tool.description:''
       try{
-        if(discoverable&&tool.inputSchema?.type!=='object'){stats.limited++;continue}
-        const rawSchema=tool.inputSchema?.type==='object'?tool.inputSchema:{type:'object',properties:{},additionalProperties:true}
-        const parameters=discoverable?repairKnownToolSchema(tool.name,rawSchema):compactToolSchemaPreserving(repairKnownToolSchema(tool.name,rawSchema),5000)
+        // 两种挂载同口径（P1-5）：inputSchema 缺失/缺 type/根 $ref 等
+        // 形状统一归一化后入目录，不再按需模式整件消失、更不冒充
+        // 容量限制。rawSchema 是归一化后的完整定义（lookup/执行/
+        // 服务端 revision 同源），发给供应商的是压缩清洗版。
+        const rawSchema=normalizeMcpInputSchema(tool.inputSchema)
+        const parameters=compactToolSchemaPreserving(rawSchema,5000)
         const cleanDescription=summarizeToolDescription(description,{mountedNames,toolName:tool.name})
         const toolDef={type:'function',function:{name:safeName,description:('MCP 服务：'+connectionName+'；工具：'+tool.name+'。'+cleanDescription).slice(0,1100),parameters}}
         const size=JSON.stringify(toolDef).length
@@ -130,7 +133,7 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2
           timeoutMs:resolveMcpToolTimeoutMs(tool,connection),
           rawSchema,modelSchema:parameters,rawDescription:description,modelDescription:toolDef.function.description})
         tools.push(toolDef)
-      }catch{stats.limited++}
+      }catch{stats.failed=(stats.failed||0)+1}
     }
   }
   stats.mounted=tools.length
@@ -150,5 +153,6 @@ export function formatChatMcpMount(stats) {
     +(stats.timedOutServices?.length?'；'+[...new Set(stats.timedOutServices)].join('、')+' 目录拉取超时（冷启动），本轮 lookup 也加载不到，后台正在续拉，下一条消息再试，不要说没绑定':'')
     +(stats.unavailable?'；'+stats.unavailable+' 个服务停用、未就绪或超时':'')
     +(stats.empty?'；'+stats.empty+' 个服务没有返回工具':'')
-    +(stats.limited?'；'+stats.limited+' 个工具因目录安全容量限制未列入':'')+'。'
+    +(stats.limited?'；'+stats.limited+' 个工具因目录安全容量限制未列入':'')
+    +(stats.failed?'；'+stats.failed+' 个工具定义处理失败未列入（不是容量限制）':'')+'。'
 }

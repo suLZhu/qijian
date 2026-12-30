@@ -65,6 +65,7 @@ const TOOL_PURPOSES = {
   candy_piece: '糖果柜 · 自己的糖与背面感想',
   candy_random: '糖果柜 · 随机摸一颗糖',
   private_album: '相册 · 自己存图与分享单件',
+  incoming_call:'通话 · 来电响铃',schedule_incoming_call:'通话 · 定来电',
   life_workflow_list:'自主生活 · 看自己的工作流',
   life_workflow_create:'自主生活 · 新建工作流',
   life_workflow_update:'自主生活 · 改工作流/定下次唤醒',
@@ -79,7 +80,7 @@ const TOOL_PURPOSES = {
   workspace_list:'工作区 · 列目录',workspace_read:'工作区 · 读文件',workspace_search:'工作区 · 搜索',
   workspace_write:'工作区 · 写文件',workspace_replace:'工作区 · 修改文件',workspace_delete:'工作区 · 删除',
   workspace_git:'工作区 · Git 查看',workspace_git_commit:'工作区 · Git 提交',workspace_exec:'工作区 · 执行命令',
-  theme_pack_list:'主题包 · 列表',theme_pack_apply:'主题包 · 暂存应用',theme_pack_save:'主题包 · 保存',
+  theme_pack_list:'主题包 · 列表',theme_pack_apply:'主题包 · 应用',theme_pack_save:'主题包 · 保存并应用',
 }
 
 export function toolPurpose(toolId) {

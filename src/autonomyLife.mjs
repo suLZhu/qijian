@@ -114,6 +114,15 @@ function normalized(raw) {
     // 连败自动暂停与用户手动暂停分开记：手动恢复时前者要立刻重排，
     // 后者保留「暂停期间错过不补跑」语义（P1-11）。
     pausedByFailure: w.pausedByFailure === true,
+    // 过期一次性终局标记（P1-4）：过期暂停不是普通暂停，助手不可
+    // 复活/克隆/删除改记录，只有他本人明确恢复才解除。存量过期卡
+    // 没这标记时按运行记录里的过期结论认人，不让旧卡继续裸奔。
+    pausedByExpired: w.pausedByExpired === true ||
+      (w.paused === true && w.pausedByUser !== true && w.pausedByFailure !== true &&
+        !w.pendingToolConfirmation && !stamp(w.nextWakeAt) &&
+        ['once', 'self'].includes(normalizeWorkflowTrigger(w.trigger).type) &&
+        Array.isArray(w.runs) && w.runs.some(r =>
+          /已过期|错过原定时间超过 24 小时|恢复备份时已过期/.test(String(r?.summary || '')))),
     deferred: w.deferred === true,
     runs: Array.isArray(w.runs) ? w.runs.filter(r => r && stamp(r.at)).slice(-10).map(r => ({
       at: stamp(r.at), summary: clean(r.summary, 400), toolCalls: Math.floor(clamp(r.toolCalls, 999)),
@@ -288,7 +297,7 @@ export function lifeStateForRestore(raw, now = Date.now()) {
       else if (w.trigger.type === 'interval' && w.trigger.intervalMinutes) w.nextWakeAt = now + w.trigger.intervalMinutes * MIN
       else if (w.trigger.type === 'silence' && w.trigger.silenceMinutes) w.nextWakeAt = now + w.trigger.silenceMinutes * MIN
       else {
-        w.nextWakeAt = 0; w.paused = true
+        w.nextWakeAt = 0; w.paused = true; w.pausedByExpired = true
         w.runs = [...w.runs, { at: now, summary: '恢复备份时已过期，已暂停（不补跑）；手动恢复可重新排程', toolCalls: 0, nextWakeAt: 0, trial: false, failed: false }].slice(-10)
         appendExecution(life, { source: 'workflow', status: 'silent', id: w.id, name: w.name,
           summary: '恢复备份时已过期，已暂停并留记录，未静默变僵尸' }, now)
@@ -838,7 +847,7 @@ function workflowFromInput(input = {}, now = Date.now(), existing = null, { byUs
   // 他暂停的是硬边界：助手 update 写 paused:false 也解不开，只有他本人恢复。
   // byUser 只认调用方内部参数，input.byUser（模型可伪造）一律不认（P1-3）。
   // 连败暂停同样只能他恢复：助手写 paused:false 不解，工具回执明说。
-  const paused = (existing?.pausedByUser || existing?.pausedByFailure || existing?.pendingToolConfirmation) && existing?.paused && !byUser
+  const paused = (existing?.pausedByUser || existing?.pausedByFailure || existing?.pendingToolConfirmation || existing?.pausedByExpired) && existing?.paused && !byUser
     ? true
     : input.paused !== undefined ? input.paused === true : existing?.paused === true
   return {
@@ -861,7 +870,11 @@ function workflowFromInput(input = {}, now = Date.now(), existing = null, { byUs
     interruptedClaimedWakeAt: existing?.interruptedClaimedWakeAt || 0,
     pendingToolConfirmation: existing?.pendingToolConfirmation || null,
     gateDeferStreak: existing?.gateDeferStreak || 0, gateDeferAt: existing?.gateDeferAt || 0, failureStreak: existing?.failureStreak || 0,
-    pausedByFailure: existing?.pausedByFailure === true, deferred: existing?.deferred === true,
+    pausedByFailure: existing?.pausedByFailure === true,
+    // 过期终局标记只随他本人恢复（byUser 且解除暂停）清掉；助手
+    // 任何编辑都带不走它，也伪造不出来（工具白名单不含此字段）。
+    pausedByExpired: existing?.pausedByExpired === true && paused,
+    deferred: existing?.deferred === true,
     runs: existing?.runs || [],
   }
 }
@@ -905,6 +918,88 @@ export function workflowInputProblem(input = {}) {
 }
 const sameWorkflowSteps = (a, b) => a.length === b.length &&
   a.every((st, i) => st.kind === b[i].kind && st.text === b[i].text)
+// 语义克隆判定（P1-3）：逐字查重挡不住微调——改标点/加空格/多一步/
+// 换 kind/把任务在 description/nextWakeReason/steps 之间挪字段，
+// 都是同一件被暂停的事。比对前先归一化（全角折半、去标点符号空白、
+// 小写），kind 不参与（换 kind 不洗白），任务内容跨字段合并比：
+// 任一内容单元互相包含、或整体字符二元组高度相似，就算克隆。
+// 默认模板三步是套话不算任务内容，通用卡靠 description/reason/名字
+// 认人；真正不同的新卡（内容不包含、相似度低）照常自由。
+const GENERIC_STEP_TEXTS = new Set(defaultWorkflowSteps().map(st => st.text))
+const normalizeTaskText = v => String(v || '').normalize('NFKC').toLowerCase()
+  .replace(/[\p{P}\p{S}\s]+/gu, '')
+// 系统套话不算任务内容：闹钟/来电卡的固定句式若参与比对，不同
+// 目标的闹钟会因套话相同被误拦。比对前剥掉，只留真正的任务部分。
+const TASK_BOILERPLATE = [
+  '到点用incomingcall给他打来电响铃没响成后台忙线就发一条消息说明不要假装打通过来电原因',
+  '回来汇报并决定需不需要下一次主动唤醒',
+  '自由活动自己决定逛什么玩什么记得调用工具',
+  '自由活动自己决定做什么记得调用工具',
+]
+const stripTaskBoilerplate = u => {
+  let out = u
+  for (const b of TASK_BOILERPLATE) out = out.split(b).join('')
+  return out.replace(/^到点唤醒/, '').replace(/^来电/, '')
+}
+function workflowTaskUnits(w) {
+  const units = []
+  for (const st of w?.steps || []) {
+    if (GENERIC_STEP_TEXTS.has(clean(st?.text, 600))) continue
+    const u = stripTaskBoilerplate(normalizeTaskText(st?.text))
+    if (u) units.push(u)
+  }
+  for (const field of [w?.description, w?.nextWakeReason]) {
+    const u = stripTaskBoilerplate(normalizeTaskText(field))
+    if (u) units.push(u)
+  }
+  return units
+}
+function bigramSimilarity(a, b) {
+  if (!a || !b) return 0
+  if (a === b) return 1
+  const grams = s => {
+    const set = new Set()
+    if (s.length < 2) { set.add(s); return set }
+    for (let i = 0; i + 2 <= s.length; i++) set.add(s.slice(i, i + 2))
+    return set
+  }
+  const ga = grams(a), gb = grams(b)
+  let hit = 0
+  for (const g of ga) if (gb.has(g)) hit++
+  return hit / (ga.size + gb.size - hit)
+}
+function workflowTaskSimilar(a, b) {
+  const unitsA = workflowTaskUnits(a), unitsB = workflowTaskUnits(b)
+  // 两边都没有任务内容（纯通用模板）：只认名字，名字也同才算克隆，
+  // 免得一张通用暂停卡挡住所有无关通用卡。
+  if (!unitsA.length && !unitsB.length)
+    return !!normalizeTaskText(a?.name) &&
+      normalizeTaskText(a?.name) === normalizeTaskText(b?.name)
+  if (!unitsA.length || !unitsB.length) return false
+  // 单元包含：多加一步、字段挪位、拆步合并都逃不掉——原任务单元
+  // 还在新卡里（或反过来）就是克隆。短单元（<3 字）只认相等，
+  // 免得「看花」这类短词误伤无关卡。
+  for (const ua of unitsA) for (const ub of unitsB) {
+    if (ua === ub) return true
+    if (Math.min(ua.length, ub.length) >= 3 && (ua.includes(ub) || ub.includes(ua)))
+      return true
+    // 长单元改几个字相似度仍有四成多（发一条→发个）；短单元
+    // （提醒喝水/提醒吃药）骨架相同也可能是不同事，门槛抬高。
+    const minLen = Math.min(ua.length, ub.length)
+    if (minLen >= 4 && bigramSimilarity(ua, ub) >= (minLen >= 7 ? 0.44 : 0.6))
+      return true
+  }
+  // 整体相似：改几个字、换说法但骨架还在（去论坛发一条帖子→
+  // 去论坛发个帖子）二元组相似度仍高；真正不同的任务远低于此线。
+  const wholeA = unitsA.join(''), wholeB = unitsB.join('')
+  const wholeMin = Math.min(wholeA.length, wholeB.length)
+  if (wholeMin >= 4 &&
+      bigramSimilarity(wholeA, wholeB) >= (wholeMin >= 10 ? 0.5 : wholeMin >= 7 ? 0.44 : 0.6))
+    return true
+  return false
+}
+const isProtectedWorkflow = w => !!(w?.pausedByUser || w?.pausedByFailure ||
+  w?.pendingToolConfirmation || w?.pausedByExpired)
 // 助手编辑口的硬边界（残留 P1-D）：目标卡是他暂停/连败暂停/工具已
 // 执行待确认/中断回合未结算时，助手不能改它的名字、步骤、下一次
 // 唤醒或触发方式——改名改步骤再新建原卡、或预排 nextWake/触发等恢复后重跑，都
@@ -915,6 +1010,7 @@ function protectedWorkflowReasons(w) {
   if (w.pausedByUser) reasons.push('他暂停')
   if (w.pausedByFailure) reasons.push('连败自动暂停')
   if (w.pendingToolConfirmation) reasons.push('工具已执行待他确认')
+  if (w.pausedByExpired) reasons.push('一次性闹钟已过期')
   if (w.interruptedClaimToken) reasons.push('运行中被暂停、中断回合未结算')
   return reasons
 }
@@ -929,6 +1025,12 @@ export function workflowPatchProblem(before, patch = {}, { byUser = false, now =
   if (Number.isFinite(patch.nextWakeInMinutes) && patch.nextWakeInMinutes > 30 * 24 * 60)
     return 'nextWakeInMinutes 最多 30 天（43200 分钟），请改小'
   if (!byUser) {
+    // 过期一次性是终局（P1-4）：助手不能复活、不能预排、不能改
+    // 记录；只有他本人在面板明确恢复才解除。空 patch 无操作放行。
+    if (before.pausedByExpired && before.paused &&
+        Object.keys(patch).some(k => k !== 'id' && patch[k] !== undefined))
+      return '不能改：这条「' + before.name + '」是一次性闹钟已过期（错过超过 24 小时未补跑），' +
+        '助手不能自己复活、预排下一次或改它的记录；等他本人在工作流页明确恢复，或新建真正不同的卡'
     // 按改完的样子比：daily 触发改时刻会重算 nextWakeAt，也算改
     // 下一次唤醒，不只认 nextWakeInMinutes/nextWakeAt 两个字段。
     const candidate = workflowFromInput(patch, now, before)
@@ -971,30 +1073,27 @@ export function workflowPatchProblem(before, patch = {}, { byUser = false, now =
   return ''
 }
 const countableWorkflows = life => life.workflows.filter(w => !isRandomWakeCard(w)).length
-// 同步骤查重（暂停/待确认硬边界）：他暂停/连败暂停/工具已执行待确认
-// 的卡，助手新建一张（或把另一张改成）同步骤（同助手）等于
-// 绕过暂停/待确认，拒绝并明说；真正不同步骤自由。步骤按
-// 规范化 kind+text 逐条比，省略 steps 时按默认三步比。他本人在
-// 面板新建/编辑（byUser）不受此限，调用方负责不查。update 查改完
-// 的结果时传 excludeId 排除自身、verb:'改'。
+// 语义查重（暂停/待确认/过期硬边界，P1-3/4）：他暂停/连败暂停/
+// 工具已执行待确认/过期终局的卡，助手新建一张（或把另一张改成）
+// 语义相同（同助手）等于绕过，拒绝并明说；真正不同的新卡自由。
+// 判定见 workflowTaskSimilar：归一化后跨字段比内容，改标点/空格/
+// 多一步/换 kind/挪字段/换名都不洗白。他本人在面板新建/编辑
+// （byUser）不受此限，调用方负责不查。update 查改完的结果时传
+// excludeId 排除自身、verb:'改'。
 export function pausedDuplicateWorkflowProblem(workflows = [], input = {}, { excludeId = '', verb = '新建' } = {}) {
   const candidate = workflowFromInput(input, Date.now())
   if (!candidate.name || !candidate.steps.length) return ''
-  const candidateIsGeneric = sameWorkflowSteps(candidate.steps, defaultWorkflowSteps())
-  // 纯默认模板的三步不包含任务内容，描述才代表实际任务；否则一条
-  // 暂停的通用卡会挡住其余完全无关的通用卡。
   const hit = (workflows || []).find(w => w.id !== excludeId &&
-    (w.pausedByUser || w.pausedByFailure || w.pendingToolConfirmation) &&
-    sameWorkflowSteps(w.steps || [], candidate.steps) &&
-    (!candidateIsGeneric || (clean(w.description,600) === candidate.description &&
-      (candidate.description || clean(w.nextWakeReason,300) === candidate.nextWakeReason) &&
-      (candidate.description || candidate.nextWakeReason || clean(w.name,80) === candidate.name))))
+    isProtectedWorkflow(w) && workflowTaskSimilar(w, candidate))
   if (!hit) return ''
   const label = hit.pausedByUser ? '他暂停'
-    : hit.pausedByFailure ? '连败自动暂停' : '工具已执行待他确认'
+    : hit.pausedByFailure ? '连败自动暂停'
+    : hit.pausedByExpired ? '一次性闹钟已过期' : '工具已执行待他确认'
   const action = verb === '改' ? '改成这样' : verb
   return '不能' + action + '：与' + label + '的「' + hit.name +
-    '」同步骤，' + action + '等于绕过' + (label === '工具已执行待他确认' ? '待确认' : '暂停') +
+    '」同步骤（语义相同，改标点/空格/多一步/换 kind/挪字段/换名都不算新任务），' +
+    action + '等于绕过' + (label === '工具已执行待他确认' ? '待确认'
+      : label === '一次性闹钟已过期' ? '过期终局' : '暂停') +
     '；改成真正不同步骤的任务，或等他本人' + (hit.pendingToolConfirmation ? '处理/恢复' : '恢复') + '那条'
 }
 export function listLifeWorkflows(id, storage = fallbackStorage()) {
@@ -1066,7 +1165,7 @@ export function updateLifeWorkflow(id, workflowId, patch = {}, now = Date.now(),
   // 改完的结果再查一遍同步骤（排除自身）：不与暂停/待确认卡
   // 克隆，随机卡频率等 effectivePatch 路径也不漏。他本人编辑不限。
   if (!byUser && pausedDuplicateWorkflowProblem(life.workflows, entry, { excludeId: before.id, verb: '改' })) return null
-  if (byUser && !entry.paused) { entry.pausedByFailure = false; entry.failureStreak = 0; entry.gateDeferStreak = 0; entry.pendingToolConfirmation = null }
+  if (byUser && !entry.paused) { entry.pausedByFailure = false; entry.pausedByExpired = false; entry.failureStreak = 0; entry.gateDeferStreak = 0; entry.pendingToolConfirmation = null }
   life.workflows[at] = entry
   if (!save(id, life, storage)) return null
   // 他暂停/连败暂停的助手解不开：回执明说，不假装已恢复。
@@ -1076,6 +1175,8 @@ export function updateLifeWorkflow(id, workflowId, patch = {}, now = Date.now(),
     return { ...entry, pausedByFailureBlocked: true }
   if (!byUser && patch.paused === false && before.pendingToolConfirmation)
     return { ...entry, pendingToolConfirmationBlocked: true }
+  if (!byUser && patch.paused === false && before.pausedByExpired)
+    return { ...entry, pausedByExpiredBlocked: true }
   return entry
 }
 export function deleteLifeWorkflow(id, workflowId, storage = fallbackStorage(), { byUser = false } = {}) {
@@ -1083,7 +1184,7 @@ export function deleteLifeWorkflow(id, workflowId, storage = fallbackStorage(), 
   // 他暂停/连败暂停的卡助手不能删（删了重建等于绕过暂停，P1-3）；
   // 他本人在面板删照常。普通卡助手可删自己的。
   const target = life.workflows.find(w => w.id === workflowId)
-  if (!byUser && target && (target.pausedByUser || target.pausedByFailure || target.pendingToolConfirmation)) return false
+  if (!byUser && target && isProtectedWorkflow(target)) return false
   // 删除口径与名额一致：随机卡那 1 张不占名额、也不能删（只能他暂停）；
   // 普通卡占名额、可删。存量第二张 pulse 已在读侧收敛，不留删不掉的占位。
   if (isRandomWakeCard(life.workflows.find(w => w.id === workflowId))) return false
@@ -1124,6 +1225,7 @@ export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), s
     // 有下一次唤醒——once/self 此前 nextWakeAt 被置 0 后永不再跑。
     const wasFailurePaused = w.pausedByFailure === true
     w.pausedByFailure = false
+    w.pausedByExpired = false // 他本人明确恢复才解除过期终局（P1-4）
     w.failureStreak = 0
     w.gateDeferStreak = 0
     if (w.interruptedClaimToken && w.interruptedClaimExpiresAt <= now) {
@@ -1174,7 +1276,7 @@ export const ONCE_WORKFLOW_GRACE_MS = 24 * HOUR
 function expireOnceWorkflow(life, w, now) {
   if (w.trigger.type !== 'once' || w.paused || w.claimToken || w.interruptedClaimToken || w.pendingToolConfirmation ||
       !w.nextWakeAt || now - w.nextWakeAt <= ONCE_WORKFLOW_GRACE_MS) return false
-  w.paused = true; w.pausedByUser = false; w.nextWakeAt = 0; w.updatedAt = now; w.deferred = false
+  w.paused = true; w.pausedByUser = false; w.pausedByExpired = true; w.nextWakeAt = 0; w.updatedAt = now; w.deferred = false
   const run = { at: now, summary: '一次性闹钟已错过原定时间超过 24 小时，已暂停不补跑；手动恢复可重新排程', toolCalls: 0, nextWakeAt: 0, trial: false, failed: false }
   w.runs = [...w.runs, run].slice(-10)
   appendWorkflowExecution(life, w, 'cancelled', now, run)

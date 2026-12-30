@@ -125,6 +125,48 @@ export function planRouteOrder(routes, logicalId, options = {}) {
     .map((x) => x.r)
 }
 
+// 无引用旧线路的归属判定（2026-12-30 复扫 P1-10）：既无 vendorId
+// 又无 keyId、只带内联 Key+地址的旧线路，删供应商时按引用认不出
+// 它，删完照发。归属按值认：内联 Key 与某家 Key 同值 = 那家的线
+// 路（'key'）；地址与那家请求地址同址 = 疑似那家（'endpoint'，
+// 只在删供应商弹窗明示确认后清理，发送侧不凭同址误拦同网关的
+// 独立线路）。带引用指向别家的线路不算这家的孤儿。
+export function normalizedRouteEndpoint(value) {
+  const text = str(value).replace(/\/+$/, '').replace(/\/(chat\/completions|responses)$/i, '')
+  if (!text) return ''
+  try {
+    const url = new URL(text)
+    // 域名、域名/v1、域名/v1/chat/completions 是同一家的三种写法。
+    const path = url.pathname.replace(/\/+$/, '').replace(/\/v\d+$/i, '')
+    return url.origin + path
+  } catch { return text.replace(/\/v\d+$/i, '') }
+}
+export function routeVendorMatch(route, vendor) {
+  if (!route || !vendor?.id) return ''
+  if (route.vendorId === vendor.id) return 'reference'
+  const vendorKeys = Array.isArray(vendor.keys) ? vendor.keys : []
+  if (route.keyId && vendorKeys.some(k => k?.id === route.keyId)) return 'reference'
+  if (route.vendorId || route.keyId) return ''
+  const inline = str(route.apiKey)
+  if (inline && vendorKeys.some(k => str(k?.value) === inline)) return 'key'
+  const routeEndpoint = normalizedRouteEndpoint(route.baseUrl || route.chatUrl)
+  if (!routeEndpoint) return ''
+  const vendorEndpoints = [vendor.endpoint, chatRequestUrl(vendor)]
+    .map(normalizedRouteEndpoint).filter(Boolean)
+  return vendorEndpoints.includes(routeEndpoint) ? 'endpoint' : ''
+}
+// 发送侧归属：无引用线路内联 Key 与某家同值时，它就是那家的线路
+// 在裸奔——隐藏/功能专用/停用/模型目录检查一律按那家走，不借
+// 无引用绕过顾惟的设置。真正独立的线路（Key 不属于任何现存供应
+// 商）不受影响。
+export function routeInlineKeyVendor(route, vendors = []) {
+  if (!route || route.vendorId || route.keyId) return undefined
+  const inline = str(route.apiKey)
+  if (!inline) return undefined
+  return (Array.isArray(vendors) ? vendors : [])
+    .find(v => (Array.isArray(v?.keys) ? v.keys : []).some(k => str(k?.value) === inline))
+}
+
 // 线路 → 一次 /api/chat 请求需要的参数。
 // Key 解析顺序：keyId 引用的 vendors.keys → 线路内联 Key → 该 vendor 的候选 Key → 旧助手 Key。
 // 返回值里只有「值」，线路对象本身不出本机，方便服务端直接按数组换 Key。
@@ -150,6 +192,7 @@ export function routeRequestParams(route, vendors = [], fallbackKeys = [], subsc
   for (const k of Array.isArray(fallbackKeys) ? fallbackKeys : []) push(k)
   const owner = vendors.find(v => route.keyId && v.keys?.some(k => k.id === route.keyId))
     || vendors.find(v => v.id === route.vendorId)
+    || routeInlineKeyVendor(route, vendors)
   const matchesRouteKey = a => vendors.some(v => v.id === a.vendorId &&
     v.keys?.some(k => k.id === a.vendorKeyId && keys.includes(k.value)))
   // A merged Grok login refreshes more than one historical key slot with the same token.

@@ -5,10 +5,11 @@ import Ajv from 'ajv'
 import Ajv2019 from 'ajv/dist/2019.js'
 import Ajv2020 from 'ajv/dist/2020.js'
 import addFormats from 'ajv-formats'
+import {MAX_TOOL_SCHEMA_CHARS} from './toolSchema.mjs'
 
 const validators=new Map()
 const compiled=new WeakMap()
-const MAX_SCHEMA_CHARS=128_000
+const MAX_SCHEMA_CHARS=MAX_TOOL_SCHEMA_CHARS
 function schemaBudget(schema){
   const work=[[schema,0]]
   let nodes=0
@@ -23,7 +24,7 @@ function schemaBudget(schema){
       work.push([child,depth+1])
     }
   }
-  if(JSON.stringify(schema).length>MAX_SCHEMA_CHARS)throw Error('工具参数校验失败：Schema 过大')
+  if(JSON.stringify(schema).length>MAX_SCHEMA_CHARS)throw Error('工具参数校验失败：Schema 过大（超过 '+MAX_SCHEMA_CHARS+' 字符执行上限），本轮无法执行；可切完整挂载或让服务方精简定义')
 }
 function compile(schema){
   if(!schema||typeof schema!=='object'||Array.isArray(schema))throw Error('工具参数校验失败：缺少完整 Schema')

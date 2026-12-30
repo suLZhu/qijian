@@ -78,8 +78,63 @@ export function compactToolSchemaPreserving(schema, maxChars = 6000) {
   return out
 }
 
+// ── MCP inputSchema 同源归一化（P1-5/6）────────────────────────────
+// 发现目录、lookup 定义、桥执行校验、服务端 revision 比对必须认
+// 同一份 schema，否则非 {type:'object'} 形状的工具会在某一处整件
+// 消失或查得到执行不了。MCP 工具参数恒为对象：缺 schema/缺 type/
+// 根 $ref/allOf 等形状统一修成可执行的对象 schema；修不了的约束
+// （远端 $ref、非 object 根类型）降为宽松对象，由服务端自己校验，
+// 工具不消失、不冒充容量限制。
+export const MAX_TOOL_SCHEMA_CHARS = 128_000
+const permissiveObjectSchema = () => ({ type: 'object', properties: {}, additionalProperties: true })
+function resolveLocalRef(root, ref) {
+  if (typeof ref !== 'string' || !ref.startsWith('#/')) return null
+  let node = root
+  for (const part of ref.slice(2).split('/')) {
+    const key = part.replace(/~1/g, '/').replace(/~0/g, '~')
+    if (!node || typeof node !== 'object' || !(key in node)) return null
+    node = node[key]
+  }
+  return isObj(node) ? node : null
+}
+export function normalizeMcpInputSchema(schema, depth = 0) {
+  if (!isObj(schema) || depth > 8) return permissiveObjectSchema()
+  let src
+  try { src = JSON.parse(JSON.stringify(schema)) } catch { return permissiveObjectSchema() }
+  if (typeof src.$ref === 'string') {
+    const target = resolveLocalRef(src, src.$ref)
+    const { $ref, ...siblings } = src
+    if (target) {
+      // 根引用展开：目标为底、兄弟键覆盖，$defs 保留供嵌套引用。
+      const merged = { ...JSON.parse(JSON.stringify(target)), ...siblings }
+      if (src.$defs && !merged.$defs) merged.$defs = src.$defs
+      if (src.definitions && !merged.definitions) merged.definitions = src.definitions
+      return normalizeMcpInputSchema(merged, depth + 1)
+    }
+    // 远端/悬空引用本地无法校验：去掉引用、保留兄弟约束；什么都
+    // 没剩就宽松对象，执行时服务端按自己的 schema 把关。
+    src = siblings
+    if (!Object.keys(src).length) return permissiveObjectSchema()
+  }
+  const type = src.type
+  if (type !== undefined && type !== 'object' &&
+      !(Array.isArray(type) && type.includes('object')))
+    return permissiveObjectSchema()
+  const out = { ...src, type: 'object' }
+  if (!isObj(out.properties)) {
+    // 缺 properties 但有组合子/必填时保留原约束，只补空 properties
+    // 让供应商与参数规范化有落点；properties 形状坏了同样补空。
+    out.properties = {}
+    if (!Array.isArray(out.required) && !out.allOf && !out.anyOf && !out.oneOf &&
+        out.additionalProperties === undefined)
+      out.additionalProperties = true
+  }
+  if (Array.isArray(out.required))
+    out.required = out.required.filter(r => typeof r === 'string')
+  return out
+}
 export function repairKnownToolSchema(name, schema) {
-  return isObj(schema) ? JSON.parse(JSON.stringify(schema)) : { type: 'object', properties: {} }
+  return normalizeMcpInputSchema(schema)
 }
 
 // ── 描述整理：去掉引用未挂载工具的句子，必填契约句优先保留 ──────────

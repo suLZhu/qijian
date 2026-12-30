@@ -119,7 +119,6 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
   const scopeBroken=brokenStudies.includes(scope.id)
   const readable=warmed&&!loadError&&!broken&&!scopeBroken
   const study=readable?(state.studies[scope.id]||{folders:[],items:[]}):{folders:[],items:[]}
-  const peer=assistants.find(row=>row.id!==scope.id)
   const items=study.items.filter(item=>
     (!kindFilter||item.kind===kindFilter)&&
     (!folderFilter||item.folderId===folderFilter)&&
@@ -136,31 +135,17 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
         const item=target.items.find(row=>row.id===draft.id)
         if(!item)throw Error('单件已不存在，请刷新后重试')
         Object.assign(item,{kind:draft.kind,title:draft.title.trim()||'无题',
-          body:draft.body,folderId:draft.folderId||null,tags,updatedAt:now})
+          body:draft.body,folderId:draft.folderId||null,tags,
+          lastEditedBy:USER_READER_ID,updatedAt:now})
       }else{
         target.items.unshift({id:studyId('item'),kind:draft.kind,
           title:draft.title.trim()||'无题',body:draft.body,
           folderId:draft.folderId||null,tags,sharedTo:[],archived:false,
+          authorId:USER_READER_ID,lastEditedBy:USER_READER_ID,
           createdAt:now,updatedAt:now})
       }
     },'已保存到'+scope.name+'的书房')
     if(ok)setDraft(null)
-  }
-  const toggleShare=async(item:StudyItem,target:string)=>{
-    const share=!item.sharedTo.includes(target)
-    if(share&&target!==USER_READER_ID&&!(await confirmDialog({
-      title:'分享私人书房单件？',
-      message:'将「'+item.title+'」从'+scope.name+'的书房分享给'+readerName(assistants,target,userName)+'，对方将能够阅读这件内容。其他单件仍保持私有。',
-      confirmLabel:'确认分享',
-    })))return
-    await mutate(next=>{
-      const row=studyOf(next,scope.id).items.find(entry=>entry.id===item.id)
-      if(!row)throw Error('单件已不存在，请刷新后重试')
-      if(share&&target!==USER_READER_ID&&row.updatedAt!==item.updatedAt)throw Error('单件内容已变化，请重新确认分享')
-      row.sharedTo=share
-        ?[...new Set([...row.sharedTo,target])]:row.sharedTo.filter(entry=>entry!==target)
-      row.updatedAt=new Date().toISOString()
-    })
   }
   const removeItem=async(item:StudyItem)=>{
     if(!await confirmDialog({title:'删掉这一件？',message:'「'+item.title+'」会从'+scope.name+'的书房里删除。',confirmLabel:'删除'}))return
@@ -173,10 +158,17 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
     const name=folderName.trim()
     if(!name)return
     if(await mutate(next=>{studyOf(next,scope.id).folders.push(
-      {id:studyId('folder'),name,createdAt:new Date().toISOString()})},'文件夹已建'))setFolderName('')
+      {id:studyId('folder'),name,createdBy:USER_READER_ID,createdAt:new Date().toISOString()})},'文件夹已建'))setFolderName('')
   }
   const shareLabel=(item:StudyItem)=>item.sharedTo.length
     ?'已分享给'+item.sharedTo.map(id=>readerName(assistants,id,userName)).join('、'):'未分享'
+  // 作者标记（P1-7）：改/删保留方便，但谁写的、谁最后改的明说；
+  // 存量无标记如实说未标记，不冒充助手或顾惟。
+  const authorLabel=(item:StudyItem)=>{
+    const author=item.authorId?readerName(assistants,item.authorId,userName)+'写的':'作者未标记（旧单件）'
+    return item.lastEditedBy&&item.lastEditedBy!==item.authorId
+      ?author+' · '+readerName(assistants,item.lastEditedBy,userName)+'改过':author
+  }
   return <section className="qj-study" aria-label="书房">
     <div className="qj-study-head">
       <div className="qj-study-head-copy">
@@ -188,7 +180,7 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
       </div>
       <StudyShelfIllustration/>
     </div>
-    <p className="qj-study-note">两人书房默认不互开，未分享的单件对方读不到；你在这里分区查看。单件可分享给你或对方。</p>
+    <p className="qj-study-note">两人书房默认不互开，未分享的单件对方读不到。你在这里分区串门查看，可以新建、编辑、删除（会标明是你写的/改的）；分享给另一位只能由{scope.name}自己决定，你在这里只能看分享状态。</p>
     {broken&&<p role="alert" className="qj-study-alert">书房/共读数据损坏：原文已保留，暂停改动，不会用空书房覆盖。</p>}
     {!broken&&scopeBroken&&<p role="alert" className="qj-study-alert">{scope.name}的书房数据形状损坏：原文已隔离保留，暂停读写，不会用空书房覆盖；另一间书房与共读不受影响。</p>}
     {loadError?<p role="alert" className="qj-study-alert">书房暂时读不到（不是空书房）：{loadError}。数据还在原处，没有被覆盖。
@@ -225,17 +217,12 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
       <h2>{open.title}</h2>
       <p className="qj-study-meta">{STUDY_KIND_LABELS[open.kind]||open.kind}
         {open.folderId?' · '+(study.folders.find(f=>f.id===open.folderId)?.name||'文件夹'):''}
-        {' · '}{dateLabel(open.updatedAt)}{open.archived?' · 已归档':''} · {shareLabel(open)}</p>
+        {' · '}{dateLabel(open.updatedAt)}{open.archived?' · 已归档':''} · {authorLabel(open)} · {shareLabel(open)}</p>
       {!!open.tags.length&&<p className="qj-study-tags">{open.tags.map(tag=><span key={tag}>{tag}</span>)}</p>}
       <div className="qj-study-body">{open.body||'（还没有正文）'}</div>
       <div className="qj-study-share">
-        <span><IconShare size={15}/> 分享这一件</span>
-        <button type="button" disabled={!canWrite} aria-pressed={open.sharedTo.includes(USER_READER_ID)}
-          onClick={()=>void toggleShare(open,USER_READER_ID)}>
-          {open.sharedTo.includes(USER_READER_ID)?'已分享给'+userName+'（点取消）':'分享给'+userName}</button>
-        {peer&&<button type="button" disabled={!canWrite} aria-pressed={open.sharedTo.includes(peer.id)}
-          onClick={()=>void toggleShare(open,peer.id)}>
-          {open.sharedTo.includes(peer.id)?'已分享给'+peer.name+'（点取消）':'分享给'+peer.name}</button>}
+        <span><IconShare size={15}/> 分享状态（只读）</span>
+        <span>{shareLabel(open)}。分享给另一位只能由{scope.name}自己用工具决定，这里不能替他分享或取消。</span>
       </div>
     </article>:<>
       <div className="qj-study-filters" role="group" aria-label="按类型过滤">
@@ -249,7 +236,7 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
         {study.folders.map(folder=><button type="button" key={folder.id}
           aria-pressed={folderFilter===folder.id}
           onClick={()=>setFolderFilter(folderFilter===folder.id?'':folder.id)}>
-          <IconFolder size={14}/> {folder.name}</button>)}
+          <IconFolder size={14}/> {folder.name}{folder.createdBy===USER_READER_ID?'（你建的）':''}</button>)}
       </div>
       <div className="qj-study-folder-add">
         <input aria-label="新文件夹名" placeholder="新文件夹名" maxLength={80} value={folderName}
@@ -275,6 +262,7 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
             <small>{item.body.replace(/\s+/g,' ').trim().slice(0,80)||'（无正文）'}</small></span>
           <span className="qj-study-item-side">
             <small>{STUDY_KIND_LABELS[item.kind]||item.kind} · {dateLabel(item.updatedAt)}</small>
+            <small>{authorLabel(item)}</small>
             <small>{item.sharedTo.length?shareLabel(item):<><IconLock size={12}/> 未分享</>}</small>
           </span>
         </button>

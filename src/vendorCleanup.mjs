@@ -5,6 +5,7 @@
 import { readAuxiliarySlot, writeAuxiliarySlot } from './auxiliaryModel.mjs'
 import { centralSet } from './centralWriteGate.mjs'
 import { normalizeRouteState } from './routeState.mjs'
+import { routeVendorMatch } from './modelRoutes.mjs'
 
 const parse = (storage, key) => {
   try {
@@ -68,8 +69,13 @@ export function vendorReferenceList(input, mode = 'delete') {
   const aggs = aggregates.filter(g => g.nodes?.some(n => n.vendorId === vendor.id))
   if (aggs.length) refs.push('聚合线路节点：' + aggs.map(g => g.name).join('、')
     + '（确认后删掉这些节点，删空的聚合整组移除）')
-  const oldRoutes = routes.filter(r => routeReferencesVendor(r, vendor.id, (vendor.keys || []).map(k => k.id)))
-  if (oldRoutes.length) refs.push('待迁移旧线路：' + oldRoutes.map(r => r.label).join('、') + '（一并清理）')
+  const oldRoutes = routes.filter(r => routeVendorMatch(r, vendor) === 'reference')
+  if (oldRoutes.length) refs.push('待迁移旧线路 ' + oldRoutes.length + ' 条：' + oldRoutes.map(r => r.label).join('、') + '（一并清理）')
+  // 无引用孤儿线路（P1-10）：同 Key/同地址认出是这家的，弹窗
+  // 列明计数与名字，确认删除时一并清理，不删完还照发。
+  const orphanRoutes = routes.filter(r => ['key', 'endpoint'].includes(routeVendorMatch(r, vendor)))
+  if (orphanRoutes.length) refs.push('无引用旧线路 ' + orphanRoutes.length + ' 条（与这家同 Key/同地址）：'
+    + orphanRoutes.map(r => r.label).join('、') + '（一并清理）')
   if (mode === 'function') return [...new Set(refs)]
   for (const [person, slot] of Object.entries(local.auxSlots || {}))
     if (slot?.vendorId === vendor.id) refs.push(nameOf(person) + ' 的后台便宜模型')
@@ -127,10 +133,13 @@ export function modelReferenceList(input, vendorId, modelId) {
 // 从聚合里删掉某家的全部节点；删空的组整组移除，选中它的助手
 // 解除聚合选择（normalizeRouteState 清 aggregate+active），
 // 返回受影响助手名单给调用方明示。
-const routeReferencesVendor = (route, vendorId, keyIds) =>
-  route.vendorId === vendorId || (!!route.keyId && keyIds.includes(route.keyId))
+// vendor 对象在场时按值认孤儿（同 Key/同地址，P1-10）；只有 id/
+// keyIds 的旧调用按引用认。App 删供应商时传 vendor 本体。
+const routeReferencesVendor = (route, vendorId, keyIds, vendor) => vendor
+  ? !!routeVendorMatch(route, vendor)
+  : route.vendorId === vendorId || (!!route.keyId && keyIds.includes(route.keyId))
 
-export function pruneVendorFromAggregates(routeState, vendorId, keyIds = []) {
+export function pruneVendorFromAggregates(routeState, vendorId, keyIds = [], vendor = null) {
   const before = normalizeRouteState(routeState)
   const aggregates = before.aggregates
     .map(g => ({ ...g, nodes: g.nodes.filter(n => n.vendorId !== vendorId) }))
@@ -139,7 +148,7 @@ export function pruneVendorFromAggregates(routeState, vendorId, keyIds = []) {
   const affected = new Set(Object.entries(before.aggregate)
     .filter(([, groupId]) => !surviving.has(groupId))
     .map(([person]) => person))
-  const routes = before.routes.filter(r => !routeReferencesVendor(r, vendorId, keyIds))
+  const routes = before.routes.filter(r => !routeReferencesVendor(r, vendorId, keyIds, vendor))
   const dropped = before.routes.filter(r => !routes.some(x => x.id === r.id))
   const fixed = {...before.fixed}, active = {...before.active}
   for (const [person, id] of Object.entries(fixed)) {
@@ -157,6 +166,7 @@ export function pruneVendorFromAggregates(routeState, vendorId, keyIds = []) {
     state: normalizeRouteState({ ...before, aggregates, routes, fixed, active }),
     affected: [...affected],
     removedGroups: before.aggregates.filter(g => !surviving.has(g.id)).map(g => g.id),
+    removedRoutes: dropped.map(r => r.id),
   }
 }
 

@@ -39,6 +39,10 @@ function tidy(raw){
     ownerKind:raw?.ownerKind==='user'?'user':'assistant',
     ...(typeof raw?.language==='string'&&raw.language?{language:raw.language.slice(0,32)}:{}),
     ...(typeof raw?.authorName==='string'&&raw.authorName?{authorName:raw.authorName.slice(0,80)}:{}),
+    // 作者标记（P1-7）：authorId 谁把这张卡写进罐里（助手 id 或
+    // 'user'），lastEditedBy 谁最后改的。存量无标记不补冒充。
+    ...(typeof raw?.authorId==='string'&&raw.authorId?{authorId:raw.authorId.slice(0,80)}:{}),
+    ...(typeof raw?.lastEditedBy==='string'&&raw.lastEditedBy?{lastEditedBy:raw.lastEditedBy.slice(0,80)}:{}),
     ...(raw?.partial?{partial:true}:{}),
     // L3 来源收藏：只进顾惟自己的罐，普通搜索不命中（chatSearch）。
     ...(raw?.private?{private:true}:{}),
@@ -74,7 +78,15 @@ export function saveSugarCard(storage,owner,raw){
     const cap=card.ownerKind==='user'?MAX_CARDS:MAX_ASSISTANT_CARDS
     if(cards.length>=cap)throw Error('糖罐最多 '+cap+' 张，请先腾一个位置')
   }
-  const saved={...card,id:previous?.id||(globalThis.crypto?.randomUUID?.()??String(Date.now())+'-'+Math.random().toString(36).slice(2)),savedAt:Date.now()}
+  // actorId 是这次动手的人（界面='user'，工具=助手 id），不落盘；
+  // 作者只在新建时定，编辑只更新 lastEditedBy，不改作者冒充。
+  const actorId=typeof raw.actorId==='string'&&raw.actorId?raw.actorId.slice(0,80):''
+  const authorId=previous?(previous.authorId||card.authorId||'')
+    :(card.authorId||actorId||(card.ownerKind==='user'?'user':owner))
+  const saved={...card,
+    ...(authorId?{authorId}:{}),
+    ...((actorId||previous?.lastEditedBy||card.lastEditedBy)?{lastEditedBy:actorId||previous?.lastEditedBy||card.lastEditedBy}:{}),
+    id:previous?.id||(globalThis.crypto?.randomUUID?.()??String(Date.now())+'-'+Math.random().toString(36).slice(2)),savedAt:Date.now()}
   centralSet(storage,path,JSON.stringify([saved,...cards.filter(row=>row.id!==saved.id)]))
   changed(owner)
   return saved
@@ -92,21 +104,23 @@ export function removeSugarCard(storage,owner,id){
 // 带锚点可跳回原聊天；助手工具永远读不到这一罐（owner 不同）。
 export function readUserFavorites(storage){return readSugarJar(storage,USER_SUGAR_OWNER)}
 export function saveUserFavorite(storage,raw){
-  return saveSugarCard(storage,USER_SUGAR_OWNER,{...raw,ownerKind:'user'})
+  return saveSugarCard(storage,USER_SUGAR_OWNER,{...raw,ownerKind:'user',actorId:'user'})
 }
 export function removeUserFavorite(storage,id){return removeSugarCard(storage,USER_SUGAR_OWNER,id)}
 
 // 代码收藏与聊天糖纸是不同的工具，只有当前助手身份可访问自己的代码。
-export function sugarJarToolSchema(){return {type:'function',function:{name:'sugar_jar',description:'糖罐（代码收藏，不是糖果柜聊天糖纸）。保存、查看自己写的代码/HTML 源码，只存文本、不执行。operation=save 需 source 与 kind；list 只返回标题和编号，get 按 id 取源码分段。无需口令。',parameters:{type:'object',properties:{operation:{type:'string',enum:['save','list','get']},id:{type:'string'},title:{type:'string'},source:{type:'string',maxLength:40000},kind:{type:'string',enum:['code','html']},offset:{type:'integer',minimum:0}},required:['operation'],additionalProperties:false}}}}
+export function sugarJarToolSchema(){return {type:'function',function:{name:'sugar_jar',description:'糖罐（代码收藏，不是糖果柜聊天糖纸）。保存、查看自己写的代码/HTML 源码，只存文本、不执行。operation=save 需 source 与 kind；list 只返回标题和编号，get 按 id 取源码分段。卡片带 authorId/lastEditedBy 作者标记：你用工具存的标你，他在界面新建/编辑的标 user，存量无标记不冒充。糖罐没有分享给另一位的入口。无需口令。',parameters:{type:'object',properties:{operation:{type:'string',enum:['save','list','get']},id:{type:'string'},title:{type:'string'},source:{type:'string',maxLength:40000},kind:{type:'string',enum:['code','html']},offset:{type:'integer',minimum:0}},required:['operation'],additionalProperties:false}}}}
 export function runSugarJarTool(storage,owner,args){
   if(owner===USER_SUGAR_OWNER)throw Error('这张卡不在自己的糖罐')
   if(args?.operation==='save'){
     if(!['code','html'].includes(args.kind))throw Error('请选择代码或 HTML 类型')
-    const card=saveSugarCard(storage,owner,{...args,ownerKind:'assistant',anchor:undefined})
+    const card=saveSugarCard(storage,owner,{...args,ownerKind:'assistant',anchor:undefined,
+      authorId:undefined,lastEditedBy:undefined,actorId:owner})
     return {ok:true,id:card.id,title:card.title,kind:card.kind,message:'代码已存进自己的糖罐'}
   }
   const cards=readSugarJar(storage,owner)
-  if(args?.operation==='list')return {ok:true,cards:cards.map(({id,title,kind,savedAt})=>({id,title,kind,savedAt}))}
+  if(args?.operation==='list')return {ok:true,cards:cards.map(({id,title,kind,savedAt,authorId,lastEditedBy})=>
+    ({id,title,kind,savedAt,...(authorId?{authorId}:{}),...(lastEditedBy?{lastEditedBy}:{})}))}
   if(args?.operation==='get'){
     const card=cards.find(row=>row.id===args.id)
     if(!card)throw Error('这张卡不在自己的糖罐')
@@ -114,7 +128,9 @@ export function runSugarJarTool(storage,owner,args){
     // 返回结果由聊天工具统一预算裁剪；提前按 JSON 长度分段，不误报完整源码。
     let end=Math.min(card.source.length,offset+2000)
     while(end>offset&&JSON.stringify(card.source.slice(offset,end)).length>4000)end--
-    return {ok:true,id:card.id,title:card.title,kind:card.kind,offset,source:card.source.slice(offset,end),nextOffset:end<card.source.length?end:null,total:card.source.length}
+    return {ok:true,id:card.id,title:card.title,kind:card.kind,
+      ...(card.authorId?{authorId:card.authorId}:{}),...(card.lastEditedBy?{lastEditedBy:card.lastEditedBy}:{}),
+      offset,source:card.source.slice(offset,end),nextOffset:end<card.source.length?end:null,total:card.source.length}
   }
   throw Error('糖罐操作无效')
 }

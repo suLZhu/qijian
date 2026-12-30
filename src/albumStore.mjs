@@ -22,6 +22,7 @@ export function validAlbumRow(row){
     typeof row.note==='string' && row.note.length<=500 && /^\d{4}-\d{2}-\d{2}$/.test(row.date) &&
     typeof row.pinned==='boolean' && Number.isFinite(row.updatedAt) && Number.isFinite(row.activityAt) && (row.deletedAt===null || Number.isFinite(row.deletedAt)) &&
     (row.savedBy===undefined||row.savedBy==='user'||row.savedBy==='assistant') &&
+    (row.editedBy===undefined||row.editedBy==='user'||row.editedBy==='assistant') &&
     (row.sourceKind===undefined||ALBUM_SOURCE_KINDS.includes(row.sourceKind)) &&
     optText(row.sourceMessageId,200)&&optText(row.sourceConversationId,300)&&optText(row.sourceSenderName,80)&&
     optText(row.sourceName,200)&&optText(row.sharedFromAssistantId,120)&&optText(row.sharedFromName,80)&&
@@ -57,7 +58,7 @@ export async function albumAsset(row,db){
   })
 }
 export async function addAlbumPhoto(person,blob,{note='',date=localDayKey(),pinned=false,
-  savedBy,sourceKind,sourceMessageId,sourceConversationId,sourceSenderName,sourceAt,sourceName,
+  savedBy,editedBy,sourceKind,sourceMessageId,sourceConversationId,sourceSenderName,sourceAt,sourceName,
   sharedFromAssistantId,sharedFromName,originPhotoId,idempotencyKey}={},db,partition){
   assertAlbumWritable('相册保存')
   if(!person || !blob || blob.size<8 || blob.size>ALBUM_LIMIT || !Object.hasOwn(types,blob.type))throw Error('请选择 12 MB 以内的 JPEG、PNG、WebP 或 GIF')
@@ -67,6 +68,9 @@ export async function addAlbumPhoto(person,blob,{note='',date=localDayKey(),pinn
   const row={...scoped(person,partition),id:crypto.randomUUID(),mime:blob.type,bytes:blob.size,digest:await digestAlbum(bytes),
     note:String(note).trim().slice(0,500),date,pinned:pinned===true,createdAt:now,updatedAt:now,activityAt:now,activity:'added',deletedAt:null,
     ...(savedBy==='assistant'||savedBy==='user'?{savedBy}:{}),
+    // 作者标记（P1-7）：editedBy 谁最后改的备注/状态，存入时=存入者。
+    ...((editedBy==='assistant'||editedBy==='user')?{editedBy}
+      :(savedBy==='assistant'||savedBy==='user')?{editedBy:savedBy}:{}),
     ...(ALBUM_SOURCE_KINDS.includes(sourceKind)?{sourceKind}:{}),
     ...(cleanOpt(sourceMessageId,200)?{sourceMessageId:cleanOpt(sourceMessageId,200)}:{}),
     ...(cleanOpt(sourceConversationId,300)?{sourceConversationId:cleanOpt(sourceConversationId,300)}:{}),
@@ -107,6 +111,7 @@ export async function editAlbumPhoto(person,id,patch,db,partition){
       if(typeof patch.pinned==='boolean')next.pinned=patch.pinned
       if(patch.trash===true)next.deletedAt=now
       if(patch.trash===false)next.deletedAt=null
+      if(patch.editedBy==='user'||patch.editedBy==='assistant')next.editedBy=patch.editedBy
       if(!validAlbumRow(next)){failure=Error('照片索引无效');tx.abort();return}
       store.put(next)
     }

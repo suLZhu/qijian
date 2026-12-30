@@ -15,7 +15,7 @@ import { LIFE_EVENT, LIFE_STORAGE_PREFIX, lifeStateForRestore } from './autonomy
 import { acquireRestoreWriteGate, beginRestoreJournal, clearRestoreJournal, markRestoreCommittedAwaitingReload, orphanRestoreJournal } from './restoreWriteGate.mjs'
 import { isCorruptBackupKey, preserveCorruptRawDetailed } from './corruptBackup.mjs'
 import { recordUserNotice } from './safeMode.mjs'
-import { slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS, mergeBackupPolicyValues } from './backupSlim.mjs'
+import { slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS, mergeBackupPolicyValues, isBackupBoundaryMergeKey, mergeBackupBoundaryValue } from './backupSlim.mjs'
 import { mergeTokenLedgerValues } from './tokenLedger.mjs'
 import { mergeMediaUsageRows } from './usageLedger.mjs'
 
@@ -520,6 +520,14 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
     const currentRaw = key => storage === globalThis.localStorage ? readHeavyLocal(key, storage) : storage?.getItem(key)
     if (typeof restored['ai-home.local.policies'] === 'string')
       restored['ai-home.local.policies'] = mergeBackupPolicyValues(currentRaw('ai-home.local.policies'), restored['ai-home.local.policies'])
+    // 边界小件合并恢复逐条并集（P1-9）：SKILL/通话记录按 id 并集、
+    // 语音回复开关本地已设不被旧包冲回；replace 回到那一天才整份
+    // 覆盖（不在这里合并，包里没有的键由 preserveAbsentBoundary
+    // 保住本地）。形状坏在此抛错，写盘前中止、本地原样。
+    if (!replace)
+      for (const key of Object.keys(restored))
+        if (isBackupBoundaryMergeKey(key) && typeof restored[key] === 'string')
+          restored[key] = mergeBackupBoundaryValue(key, currentRaw(key), restored[key])
     if (typeof restored['ai-home.tokenLedger.v1'] === 'string')
       restored['ai-home.tokenLedger.v1'] = mergeTokenLedgerValues(currentRaw('ai-home.tokenLedger.v1'), restored['ai-home.tokenLedger.v1'])
     for (const key of Object.keys(restored)) {

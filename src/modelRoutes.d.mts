@@ -44,6 +44,9 @@ export declare function normalizeRoutes(raw: unknown): ModelRoute[]
 export declare function routesForModel(routes: unknown, logicalId: string): ModelRoute[]
 export declare function setPrimaryRoute(routes: ModelRoute[], logicalId: string, routeId: string): ModelRoute[]
 export declare function planRouteOrder(routes: ModelRoute[], logicalId: string, options?: { fixedRouteId?: string; maxAttempts?: number }): ModelRoute[]
+export declare function normalizedRouteEndpoint(value: unknown): string
+export declare function routeVendorMatch(route: Partial<ModelRoute> | null, vendor: {id:string;endpoint?:string;keys?:{id:string;value?:string}[]} | null | undefined): string
+export declare function routeInlineKeyVendor(route: Partial<ModelRoute> | null, vendors?: unknown): {id:string} | undefined
 export declare function routeRequestParams(route: ModelRoute | null, vendors?: unknown, fallbackKeys?: string[]): RouteRequestParams | null
 export declare function buildRoutePlan(args: {
   routes?: ModelRoute[]

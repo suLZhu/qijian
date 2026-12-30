@@ -19,7 +19,9 @@ export function createToolExecutionBudget({ roundLimit = 10, maxCalls = 64 } = {
     // Actual dispatch count and actual-tool rounds are unchanged; a malicious model
     // cannot use discovery as an unlimited extra-request oracle.
     extendForMetadataRound(progress) {
-      if (!progress || discoveryRounds >= 36) return false
+      // 与发现入口元数据预算对齐（P1-6）：上限内大定义约 46 页，
+      // 发现轮次上限须够读完，否则查得到读不完执行不了。
+      if (!progress || discoveryRounds >= 72) return false
       discoveryRounds++
       return true
     },

@@ -99,52 +99,372 @@ export function identityContext(card){
   lines.push('称呼与名字可变：用户纠正时立即改并回执，不要坚持旧称呼。')
   return '【身份卡（唯一源，始终遵守）】\n'+lines.join('\n')
 }
-// 身份纠正必须是整句直接改称呼/名字/代词，不能从闹钟、转述、
-// 引文等普通聊天中截出「叫我＋动词」静默写入身份卡。裸指令只认
-// 常见称谓形态，其余任意新称呼可用明确「称呼我为」或成对引号。
-const nicknameValue=(value,explicit=false)=>{
-  const v=str(value)
-  const quoted=v.match(/^(?:「([^」]+)」|“([^”]+)”|"([^"]+)"|'([^']+)')$/)
-  const name=quoted?quoted.slice(1).find(Boolean):v
-  if(!name||name.length>20||/[\r\n，。！？,!?；;「」“”"'\s]/u.test(name)||/^(?:什么|怎么|谁)$/u.test(name))return ''
-  if(quoted||explicit)return name
-  // 「叫我起床/吃饭/回电话」是动作；不靠无限列举动词来猜。
-  return /^(?:[A-Za-z][A-Za-z0-9._-]{0,19}|(?:小|阿)[\p{L}]{1,4}|先生|小姐|女士|老师|姐姐|哥哥|妹妹|弟弟|宝贝|宝宝|老公|老婆|主人|亲爱的|.{1,6}(?:先生|小姐|女士|老师|姐姐|哥哥|妹妹|弟弟|宝贝|宝宝|同学|大人|长官|殿下))$/u.test(name)?name:''
+// 身份纠正双向保守解析（整句锚定，绝不从闹钟/转述/引文里截）：
+// 核心原则（词表枚举不收敛后定版）：静默落卡只给强名字形态——
+// 明确形（称呼我为X/我的名字是X/引号）、组合句（不要叫我A，
+// 叫我B／名字+代词）、姓氏+名（含复姓）、叠字名、亲属/职业
+// 称谓（大哥/王老师）、小/阿+X、英文。裸形/半明确形（请/以后
+// 叫我X）的普通双字名词与散步/奶茶/视频无法区分（清风/明月/
+// 子涵同理），不再静默落，改 clarify 明示询问（回执写清没改+
+// 明确形说法），明确形随后落卡——可见询问不是静默丢弃。
+// - 日常句不动也不弹窗：第三人称（我叫他哥哥/叫我帮他）、
+//   动作/提醒短语（叫我起床/以后叫我多喝水）、疑问整类含嵌入
+//   疑问（叫我有什么事/几点了）、指代名、X了、叠字动词+宾、
+//   裸「我叫+称谓」（我叫妈妈=我在喊人，称呼字段不受限）。
+// - 动词性姓氏（关/戴/涂/安/许/赖/胡等，见 VERB_SURNAMES）
+//   裸形/半明确形与动宾祈使同形（叫我关门），整类 clarify，
+//   明确形/引号/组合句仍落；非动词姓（顾惟/王小明）保落。
+// - 落卡带可见回执+版本可回滚；误改比多问一句伤。
+const THIRD_PERSON_START=/^(?:他|她|它|他们|她们|它们|人家|别人|对方|那位|这位|那个|这个|那些|这些|你|你们|我|我们|咱们)/u
+const KIN_OF_OTHER=/^我(?:的)?(?:爸|妈|哥|姐|弟|妹|爷|奶|叔|姨|伯|姑|舅|朋友|同事|同学|老师|老板|对象|男朋友|女朋友|老公|老婆|儿子|女儿|孩子)/u
+// 常见日常动作短语：只用来避免给闹钟/日常句弹窗；没列到的动词
+// 短语走含糊询问，不会静默落卡，所以不需要无限列举。
+const ACTION_PHRASES=new Set('起床 吃饭 睡觉 喝水 洗澡 洗脸 刷牙 上学 上班 下班 回家 出门 开会 回电话 打电话 接电话 买菜 做饭 穿衣 休息 工作 学习 写作业 看书 玩游戏 提醒我 叫醒我 出去 进来 过来 过去 回来 回去 起来 下去 上来 一声 一下 集合 出发 开饭 洗手 漱口 穿鞋 脱鞋 上厕所 站住 停下 坐下 躺下 蹲下 低头 抬头 转身 回头 伸手 张嘴 闭眼 睁眼 张开 干活 干饭'.split(' '))
+// 含糊名词：可能是昵称也可能是日常名词（李子/金子/颜色），
+// 裸形明示询问，不静默落卡也不静默吞掉。
+const DAILY_WORDS=new Set('陈旧 王八 马桶 李子 金子 石子 黄色 白色 黑色 红色 蓝色 绿色 紫色 粉色 灰色 金色 银色 刘海'.split(' '))
+// 日常谓词/副词/指代整类（裸形与半明确形不动不弹窗）：
+// 疑问祈使、状态情绪、认知、时间方位、问候回应、日常物件。
+// 这类词作真昵称时用明确形/引号/组合句落卡（逃生口），
+// 所以只拦裸形与半明确形，不拦 explicit/quoted/组合/禁用。
+const DAILY_PREDICATES=new Set(('小心 注意 当心 留神 提防 警惕 '
+  +'冷静 振作 放松 安静 镇定 淡定 坚强 勇敢 努力 坚持 加油 清醒 醒醒 挺住 撑住 稳住 忍住 不慌 别慌 '
+  +'高兴 开心 快乐 难过 伤心 生气 愤怒 害怕 恐惧 担心 忧虑 紧张 兴奋 激动 疲惫 困倦 难受 舒服 不舒服 头疼 头痛 发烧 感冒 咳嗽 生病 健康 平安 幸福 满足 失望 绝望 后悔 遗憾 害羞 尴尬 无聊 寂寞 孤单 想念 思念 喜欢 讨厌 '
+  +'知道 明白 清楚 记得 忘了 以为 觉得 认为 希望 想要 需要 应该 可以 能够 愿意 认识 '
+  +'马上 立刻 立即 赶紧 赶快 快点 慢点 早点 晚点 轻点 重点 大点 小点 多点 少点 好点 稳点 准点 先走 先别 慢慢 快快 轻轻 悄悄 偷偷 渐渐 常常 时时 天天 年年 总是 经常 偶尔 已经 正在 刚刚 刚才 后来 以前 以后 现在 今天 明天 昨天 前天 后天 今晚 明早 昨晚 早上 晚上 中午 下午 凌晨 半夜 时候 时间 东西 问题 事情 地方 '
+  +'谢谢 不用 不客气 对不起 没关系 没事 好的 可以 不可以 没问题 有问题 晚安 早安 午安 再见 拜拜 回见 明天见 您好 大家好 早上好 晚上好 辛苦了 恭喜 生日快乐 新年快乐 '
+  +'自己 本人 大家 某人 某位 各位 诸位 彼此 电话 手机 微信 地址 号码 账号 密码 快递 外卖 救护车 跑腿 车 出租车 火车 地铁 公交 飞机 '
+  +'这里 那里 这边 那边 上面 下面 里面 外面 前面 后面 左面 右面 左边 右边 上边 下边 里边 外边 前边 后边 旁边 对面 中间 '
+  +'居然 竟然 忽然 突然 终于 总算 难怪 其实 甚至 尤其 特别 非常 比较 更加 只好 必须 '
+  +'毕业 成功 失败 胜利 冠军 富有 贫穷 手术 '
+  +'人 饭 水 茶 酒 书 钱 事 话 '
+  +'算了 好了 行了 够了 得了 罢了 晚了 早了 迟了 对了 有了 没了 累了 困了 饿了 渴了 病了 懂了 好好').split(' '))
+// 动词/功能字：裸形双字名两字都不该是这类字（起床/扫地/难过
+// 这类动词短语进含糊询问或日常，不落卡）。
+// 动词字表按常见动词性语素扩：叠字动词（试试/陪陪）与
+// 动宾短语（结婚/毕业）因此不再冒充双字昵称；含这类字的
+// 真昵称走含糊询问+明确形，不静默落卡。
+const VERB_CHARS=new Set('起吃喝睡洗上回开买做看听写唱跳跑游扫打接送拿放走来去站坐躺笑哭说讲读画玩找帮喊醒穿脱关锁推拉搬抬提抱亲摸滚停等叫让给把被过出入进到上下前后左右试尝闻陪逛聊歇猜谢拜干懂知记忘认集发蹲跪趴弯伸闭睁转哄劝骂踢咬扶背带救结毕旅购售租借贷赚赔赢输赛练考教医治护摘采捡拾扔丢抛砸撞碰嚼咽吐咳喘洒泼浇淋恨怕惧忧困饿渴累疼病离加请休怀住抽熬失付退收签换投举报夸续复消败胜动'.split(''))
+const FUNCTION_CHARS=new Set('的了是就也都还很不没在和与或而但如果因为所以这那哪谁什么怎么一二三四五六七八九十个们吗呢吧啊呀哦嗯可要会能想去来嘛啥咋么啦哇哎唉哼着地得才刚正再又已曾将'.split(''))
+// 姓氏表只留常见姓：山/明/月/星/云/风/海/天是名词昵称首字
+// 不是强名字形态（明月/山月/星河裸形 clarify）；查/司/游/单/
+// 包/位等冷门姓与查岗/司机/游泳/单身/包子同形，裸形 clarify、
+// 明确形落卡，不为冷门姓静默放行整类日常名词。
+const SURNAMES=new Set('王李张刘陈杨黄赵周吴徐孙胡朱高林何郭马罗梁宋郑谢韩唐冯于董萧程曹袁邓许傅沈曾彭吕苏卢蒋蔡贾丁魏薛叶阎余潘杜戴夏钟汪田任姜范方石姚谭廖邹熊金陆郝孔白崔康毛邱秦江史顾侯邵孟龙万段雷钱汤尹黎易常武莫贺赖龚文庞樊兰殷施陶洪翟安颜倪严牛温芦季俞章鲁葛伍韦申尤毕聂丛焦向柳邢路岳齐梅庄辛管祝左涂谷祁时舒耿牟卜詹关苗凌费纪靳盛童欧甄项曲成阳裴席卫屈鲍覃霍翁隋甘景薄柏宁柯阮桂闵晏言'.split(''))
+const COMPOUND_SURNAMES=['欧阳','司马','上官','诸葛','东方','皇甫','尉迟','公孙','轩辕','令狐','宇文','长孙','慕容','司徒','司空','端木','巫马','南宫','夏侯','澹台','公冶','宗政','濮阳','淳于','太叔','申屠','仲孙','钟离','鲜于','闾丘','亓官','司寇','颛孙','乐正','壤驷','公良','拓拔','夹谷','宰父','谷梁','段干','百里','东郭','南门','呼延','归海','羊舌','微生','梁丘','左丘','东门','西门','第五']
+// 动词性姓氏（姓氏表逐字扫后整类）：首字在现代日常汉语里
+// 常用作动词、能带头组成动宾/动补祈使短语的姓（关门/戴帽子/
+// 涂口红/安排/许愿/赖床/胡闹/管事/祝福/盛饭/费心/温水/
+// 张贴/陈列/谢幕/杜绝/任命/成家…）。这类姓裸形/半明确形
+// 与日常祈使整句同形（叫我关门 vs 叫我开门），不再算强名字
+// 形态，降 clarify 明示询问；明确形/引号/组合句仍落（真叫
+// 关门/胡歌的人走明确形）。判定边界：只收日常动词带头义，
+// 名词/形容词/副词同形姓（高铁/夏天/周末/辛苦/焦虑）与
+// 文言束缚语素（言说/卫国/陶冶/顾家，顾惟/言朔保落）不进
+// 这批；苏醒/毕业已由动词字/日常谓词规则拦下，不重复收。
+// 称谓后缀（关老师）、亲属后缀（胡哥）、小/阿+X、复姓
+// （申屠/左丘）称呼义占主导，不受此限，照常强形态。
+const VERB_SURNAMES=new Set('张陈胡罗谢许杜戴任雷贺赖施安温申向齐管祝涂舒关费盛成屈曲凌甄纪康余熊武左严莫'.split(''))
+// 裸称谓（可直接喊人的敬称/亲属/职业头衔）：作称呼强形态、
+// 裸「我叫X」落 name 时 daily。司机/警察/学生这类职业名词
+// 裸形与召唤服务同形，不进此表（裸形 clarify），只认姓+职业
+// 后缀形（王司机/王警察，见 TITLE_SUFFIX）。单字亲属整类
+// （爸/妈/爹/娘/爷/奶/叔/姨/伯/姑/舅/嫂/婶/婆/弟/妹/儿/
+// 娃/囡/哥/姐）与子女辈亲属（孙子/孙女/儿媳/儿子/女儿/侄子/
+// 女婿/媳妇…）同理：裸「我叫爸/孙子」是喊人不是自报名字，
+// 不得借道单字名/孙姓强形态静默覆盖 name；叫我爸落 callName、
+// 明确形/引号/组合句落 name、禁用照常，均不受此限。
+const TITLE_WORDS=/^(?:先生|小姐|女士|老师|姐姐|哥哥|妹妹|弟弟|宝贝|宝宝|老公|老婆|主人|亲爱的|同学|大人|长官|殿下|大哥|大姐|小妹|小弟|老哥|老姐|阿姨|叔叔|伯伯|姑姑|舅舅|爷爷|奶奶|爸爸|妈妈|哥|姐|爸|妈|爹|娘|爷|奶|叔|姨|伯|姑|舅|嫂|婶|婆|弟|妹|儿|娃|囡|孙子|孙女|儿媳|儿媳妇|孙媳|孙媳妇|儿子|女儿|侄子|侄女|侄儿|外甥|外甥女|外孙|外孙女|重孙|重孙女|女婿|媳妇|校长|老板|经理|主任|师傅|师父|大夫|医生|护士|律师|博士|教授|院长|队长|班长|组长|科长|局长|部长|主席|所长|处长|厅长|省长|市长|县长|镇长|村长|厂长|站长|馆长|社长|会长|团长|营长|连长|排长|首长|将军|元帅|司令|政委|领导|干部|前辈|师兄|师姐|师弟|师妹|学长|学姐|陛下|阁下|姑娘|公子|少爷|太太|夫人|老爷|嫂子|婶子|婆婆|公公|外公|外婆|姥爷|姥姥|表哥|表姐|堂哥|堂姐|二哥|二姐|三哥|三姐|大嫂|二嫂|三嫂|大婶|二婶|二叔|三叔|二姨|三姨|二舅|三舅|二姑|三姑|二伯|三伯|二爷|三爷|二奶|三奶|副校长|副经理|副主任|副部长|副主席|副院长|副队长|副局长|副所长|副处长|副厅长|副省长|副市长|副县长|副镇长|副村长|副厂长|副站长|副馆长|副社长|副会长|副团长)$/u
+// 称谓后缀整类（姓/复姓/小大老阿+后缀是本人称呼）：职业头衔
+// （校长/老板/经理/主任/师傅/大夫/律师/博士/院长/…长/总/董/
+// 工）、职业名词（司机/厨师/保姆/警察/学生/…员/…师/…官/…者/
+// …人）、亲属（阿姨/叔叔/爷爷/大哥/大妈/单字爸妈弟妹儿娃囡…/
+// 子女辈孙子孙女儿媳儿子女儿侄子女婿媳妇…）、敬称
+// （先生/老师/同学/姑娘/太太…）。只堵裸「我叫+称谓」落 name
+// （我在喊人），叫我+称谓落 callName 不受影响（强形态）。
+const TITLE_SUFFIX=/^(?:老公|老婆|主人|亲爱的|小妹|小弟|老哥|老姐|先生|小姐|女士|老师|同学|大人|长官|殿下|哥哥|姐姐|弟弟|妹妹|宝贝|宝宝|姑娘|公子|少爷|太太|夫人|老爷|陛下|阁下|前辈|师兄|师姐|师弟|师妹|师父|师母|学长|学姐|学弟|学妹|校友|老乡|朋友|同事|邻居|客人|顾客|客户|会员|学员|队员|团员|党员|干部|领导|将军|元帅|司令|参谋|政委|首长|校长|老板|经理|主任|师傅|大夫|医生|护士|律师|博士|教授|院长|队长|班长|组长|科长|局长|部长|主席|所长|处长|厅长|省长|市长|县长|镇长|村长|厂长|站长|馆长|社长|会长|团长|营长|连长|排长|家长|兄长|理事长|董事长|秘书长|参谋长|审判长|总经理|总监|总理|总统|总管|总工|总编|副总|老总|总|董|工|司机|厨师|保姆|警察|民警|交警|特警|武警|学生|秘书|助理|会计|编辑|记者|作家|画家|歌手|演员|导演|教练|裁判|法官|警官|军官|保安|保洁|顾问|专家|大师|主持人|经纪人|制作人|发言人|负责人|工程师|设计师|建筑师|理发师|美容师|摄影师|化妆师|技师|讲师|导师|牧师|军师|法师|会计师|程序员|管理员|服务员|营业员|售货员|收银员|快递员|保育员|辅导员|指导员|教导员|研究员|技术员|操作员|驾驶员|乘务员|列车员|检票员|售票员|清洁员|消防员|警卫员|通讯员|宣传员|检察官|指挥官|外交官|审判官|执行官|研究生|实习生|博士生|硕士生|本科生|高中生|初中生|小学生|大学生|留学生|毕业生|企业家|科学家|艺术家|音乐家|文学家|政治家|书法家|舞蹈家|歌唱家|收藏家|美食家|作者|读者|患者|志愿者|工作者|劳动者|选手|棋手|射手|水手|舵手|鼓手|木匠|铁匠|石匠|鞋匠|花匠|瓦工|电工|钳工|焊工|清洁工|环卫工|士兵|战士|军人|农民|渔民|牧民|村民|市民|居民|工人|商人|艺人|诗人|主播|网红|博主|店主|摊主|房东|租客|乘客|旅客|游客|观众|听众|粉丝|网友|队友|室友|舍友|战友|工友|副校长|副经理|副主任|副部长|副主席|副院长|副队长|副局长|副所长|副处长|副厅长|副省长|副市长|副县长|副镇长|副村长|副厂长|副站长|副馆长|副社长|副会长|副团长|副董事长|副总经理|校医|军医|法医|兽医|牙医|中医|西医|翻译|导游|领队|空姐|空少|地勤|建筑工|装修工|木工|油漆工|店长|副店长|大嫂|二嫂|三嫂|大婶|二婶|二叔|三叔|二姨|三姨|二舅|三舅|二姑|三姑|二伯|三伯|二爷|三爷|二奶|三奶|阿姨|叔叔|爷爷|奶奶|爸爸|妈妈|伯伯|姑姑|舅舅|大哥|大姐|大叔|大爷|大妈|大伯|大姑|大舅|二哥|二姐|三哥|三姐|表哥|表姐|表弟|表妹|堂哥|堂姐|堂弟|堂妹|嫂子|婶子|婆婆|公公|丈人|岳父|岳母|外公|外婆|姥爷|姥姥|孙子|孙女|儿媳|儿媳妇|孙媳|孙媳妇|儿子|女儿|侄子|侄女|侄儿|外甥|外甥女|外孙|外孙女|重孙|重孙女|女婿|媳妇|爷|奶|叔|姨|伯|姑|舅|嫂|婶|婆|公|哥|姐|爸|妈|爹|娘|弟|妹|儿|娃|囡)$/u
+// 后缀类兜底：姓+…员/…官/…师/…者（王程序员/王检察官/
+// 王工程师/王志愿者同类未列举的）、姓+双字人（王主持人同类）。
+const TITLE_SUFFIX_CLASS=/^(?:[\p{Script=Han}]{1,2}(?:员|官|师|者)|[\p{Script=Han}]{2}人)$/u
+const clarifyAction=(field,value,reason='')=>({kind:'clarify',field,value,reason,
+  receipt:reason==='conflict'
+    ?`一句里有两个不同的${field==='pronoun'?'代词':field==='name'?'名字':'称呼'}，先没改，请只说一个。`
+    :reason==='third-person'
+    ?`「${value}」像是第三人称，先没把${field==='name'?'名字':'称呼'}改成它。如果这真是你想要的，请在身份卡里改。`
+    :field==='pronoun'
+    ?`没确定你要把代词改成「${value}」，先没改。如果是，请说「用${value}称呼我」。`
+    :`没确定你是不是要把${field==='name'?'名字':'称呼'}改成「${value}」，先没改。如果是，请说「${field==='name'?'我的名字是':'称呼我为'}${value}」。`})
+// 强名字形态（裸形/半明确形静默落卡的唯一口径）：姓氏+名
+// （含复姓）、叠字名、亲属/职业称谓、小/阿+X、单字名、英文。
+// 普通双字名词（清风/散步/奶茶）不在内，裸形 clarify。
+const GENERIC_SINGLE=new Set('人饭水茶酒书钱事话车'.split(''))
+function strongNameForm(name){
+  if(/^[A-Za-z][A-Za-z0-9._-]{0,19}$/u.test(name))return true
+  if(!/^[\p{Script=Han}]+$/u.test(name)||DAILY_WORDS.has(name))return false
+  // 称谓整类（裸称谓/姓+职业头衔/姓+亲属/小大老阿+称谓/
+  // 老王小王式姓称呼）作称呼是强形态；全名+称谓（小明同学）
+  // 更像第三人，不在内。落 name 时由 titleForm 在 classify
+  // 里先行 daily（我在喊人），此处只管 callName/强形态判定。
+  if(titleForm(name))return true
+  // 全名+称谓（小明同学/王小明老师）更像第三人：称谓后缀
+  // 前缀不是姓/小大老阿时不算强形态，clarify，不借道小+X。
+  for(let i=1;i<name.length;i++)if(TITLE_SUFFIX.test(name.slice(i)))return false
+  const chars=[...name]
+  // 小/阿+X：X 含动词/功能字（小睡/阿去）不算。
+  if(/^(?:小|阿)[\p{Script=Han}]{1,4}$/u.test(name)
+    &&!chars.slice(1).some(c=>VERB_CHARS.has(c)||FUNCTION_CHARS.has(c)))return true
+  // 叠字：动词性姓氏叠字是动词重叠祈使同形（管管/安安），
+  // 不算叠字名强形态，裸形 clarify、明确形落。
+  if(chars.length===2&&chars[0]===chars[1])
+    return !VERB_CHARS.has(chars[0])&&!FUNCTION_CHARS.has(chars[0])&&!VERB_SURNAMES.has(chars[0])
+  const compound=COMPOUND_SURNAMES.find(s=>name.startsWith(s))
+  if(compound&&chars.length-compound.length>=1&&chars.length-compound.length<=2)
+    return !chars.slice(compound.length).some(c=>VERB_CHARS.has(c)||FUNCTION_CHARS.has(c))
+  // 姓氏+名：动词性姓氏整类排除（关门/胡歌裸形同口径
+  // clarify），非动词姓（顾惟/王小明/李雷）照常强形态。
+  if(SURNAMES.has(chars[0])&&chars.length>=2&&chars.length<=3)
+    return !VERB_SURNAMES.has(chars[0])
+      &&!chars.slice(1).some(c=>VERB_CHARS.has(c)||FUNCTION_CHARS.has(c))
+  if(chars.length===1)
+    return !VERB_CHARS.has(name)&&!FUNCTION_CHARS.has(name)&&!GENERIC_SINGLE.has(name)&&!VERB_SURNAMES.has(name)
+  return false
 }
-function directNickname(text){
-  const t=str(text).replace(/[。！!]+$/u,'')
-  let m=t.match(/^(?:请)?(?:不要|别|不许|禁止)(?:再)?(称呼我为|叫我)(.+?)(?:了|啦)?$/u)
-  if(m){const value=nicknameValue(m[2],m[1]==='称呼我为');return value?{kind:'banCallName',value}:null}
-  m=t.match(/^(?:请)?(?:以后|今后|从现在起)?(?:就)?(称呼我为|叫我)(.+?)(?:吧|啦|就好|就行)?$/u)
-  if(m){const value=nicknameValue(m[2],m[1]==='称呼我为');return value?{kind:'set',field:'callName',value}:null}
+// 称谓形态整类（亲属/职业/敬称）：作称呼是强形态（叫我大哥
+// 落 callName），但裸「我叫X」落 name 时日常义是「我在喊人」
+// （我叫妈妈/老师/大哥），整类不放行、daily 不弹窗；真名
+// 叫大哥走明确形（我的名字是大哥）/引号/组合句逃生口。
+function titleForm(name){
+  if(TITLE_WORDS.test(name))return true
+  if(/^(?:大|小|老|阿)(?:哥|姐|弟|妹|叔|姨|伯|姑|舅|爷|奶|爸|妈)(?:哥|姐|弟|妹)?$/u.test(name))return true
+  // X哥/X姐亲属称谓（强哥/表姐）；动词/功能字起头不算。
+  const kinSuffix=name.match(/^([\p{Script=Han}])(?:哥|姐)$/u)
+  if(kinSuffix&&!VERB_CHARS.has(kinSuffix[1])&&!FUNCTION_CHARS.has(kinSuffix[1]))return true
+  // 前缀+称谓后缀：单姓（王校长/王总/王阿姨）、复姓（欧阳
+  // 校长）、小大老阿（小校长/大老板）、小大老阿+姓（小王校长）。
+  // 全名+称谓（小明同学/王小明老师）前缀不是姓，不算。
+  const rests=[]
+  const compound=COMPOUND_SURNAMES.find(s=>name.startsWith(s))
+  if(compound)rests.push(name.slice(compound.length))
+  const chars=[...name]
+  if(chars.length>1&&SURNAMES.has(chars[0]))rests.push(chars.slice(1).join(''))
+  if(chars.length>1&&/^(?:小|大|老|阿)$/u.test(chars[0])){
+    const rest=chars.slice(1).join('');rests.push(rest)
+    const restCompound=COMPOUND_SURNAMES.find(s=>rest.startsWith(s))
+    if(restCompound)rests.push(rest.slice(restCompound.length))
+    else if(rest.length>1&&SURNAMES.has([...rest][0]))rests.push([...rest].slice(1).join(''))
+    // 老王/小王/大王/阿胡式姓称呼（小明/阿强非姓，不在内）。
+    if(chars.length===2&&SURNAMES.has(chars[1]))return true
+  }
+  return rests.some(r=>TITLE_SUFFIX.test(r)||TITLE_SUFFIX_CLASS.test(r))
+}
+// 值分类：ok 落卡 / daily 日常句不动 / ambiguous 含糊询问 /
+// invalid 不是纠正形。explicit=明确形或组合句上下文（意图强），
+// semi=半明确形（请/以后叫我X），与裸形同口径甚至更严：
+// 只认强名字形态，提醒短语整句日常优先。疑问整类（含嵌入
+// 疑问）与指代名在任何形态下都不落卡也不弹窗；第三人称、
+// 动词+他/她、动作短语裸形/半明确形同理。日常谓词类（冷静/
+// 别闹/快点/试试）只拦裸形与半明确形，明确形/引号/组合句是
+// 真昵称的逃生口，禁用形只进禁用名单。
+function classifyCallValue(raw,{explicit=false,field=''}={}){
+  const v=str(raw).replace(/(?:吧|啦|啊|呀|哦|哇|就好|就行)+$/u,'')
+  const quoted=v.match(/^(?:「([^」]+)」|“([^”]+)”|"([^"]+)"|'([^']+)')$/u)
+  const name=quoted?quoted.slice(1).find(Boolean):v
+  if(!name||name.length>20||/[\r\n，。！？,!?；;「」“”"'\s]/u.test(name))return{status:'invalid',value:name||''}
+  // 疑问整类：疑问词起头、嵌入疑问（有什么事/几点了/有没有）、
+  // 疑问语气尾、X不X/X没X 反复问。任何形态都不落不弹窗
+  // （哪吒这类含哪的名不在嵌入疑问短语形内，裸形 clarify）。
+  if(/^(?:干嘛|干啥|干什么|为啥|为什么|为何|何必|何苦|何况|何尝|怎么|怎样|咋样|咋办|咋了|什么|啥|如何|难道|莫非|是否|能否|可否)/u.test(name)
+    ||/(?:什么|啥|有没有)/u.test(name)
+    ||/哪(?:里|儿|个|些|边|位|天|年|月|日|时|种|样)/u.test(name)
+    ||/几(?:点|个|位|天|年|月|日|时|岁|次|钱)/u.test(name)
+    ||/怎么(?:了|办|样|回事)/u.test(name)
+    ||/^谁(?:的|来|去|在|是|说|叫)?$/u.test(name)
+    ||/^(?:几|多少)(?:个|位|天|年|月|日|时|点|钱|岁)?$/u.test(name)
+    ||/(?:吗|嘛|呢|么|啥)$/u.test(name)
+    ||/^(.{1,3})(?:不|没)\1$/u.test(name))return{status:'daily',value:name}
+  // 指代名整类：说的是名字本身，不是名字。
+  if(/^(?:我|你|他|她|它)?的?(?:全名|大名|小名|昵称|网名|名字|称呼|代词|真名|原名|本名|学名|艺名|笔名|花名|乳名|英文名|中文名|姓名|称谓|名)$/u.test(name))
+    return{status:'daily',value:name}
+  if(THIRD_PERSON_START.test(name)||KIN_OF_OTHER.test(name))
+    return{status:explicit||quoted?'ambiguous':'daily',value:name,reason:'third-person'}
+  // 动词+他/她/它整类（叫我帮他/等她/给他钱）：裸形/半明确形
+  // 是日常句，不弹窗；明确形/引号/组合里才明示询问。
+  if(/[他她它]/u.test(name))
+    return{status:explicit===true||quoted?'ambiguous':'daily',value:name}
+  if(ACTION_PHRASES.has(name)||/(?:一声|一下|听听|看看|说说|的时候|一下子)/u.test(name)||/(?:过来|过去|回来|回去|起来|下去|上来|出去|进来)$/u.test(name))
+    return{status:'daily',value:name}
+  if(!quoted&&explicit!==true&&/(?:起床|吃饭|睡觉|回电话|打电话|接电话)$/u.test(name)&&name.length>2)return{status:'daily',value:name}
+  // 日常谓词整类（裸形/半明确形）：祈使、状态、副词、指代、
+  // 叠字动词、否定祈使、程度祈使、有/没+事、动词+我、提醒
+  // 短语（多喝水/早点睡/少熬夜/记得X/提醒我X）、去/来+动作、
+  // 叠字动词+宾（帮帮我/看看书）、X了。提醒句整句日常优先，
+  // 不弹窗；强名字+了（顾惟了）才明示询问。
+  if(!quoted&&explicit!==true){
+    const redup=name.match(/^(.)\1看?$/u)
+    const redupObj=name.match(/^(.)\1(?:我|你|他|她|它|一下|一会儿?|看|[\p{Script=Han}])$/u)
+    if(DAILY_PREDICATES.has(name)
+      ||/^(?:别.{1,2}|不要.{1,3}|不许.{1,3}|禁止.{1,3})$/u.test(name)
+      ||/^(?:快|慢|早|晚|轻|重|大|小|多|少|好|稳|准|狠|松|紧|远|近|高|低)(?:点儿|些儿|一点儿|一些儿|点|些|一点|一些)$/u.test(name)
+      ||/^(?:小心|注意|当心|冷静|放松|安静|镇定|淡定|努力|坚持|加油|开心|高兴|振作|勇敢|坚强)(?:点儿|些儿|一点儿|一些儿|点|些|一点|一些)$/u.test(name)
+      // 程度祈使整类（小声点/小点声/大声些/轻手点/快步点儿，
+      // 与快点/慢点/轻点同类）：小前缀曾借道小+X 强形态静默
+      // 改称呼，裸形/semi 一律 daily 不弹窗；明确形/引号/组合
+      // 句是真昵称逃生口。程度标记整类（点/些/点儿/些儿/一点/
+      // 一些/一点儿/一些儿）正倒装同口径：维度+标记（小声点儿）
+      // 与标记+维度（小点儿声/小些儿劲/小一点儿力）都 daily，
+      // 不再只认小点声一形。维度字外的 小/阿+标记+X 或
+      // 小/阿+X+标记拿不准，在下方降 clarify，不静默落
+      // （小明/小顾/小惟保落）。
+      ||/^(?:再|更)?(?:小|大|轻|重|快|慢)(?:声|力|劲|口|步|手|脚|心|胆|嘴|气|音|量|快|慢|轻|重|大|小|多|少|高|低|远|近|松|紧|稳|准|狠|早|晚)(?:点儿|些儿|一点儿|一些儿|点|些|一点|一些)$/u.test(name)
+      ||/^(?:再|更)?(?:小|大|轻|重|快|慢|多|少)(?:点儿|些儿|一点儿|一些儿|点|些|一点|一些)(?:声音|力气|脾气|动静|嗓门|声|力|劲|口|步|手|脚|心|胆|嘴|气|音|量)$/u.test(name)
+      ||/^(?:声|声音)(?:小|大|轻|重)(?:点儿|些儿|一点儿|一些儿|点|些|一点|一些)$/u.test(name)
+      ||/^(?:有|没|没有)(?:事|空|问题|时间|办法|关系|钱|病|毒|缘|福|事儿|空儿)$/u.test(name)
+      ||/^(?:陪|帮|救|等|找|喊|带|送|接|抱|亲|摸|拉|推|扶|背|哄|劝|爱|想|念|恨|怕|夸)(?:我|你|一会|一会儿)$/u.test(name)
+      ||/^(?:陪|帮|等|找|带|送|接|抱|亲|摸|拉|推|扶|背|哄|劝)我.{1,4}$/u.test(name)
+      ||/^.{1,2}死$/u.test(name)
+      ||/^(?:快点|慢点|早点|晚点|赶紧|赶快|立刻|马上|小心|注意|当心|记得|别忘了?|提醒我|叫醒我).{1,5}$/u.test(name)
+      ||/^(?:早|晚)(?:睡|起)$/u.test(name)
+      ||(/^(?:多|少)[\p{Script=Han}]{2,4}$/u.test(name)&&[...name].some(c=>VERB_CHARS.has(c)))
+      ||/^(?:去|来)[\p{Script=Han}]{1,4}$/u.test(name)
+      ||/^[一二三四五六七八九十两几](?:个|位|天|年|月|日|时|点|次|遍|下|会儿|会)$/u.test(name)
+      ||(redup&&(VERB_CHARS.has(redup[1])||FUNCTION_CHARS.has(redup[1])))
+      ||(redupObj&&(VERB_CHARS.has(redupObj[1])||FUNCTION_CHARS.has(redupObj[1]))))
+      return{status:'daily',value:name}
+    if(/了$/u.test(name)&&name.length>=2)
+      return strongNameForm(name.slice(0,-1))
+        ?{status:'ambiguous',value:name}:{status:'daily',value:name}
+  }
+  // 小/阿+X+程度标记（小明点/小红点）与小/阿+程度标记+X
+  // （小点儿明/小点明/阿点儿声，维度未列举的倒装形）拿不准：
+  // 程度标记紧贴小/阿即破强形态，不借道静默落，clarify 明示
+  // 询问；已知程度维度形已在上方 daily，明确形/引号/组合句
+  // 逃生口不变。
+  if(!quoted&&explicit!==true&&(/^(?:小|阿)[\p{Script=Han}]{1,2}(?:点儿|些儿|一点儿|一些儿|点|些|一点|一些)$/u.test(name)
+    ||/^(?:小|阿)(?:点儿|些儿|点|些)[\p{Script=Han}]+$/u.test(name)))
+    return{status:'ambiguous',value:name}
+  const questionSuffix=name.match(/^(.+?)(?:好吗|行吗|可以吗)$/u)
+  if(questionSuffix&&!quoted)return{status:'ambiguous',value:questionSuffix[1]}
+  // 裸「我叫+称谓」落 name 整类 daily（我在喊人），不弹窗；
+  // 称呼字段（叫我大哥）与明确形/引号/组合句不受此限。
+  if(field==='name'&&!quoted&&explicit!==true&&titleForm(name))
+    return{status:'daily',value:name}
+  if(quoted||explicit===true)return name.length<=12?{status:'ok',value:name}:{status:'ambiguous',value:name}
+  // 裸形/半明确形同口径：只认强名字形态静默落卡；普通双字
+  // 名词昵称（清风/子涵）与活动/服务名词（散步/奶茶/警察）
+  // 无法区分，一律 clarify 明示询问，明确形随后落卡。
+  if(strongNameForm(name))return{status:'ok',value:name}
+  if(name.length===1&&(VERB_CHARS.has(name)||FUNCTION_CHARS.has(name)))
+    return{status:'daily',value:name}
+  return{status:'ambiguous',value:name}
+}
+const valueAction=(field,raw,opts={})=>{
+  const c=classifyCallValue(raw,{...opts,field})
+  if(c.status==='ok')return field==='banCallName'?{kind:'banCallName',value:c.value}:{kind:'set',field,value:c.value}
+  // 禁用第三人称称呼是安全方向（只进禁用名单，永不落成称呼本身）。
+  if(field==='banCallName'&&c.reason==='third-person')return{kind:'banCallName',value:c.value}
+  if(c.status==='ambiguous')return clarifyAction(field==='banCallName'?'callName':field,c.value,c.reason||'')
   return null
+}
+// 单子句解析。combo=true 表示已在组合句里（上下文是纠正），
+// 裸「用她」「不要用他」只在组合里成立，单独说不算纠正。
+function parseCorrectionClause(text,{combo=false}={}){
+  const t=str(text).replace(/[。！!~～]+$/u,'');if(!t)return null
+  let m=t.match(/^(?:请)?(?:以后|今后|从现在起)?(?:不要|别|不许|禁止)(?:再)?(称呼我为|叫我)(.+?)(?:了|啦)?$/u)
+  if(m)return valueAction('banCallName',m[2],{explicit:true})
+  m=t.match(/^(?:请|以后|今后|从现在起|就)+(称呼我为|叫我)(.+)$/u)
+  if(m)return valueAction('callName',m[2],{explicit:m[1]==='称呼我为'?true:'semi'})
+  m=t.match(/^(称呼我为|叫我)(.+)$/u)
+  if(m)return valueAction('callName',m[2],{explicit:m[1]==='称呼我为'||combo})
+  m=t.match(/^(?:我的称呼(?:是|叫)|称呼是)(.+)$/u)
+  if(m)return valueAction('callName',m[1],{explicit:true})
+  m=t.match(/^(?:请)?(?:不要|别|不许|禁止)(?:再)?用(他|她|它|ta)(?:来)?(?:称呼|形容|指)我(?:了|啦)?$/iu)
+  if(m)return{kind:'banPronoun',value:m[1].toLowerCase()}
+  m=t.match(/^(?:请)?(?:(?:称呼|形容|指)我(?:时)?用(她|他|它|ta)|用(她|他|它|ta)(?:来)?(?:称呼|形容|指)我|(?:我的)?代词(?:是|用)(她|他|它|ta))(?:吧|就好)?$/iu)
+  if(m)return{kind:'set',field:'pronoun',value:(m[1]||m[2]||m[3]).toLowerCase()}
+  if(combo){
+    m=t.match(/^(?:请)?(?:不要|别)(?:再)?用(他|她|它|ta)(?:了|啦)?$/iu)
+    if(m)return{kind:'banPronoun',value:m[1].toLowerCase()}
+    m=t.match(/^(?:请)?用(她|他|它|ta)(?:吧|就好)?$/iu)
+    if(m)return{kind:'set',field:'pronoun',value:m[1].toLowerCase()}
+  }
+  m=t.match(/^(?:我的名字(?:是|叫)|我名字(?:是|叫))(.+)$/u)
+  if(m)return valueAction('name',m[1],{explicit:true})
+  // 我叫了/我叫过/我叫的X 是叫了东西/人，不是自报名字。
+  if(/^我叫(?:了|过|的)/u.test(t))return null
+  m=t.match(/^我叫(.+)$/u)
+  if(m)return valueAction('name',m[1],{explicit:combo})
+  return null
+}
+const correctionShaped=t=>/^(?:请|以后|今后|从现在起)?(?:不要|别|不许|禁止)?(?:再)?(?:叫我|称呼我|我叫|我的名字|我名字|我的称呼|用[他她它]|不要用[他她它]|别用[他她它])/u.test(str(t))
+function combineActions(actions){
+  const deduped=[]
+  for(const a of actions){
+    if(!a)continue
+    if(deduped.some(x=>x.kind===a.kind&&x.field===a.field&&x.value===a.value))continue
+    deduped.push(a)
+  }
+  if(!deduped.length)return null
+  // 冲突（同字段两个值、禁与设同值、禁代词与设同一代词）不猜，询问。
+  const sets=deduped.filter(a=>a.kind==='set')
+  for(const a of sets){
+    if(sets.some(b=>b!==a&&b.field===a.field&&b.value!==a.value))return clarifyAction(a.field,a.value,'conflict')
+    if(a.field==='callName'&&deduped.some(b=>b.kind==='banCallName'&&b.value===a.value))return clarifyAction('callName',a.value,'conflict')
+    if(a.field==='pronoun'&&deduped.some(b=>b.kind==='banPronoun'&&b.value===a.value))return clarifyAction('pronoun',a.value,'conflict')
+  }
+  return deduped.length===1?deduped[0]:{kind:'combo',actions:deduped}
 }
 export function parseIdentityCorrection(text){
-  const t=str(text).replace(/[。！!]+$/u,'');if(!t)return null
-  const nickname=directNickname(t);if(nickname)return nickname
-  let m=t.match(/^(?:请)?(?:不要|别)用(他|她|它)(?:来)?(?:称呼|形容|指)我(?:了|啦)?$/u)
-  if(m)return{kind:'banPronoun',value:m[1]}
-  m=t.match(/^(?:请)?(?:(?:称呼|形容)我(?:时)?用(她|他|ta|TA)|用(她|他|ta|TA)称呼我)(?:吧|就好)?$/iu)
-  if(m)return{kind:'set',field:'pronoun',value:m[1]||m[2]}
-  m=t.match(/^(?:我的名字(?:是|叫)|我叫)(.+)$/u)
-  if(m){const value=nicknameValue(m[1],t.startsWith('我的名字'));if(value)return{kind:'set',field:'name',value}}
-  return null
+  const t=str(text).replace(/[。！!~～]+$/u,'');if(!t)return null
+  if(/[？?]/u.test(t))return null
+  // 无逗号组合：不要叫我A叫我B / 不要用他称呼我用她 / 叫我B用她
+  let m=t.match(/^((?:不要|别)(?:再)?叫我.+?)(叫我.+)$/u)
+    ||t.match(/^((?:不要|别)(?:再)?用[他她它](?:来)?(?:称呼|形容|指)?我?)(用[他她它ta].*)$/iu)
+    ||t.match(/^(叫我.+?)(用[她他它ta](?:称呼我)?)$/iu)
+  if(m&&!/[，,；;、]/u.test(t)){
+    const a=parseCorrectionClause(m[1],{combo:true}),b=parseCorrectionClause(m[2],{combo:true})
+    if(a&&b)return combineActions([a,b])
+    if(a||b)return combineActions([a,b].filter(Boolean))
+  }
+  const clauses=t.split(/[，,；;、。]/u).map(s=>s.trim()).filter(Boolean)
+  if(clauses.length>1){
+    const parsed=clauses.map(c=>parseCorrectionClause(c,{combo:true}))
+    if(parsed.every(Boolean))return combineActions(parsed)
+    // 有子句是纠正、其余也是纠正形但没解析成（第三人称/动作）：
+    // 落已确认的那半，另一半明示询问；其余是普通句则整句不动
+    // （转述「他说不要叫我先生，叫我小顺」不误触发）。
+    if(parsed.some(Boolean)&&clauses.every((c,i)=>parsed[i]||correctionShaped(c))){
+      const rest=clauses.filter((c,i)=>!parsed[i])
+        .map(c=>{const v=c.replace(/^.*?(?:叫我|我叫)/u,'')
+          const cls=classifyCallValue(v,{explicit:true})
+          if(cls.status==='daily'||cls.status==='invalid')return null
+          return clarifyAction('callName',cls.value,cls.reason||'')})
+        .filter(Boolean)
+      return combineActions([...parsed.filter(Boolean),...rest])
+    }
+    return null
+  }
+  return parseCorrectionClause(t)
 }
 export function applyIdentityCorrection(card,text,{at}={}){
-  const parts=str(text).split(/[，,]/u)
-  if(parts.length===2){
-    const ban=directNickname(parts[0]),set=directNickname(parts[1])
-    if(ban?.kind==='banCallName'&&set?.kind==='set'&&ban.value!==set.value){
-      let r=banCallName(card,ban.value,{at})
-      r=setIdentityField(r.card,'callName',set.value,{reason:'用户纠正',at})
-      return{card:r.card,applied:{kind:'combo',receipt:`已禁用「${ban.value}」，改叫「${set.value}」。`}}
+  const p=parseIdentityCorrection(text)
+  if(!p)return{card:normalizeIdentityCard(card),applied:null}
+  const actions=p.kind==='combo'?p.actions:[p]
+  let current=normalizeIdentityCard(card);const receipts=[]
+  for(const a of actions){
+    if(a.kind==='clarify'){receipts.push(a.receipt);continue}
+    if(a.kind==='banCallName'){
+      current=banCallName(current,a.value,{at}).card
+      receipts.push(`已禁用称呼「${a.value}」，之后不再这样叫。`);continue
     }
+    if(a.kind==='banPronoun'){
+      if(current.fields.pronoun===a.value)
+        current=setIdentityField(current,'pronoun','',{reason:'用户纠正代词',at}).card
+      receipts.push(`已记下不用「${a.value}」称呼你。`);continue
+    }
+    current=setIdentityField(current,a.field,a.value,{reason:'用户纠正',at}).card
+    receipts.push(`已更新${a.field==='callName'?'称呼':a.field==='pronoun'?'代词':'名字'}为「${a.value}」。`)
   }
-  const p=parseIdentityCorrection(text);if(!p)return{card:normalizeIdentityCard(card),applied:null}
-  if(p.kind==='banCallName'){const r=banCallName(card,p.value,{at});return{card:r.card,applied:{...p,receipt:`已禁用称呼「${p.value}」，之后不再这样叫。`}}}
-  if(p.kind==='banPronoun'){const c=normalizeIdentityCard(card);const cleared=c.fields.pronoun===p.value;const r=cleared?setIdentityField(c,'pronoun','',{reason:'用户纠正代词',at}):{card:c};return{card:r.card,applied:{...p,receipt:`已记下不用「${p.value}」称呼你。`}}}
-  const r=setIdentityField(card,p.field,p.value,{reason:'用户纠正',at})
-  return{card:r.card,applied:{...p,receipt:`已更新${p.field==='callName'?'称呼':p.field==='pronoun'?'代词':'名字'}为「${p.value}」。`}}
+  return{card:current,applied:{...p,receipt:receipts.join('')}}
 }
 // 纠正重复 → 追源：扫注入源找仍含旧值/禁用称呼的现行文本
 export function scanCorrectionSources({card,records=[],extraTexts=[]}={}){
