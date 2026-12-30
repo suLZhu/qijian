@@ -266,8 +266,9 @@ export function FridgeWall({assistants,userName}:{assistants:Assistant[];userNam
   const [dragPos,setDragPos]=useState<{id:string;x:number;y:number}|null>(null)
   const now=new Date()
   const wall=visibleNotes(home.state,USER_ACTOR,now)
-  const drawer=archivedNotes(home.state)
-  const trash=home.state.notes.filter(note=>note.trashedAt)
+  const drawer=archivedNotes(home.state,USER_ACTOR,now)
+  const trash=home.state.notes.filter(note=>note.trashedAt&&
+    (!note.appearAt||Date.parse(note.appearAt)<=now.getTime()||note.authorId===USER_ACTOR))
   const found=query.trim()?searchHomeLife(home.state,USER_ACTOR,query,now).notes:null
   const selected=home.state.notes.find(note=>note.id===selectedId&&!note.trashedAt)
   const myInk=inkOf(home.state,USER_ACTOR,assistants)
@@ -364,11 +365,15 @@ export function FridgeWall({assistants,userName}:{assistants:Assistant[];userNam
             {trash.map(note=><div key={note.id} className="qj-home-row is-static">
               <span><b>{note.authorName}</b><small>{dateTimeLabel(note.trashedAt)}</small></span>
               <i>{note.text||note.sticker||'（图片便签）'}</i>
-              <button type="button" className="qj-action" onClick={async()=>{
-                if(await confirmDialog({title:'彻底删掉这张便签？',message:'删了就找不回来了。',
-                  confirmLabel:'彻底删除',danger:true}))
-                  void home.act('fridge_notes',{operation:'purge',id:note.id,confirm:true})
-              }}>彻底删除</button>
+              <span className="qj-home-row-actions">
+                <button type="button" className="qj-action" onClick={()=>
+                  void home.act('fridge_notes',{operation:'restore',id:note.id})}>恢复</button>
+                <button type="button" className="qj-action" onClick={async()=>{
+                  if(await confirmDialog({title:'彻底删掉这张便签？',message:'删了就找不回来了。',
+                    confirmLabel:'彻底删除',danger:true}))
+                    void home.act('fridge_notes',{operation:'purge',id:note.id,confirm:true})
+                }}>彻底删除</button>
+              </span>
             </div>)}</>}
         </div>}
     <p className="qj-home-note">你的笔迹色

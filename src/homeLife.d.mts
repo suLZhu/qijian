@@ -59,7 +59,7 @@ export declare function actorNameOf(actorId: string, assistants?: HomeAssistant[
 export declare function defaultInkOf(actorId: string, assistants?: HomeAssistant[]): string
 export declare function inkOf(state: HomeLifeState, actorId: string, assistants?: HomeAssistant[]): string
 export declare function visibleNotes(state: HomeLifeState, actorId: string, now?: Date): FridgeNote[]
-export declare function archivedNotes(state: HomeLifeState): FridgeNote[]
+export declare function archivedNotes(state: HomeLifeState, actorId?: string, now?: Date): FridgeNote[]
 export declare function letterViewFor(letter: HomeLetter, actorId: string, now?: Date): HomeLetter | null
 export declare function visibleLetters(state: HomeLifeState, actorId: string, now?: Date): HomeLetter[]
 export declare function postDotCount(state: HomeLifeState, actorId: string, now?: Date): number

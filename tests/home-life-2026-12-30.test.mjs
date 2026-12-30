@@ -447,3 +447,67 @@ test('三页报错进诊断：失败提示走 useFailureNotice→recordUserNotic
   // 界面 act 失败 setError 明示并重读，不吞、不假成功。
   assert.ok(ui.includes("setError(String((e as Error)?.message||e))"))
 })
+
+test('复扫P1：未到点定时便签揭下进抽屉也不露给另一位和顾惟', async () => {
+  const h = harness()
+  const note = (await h.run(YAN, 'fridge_notes',
+    { operation: 'post', text: '惊喜秘密', appearAt: '2027-06-01T00:00:00+08:00' })).note
+  await h.run(YAN, 'fridge_notes', { operation: 'remove', id: note.id })
+  for (const actor of [SHUO, USER]) {
+    const drawer = await h.run(actor, 'fridge_notes', { operation: 'drawer' })
+    assert.ok(!JSON.stringify(drawer).includes('惊喜秘密'), actor + ' 抽屉不露')
+    await assert.rejects(h.run(actor, 'fridge_notes', { operation: 'repost', id: note.id }))
+    await assert.rejects(h.run(actor, 'fridge_notes', { operation: 'trash', id: note.id, confirm: true }))
+  }
+  const mine = await h.run(YAN, 'fridge_notes', { operation: 'drawer' })
+  assert.ok(JSON.stringify(mine).includes('惊喜秘密'), '作者自己抽屉可见')
+})
+
+test('复扫P1：包裹物品未送达期间锁定，不能转手/分享/删，送达真转手', async () => {
+  const h = harness()
+  const letter = (await h.run(YAN, 'post_office',
+    { operation: 'compose', kind: 'parcel', to: USER, body: '给你', itemName: '小贝壳' })).letter
+  const itemId = h.state().letters[0].itemId
+  await assert.rejects(h.run(YAN, 'collection_cabinet', { operation: 'gift', id: itemId, to: SHUO }), /包裹/)
+  await h.run(YAN, 'post_office',
+    { operation: 'seal', id: letter.id, deliverAt: '2027-01-01T08:00:00+08:00' })
+  await assert.rejects(h.run(YAN, 'collection_cabinet', { operation: 'gift', id: itemId, to: SHUO }), /包裹/)
+  await assert.rejects(h.run(YAN, 'collection_cabinet', { operation: 'share', id: itemId, to: SHUO }), /包裹/)
+  await assert.rejects(h.run(YAN, 'collection_cabinet', { operation: 'trash', id: itemId }), /包裹/)
+  assert.equal((await h.run(SHUO, 'collection_cabinet', { operation: 'list' })).total, 0)
+  assert.equal((await h.run(USER, 'collection_cabinet', { operation: 'list' })).total, 0, '收件人送达前看不到')
+  const after = await h.run(USER, 'collection_cabinet', { operation: 'list' },
+    new Date('2027-01-02T08:00:00+08:00'))
+  assert.equal(after.total, 1, '送达后在收件人柜里')
+  assert.equal(after.items[0].holderId, USER)
+})
+
+test('复扫P1：赠送清掉旧分享，合并恢复并集保留两边追加与来历', async () => {
+  const h = harness()
+  const item = (await h.run(YAN, 'collection_cabinet', { operation: 'create', name: '私人物' })).item
+  await h.run(YAN, 'collection_cabinet', { operation: 'share', id: item.id, to: SHUO })
+  await h.run(YAN, 'collection_cabinet', { operation: 'gift', id: item.id, to: USER })
+  assert.equal((await h.run(SHUO, 'collection_cabinet', { operation: 'list' })).total, 0,
+    '旧分享不跟到新持有人')
+  const ctx = actorId => ({ actorId, assistants, userName: '顾惟', now: T0 })
+  const base = emptyHomeLifeState()
+  const note = applyHomeOperation(base, 'fridge_notes', { operation: 'post', text: '底' }, ctx(YAN)).result.note
+  const left = JSON.parse(JSON.stringify(base)), right = JSON.parse(JSON.stringify(base))
+  applyHomeOperation(left, 'fridge_notes', { operation: 'append', id: note.id, text: '左边追加' },
+    { ...ctx(SHUO), now: new Date(T0.getTime() + 1000) })
+  applyHomeOperation(right, 'fridge_notes', { operation: 'append', id: note.id, text: '右边追加' },
+    { ...ctx(USER), now: new Date(T0.getTime() + 2000) })
+  const merged = JSON.parse(mergeHomeLifeValues(JSON.stringify(left), JSON.stringify(right)))
+  assert.deepEqual(merged.notes[0].appends.map(row => row.text).sort(), ['右边追加', '左边追加'])
+})
+
+test('复扫P1：便签回收站可恢复，墙上不能绕过揭下直接删', async () => {
+  const h = harness()
+  const note = (await h.run(YAN, 'fridge_notes', { operation: 'post', text: '会回来' })).note
+  await assert.rejects(h.run(YAN, 'fridge_notes', { operation: 'trash', id: note.id, confirm: true }), /先揭下/)
+  await h.run(YAN, 'fridge_notes', { operation: 'remove', id: note.id })
+  await h.run(YAN, 'fridge_notes', { operation: 'trash', id: note.id, confirm: true })
+  await h.run(YAN, 'fridge_notes', { operation: 'restore', id: note.id })
+  const drawer = await h.run(YAN, 'fridge_notes', { operation: 'drawer' })
+  assert.ok(JSON.stringify(drawer).includes('会回来'), '恢复回抽屉')
+})

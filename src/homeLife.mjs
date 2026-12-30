@@ -231,7 +231,9 @@ export function settleHomeLife(state, now = new Date()) {
     changed = true
     if (letter.kind === 'parcel' && letter.itemId) {
       const item = state.items.find(row => row.id === letter.itemId && !row.trashedAt)
-      if (item && item.holderId !== letter.toId) {
+      // 只从寄件人手里转手：物品若已不在寄件人手里（旧数据/合并
+      // 冲突），绝不从第三人手里抢走。
+      if (item && item.holderId === letter.fromId) {
         item.provenance.push({
           at: letter.deliverAt, event: '包裹送达',
           fromId: letter.fromId, fromName: letter.fromName,
@@ -242,7 +244,7 @@ export function settleHomeLife(state, now = new Date()) {
         item.holderName = letter.toName
         item.displayed = false
         item.favorite = false
-        item.sharedTo = item.sharedTo.filter(row => row !== letter.toId)
+        item.sharedTo = []
         item.updatedAt = letter.deliverAt
       }
     }
@@ -271,8 +273,11 @@ export function visibleNotes(state, actorId, now = new Date()) {
     (noteAppeared(note, now) || note.authorId === actorId))
     .sort((a, b) => a.z - b.z || String(a.createdAt).localeCompare(String(b.createdAt)))
 }
-export function archivedNotes(state) {
-  return state.notes.filter(note => note.archivedAt && !note.trashedAt)
+export function archivedNotes(state, actorId = '', now = new Date()) {
+  // 未到点的定时便签揭下进抽屉也不露：到点前只有作者看得见，
+  // 另一位和顾惟的抽屉都不出现（惊喜不提前泄）。
+  return state.notes.filter(note => note.archivedAt && !note.trashedAt &&
+    (noteAppeared(note, now) || note.authorId === actorId))
     .sort((a, b) => String(b.archivedAt).localeCompare(String(a.archivedAt)))
 }
 // 信的可见口径：草稿只有作者；封存未送达谁都打不开（作者只能看
@@ -297,9 +302,14 @@ export function postDotCount(state, actorId, now = new Date()) {
   return state.letters.filter(letter => !letter.trashedAt &&
     letter.status === 'delivered' && letter.toId === actorId && !letter.readAt).length
 }
+// 包裹里的物品在信未送达（草稿/封存）期间锁定：只有持有人（寄件
+// 人）看得见，旧分享关系也不露；转手/分享/删除在工具层一并拦。
+export const parcelLockedLetter = (state, item) => state.letters.find(letter =>
+  letter.itemId === item.id && !letter.trashedAt && letter.status !== 'delivered')
 export function visibleItems(state, actorId) {
   return state.items.filter(item => !item.trashedAt &&
-    (item.holderId === actorId || item.sharedTo.includes(actorId)))
+    (item.holderId === actorId ||
+      (item.sharedTo.includes(actorId) && !parcelLockedLetter(state, item))))
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
 }
 
@@ -330,19 +340,32 @@ export function mergeHomeLifeValues(currentRaw, incomingRaw) {
   }
   const purgedIds = [...new Set([...current.state.purgedIds, ...incoming.state.purgedIds])]
   const purged = new Set(purgedIds)
-  const mergeRows = (mine, theirs) => {
+  const mergeRows = (mine, theirs, unionField = '') => {
     const byId = new Map(mine.map(row => [row.id, row]))
     for (const row of theirs) {
       const existing = byId.get(row.id)
-      if (!existing || String(row.updatedAt) > String(existing.updatedAt)) byId.set(row.id, row)
+      if (!existing) { byId.set(row.id, row); continue }
+      const winner = String(row.updatedAt) > String(existing.updatedAt) ? row : existing
+      const loser = winner === row ? existing : row
+      if (unionField) {
+        // 追加/来历是只增的历史：两边各写一条时并集保留，不因整行
+        // 较新胜而丢掉另一边的追加或转手记录。
+        const keyOf = entry => unionField === 'appends'
+          ? entry.id : [entry.at, entry.event, entry.fromId, entry.toId, entry.note].join('|')
+        const seen = new Set(winner[unionField].map(keyOf))
+        winner[unionField] = [...loser[unionField].filter(entry => !seen.has(keyOf(entry))),
+          ...winner[unionField]]
+          .sort((a, b) => String(a.at).localeCompare(String(b.at)))
+      }
+      byId.set(row.id, winner)
     }
     return [...byId.values()].filter(row => !purged.has(row.id))
   }
   return JSON.stringify({
     version: 1,
-    notes: mergeRows(current.state.notes, incoming.state.notes),
+    notes: mergeRows(current.state.notes, incoming.state.notes, 'appends'),
     letters: mergeRows(current.state.letters, incoming.state.letters),
-    items: mergeRows(current.state.items, incoming.state.items),
+    items: mergeRows(current.state.items, incoming.state.items, 'provenance'),
     // 笔迹色本机设过的优先，旧包不冲回；本机没设的才用包里的。
     ink: { ...incoming.state.ink, ...current.state.ink },
     purgedIds,
@@ -360,9 +383,9 @@ export const isHomeTool = name => HOME_TOOL_NAMES.includes(name)
 export function homeToolSchemas() {
   return [
     def('fridge_notes',
-      '冰箱贴：小手机公共页上三人共享的留言墙（不是朋友圈/群聊）。你随时可贴——私聊/群聊/自主醒来/工作流都能贴，不用等他确认，不设配额和字数限制，贴了不弹窗不打扰他聊天，夜里也能贴。operation=list 看墙上便签（含作者/位置/追加）；post 贴一张（kind: text文字/image图片/drawing手绘/sticker贴纸；text 正文，image 图片 https 或 data:image，sticker 贴纸字；paperColor 纸色 #hex，inkColor 笔迹色（不填用你的默认笔迹色），x/y 墙上位置 0-92，width 纸宽 70-320，rotation 旋转 -45..45，pinned 固定，appearAt 定时出现 ISO 时间——到点前只有你自己看得见）；append 在某张便签上追加一句（id+text，谁的便签都能追加）；update 改自己便签的内容/纸色/大小/旋转/固定；move 挪自己便签的位置（x/y，可带 rotation/width）；remove 揭下自己便签进「已揭下」抽屉（不销毁；固定便签要 confirmPinned=true 才揭；你不能揭另一位或他的便签，只能追加）；drawer 看已揭下抽屉；repost 把抽屉里的便签重新贴回墙；search 按关键词搜便签（含抽屉）；set_ink 改自己的默认笔迹色。墙初始是空的，第一张由你们自己贴。',
+      '冰箱贴：小手机公共页上三人共享的留言墙（不是朋友圈/群聊）。你随时可贴——私聊/群聊/自主醒来/工作流都能贴，不用等他确认，不设配额和字数限制，贴了不弹窗不打扰他聊天，夜里也能贴。operation=list 看墙上便签（含作者/位置/追加）；post 贴一张（kind: text文字/image图片/drawing手绘/sticker贴纸；text 正文，image 图片 https 或 data:image，sticker 贴纸字；paperColor 纸色 #hex，inkColor 笔迹色（不填用你的默认笔迹色），x/y 墙上位置 0-92，width 纸宽 70-320，rotation 旋转 -45..45，pinned 固定，appearAt 定时出现 ISO 时间——到点前只有你自己看得见）；append 在某张便签上追加一句（id+text，谁的便签都能追加）；update 改自己便签的内容/纸色/大小/旋转/固定；move 挪自己便签的位置（x/y，可带 rotation/width）；remove 揭下自己便签进「已揭下」抽屉（不销毁；固定便签要 confirmPinned=true 才揭；你不能揭另一位或他的便签，只能追加）；drawer 看已揭下抽屉；repost 把抽屉里的便签重新贴回墙；trash 把抽屉里自己的便签进回收站（confirm=true，可 restore 恢复回抽屉）；purge 彻底删回收站里的（confirm=true）；search 按关键词搜便签（含抽屉）；set_ink 改自己的默认笔迹色。墙初始是空的，第一张由你们自己贴。',
       {
-        operation: { type: 'string', enum: ['list', 'post', 'append', 'update', 'move', 'remove', 'drawer', 'repost', 'search', 'set_ink'] },
+        operation: { type: 'string', enum: ['list', 'post', 'append', 'update', 'move', 'remove', 'drawer', 'repost', 'search', 'set_ink', 'trash', 'restore', 'purge'] },
         id: { type: 'string', description: '便签 id' },
         kind: { type: 'string', enum: NOTE_KINDS },
         text: { type: 'string', description: '便签文字 / append 追加的话' },
@@ -377,6 +400,7 @@ export function homeToolSchemas() {
         pinned: { type: 'boolean', description: '固定在墙上' },
         appearAt: { type: 'string', description: '定时出现时间 ISO（如 2027-01-01T08:00:00+08:00）' },
         confirmPinned: { type: 'boolean', description: '揭下固定便签时确认' },
+        confirm: { type: 'boolean', description: 'trash/purge 永久删除确认' },
         query: { type: 'string', description: 'search 关键词' },
         offset: { type: 'number' }, limit: { type: 'number' },
       }, ['operation']),
@@ -475,7 +499,7 @@ function runFridge(state, args, ctx) {
     }
   }
   if (operation === 'drawer') {
-    const rows = archivedNotes(state)
+    const rows = archivedNotes(state, actorId, now)
     const paged = page(rows, args)
     return {
       changed: false,
@@ -534,7 +558,7 @@ function runFridge(state, args, ctx) {
     }
   }
   const note = state.notes.find(row => row.id === trimmed(args.id, 80) &&
-    (!row.trashedAt || operation === 'trash' || operation === 'purge'))
+    (!row.trashedAt || operation === 'trash' || operation === 'purge' || operation === 'restore'))
   if (!note) throw Error('找不到这张便签（先用 fridge_notes list 看墙）')
   if (operation === 'append') {
     if (note.archivedAt) throw Error('这张便签已揭下在抽屉里，先 repost 贴回墙再追加')
@@ -550,6 +574,7 @@ function runFridge(state, args, ctx) {
     return { changed: true, result: { ok: true, note: noteBrief(note, actorId, now), message: '追加写在便签上了' } }
   }
   if (operation === 'repost') {
+    if (!noteAppeared(note, now) && note.authorId !== actorId) throw Error('找不到这张便签')
     if (!note.archivedAt) throw Error('这张便签还在墙上，不用重新贴')
     if (note.authorId !== actorId && actorId !== USER_ACTOR) throw Error('只能重新贴回自己的便签（他的便签由他或作者贴回）')
     note.archivedAt = null
@@ -579,6 +604,7 @@ function runFridge(state, args, ctx) {
     return { changed: true, result: { ok: true, note: noteBrief(note, actorId, now) } }
   }
   if (operation === 'move') {
+    if (!noteAppeared(note, now) && !mine) throw Error('找不到这张便签')
     if (!mine && actorId !== USER_ACTOR) throw Error('只能挪自己的便签')
     if (args.x !== undefined) note.x = clamp(num(args.x, note.x), 0, 92)
     if (args.y !== undefined) note.y = clamp(num(args.y, note.y), 0, 92)
@@ -589,6 +615,7 @@ function runFridge(state, args, ctx) {
     return { changed: true, result: { ok: true, note: noteBrief(note, actorId, now) } }
   }
   if (operation === 'remove') {
+    if (!noteAppeared(note, now) && !mine) throw Error('找不到这张便签')
     if (note.archivedAt) throw Error('这张便签已经揭下在抽屉里了')
     if (!mine && actorId !== USER_ACTOR) throw Error('不能揭另一位或他的便签，只能在上面 append 追加')
     if (note.pinned && args.confirmPinned !== true) {
@@ -607,15 +634,27 @@ function runFridge(state, args, ctx) {
       },
     }
   }
+  if (operation === 'restore') {
+    if (!noteAppeared(note, now) && !mine) throw Error('找不到这张便签')
+    if (!mine && actorId !== USER_ACTOR) throw Error('只能恢复自己的便签')
+    if (!note.trashedAt) throw Error('这张便签不在回收站里')
+    note.trashedAt = null
+    note.updatedAt = nowIso
+    return { changed: true, result: { ok: true, note: noteBrief(note, actorId, now), message: '便签恢复回已揭下抽屉了' } }
+  }
   if (operation === 'purge' || operation === 'trash') {
-    // 界面/内部用：抽屉里永久删除先确认进回收站，再彻底删留墓碑。
+    // 永久删除先确认进回收站（可 restore），再彻底删留墓碑。只能
+    // 从抽屉删：墙上的先揭下（固定便签那一步确认不能绕过）。
+    if (!noteAppeared(note, now) && !mine) throw Error('找不到这张便签')
     if (!mine && actorId !== USER_ACTOR) throw Error('只能删自己的便签')
     if (args.confirm !== true) throw Error('永久删除要确认：带 confirm=true')
     if (!note.trashedAt) {
+      if (!note.archivedAt) throw Error('墙上的便签先揭下进抽屉，再从抽屉删除')
       note.trashedAt = nowIso
       note.updatedAt = nowIso
-      return { changed: true, result: { ok: true, message: '便签进了回收站' } }
+      return { changed: true, result: { ok: true, message: '便签进了回收站，可恢复' } }
     }
+    if (operation === 'trash') throw Error('这张便签已经在回收站里了')
     state.notes = state.notes.filter(row => row.id !== note.id)
     state.purgedIds = [...new Set([...state.purgedIds, note.id])]
     return { changed: true, result: { ok: true, message: '便签已彻底删掉' } }
@@ -727,6 +766,9 @@ function runPost(state, args, ctx) {
       if (to.id === actorId) throw Error('不能给自己寄信')
       letter.toId = to.id
       letter.toName = to.name
+      const parcelItem = letter.itemId && state.items.find(row => row.id === letter.itemId)
+      const packed = parcelItem?.provenance.filter(row => row.event === '装进包裹').at(-1)
+      if (packed) { packed.toId = to.id; packed.toName = to.name }
     }
     letter.updatedAt = nowIso
     return { changed: true, result: { ok: true, letter: { ...letter } } }
@@ -735,6 +777,12 @@ function runPost(state, args, ctx) {
     if (letter.fromId !== actorId || letter.status !== 'draft') throw Error('只能封存自己未寄出的信')
     if (!letter.body.trim() && !letter.image && letter.kind !== 'parcel') {
       throw Error('信还是空的，写点什么再封存')
+    }
+    if (letter.itemId) {
+      const parcelItem = state.items.find(row => row.id === letter.itemId)
+      if (!parcelItem || parcelItem.trashedAt || parcelItem.holderId !== actorId) {
+        throw Error('包裹里的物品已不在你手里，封存不了；先确认物品去向')
+      }
     }
     let deliverAt = nowIso
     if (letter.kind === 'future' || args.deliverAt !== undefined) {
@@ -856,7 +904,9 @@ function runCabinet(state, args, ctx) {
   const item = state.items.find(row => row.id === trimmed(args.id, 80))
   if (!item) throw Error('找不到这件物品（先用 collection_cabinet list 看柜子）')
   const mine = item.holderId === actorId && !item.trashedAt
-  const canSee = !item.trashedAt && (item.holderId === actorId || item.sharedTo.includes(actorId))
+  const lockedLetter = parcelLockedLetter(state, item)
+  const canSee = !item.trashedAt && (item.holderId === actorId ||
+    (item.sharedTo.includes(actorId) && !lockedLetter))
   if (operation === 'get') {
     if (!canSee) throw Error('这件物品你看不到（私人物品隔离，分享单件才可见）')
     return { changed: false, result: { ok: true, item: itemBrief(item, actorId) } }
@@ -875,6 +925,10 @@ function runCabinet(state, args, ctx) {
     return { changed: true, result: { ok: true, message: '物品已彻底删掉' } }
   }
   if (!mine) throw Error(canSee ? '这是别人分享给你看的（只读），改不了' : '这件物品不在你手里')
+  if (lockedLetter) {
+    throw Error('这是包裹里的东西，信还没送达，期间不能转手/分享/删除/改动；' +
+      (lockedLetter.status === 'draft' ? '要改先丢弃未寄出的包裹草稿' : '封存后等送达自动转手'))
+  }
   if (operation === 'gift') {
     const to = resolvePerson(args.to, actorId, assistants, userName)
     if (to.id === actorId) throw Error('不能送给自己')
@@ -888,7 +942,7 @@ function runCabinet(state, args, ctx) {
     if (args.note !== undefined) item.note = str(args.note, 4000)
     item.displayed = false
     item.favorite = false
-    item.sharedTo = item.sharedTo.filter(row => row !== to.id)
+    item.sharedTo = []
     item.updatedAt = nowIso
     return { changed: true, result: { ok: true, item: itemBrief(item, actorId), message: '送出去了，现在在' + to.name + '手里，来历记了一笔。' } }
   }

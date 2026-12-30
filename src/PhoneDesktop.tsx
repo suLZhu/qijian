@@ -645,7 +645,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,detailIc
     onClick={()=>onSelect({owner:'',id:'cabinet',title:'收藏柜',builtin:'cabinet'})}>
     <span className="mini-public-app-icon" aria-hidden="true"><PhoneObjectIcon kind="cabinet"><IconArchive size={22}/></PhoneObjectIcon></span>
     <span className="mini-public-app-name">收藏柜</span></button>
-  const publicApps=<>{publicSugar}{publicCoread}{publicAppButton(publicDreamApp)}{publicGames}{publicPost}{publicCabinet}{sharedApps.map(app=><button type="button" key={app.key} className="mini-public-app" aria-label={app.title+'（'+app.ownerName+'共享）'}
+  const publicApps=<>{publicSugar}{publicCoread}{publicAppButton(publicDreamApp)}{publicGames}{publicPost}{publicCabinet}{sharedApps.length>0&&<span aria-hidden="true"/>}{sharedApps.map(app=><button type="button" key={app.key} className="mini-public-app" aria-label={app.title+'（'+app.ownerName+'共享）'}
     onClick={()=>{setChoice(null);onSelect({owner:app.owner,id:app.id,title:app.title})}}>
     <span className="mini-public-app-icon" aria-hidden="true"><IconGamepad size={22}/></span><span className="mini-public-app-name">{app.title}</span><small className="phone-app-owner">{app.ownerName}共享</small>
   </button>)}</>
