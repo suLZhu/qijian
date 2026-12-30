@@ -205,7 +205,8 @@ test('R1 接线：合并广播重读、恢复先等预热、小手机失败提�
   const circle = readFileSync(new URL('../src/CompanionCircle.tsx', import.meta.url), 'utf8')
   // 群聊已迁入独立聊天专库，公共日历走小键；通用旧 rows hook 已退役。
   assert.match(circle, /window\.addEventListener\(GROUP_CHAT_EVENT/)
-  assert.match(circle, /window\.addEventListener\(PUBLIC_CALENDAR_EVENT/)
+  const homeLife = readFileSync(new URL('../src/HomeLife.tsx', import.meta.url), 'utf8')
+  assert.match(homeLife, /window\.addEventListener\(PUBLIC_CALENDAR_EVENT/)
   const workflows = readFileSync(new URL('../src/workflows.mjs', import.meta.url), 'utf8')
   assert.match(workflows, /HEAVY_LOCAL_MERGED_EVENT/)
   const restore = readFileSync(new URL('../src/backupRestore.mjs', import.meta.url), 'utf8')

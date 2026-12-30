@@ -125,84 +125,10 @@
 .qj-circle-chat :is(.qj-icon,.qj-circle-mode):focus-visible{outline-offset:calc(0px - var(--border-width))}
 body.base-ui [data-default-flower].qj-preview-circle-chat{--qj-circle-radius:var(--space-2);--qj-print-opacity:.43}
 
-.qj-circle-mini-calendar {
-  border:0;padding:0;min-inline-size:0;min-block-size:0;background-color:var(--transparent);
-  color:var(--text-primary);font:inherit;cursor:pointer
-}
-.qj-circle-mini-calendar {
-  inline-size:100%;
-  --mini-calendar-title:clamp(23px,7vw,31px);
-  --mini-calendar-inset:var(--space-2);
-  display:block;position:relative;
-  text-align:start;padding:var(--space-1) var(--mini-calendar-inset);
-}
-/* A calendar printed on the page, not a second card. Keep the grid stretched
-   independently of the button's native content alignment and month length. */
-.qj-circle-mini-title {
-  position:absolute;inset:0 var(--mini-calendar-inset) auto;
-  block-size:var(--mini-calendar-title);
-  display:flex;align-items:center;justify-content:space-between;
-  gap:var(--space-1);
-  border-block-end:var(--border-width) var(--border-style) var(--divider-color);
-  font-size:var(--type-caption);line-height:1.2;color:var(--text-primary)
-}
-.qj-circle-mini-title>span {color:var(--accent-color);flex:none}
-.qj-circle-mini-grid {
-  /* A definite inset box avoids Chromium/WebView's intrinsic sizing of
-     a button's anonymous content box collapsing the calendar's rows. */
-  position:absolute;inset:calc(var(--mini-calendar-title) + var(--space-half)) var(--mini-calendar-inset) var(--space-1);
-  display:grid;grid-template-columns:repeat(7,minmax(0,1fr));
-  grid-auto-rows:minmax(0,1fr);column-gap:var(--space-half);
-  text-align:center;font-variant-numeric:tabular-nums;font-size:clamp(12px,3.6vw,15px);
-  line-height:1
-}
-.qj-circle-mini-grid>* {display:grid;place-items:center;position:relative;min-inline-size:0;min-block-size:0}
-.qj-circle-mini-grid small {color:var(--text-secondary);font:inherit;font-size:.86em}
-.qj-circle-mini-grid [data-today] {
-  color:var(--accent-color);font-weight:var(--weight-semibold,600);isolation:isolate
-}
-.qj-circle-mini-grid [data-today]::before {
-  content:"";position:absolute;z-index:-1;
-  inline-size:min(100%,1.55em);aspect-ratio:1;
-  border-radius:var(--radius-pill);background:var(--bg-subtle)
-}
-.qj-circle-mini-grid [data-todo]::after {
-  content:"";position:absolute;inset-block-end:0;inline-size:.22em;block-size:.22em;
-  border-radius:var(--radius-pill);background:var(--accent-color)
-}
-.qj-circle-mini-calendar:focus-visible {
-  outline:var(--border-width) solid var(--accent-color);outline-offset:var(--space-1)
-}
-/* 公共客厅上下分区（207 精修）：日历与小游戏各一张手账卡，不再并排裸飘，
-   文字左对齐留足右侧空白，装饰贴纸/快捷栏把手压不到字。 */
-.qj-phone-calendar{
-  display:flex;flex-direction:column;gap:12px;
-  inline-size:100%;margin-block-end:var(--space-3);padding-block-start:0;
-}
-.phone-space .qj-phone-calendar button.qj-circle-mini-calendar{/* 半透明浅米白手账卡：由主题 --bg-surface 派生，深色/自定义主题自动跟随。 */
-  background:color-mix(in srgb,var(--bg-surface) 85%,transparent);border:none;border-radius:2px;padding:15px;box-sizing:border-box;box-shadow:none;--qj-action-skin-content:none;--qj-action-bg:transparent;--qj-action-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-.qj-phone-calendar .qj-circle-mini-calendar{
-  inline-size:100%;aspect-ratio:auto;block-size:clamp(188px,52vw,216px);
-  --mini-calendar-title:24px;--mini-calendar-inset:15px;
-}
-.qj-phone-calendar .qj-circle-mini-title{inset-block-start:14px}
-.qj-phone-calendar .qj-circle-mini-grid{
-  inset-block-start:calc(14px + var(--mini-calendar-title) + var(--space-half));
-  inset-block-end:42px;column-gap:1px;font-size:clamp(12px,3.4vw,14px)
-}
-.qj-circle-mini-today{
-  position:absolute;inset: auto var(--mini-calendar-inset) 14px;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start;
-  color:var(--text-secondary);font-size:var(--type-meta);
-}
-
 .qj-circle-message.selecting{position:relative;inline-size:100%;align-self:stretch;padding-inline:var(--space-6);cursor:pointer}
 .qj-circle-select{position:absolute;inset-inline-start:0;inset-block-start:var(--space-2);accent-color:var(--accent-color)}
 .qj-circle-compose[hidden]{display:none}
 
-/* 212 小手机公共页：日历入口卡去灰阴影细断角；小游戏卡高 46、图标 18 */
-.phone-space .qj-phone-calendar button.qj-circle-mini-calendar{border:none!important;border-radius:2px;background-color:transparent;box-shadow:none!important;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-.qj-circle-mini-grid [data-today]::before{background-color:transparent;border:1px solid var(--skin-line-active,var(--text-primary));border-radius:2px}
 .qj-circle-latest{border:none;border-radius:2px;background-color:transparent;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 
 /* 213 群聊回底按钮：纯白底+1px断角细框（断角渐变沿用上一条） */

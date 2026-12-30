@@ -377,7 +377,7 @@ function attachmentStillReferenced(id, durable, group) {
     key.startsWith('ai-home.companionCircle.chat.v1.') ||
     key.startsWith('ai-home.widgetContext.') || key.startsWith('ai-home.phoneLayout.') ||
     key.startsWith('ai-home.sugarJar.v1.') ||
-    ['ai-home.pendingSends.v1','ai-home.chatDrafts','ai-home.imageStickers','ai-home.study.v1','ai-home.miniPhone.v1','ai-home.candy.v1','ai-home.chatNotebook.v1'].includes(key))
+    ['ai-home.pendingSends.v1','ai-home.chatDrafts','ai-home.imageStickers','ai-home.study.v1','ai-home.miniPhone.v1','ai-home.candy.v1','ai-home.homeLife.v1','ai-home.chatNotebook.v1'].includes(key))
   // A stale LS copy must not overwrite a different IDB reference while scanning.
   for (const [key, value] of heavyLocalEntries()) if (relevantKey(key)) sidecars['idb:'+key] = value
   for (let i = 0; i < (storage?.length || 0); i++) {

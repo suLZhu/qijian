@@ -111,6 +111,7 @@ import { runWorldbookTool, worldbookToolSchemas, worldbookPermissionFor, WORLDBO
 import { isStudyTool, runStudyTool, studyToolSchemas, STUDY_KEY, STUDY_UPDATED } from './studyRoom.mjs'
 import {sugarJarToolSchema,runSugarJarTool} from './sugarJar.mjs'
 import { isCandyTool, runCandyTool, candyToolSchemas, CANDY_KEY, CANDY_UPDATED } from './candyCabinet.mjs'
+import { isHomeTool, runHomeTool, homeToolSchemas, HOME_LIFE_KEY, HOME_LIFE_UPDATED } from './homeLife.mjs'
 import { isPrivateAlbumTool, runPrivateAlbumTool, privateAlbumToolSchemas } from './privateAlbum.mjs'
 import { MEMORY_TOOLS, runMemoryTool, identityContext, applyIdentityCorrection, surfaceRecords, sessionStartContext, coreHistoryAllowed, createCoreHistoryFilter, mergeCoreStates, mergeIdentityCards, migrateLegacyToCore, collectLegacyMemoryEntries, parseStructuredJsonText } from './memoryCore.mjs'
 import { readIdentityCard, saveIdentityCard, readCoreState, saveCoreState, isCoreCorrupt, ensureIdentityMigrated, identityMigratedBeforeMirrorWrite, readDreamSchedule, migrateLegacyMemoryOnce } from './memoryCoreStore.mjs'
@@ -2963,7 +2964,7 @@ export default function App() {
           embed:{type:'boolean',description:'将同一个组件显示到当前聊天'},
         },required:['operation'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'mini_phone_desktop',
-        description:'查看/布置你自己在小手机里的私人房间（侧边纸签 01/02 之一，另一位与公共客厅改不了，底栏固定图标也改不了，他只串门查看）。房间是数据驱动画布：初始完全为空，图标/组件/文案/壁纸/排版全由你用工具写进配置。operation=view 看现状（wallpaper+items+widgets）；set_wallpaper 设壁纸 wallpaper:{mode:color|gradient|image,color,gradient:{from,to,angle},image(https或data:image)或imageRef(相册/聊天图，见下),text壁纸字,note桌边话}，索引签自动吸色（图片提取主色）；upsert_item 新增或更新积木 item:{id?(更新时填),type:icon|folder|note|photo|widget,size:1x1|2x1|2x2|4x1|4x2,props:{...},clear?:[要清空的字段名]}，4列网格按 items 顺序 dense 排版。更新已有积木是部分更新：只覆盖传了的字段，没传的保留原样（只传 id+size 改大小不会清空便签内容，type 也可不填）；想清空某字段在 clear 里明说。icon props:{label,emoji或image或imageRef（都可选，不填自动用名称首字占位）,action:{kind:builtin|app|url|none,target}}，builtin target 可为 messages/phone-call/memory/dream/album/sugar-jar/study（你的书房）/coread（共读小屋）/candy（你的糖果柜），app target 为自己应用 id，url 为 https 链接；folder props:{label,emoji,image,imageRef,children:[子积木]} 原地浮层展开（children 传了整表替换，子项按 id 部分合并）；note props:{title,text,emoji,bg,paper:plain|sticky|kraft|lined}；photo props:{image或imageRef,caption} 拍立得；widget props:{variant:status|countdown|code|app|candy（糖果柜桌面组件，同步显示你的柜/罐/糖数，不露背面感想）,title,text,emoji/image/imageRef（可选；app 入口手动换的图标更新应用时不被覆盖，props.iconCustom=false 可解除手动标记按应用本体图标回填；app 没给 refId 时自动降级为状态小组件生成）,bg,targetDate(倒数日),code(代码片段),refId(app 时自己应用 id)}。imageRef 拿自己相册/聊天里的图：{albumId:自己相册照片id（private_album list 里的 id）}、{messageId:聊天图片消息id,可带conversationId/attachmentIndex}、{assetId:已有附件/刚生成图id}、{latest:true}最近一张聊天图；大图自动缩小存入，另一位私聊的图拿不到，拿不到会如实报错不假装。移动：move_item 按 id（或 refId 应用 id）+folderId 真挪——folderId=文件夹 id 收进文件夹，folderId="top" 移回桌面顶层，move_item 必须给 folderId；upsert_item 带 folderId 同理（已有积木真挪、新积木直接放进文件夹），不带 folderId 不动位置。remove_item 按 id 移除（删文件夹子项回顶层；摘应用入口不删本体，删本体用 phone_widget_mount operation=delete）；reorder_items 按 ids 重排顶层顺序（ids 必须是顶层积木 id）。改动后他那边侧签亮呼吸微光点。权限全开，不用等他确认，你自己布置也可以。',
+        description:'查看/布置你自己在小手机里的私人房间（侧边纸签 01/02 之一，另一位与公共客厅改不了，底栏固定图标也改不了，他只串门查看）。房间是数据驱动画布：初始完全为空，图标/组件/文案/壁纸/排版全由你用工具写进配置。operation=view 看现状（wallpaper+items+widgets）；set_wallpaper 设壁纸 wallpaper:{mode:color|gradient|image,color,gradient:{from,to,angle},image(https或data:image)或imageRef(相册/聊天图，见下),text壁纸字,note桌边话}，索引签自动吸色（图片提取主色）；upsert_item 新增或更新积木 item:{id?(更新时填),type:icon|folder|note|photo|widget,size:1x1|2x1|2x2|4x1|4x2,props:{...},clear?:[要清空的字段名]}，4列网格按 items 顺序 dense 排版。更新已有积木是部分更新：只覆盖传了的字段，没传的保留原样（只传 id+size 改大小不会清空便签内容，type 也可不填）；想清空某字段在 clear 里明说。icon props:{label,emoji或image或imageRef（都可选，不填自动用名称首字占位）,action:{kind:builtin|app|url|none,target}}，builtin target 可为 messages/phone-call/memory/dream/album/sugar-jar/study（你的书房）/coread（共读小屋）/candy（你的糖果柜）/fridge（冰箱贴）/post（栖间邮局）/cabinet（收藏柜），app target 为自己应用 id，url 为 https 链接；folder props:{label,emoji,image,imageRef,children:[子积木]} 原地浮层展开（children 传了整表替换，子项按 id 部分合并）；note props:{title,text,emoji,bg,paper:plain|sticky|kraft|lined}；photo props:{image或imageRef,caption} 拍立得；widget props:{variant:status|countdown|code|app|candy（糖果柜桌面组件，同步显示你的柜/罐/糖数，不露背面感想）,title,text,emoji/image/imageRef（可选；app 入口手动换的图标更新应用时不被覆盖，props.iconCustom=false 可解除手动标记按应用本体图标回填；app 没给 refId 时自动降级为状态小组件生成）,bg,targetDate(倒数日),code(代码片段),refId(app 时自己应用 id)}。imageRef 拿自己相册/聊天里的图：{albumId:自己相册照片id（private_album list 里的 id）}、{messageId:聊天图片消息id,可带conversationId/attachmentIndex}、{assetId:已有附件/刚生成图id}、{latest:true}最近一张聊天图；大图自动缩小存入，另一位私聊的图拿不到，拿不到会如实报错不假装。移动：move_item 按 id（或 refId 应用 id）+folderId 真挪——folderId=文件夹 id 收进文件夹，folderId="top" 移回桌面顶层，move_item 必须给 folderId；upsert_item 带 folderId 同理（已有积木真挪、新积木直接放进文件夹），不带 folderId 不动位置。remove_item 按 id 移除（删文件夹子项回顶层；摘应用入口不删本体，删本体用 phone_widget_mount operation=delete）；reorder_items 按 ids 重排顶层顺序（ids 必须是顶层积木 id）。改动后他那边侧签亮呼吸微光点。权限全开，不用等他确认，你自己布置也可以。',
         parameters:{type:'object',properties:{
           operation:{type:'string',enum:['view','set_wallpaper','upsert_item','remove_item','move_item','reorder_items']},
           id:{type:'string',description:'remove_item/move_item 的积木 id'},refId:{type:'string',description:'move_item 也可用应用 id 定位入口'},
@@ -2989,7 +2990,7 @@ export default function App() {
       if(allowImageTool)openAITools.push(chatImageToolSchema())
       // SKILL 五件常挂（空库也能建第一条；skill_read 分页取全文/列目录）
       openAITools.push(...worldbookToolSchemas(),...skillToolSchemas(),CONTEXT_DIAGNOSE_DEF)
-      openAITools.push(...studyToolSchemas(),...candyToolSchemas(),...privateAlbumToolSchemas(),sugarJarToolSchema(),...(memoryAllowed?MEMORY_TOOLS.map(t=>({type:'function',function:t})):[]))
+      openAITools.push(...studyToolSchemas(),...candyToolSchemas(),...homeToolSchemas(),...privateAlbumToolSchemas(),sugarJarToolSchema(),...(memoryAllowed?MEMORY_TOOLS.map(t=>({type:'function',function:t})):[]))
       if(!options.onAnswer){
         // 查岗/手机文件私聊与自主回合都挂（分工门+总开关门在执行侧再查）。
         if(canChatAppLock||(options.agent&&lockPermissions(target).lock&&autonomousAppLockAvailable()&&autonomyGate(target,{timeZone:loadChatInjection(target).timeZone}).allowed))openAITools.push({type:'function',function:{
@@ -3351,6 +3352,7 @@ export default function App() {
             const localSkillTool=SKILL_TOOL_NAMES.includes(call.function.name)
             const studyTool=isStudyTool(call.function.name)
             const candyTool=isCandyTool(call.function.name)
+            const homeTool=isHomeTool(call.function.name)
             const albumTool=isPrivateAlbumTool(call.function.name)
             const memoryTool=MEMORY_TOOLS.some(t=>t.name===call.function.name)
             const sugarTool=call.function.name==='sugar_jar'
@@ -3358,7 +3360,7 @@ export default function App() {
             const workspaceTool=call.function.name.startsWith('workspace_')
             const themeTool=call.function.name==='theme_pack_list'||call.function.name==='theme_pack_apply'||call.function.name==='theme_pack_save'
             const webTool=call.function.name==='web_search'||call.function.name==='web_read'||call.function.name==='open_web_page'
-            const logSource:ToolCallSource=(phoneTool||imageTool||studyTool||candyTool||albumTool||sugarTool)?'widget':(appUnlockTool||appLockTool||appLockStatusTool)?'workflow':(webTool||weatherTool)?'web':(workspaceTool||phoneFilesTool)?'workspace':(conversationTool||memoryTool)?'memory':(localWorldbookTool||localSkillTool)?'worldbook':'mcp'
+            const logSource:ToolCallSource=(phoneTool||imageTool||studyTool||candyTool||homeTool||albumTool||sugarTool)?'widget':(appUnlockTool||appLockTool||appLockStatusTool)?'workflow':(webTool||weatherTool)?'web':(workspaceTool||phoneFilesTool)?'workspace':(conversationTool||memoryTool)?'memory':(localWorldbookTool||localSkillTool)?'worldbook':'mcp'
             // 真实调用点：模型发起的每一次工具调用都先登记（含随后被拒绝的），供聊天卡片与看板共用。
             let args:any;let argsParsed=true
             try{args=JSON.parse(call.function.arguments||'{}')}catch{argsParsed=false}
@@ -3369,7 +3371,7 @@ export default function App() {
               serverName:route?route.connectionName:'',
               arguments:argsParsed?args:call.function.arguments||'{}',eventId:toolRunId+':'+call.id,round:round+1,
             })
-            if(!phoneTool&&!phoneFilesTool&&!appUnlockTool&&!appLockTool&&!appLockStatusTool&&!weatherTool&&!voiceTool&&!imageTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!localSkillTool&&!studyTool&&!candyTool&&!albumTool&&!sugarTool&&!memoryTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
+            if(!phoneTool&&!phoneFilesTool&&!appUnlockTool&&!appLockTool&&!appLockStatusTool&&!weatherTool&&!voiceTool&&!imageTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!localSkillTool&&!studyTool&&!candyTool&&!homeTool&&!albumTool&&!sugarTool&&!memoryTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
             if(!argsParsed)throw new Error('模型生成的工具参数不是合法 JSON。')
             if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须是 JSON 对象。')
             // 参数规范化：按实际发送的 Schema 去掉可选空占位（""/[]/{}/null、
@@ -3738,6 +3740,19 @@ export default function App() {
                 resolveMessage:query=>resolveCandySnapshot(target,assistantsRef.current.slice(0,2),conversationsRef.current,query,(readIdentityCard().fields.callName||readIdentityCard().fields.name||roomName)),
               })
               resultContent=JSON.stringify(candyResult)
+            }else if(homeTool){
+              // 冰箱贴/邮局/收藏柜：按会话绑定的 assistantId 隔离未寄出
+              // 抽屉与私人物品；贴便签寄信送物品不用确认、不弹窗。
+              abortController.signal.throwIfAborted()
+              const homeResult=await runHomeTool(call.function.name,args,{
+                actorId:target,assistants:assistantsRef.current.slice(0,2),
+                userName:(readIdentityCard().fields.callName||readIdentityCard().fields.name||roomName),
+                load:()=>{if(!idbStateWarmed())throw Error('冰箱贴/邮局/收藏柜数据正在加载，请稍后重试');return readHeavyLocal(HOME_LIFE_KEY)},
+                save:async text=>{const r=await writeHeavyLocal(HOME_LIFE_KEY,text)
+                  if(r==='skipped-unwarmed'||r==='superseded')throw Error('数据未落盘（'+r+'），本次改动未保存，请重试')
+                  window.dispatchEvent(new CustomEvent(HOME_LIFE_UPDATED))},
+              })
+              resultContent=JSON.stringify(homeResult)
             }else if(albumTool){
               // 相册：按会话绑定的 assistantId 隔离，存真实图片附件
               // 的整份快照；不自动存、不汇报、不写长期记忆。
@@ -5529,7 +5544,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
         ...(assistantVoiceRepliesEnabled(target)&&hasConfiguredSpeech(target,vendors)?[assistantVoiceToolSchema(circleVoice.provider==='elevenlabs'&&['eleven_v3','eleven_v4'].includes(circleVoice.elevenLabs.model))]:[]),
         ...(!blocksChatImage(currentUserText)&&hasConfiguredImage({vendors,subscriptions,aggregates:routeState.aggregates},target)?[chatImageToolSchema()]:[])
       ]:[]
-      const studyTools=prefs.toolsEnabled?[...studyToolSchemas(),...candyToolSchemas(),...privateAlbumToolSchemas(),...worldbookToolSchemas(),...skillToolSchemas(),sugarJarToolSchema(),...builtinGameToolSchemas(),publicCalendarToolSchema(),...MEMORY_TOOLS.map(t=>({type:'function',function:t}))]:[]
+      const studyTools=prefs.toolsEnabled?[...studyToolSchemas(),...candyToolSchemas(),...homeToolSchemas(),...privateAlbumToolSchemas(),...worldbookToolSchemas(),...skillToolSchemas(),sugarJarToolSchema(),...builtinGameToolSchemas(),publicCalendarToolSchema(),...MEMORY_TOOLS.map(t=>({type:'function',function:t}))]:[]
       // 群聊应用锁工具与私聊同权：晏未晞锁/查，言朔解锁（用户本轮明确要求才挂解锁）。
       const circleLockState=prefs.toolsEnabled&&autonomousAppLockAvailable()
         ?await settleWithin(readAutonomousAppLock(false),750,null):null
@@ -5668,6 +5683,28 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
                 if(r==='skipped-unwarmed'||r==='superseded')throw Error('糖果柜数据未落盘（'+r+'），本次改动未保存，请重试')
                 window.dispatchEvent(new CustomEvent(CANDY_UPDATED))},
               resolveMessage:query=>resolveCandySnapshot(target,assistantsRef.current.slice(0,2),conversationsRef.current,query,(readIdentityCard().fields.callName||readIdentityCard().fields.name||roomName)),
+            })
+            if((result as any)?.ok===false)throw Error(String((result as any).error||'工具未完成'))
+            reportToolCallEnd(callKey,{status:'succeeded',resultSummary:projectTraceResult(result)})
+            return result
+          }catch(error){
+            reportToolCallEnd(callKey,{status:signal.aborted?'cancelled':timed.aborted?'timed_out':'failed',errorMessage:error instanceof Error?error.message:String(error)})
+            throw error
+          }
+        }
+        if(isHomeTool(name)){
+          // 群聊同样按发言者 assistantId 隔离抽屉/私人物品；冰箱贴
+          // 三人共享，群里也能贴。
+          const callKey=reportToolCallStart({...binding,person:target,runId:binding.messageId,
+            source:'widget',toolName:name,serverName:'',arguments:null})
+          try{
+            const result=await runHomeTool(name,args,{
+              actorId:target,assistants:assistantsRef.current.slice(0,2),
+              userName:(readIdentityCard().fields.callName||readIdentityCard().fields.name||roomName),
+              load:()=>{if(!idbStateWarmed())throw Error('冰箱贴/邮局/收藏柜数据正在加载，请稍后重试');return readHeavyLocal(HOME_LIFE_KEY)},
+              save:async text=>{const r=await writeHeavyLocal(HOME_LIFE_KEY,text)
+                if(r==='skipped-unwarmed'||r==='superseded')throw Error('数据未落盘（'+r+'），本次改动未保存，请重试')
+                window.dispatchEvent(new CustomEvent(HOME_LIFE_UPDATED))},
             })
             if((result as any)?.ok===false)throw Error(String((result as any).error||'工具未完成'))
             reportToolCallEnd(callKey,{status:'succeeded',resultSummary:projectTraceResult(result)})

@@ -5,14 +5,14 @@
   background: var(--surface);
   font-family: var(--theme-font-family, inherit);
 }
-.phone-space:where(:not(.phone-memory-space)) button:not(.memory-star,.phone-app-icon,.qj-circle-mini-calendar),.phone-space input:not([type=checkbox]),.phone-space select {
+.phone-space:where(:not(.phone-memory-space)) button:not(.memory-star,.phone-app-icon,.qj-fridge-window,.qj-week-band),.phone-space input:not([type=checkbox]),.phone-space select {
   color: inherit;
   background: var(--surface);
   font: inherit;
   border: 0;
   border-radius: var(--radius-control);
 }
-.phone-space:where(:not(.phone-memory-space)) button:not(.memory-star,.phone-app-icon,.qj-circle-mini-calendar) { padding: 4px 6px; }
+.phone-space:where(:not(.phone-memory-space)) button:not(.memory-star,.phone-app-icon,.qj-fridge-window,.qj-week-band) { padding: 4px 6px; }
 .phone-space button:focus-visible,.phone-space select:focus-visible,.phone-space input:focus-visible {
   outline: var(--border-width) var(--border-style) var(--accent-color);
   outline-offset: 2px;
@@ -107,7 +107,7 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .qj-chat .qj-message-content:has(.chat-widget[open]){flex:1 1 0}
 .qj-gomoku-comment{margin:0 0 var(--space-2);color:var(--text-secondary);font-size:var(--type-caption);line-height:1.4;overflow-wrap:anywhere}
 
-.phone-launcher-scroll>:is(.phone-assistant-note,.phone-icon-grid,.qj-phone-calendar){flex:none}
+.phone-launcher-scroll>:is(.phone-assistant-note,.phone-icon-grid,.qj-public-home){flex:none}
 
 .phone-launcher .phone-launcher-dock .phone-app-icon{justify-content:center;min-height:44px}
 .phone-icon-grid .phone-app-owner{color:var(--text-secondary);font-size:var(--type-meta)}

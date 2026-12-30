@@ -25,9 +25,9 @@ import {MessageToolTrace} from './MessageToolTrace'
 import {callsForReply,useToolCalls} from './toolCalls'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
-import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment,type ReactNode} from 'react'
+import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconCamera,IconChevronRight,IconMore,IconSearch,IconPhoto,IconPlus,IconSend,IconShare} from './icons'
+import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCamera,IconChevronRight,IconMore,IconSearch,IconPhoto,IconSend,IconShare} from './icons'
 import {ChatNotebookButton} from './ChatNotebook'
 import {EmojiPicker} from './EmojiPicker'
 import {groupStickerParts} from './chatStickerDisplay.mjs'
@@ -49,15 +49,12 @@ import {useChatBottomFollow} from './useChatBottomFollow'
 import {pushBackHandler} from './backStack.mjs'
 import {circleMentionAt,circleMentions,circleReplyPrefs,circleReplyTargets,circleMentionFollowUps} from './circleReplyModes.mjs'
 import {circleReplyHint} from './circleReply.mjs'
-import {PaperPanel} from './WindowHome'
 import {PaperFooterPrint,PaperHeaderPrint} from './PaperHeaderPrint'
 import {confirmDialog} from './uiDialog'
 import {recordUserNotice} from './safeMode.mjs'
-import {useFailureNotice} from './useFailureNotice'
 import {centralWriteError} from './centralWriteGate.mjs'
 import {assetUrl,isLocalMode} from './apiBase.mjs'
-import {circleDay,circleMonth,circleMonthDays} from './circleDates.mjs'
-import {readPublicCalendar,updatePublicCalendar,PUBLIC_CALENDAR_KEY,PUBLIC_CALENDAR_EVENT,type PublicTodo as Todo} from './publicCalendar.mjs'
+import {circleDay} from './circleDates.mjs'
 import './CompanionCircle.css'
 import {sentinelEventFromUserText} from './autonomyLife.mjs'
 import {relievePulse} from './autonomyPulse.mjs'
@@ -80,95 +77,6 @@ const isMessage=(x:CircleMessage)=>typeof x.at==='string'&&typeof x.text==='stri
 
 function Face({member,theme,mine=false,round=true}:{member:Member;theme?:AvatarFrameTheme;mine?:boolean;round?:boolean}){
   return <span className="qj-circle-face" aria-hidden="true" {...avatarFrameProps(theme,member.name,mine,round,member.id)}>{member.avatar?<img src={assetUrl(member.avatar)} alt=""/>:Array.from(member.name)[0]||'·'}</span>
-}
-
-function MiniCalendar({todos,onOpen,error=''}:{todos:Todo[];onOpen:()=>void;error?:string}){
-  const now=new Date()
-  const today=circleDay(now)
-  const openDays=new Set(todos.filter(row=>!row.done).map(row=>row.day))
-  const todayTodos=todos.filter(row=>row.day===today&&!row.done)
-  return <button type="button" className="qj-circle-mini-calendar" aria-label={error?'小日历读不到，点开重试':'放大小日历'} aria-haspopup="dialog" onClick={onOpen}>
-    <span className="qj-circle-mini-title"><b>{now.getMonth()+1}月</b></span>
-    <span className="qj-circle-mini-grid" aria-hidden="true">
-      {Array.from('一二三四五六日').map(day=><small key={day}>{day}</small>)}
-      {circleMonthDays(circleMonth(now)).map((day,i)=><span key={day||i} data-today={day===today||undefined}
-        data-todo={day&&openDays.has(day)||undefined}>{day?Number(day.slice(-2)):''}</span>)}
-    </span>
-    <span className="qj-circle-mini-today">{error?'日历读不到，点开重试':'今日待办 · '+(todayTodos.length?todayTodos[0].text+(todayTodos.length>1?' 等 '+todayTodos.length+' 项':''):'暂无')}</span>
-  </button>
-}
-
-function CircleCalendar({todos,save}:{todos:Todo[];save:(change:(old:Todo[])=>Todo[])=>boolean}){
-  const today=circleDay()
-  const [month,setMonth]=useState(()=>circleMonth(new Date()))
-  const [selected,setSelected]=useState(today)
-  const [draft,setDraft]=useState('')
-  const dayTodos=todos.filter(row=>row.day===selected)
-  const openDays=new Set(todos.filter(row=>!row.done).map(row=>row.day))
-  function changeMonth(offset:number){
-    const next=circleMonth(month,offset)
-    const first=circleDay(next)
-    setMonth(next);setSelected(today.startsWith(first.slice(0,7))?today:first)
-  }
-  return <section className="qj-circle-calendar qj-panel" aria-label="小日历">
-    <header>
-      <strong><IconCalendar size={15}/>{month.toLocaleDateString('zh-CN',{year:'numeric',month:'long'})}</strong>
-      <div className="qj-circle-actions">
-        <button type="button" className="qj-icon" aria-label="上个月" onClick={()=>changeMonth(-1)}><IconBack size={15}/></button>
-        <button type="button" className="qj-action" onClick={()=>{setMonth(circleMonth(new Date()));setSelected(today)}}>今天</button>
-        <button type="button" className="qj-icon" aria-label="下个月" onClick={()=>changeMonth(1)}><IconChevronRight size={15}/></button>
-      </div>
-    </header>
-    <div className="qj-circle-calendar-grid">
-      {Array.from('一二三四五六日').map(day=><span key={day}>{day}</span>)}
-      {circleMonthDays(month).map((day,i)=>day
-        ? <button key={day} type="button" className="qj-action" aria-label={day+(openDays.has(day)?' 有待办':'')} aria-pressed={selected===day} aria-current={day===today?'date':undefined} onClick={()=>setSelected(day)}>
-          {Number(day.slice(-2))}{openDays.has(day)&&<i aria-hidden="true"/>}
-        </button>
-        : <span key={i}/>)}
-    </div>
-    <div className="qj-circle-todos">
-      <small>{Number(selected.slice(5,7))}月{Number(selected.slice(8))}日 · {dayTodos.filter(row=>!row.done).length} 项待办</small>
-      {dayTodos.map(row=><div className="qj-circle-todo" key={row.id}>
-        <label><input type="checkbox" checked={row.done} onChange={()=>save(old=>old.map(item=>item.id===row.id?{...item,done:!item.done}:item))}/><span>{row.text}</span></label>
-        <button type="button" className="qj-icon" aria-label={'删除待办：'+row.text} onClick={()=>save(old=>old.filter(item=>item.id!==row.id))}><IconTrash size={15}/></button>
-      </div>)}
-      <form className="qj-circle-inline" onSubmit={event=>{
-        event.preventDefault()
-        const text=draft.trim()
-        if(text&&save(old=>[...old,{id:id(),day:selected,text,done:false}]))setDraft('')
-      }}>
-        <input aria-label="添加待办" placeholder="记一件待办…" value={draft} maxLength={120} onChange={e=>setDraft(e.target.value)}/>
-        <button type="submit" className="qj-icon" aria-label="保存待办" disabled={!draft.trim()}><IconPlus size={17}/></button>
-      </form>
-    </div>
-  </section>
-}
-
-export function PhoneCalendar({publicApps}:{publicApps?:ReactNode}){
-  const [error,setError]=useFailureNotice('公共日历',(()=>{try{readPublicCalendar();return ''}catch(e){return String((e as Error).message||e)}})())
-  const [todos,setTodos]=useState<Todo[]>(()=>{try{return readPublicCalendar()}catch{return []}})
-  const [panel,setPanel]=useState(false)
-  const refresh=()=>{try{setTodos(readPublicCalendar());setError('');return true}catch(e){setError(String((e as Error).message||e));return false}}
-  useEffect(()=>{
-    const onStorage=(e:StorageEvent)=>{if(e.key===PUBLIC_CALENDAR_KEY||e.key===null)refresh()}
-    refresh()
-    window.addEventListener(PUBLIC_CALENDAR_EVENT,refresh)
-    window.addEventListener('storage',onStorage)
-    return()=>{window.removeEventListener(PUBLIC_CALENDAR_EVENT,refresh);window.removeEventListener('storage',onStorage)}
-  },[])
-  const saveTodos=(change:(old:Todo[])=>Todo[])=>{
-    try{setTodos(updatePublicCalendar(change));setError('');return true}
-    catch(e){setError('待办未保存：'+String((e as Error).message||e));return false}
-  }
-  return <div className="qj-phone-calendar">
-    <MiniCalendar todos={todos} error={error} onOpen={()=>{refresh();setPanel(true)}}/>
-    {panel&&<PaperPanel title="小日历" onClose={()=>setPanel(false)}>{error
-      ? <div><p role="alert">小日历读不到（不是没有待办）：{error}。原文保留，没有被覆盖。</p>
-          <button type="button" className="qj-action" onClick={()=>refresh()}>重试读取</button></div>
-      : <CircleCalendar todos={todos} save={saveTodos}/>}</PaperPanel>}
-    <div className="mini-public-apps">{publicApps}</div>
-  </div>
 }
 
 const replyModes=[

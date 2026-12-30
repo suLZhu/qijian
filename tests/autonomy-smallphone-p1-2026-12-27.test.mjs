@@ -245,12 +245,11 @@ test('P1-7 无罐糖看得见：unjarred 口径与计数对账', () => {
   assert.match(tsx, /liveJars\.length===0&&liveCandies\.length===0/)
 })
 
-test('P1-8 公共日历读坏：迷你日历露读不到，点开可重试', () => {
-  const tsx = readFileSync(new URL('../src/CompanionCircle.tsx', import.meta.url), 'utf8')
-  assert.match(tsx, /日历读不到，点开重试/)
-  assert.match(tsx, /<MiniCalendar todos=\{todos\} error=\{error\}/)
+test('P1-8 公共日历读坏：一周带露读不到，点开可重试（2026-12-30 换一周带）', () => {
+  const tsx = readFileSync(new URL('../src/HomeLife.tsx', import.meta.url), 'utf8')
+  assert.match(tsx, /今日待办·读不到/)
+  assert.match(tsx, /小日历读不到（不是没有待办）/)
   assert.match(tsx, /重试读取/)
-  assert.doesNotMatch(tsx, /error\?'日历读不到[^']*':'今日待办 · 暂无'/)
 })
 
 test('P1-9 摘入口后更新不长回来，create/move_item(refId) 才挂', () => {

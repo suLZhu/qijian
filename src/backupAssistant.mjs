@@ -349,6 +349,10 @@ export function mergeAssistantChatRestore(storage, incoming, id, completeChat) {
       // 按助手恢复同为合并语义（P1-9）：逐条并集、本地较新胜，
       // 不拿旧包整份盖掉备份后新建的技能/通话记录/语音开关。
       merged[key]=mergeBackupBoundaryValue(key,currentComponent(storage,key),value)
+    }else if(key==='ai-home.homeLife.v1'){
+      // 冰箱贴/邮局/收藏柜是三人共享键，不进按助手导出；旧/手改包
+      // 带了也只逐条并集，绝不整份盖掉另外两人的便签信件物品。
+      merged[key]=mergeBackupBoundaryValue(key,currentComponent(storage,key),value)
     }else if(key==='ai-home.tokenLedger.v1'){
       // 累计账只增不减：与本机账合并，不拿按助手包盖掉另一位。
       merged[key]=mergeTokenLedgerValues(currentComponent(storage,key),value)

@@ -270,7 +270,7 @@ for (const key of [
   'ai-home.worldbook', 'ai-home.local.proactive', 'ai-home.contextLimits',
   'ai-home.local.state', 'ai-home.local.keys', 'ai-home.local.mcpBindings',
   'ai-home.miniPhone.v1', 'ai-home.study.v1',
-  'ai-home.candy.v1', 'ai-home.chatDisplay', 'ai-home.chatInjectionByAssistant',
+  'ai-home.candy.v1', 'ai-home.homeLife.v1', 'ai-home.chatDisplay', 'ai-home.chatInjectionByAssistant',
   'qijian.notification.preferences.v1', 'ai-home.douyin.auth',
 ]) KNOWN_KEY_SHAPES[key] = plainObject
 for (const key of ['ai-home.defaultModel', 'ai-home.timeZone', 'ai-home.roomName'])

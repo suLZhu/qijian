@@ -1,8 +1,8 @@
 import type {GameReply} from './gameModuleTypes'
 import {useFailureNotice} from './useFailureNotice'
 import {GameHouse,type FishChat,type FishConversation} from './GameHouse'
-import {QjChevron,IconArchive,IconBook,IconCalendar,IconChat,IconClock,IconFolder,IconGamepad,IconHeart,IconMoon,IconMusic,IconPhone,IconPhoto,IconSun} from './icons'
-import {cloneElement,isValidElement,useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactElement,type ReactNode} from 'react'
+import {QjChevron,IconArchive,IconBook,IconCalendar,IconChat,IconClock,IconFolder,IconGamepad,IconHeart,IconMail,IconMoon,IconMusic,IconPhone,IconPhoto,IconSun} from './icons'
+import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {importPhoneLayout,serializePhoneLayoutForStorage,phoneLayoutKey,type WidgetItem} from './phoneGrid.mjs'
 import {changePhoneWidget,type PhoneWidgetRequest} from './phoneWidgetIdentity.mjs'
@@ -23,6 +23,8 @@ import {CoreadRoom,StudyRoom} from './StudyRoom'
 import {CandyCabinet,CandyCabinetWidget,type CandyChatTarget} from './CandyCabinet'
 import {RelayBalanceWidget} from './RelayBalanceWidget'
 import {PhoneObjectIcon} from './PhoneObjectIcon'
+import {CollectionCabinet,FridgeWall,PostOffice,PublicHomeTop} from './HomeLife'
+import {HOME_LIFE_KEY,HOME_LIFE_UPDATED,normalizeHomeLifeState,postDotCount} from './homeLife.mjs'
 
 export const PHONE_LAYOUT_UPDATED='qijian:phone-layout-updated'
 export function readPhoneLayout(person:string){
@@ -88,7 +90,7 @@ const publicDreamApp=publicAppsList[3]
 const dockApps=[['album','相册',IconPhoto]] as const
 export type PhoneBuiltin=(typeof publicAppsList)[number][0]|(typeof dockApps)[number][0]
 export type PhoneSwitchInfo={owner:string;mode:'space'|'actor';inRoom:boolean}
-export type OpenPhoneApp={owner:string;id:string;title:string;builtin?:'sugar-jar'|'study'|'coread'|'candy'|'game-house'}
+export type OpenPhoneApp={owner:string;id:string;title:string;builtin?:'sugar-jar'|'study'|'coread'|'candy'|'game-house'|'fridge'|'post'|'cabinet'}
 type DesktopAssistant={id:string;name:string}
 type DesktopApp=OpenPhoneApp&{key:string;ownerName:string;item:WidgetItem}
 function listDesktopApps(assistants:DesktopAssistant[]){
@@ -305,8 +307,8 @@ function themedWidgetIcon(title:string){
   if(/文件|清单/.test(title))return IconFolder
   return IconGamepad
 }
-export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopTop,detailIcons=false,sugarOwner,onSwitchInfo,onOpenCandyChat,candyMessageExists,userName,fishConversations={},fishActiveIds={},onOpenFishChat,fishMessageExists,onGameReply}:{
-  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin,owner?:string)=>void;onSelect:(app:OpenPhoneApp|null)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode;detailIcons?:boolean;sugarOwner?:string;onSwitchInfo?:(info:PhoneSwitchInfo|null)=>void;onOpenCandyChat?:(target:CandyChatTarget)=>void;candyMessageExists?:(target:CandyChatTarget)=>boolean;userName?:string;fishConversations?:Record<string,FishConversation[]>;fishActiveIds?:Record<string,string>;onOpenFishChat?:(chat:FishChat)=>void;fishMessageExists?:(chat:FishChat)=>boolean;onGameReply?:GameReply
+export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,detailIcons=false,sugarOwner,onSwitchInfo,onOpenCandyChat,candyMessageExists,userName,fishConversations={},fishActiveIds={},onOpenFishChat,fishMessageExists,onGameReply}:{
+  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin,owner?:string)=>void;onSelect:(app:OpenPhoneApp|null)=>void;onEvent?:WidgetBridge;detailIcons?:boolean;sugarOwner?:string;onSwitchInfo?:(info:PhoneSwitchInfo|null)=>void;onOpenCandyChat?:(target:CandyChatTarget)=>void;candyMessageExists?:(target:CandyChatTarget)=>boolean;userName?:string;fishConversations?:Record<string,FishConversation[]>;fishActiveIds?:Record<string,string>;onOpenFishChat?:(chat:FishChat)=>void;fishMessageExists?:(chat:FishChat)=>boolean;onGameReply?:GameReply
 }){
   const [,refresh]=useState(0)
   const [error,setError]=useFailureNotice('小手机')
@@ -335,6 +337,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
       setMini(defaultResetRef.current&&!manualSpaceRef.current&&!selectedRef.current&&state.activeSpaceId!=='public'&&!state.broken?enterSpace(state,'public'):state)}
     window.addEventListener(PHONE_LAYOUT_UPDATED,update)
     window.addEventListener(MINI_PHONE_UPDATED,update)
+    window.addEventListener(HOME_LIFE_UPDATED,update)
     window.addEventListener('storage',update)
     const writeError=(event:Event)=>{setError(String((event as CustomEvent).detail||'桌面保存失败'));update()}
     window.addEventListener('qijian:mini-phone-error',writeError)
@@ -355,7 +358,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     attemptWarmup();resetToPublic()
     return()=>{disposed=true;if(retryTimer)clearTimeout(retryTimer)
       window.removeEventListener(PHONE_LAYOUT_UPDATED,update)
-      window.removeEventListener(MINI_PHONE_UPDATED,update);window.removeEventListener('storage',update);window.removeEventListener('qijian:mini-phone-error',writeError)}
+      window.removeEventListener(MINI_PHONE_UPDATED,update);window.removeEventListener(HOME_LIFE_UPDATED,update);window.removeEventListener('storage',update);window.removeEventListener('qijian:mini-phone-error',writeError)}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[assistantsKey])
   const apps=listDesktopApps(assistants)
@@ -477,6 +480,9 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
       if(action.target==='study'){onSelect({owner,id:'study',title:item.props.label||'书房',builtin:'study'});return}
       if(action.target==='coread'){onSelect({owner,id:'coread',title:item.props.label||'共读小屋',builtin:'coread'});return}
       if(action.target==='candy'){onSelect({owner,id:'candy',title:item.props.label||'糖果柜',builtin:'candy'});return}
+      if(action.target==='fridge'){onSelect({owner:'',id:'fridge',title:item.props.label||'冰箱贴',builtin:'fridge'});return}
+      if(action.target==='post'){onSelect({owner:'',id:'post',title:item.props.label||'栖间邮局',builtin:'post'});return}
+      if(action.target==='cabinet'){onSelect({owner:'',id:'cabinet',title:item.props.label||'收藏柜',builtin:'cabinet'});return}
       open(action.target as PhoneBuiltin,owner);return
     }
     if(action.kind==='app'){openAppItem(action.target,item.props.label);return}
@@ -626,7 +632,20 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
   const publicGames=<button type="button" className="mini-public-app" aria-label="游戏屋" onClick={()=>onSelect({owner:'',id:'game-house',title:'游戏屋',builtin:'game-house'})}>
     <span className="mini-public-app-icon" aria-hidden="true"><PhoneObjectIcon kind="game-house"><IconGamepad size={22}/></PhoneObjectIcon></span><span className="mini-public-app-name">游戏屋</span></button>
   const sharedApps=apps.filter(app=>desktopPlayers(localStorage,app.owner,app.id,available).length>1)
-  const publicApps=<>{publicSugar}{publicCoread}{publicAppButton(publicDreamApp)}{publicGames}{sharedApps.map(app=><button type="button" key={app.key} className="mini-public-app" aria-label={app.title+'（'+app.ownerName+'共享）'}
+  // 公共页第二行：栖间邮局、收藏柜，第三位空着不摆占位（共享应用
+  // 在其后）。邮局有信到日子图标亮小圆点，不弹窗不催已读。
+  const postDot=(()=>{try{const {state,broken}=normalizeHomeLifeState(readHeavyLocal(HOME_LIFE_KEY))
+    return broken?0:postDotCount(state,'user')}catch{return 0}})()
+  const publicPost=<button type="button" className="mini-public-app" aria-label="栖间邮局"
+    onClick={()=>onSelect({owner:'',id:'post',title:'栖间邮局',builtin:'post'})}>
+    <span className="mini-public-app-icon" aria-hidden="true"><PhoneObjectIcon kind="post"><IconMail size={22}/></PhoneObjectIcon></span>
+    {postDot>0&&<i className="qj-post-dot" aria-label="有信到了"/>}
+    <span className="mini-public-app-name">栖间邮局</span></button>
+  const publicCabinet=<button type="button" className="mini-public-app" aria-label="收藏柜"
+    onClick={()=>onSelect({owner:'',id:'cabinet',title:'收藏柜',builtin:'cabinet'})}>
+    <span className="mini-public-app-icon" aria-hidden="true"><PhoneObjectIcon kind="cabinet"><IconArchive size={22}/></PhoneObjectIcon></span>
+    <span className="mini-public-app-name">收藏柜</span></button>
+  const publicApps=<>{publicSugar}{publicCoread}{publicAppButton(publicDreamApp)}{publicGames}{publicPost}{publicCabinet}{sharedApps.map(app=><button type="button" key={app.key} className="mini-public-app" aria-label={app.title+'（'+app.ownerName+'共享）'}
     onClick={()=>{setChoice(null);onSelect({owner:app.owner,id:app.id,title:app.title})}}>
     <span className="mini-public-app-icon" aria-hidden="true"><IconGamepad size={22}/></span><span className="mini-public-app-name">{app.title}</span><small className="phone-app-owner">{app.ownerName}共享</small>
   </button>)}</>
@@ -667,6 +686,9 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
         : selected?.builtin==='coread'?<CoreadRoom assistants={assistants} userName={userName}/>
         : selected?.builtin==='game-house'?<GameHouse assistants={assistants} conversations={fishConversations} activeIds={fishActiveIds} onOpenChat={onOpenFishChat||(()=>{})} messageExists={fishMessageExists} onReply={onGameReply}/>
         : selected?.builtin==='candy'?<CandyCabinet key={selected.owner} owner={selected.owner} assistants={assistants} onOpenChat={onOpenCandyChat} messageExists={candyMessageExists} userName={userName}/>
+        : selected?.builtin==='fridge'?<FridgeWall assistants={assistants} userName={userName||''}/>
+        : selected?.builtin==='post'?<PostOffice assistants={assistants} userName={userName||''}/>
+        : selected?.builtin==='cabinet'?<CollectionCabinet assistants={assistants} userName={userName||''}/>
         : selected ? active?<div className="phone-open-widget" key={active.key}>
           <div className="phone-widget-audience">
             <small>{players.length>1?names.get(actor||'')+'在玩（顶栏切换）':active.ownerName+'的应用'}</small>
@@ -679,9 +701,8 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
         : space.id==='public' ? <>
           <div ref={launcherScroll} className="phone-launcher-scroll mini-space-scroll"
             onScroll={event=>{scrollTops.current[mini.activeSpaceId]=event.currentTarget.scrollTop}}>
-            {isValidElement(desktopTop)
-              ? cloneElement(desktopTop as ReactElement<{publicApps?:ReactNode}>,{publicApps})
-              : <>{desktopTop}<div className="mini-public-apps">{publicApps}</div></>}
+            <PublicHomeTop assistants={assistants} userName={userName||''} publicApps={publicApps}
+              onOpenFridge={()=>onSelect({owner:'',id:'fridge',title:'冰箱贴',builtin:'fridge'})}/>
           </div>
           {publicDock}
         </> : <>

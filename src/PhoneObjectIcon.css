@@ -19,3 +19,5 @@
 .phone-object-icon[data-object="study"]{--phone-object-art:url('./assets/phone-objects/study.svg')}
 
 .phone-object-icon[data-object="game-house"]{--phone-object-art:url('./assets/phone-objects/game-house.svg')}
+.phone-object-icon[data-object="post"]{--phone-object-art:url('./assets/phone-objects/post.svg')}
+.phone-object-icon[data-object="cabinet"]{--phone-object-art:url('./assets/phone-objects/cabinet.svg')}

@@ -89,7 +89,7 @@ export const BACKUP_KINDS = [
   // 记忆分类带旧键：未迁移完的旧中期/画像/条目/销毁指纹不能因只备
   // core 而丢；恢复侧 transformLegacyRestore 改道 core，旧键不落回。
   { id: 'memory', label: '记忆', prefix: '记忆', desc: '所选助手的记忆（core 唯一源，含候选与归档）、身份卡与相册索引（照片在图片池）', keys: ['ai-home.identityCard', 'ai-home.identityMigrated', 'ai-home.local.memoryRecords', 'ai-home.memoryEntries', 'ai-home.memory'], keyPrefixes: ['ai-home.memoryCore.', 'ai-home.memoryCoreMigrated.v2.', 'ai-home.nightDream.', 'ai-home.midTermMemory.', 'ai-home.profileTraits.', 'ai-home.destroyedIntercept.'], serverMemory: true },
-  { id: 'chat', label: '聊天记录', prefix: '聊天', desc: '所选助手的会话与消息文字、群聊、糖罐/记事本/游戏存档、Token 与中转账本（面板令牌不进包）；图片语音在图片池', keys: ['ai-home.conversations', 'ai-home.messages', 'ai-home.activeConversationIds', 'ai-home.candy.v1', 'ai-home.chatNotebook.v1', 'ai-home.drawer.conversationPins', 'ai-home.chatDrafts', 'ai-home.imageStickers', 'ai-home.study.v1', 'ai-home.miniPhone.v1', 'ai-home.workflows.v1', 'ai-home.tokenLedger.v1', 'ai-home.usagePricing', 'ai-home.modelPricing', 'ai-home.relayLedger.v1', 'ai-home.relayMonitor.v1', 'ai-home.backgroundBudget.v1', FISH_KEY, FISH_PENDING_KEY, TRAVEL_KEY, QUESTIONS_KEY, SNACKS_KEY], keyPrefixes: ['ai-home.companionCircle.chat.v1.', 'ai-home.companionCircle.reply.v1.', 'ai-home.sugarJar.v1.', 'ai-home.phoneLayout.', 'ai-home.mediaUsage.'] },
+  { id: 'chat', label: '聊天记录', prefix: '聊天', desc: '所选助手的会话与消息文字、群聊、糖罐/记事本/游戏存档、Token 与中转账本（面板令牌不进包）；图片语音在图片池', keys: ['ai-home.conversations', 'ai-home.messages', 'ai-home.activeConversationIds', 'ai-home.candy.v1', 'ai-home.homeLife.v1', 'ai-home.chatNotebook.v1', 'ai-home.drawer.conversationPins', 'ai-home.chatDrafts', 'ai-home.imageStickers', 'ai-home.study.v1', 'ai-home.miniPhone.v1', 'ai-home.workflows.v1', 'ai-home.tokenLedger.v1', 'ai-home.usagePricing', 'ai-home.modelPricing', 'ai-home.relayLedger.v1', 'ai-home.relayMonitor.v1', 'ai-home.backgroundBudget.v1', FISH_KEY, FISH_PENDING_KEY, TRAVEL_KEY, QUESTIONS_KEY, SNACKS_KEY], keyPrefixes: ['ai-home.companionCircle.chat.v1.', 'ai-home.companionCircle.reply.v1.', 'ai-home.sugarJar.v1.', 'ai-home.phoneLayout.', 'ai-home.mediaUsage.'] },
   { id: 'world', label: '世界书', prefix: '世界书', desc: '已停用新备份（不备世界书，换手机重填）；旧文件可恢复', keys: ['ai-home.worldEntries', 'ai-home.worldbook'], exportDisabled: true },
   { id: 'mcp', label: 'MCP', prefix: 'MCP', desc: '已停用新备份（不备 MCP，换手机重填）；旧文件可恢复（不含 Token）', keys: ['ai-home.local.mcp', 'ai-home.local.mcpBindings'], serverMcp: true, exportDisabled: true },
   { id: 'full', label: '聊天+记忆', prefix: '整体', desc: '聊天文字 + 记忆 + 账本 + 名册/相册索引 + 设置小件（工具/通知开关、定位城市）；图片语音在图片池，模型/世界书/主题包不备', all: true, serverMemory: true },
@@ -209,6 +209,7 @@ const CORE_RESTORE_KEYS = {
   'ai-home.miniPhone.v1': isPlainObject,
   'ai-home.study.v1': isPlainObject,
   'ai-home.candy.v1': isPlainObject,
+  'ai-home.homeLife.v1': isPlainObject,
   [FISH_KEY]: validFishState,
   [FISH_PENDING_KEY]: validFishPending,
   [TRAVEL_KEY]: validTravelState,

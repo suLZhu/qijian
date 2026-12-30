@@ -16,6 +16,7 @@
 // 拍板）：Token 累计账、media 用量、唯一价格源、中转账本配置
 //（面板令牌抹掉）、旧中转记录、后台软上限都是小件，换机账不断；
 // 恢复时账本与本机合并只增不减。草稿随聊天文字走。
+import { mergeHomeLifeValues } from './homeLife.mjs'
 export const SLIM_BACKUP_VERSION = 1
 export const POOL_DIR_LABEL = '下载/栖间/图片/'
 export const POOL_REF_PREFIX = 'qijian-pool://'
@@ -23,7 +24,7 @@ export const POOL_REF_PREFIX = 'qijian-pool://'
 const CHAT_KEYS = new Set([
   'ai-home.conversations', 'ai-home.messages', 'ai-home.activeConversationIds',
   'ai-home.chatNotebook.v1', 'ai-home.drawer.conversationPins', 'ai-home.chatDrafts',
-  'ai-home.candy.v1', 'ai-home.imageStickers',
+  'ai-home.candy.v1', 'ai-home.homeLife.v1', 'ai-home.imageStickers',
   'ai-home.fishpond.v1', 'ai-home.fishpond.pending.v1',
   'ai-home.gameTravel.v1', 'ai-home.gameQuestions.v1', 'ai-home.gameSnacks.v1',
   'ai-home.study.v1', 'ai-home.miniPhone.v1', 'ai-home.workflows.v1',
@@ -157,10 +158,13 @@ export function mergeBackupVoiceReplyValues(currentRaw, incomingRaw) {
 }
 export const isBackupBoundaryMergeKey = key => typeof key === 'string'
   && (key.startsWith('ai-home.skills.') || key.startsWith('ai-home.phoneCalls.v1.')
-    || key.startsWith('ai-home.chat.voiceReplies.'))
+    || key.startsWith('ai-home.chat.voiceReplies.') || key === 'ai-home.homeLife.v1')
 export function mergeBackupBoundaryValue(key, currentRaw, incomingRaw) {
   if (key.startsWith('ai-home.skills.')) return mergeBackupSkillValues(currentRaw, incomingRaw)
   if (key.startsWith('ai-home.phoneCalls.v1.')) return mergeBackupPhoneCallValues(currentRaw, incomingRaw)
+  // 冰箱贴/邮局/收藏柜合并恢复逐条并集（便签/信/物品按 id，较新胜，
+  // 墓碑防彻底删除的被旧包带回），备份后新贴的不被旧包整份盖掉。
+  if (key === 'ai-home.homeLife.v1') return mergeHomeLifeValues(currentRaw, incomingRaw)
   return mergeBackupVoiceReplyValues(currentRaw, incomingRaw)
 }
 

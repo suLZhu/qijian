@@ -36,10 +36,13 @@ test('tabs portal to shell above quick handle, keeping theme vars',()=>{
   assert.match(desktop,/data-folder-open=\{openFolder&&!selected/)
 })
 
-test('public calendar and games are plain broken-box cards',()=>{
+test('public page is fridge window plus week band (2026-12-30)',()=>{
+  const home=css('HomeLife.css')
+  assert.match(home,/\.qj-fridge-window\{/)
+  assert.match(home,/\.qj-week-band\{/)
+  assert.match(home,/\.qj-week-month-num\{font-size:30px/)
   const circle=css('CompanionCircle.css')
-  assert.match(circle,/\.phone-space \.qj-phone-calendar button\.qj-circle-mini-calendar\{border:none!important;border-radius:2px;background-color:transparent;box-shadow:none!important/)
-  assert.doesNotMatch(circle,/\.qj-phone-calendar \.qj-circle-game\{[^}]*justify-self:end/)
+  assert.doesNotMatch(circle,/qj-circle-mini-calendar/)
 })
 
 test('content keeps 24-30px right clearance for the narrower tabs in every space',()=>{
@@ -77,7 +80,7 @@ test('2026-12-23 小手机布局：默认公共页、四项公共底栏、书房
   assert.match(desktop,/manualSpaceRef/)
   // 公共页：网格糖罐/共读/夜梦/游戏屋，最下面纯图标底栏聊天/通话/记忆/中转账本
   assert.match(desktop,/publicAppsList/)
-  assert.match(desktop,/publicApps=<>\{publicSugar\}\{publicCoread\}\{publicAppButton\(publicDreamApp\)\}\{publicGames\}\{sharedApps.map/)
+  assert.match(desktop,/publicApps=<>{publicSugar}{publicCoread}{publicAppButton\(publicDreamApp\)}{publicGames}{publicPost}{publicCabinet}{sharedApps\.map/)
   assert.match(desktop,/publicDock=<nav className="phone-launcher-dock" aria-label="公共页固定应用"/)
   assert.match(desktop,/<RelayBalanceWidget dock assistants=\{assistants\} conversationsByAssistant=\{fishConversations\|\|\{\}\}\/>/)
   assert.doesNotMatch(src('CompanionCircle.tsx'),/小游戏与自主足迹/)

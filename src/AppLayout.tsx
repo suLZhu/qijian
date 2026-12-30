@@ -12,7 +12,7 @@ import {latestRegeneratableMessageId} from './messageOps.mjs'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './themePack.mjs'
 import {ENABLE_THEME_SKINS} from './plainBase'
-import {CompanionCircle,PhoneCalendar,type CircleReply} from './CompanionCircle'
+import {CompanionCircle,type CircleReply} from './CompanionCircle'
 import {WindowHome} from './WindowHome'
 import {PaperFooterPrint} from './PaperHeaderPrint'
 import {AppTopBar,type AppTopBarActions} from './AppTopBar'
@@ -71,6 +71,8 @@ import {FrozenChatPage,type FrozenPageData} from './FrozenChatPage'
 import {makeQuote,planFavoriteCards,type ChatQuote} from './chatQuote.mjs'
 import {saveUserFavorite,readUserFavorites} from './sugarJar.mjs'
 import {type ChatSearchHit} from './chatSearch.mjs'
+import {HOME_LIFE_KEY,normalizeHomeLifeState,searchHomeLife,settleHomeLife} from './homeLife.mjs'
+import {readHeavyLocal} from './idbStateStore.mjs'
 import {searchUserHistoryInWorker,releaseUserHistoryIndex} from './historyWorkerClient.mjs'
 import {stripTagletCards} from './tagletCards.mjs'
 
@@ -1150,7 +1152,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}
         <PaperFooterPrint slot={paperSlot}/>
-        <PhoneDesktop userName={props.userName} sugarOwner={person} onSwitchInfo={setPhoneSwitchInfo} detailIcons={Boolean(sceneTheme)} desktopTop={<PhoneCalendar/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}
+        <PhoneDesktop userName={props.userName} sugarOwner={person} onSwitchInfo={setPhoneSwitchInfo} detailIcons={Boolean(sceneTheme)} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}
           onGameReply={props.onGameReply} fishConversations={data.conversations} fishActiveIds={data.activeIds}
           fishMessageExists={target=>target.conversationId.startsWith('circle:')?!!readCircleConversation(data.assistants)?.messages.some((m:any)=>m.id===target.messageId)||hasFrozenGroupMessage(target.conversationId,target.messageId||''):!!(data.conversations[target.owner]||[]).find(c=>c.id===target.conversationId)?.messages.some(m=>m.id===target.messageId)||hasFrozenChatMessage(target.owner,target.conversationId,target.messageId||'')}
           onOpenFishChat={target=>{
@@ -1266,7 +1268,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {(view==='chat'||view==='circle-chat')&&searchOpen&&<div className="qj-chat-search assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="搜历史">
       <header><strong>搜历史</strong><button type="button" className="qj-icon" aria-label="关闭搜索" onClick={()=>setChatPanel(current=>current==='search'?null:current)}><IconClose size={16}/></button></header>
       <input autoFocus value={searchQuery} onChange={e=>setSearchQuery(e.target.value)}
-        placeholder="搜私聊、群聊和收藏里的话…" aria-label="搜索关键词"/>
+        placeholder="搜聊天、收藏、便签、信和物品…" aria-label="搜索关键词"/>
       {searchQuery.trim()&&!searchResult&&<small role="status">{searchError||'正在检索历史…'}</small>}
       {searchQuery.trim()&&searchResult&&<>
         <small role="status">{searchResult.total?('找到 '+searchResult.total+' 条'+(searchResult.truncated?'，先显示最近 '+searchResult.hits.length+' 条':'')):'没有找到'}</small>
@@ -1276,6 +1278,28 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             <i>{hit.snippet}</i>
           </button></li>)}</ul>
       </>}
+      {searchQuery.trim()&&(()=>{const {state,broken}=normalizeHomeLifeState(readHeavyLocal(HOME_LIFE_KEY))
+        if(broken)return null
+        settleHomeLife(state)
+        const found=searchHomeLife(state,'user',searchQuery)
+        const rows=[
+          ...found.notes.map(row=>({key:'note'+row.id,builtin:'fridge' as const,title:'冰箱贴',
+            head:row.authorName,sub:row.archivedAt?'已揭下抽屉':'墙上便签',
+            snippet:row.text||row.sticker||'（图片便签）'})),
+          ...found.letters.map(row=>({key:'letter'+row.id,builtin:'post' as const,title:'栖间邮局',
+            head:row.fromName+' → '+row.toName,sub:row.status==='draft'?'未寄出抽屉':'信件',
+            snippet:row.title||row.body.slice(0,80)})),
+          ...found.items.map(row=>({key:'item'+row.id,builtin:'cabinet' as const,title:'收藏柜',
+            head:row.name,sub:row.creatorName+'做的',snippet:row.description||row.note})),
+        ]
+        if(!rows.length)return null
+        return <><small role="status">冰箱贴/邮局/收藏柜里找到 {rows.length} 条</small>
+          <ul>{rows.map(row=><li key={row.key}>
+            <button type="button" onClick={()=>{setChatPanel(null)
+              setPhoneApp({owner:'',id:row.builtin,title:row.title,builtin:row.builtin});go('phone')}}>
+              <span><b>{row.head}</b><small>{row.title} · {row.sub}</small></span>
+              <i>{row.snippet}</i>
+            </button></li>)}</ul></>})()}
     </div>}
     {view==='chat'&&selection?.scope!==scope&&voiceScope===scope&&activeConversation?.id&&props.onSendVoice&&<ComposerVoiceRecorder key={scope} stopSignal={voiceStopSignal}
       onClose={()=>setChatPanel(current=>current==='voice'?null:current)} sending={props.sending}

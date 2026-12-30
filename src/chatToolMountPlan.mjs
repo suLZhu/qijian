@@ -51,6 +51,7 @@ const groups=[
   ['study',/书房|共读|书架|批注|书评|读书笔记|上架|继续读|读.{0,4}章|日记|灵感|草稿|愿望清单|\b(?:study room|coread|bookshelf|annotation)\b/i],
   ['sugar',/糖罐|代码收藏|代码.{0,12}糖罐|糖罐.{0,12}(?:代码|源码)|源码.{0,12}糖罐|sugar jar/i],
   ['candy',/糖果柜|糖罐|收藏.{0,6}糖|做成糖|摸一颗糖|糖纸|\b(?:candy cabinet|candy jar)\b/i],
+  ['home',/冰箱贴|便签墙|贴.{0,4}便签|邮局|寄信|写信|未来信|明信片|包裹|收藏柜|送.{0,4}(?:礼物|物品)|物品|纪念品|\b(?:fridge notes?|post office|collection cabinet)\b/i],
   ['album',/相册|相册|存.{0,4}(?:图|照片)|收藏.{0,4}(?:图|照片)|照片.{0,4}(?:存|收藏|留)|\b(?:private album|photo album)\b/i],
 ]
 const hints=raw=>String(raw??'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').slice(0,5000)
@@ -72,6 +73,7 @@ function builtin(name){
   if(name==='sugar_jar')return 'sugar'
   if(name.startsWith('candy_'))return 'candy'
   if(name==='private_album')return 'album'
+  if(['fridge_notes','post_office','collection_cabinet'].includes(name))return 'home'
   if(name==='schedule_incoming_call'||name==='incoming_call')return 'workflow'
   if(name.startsWith('builtin_game_'))return 'game'
   if(name==='public_calendar')return 'calendar'
