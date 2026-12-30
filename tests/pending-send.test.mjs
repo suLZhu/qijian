@@ -142,12 +142,27 @@ test('两端协同：生成报错 pending 保留为 needs_review，不自动发'
 })
 
 
-test('用户消息持久化后移除对应待发送，失败前和其他会话不误删', async () => {
+test('存量清理只认真回复：气泡上屏不算已接，失败占位不算已答', async () => {
   const {clearAcceptedPending} = await import('../src/pendingSend.mjs')
   const item = makePending('下一条', [], {...A, id:'sent', now:1})
   const waiting = markNeedsReview(setPending({}, item), 'a', 'c1')
   const wrong = {a:[{id:'c2',messages:[{id:'pending-user-sent',role:'user',content:'下一条'}]}]}
   assert.equal(clearAcceptedPending(waiting, wrong), waiting)
-  const saved = {a:[{id:'c1',messages:[{id:'pending-user-sent',role:'user',content:'下一条'}]}]}
-  assert.deepEqual(clearAcceptedPending(waiting,saved), {})
+  // 迁移补气泡后还没被接：等待确认保留，不静默丢
+  const bubbleOnly = {a:[{id:'c1',messages:[{id:'pending-user-sent',role:'user',content:'下一条'}]}]}
+  assert.equal(clearAcceptedPending(waiting,bubbleOnly), waiting)
+  // 旧 flush 失败留下的失败占位：仍保留等待确认
+  const failed = {a:[{id:'c1',messages:[
+    {id:'pending-user-sent',role:'user',content:'下一条'},
+    {id:'r1',role:'assistant',content:'（回复未完成，可点继续生成或重新生成。）'}]}]}
+  assert.equal(clearAcceptedPending(waiting,failed), waiting)
+  const partial = {a:[{id:'c1',messages:[
+    {id:'pending-user-sent',role:'user',content:'下一条'},
+    {id:'r1',role:'assistant',content:'说了一半',incomplete:true}]}]}
+  assert.equal(clearAcceptedPending(waiting,partial), waiting)
+  // 真被接住并回复过：清掉，不重发、不堵队头
+  const answered = {a:[{id:'c1',messages:[
+    {id:'pending-user-sent',role:'user',content:'下一条'},
+    {id:'r1',role:'assistant',content:'接住了'}]}]}
+  assert.deepEqual(clearAcceptedPending(waiting,answered), {})
 })

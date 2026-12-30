@@ -41,5 +41,5 @@ export function recoverPending(raw: unknown): PendingItem | null
 export function loadPendingSends(storage: { getItem(k: string): string | null } | null | undefined): PendingStore
 export function savePendingSends(storage: { setItem(k: string, v: string): void } | null | undefined, store: PendingStore | null | undefined): PendingStore
 
-export function clearAcceptedPending(store: PendingStore, conversations: Record<string, {id: string; messages?: Array<{id?: string; role: string; content: string}>}[]>): PendingStore
+export function clearAcceptedPending(store: PendingStore, conversations: Record<string, {id: string; messages?: Array<{id?: string; role: string; content: string; incomplete?: boolean; nonFactual?: boolean; attachments?: unknown[]}>}[]>): PendingStore
 export declare const validPendingShape: (value: unknown) => boolean

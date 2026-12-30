@@ -333,7 +333,11 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   function toggleSelected(id:string){
     setSelected(old=>old?.includes(id)?old.filter(value=>value!==id):[...(old||[]),id])
   }
-  async function removeMessages(ids:string[]){
+  async function removeMessages(allIds:string[]){
+    // 正在被接住的排队气泡不可删/撤回（多选绕过气泡菜单也拦）。
+    const runningIds=new Set(queueRef.current.filter(job=>job.status==='running').map(job=>job.userMessageId))
+    const ids=allIds.filter(id=>!runningIds.has(id))
+    if(ids.length!==allIds.length)setGroupError('正在被接住的排队消息不能删除，等这一轮回完再删。')
     if(!ids.length||deleteBusy.current)return
     deleteBusy.current=true
     try{
@@ -354,9 +358,12 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
           return
         }
         setSelected(null)
-        // 排队任务随已确认落盘的用户消息删除一并撤下。
-        if(queueRef.current.some(job=>ids.includes(job.userMessageId)&&job.status!=='running'))
+        // 排队任务随已确认落盘的用户消息删除一并撤下；撤掉堵队头
+        // 的等待确认后，后面 pending 续上触发不卡死。
+        if(queueRef.current.some(job=>ids.includes(job.userMessageId)&&job.status!=='running')){
           persistQueue(queueRef.current.filter(job=>job.status==='running'||!ids.includes(job.userMessageId)))
+          if(!groupRunning.current&&!request.current)schedulePump()
+        }
         // Shared physical DELETE checks both private/group references again
         // after the transaction is open. Only explicitly removed assets enter it.
         for(const asset of removed){
@@ -729,7 +736,9 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   }
   function persistQueue(jobs:CircleQueueJob[],durable=true){
     queueRef.current=jobs;setQueueJobs(jobs)
-    ;(globalThis as any).__qijianCircleQueued=jobs.filter(job=>job.status!=='running').length
+    // 只认马上会自动接的 pending；等待确认等他拍板，不堵自主生活。
+    ;(globalThis as any).__qijianCircleQueued=jobs.some(job=>job.status==='needs_review')
+      ?0:jobs.filter(job=>job.status==='pending').length
     if(!durable)return
     try{saveCircleQueue(localStorage,legacyGroupKey,jobs)}
     catch{setGroupError('排队任务未能落盘，刷新后可能丢失；当前回复不受影响。');recordUserNotice('群聊排队任务未能落盘，刷新后可能丢失。','连续发送')}
@@ -772,19 +781,22 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   }
   function enqueueGroupTurn(userMessage:CircleMessage,delivery:ReturnType<typeof circleReplyTargets>,fishRoundId:string|null=null){
     if(!delivery.targets.length)return
-    // 先等用户消息落盘再落排队任务：消息没落盘时任务只留在内存
-    // 照常回复，不写进落盘队列冒充可恢复（恢复会因找不到消息丢弃）。
-    void groupPersistRef.current.then(persisted=>{
-      const jobs=enqueueCircleJob(queueRef.current,{
-        id:userMessage.id,userMessageId:userMessage.id,
-        targetIds:delivery.targets.map(target=>target.id),
-        ...(fishRoundId?{fishRoundId}:{}),createdAt:Date.now(),
-      })
-      if(jobs!==queueRef.current)persistQueue(jobs,persisted)
-      // 生成中不打断，说完 pump 整批接住；空闲停手短间隔攒批触发。
-      if(groupRunning.current||request.current)pumpQueue()
-      else schedulePump()
+    // 同步进内存队列（气泡立刻标已排队、攒批计时从发送时刻算）：
+    // 等消息落盘才入队会让落盘慢时连发被拆成两轮。落盘队列等
+    // 用户消息落盘确认后再写，消息没落盘时任务不冒充可恢复
+    // （恢复会因找不到消息丢弃），内存里照常整批回复。
+    const jobs=enqueueCircleJob(queueRef.current,{
+      id:userMessage.id,userMessageId:userMessage.id,
+      targetIds:delivery.targets.map(target=>target.id),
+      ...(fishRoundId?{fishRoundId}:{}),createdAt:Date.now(),
     })
+    if(jobs!==queueRef.current)persistQueue(jobs,false)
+    void groupPersistRef.current.then(persisted=>{
+      if(persisted)persistQueue(queueRef.current)
+    })
+    // 生成中不打断，说完 pump 整批接住；空闲停手短间隔攒批触发。
+    if(groupRunning.current||request.current)pumpQueue()
+    else schedulePump()
   }
   // 恢复：pending 续跑，running 转待确认防重发，用户消息已删的丢弃。
   // 历史还没从 IDB 合并回来时先等，不拿空历史误判任务作废。
@@ -826,7 +838,11 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   }
   return <section className="qj-circle-chat" aria-label="聊天室">
     {messageEdit&&<MessageEditDialog key={messageEdit.id} initialText={messageEdit.text} onCancel={()=>setMessageEdit(null)}
-      onSave={text=>saveHistory(old=>old.map(row=>row.id===messageEdit.id?withNewMessageVersion(row,{text}):row))}/>}
+      onSave={text=>{
+        // 正在被接住的批次不可编辑（编辑框先开、批次后接也拦）。
+        if(queueRef.current.some(job=>job.userMessageId===messageEdit.id&&job.status==='running')){
+          setGroupError('这条正在被接住，不能编辑了。');return false}
+        return saveHistory(old=>old.map(row=>row.id===messageEdit.id?withNewMessageVersion(row,{text}):row))}}/>}
     {posterOpen&&selected&&<ChatPoster messages={messages.filter(row=>selected.includes(row.id)).map(row=>({
       role:row.authorId===null?'user':'assistant',authorName:row.authorId===null?userName||'我':row.authorName,content:row.text,
       stickerSources:row.authorId===null?libraryStickerSources:authorStickerSources.get(row.authorId),

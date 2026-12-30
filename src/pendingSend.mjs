@@ -55,6 +55,27 @@ export function pendingBubbleId(item) {
   return item?.bubbleId || ('pending-user-' + item?.id)
 }
 
+// 附件字节已落附件库（assetId 在）时队列只存引用：整份 dataUrl 进
+// localStorage 会让连发几张图就爆配额、落盘失败、重启整批丢失；
+// flush 时凭 assetId 取字节（visionPartForAttachment 同口径）。
+// 没 assetId 时 dataUrl 是唯一字节来源，必须保留。
+function normalizePendingAttachment(a) {
+  const stored = !!(a && a.assetId)
+  return {
+    name: a && a.name,
+    type: a && a.type,
+    size: a && a.size,
+    dataUrl: stored ? undefined : (a && a.dataUrl),
+    textContent: a && a.textContent,
+    preview: stored && typeof a.preview === 'string' && a.preview.startsWith('data:')
+      ? undefined : (a && a.preview),
+    assetId: a && a.assetId,
+    sticker: a && a.sticker,
+    voiceTranscript: a && a.voiceTranscript,
+    voiceRecognitionFailure: a && a.voiceRecognitionFailure,
+  }
+}
+
 export function makePending(text, attachments = [], opts = {}) {
   const { assistantId, conversationId, id = null, now = Date.now(), quote = null,
     bubbleId = null, bubbleShown = false } = opts
@@ -66,18 +87,7 @@ export function makePending(text, attachments = [], opts = {}) {
     assistantId,
     conversationId,
     text: String(text),
-    attachments: (attachments || []).map(a => ({
-      name: a.name,
-      type: a.type,
-      size: a.size,
-      dataUrl: a.dataUrl,
-      textContent: a.textContent,
-      preview: a.preview,
-      assetId: a.assetId,
-      sticker: a.sticker,
-      voiceTranscript: a.voiceTranscript,
-      voiceRecognitionFailure: a.voiceRecognitionFailure,
-    })),
+    attachments: (attachments || []).map(normalizePendingAttachment),
     ...(normalizeQuote(quote) ? { quote: normalizeQuote(quote) } : {}),
     status: 'pending',
     bubbleId: bubbleId || ('pending-user-' + itemId),
@@ -215,18 +225,7 @@ export function recoverPending(raw) {
     assistantId: raw.assistantId,
     conversationId: raw.conversationId,
     text: raw.text,
-    attachments: raw.attachments.map(a => ({
-      name: a && a.name,
-      type: a && a.type,
-      size: a && a.size,
-      dataUrl: a && a.dataUrl,
-      textContent: a && a.textContent,
-      preview: a && a.preview,
-      assetId: a && a.assetId,
-      sticker: a && a.sticker,
-      voiceTranscript: a && a.voiceTranscript,
-      voiceRecognitionFailure: a && a.voiceRecognitionFailure,
-    })),
+    attachments: raw.attachments.map(normalizePendingAttachment),
     ...(normalizeQuote(raw.quote) ? { quote: normalizeQuote(raw.quote) } : {}),
     status: raw.status,
     bubbleId: typeof raw.bubbleId === 'string' && raw.bubbleId ? raw.bubbleId : 'pending-user-' + raw.id,
@@ -255,20 +254,30 @@ export function savePendingSends(storage, store) {
   return sanitized
 }
 
-// Legacy cleanup only: an old-shape item whose bubble was inserted by the
-// flush itself (bubbleShown=false) and is durably in the conversation has
-// already been accepted; drop it so it is never resent. New continuous
-// items have their bubble on screen from enqueue time — their queue entry
-// is authoritative until the batch settles and must NOT be cleared here.
+// Legacy cleanup only: an old-shape item (bubbleShown=false) whose bubble
+// is durably in the conversation AND already has a real assistant reply
+// after it was accepted and answered by the old flush; drop it so it is
+// never resent and never wedges the queue head. Bubble presence alone is
+// NOT acceptance any more: migration resume inserts the bubble for a
+// not-yet-sent legacy item, and a failed/stopped legacy flush leaves a
+// failure placeholder after the bubble — both must stay needs_review for
+// the user to confirm or withdraw, never silently dropped. New continuous
+// items (bubbleShown=true) are authoritative until the batch settles.
 export function clearAcceptedPending(store, conversations) {
   let next = store || {}
   for (const queue of Object.values(store || {})) {
     for (const item of (Array.isArray(queue) ? queue : [queue])) {
       if (!item || item.status !== 'needs_review' || item.bubbleShown) continue
       const conversation = (conversations?.[item.assistantId] || []).find(c => c.id === item.conversationId)
-      const accepted = (conversation?.messages || []).some(m => m.role === 'user'
+      const messages = conversation?.messages || []
+      const at = messages.findIndex(m => m.role === 'user'
         && m.id === pendingBubbleId(item) && m.content === item.text.trim())
-      if (accepted) next = clearPending(next, item.assistantId, item.conversationId, [item.id])
+      if (at < 0) continue
+      const answered = messages.slice(at + 1).some(m => m.role === 'assistant'
+        && !m.incomplete && !m.nonFactual
+        && ((typeof m.content === 'string' && m.content.trim()
+          && !m.content.includes('（回复未完成')) || m.attachments?.length))
+      if (answered) next = clearPending(next, item.assistantId, item.conversationId, [item.id])
     }
   }
   return next

@@ -1125,8 +1125,11 @@ export default function App() {
   useEffect(() => { pendingSendsRef.current = pendingSends })
   function commitPending(next: PendingStore) {
     try { savePendingSends(localStorage, next) } catch (error) {
-      // 队列落盘失败明示进诊断，内存队列仍可用、气泡已在聊天记录里。
-      recordUserNotice('排队消息未能落盘，刷新后可能需要重新确认：'+(error instanceof Error?error.message:String(error)),'连续发送')
+      // 队列落盘失败明示（横幅+诊断），内存队列仍可用、气泡已在
+      // 聊天记录里；不只记诊断让他刷新后才发现整批没了。
+      const message='排队消息未能落盘，刷新后可能需要重新确认：'+(error instanceof Error?error.message:String(error))
+      recordUserNotice(message,'连续发送')
+      setChatError(message)
     }
     pendingSendsRef.current = next
     setPendingSends(next)
@@ -4304,13 +4307,20 @@ export default function App() {
     const convId = activeConversationIdsRef.current[target] || ''
     if (!target || !convId) return
     const queue = pendingQueue(pendingSendsRef.current, target, convId)
-    const removed = id ? queue.filter(row => row.id === id) : queue
+    // 正在被接住的批次不可撤回（菜单已藏，旧菜单/竞态点击也拦下）。
+    const removed = (id ? queue.filter(row => row.id === id) : queue)
+      .filter(row => !flushingBatchIds.has(row.id))
     if (!removed.length) return
     commitPending(clearPending(pendingSendsRef.current, target, convId, removed.map(row => row.id)))
     const bubbleIds = new Set(removed.map(row => pendingBubbleId(row)))
     updateActiveConversationMessages(target, prev =>
       prev.filter(m => !(m.id && bubbleIds.has(m.id))), convId)
     markConversationDirty()
+    // 撤掉堵在队头的等待确认后，后面的 pending 要续上触发，
+    // 不能没人排计时一直卡着。
+    if (!sendingRef.current[pendingScopeKey(target, convId)]
+      && takePendingBatch(pendingSendsRef.current, target, convId).length)
+      schedulePendingFlush(target, convId)
   }
 
   // 整批发送：自动接住与用户手动「整批发送」共用。confirmReview=true
@@ -4638,7 +4648,9 @@ export default function App() {
     if(Object.values(sendingRef.current).some(Boolean))return true
     if((globalThis as any).__qijianCircleBusy>0)return true
     // 连发排队中也算正聊天：自主/追问/工作流不插队、不重复接同一批。
-    if(Object.values(pendingSendsRef.current).some(queue=>queue.length))return true
+    // 只认马上会自动接的 pending 队头；等待确认是等他拍板，可能挂
+    // 很久，不能把自主生活无限堵死（他不在聊天）。
+    if(Object.values(pendingSendsRef.current).some(queue=>queue[0]?.status==='pending'))return true
     if((globalThis as any).__qijianCircleQueued>0)return true
     // 群聊页没打开时落盘队列也要算正聊天（5秒缓存扫键，不每 tick 全扫）。
     const nowMs=Date.now()
@@ -4647,7 +4659,8 @@ export default function App() {
       try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i)
         if(!key?.startsWith('ai-home.companionCircle.queue.v1.'))continue
         const rows=JSON.parse(localStorage.getItem(key)||'[]')
-        if(Array.isArray(rows)&&rows.some((row:any)=>row?.status==='pending'||row?.status==='needs_review')){
+        if(Array.isArray(rows)&&rows.some((row:any)=>row?.status==='pending')
+          &&!rows.some((row:any)=>row?.status==='needs_review')){
           circleQueuedScanRef.current.queued=true;break}}}catch{}
     }
     if(circleQueuedScanRef.current.queued)return true
@@ -6154,9 +6167,12 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     if (!messageId || !text) return false
     const target = person
     const convId = activeConversationIds[target] || ''
+    const queued=pendingQueue(pendingSendsRef.current,target,convId).find(item=>pendingBubbleId(item)===messageId)
+    // 正在被接住的批次不可编辑（编辑框先开、批次后接的竞态也拦）：
+    // 模型已拿到旧文，改气泡只会让记录与实际发送对不上。
+    if(queued&&flushingBatchIds.has(queued.id))return false
     updateActiveConversationMessages(target, prev => prev.map(m => m.id === messageId ? withNewMessageVersion(m,{content:text}) : m), convId)
     // 排队气泡编辑同步队列正文，整批接住时用改后的话。
-    const queued=pendingQueue(pendingSendsRef.current,target,convId).find(item=>pendingBubbleId(item)===messageId)
     if(queued)commitPending(patchPendingText(pendingSendsRef.current,target,convId,text,queued.id))
     markConversationDirty()
     return true
@@ -6166,7 +6182,15 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
   function switchMessageVersionAt(messageId:string,index:number){
     if(sending)return
     const target=person, convId=activeConversationIds[target]||''
-    updateActiveConversationMessages(target,prev=>prev.map(m=>m.id===messageId?switchMessageVersion(m,index):m),convId)
+    let switchedText:string|undefined
+    updateActiveConversationMessages(target,prev=>prev.map(m=>{
+      if(m.id!==messageId)return m
+      const switched=switchMessageVersion(m,index);switchedText=switched.content;return switched
+    }),convId)
+    // 排队气泡切版本同步队列正文，整批接住的是气泡上这一版。
+    const queued=pendingQueue(pendingSendsRef.current,target,convId).find(item=>pendingBubbleId(item)===messageId)
+    if(queued&&switchedText!==undefined&&!flushingBatchIds.has(queued.id))
+      commitPending(patchPendingText(pendingSendsRef.current,target,convId,switchedText,queued.id))
     markConversationDirty()
   }
   // 多选批量删除：一次性中止在途请求，同时过滤当前会话的视图与持久化——
@@ -6195,10 +6219,16 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     }
   }
   async function deleteMessages(ids: string[]) {
-    const idSet = new Set(ids.filter(Boolean))
-    if (!idSet.size) return
     const target = person
     const convId = activeConversationIds[target] || ''
+    // 正在被接住的排队气泡不可删（多选绕过气泡菜单也拦）：回复
+    // 已经在路上，删气泡只会让回复落到没了的问题下面。
+    const runningBubbles=new Set(pendingQueue(pendingSendsRef.current,target,convId)
+      .filter(item=>flushingBatchIds.has(item.id)).map(item=>pendingBubbleId(item)))
+    const idSet = new Set(ids.filter(id=>id&&!runningBubbles.has(id)))
+    if (idSet.size!==new Set(ids.filter(Boolean)).size)
+      setChatError('正在被接住的排队消息不能删除，等这一轮回完再删。')
+    if (!idSet.size) return
     const inFlight = sendAbortRef.current[pendingScopeKey(target,convId)]
     if (inFlight && inFlight.id && idSet.has(inFlight.id)) { try { inFlight.controller.abort() } catch { /* 请求可能已结束 */ } }
     const removed=new Set<string>()
@@ -6214,6 +6244,10 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     setMessages(old=>({...old,[target]:(old[target]||[]).filter(m=>!(m.id&&idSet.has(m.id)))}))
     markConversationDirty()
     releaseAssetsAfterPersist(removed,next,idSet)
+    // 删掉堵队头的等待确认气泡后，后面 pending 续上触发不卡死。
+    if(queuedRemoved.length&&!sendingRef.current[pendingScopeKey(target,convId)]
+      &&takePendingBatch(pendingSendsRef.current,target,convId).length)
+      schedulePendingFlush(target,convId)
   }
   // 编辑后重发只处理当前会话最后一轮，保留更早的对话及失败时的旧回复。
   async function editAndResend(messageId:string,newText:string):Promise<'ok'|'fail'|'noop'> {

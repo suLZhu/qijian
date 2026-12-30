@@ -202,10 +202,10 @@ test('身份纠正逐条判：连发拼段不误改，真纠正落卡',()=>{
 
 test('自主/追问撞车：队列非空算正聊天，不插队不重复接',()=>{
   const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8')
-  assert.match(app,/Object\.values\(pendingSendsRef\.current\)\.some\(queue=>queue\.length\)/)
+  assert.match(app,/Object\.values\(pendingSendsRef\.current\)\.some\(queue=>queue\[0\]\?\.status==='pending'\)/,'只认pending队头，等待确认不堵自主')
   assert.match(app,/__qijianCircleQueued>0/)
   const circle=readFileSync(new URL('../src/CompanionCircle.tsx',import.meta.url),'utf8')
-  assert.match(circle,/__qijianCircleQueued=jobs\.filter/)
+  assert.match(circle,/__qijianCircleQueued=jobs\.some\(job=>job\.status==='needs_review'\)/)
 })
 
 test('旧待发送条UI零残留：无输入框上方条，编辑撤回整批发送在气泡菜单',()=>{
@@ -236,4 +236,40 @@ test('正在接的批次不假装等待确认：running 不显示标记、不可
   assert.match(list,/queuedStatus!=='running'/)
   const circle=readFileSync(new URL('../src/CompanionCircle.tsx',import.meta.url),'utf8')
   assert.match(circle,/queuedStatus==='pending'\|\|queuedStatus==='needs_review'/)
+})
+
+test('复扫P1：连发图片队列只存引用，爆配额不丢批、重启续跑',()=>{
+  const rows=new Map()
+  const storage={getItem:k=>rows.get(k)??null,
+    setItem:(k,v)=>{if(String(v).length>5_000_000)throw new Error('QuotaExceeded');rows.set(k,String(v))},
+    removeItem:k=>rows.delete(k)}
+  let s={}
+  for(let i=0;i<3;i++)s=enqueue(s,'图'+i,{id:'u'+i,attachments:[
+    {name:'p'+i+'.png',type:'image/png',assetId:'asset'+i,
+     preview:'/api/attachments/asset'+i,dataUrl:'data:image/png;base64,'+'A'.repeat(2_000_000)}]})
+  savePendingSends(storage,s)
+  const loaded=loadPendingSends(storage)
+  const queue=pendingQueue(loaded,A.assistantId,A.conversationId)
+  assert.deepEqual(queue.map(i=>i.attachments[0].assetId),['asset0','asset1','asset2'])
+  assert.ok(queue.every(i=>!i.attachments[0].dataUrl),'已落附件库的不带整份dataUrl进队列')
+  assert.equal(takePendingBatch(loaded,A.assistantId,A.conversationId).length,3,'重启整批续跑')
+  // 没落附件库的图 dataUrl 是唯一字节，必须保留
+  const raw=enqueue({},'没存上的图',{id:'raw',attachments:[
+    {name:'r.png',type:'image/png',dataUrl:'data:image/png;base64,AAAA'}]})
+  assert.equal(pendingQueue(raw,A.assistantId,A.conversationId)[0].attachments[0].dataUrl,
+    'data:image/png;base64,AAAA')
+})
+
+test('复扫P1：撤回等待确认后pending续触发、running守卫、群聊同步入队',()=>{
+  const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8')
+  assert.match(app,/撤掉堵在队头的等待确认后[\s\S]{0,300}schedulePendingFlush\(target, convId\)/)
+  assert.match(app,/正在被接住的批次不可撤回/)
+  assert.match(app,/正在被接住的批次不可编辑/)
+  assert.match(app,/正在被接住的排队气泡不可删/)
+  assert.match(app,/排队气泡切版本同步队列正文/)
+  const circle=readFileSync(new URL('../src/CompanionCircle.tsx',import.meta.url),'utf8')
+  assert.match(circle,/同步进内存队列[\s\S]{0,400}persistQueue\(jobs,false\)/,'群聊入队不等落盘，攒批不拆轮')
+  assert.match(circle,/撤掉堵队头[\s\S]{0,300}schedulePump\(\)/)
+  assert.match(circle,/正在被接住的排队气泡不可删/)
+  assert.match(circle,/__qijianCircleQueued=jobs\.some\(job=>job\.status==='needs_review'\)\s*\n?\s*\?0:/,'等待确认不堵自主')
 })
