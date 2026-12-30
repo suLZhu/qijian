@@ -29,6 +29,7 @@ import {publicCalendarToolSchema,runPublicCalendarTool} from './publicCalendar.m
 import {claimHomePhraseRefresh,finishHomePhraseRefresh,releaseHomePhraseRefresh,PULSE_SURFACE_EVENT,publishPulseSurface,readPulseSurface,readPulseThreads,recordPulseLock} from './pulseSurfaces.mjs'
 import {nextHomePhraseRefresh} from './homePhrases.mjs'
 import {MoodPulseControls} from './PulseControls'
+import {syncKeepAliveMaster} from './keepAlive.mjs'
 import {AutonomyAppLockSettings} from './AutonomyAppLockSettings'
 import {applyChatAppLock,canMountChatAppLock,normalizeChatAppLockArgs,autonomousAppLockAvailable,createAutonomousLockRuntime,readAutonomousAppLock,releaseAutonomousAppLockWithCard,normalizeChatUnlockArgs,requestsAutonomousUnlock,syncLockPlayProfile,consumeLockEvent,appLockToolSchemas,unlockAutonomousAppLock} from './autonomousAppLock.mjs'
 import {lockPermissions,lockEventContext,readLockPlay,claimCrossUnlockGroupLine,takeUnlockEvent,unlockEventContext,YANWEIXI,YANSHUO} from './appLockPlay.mjs'
@@ -2084,6 +2085,16 @@ export default function App() {
   // 快照会让副本冻结旧名、快照水合失败时改名/新增重启即丢。
   // safeLocalSet：配额失败明示进诊断不抛错，恢复闸/committed 期间拒绝。
   useEffect(() => { safeLocalSet('ai-home.assistants', JSON.stringify(assistants)) }, [assistants])
+  // 保活总开关闸全局对齐：App 启动（备份恢复重载后）、总开关变化、
+  // 助手增删（删掉唯一开着的那位）都把聚合写给原生，不等他进设置页
+  // 才发现保活还按旧闸跑/停。只写聚合，不动保活与悬浮开关本身。
+  const keepAliveAssistantIds=assistants.map((a:any)=>a?.id).filter(Boolean).join(',')
+  useEffect(()=>{
+    const sync=()=>{void syncKeepAliveMaster()}
+    sync()
+    window.addEventListener(PULSE_EVENT,sync)
+    return()=>window.removeEventListener(PULSE_EVENT,sync)
+  },[keepAliveAssistantIds])
   useEffect(() => { safeLocalSet('ai-home.modelConfig', JSON.stringify(modelConfig)) }, [modelConfig])
   useEffect(() => { safeLocalSet('ai-home.apiKey', JSON.stringify(apiKey)) }, [apiKey])
   useEffect(() => {

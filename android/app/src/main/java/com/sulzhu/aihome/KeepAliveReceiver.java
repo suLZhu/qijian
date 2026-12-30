@@ -7,7 +7,7 @@ import android.content.Intent;
 /**
  * 开机 / 应用更新替换后按开关恢复保活：两道闸都开才起服务，
  * 关着什么都不做。specialUse 型允许从开机广播启动（dataSync
- * 在 Android 15 起不许，这正是档 1 不用 dataSync 的原因之一）；
+ * 在 Android 15 起不许，这正是保活不用 dataSync 的原因之一）；
  * 万一被厂商/系统拦下，KeepAliveStore 记明示错误，打开栖间再试，
  * 不假装已恢复。
  */

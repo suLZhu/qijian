@@ -169,9 +169,11 @@
             </intent-filter>
         </receiver>
 
-        <!-- 保活档 1：常驻前台服务 specialUse 型（不用 dataSync：Android 15
-             起 dataSync 24 小时上限 6 小时、开机不许起）。不持 WakeLock、
-             不轮询；开关与总开关联动在 KeepAliveStore，关了真停。
+        <!-- 保活档 2：常驻前台服务 specialUse 型 + 常驻悬浮小窗（不用
+             dataSync：Android 15 起 dataSync 24 小时上限 6 小时、开机不许起）。
+             不持 WakeLock、不轮询、小窗静态；开关/总开关/小窗三闸在
+             KeepAliveStore，保活关或总开关关服务与小窗全停，小窗可单独关。
+             悬浮权限走已有 SYSTEM_ALERT_WINDOW（系统页手动开，没给降档 1）。
              specialUse 声明写全：类型 + 专用权限（见文件尾）+ 用途 property。 -->
         <service
             android:name=".KeepAliveService"
@@ -252,7 +254,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <!-- 保活档 1 specialUse 型专用权限（Android 14+ 必需，安装时授予、无运行时弹窗）。 -->
+    <!-- 保活 specialUse 型专用权限（Android 14+ 必需，安装时授予、无运行时弹窗）。 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- 自主生活后台底座：自定闹钟精确唤醒 + 开机重排。 -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />

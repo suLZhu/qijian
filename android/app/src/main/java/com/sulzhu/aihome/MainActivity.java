@@ -345,6 +345,9 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         // 保活按开关对齐：被杀/开机被拦后打开栖间在此恢复（JS 已活，
         // 不是假复活）；开关或总开关关着则真停。解锁路径不经这里。
+        // markUiSeen 先行：开机空壳服务的通知文案随重挂换成真保活版，
+        // 悬浮权限刚给/刚收回也在此对齐小窗。
+        KeepAliveService.markUiSeen();
         KeepAliveStore.apply(this);
         PhoneCallService.setAppVisible(true);
         GenerationService.setAppVisible(true);
