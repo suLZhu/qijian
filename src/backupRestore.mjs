@@ -15,7 +15,7 @@ import { LIFE_EVENT, LIFE_STORAGE_PREFIX, lifeStateForRestore } from './autonomy
 import { acquireRestoreWriteGate, beginRestoreJournal, clearRestoreJournal, markRestoreCommittedAwaitingReload, orphanRestoreJournal } from './restoreWriteGate.mjs'
 import { isCorruptBackupKey, preserveCorruptRawDetailed } from './corruptBackup.mjs'
 import { recordUserNotice } from './safeMode.mjs'
-import { slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS, mergeBackupPolicyValues, isBackupBoundaryMergeKey, mergeBackupBoundaryValue } from './backupSlim.mjs'
+import { slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS, mergeBackupPolicyValues, isBackupBoundaryMergeKey, mergeBackupBoundaryValue, isSettingsSmallKey, mergeSettingsSmallValue } from './backupSlim.mjs'
 import { mergeTokenLedgerValues } from './tokenLedger.mjs'
 import { mergeMediaUsageRows } from './usageLedger.mjs'
 
@@ -528,6 +528,14 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
       for (const key of Object.keys(restored))
         if (isBackupBoundaryMergeKey(key) && typeof restored[key] === 'string')
           restored[key] = mergeBackupBoundaryValue(key, currentRaw(key), restored[key])
+    // 设置小件合并恢复（2026-12-30 P1）：本机显式设过优先，关掉
+    // 的工具/通知/定位不被旧包冲回开；本机没设过才用包里的，
+    // 换机不因默认值变松。replace 整份覆盖（包里有才动，缺失
+    // 由 preserveAbsentBoundary 保住本机）。形状坏抛错写盘前中止。
+    if (!replace)
+      for (const key of Object.keys(restored))
+        if (isSettingsSmallKey(key) && typeof restored[key] === 'string')
+          restored[key] = mergeSettingsSmallValue(key, currentRaw(key), restored[key])
     if (typeof restored['ai-home.tokenLedger.v1'] === 'string')
       restored['ai-home.tokenLedger.v1'] = mergeTokenLedgerValues(currentRaw('ai-home.tokenLedger.v1'), restored['ai-home.tokenLedger.v1'])
     for (const key of Object.keys(restored)) {
@@ -640,8 +648,11 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
       || key.startsWith('ai-home.mediaUsage.')
     // Older slim v1 files did not contain these keys. A missing field
     // cannot prove a user deleted the current skills/logs or lifted a deny.
+    // 设置小件同理：旧瘦包没带，replace 缺失不证明他删了设置，
+    // 保住本机（否则回到那一天顺手把关掉的开关变回默认开）。
     const preserveAbsentBoundary = key => key === 'ai-home.local.policies' || key.startsWith('ai-home.skills.')
       || key.startsWith('ai-home.phoneCalls.v1.') || key.startsWith('ai-home.chat.voiceReplies.')
+      || isSettingsSmallKey(key)
     const inScope = key => !isLedgerKey(key) && (slim ? !!slimCategoryOfKey(key) && !preserveAbsentBoundary(key) : isWholeBackupKey(key))
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i)

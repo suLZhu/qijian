@@ -38,6 +38,7 @@ import {assetIdsOfMessages} from './attachmentRefs.mjs'
 import {loadCircleQueue,saveCircleQueue,enqueueCircleJob,patchCircleJob,removeCircleJob,recoverCircleQueue,type CircleQueueJob} from './circleQueue.mjs'
 import {createStreamPainter} from './chatStream.mjs'
 import {MessageReasoning} from './MessageReasoning'
+import {reasoningDurationLabel} from './messagePresentation.mjs'
 import {VoiceMessage} from './VoiceMessage'
 import {resolveUserVoiceTranscript} from './voiceRecognitionFallback.mjs'
 import {localHandle,localAttachmentUrl} from './localBackend.mjs'
@@ -52,6 +53,7 @@ import {PaperPanel} from './WindowHome'
 import {PaperFooterPrint,PaperHeaderPrint} from './PaperHeaderPrint'
 import {confirmDialog} from './uiDialog'
 import {recordUserNotice} from './safeMode.mjs'
+import {useFailureNotice} from './useFailureNotice'
 import {centralWriteError} from './centralWriteGate.mjs'
 import {assetUrl,isLocalMode} from './apiBase.mjs'
 import {circleDay,circleMonth,circleMonthDays} from './circleDates.mjs'
@@ -65,8 +67,8 @@ import {recordCircleReplyEmotion} from './emotionStore.mjs'
 const emojiOnly=/^@?\s*(?:(?:[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}|\p{Regional_Indicator})(?:[\uFE0E\uFE0F]|\p{Emoji_Modifier}|[\u{E0020}-\u{E007F}])*[\s\u200D]*)+$/u
 
 type Member={id:string;name:string;avatar?:string}
-export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;attachments?:CircleAttachment[];reasoning?:string;incomplete?:boolean;stickerId?:string;imageId?:string;tagletChoices?:TagletResolutions;quote?:ChatQuote;versions?:Record<string,unknown>[];versionIndex?:number}
-export type CircleReplyResult={text:string;reasoning?:string;incomplete?:boolean;attachments?:CircleAttachment[];warnings?:string[]}
+export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;attachments?:CircleAttachment[];reasoning?:string;reasoningMs?:number;incomplete?:boolean;stickerId?:string;imageId?:string;tagletChoices?:TagletResolutions;quote?:ChatQuote;versions?:Record<string,unknown>[];versionIndex?:number}
+export type CircleReplyResult={text:string;reasoning?:string;reasoningMs?:number;incomplete?:boolean;attachments?:CircleAttachment[];warnings?:string[]}
 export type CircleReply=(target:string,history:CircleMessage[],signal:AbortSignal,binding:{conversationId:string;messageId:string},options?:{onDelta?:(delta:{text:string;reasoning:string})=>void;continuePrefix?:string})=>Promise<CircleReplyResult>
 type DraftAttachment=CircleAttachment&{dataUrl?:string;preview?:string}
 type LiveReply={member:Member;messageId:string;text:string;reasoning:string}
@@ -144,7 +146,7 @@ function CircleCalendar({todos,save}:{todos:Todo[];save:(change:(old:Todo[])=>To
 }
 
 export function PhoneCalendar({publicApps}:{publicApps?:ReactNode}){
-  const [error,setError]=useState(()=>{try{readPublicCalendar();return ''}catch(e){return String((e as Error).message||e)}})
+  const [error,setError]=useFailureNotice('公共日历',(()=>{try{readPublicCalendar();return ''}catch(e){return String((e as Error).message||e)}})())
   const [todos,setTodos]=useState<Todo[]>(()=>{try{return readPublicCalendar()}catch{return []}})
   const [panel,setPanel]=useState(false)
   const refresh=()=>{try{setTodos(readPublicCalendar());setError('');return true}catch(e){setError(String((e as Error).message||e));return false}}
@@ -180,8 +182,8 @@ function chatTime(at:string){
   return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
 }
 
-export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=true,userAvatar,userName,reply,showToolCalls=true,showReasoning=true,streamOutput=true,chatOpen,jumpRequest,onJumpConsumed,onBack,onOpenSearch,onCloseSearch,transcribe,libraryStickerSources,worldbookStickerSources}:{
-  assistants:Member[];avatarFrameTheme?:AvatarFrameTheme;avatarFrameRound?:boolean;userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;showReasoning?:boolean;streamOutput?:boolean;chatOpen:boolean;jumpRequest?:{id:string;nonce:number}|null;onJumpConsumed?:()=>void;onBack:()=>void;onOpenSearch?:()=>void;onCloseSearch?:()=>void
+export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=true,userAvatar,userName,reply,showToolCalls=true,showReasoning=true,showReasoningDuration=true,autoTranslateReasoning=false,onTranslateReasoning,streamOutput=true,chatOpen,jumpRequest,onJumpConsumed,onBack,onOpenSearch,onCloseSearch,transcribe,libraryStickerSources,worldbookStickerSources}:{
+  assistants:Member[];avatarFrameTheme?:AvatarFrameTheme;avatarFrameRound?:boolean;userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;showReasoning?:boolean;showReasoningDuration?:boolean;autoTranslateReasoning?:boolean;onTranslateReasoning?:(text:string)=>Promise<string>;streamOutput?:boolean;chatOpen:boolean;jumpRequest?:{id:string;nonce:number}|null;onJumpConsumed?:()=>void;onBack:()=>void;onOpenSearch?:()=>void;onCloseSearch?:()=>void
   libraryStickerSources?:ReadonlySet<string>;worldbookStickerSources?:ReadonlyMap<string,ReadonlySet<string>>
   transcribe?:(file:File,signal:AbortSignal)=>Promise<string>
 }){
@@ -581,7 +583,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
         {onDelta:liveRun.onDelta,...(mode==='continue'?{continuePrefix:row.text}:{})})
       if(!result.text.trim()&&!result.attachments?.length)throw Error('模型没有返回可显示的文字或媒体')
       if(saveHistory(old=>old.map(item=>item.id===row.id
-        ?withNewMessageVersion(item,{text:result.text,attachments:mode==='continue'?[...circleAttachments(item),...(result.attachments||[])]:result.attachments,reasoning:result.reasoning||undefined,incomplete:result.incomplete||undefined,at:iso()}):item))&&await groupPersistRef.current){
+        ?withNewMessageVersion(item,{text:result.text,attachments:mode==='continue'?[...circleAttachments(item),...(result.attachments||[])]:result.attachments,reasoning:result.reasoning||undefined,reasoningMs:result.reasoningMs||undefined,incomplete:result.incomplete||undefined,at:iso()}):item))&&await groupPersistRef.current){
         const delivered=currentGroupChat()?.messages.find((item:CircleMessage)=>item.id===row.id)
         if(delivered)noteDeliveredEmotion(delivered)
         if(fishRoundId)recordFishMessage({roundId:fishRoundId,conversationId:toolConversationId,assistantId:member.id,messageId:row.id,role:'assistant',text:result.text})
@@ -770,7 +772,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
           if(result.warnings?.length)failed.push(target.name+'：'+result.warnings.join('；'))
           const row:CircleMessage={id:messageId,at:iso(),authorId:target.id,authorName:target.name,text:result.text,
             ...(result.attachments?.length?{attachments:result.attachments}:{}),
-            ...(result.reasoning?{reasoning:result.reasoning}:{}),
+            ...(result.reasoning?{reasoning:result.reasoning}:{}),...(result.reasoningMs?{reasoningMs:result.reasoningMs}:{}),
             ...(result.incomplete?{incomplete:true}:{})}
           if(!saveHistory(old=>[...old,row])||!await groupPersistRef.current)break
           if(job.fishRoundId)recordFishMessage({roundId:job.fishRoundId,conversationId:toolConversationId,assistantId:target.id,messageId:userMessage.id,role:'user',text:userMessage.text})
@@ -956,7 +958,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
             <img key={a.assetId} className="qj-chat-sticker" src={localAttachmentUrl(chatMediaPath(a.assetId!))} alt="图片表情" loading="lazy" decoding="async"/>)
           const bare=row.authorId===null&&!attachments.length&&userParts.every(part=>typeof part!=='string'||!part.trim()||emojiOnly.test(part.trim()))
           const bubbleContent=<>
-            {showReasoning&&rowReasoning&&<MessageReasoning source={rowReasoning}/>}
+            {showReasoning&&rowReasoning&&<MessageReasoning source={rowReasoning} durationLabel={reasoningDurationLabel({reasoningMs:row.reasoningMs},showReasoningDuration)||undefined} autoTranslate={autoTranslateReasoning&&!isLiveRow} onTranslate={onTranslateReasoning}/>}
             {tools.length>0&&<MessageToolTrace calls={tools}/>}
             {assistantBody||userBody}
             {voiceBars.length>0&&<div className="qj-bubble-voices">{voiceBars}</div>}

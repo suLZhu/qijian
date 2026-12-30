@@ -1,4 +1,5 @@
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
+import {useFailureNotice,recordFailure} from './useFailureNotice'
 // 分类备份与恢复：模型 / 记忆 / 聊天 / 整体。
 // 固定保存到手机「下载/栖间/」：有原生桥用 MediaStore，浏览器环境退回普通下载。
 import { useEffect, useRef, useState } from 'react'
@@ -10,7 +11,8 @@ import { applyBackupIndexed } from './backupIndexed.mjs'
 import { isAssistantBackupKind, scopeAssistantBackup } from './backupAssistant.mjs'
 import { buildBackupPayload, savePreRestoreBackup } from './backupService.mjs'
 import { collectPoolReferencedHashes, legacySecretBackupNames, poolOrphanPlan, inspectPoolReferences, beginBackupOperation, readPoolKnownIndex, syncSlimPayloadMedia, readCurrentRosterLocal, resolveSlimRestore } from './backupPool.mjs'
-import { restoreSelfCheck } from './backupSlim.mjs'
+import { countImportedThemePacks, restoreSelfCheck, settingsRestoreNotices } from './backupSlim.mjs'
+import { appLockStatus } from './appLock.mjs'
 import { recordUserNotice } from './safeMode.mjs'
 import { centralSet } from './centralWriteGate.mjs'
 import { attachBackupManifest, verifyBackupManifest } from './backupManifest.mjs'
@@ -66,7 +68,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   const [files, setFiles] = useState<BackupFile[]>([])
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useFailureNotice('备份')
   const [operit, setOperit] = useState<ImportPreview | null>(null)
   const [backupAssistantId, setBackupAssistantId] = useState('')
   const backupAssistant = assistants.find(assistant => assistant.id === backupAssistantId)
@@ -327,9 +329,9 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       ? '只恢复「' + target.name + '」一位助手，其他助手不受影响。'
       : opts.allAssistants ? '恢复全部助手的这一类数据。'
       : opts.categoryId ? '这一类是全局数据，不分助手。'
-      : slim ? '恢复全部助手的聊天文字与记忆；设置/模型/世界书/主题不动。' : '恢复全部助手与全局数据。'
+      : slim ? '恢复全部助手的聊天文字与记忆和设置小件（工具/通知开关、定位城市，本机设过的优先）；模型/世界书/主题包不动。' : '恢复全部助手与全局数据。'
     const semanticsLine = replaceable
-      ? '两种方式：\n· 并集恢复（推荐）：备份内容合并进来，备份之后新建的聊天/记忆/照片保留。\n· 回到那一天：' + (slim ? '聊天与记忆回到备份那一天（备份之后新建的聊天/记忆会被删掉），设置/模型/世界书/主题不动。' : '以这份备份为准，备份之后新建的内容会被删掉。') + '已永久销毁的记忆两种方式都不会复活；旧记忆段会迁入新记忆库。'
+      ? '两种方式：\n· 并集恢复（推荐）：备份内容合并进来，备份之后新建的聊天/记忆/照片保留。\n· 回到那一天：' + (slim ? '聊天与记忆回到备份那一天（备份之后新建的聊天/记忆会被删掉），设置小件回到备份那天（旧包没带的保住本机），模型/世界书/主题包不动。' : '以这份备份为准，备份之后新建的内容会被删掉。') + '已永久销毁的记忆两种方式都不会复活；旧记忆段会迁入新记忆库。'
       : wholeRestore
         ? '这是并集恢复：备份内容合并进来，备份之后新建的内容保留，不会回到备份那一天的原样。'
           + (opts.completeBundle === false ? '这份文件只有变化的分类，未包含的分类保持现状。'
@@ -442,8 +444,15 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       sessionStorage.setItem('ai-home.afterRestoreSection', 'data')
     } catch { /* sessionStorage 不可用时仍可正常恢复，只是回到默认页 */ }
     const check = restoreSelfCheck(local)
+    // 主题包/PIN 明示：包本体不进备份，恢复后说清没跟过来几个、
+    // PIN 需重设（只读本机计数与 PIN 有无，不碰主题包逻辑）。
+    const settingsNotices = slim ? settingsRestoreNotices(payload.data?.settingsMeta, {
+      localThemePackCount: countImportedThemePacks(localStorage),
+      localHasPin: appLockStatus()?.hasPin === true,
+    }) : []
     const checkLine = '本次恢复内容：' + check.conversations + ' 个会话、' + check.messages + ' 条消息、' + check.memoryRecords + ' 条记忆'
       + (slimResolved?.missing?.length ? '；图片池缺 ' + slimResolved.missing.length + ' 项：' + slimResolved.missing.slice(0, 10).join('、') : slim ? '；图片池引用齐全' : '')
+      + (settingsNotices.length ? '；' + settingsNotices.join('；') : '')
     recordUserNotice(checkLine, '备份恢复')
     try { centralSet(localStorage, 'qijian.lastRestoreCheck.v1', JSON.stringify({ at: Date.now(), line: checkLine }), { bypass: 'diagnostic' }) } catch { /* 诊断已记 */ }
     setMessage('已恢复' + (opts.label || kind.label) + '。' + checkLine + '，正在刷新…')
@@ -703,7 +712,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         build: buildBackupPayload, forceMode: 'manual', pool: nativePoolOps(),
       })
       if(!result.saved.length)throw new Error('没有生成已校验的备份：'+(result.skipped==='unavailable'?'本机备份服务不可用':result.skipped==='busy'?'已有备份正在运行，请稍后重试':'备份未完成'))
-      setMessage(result.warning||('手动备份已存（聊天文字+记忆，图片在图片池' + ((result as any).pool ? '，池里共 ' + (result as any).pool.totalFiles + ' 张' : '') + '）' + (result.pruned.length ? '，清理过期自动备份 ' + result.pruned.length + ' 份' : '')))
+      setMessage((result.warning?recordFailure(result.warning,'备份'):null)||('手动备份已存（聊天文字+记忆，图片在图片池' + ((result as any).pool ? '，池里共 ' + (result as any).pool.totalFiles + ' 张' : '') + '）' + (result.pruned.length ? '，清理过期自动备份 ' + result.pruned.length + ' 份' : '')))
       await refreshFiles()
     } catch (err) {
       setError(err instanceof Error ? err.message : '备份失败')

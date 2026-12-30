@@ -28,3 +28,10 @@ export function mergeBackupPhoneCallValues(currentRaw: string | null | undefined
 export function mergeBackupVoiceReplyValues(currentRaw: string | null | undefined, incomingRaw: string): string
 export function isBackupBoundaryMergeKey(key: string): boolean
 export function mergeBackupBoundaryValue(key: string, currentRaw: string | null | undefined, incomingRaw: string): string
+export const SETTINGS_SMALL_KEYS: Set<string>
+export function isSettingsSmallKey(key: string): boolean
+export const SETTINGS_SMALL_DEFAULTS: Record<string, Record<string, unknown>>
+export function mergeSettingsSmallValue(key: string, currentRaw: string | null | undefined, incomingRaw: string): string
+export function countImportedThemePacks(storage: any): number
+export function normalizeSettingsMeta(raw: unknown): { themePackCount: number; appLockPinSet: boolean } | null
+export function settingsRestoreNotices(meta: unknown, local?: { localThemePackCount?: number; localHasPin?: boolean }): string[]

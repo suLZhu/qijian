@@ -43,3 +43,9 @@ export declare function groupToolCalls(calls: unknown): ToolCardGroup
 
 export declare function needsChineseTranslation(text: unknown): boolean
 export declare function buildTranslationMessages(text: unknown): Array<{ role: 'system' | 'user'; content: string }>
+export declare function createReasoningTimer(now?: () => number): {
+  observe(delta?: { reasoningDelta?: boolean; contentDelta?: boolean }): void
+  finish(): number
+  readonly totalMs: number
+}
+export declare function reasoningDurationLabel(usage: unknown, show: boolean): string

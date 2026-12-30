@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import {recordFailure} from './useFailureNotice'
 import { appLockApps, appLockOpenSettings, type AppLockApp } from './appLock.mjs'
 import { autonomousAppLockAvailable, configureAutonomousAppLock, openAutonomousUsageSettings, readAutonomousAppLock, syncLockPlayProfile } from './autonomousAppLock.mjs'
 import { readLockPlay, writeLockPlay, lockPermissions } from './appLockPlay.mjs'
@@ -81,7 +82,7 @@ function useAutonomyLock(assistantId: string) {
 }
 
 /** 自主生活里的轻量开关：只开/关，不再重复勾选与整套配置。 */
-export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }) {
+export function AutonomyAppLockSettings({ assistantId, lockerName = '晏未晞', unlockerName = '言朔' }: { assistantId: string; lockerName?: string; unlockerName?: string }) {
   const { available, status, apps, enabled, stored, ready, configure } = useAutonomyLock(assistantId)
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState(false)
@@ -108,9 +109,9 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
       const ok = await configure(stored, nextEnabled)
       setMessage(ok
         ? (nextEnabled ? '自主锁应用已开启' : '已停用，并解除 AI 临时锁；手动锁不变。')
-        : '未保存，请检查 Android 权限和应用选择。')
+        : recordFailure('未保存，请检查 Android 权限和应用选择。','自主锁应用'))
     } catch {
-      setMessage('无法读取最新应用锁状态，请返回此页重试。')
+      setMessage(recordFailure('无法读取最新应用锁状态，请返回此页重试。','自主锁应用'))
     } finally {
       setPending(false)
     }
@@ -129,8 +130,8 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
         : !ready ? '权限还没就绪，去「设置 → 权限 → 应用锁」补齐 PIN 与系统权限。'
         : '规则未开启。'}</p>
       <label className="autonomy-app-lock__row qj-switch-row">
-        <span className="qj-switch-row-label">互动式锁定玩法（找他理论 / 蒙混过关；晏未晞可锁定，言朔仅解锁。随时可关，不影响 PIN 解锁）</span>
-        <input type="checkbox" className="ui-switch" checked={play} onChange={async (e) => { const on = e.target.checked; const saved = writeLockPlay({ enabled: on }); setPlay(saved.enabled); if (saved.enabled !== on) { setMessage('互动开关未能保存（恢复未完成期间暂停写入），请先在备份中心处理恢复。'); return } if (!await syncLockPlayProfile({ assistantId, playEnabled: on })) { setPlay(!on); writeLockPlay({ enabled: !on }); setMessage('互动开关没同步到锁定页，已恢复原状态，请重试。') } }} />
+        <span className="qj-switch-row-label">互动式锁定玩法（两位共用；找他理论 / 蒙混过关；{lockerName}可锁定，{unlockerName}仅解锁。随时可关，不影响 PIN 解锁）</span>
+        <input type="checkbox" className="ui-switch" checked={play} onChange={async (e) => { const on = e.target.checked; const saved = writeLockPlay({ enabled: on }); setPlay(saved.enabled); if (saved.enabled !== on) { setMessage(recordFailure('互动开关未能保存（恢复未完成期间暂停写入），请先在备份中心处理恢复。','自主锁应用')); return } if (!await syncLockPlayProfile({ assistantId, playEnabled: on })) { setPlay(!on); writeLockPlay({ enabled: !on }); setMessage(recordFailure('互动开关没同步到锁定页，已恢复原状态，请重试。','自主锁应用')) } }} />
       </label>
       <p>分助手权限：{lockPermissions(assistantId).lock ? '当前助手可锁定、解锁、查询。' : lockPermissions(assistantId).unlock ? '当前助手仅可解锁，不能新增或延长锁定。' : '当前助手无应用锁权限。'}</p>
       {auditRows.length > 0 && <details><summary><span className="qj-disclosure-label">锁定 / 解锁记录</span><QjChevron/></summary>{auditRows.slice(-10).reverse().map((row: any, i: number) => <p key={i}>{new Date(row.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {row.action === 'lock' ? '锁定' : '解锁'} · {row.app} · {row.ok ? '成功' : '未成功'}</p>)}</details>}
@@ -171,11 +172,11 @@ export function AutonomyAppLockSelection({ assistantId }: { assistantId: string 
     setMessage('')
     try {
       const ok = await configure(availableSelection, enabled)
-      if (!ok) { setMessage('未保存，请检查 Android 权限和应用选择。'); return }
+      if (!ok) { setMessage(recordFailure('未保存，请检查 Android 权限和应用选择。','自主锁应用')); return }
       setSelection(null)
       setMessage(enabled ? '应用范围已更新' : '勾选已保存，去「生活日常 → 自主生活」打开开关。')
     } catch {
-      setMessage('无法读取最新应用锁状态，请返回此页重试。')
+      setMessage(recordFailure('无法读取最新应用锁状态，请返回此页重试。','自主锁应用'))
     } finally {
       setPending(false)
     }
@@ -192,7 +193,7 @@ export function AutonomyAppLockSelection({ assistantId }: { assistantId: string 
       <div className="autonomy-app-lock__requirements">
         <span>{status.hasPin ? '已设置 PIN' : '请先在上方应用锁设置 PIN'}</span>
         <span>{status.accessibility ? '无障碍已开启' : <button type="button" className="qj-btn qj-btn-secondary" onClick={appLockOpenSettings}>去开启无障碍</button>}</span>
-        <span>{status.usageAccess ? '使用情况访问已开启' : <button type="button" onClick={() => { void openAutonomousUsageSettings().then((ok) => { if (!ok) setMessage('未能打开系统设置，请手动开启栖间的使用情况访问权限。') }).catch(() => setMessage('未能打开系统设置，请稍后重试。')) }} className="qj-btn qj-btn-secondary">去开启使用情况访问</button>}</span>
+        <span>{status.usageAccess ? '使用情况访问已开启' : <button type="button" onClick={() => { void openAutonomousUsageSettings().then((ok) => { if (!ok) setMessage(recordFailure('未能打开系统设置，请手动开启栖间的使用情况访问权限。','自主锁应用')) }).catch(() => setMessage(recordFailure('未能打开系统设置，请稍后重试。','自主锁应用'))) }} className="qj-btn qj-btn-secondary">去开启使用情况访问</button>}</span>
       </div>
       <details className="autonomy-app-lock__all-usage" open><summary><span className="qj-disclosure-label">可授权应用 · 已选 {availableSelection.length} 项</span><QjChevron/></summary>
       <label className="autonomy-app-lock__field">搜索可选应用

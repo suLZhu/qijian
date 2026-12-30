@@ -61,7 +61,19 @@ export function saveChatDisplay(next) {
   // Partial 保存：没传的字段保留现值。旧实现直接 normalize(next)，
   // 部分保存会把 toolMountMode/historyMode 等重置回默认（full 被悄悄
   // 改回 adaptive，工具挂载行为无声变化）。
-  const value = normalizeChatDisplay({ ...loadChatDisplay(), ...(next || {}) })
+  const current = loadChatDisplay()
+  const value = normalizeChatDisplay({ ...current, ...(next || {}) })
+  // 显式标记（设置小件进瘦包合并恢复用）：与现值不同的字段是他
+  // 亲手改的，记时间戳随值一起存；合并恢复时本机显式值优先，
+  // 旧包冲不回他关掉的开关。存量无标记按默认值推断（见备份合并）。
+  let explicit = {}
+  try {
+    const raw = JSON.parse(globalThis.localStorage?.getItem(CHAT_DISPLAY_KEY) || '{}')
+    if (raw?._explicit && typeof raw._explicit === 'object') explicit = { ...raw._explicit }
+  } catch { /* 原文损坏时 centralSet 守卫会拦落盘 */ }
+  for (const key of Object.keys(DEFAULT_CHAT_DISPLAY))
+    if (value[key] !== current[key]) explicit[key] = Date.now()
+  if (Object.keys(explicit).length) value._explicit = explicit
   // journal 禁写 + 损坏守卫（rescan 82c0 P1-2）：恢复未完成/原文
   // 无法保留时只在会话内生效，不落盘拼代，诊断明示未保存。
   const store = globalThis.localStorage

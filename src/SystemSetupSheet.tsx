@@ -1,12 +1,12 @@
 // Native Android setup guide. The app never changes permission state itself.
 import { useEffect, useId, useRef, useState } from 'react'
+import {useFailureNotice} from './useFailureNotice'
 import './UiDialog.css'
 import './SystemSetup.css'
 import { useDialogLayer } from './useDialogLayer'
 import { readSystemCapabilities, registerSystemHandlers, openSystemSetting, systemBridgeAvailable } from './nativeSystem.mjs'
 import { normalizeCapabilities } from './systemCapabilities.mjs'
 import { missingSetupRows } from './systemSetup.mjs'
-import { recordUserNotice } from './safeMode.mjs'
 
 export function SystemSetupSheet({active}:{active:boolean}){
   const [caps,setCaps]=useState<ReturnType<typeof normalizeCapabilities>|null>(null)
@@ -15,7 +15,7 @@ export function SystemSetupSheet({active}:{active:boolean}){
   // 缺项连续两次读到（间隔约 1.2s）才显示，瞬时误报不闪屏。
   const [confirmed,setConfirmed]=useState(false)
   const [choice,setChoice]=useState('')
-  const [error,setError]=useState('')
+  const [error,setError]=useFailureNotice('系统权限')
   const modal=useRef<HTMLDivElement>(null)
   const titleId=useId(),introId=useId(),groupId=useId()
 
@@ -71,7 +71,7 @@ export function SystemSetupSheet({active}:{active:boolean}){
         <button type="button" className="setup-later setup-dismiss" onClick={dismiss}>暂不</button>
         <button type="button" className="qj-dialog-primary" onClick={()=>{
           setError('')
-          if(!openSystemSetting(selected.id,false,selected.sdk)){const text='暂时无法打开系统设置，可稍后从「工具箱 → 权限」进入。';setError(text);recordUserNotice(text,'短暂提示 · 系统权限')}
+          if(!openSystemSetting(selected.id,false,selected.sdk)){const text='暂时无法打开系统设置，可稍后从「工具箱 → 权限」进入。';setError(text)}
         }}>去设置</button>
       </div>
     </div>

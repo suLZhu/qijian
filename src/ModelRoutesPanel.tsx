@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import {recordFailure} from './useFailureNotice'
 import { pushBackHandler } from './backStack.mjs'
 import './ModelRoutesPanel.css'
 import { SoftSelect } from './SoftSelect'
@@ -82,7 +83,7 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
   const submit=()=>{
     if(!editor)return
     const name=editor.name.trim()
-    const fail=(error:string)=>setEditor(draft=>draft?{...draft,error}:null)
+    const fail=(error:string)=>setEditor(draft=>draft?{...draft,error:recordFailure(error,'聚合线路')}:null)
     if(!name)return fail('请填写线路名称')
     if(groups.some(group=>group.id!==editor.id&&group.name.toLocaleLowerCase()===name.toLocaleLowerCase()))return fail('已有同名线路，请换个名称')
     const cooldownMs=Math.min(1800000,Math.max(15000,Math.round(editor.cooldownMin*60000)||DEFAULT_ROUTE_COOLDOWN_MS))

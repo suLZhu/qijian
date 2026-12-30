@@ -1,4 +1,5 @@
 import {localDayKey} from './timeContext.mjs'
+import {useFailureNotice} from './useFailureNotice'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import { SoftSelect } from './SoftSelect'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -62,7 +63,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
   const [source, setSource] = useState('全部')
   const [status, setStatus] = useState('全部')
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [error, setError] = useFailureNotice('工具看板')
   const [expanded, setExpanded] = useState<string[]>([])
   const [showAllLogs, setShowAllLogs] = useState(false)
   const logsSignature = useRef('')

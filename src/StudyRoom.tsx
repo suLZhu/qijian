@@ -1,4 +1,5 @@
 import {localDayKey} from './timeContext.mjs'
+import {recordFailure} from './useFailureNotice'
 import {useEffect,useRef,useState,type ChangeEvent} from 'react'
 import {IconBook,IconFolder,IconLock,IconPlus,IconShare} from './icons'
 import {confirmDialog} from './uiDialog'
@@ -63,9 +64,9 @@ function useStudyState(){
   const retry=()=>{setLoadError('');setRetryTick(tick=>tick+1)}
   const canWrite=warmed&&!loadError&&!loaded.broken
   const mutate=async(change:(state:StudyState)=>void,okMessage='')=>{
-    if(loaded.broken){setNotice('书房/共读数据损坏：原文已保留在备份键，暂停改动，不会用空数据覆盖。');return false}
-    if(loadError){setNotice('书房数据暂时读不到：'+loadError+'。请先重试加载，以免覆盖已有内容。');return false}
-    if(!warmed){setNotice('书房数据正在加载，稍后再试，以免覆盖已有内容。');return false}
+    if(loaded.broken){setNotice(recordFailure('书房/共读数据损坏：原文已保留在备份键，暂停改动，不会用空数据覆盖。','书房'));return false}
+    if(loadError){setNotice(recordFailure('书房数据暂时读不到：'+loadError+'。请先重试加载，以免覆盖已有内容。','书房'));return false}
+    if(!warmed){setNotice(recordFailure('书房数据正在加载，稍后再试，以免覆盖已有内容。','书房'));return false}
     try{
       await mutateStudyState({
         load:()=>{
@@ -83,7 +84,7 @@ function useStudyState(){
     }catch(error){
       // 不回滚到旧 UI 快照：可能已有另一个事务成功写入。
       setLoaded(normalizeStudyState(readHeavyLocal(STUDY_KEY)))
-      setNotice('没有保存成功：'+(error instanceof Error?error.message:String(error)))
+      setNotice(recordFailure('没有保存成功：'+(error instanceof Error?error.message:String(error)),'书房'))
       return false
     }
   }
@@ -323,7 +324,7 @@ export function CoreadRoom({assistants,userName='我'}:{assistants:Assistant[];u
       const chapters=splitTextToChapters(draft.text,draft.title.trim()||'正文')
       await shelve(makeBook({title:draft.title,author:draft.author,source:'paste',
         addedBy:USER_READER_ID,note:draft.note,chapters}))
-    }catch(error){setNotice(error instanceof Error?error.message:'上架失败')}
+    }catch(error){setNotice(recordFailure(error instanceof Error?error.message:'上架失败','书房'))}
   }
   const importFile=async(event:ChangeEvent<HTMLInputElement>)=>{
     const file=event.currentTarget.files?.[0]
@@ -346,7 +347,7 @@ export function CoreadRoom({assistants,userName='我'}:{assistants:Assistant[];u
           note:draft.note,chapters}))
       }
     }catch(error){
-      setNotice('导入失败：'+(error instanceof Error?error.message:String(error)))
+      setNotice(recordFailure('导入失败：'+(error instanceof Error?error.message:String(error)),'书房'))
     }finally{setImporting(false)}
   }
   const removeBook=async(row:StudyBook)=>{

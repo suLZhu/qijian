@@ -1,4 +1,5 @@
 import type {GameReply} from './gameModuleTypes'
+import {useFailureNotice} from './useFailureNotice'
 import {readPulseSurface,PULSE_SURFACE_EVENT} from './pulseSurfaces.mjs'
 import {circleConversationId,isGroupConversationId} from './circleHistory.mjs'
 import {ExpandableTextarea} from './ExpandableTextarea'
@@ -43,7 +44,7 @@ export function GameHouse({assistants,conversations,activeIds,onOpenChat,message
   const [pond,setPond]=useState(PONDS[0])
   const [word,setWord]=useState('')
   const [selectedConv,setSelectedConv]=useState('')
-  const [error,setError]=useState('')
+  const [error,setError]=useFailureNotice('游戏屋')
   const [importing,setImporting]=useState(false)
   const [packText,setPackText]=useState('')
   const [packMode,setPackMode]=useState<'replace'|'merge'>('merge')

@@ -1,8 +1,14 @@
 // 瘦身备份白名单与媒体引用（2026-12-27 备份存储块，顾惟按推荐拍板）：
 // 新备份只备聊天文字+记忆（每日文字、每周完整），图片/语音进
-// Download/栖间/图片/ 去重池，包里只留引用。模型/世界书/MCP/主题/
-// 设置不进新包（换手机重填），密钥因此没有出包的路。旧备份照常恢复，
+// Download/栖间/图片/ 去重池，包里只留引用。模型/世界书/MCP/主题
+// 不进新包（换手机重填），密钥因此没有出包的路。旧备份照常恢复，
 // 这里的白名单只管新写出，绝不拿来过滤旧包恢复。
+// 设置小件（2026-12-30 设置主题块 P1）：非密钥设置随瘦包走——
+// 工具总开关/聊天展示、定位/城市/时区（按助手注入）、通知开关。
+// 此前不带，换机恢复后他特意关掉的悄悄变回开（变松不是变空）。
+// 主题包本体仍不进包，只在 settingsMeta 记导入包个数，恢复后
+// 明示没跟过来几个；应用锁 PIN 不进包，只记「设过没有」，恢复
+// 后本机没 PIN 时明示需重设。
 //
 // 拍板 C 小件：名册最小身份、相册索引、糖罐/糖果柜、记事本随包；
 // 游戏存档、书房、小手机桌面/组件、工作流也随包（小、丢了找不回，
@@ -28,6 +34,10 @@ const CHAT_KEYS = new Set([
   'ai-home.backgroundBudget.v1',
   // 自主生活状态与小手机桌面顺序：陪伴对象自己的生活小件，随包。
   'qijian.pulse.surfaces.v1', 'qijian.phone-desktop.order.v1', 'qijian.pig-claw.caught.v1',
+  // 设置小件（非密钥）：工具总开关与聊天展示、定位/城市/时区、
+  // 通知开关（含震动）。合并恢复本机显式设过优先，见下方合并函数。
+  'ai-home.chatDisplay', 'ai-home.chatInjectionByAssistant',
+  'qijian.notification.preferences.v1',
 ])
 const CHAT_PREFIXES = [
   'ai-home.companionCircle.chat.v1.', 'ai-home.companionCircle.reply.v1.',
@@ -475,6 +485,129 @@ export function applyRosterToLocal(currentLocal, roster) {
     if (Object.keys(next).length) out['ai-home.userSettings'] = JSON.stringify(next)
   }
   return out
+}
+
+// ── 设置小件合并恢复（2026-12-30 P1）────────────────────────────
+// 口径：合并恢复（并集）时本机明确设过的值优先，旧包冲不回他
+// 关掉的开关；本机没设过（换机/首次、还是默认值）才用包里的，
+// 关掉的边界不因换机变松。显式标记 _explicit 是保存时记的字段
+// 时间戳；存量无标记时按「与默认值不同 = 设过」推断。replace
+// （回到那一天）不走这里，包里有就整份覆盖、包里没有保住本机
+// （旧瘦包没带设置小件，缺失不证明他删了设置）。
+export const SETTINGS_SMALL_KEYS = new Set([
+  'ai-home.chatDisplay', 'ai-home.chatInjectionByAssistant',
+  'qijian.notification.preferences.v1',
+])
+export const isSettingsSmallKey = key => SETTINGS_SMALL_KEYS.has(key)
+// 与 chatDisplayPrefs.DEFAULT_CHAT_DISPLAY / notificationPreferences
+// .DEFAULT_NOTIFICATION_PREFS 同源的默认值表（只用于推断存量
+// 「设过没有」，字段增删时两边一起改，测试有对账）。
+export const SETTINGS_SMALL_DEFAULTS = {
+  'ai-home.chatDisplay': {
+    fontSize: 12, avatarSize: 32, avatarShape: 'circle', toolsEnabled: true,
+    toolMountMode: 'adaptive', historyMode: 'lean', streamOutput: true,
+    timeEnabled: true, weatherCity: '', lastChatEnabled: false,
+    locationEnabled: false, locationLabel: '', assistantAvatar: true,
+    userAvatar: true, time: true, token: true, showReasoning: true,
+    autoTranslateReasoning: false, showReasoningDuration: true,
+    showToolCalls: true, toolRoundLimit: 10,
+  },
+  'qijian.notification.preferences.v1': {
+    enabled: true, sound: true, vibration: true, proactive: true, autoClear: true,
+  },
+  // 注入设置按助手存，默认值与 chatInjectionPrefs.normalize 同口径
+  // （timeZone 无默认：空/缺失才算没设过）。
+  'ai-home.chatInjectionByAssistant': {
+    timeEnabled: true, weatherCity: '', lastChatEnabled: false,
+    locationEnabled: false, locationLabel: '', locationAddress: '',
+    locationIncludeAddress: false, locationPlaces: [], timeZone: '',
+  },
+}
+const parseSettingsObject = (raw, label) => {
+  if (raw === null || raw === undefined || raw === '') return null
+  let value
+  try { value = JSON.parse(raw) } catch { throw new Error(label + '备份格式无效，未修改本机数据') }
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error(label + '备份格式无效，未修改本机数据')
+  return value
+}
+const sameSettingValue = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+// 单层字段合并：本机显式（有标记）或非默认值 → 本机胜；否则包里
+// 的值补进来。_explicit 两边并集（时间戳取新），恢复后标记不丢。
+function mergeSettingsFields(current, incoming, defaults) {
+  const out = { ...incoming }
+  const explicit = { ...(incoming?._explicit || {}), ...(current?._explicit || {}) }
+  for (const [field, stamp] of Object.entries(incoming?._explicit || {}))
+    if (Number(stamp) > Number(explicit[field] || 0)) explicit[field] = stamp
+  for (const field of Object.keys(defaults)) {
+    const localSet = current && (Number(current._explicit?.[field]) > 0
+      || (field in current && !sameSettingValue(current[field], defaults[field])))
+    if (localSet) out[field] = current[field]
+    else if (!(field in incoming) && current && field in current) out[field] = current[field]
+  }
+  // 默认表外的字段（新版本加的）：本机有就保本机，包里独有的带进来。
+  for (const field of Object.keys(current || {}))
+    if (field !== '_explicit' && !(field in defaults)) out[field] = current[field]
+  if (Object.keys(explicit).length) out._explicit = explicit
+  else delete out._explicit
+  return out
+}
+export function mergeSettingsSmallValue(key, currentRaw, incomingRaw) {
+  const defaults = SETTINGS_SMALL_DEFAULTS[key]
+  if (!defaults) return incomingRaw
+  const incoming = parseSettingsObject(incomingRaw, '设置小件')
+  if (!incoming) return currentRaw ?? incomingRaw
+  let current = null
+  try { current = parseSettingsObject(currentRaw, '设置小件') }
+  catch { return currentRaw } // 本机原文坏了不拿包里盖，保旧待修
+  if (!current) return JSON.stringify(incoming)
+  if (key === 'ai-home.chatInjectionByAssistant') {
+    // 按助手逐个合并：包里独有的助手整份带进来，本机独有的保留。
+    const out = { ...incoming }
+    for (const [person, row] of Object.entries(current)) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) { out[person] = row; continue }
+      const incomingRow = incoming[person]
+      out[person] = incomingRow && typeof incomingRow === 'object' && !Array.isArray(incomingRow)
+        ? mergeSettingsFields(row, incomingRow, defaults)
+        : row
+    }
+    return JSON.stringify(out)
+  }
+  return JSON.stringify(mergeSettingsFields(current, incoming, defaults))
+}
+
+// settingsMeta：只记计数与有无，绝不带主题包本体/PIN 本体。
+// themePackCount 导出时只读数本机导入包个数（不读包内容、不走
+// 主题包写路径）；appLockPinSet 只记设过没有。
+export function countImportedThemePacks(storage) {
+  try {
+    const raw = storage?.getItem('ai-home.themePacks')
+    if (typeof raw !== 'string' || !raw) return 0
+    const list = JSON.parse(raw)
+    return Array.isArray(list) ? list.length : 0
+  } catch { return 0 }
+}
+export function normalizeSettingsMeta(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const count = Number(raw.themePackCount)
+  return {
+    themePackCount: Number.isFinite(count) && count > 0 ? Math.trunc(count) : 0,
+    appLockPinSet: raw.appLockPinSet === true,
+  }
+}
+// 恢复后明示（纯函数）：导入主题包没跟过来几个、应用锁 PIN 需
+// 重设。meta 缺失（旧瘦包）不猜个数；PIN 只在包里记了设过且
+// 本机现在没有时明示，本机已有 PIN 不打扰。
+export function settingsRestoreNotices(meta, { localThemePackCount = 0, localHasPin = false } = {}) {
+  const normalized = normalizeSettingsMeta(meta)
+  if (!normalized) return []
+  const notices = []
+  const missing = normalized.themePackCount - Math.max(0, Math.trunc(Number(localThemePackCount) || 0))
+  if (missing > 0)
+    notices.push('导入的主题包没跟过来 ' + missing + ' 个（主题包不进备份），需要时重新导入')
+  if (normalized.appLockPinSet && !localHasPin)
+    notices.push('应用锁 PIN 不进备份，这台设备还没设 PIN，需要时在设置里重新设置')
+  return notices
 }
 
 // 恢复后自检计数（补11）：聊天条数/记忆条数，纯函数供诊断与明示。

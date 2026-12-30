@@ -1,4 +1,5 @@
 import {localDayKey} from './timeContext.mjs'
+import {useFailureNotice} from './useFailureNotice'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useRef,useState} from 'react'
 import {addAlbumPhoto,albumAsset,ALBUM_UPDATED,editAlbumPhoto,listAlbum,purgeAlbumPhoto,type AlbumPhoto} from './albumStore.mjs'
@@ -83,7 +84,7 @@ export function PhotoAlbum({person}:{person:string}){
 }
 
 function ScopedAlbum({person}:{person:string}){
-  const [rows,setRows]=useState<AlbumPhoto[]>([]),[trash,setTrash]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+  const [rows,setRows]=useState<AlbumPhoto[]>([]),[trash,setTrash]=useState(false),[error,setError]=useFailureNotice('相册'),[busy,setBusy]=useState(false)
   const [loading,setLoading]=useState(true),[selectedId,setSelectedId]=useState<string|null>(null)
   const file=useRef<HTMLInputElement>(null)
   const openTile=useRef<string|null>(null)

@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
+import {useFailureNotice} from '../useFailureNotice'
 import {widgetStorageKey} from '../widgetContext.mjs'
 import {normalizeWidgetCommand,runWidgetJob,type WidgetBridge,type WidgetEvent} from '../phoneWidgetBridge.mjs'
 import {GOMOKU_SIZE,gomokuBridgeState,gomokuMove,gomokuMovesFromStore,gomokuPosition,gomokuWhiteCell} from './gomoku.mjs'
@@ -130,7 +131,7 @@ function reportFinish(key:string,person:string,id:string,game:Game,onEvent:Widge
 export function GomokuGame({person,id,onEvent}:{person:string;id:string;onEvent?:WidgetBridge}){
   const key=widgetStorageKey(person,id)
   const [saved,setSaved]=useState<Game>(()=>{try{return readGame(key).game}catch{return emptyGame}})
-  const [error,setError]=useState('')
+  const [error,setError]=useFailureNotice('五子棋')
   const callback=useRef(onEvent)
   callback.current=onEvent
   const connected=!!onEvent

@@ -539,7 +539,7 @@ final class SystemBridge {
         updateDownloadCancelled = false;
         activity.runOnUiThread(() -> showUpdateDialog(
             "发现新版本 " + (versionLabel == null || versionLabel.isEmpty() ? "" : versionLabel),
-            notes == null || notes.isEmpty() ? "是否下载并安装？更新前会先自动备份。" : notes,
+            notes == null || notes.isEmpty() ? "是否下载并安装？备份只按时间计划自动跑，更新前不自动备份；覆盖安装不丢数据，不要卸载。" : notes,
             url));
     }
 
@@ -1881,7 +1881,7 @@ final class SystemBridge {
     }
 
     // 199 顾惟定：备份直接按时间备份，安装/更新不自动备份。
-    // 确认后直接下载安装，不再被备份卡住；自动备份只剩每日增量/每周全量计划。
+    // 确认后直接下载安装，不再被备份卡住；自动备份只按时间计划跑（每日聊天文字+记忆/每周完整）。
     private void startUpdateDownload(String apkUrl) {
         if (!canInstallPackages()) {
             // REQUEST_INSTALL_PACKAGES：先授权再下载，免得下完装不了。

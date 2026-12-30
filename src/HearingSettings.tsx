@@ -1,4 +1,5 @@
 import {ExpandableTextarea} from './ExpandableTextarea'
+import {recordFailure} from './useFailureNotice'
 import {useId,useState} from 'react'
 import {HearingRecordingTest} from './HearingRecordingTest'
 import {SoftSelect} from './SoftSelect'
@@ -59,7 +60,7 @@ function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
     try{
       validateHearingConfig(selected,value)
     }catch(error){
-      setNotice(error instanceof Error?error.message:'请检查听觉配置')
+      setNotice(recordFailure(error instanceof Error?error.message:'请检查听觉配置','听觉'))
       return
     }
     // journal 禁写 + 损坏守卫（rescan 82c0 P1-2）：恢复未完成不
@@ -72,9 +73,9 @@ function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
       setNotice('配置已保存')
     }catch(error){
       const code=(error as {code?:string})?.code
-      setNotice(code==='CORRUPT_OVERWRITE_BLOCKED'
+      setNotice(recordFailure(code==='CORRUPT_OVERWRITE_BLOCKED'
         ?'已存听觉配置损坏且原文无法保留，未保存以免覆盖；请清理存储空间或从备份恢复'
-        :code?.startsWith('RESTORE_')?'备份恢复未结束，听觉配置未保存，请先完成恢复':'保存失败，请重试')
+        :code?.startsWith('RESTORE_')?'备份恢复未结束，听觉配置未保存，请先完成恢复':'保存失败，请重试','听觉'))
     }
   }
   async function runTest(file:File,signal:AbortSignal){

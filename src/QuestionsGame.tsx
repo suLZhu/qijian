@@ -1,4 +1,5 @@
 import {pushBackHandler} from './backStack.mjs'
+import {useFailureNotice} from './useFailureNotice'
 import {IconTrash} from './icons'
 import {useEffect,useRef,useState} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
@@ -17,7 +18,7 @@ export function QuestionsGame({assistants,onReply,onBack}:GameModuleProps){
   const [setter,setSetter]=useState(assistants[0]?.id||'')
   const [sessionId,setSessionId]=useState<string|null>(null)
   const [answer,setAnswer]=useState('')
-  const [error,setError]=useState('')
+  const [error,setError]=useFailureNotice('默契问答')
   const [busy,setBusy]=useState<string|null>(null)
   const [importing,setImporting]=useState(false)
   const [packText,setPackText]=useState('')

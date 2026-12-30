@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import {useFailureNotice} from './useFailureNotice'
 import { readDreamDashboard, type DreamDashboard } from './dreamStore.mjs'
 import { DREAM_UPDATED } from './dreamRunner.mjs'
 import { readDreamSchedule, writeDreamSchedule } from './memoryCoreStore.mjs'
@@ -12,7 +13,7 @@ export function DreamPanel({person,onRun,diagnostic=false}:{
   person:string;conversations?:unknown[];onRun?:()=>Promise<unknown>;diagnostic?:boolean;section?:string
 }) {
   const [data,setData]=useState<DreamDashboard|null>(null)
-  const [error,setError]=useState('')
+  const [error,setError]=useFailureNotice('夜梦')
   const [busy,setBusy]=useState(false)
   const [schedule,setSchedule]=useState(()=>readDreamSchedule(person))
   useEffect(()=>{

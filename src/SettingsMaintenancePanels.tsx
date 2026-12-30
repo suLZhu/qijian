@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import {recordFailure} from './useFailureNotice'
 import { confirmDialog } from './uiDialog'
 import { requestWebCacheClear } from './nativeSystem.mjs'
 import { API_BASE_STORAGE_KEY, LOCAL_CHOICE, resolveApiBase, normalizeApiBase, setApiBase, isLocalMode } from './apiBase.mjs'
@@ -13,7 +14,7 @@ export function WebCacheSettings() {
         message:'清理 Android WebView 的网页资源缓存，保留聊天、设置和备份。',
         confirmLabel:'清理',
       })
-      if(confirmed) setNotice(requestWebCacheClear()?'已提交清理请求':'当前环境无法清理 Android 网页缓存')
+      if(confirmed) setNotice(requestWebCacheClear()?'已提交清理请求':recordFailure('当前环境无法清理 Android 网页缓存','诊断'))
     }}>清理网页缓存</button>
     {notice&&<p role="status">{notice}</p>}
   </section>

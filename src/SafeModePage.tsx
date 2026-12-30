@@ -2,6 +2,7 @@
 // 能做四件事：正常打开、导出整体备份、从本机备份/自动快照恢复、复制错误。
 // 恢复走与备份中心相同的校验链（完整性清单 + 恢复前保险），不另开后门。
 import { useEffect, useState } from 'react'
+import {useFailureNotice} from './useFailureNotice'
 import './StartupErrorBoundary.css'
 import { isLocalMode } from './apiBase.mjs'
 import { backupFutureVersion, localKeysForRestore, parseBackup, backupFileName, BACKUP_DIR_LABEL } from './backups.mjs'
@@ -46,7 +47,7 @@ export default function SafeModePage() {
   const [files, setFiles] = useState<BackupFile[]>([])
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useFailureNotice('安全模式')
   // 残留恢复 journal 在安全模式也要有 abandon 出口（scan77 P2）：
   // 主界面连崩进安全模式时普通写入被 journal 禁着，完整恢复又
   // 可能缺段洗不白 journal，不给出口就只能清存储。

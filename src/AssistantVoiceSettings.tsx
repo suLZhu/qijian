@@ -1,4 +1,5 @@
 import {useId,useState} from 'react'
+import {useFailureNotice} from './useFailureNotice'
 import {SoftSelect} from './SoftSelect'
 import {availableSpeechVoices,readAssistantSpeechSettings,setAssistantSpeechVoice} from './speechProtocol.mjs'
 import './AssistantVoiceSettings.css'
@@ -10,7 +11,7 @@ function VoiceChoice({assistantId}:{assistantId:string}){
  const [{settings,scoped}]=useState(()=>readAssistantSpeechSettings(assistantId))
  const [voiceId,setVoiceId]=useState(()=>settings.profileVoiceId||'')
  const [mode,setMode]=useState('')
- const [error,setError]=useState('')
+ const [error,setError]=useFailureNotice('语音音色')
  const hintId=useId()
  const presets=availableSpeechVoices(settings,{builtins:true,scoped})
  const trimmed=voiceId.trim()

@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react'
+import {useFailureNotice} from './useFailureNotice'
 import { CharacterSettings } from './CharacterSettings'
 import { blankCard, type CharacterCard } from './characterCard'
 import { blankUserSettings, type UserSettings } from './userSettings.mjs'
@@ -22,8 +23,8 @@ export function AssistantProfile(p: any) {
   const userValue:UserSettings=p.userSettings?.[person]||blankUserSettings()
   const patchAvatar=(v:string)=>p.setUserSettings((old:Record<Person,UserSettings>)=>({...old,[person]:{avatar:v}}))
   const card:CharacterCard=p.characters[person]||blankCard(person)
-  const [avatarError,setAvatarError]=useState('')
-  const [userAvatarError,setUserAvatarError]=useState('')
+  const [avatarError,setAvatarError]=useFailureNotice('助手头像')
+  const [userAvatarError,setUserAvatarError]=useFailureNotice('我的头像')
   const fileRef=useRef<HTMLInputElement>(null)
   const userFileRef=useRef<HTMLInputElement>(null)
   const changeAvatar=async(e:ChangeEvent<HTMLInputElement>)=>{

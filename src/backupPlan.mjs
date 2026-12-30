@@ -108,6 +108,9 @@ export function splitFullPayload(payload) {
   if (slim) for (const c of categories) {
     out[c.id].data.slim = 1
     if (data.roster !== undefined) out[c.id].data.roster = data.roster
+    // settingsMeta（主题包计数/PIN 有无）与名册同口径共享，
+    // 分类恢复也能明示没跟过来的主题包与 PIN 需重设。
+    if (data.settingsMeta !== undefined) out[c.id].data.settingsMeta = data.settingsMeta
   }
   const local = data.local && typeof data.local === 'object' ? data.local : {}
   // 诊断原始查询/片段（记忆调试等）不进束文件，哪怕上游 payload 混了进来。

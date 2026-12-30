@@ -1,4 +1,5 @@
 import {ExpandableTextarea} from './ExpandableTextarea'
+import {recordFailure} from './useFailureNotice'
 import {useState,useEffect,type FormEvent} from 'react'
 import {ChatHtmlPreview} from './ChatHtmlPreview'
 import {SugarJarScopeContext} from './sugarJarContext'
@@ -62,14 +63,14 @@ export function SugarJar({owner,assistants,onOpenChat,messageExists,userName='�
     event.preventDefault()
     if(!draft||!scope)return
     try{const result=saveSugarCard(localStorage,scope.id,{...draft,actorId:'user'});setOpen(result.id);setDraft(null);refresh(n=>n+1);setNotice('已保存，标明是你动的')}
-    catch(error){setNotice(error instanceof Error?error.message:'保存失败')}
+    catch(error){setNotice(recordFailure(error instanceof Error?error.message:'保存失败','糖罐'))}
   }
   const remove=async(row:SugarCard)=>{
     if(!await confirmDialog({title:mine?'取消收藏？':'移出糖罐？',message:mine?'只删这张本地卡，不改原来的聊天。':'这是'+(scope?.name||'助手')+'糖罐里的卡，移出后他那边就没有了。只删这张本地卡，不改原来的聊天。',confirmLabel:mine?'取消收藏':'移出'}))return
     try{
       const done=mine?removeUserFavorite(localStorage,row.id):scope?removeSugarCard(localStorage,scope.id,row.id):false
       if(done){refresh(n=>n+1);setOpen(current=>current===row.id?null:current);setNotice(mine?'已取消收藏':'已移出糖罐')}
-    }catch{setNotice('没有删掉，请重试')}
+    }catch{setNotice(recordFailure('没有删掉，请重试','糖罐'))}
   }
   const targetOf=(row:SugarCard):CandyChatTarget|null=>row.anchor?{
     owner:row.anchor.assistantId||selected,
@@ -102,7 +103,7 @@ export function SugarJar({owner,assistants,onOpenChat,messageExists,userName='�
       <div className="qj-sugar-actions">
         <button type="button" onClick={()=>{setOpen(null);setNotice('')}}>返回卡片</button>
         {!mine&&<button type="button" onClick={()=>setDraft(card)}>编辑</button>}
-        <button type="button" onClick={()=>void writeClipboardText(card.source).then(ok=>setNotice(ok?'已复制':'复制失败'))}>复制</button>
+        <button type="button" onClick={()=>void writeClipboardText(card.source).then(ok=>setNotice(ok?'已复制':recordFailure('复制失败','糖罐')))}>复制</button>
         {target&&exists&&onOpenChat&&<button type="button" onClick={()=>onOpenChat(target)}>回原聊天</button>}
         <button type="button" onClick={()=>void remove(card)}>{mine?'取消收藏':'移出'}</button>
       </div>

@@ -32,6 +32,22 @@ export function channelIdFor(kind, person) {
   return assistantChannelId(person) || SYSTEM_CHANNEL_ID
 }
 
+/**
+ * 声音/震动开关的真路径（P1 死开关修复）：Android 8+ 声音与震动
+ * 由通知渠道决定、单条通知改不了，所以按开关组合走不同渠道变体，
+ * 原生层按变体建渠道（enableVibration / setSound）。关震动走
+ * .novib 真不震（含夜里提醒渠道），开震动走默认渠道真震；声音
+ * 同理。系统设置里他亲手改过的渠道仍以系统为准（安卓规则，
+ * App 覆盖不了），设置页文案明示。
+ */
+export function notificationChannelVariant({ sound = true, vibration = true } = {}) {
+  if (sound && vibration) return ''
+  if (sound) return '.novib'
+  if (vibration) return '.nosound'
+  return '.quiet'
+}
+export const NOTIFICATION_VARIANT_LABEL = { '.novib': '（不震动）', '.nosound': '（无声）', '.quiet': '（静默）' }
+
 export function channelNameFor(kind, person, label) {
   if (channelIdFor(kind, person) === SYSTEM_CHANNEL_ID) return SYSTEM_CHANNEL_NAME
   const name = String(label ?? '').trim() || '助手'

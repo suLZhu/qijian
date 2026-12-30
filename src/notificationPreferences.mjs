@@ -13,6 +13,16 @@ export function readNotificationPrefs(storage = globalThis.localStorage) {
 }
 export function saveNotificationPrefs(next, storage = globalThis.localStorage) {
   const prefs = { ...readNotificationPrefs(storage), ...next }
+  // 显式标记（设置小件进瘦包合并恢复用）：他亲手改过的字段记下来，
+  // 合并恢复时本机显式值优先，旧包冲不回；存量无标记按默认值推断。
+  let explicit = {}
+  try {
+    const raw = JSON.parse(storage?.getItem(NOTIFICATION_PREFS_KEY) || '{}')
+    if (raw?._explicit && typeof raw._explicit === 'object') explicit = { ...raw._explicit }
+  } catch { /* 原文损坏时 centralSet 守卫会拦落盘 */ }
+  for (const key of Object.keys(DEFAULT_NOTIFICATION_PREFS))
+    if (typeof next?.[key] === 'boolean') explicit[key] = Date.now()
+  if (Object.keys(explicit).length) prefs._explicit = explicit
   // journal 禁写 + 损坏守卫（rescan 82c0 P1-2）：恢复未完成不
   // 落盘拼代，只返回会话内生效值；原文无法保留时不覆盖。
   try { centralSet(storage,NOTIFICATION_PREFS_KEY, JSON.stringify(prefs),

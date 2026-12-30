@@ -1,4 +1,5 @@
 import {pushBackHandler} from './backStack.mjs'
+import {useFailureNotice,recordFailure} from './useFailureNotice'
 import {useEffect,useRef,useState} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {
@@ -26,7 +27,7 @@ export function TravelGame({assistants,onReply,onBack}:GameModuleProps){
   const [page,setPage]=useState<'trip'|'archive'|'postcards'>('trip')
   const [archiveId,setArchiveId]=useState('')
   const [draft,setDraft]=useState('')
-  const [error,setError]=useState('')
+  const [error,setError]=useFailureNotice('童话旅行')
   const [notice,setNotice]=useState('')
   const [busy,setBusy]=useState(false)
   const [importing,setImporting]=useState(false)
@@ -61,7 +62,7 @@ export function TravelGame({assistants,onReply,onBack}:GameModuleProps){
   }
   function stop(){
     running.current?.abort();running.current=null;setBusy(false)
-    setNotice('未完成的回复已暂停，回来后可以重试。')
+    setNotice(recordFailure('未完成的回复已暂停，回来后可以重试。','童话旅行'))
   }
   function back(){if(running.current)stop();onBack()}
   useEffect(()=>pushBackHandler(()=>{

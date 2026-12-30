@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
+import {useFailureNotice} from './useFailureNotice'
 import {createPortal} from 'react-dom'
 import {pushBackHandler} from './backStack.mjs'
 import {IconBook,IconCheck,IconClose,IconList,IconPlus,IconPin,IconPinOff,IconTrash,QjChevron} from './icons'
@@ -49,7 +50,7 @@ function ChatNotebook({insert,close,creating,setCreating}:Props&{close:()=>void;
     catch{return {rows:[],error:'暂时无法读取记事本，原内容未改动。'}}
   })
   const [notes,setNotes]=useState(initial.rows)
-  const [error,setError]=useState(initial.error)
+  const [error,setError]=useFailureNotice('记事本',initial.error)
   // 只新建、不编辑已有便签（顾惟 2026-12-19：编辑功能清除，改下括号展开看全文）。
   const [expandedId,setExpandedId]=useState<string|null>(null)
   const [splitId,setSplitId]=useState<string|null>(null)

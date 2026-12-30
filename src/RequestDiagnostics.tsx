@@ -1,6 +1,5 @@
 import {useEffect,useState,type ReactNode} from 'react'
 import {apiFetch,isLocalMode} from './apiBase.mjs'
-import {DreamPanel} from './DreamPanel'
 import {getGenDebugLog} from './generationDebug.mjs'
 import {IconRefresh,QjChevron} from './icons'
 import {loadDiagLogs,formatDiagSummary,type DiagSnapshot} from './requestDiag.mjs'
@@ -11,7 +10,7 @@ import './RequestDiagnostics.css'
 const groups=[
   ['chat','聊天请求'],
   ['dream','夜梦任务'],
-  ['memory','记忆整理与潜规则'],
+  ['memory','记忆'],
   ['recall','自动记忆召回'],
   ['workflow','工作流'],
   ['aux','辅助请求'],
@@ -62,7 +61,7 @@ function readDiagnostics(){
     if(!group)continue
     rows[group].push({
       id:entry.iso+'-'+index,at:entry.iso,stage:entry.stage,
-      label:group==='dream'?'任务结果':entry.stage==='memory_organize_round'?'整理轮':group==='memory'?'记忆潜规则':entry.stage==='history_preflight'?'历史预检':entry.stage==='memory_recall_incomplete'?'召回未完成':entry.stage==='context_budget_guard'?'预算守卫':entry.stage==='recall_debug'?'召回调试':'记忆召回',
+      label:group==='dream'?'任务结果':entry.stage==='memory_organize_round'?'整理轮':group==='memory'?'记忆':entry.stage==='history_preflight'?'历史预检':entry.stage==='memory_recall_incomplete'?'召回未完成':entry.stage==='context_budget_guard'?'预算守卫':entry.stage==='recall_debug'?'召回调试':'记忆召回',
       detail:()=>JSON.stringify(entry.detail,null,2),
     })
   }
@@ -156,7 +155,31 @@ function ErrorLogSection(){
   </details>
 }
 
-export function RequestDiagnostics({person,lastRouteInfo}:{person:string;lastRouteInfo?:string}){
+// 本机占用一行估算：浏览器存储估算（含 IndexedDB）+ localStorage
+// 字符体积；只是估算，清理去备份格，不在这里新建清理逻辑。
+function StorageEstimateLine(){
+  const [text,setText]=useState('本机占用估算中…')
+  useEffect(()=>{
+    let alive=true
+    const fmt=(bytes:number)=>bytes>=1024*1024?(bytes/1024/1024).toFixed(1)+' MB':Math.max(1,Math.round(bytes/1024))+' KB'
+    void (async()=>{
+      let localChars=0
+      try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i)||'';localChars+=k.length+(localStorage.getItem(k)||'').length}}catch{/* ignore */}
+      let usage:number|undefined
+      try{usage=(await navigator.storage?.estimate())?.usage}catch{/* ignore */}
+      if(!alive)return
+      setText(usage!==undefined
+        ?'本机占用约 '+fmt(usage)+'（含聊天库与附件缓存，估算）'
+        :'本机设置数据约 '+fmt(localChars*2)+'（估算，聊天库未计）')
+    })()
+    return ()=>{alive=false}
+  },[])
+  return <p className="request-diagnostic-note" role="status">{text}
+    <button type="button" onClick={()=>window.dispatchEvent(new CustomEvent('qijian:open-settings-section',{detail:'备份'}))}>去备份格清理</button>
+  </p>
+}
+
+export function RequestDiagnostics({lastRouteInfo}:{lastRouteInfo?:string}){
   // 诊断记录可能很大：挂载后空闲再读，不阻塞点进工具箱的第一帧。
   const [{rows,recurring},setDiagnostics]=useState<{rows:Record<GroupId,Row[]>;recurring:Set<GroupId>}>(
     ()=>({rows:{chat:[],dream:[],memory:[],recall:[],workflow:[],aux:[]},recurring:new Set()}))
@@ -183,6 +206,7 @@ export function RequestDiagnostics({person,lastRouteInfo}:{person:string;lastRou
     <div className="compact-section-head"><h3>模型请求记录</h3>
       <button data-icon-action="" type="button" aria-label="刷新请求记录" onClick={()=>setDiagnostics(readDiagnostics())}><IconRefresh size={15}/></button>
     </div>
+    <StorageEstimateLine/>
     {lastRouteInfo&&<p className="request-diagnostic-note" role="status">{lastRouteInfo}</p>}
     {recurring.size>0&&<p className="request-diagnostic-note request-diagnostic-danger" role="status">
       {groups.filter(([id])=>recurring.has(id)).map(([,label])=>label).join('、')}出现连续失败，请展开对应分类查看原因。
@@ -195,7 +219,6 @@ export function RequestDiagnostics({person,lastRouteInfo}:{person:string;lastRou
     <ErrorLogSection/>
     <ToolDebugSection/>
     {local&&<DiagnosticGroup id="maintenance" title="本机记忆">
-      <DreamPanel key={person} person={person} diagnostic/>
       {audit&&<details className="request-diagnostic-row"><summary>
         <span className="request-diagnostic-title">记忆迁移对账</span>
         <QjChevron className="request-diagnostic-chevron"/>

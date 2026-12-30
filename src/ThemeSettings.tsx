@@ -138,8 +138,8 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
     </div>
 
     <div className="theme-fontctl">
-      <UiRange label="字体大小" min={80} max={160} step={5} value={value.scale} onChange={scale=>update({scale})} unit="%"/>
-      <div className="theme-fontctl-foot"><button type="button" className="qj-action" onClick={() => update({ scale: 100 })}>跟随系统</button><small>100% = 系统字号</small></div>
+      <UiRange label="全 app 字号" min={80} max={160} step={5} value={value.scale} onChange={scale=>update({scale})} unit="%"/>
+      <div className="theme-fontctl-foot"><button type="button" className="qj-action" onClick={() => update({ scale: 100 })}>跟随系统</button><small>100% = 系统字号；管整个 app 的文字，聊天正文另在「聊天展示」调聊天字号</small></div>
     </div>
 
     <button type="button" className="theme-reset qj-btn-secondary qj-broken-box" onClick={() => applyPack(null,true)}>恢复默认外观</button>

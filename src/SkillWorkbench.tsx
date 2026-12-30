@@ -1,4 +1,5 @@
 import {ExpandableTextarea} from './ExpandableTextarea'
+import {recordFailure} from './useFailureNotice'
 import {useRef,useState,type ChangeEvent,type FormEvent} from 'react'
 import {IconSearch,QjChevron} from './icons'
 import {loadSkills,parseSkillMarkdown,saveSkills,type SkillRecord} from './skills.mjs'
@@ -24,7 +25,7 @@ export function SkillWorkbench({person}:{person:string}){
   function update(apply:(old:SkillRecord[])=>SkillRecord[]){
     let updated:SkillRecord[]
     try{updated=saveSkills(person,apply(loadSkills(person)))}
-    catch(error){setNotice(error instanceof Error?error.message:'无法保存技能，请检查本地存储');return false}
+    catch(error){setNotice(recordFailure(error instanceof Error?error.message:'无法保存技能，请检查本地存储','SKILL'));return false}
     setSkills(updated)
     return true
   }
@@ -50,12 +51,12 @@ export function SkillWorkbench({person}:{person:string}){
     if(!file)return
     try{
       const parsed=parseSkillMarkdown(await file.text())
-      if(!parsed.instructions){setNotice('文件里没有可用内容');return}
+      if(!parsed.instructions){setNotice(recordFailure('文件里没有可用内容','SKILL'));return}
       const name=(parsed.name||file.name.replace(/\.md$/i,'')).slice(0,100)
-      if(!name.trim()){setNotice('文件里没有技能名称');return}
+      if(!name.trim()){setNotice(recordFailure('文件里没有技能名称','SKILL'));return}
       const item={...parsed,id:crypto.randomUUID(),name,description:parsed.description.slice(0,300),enabled:true,updatedAt:new Date().toISOString()}
       if(update(old=>[item,...old]))setNotice('已导入 '+name)
-    }catch(error){setNotice('导入失败：'+(error instanceof Error?error.message:String(error)))}
+    }catch(error){setNotice(recordFailure('导入失败：'+(error instanceof Error?error.message:String(error)),'SKILL'))}
   }
   async function remove(skill:SkillRecord){
     if(await confirmDialog({title:'删除技能',message:'删除「'+skill.name+'」？',confirmLabel:'删除',danger:true})){

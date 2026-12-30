@@ -1,4 +1,5 @@
 import type {GameReply} from './gameModuleTypes'
+import {useFailureNotice} from './useFailureNotice'
 import {GameHouse,type FishChat,type FishConversation} from './GameHouse'
 import {QjChevron,IconArchive,IconBook,IconCalendar,IconChat,IconClock,IconFolder,IconGamepad,IconHeart,IconMoon,IconMusic,IconPhone,IconPhoto,IconSun} from './icons'
 import {cloneElement,isValidElement,useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactElement,type ReactNode} from 'react'
@@ -308,7 +309,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
   assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin,owner?:string)=>void;onSelect:(app:OpenPhoneApp|null)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode;detailIcons?:boolean;sugarOwner?:string;onSwitchInfo?:(info:PhoneSwitchInfo|null)=>void;onOpenCandyChat?:(target:CandyChatTarget)=>void;candyMessageExists?:(target:CandyChatTarget)=>boolean;userName?:string;fishConversations?:Record<string,FishConversation[]>;fishActiveIds?:Record<string,string>;onOpenFishChat?:(chat:FishChat)=>void;fishMessageExists?:(chat:FishChat)=>boolean;onGameReply?:GameReply
 }){
   const [,refresh]=useState(0)
-  const [error,setError]=useState('')
+  const [error,setError]=useFailureNotice('小手机')
   const [choice,setChoice]=useState<{key:string;actor:string}|null>(null)
   const [mini,setMini]=useState<MiniPhoneState>(()=>readMiniPhoneState(assistants))
   // 默认进公共页：每次挂载（进小手机）落公共页，不停在上次的私人房间；

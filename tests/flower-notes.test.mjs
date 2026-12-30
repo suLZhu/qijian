@@ -11,7 +11,7 @@ const { defaultFlower }=await load('src/layout/flowerNotes.ts')
 const { settingsGridItems, aggregateSettingTabs }=await load('src/layout/sections.ts')
 
 test('花笺覆盖默认页面，设置每个内页挑选稳定的小图案',()=>{
-  const ids=['home','phone','chat','theme','album','phone-call','profile'].map(view=>defaultFlower(view,null,true,false,'stars'))
+  const ids=['home','phone','chat','album','phone-call','profile'].map(view=>defaultFlower(view,null,true,false,'stars'))
   ids.push(defaultFlower('memory-space',null,true,false,'stars'),defaultFlower('memory-space',null,true,false,'dream'))
   ids.push(defaultFlower('settings',null,true,false,'stars'))
   const settings=[]

@@ -315,6 +315,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PhoneCallPlugin.class);
         registerPlugin(AutonomousLockPlugin.class);
         registerPlugin(AutonomyWakePlugin.class);
+        registerPlugin(KeepAlivePlugin.class);
         registerPlugin(ThemeLauncherPlugin.class);
         super.onCreate(savedInstanceState);
         scheduleHealthyReclaimClear();
@@ -342,6 +343,9 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        // 保活按开关对齐：被杀/开机被拦后打开栖间在此恢复（JS 已活，
+        // 不是假复活）；开关或总开关关着则真停。解锁路径不经这里。
+        KeepAliveStore.apply(this);
         PhoneCallService.setAppVisible(true);
         GenerationService.setAppVisible(true);
         if (rendererGone) {

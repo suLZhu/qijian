@@ -75,7 +75,6 @@ export type ChatComposerProps = {
   selectionScope?: string
   voiceScope?: string | null
   appearanceStyle?: CSSProperties
-  assistantAppearanceStyle?: CSSProperties
   notebookHostRef: RefObject<HTMLDivElement | null>
 }
 
@@ -94,7 +93,7 @@ export function ChatComposer(props: ChatComposerProps) {
   const ime = useChatComposerIme(composeRef, setDraftValue, 'chat' + scope)
   useLayoutEffect(
     () => observeComposerSize(composeRef.current),
-    [draft, scope, props.selectionScope, props.voiceScope, props.appearanceStyle, props.assistantAppearanceStyle],
+    [draft, scope, props.selectionScope, props.voiceScope, props.appearanceStyle],
   )
   const { attachments, setAttachments, readingFiles } = props
   const submit = async () => {

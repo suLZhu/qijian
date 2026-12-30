@@ -13,6 +13,7 @@ import { MessageBubbleMenu, type BubbleMenuItem } from './MessageBubbleMenu'
 import { IconBack, IconChevronRight, IconCopy, IconEdit, IconList, IconQuote, IconRefresh, IconStar, IconTrash } from './icons'
 import type { ChatQuote } from './chatQuote.mjs'
 import { MessageReasoning } from './MessageReasoning'
+import { reasoningDurationLabel } from './messagePresentation.mjs'
 import { MessageToolTrace } from './MessageToolTrace'
 import { TokenUsageDetails } from './TokenUsageDetails'
 import { RichText } from './RichText'
@@ -252,6 +253,8 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
     {selecting && m.id && <label className="qj-select-rail"><input type="checkbox" checked={props.selected}
       aria-label={'选择第 ' + (props.index + 1) + ' 条消息'} onChange={() => actions.toggleSelected(m.id!)}/></label>}{m.role !== 'user' && display.assistantAvatar && <span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme, props.personName, false, display.avatarShape !== 'square', person)}>{props.assistantAvatarSrc ? <img src={assetUrl(props.assistantAvatarSrc)} alt=""/> : props.personName.slice(0, 1)}</span>}
 {waiting ? <ChatWaitingIndicator label={props.generationLabel}/> : <div className="qj-message-content">{m.quote && <button type="button" className="qj-quote-block" aria-label={'引用：'+m.quote.text.slice(0,40)+'，点按跳回原处'} onClick={event=>{event.stopPropagation();actions.jumpToQuote(m.quote!)}}><b>{m.quote.authorName}</b><i>{m.quote.text}</i></button>}{m.role === 'assistant' ? ((text || m.reasoning || calls.length || hasVoice || stickerIndexes.size || !m.attachments?.length) ? <div className={'qj-ai-bubble' + (voiceOnly ? ' qj-voice-only' : '')}>{showReasoning && m.reasoning && <MessageReasoning key={scope + m.id} source={m.reasoning}
+  durationLabel={reasoningDurationLabel(m.usage, display.showReasoningDuration) || undefined}
+  autoTranslate={Boolean(display.autoTranslateReasoning && m.id && m.id !== props.generatingMessageId)}
   onTranslate={m.id && props.hasTranslate ? actions.translateReasoning : undefined}/>}<MessageToolTrace calls={calls}/>{text && <SugarJarScopeContext.Provider value={{assistantId:person,conversationId:props.conversationId,messageId:m.id,authorName:props.personName,canFavorite:!!m.id&&m.id!==props.generatingMessageId,private:isPrivateMemory(m)||props.privateConversation}}><TagletMessageText text={text}
     streaming={Boolean(props.sending && m.id && m.id === props.generatingMessageId)}
     resolutions={m.tagletChoices} disabled={selecting}

@@ -1,4 +1,5 @@
 import {MaskedInput} from './MaskedInput'
+import {recordFailure} from './useFailureNotice'
 import { useEffect, useMemo, useState } from 'react'
 import { appLockApps, appLockAvailable, appLockOpenSettings, appLockSetLocked, appLockSetExcluded, appLockSetPin, appLockStatus, type AppLockApp, type AppLockStatus } from './appLock.mjs'
 
@@ -32,7 +33,7 @@ export function AppLockSettings() {
 
   const toggle = (app: AppLockApp) => {
     const ok = appLockSetLocked(app.pkg, !app.locked)
-    if (!ok) { setMessage('保存失败，请确认在 Android App 内操作'); return }
+    if (!ok) { setMessage(recordFailure('保存失败，请确认在 Android App 内操作','应用锁')); return }
     setApps((old) => old.map((a) => a.pkg === app.pkg ? { ...a, locked: !a.locked } : a))
     setMessage(app.locked ? `已解除「${app.label}」` : `已锁定「${app.label}」`)
     setStatus(appLockStatus())
@@ -40,7 +41,7 @@ export function AppLockSettings() {
 
   const savePin = () => {
     const res = appLockSetPin(pin)
-    setMessage(res.ok ? 'PIN 已保存' : (res.error || 'PIN 保存失败'))
+    setMessage(res.ok ? 'PIN 已保存' : recordFailure(res.error || 'PIN 保存失败','应用锁'))
     if (res.ok) setPin('')
     setStatus(appLockStatus())
   }
@@ -74,7 +75,7 @@ export function AppLockSettings() {
         <input aria-label={"锁定" + app.label} disabled={app.excluded} type="checkbox" checked={app.locked} onChange={() => toggle(app)}/>
         <span className="app-lock-name"><b>{app.label}</b><small>{app.pkg}</small></span>
         <label><input type="checkbox" checked={!!app.excluded} onChange={() => {
-          if (!appLockSetExcluded(app.pkg, !app.excluded)) { setMessage('排除名单保存失败，请确认 APK 支持此功能'); return }
+          if (!appLockSetExcluded(app.pkg, !app.excluded)) { setMessage(recordFailure('排除名单保存失败，请确认 APK 支持此功能','应用锁')); return }
           refresh()
           setMessage(app.excluded ? '已移出排除名单，原锁定设置恢复生效' : '已排除，此应用不会触发锁定')
         }}/>排除</label>

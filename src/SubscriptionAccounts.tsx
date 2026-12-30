@@ -1,4 +1,5 @@
 import {MaskedInput} from './MaskedInput'
+import {recordFailure} from './useFailureNotice'
 import './SubscriptionAccounts.css'
 import './uiTokens.css'
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
@@ -106,14 +107,14 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
     // 残留 journal 期间凭证类数据绝不落盘拼代；非 durable 只改
     // 界面状态同样拒绝，免得显示已保存、刷新后消失的假成功。
     if(centralWriteError(localStorage)){
-      setNotice('备份恢复未结束，供应商/订阅修改已被拒绝以免拼代；请先在备份中心重新完成恢复或确认放弃。')
+      setNotice(recordFailure('备份恢复未结束，供应商/订阅修改已被拒绝以免拼代；请先在备份中心重新完成恢复或确认放弃。','订阅账号'))
       throw centralWriteError(localStorage,'供应商/订阅写入')
     }
     if(durable){
       // Native keeps the exchange result until both credential and owner are persisted.
       const oldVendors=localStorage.getItem('ai-home.vendors')
       try {
-        const onNotice=()=>setNotice('本地供应商/订阅数据曾损坏且原文无法保留，已被本次新内容覆盖；请从备份核对配置。')
+        const onNotice=()=>setNotice(recordFailure('本地供应商/订阅数据曾损坏且原文无法保留，已被本次新内容覆盖；请从备份核对配置。','订阅账号'))
         centralSet(localStorage,'ai-home.vendors',JSON.stringify(nextVendors),{onNotice})
         centralSet(localStorage,SUBSCRIPTION_STORAGE_KEY,JSON.stringify(nextSubs),{onNotice})
       }catch(e){
@@ -269,7 +270,7 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
   }
   function authError(error:unknown){
     const formatted=formatLoginError(error)
-    setNotice([formatted.title,formatted.hint].filter(Boolean).join('。'))
+    setNotice(recordFailure([formatted.title,formatted.hint].filter(Boolean).join('。'),'订阅账号'))
   }
   async function runAuth(scope:string,task:(signal:AbortSignal)=>Promise<void>){
     if(auth.current||!live.current)return
@@ -358,12 +359,12 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
       if(!live.current||auth.current)return
       const state=latest.current
       const next=mergeGrokAccounts(state.vendors,state.subscriptions,owner.id,source.id)
-      if(!next){setNotice('暂不能安全合并，请保留两条记录。');return}
+      if(!next){setNotice(recordFailure('暂不能安全合并，请保留两条记录。','订阅账号'));return}
       requests.current.get(source.id)?.abort();requests.current.delete(source.id)
       commit(next.vendors,next.subscriptions,true)
       setSync(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>id!==source.id)))
       setNotice('')
-    }catch{setNotice('未能保存合并结果，两条记录均已保留。')}
+    }catch{setNotice(recordFailure('未能保存合并结果，两条记录均已保留。','订阅账号'))}
     finally{removing.current.delete(owner.id);removing.current.delete(source.id)}
   }
   async function remove(a:SubscriptionAccount){
@@ -379,7 +380,7 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
       const vendors=removed.reduce((rows,entry)=>removeAccountCatalog(rows,entry,remaining),latest.current.vendors)
       commit(vendors,remaining,true)
       setSync(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>!ids.has(id))))
-    }catch{setNotice('没能保存移除结果，请重试。')}
+    }catch{setNotice(recordFailure('没能保存移除结果，请重试。','订阅账号'))}
     finally{removing.current.delete(a.id)}
   }
 

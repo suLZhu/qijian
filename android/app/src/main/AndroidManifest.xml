@@ -33,8 +33,13 @@
         </intent>
     </queries>
 
+    <!-- 系统备份/换机迁移全排除：Key 明文与聊天记忆混在 WebView 存储里
+         分不开，宁可全覆盖（见 res/xml 两份规则注释）。换机靠栖间自己的
+         备份包；allowBackup=false 挡不住厂商换机迁移，靠 dataExtractionRules。 -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -164,6 +169,28 @@
             </intent-filter>
         </receiver>
 
+        <!-- 保活档 1：常驻前台服务 specialUse 型（不用 dataSync：Android 15
+             起 dataSync 24 小时上限 6 小时、开机不许起）。不持 WakeLock、
+             不轮询；开关与总开关联动在 KeepAliveStore，关了真停。
+             specialUse 声明写全：类型 + 专用权限（见文件尾）+ 用途 property。 -->
+        <service
+            android:name=".KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled keep-alive: keeps the companion assistant process resident so scheduled proactive messages, follow-ups, check-ins and alarms run on time instead of waiting for the app to be reopened. No other foreground service type fits; the service holds no wake lock and does no periodic work." />
+        </service>
+        <receiver
+            android:name=".KeepAliveReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- 通知「浮窗回复」：系统快捷回复提交后把文字带回 App。 -->
         <receiver
             android:name=".QuickReplyReceiver"
@@ -225,6 +252,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- 保活档 1 specialUse 型专用权限（Android 14+ 必需，安装时授予、无运行时弹窗）。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- 自主生活后台底座：自定闹钟精确唤醒 + 开机重排。 -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

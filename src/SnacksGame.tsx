@@ -1,4 +1,5 @@
 import {pushBackHandler} from './backStack.mjs'
+import {useFailureNotice} from './useFailureNotice'
 import {useEffect,useRef,useState} from 'react'
 import type {GameModuleProps} from './gameModuleTypes'
 import {ExpandableTextarea} from './ExpandableTextarea'
@@ -26,7 +27,7 @@ function SnackTranscript({session,name}:{session:SnackSession;name:(id:string)=>
 }
 export function SnacksGame({assistants,onReply,onBack}:GameModuleProps){
   const [data,setData]=useState(read)
-  const [error,setError]=useState('')
+  const [error,setError]=useFailureNotice('零食铺')
   const [errors,setErrors]=useState<Record<string,string>>({})
   const [busy,setBusy]=useState('')
   const lock=useRef<AbortController|null>(null),mounted=useRef(true),expiredSeen=useRef('')

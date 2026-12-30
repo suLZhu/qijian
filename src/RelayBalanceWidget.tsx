@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
+import {useFailureNotice} from './useFailureNotice'
 import {fetchVendorBalance,vendorBalanceConfig} from './relayMonitor.mjs'
 import {readMediaUsageState,ledgerCallRows,readLegacyRelayRecords,USAGE_KIND_LABEL,MEDIA_USAGE_CHANGED} from './usageLedger.mjs'
 import {loadLedgerPricing} from './ledgerPricing.mjs'
@@ -15,6 +16,7 @@ import {openInAppBrowser} from './openWebPage.mjs'
 import {IconLedger,IconRefresh,QjChevron} from './icons'
 import {PaperPanel} from './WindowHome'
 import {SoftSelect} from './SoftSelect'
+import {DateSelect} from './DateSelect'
 import {MaskedInput} from './MaskedInput'
 import './RelayBalanceWidget.css'
 import {PhoneObjectIcon} from './PhoneObjectIcon'
@@ -51,7 +53,7 @@ export function RelayBalanceWidget({dock=false,assistants=[],conversationsByAssi
   const [vendors,setVendors]=useState<Vendor[]>([])
   const [vendorsError,setVendorsError]=useState('')
   const [ledger,setLedger]=useState(()=>readRelayLedger(localStorage))
-  const [writeError,setWriteError]=useState('')
+  const [writeError,setWriteError]=useFailureNotice('中转账本')
   const [merged,setMerged]=useState<Record<string,MergedSiteBalances>>({})
   const [busyIds,setBusyIds]=useState<Set<string>>(new Set())
   const [expandedId,setExpandedId]=useState('')
@@ -268,8 +270,8 @@ export function RelayBalanceWidget({dock=false,assistants=[],conversationsByAssi
           options={[{value:'',label:'全部助手'},...assistants.map(a=>({value:a.id,label:a.name}))]}/>
         <input aria-label="按模型筛选" placeholder="模型" value={modelFilter}
           onChange={e=>{setModelFilter(e.target.value);setLocalPage(1)}}/>
-        <input aria-label="开始日期" type="date" value={fromDate} onChange={e=>{setFromDate(e.target.value);setLocalPage(1)}}/>
-        <input aria-label="结束日期" type="date" value={toDate} onChange={e=>{setToDate(e.target.value);setLocalPage(1)}}/>
+        <DateSelect label="开始日期" value={fromDate} onChange={v=>{setFromDate(v);setLocalPage(1)}}/>
+        <DateSelect label="结束日期" value={toDate} onChange={v=>{setToDate(v);setLocalPage(1)}}/>
       </div>
       <div className="relay-ledger-tabs" role="tablist" aria-label="使用记录">
         <button type="button" role="tab" aria-selected={tab==='site'}

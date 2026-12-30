@@ -25,6 +25,8 @@ export declare function assistantChannelId(person: string): string
 export declare function channelIdFor(kind: string, person: string): string
 export declare function channelNameFor(kind: string, person: string, label: string): string
 export declare function channelPlan(people: string[], labelOf?: (id: string) => string, avatarOf?: (id: string) => string): Array<{ id: string; name: string; channelId: string; channelName: string; avatar: string }>
+export declare function notificationChannelVariant(prefs?: { sound?: boolean; vibration?: boolean }): string
+export declare const NOTIFICATION_VARIANT_LABEL: Record<string, string>
 export declare function notificationKey(input: Record<string, unknown>): string
 export declare function notificationPayload(input: Record<string, unknown>): NotificationPayload
 export declare function loadNotified(storage: Storage, now?: number): Set<string>

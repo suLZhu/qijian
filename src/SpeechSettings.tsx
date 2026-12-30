@@ -1,4 +1,5 @@
 import {MaskedInput} from './MaskedInput'
+import {recordFailure} from './useFailureNotice'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react'
 import type {Vendor} from './vendors.mjs'
@@ -60,7 +61,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
     const value=(await readClipboardText()).trim()
     if(epoch!==pasteEpoch.current)return
     if(!/^[\x21-\x7e]{1,2048}$/u.test(value)){
-      setNotice(value?'剪贴板里不像是一整段 API Key，原值未更改。':'没读到可粘贴的内容，原值未更改。')
+      setNotice(recordFailure(value?'剪贴板里不像是一整段 API Key，原值未更改。':'没读到可粘贴的内容，原值未更改。','语音'))
       return
     }
     replaceKey(value)
@@ -84,7 +85,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
   async function testVoice(){
     if(active.current)return
     let draft:SpeechSettings
-    try{draft=validate()}catch(error){setNotice(error instanceof Error?error.message:'语音配置不完整');return}
+    try{draft=validate()}catch(error){setNotice(recordFailure(error instanceof Error?error.message:'语音配置不完整','语音'));return}
     const controller=new AbortController()
     active.current=controller
     let timedOut=false
@@ -102,10 +103,10 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
       setNotice('试听已生成；若未自动播放，可点语音条。试听不会保存配置。')
     }catch(error){
       if(assistantId&&attempt)try{recordVoiceAttempt(localStorage,assistantId,attempt,{ok:false,trial:true,status:httpStatusFromError(error)})}catch{}
-      if(controller.signal.aborted&&!timedOut)setNotice('已停止等待，已发出的请求可能仍在执行')
-      else if(timedOut||(error instanceof Error&&/timeout|超时/iu.test(error.message)))setNotice('语音请求超时，请重试')
-      else if(error instanceof TypeError)setNotice('无法连接语音服务，请检查网络和接口地址')
-      else setNotice(error instanceof Error?error.message:'试听失败')
+      if(controller.signal.aborted&&!timedOut)setNotice(recordFailure('已停止等待，已发出的请求可能仍在执行','语音'))
+      else if(timedOut||(error instanceof Error&&/timeout|超时/iu.test(error.message)))setNotice(recordFailure('语音请求超时，请重试','语音'))
+      else if(error instanceof TypeError)setNotice(recordFailure('无法连接语音服务，请检查网络和接口地址','语音'))
+      else setNotice(recordFailure(error instanceof Error?error.message:'试听失败','语音'))
     }finally{
       clearTimeout(timer)
       active.current=null
@@ -174,7 +175,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
       <input type="checkbox" className="ui-switch" disabled={busy} checked={settings.filterDirections!==false} onChange={e=>patch({filterDirections:e.target.checked})}/>
     </label>
     <div className="media-settings-actions speech-settings-actions">
-      <button type="button" disabled={busy} onClick={()=>{try{save()}catch(error){setNotice(error instanceof Error&&error.name!=='QuotaExceededError'?error.message:'语音配置未保存，请检查存储空间')}}}>保存配置</button>
+      <button type="button" disabled={busy} onClick={()=>{try{save()}catch(error){setNotice(recordFailure(error instanceof Error&&error.name!=='QuotaExceededError'?error.message:'语音配置未保存，请检查存储空间','语音'))}}}>保存配置</button>
       <button type="button" disabled={busy||!sample.trim()} onClick={()=>void testVoice()}>试听测试</button>
       {busy&&<button type="button" onClick={()=>active.current?.abort()}>停止等待</button>}
     </div>
@@ -191,7 +192,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
       <div className="media-settings-actions"><button type="button" disabled={busy||!presetName.trim()||!presetId.trim()||(!independent&&!vendor)||(settings.voicePresets||[]).length>=80}
         onClick={()=>{
           const voiceId=presetId.trim()
-          if(official&&!/^[A-Za-z0-9_-]{1,128}$/u.test(voiceId)){setNotice('请输入正确的 ElevenLabs Voice ID');return}
+          if(official&&!/^[A-Za-z0-9_-]{1,128}$/u.test(voiceId)){setNotice(recordFailure('请输入正确的 ElevenLabs Voice ID','语音'));return}
           patch({voicePresets:[...(settings.voicePresets||[]).filter(p=>p.scope!==presetScope||p.voiceId!==voiceId),{name:presetName.trim(),voiceId,scope:presetScope}]})
           setPresetName('');setPresetId('')
         }}>添加预设</button></div>

@@ -1,4 +1,5 @@
 import {recordMediaUsage,usageSite} from './usageLedger.mjs'
+import {useFailureNotice} from './useFailureNotice'
 import {MaskedInput} from './MaskedInput'
 import {createPortal} from 'react-dom'
 import './ProviderManagement.css'
@@ -230,7 +231,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const [newEndpoint,setNewEndpoint]=useState('')
   const [newApiPath,setNewApiPath]=useState('')
   const [newModelsPath,setNewModelsPath]=useState('')
-  const [addNotice,setAddNotice]=useState('')
+  const [addNotice,setAddNotice]=useFailureNotice('供应商')
   const closeModelSheet=()=>{setModelSheetOpen(false);setModelEdits(new Map())}
   const sheet=useRef<HTMLElement>(null)
   useDialogLayer(sheet,()=>{

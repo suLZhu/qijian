@@ -211,8 +211,9 @@ test('App 裸写收口 safeLocalSet（P1-2）', () => {
   // 地基阶段1：App 裸写清零，全走中央写闸（safeLocalSet 只是明示翻译层）
   assert.equal(bare.length, 0, bare.join('\n'))
   assert.ok(app.includes('tryCentralSet(localStorage,key,value'), 'safeLocalSet 委托中央闸')
-  for (const key of ['ai-home.themePrefs', 'ai-home.customAssets', 'ai-home.timeZone'])
+  for (const key of ['ai-home.themePrefs', 'ai-home.customAssets'])
     assert.ok(app.includes(`safeLocalSet('${key}'`), key + ' 走 safeLocalSet')
+  assert.ok(!app.includes("safeLocalSet('ai-home.timeZone'"), '全局时区影子已删，App 不再写旧键')
   // 阶段2：conversations/messages 镜像写路已删，聊天只写专库。
   for (const key of ['ai-home.conversations', 'ai-home.messages'])
     assert.ok(!app.includes(`safeLocalSet('${key}'`), key + ' 镜像写路已删')

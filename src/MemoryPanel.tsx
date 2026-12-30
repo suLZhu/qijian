@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import {useFailureNotice,recordFailure} from './useFailureNotice'
 import './MemoryPanel.css'
 import { isLocalMode, apiFetch } from './apiBase.mjs'
 import { confirmDialog } from './uiDialog'
@@ -38,7 +39,7 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
   const [openText,setOpenText]=useState('')
   const [banText,setBanText]=useState('')
   const [notice,setNotice]=useState('')
-  const [error,setError]=useState('')
+  const [error,setError]=useFailureNotice('记忆')
   const [busy,setBusy]=useState('')
   const [latentConn,setLatentConn]=useState<any>(null)
   const [vector,setVector]=useState(()=>readVectorConfig(person))
@@ -98,7 +99,7 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
     try{
       const result=await migrateLegacyMemoryOnce(assistants.map(a=>a.id),{openDb:()=>warmupLocalMemory()})
       setState(readCoreState(person))
-      setNotice(result.migrated?'本次记忆已完整回读校验；只清理已核验的旧源。'+(result.idbError||result.problems?.length||result.retained?'仍有旧数据保留待处理。':'')+'报告：'+JSON.stringify(result.reports):result.problems?.length?'旧记忆存在未能解析的内容，原文仍保留。':'没有待迁移的旧记忆（已迁移过）。')
+      setNotice(result.migrated?'本次记忆已完整回读校验；只清理已核验的旧源。'+(result.idbError||result.problems?.length||result.retained?'仍有旧数据保留待处理。':'')+'报告：'+JSON.stringify(result.reports):result.problems?.length?recordFailure('旧记忆存在未能解析的内容，原文仍保留。','记忆'):'没有待迁移的旧记忆（已迁移过）。')
     }catch(e){ fail(e) } finally{ setBusy('') }
   }
   const runCleanup=()=>{

@@ -6,7 +6,7 @@ import {FISH_KEY,FISH_PENDING_KEY,validFishState,validFishPending} from './fishp
 import { pulseOwnerFromStorageKey } from './autonomyPulse.mjs'
 import { PULSE_SURFACE_STORAGE_KEY } from './pulseSurfaces.mjs'
 import { RELAY_LEDGER_KEY, sanitizeRelayLedgerBackupValue } from './relayLedger.mjs'
-import { slimCategoryOfKey, backupPolicyRows } from './backupSlim.mjs'
+import { slimCategoryOfKey, backupPolicyRows, isSettingsSmallKey } from './backupSlim.mjs'
 
 export const BACKUP_APP = 'qijian'
 export const BACKUP_VERSION = 1
@@ -92,7 +92,7 @@ export const BACKUP_KINDS = [
   { id: 'chat', label: '聊天记录', prefix: '聊天', desc: '所选助手的会话与消息文字、群聊、糖罐/记事本/游戏存档、Token 与中转账本（面板令牌不进包）；图片语音在图片池', keys: ['ai-home.conversations', 'ai-home.messages', 'ai-home.activeConversationIds', 'ai-home.candy.v1', 'ai-home.chatNotebook.v1', 'ai-home.drawer.conversationPins', 'ai-home.chatDrafts', 'ai-home.imageStickers', 'ai-home.study.v1', 'ai-home.miniPhone.v1', 'ai-home.workflows.v1', 'ai-home.tokenLedger.v1', 'ai-home.usagePricing', 'ai-home.modelPricing', 'ai-home.relayLedger.v1', 'ai-home.relayMonitor.v1', 'ai-home.backgroundBudget.v1', FISH_KEY, FISH_PENDING_KEY, TRAVEL_KEY, QUESTIONS_KEY, SNACKS_KEY], keyPrefixes: ['ai-home.companionCircle.chat.v1.', 'ai-home.companionCircle.reply.v1.', 'ai-home.sugarJar.v1.', 'ai-home.phoneLayout.', 'ai-home.mediaUsage.'] },
   { id: 'world', label: '世界书', prefix: '世界书', desc: '已停用新备份（不备世界书，换手机重填）；旧文件可恢复', keys: ['ai-home.worldEntries', 'ai-home.worldbook'], exportDisabled: true },
   { id: 'mcp', label: 'MCP', prefix: 'MCP', desc: '已停用新备份（不备 MCP，换手机重填）；旧文件可恢复（不含 Token）', keys: ['ai-home.local.mcp', 'ai-home.local.mcpBindings'], serverMcp: true, exportDisabled: true },
-  { id: 'full', label: '聊天+记忆', prefix: '整体', desc: '聊天文字 + 记忆 + 账本 + 名册/相册索引；图片语音在图片池，模型/世界书/主题/设置不备', all: true, serverMemory: true },
+  { id: 'full', label: '聊天+记忆', prefix: '整体', desc: '聊天文字 + 记忆 + 账本 + 名册/相册索引 + 设置小件（工具/通知开关、定位城市）；图片语音在图片池，模型/世界书/主题包不备', all: true, serverMemory: true },
 ]
 
 // 聊天里的互动组件引用独立保存的定义与运行存档。分项导出先收候选，
@@ -155,7 +155,9 @@ export function collectBackupLocal(storage, kindId) {
     if (!key || isDiagnosticLocalKey(key) || excludedLocalKey(key)) continue
     const category = slimCategoryOfKey(key)
     if (!category) continue
-    if (kindId !== 'full' && (category !== kindId || key.startsWith('qijian.'))) continue // 自主生活只随完整瘦包，不进分项
+    // 自主生活只随完整瘦包，不进分项；设置小件例外（通知开关是
+    // qijian.* 键，分项聊天/每日包也要带，关掉的不因换机变松）。
+    if (kindId !== 'full' && (category !== kindId || (key.startsWith('qijian.') && !isSettingsSmallKey(key)))) continue
     out[key] = backupValue(key, storage.getItem(key) || '')
   }
   for (const key of ROSTER_SOURCE_KEYS) {

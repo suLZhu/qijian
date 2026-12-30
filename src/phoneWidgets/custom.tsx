@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
+import {useFailureNotice} from '../useFailureNotice'
 import {handleWidgetRequest,readWidgetInitialState,sharedWidgetStorageId,widgetStorageKey} from '../widgetContext.mjs'
 import {normalizeSandboxConfig} from '../sandboxCard.mjs'
 import {normalizeWidgetCommand,normalizeWidgetState,runWidgetJob,type WidgetBridge,type WidgetEventKind,type WidgetJson,type WidgetUpdateCommand} from '../phoneWidgetBridge.mjs'
@@ -40,7 +41,7 @@ function WidgetFrame({person,id,state,onEvent,shared=false}:WidgetProps){
   const canInteract=config.realtime===true&&!!onEvent
   const interactive=canInteract&&interactiveGrant===configKey
   const sessionId=useMemo(()=>crypto.randomUUID(),[configKey])
-  const [error,setError]=useState('')
+  const [error,setError]=useFailureNotice('小手机微件')
   const [commands,setCommands]=useState<WidgetUpdateCommand[]>([])
   const seenCommandAtRef=useRef(0)
   const seenRef=useRef(new Set<string>())

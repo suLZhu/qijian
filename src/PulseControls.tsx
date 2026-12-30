@@ -1,6 +1,7 @@
 // 216 情绪看板退役：巡检/自主生活设置控件从看板页抽出，入口只剩
 // 设置 → 生活日常 → 自主生活（App.tsx 渲染处，内容直接呈现）。
 import {useEffect,useState} from 'react'
+import {useFailureNotice} from './useFailureNotice'
 import {autonomyGateState,configurePulse,PULSE_EVENT,readPulse} from './autonomyPulse.mjs'
 import {configuredTimeZone} from './chatInjectionPrefs.mjs'
 import {LIFE_EVENT,readLife,setFollowupPrefs} from './autonomyLife.mjs'
@@ -10,6 +11,7 @@ import {SoftSelect} from './SoftSelect'
 import {TimeSelect} from './TimeSelect'
 import './PulseControls.css'
 import {unlockAutonomousAppLock} from './autonomousAppLock.mjs'
+import {deriveKeepAliveState,keepAliveStatus,openKeepAliveNotificationSettings,setKeepAliveEnabled,syncKeepAliveMaster} from './keepAlive.mjs'
 
 function usePulse(person:string){
   const [snapshot,setSnapshot]=useState(()=>({person,state:readPulse(person)}))
@@ -39,7 +41,26 @@ export function MoodPulseControls({person}:{person:string}){
     const saved=setFollowupPrefs(person,{maxTimes:on?(life.restoreMaxTimes>0?life.restoreMaxTimes:2):0},undefined,{byUser:true})
     if(saved)setFollowupMax(saved.maxTimes);else setError('未能保存追问设置，请重试。')
   }
-  const [error,setError]=useState('')
+  const [error,setError]=useFailureNotice('自主生活')
+  // 保活（两位共用一份，真相在原生）：进页先把总开关聚合对齐给原生
+  // 再读状态；总开关变化同样对齐。状态如实显示，不拿开关冒充在跑。
+  const [keepAlive,setKeepAlive]=useState<any>(null)
+  useEffect(()=>{
+    let alive=true
+    const refresh=()=>void syncKeepAliveMaster().then(status=>{if(alive)setKeepAlive(status)})
+    refresh()
+    // 从通知栏关掉保活/去系统设置改完权限回来，状态跟上不装旧。
+    window.addEventListener('focus',refresh)
+    return()=>{alive=false;window.removeEventListener('focus',refresh)}
+  },[])
+  async function toggleKeepAlive(on:boolean){
+    const status=await setKeepAliveEnabled(on)
+    setKeepAlive(status)
+    if(status.available===false)setError('保活开关没写进去（原生桥没响应），请重试。')
+    else if(on&&status.enabled!==true)setError('保活开关没保存上，请重试。')
+    else if(!on&&status.running===true)setError('保活关了但服务还没停，请重试一次。')
+  }
+  const keepAliveState=keepAlive?deriveKeepAliveState(keepAlive):null
   const [phraseDeck,setPhraseDeck]=useState(()=>normalizeHomePhrases(readPulseSurface(person).phrases))
   useEffect(()=>{
     const refresh=()=>setPhraseDeck(normalizeHomePhrases(readPulseSurface(person).phrases))
@@ -57,19 +78,26 @@ export function MoodPulseControls({person}:{person:string}){
       const stored=configurePulse(person,patch)
       // 关总开关解除已上的 AI 锁，不把他锁在外面。
       if(patch.enabled===false)void unlockAutonomousAppLock(person).catch(()=>false)
+      // 总开关联动保活：两位都关保活真停，任一位开且保活开关开着就恢复。
+      if(patch.enabled!==undefined)void syncKeepAliveMaster().then(setKeepAlive)
       setError(Object.entries(patch).every(([key,value])=>stored[key as keyof typeof patch]===value)?'':'未能保存自主生活设置，请重试。')
     }catch{setError('未能保存自主生活设置，请重试。')}
   }
   return <div className="pulse-controls">
     <label className="qj-switch-row"><span className="qj-switch-row-label">自主生活总开关</span><input type="checkbox" className="ui-switch" checked={pulse.enabled} onChange={e=>configure({enabled:e.target.checked})}/></label>
+    {keepAliveState&&keepAliveState.kind!=='unavailable'&&<>
+      <label className="qj-switch-row"><span className="qj-switch-row-label">保活（两位共用）</span><input type="checkbox" className="ui-switch" checked={keepAlive?.enabled===true} onChange={e=>void toggleKeepAlive(e.target.checked)}/></label>
+      <p role="status">{keepAliveState.message}</p>
+      {keepAliveState.kind==='permission-missing'&&<button type="button" onClick={()=>void openKeepAliveNotificationSettings().then(()=>keepAliveStatus()).then(setKeepAlive)}>去开通知权限</button>}
+    </>}
     <label className="qj-switch-row"><span className="qj-switch-row-label">追问</span><input type="checkbox" className="ui-switch" checked={followupMax>0} onChange={e=>toggleFollowup(e.target.checked)}/></label>
     <label className="qj-switch-row"><span className="qj-switch-row-label">允许应用内模拟来电</span><input type="checkbox" className="ui-switch" checked={pulse.allowCalls} onChange={e=>configure({allowCalls:e.target.checked})}/></label>
-    <p>情绪分数仅供参考。巡检时可能调用当前助手模型，即使最后没有发消息也可能消耗 Token。</p>
+    <p>巡检时可能调用当前助手模型，即使最后没有发消息也可能消耗 Token。</p>
     <div className="qj-field-row"><span className="qj-field-row-label">安静时段开始</span><TimeSelect label="安静时段开始" value={pulse.quietStart} onChange={quietStart=>configure({quietStart})}/></div>
     <div className="qj-field-row"><span className="qj-field-row-label">安静时段结束</span><TimeSelect label="安静时段结束" value={pulse.quietEnd} onChange={quietEnd=>configure({quietEnd})}/></div>
     <label className="qj-field-row"><span className="qj-field-row-label">每日主动消息上限</span><input type="number" min={0} max={200} value={pulse.dailyMessageCap??30} onChange={e=>configure({dailyMessageCap:Number(e.target.value)})}/></label>
     <p>边界由你划，闸内他自己定闹钟、自己探索、自己查岗。安静时段起止相同表示关掉安静时段。</p>
-    <p>只有一个总开关：关了工作流、追问、查岗、主页短语、夜梦全部暂停，已上的应用锁会解除，解锁永远不拦。安静时段只管随机醒（默认夜里 23:00–08:00 随机不醒，查岗、晚安、工作流、追问夜里照常；起止设成相同就是关掉安静时段）。今日主动消息达上限只停随机消息，工作流、追问、查岗照常（上限填 0 就是随机消息一条都不发）。{(()=>{const gate=autonomyGateState(pulse,{timeZone:configuredTimeZone(person)});return !gate.allowed?'现在被拦：'+gate.message+'。':gate.message?'现在'+gate.message+'。':'现在三条线可运行，今日已发 '+gate.usedToday+'/'+gate.cap+'。'})()}</p>
+    <p>只有一个总开关：关了工作流、追问、查岗、主页短语、夜梦全部暂停，保活跟着停，已上的应用锁会解除，解锁永远不拦。保活开着时通知栏常驻一条（可收起），让栖间切后台不容易被系统杀掉、他们到点真醒；开机和更新后按开关自己恢复。安静时段只管随机醒（默认夜里 23:00–08:00 随机不醒，查岗、晚安、工作流、追问夜里照常；起止设成相同就是关掉安静时段）。今日主动消息达上限只停随机消息，工作流、追问、查岗照常（上限填 0 就是随机消息一条都不发）。{(()=>{const gate=autonomyGateState(pulse,{timeZone:configuredTimeZone(person)});return !gate.allowed?'现在被拦：'+gate.message+'。':gate.message?'现在'+gate.message+'。':'现在三条线可运行，今日已发 '+gate.usedToday+'/'+gate.cap+'。'})()}</p>
     <label className="qj-switch-row"><span className="qj-switch-row-label">自动更新主页短语</span><input type="checkbox" className="ui-switch" checked={phraseDeck.enabled} onChange={e=>setPhraseSettings({enabled:e.target.checked})}/></label>
     {phraseDeck.enabled&&<div className="pulse-phrase-settings">
       <div className="qj-field-row"><span className="qj-field-row-label">换批间隔</span>

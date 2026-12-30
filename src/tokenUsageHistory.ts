@@ -4,7 +4,7 @@ export const RECENT_TOKEN_LIMIT=5
 type ReportedTokens={promptTokens?:number;completionTokens?:number;cachedTokens?:number;cacheReadTokens?:number;reasoningTokens?:number;model?:string;vendorId?:string;vendor?:string;site?:string;subscription?:boolean;rounds?:unknown[]}
 export type TokenMessage={
   id?:string;role:string;at?:string;taskRunId?:string;content?:string
-  usage?:ReportedTokens&{at?:string};turnTokens?:TurnTokens;reportedTurnTokens?:ReportedTokens
+  usage?:ReportedTokens&{at?:string;elapsedMs?:number;reasoningMs?:number};turnTokens?:TurnTokens;reportedTurnTokens?:ReportedTokens
 }
 type Source={assistantId:string;conversationId:string;messages:readonly TokenMessage[]}
 export type TokenUsageRecord={

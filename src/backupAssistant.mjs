@@ -12,7 +12,7 @@ import { DREAM_TABLES } from './dreamStore.mjs'
 import { backupStorageMode } from './backupStorage.mjs'
 import { mergeTokenLedgerValues } from './tokenLedger.mjs'
 import { mergeMediaUsageRows } from './usageLedger.mjs'
-import { backupPolicyRows, mergeBackupPolicyValues, mergeBackupBoundaryValue } from './backupSlim.mjs'
+import { backupPolicyRows, mergeBackupPolicyValues, mergeBackupBoundaryValue, SETTINGS_SMALL_KEYS, isSettingsSmallKey, mergeSettingsSmallValue } from './backupSlim.mjs'
 
 const CONVS = 'ai-home.conversations', MESSAGES = 'ai-home.messages', ACTIVE = 'ai-home.activeConversationIds'
 const chatKeys = [CONVS, MESSAGES, ACTIVE]
@@ -138,6 +138,9 @@ function ownBackupBoundaryKeys(id) {
 }
 function scopeChatComponents(source,id,widgetIds){
   const out={}
+  // 设置小件是全局的（工具/通知开关、定位城市）：按助手包也带，
+  // 恢复时走合并语义（本机显式优先），不因选一位助手恢复就丢。
+  for (const key of SETTINGS_SMALL_KEYS) if (typeof source[key] === 'string') out[key] = source[key]
   for (const key of ownBackupBoundaryKeys(id)) if (typeof source[key] === 'string') out[key] = source[key]
   if (typeof source['ai-home.local.policies'] === 'string')
     out['ai-home.local.policies'] = JSON.stringify(backupPolicyRows(source['ai-home.local.policies']).filter(row => row.person === id))
@@ -290,6 +293,7 @@ export function scopeAssistantBackup(payload, kind, id, {exporting = false, name
   if (payload.data.slim === 1) {
     data.slim = 1
     if (payload.data.mediaIndex !== undefined) data.mediaIndex = payload.data.mediaIndex
+    if (payload.data.settingsMeta !== undefined) data.settingsMeta = payload.data.settingsMeta
     if (payload.data.roster) data.roster = {
       assistants: (payload.data.roster.assistants || []).filter(row => row?.id === id),
       userAvatars: payload.data.roster.userAvatars || {},
@@ -358,6 +362,9 @@ export function mergeAssistantChatRestore(storage, incoming, id, completeChat) {
       const incomingPricing=map(read(value,null),'价格备份')
       const raw=currentComponent(storage,key),currentPricing=raw==null?{}:map(read(raw,null),'价格备份')
       merged[key]=JSON.stringify({...currentPricing,...incomingPricing})
+    }else if(isSettingsSmallKey(key)){
+      // 全局设置小件合并恢复：本机显式设过优先，关掉的不冲回开。
+      merged[key]=mergeSettingsSmallValue(key,currentComponent(storage,key),value)
     }else if(key.startsWith('ai-home.phoneLayout.')||key.startsWith('ai-home.widgetContext.'))throw Error('互动组件恢复键无效或含授权信息')
     else merged[key]=value
   }

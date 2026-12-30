@@ -13,7 +13,8 @@ import {attachBackupManifest, verifyBackupManifest} from './backupManifest.mjs'
 import {parseBackup} from './backups.mjs'
 import {isRestoreWriteGateActive, isRestoreCommittedAwaitingReload, restoreCommittedError, leftoverRestoreJournal, restoreJournalError, restoreWriteGateError} from './restoreWriteGate.mjs'
 import {createChunkedHasher, createValueHashCache, hashTextSync, noteFingerprintScan} from './fingerprintHash.mjs'
-import { buildRoster, collectSecretValues, collectSecretValuesFromLocal, extractEmbeddedMedia, redactSecretValues, slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS } from './backupSlim.mjs'
+import { buildRoster, collectSecretValues, collectSecretValuesFromLocal, countImportedThemePacks, extractEmbeddedMedia, redactSecretValues, slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS } from './backupSlim.mjs'
+import { appLockStatus } from './appLock.mjs'
 import { beginBackupOperation, syncSlimPayloadMedia } from './backupPool.mjs'
 import { buildBundle, saveVerifiedBackupFile, splitFullPayload } from './backupPlan.mjs'
 import {yieldToMain} from './perfYield.mjs'
@@ -159,6 +160,14 @@ async function collectBackupPayloadOnce(kindId, people, options = {}) {
   payload.data.storageMode = 'local'
   payload.data.slim = 1
   payload.data.roster = cleanRoster
+  // settingsMeta 只记计数与有无：导入主题包个数（只读数，不碰包
+  // 本体）+ 应用锁 PIN 设过没有（PIN 本体永不进包）。恢复后据此
+  // 明示没跟过来的主题包个数与 PIN 需重设。假 storage/浏览器
+  // 无原生桥时 appLockStatus 为 null，按未设记，不猜。
+  payload.data.settingsMeta = {
+    themePackCount: countImportedThemePacks(storage),
+    appLockPinSet: appLockStatus()?.hasPin === true,
+  }
   if (kindId === 'full' || kindId === 'chat') {
     const collected = options.collectIndexed
       ? await options.collectIndexed(kindId, undefined, ids)

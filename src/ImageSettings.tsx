@@ -1,4 +1,5 @@
 import {MaskedInput} from './MaskedInput'
+import {recordFailure} from './useFailureNotice'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useId,useRef,useState} from 'react'
 import {generateConfiguredImage,imageApiModelOptions,imageCandidates,loadImageConfig,resolveImageSubscription,saveImageConfig,subscriptionImageAccounts,normalizedImageApiBase,type ChatImageConfig} from './chatImage'
@@ -35,12 +36,12 @@ export function ImageSettingsForm({vendors,allVendors,subscriptions,aggregates=[
   const set=(patch:Partial<ChatImageConfig>)=>{setCfg(old=>({...old,...patch}));setResult('');setDimensions('');setNotice('')}
   function save(){
     if(!subscription&&custom&&cfg.baseUrl?.trim()&&!normalizedImageApiBase(cfg.baseUrl)){
-      setNotice('接口地址须为 HTTP(S) Base URL，不能含密钥、查询参数或片段')
+      setNotice(recordFailure('接口地址须为 HTTP(S) Base URL，不能含密钥、查询参数或片段','生图'))
       return
     }
-    if(!subscription&&!custom&&!imageCandidates(cfg,sources).length){setNotice('请先在供应商勾选可生图的模型，确认线路和密钥可用');return}
+    if(!subscription&&!custom&&!imageCandidates(cfg,sources).length){setNotice(recordFailure('请先在供应商勾选可生图的模型，确认线路和密钥可用','生图'));return}
     try{saveImageConfig(assistantId,cfg);setNotice('配置已保存')}
-    catch{setNotice('保存失败')}
+    catch{setNotice(recordFailure('保存失败','生图'))}
   }
   async function generate(){
     if(active.current)return
@@ -55,7 +56,7 @@ export function ImageSettingsForm({vendors,allVendors,subscriptions,aggregates=[
       setResult('data:'+result.mime+';base64,'+result.base64)
       setNotice('已收到生成结果')
     }catch(e){
-      if(active.current===controller)setNotice(controller.signal.aborted?'已停止等待，供应商任务可能仍在执行':e instanceof Error?e.message:'生图请求失败')
+      if(active.current===controller)setNotice(recordFailure(controller.signal.aborted?'已停止等待，供应商任务可能仍在执行':e instanceof Error?e.message:'生图请求失败','生图'))
     }finally{
       if(active.current===controller){active.current=null;setBusy(false)}
     }
@@ -108,7 +109,7 @@ export function ImageSettingsForm({vendors,allVendors,subscriptions,aggregates=[
     </details>
     {notice&&<p className="media-settings-notice" role="status">{notice}</p>}
     {result&&<figure className="media-image-preview"><img src={result} alt="生成结果" className="media-image-result"
-      onLoad={e=>setDimensions(e.currentTarget.naturalWidth+' × '+e.currentTarget.naturalHeight)} onError={()=>{setResult('');setNotice('未能解码返回的图片')}}/>
+      onLoad={e=>setDimensions(e.currentTarget.naturalWidth+' × '+e.currentTarget.naturalHeight)} onError={()=>{setResult('');setNotice(recordFailure('未能解码返回的图片','生图'))}}/>
       {dimensions&&<figcaption>实际图片：{dimensions}</figcaption>}
     </figure>}
   </section>
