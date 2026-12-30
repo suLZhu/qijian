@@ -87,7 +87,9 @@ export function collectReferencedAssetIds({ conversations, messages, pendingSend
   for (const list of Object.values(messages || {})) visitKeeping(list)
   // Private delete IDs do not exclude group rows (another scope).
   visit(groupMessages)
-  for (const item of Object.values(pendingSends || {})) {
+  // 连续发送队列：一 scope 一队（旧单条形状也兼容）。
+  for (const value of Object.values(pendingSends || {}))
+  for (const item of (Array.isArray(value) ? value : [value])) {
     if (!item || !Array.isArray(item.attachments)) continue
     // 待发送卡片尚未进聊天记录：把它当一条带附件的虚拟消息纳入引用扫描。
     visitKeeping([{ id: item.id, attachments: item.attachments }])

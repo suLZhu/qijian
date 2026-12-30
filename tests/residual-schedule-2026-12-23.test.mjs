@@ -301,7 +301,7 @@ test('接线：生成前闸/令牌/晚安生成/入队登记/冷读/备份/夜�
   assert.doesNotMatch(app, /你终于睡了。锁都给你解开了/, '晚安固定文案已删')
   assert.doesNotMatch(app, /好好休息，晚安，梦里有我/, '晚安模板句已删')
   assert.match(app, /晚安文案去写死/, '晚安用助手自己的话生成')
-  assert.match(app, /sentinelEventFromUserText\(target,text\)\n\s+commitPending/, '缓发入队即登记晚安')
+  assert.match(app, /sentinelEventFromUserText\(target, text\)[\s\S]{0,200}commitPending\(setPending/, '连续发送入队即登记晚安')
   assert.match(app, /clearColdReadMarkers\(\)/, '云模式清冷读标记接线')
   assert.doesNotMatch(app, /lastWorkflowWriteErrorInfo/, '旧工作流失败账已随写入口整删')
   assert.match(app, /claimSentinelDuty\(watchers\)/, 'claimSentinelDuty 真接线')

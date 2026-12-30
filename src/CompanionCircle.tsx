@@ -35,7 +35,8 @@ import {stickerAttachment} from './imageStickers'
 import {persistChatMedia,readChatAttachment} from './chatAttachment'
 import {circleAttachments,type CircleAttachment} from './circleAttachments.mjs'
 import {assetIdsOfMessages} from './attachmentRefs.mjs'
-import {loadCircleQueue,saveCircleQueue,enqueueCircleJob,patchCircleJob,removeCircleJob,recoverCircleQueue,type CircleQueueJob} from './circleQueue.mjs'
+import {loadCircleQueue,saveCircleQueue,enqueueCircleJob,recoverCircleQueue,takeCircleBatch,patchCircleJobs,removeCircleJobs,type CircleQueueJob} from './circleQueue.mjs'
+import {CONTINUOUS_BATCH_MS} from './pendingSend.mjs'
 import {createStreamPainter} from './chatStream.mjs'
 import {MessageReasoning} from './MessageReasoning'
 import {reasoningDurationLabel} from './messagePresentation.mjs'
@@ -66,7 +67,7 @@ const emojiOnly=/^@?\s*(?:(?:[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}|\p{R
 type Member={id:string;name:string;avatar?:string}
 export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;attachments?:CircleAttachment[];reasoning?:string;reasoningMs?:number;incomplete?:boolean;stickerId?:string;imageId?:string;tagletChoices?:TagletResolutions;quote?:ChatQuote;versions?:Record<string,unknown>[];versionIndex?:number}
 export type CircleReplyResult={text:string;reasoning?:string;reasoningMs?:number;incomplete?:boolean;attachments?:CircleAttachment[];warnings?:string[]}
-export type CircleReply=(target:string,history:CircleMessage[],signal:AbortSignal,binding:{conversationId:string;messageId:string},options?:{onDelta?:(delta:{text:string;reasoning:string})=>void;continuePrefix?:string})=>Promise<CircleReplyResult>
+export type CircleReply=(target:string,history:CircleMessage[],signal:AbortSignal,binding:{conversationId:string;messageId:string},options?:{onDelta?:(delta:{text:string;reasoning:string})=>void;continuePrefix?:string;batchIds?:string[]})=>Promise<CircleReplyResult>
 type DraftAttachment=CircleAttachment&{dataUrl?:string;preview?:string}
 type LiveReply={member:Member;messageId:string;text:string;reasoning:string}
 const id=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)
@@ -656,35 +657,50 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     })()
     return true
   }
-  async function runGroupTurn(job:CircleQueueJob){
-    if(!reply)return
-    const userMessage=messagesRef.current.find(row=>row.id===job.userMessageId)
-    if(!userMessage)return
-    const targets=job.targetIds.map(targetId=>members.find(member=>member.id===targetId)).filter(Boolean) as Member[]
-    if(!targets.length)return
-    // 排队轮次的上下文以最新历史为准（上一轮回复已落盘），不吃旧快照。
-    const recent=[...messagesRef.current].slice(-18)
+  // 整批一轮：连发几条一起接住，目标取并集（@指定只有被@的接），
+  // 两位各回一轮不重复接同一批。返回还没接住的助手 id：失败/停止
+  // 整批转等待确认时只留没接的，已成功回的那位重试时不再重复回。
+  async function runGroupTurn(batch:ReturnType<typeof takeCircleBatch>){
+    const empty={remainingTargetIds:[] as string[],aborted:false}
+    if(!reply)return {...empty,remainingTargetIds:batch.targetIds}
+    const userMessages=batch.userMessageIds
+      .map(messageId=>messagesRef.current.find(row=>row.id===messageId))
+      .filter(Boolean) as CircleMessage[]
+    if(!userMessages.length)return empty
+    const targets=batch.targetIds.map(targetId=>members.find(member=>member.id===targetId)).filter(Boolean) as Member[]
+    if(!targets.length)return empty
+    // 上下文含整批：从批首往前留 18 条，批本身多长都整批在内。
+    const firstIndex=messagesRef.current.findIndex(row=>row.id===userMessages[0].id)
+    const recent=messagesRef.current.slice(Math.max(0,firstIndex-18))
     const controller=new AbortController()
     request.current=controller
     const failed:string[]=[]
+    const queue=[...targets];const replied=new Set<string>();const succeeded=new Set<string>()
     try{
-      const queue=[...targets];const replied=new Set<string>()
       for(let qi=0;qi<queue.length;qi++){const target=queue[qi];replied.add(target.id)
         if(controller.signal.aborted)break
         const messageId=id()
         const liveRun=startLive(target,messageId)
         try{
-          const result=await reply(target.id,recent.slice(-18),controller.signal,
-            {conversationId:toolConversationId,messageId},{onDelta:liveRun.onDelta})
+          const result=await reply(target.id,[...recent],controller.signal,
+            {conversationId:toolConversationId,messageId},
+            {onDelta:liveRun.onDelta,batchIds:batch.userMessageIds})
           if(!result.text.trim()&&!result.attachments?.length){failed.push(target.name+'：模型没有返回可显示的文字或媒体');continue}
           if(result.warnings?.length)failed.push(target.name+'：'+result.warnings.join('；'))
           const row:CircleMessage={id:messageId,at:iso(),authorId:target.id,authorName:target.name,text:result.text,
             ...(result.attachments?.length?{attachments:result.attachments}:{}),
             ...(result.reasoning?{reasoning:result.reasoning}:{}),...(result.reasoningMs?{reasoningMs:result.reasoningMs}:{}),
             ...(result.incomplete?{incomplete:true}:{})}
-          if(!saveHistory(old=>[...old,row])||!await groupPersistRef.current)break
-          if(job.fishRoundId)recordFishMessage({roundId:job.fishRoundId,conversationId:toolConversationId,assistantId:target.id,messageId:userMessage.id,role:'user',text:userMessage.text})
-          if(job.fishRoundId)recordFishMessage({roundId:job.fishRoundId,conversationId:toolConversationId,assistantId:target.id,messageId:row.id,role:'assistant',text:row.text})
+          if(!saveHistory(old=>[...old,row])||!await groupPersistRef.current){
+            failed.push(target.name+'：回复未能落盘');continue
+          }
+          succeeded.add(target.id)
+          for(const job of batch.jobs){
+            const userMessage=userMessages.find(row2=>row2.id===job.userMessageId)
+            if(job.fishRoundId&&userMessage)recordFishMessage({roundId:job.fishRoundId,conversationId:toolConversationId,assistantId:target.id,messageId:userMessage.id,role:'user',text:userMessage.text})
+          }
+          const firstFish=batch.jobs.find(job=>job.fishRoundId)?.fishRoundId
+          if(firstFish)recordFishMessage({roundId:firstFish,conversationId:toolConversationId,assistantId:target.id,messageId:row.id,role:'assistant',text:row.text})
           noteDeliveredEmotion(row)
           recent.push(row)
           // 助手回复里 @对方 → 对方接话一次，防循环。
@@ -703,30 +719,51 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     }finally{
       if(request.current===controller)request.current=null
       if(!controller.signal.aborted&&failed.length)setGroupError(failed.join('；'))
+      if(controller.signal.aborted||failed.length&&succeeded.size<queue.length)
+        recordUserNotice('群聊连发批次未全部接住，已保留为等待确认，可点排队气泡整批发送或撤回，不会自动重发。','连续发送')
+    }
+    return {
+      remainingTargetIds:queue.filter(target=>!succeeded.has(target.id)).map(target=>target.id),
+      aborted:controller.signal.aborted,
     }
   }
   function persistQueue(jobs:CircleQueueJob[],durable=true){
     queueRef.current=jobs;setQueueJobs(jobs)
+    ;(globalThis as any).__qijianCircleQueued=jobs.filter(job=>job.status!=='running').length
     if(!durable)return
     try{saveCircleQueue(localStorage,legacyGroupKey,jobs)}
-    catch{setGroupError('排队任务未能落盘，刷新后可能丢失；当前回复不受影响。')}
+    catch{setGroupError('排队任务未能落盘，刷新后可能丢失；当前回复不受影响。');recordUserNotice('群聊排队任务未能落盘，刷新后可能丢失。','连续发送')}
+  }
+  const batchTimer=useRef<number|null>(null)
+  useEffect(()=>()=>{if(batchTimer.current)window.clearTimeout(batchTimer.current)},[])
+  function schedulePump(delay=CONTINUOUS_BATCH_MS){
+    if(batchTimer.current)window.clearTimeout(batchTimer.current)
+    batchTimer.current=window.setTimeout(()=>{batchTimer.current=null;pumpQueue()},delay)
   }
   function pumpQueue(){
     if(groupRunning.current||request.current)return
-    const job=queueRef.current.find(item=>item.status==='pending')
-    if(!job){setBusy(false);return}
+    const batch=takeCircleBatch(queueRef.current)
+    // 等待确认批次堵住后面不跳序；没任务就收忙态。
+    if(!batch.jobs.length){setBusy(false);return}
     groupRunning.current=true;setBusy(true)
     ;(globalThis as any).__qijianCircleBusy=((globalThis as any).__qijianCircleBusy||0)+1
-    persistQueue(patchCircleJob(queueRef.current,job.id,'running'))
+    const batchIds=batch.jobs.map(job=>job.id)
+    persistQueue(patchCircleJobs(queueRef.current,batchIds,'running'))
     void (async()=>{
-      try{await runGroupTurn(job)}
+      let outcome={remainingTargetIds:batch.targetIds,aborted:false}
+      try{outcome=await runGroupTurn(batch)}
       finally{
-        // 回复行真落盘才撤任务；落盘失败转待确认，刷新后由顾惟
-        // 决定重发，不静默丢回复也不自动重发。
         const persisted=await groupPersistRef.current
-        persistQueue(persisted
-          ?removeCircleJob(queueRef.current,job.id)
-          :patchCircleJob(queueRef.current,job.id,'needs_review'))
+        if(persisted&&!outcome.remainingTargetIds.length){
+          persistQueue(removeCircleJobs(queueRef.current,batchIds))
+        }else{
+          // 失败/停止/落盘未确认：整批等待确认，只留没接住的助手，
+          // 已成功那位重试不重复接；不静默丢、不自动重发。
+          const remaining=persisted&&outcome.remainingTargetIds.length
+            ?outcome.remainingTargetIds:batch.targetIds
+          persistQueue(queueRef.current.map(job=>batchIds.includes(job.id)
+            ?{...job,status:'needs_review' as const,targetIds:remaining}:job))
+        }
         groupRunning.current=false
         ;(globalThis as any).__qijianCircleBusy=Math.max(0,((globalThis as any).__qijianCircleBusy||1)-1)
         pumpQueue()
@@ -744,7 +781,9 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
         ...(fishRoundId?{fishRoundId}:{}),createdAt:Date.now(),
       })
       if(jobs!==queueRef.current)persistQueue(jobs,persisted)
-      pumpQueue()
+      // 生成中不打断，说完 pump 整批接住；空闲停手短间隔攒批触发。
+      if(groupRunning.current||request.current)pumpQueue()
+      else schedulePump()
     })
   }
   // 恢复：pending 续跑，running 转待确认防重发，用户消息已删的丢弃。
@@ -838,6 +877,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
           const member=row.authorId===null?me:memberById.get(row.authorId)||{id:'',name:row.authorName}
           const tools=showToolCalls&&row.authorId?callsForReply(toolsByMessage.get(row.id)||[],toolConversationId,row.authorId,row.id,row.id):[]
           const stickerSources=row.authorId===null?libraryStickerSources:authorStickerSources.get(row.authorId)
+          const queuedStatus=row.authorId===null?queueJobs.find(job=>job.userMessageId===row.id)?.status:undefined
           const isLiveRow=live?.messageId===row.id
           const rowText=isLiveRow?live.text:row.text
           const rowReasoning=isLiveRow?live.reasoning:row.reasoning
@@ -906,6 +946,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
                   draggable={false} src={localAttachmentUrl(chatMediaPath(a.assetId!))} alt={a.name||'聊天图片'}
                   onClick={event=>{if(suppressPhoto.current&&event.detail!==0){suppressPhoto.current=false;return}event.currentTarget.focus({preventScroll:true});setChatPhoto({alt:a.name||'聊天图片',sources:[chatMediaPath(a.assetId!)],localOnly:true})}}
                   onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.currentTarget.click()}}}/>)}
+                {(queuedStatus==='pending'||queuedStatus==='needs_review')&&<small className="qj-circle-queued" role="status">{queuedStatus==='needs_review'?'等待确认':'已排队'}</small>}
                 {row.incomplete&&row.authorId&&messages.at(-1)?.id===row.id&&!busy&&
                   <div className="qj-continue-row"><button type="button" className="qj-continue-button"
                     onClick={event=>{event.stopPropagation();void rerunGroup(row,'continue')}}>继续生成</button></div>}
@@ -922,11 +963,13 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
                   if(plain.trim())items.push({id:'quote',label:'引用',icon:<IconQuote size={20}/>,onClick:()=>quoteGroup(row)})
                   if(plain.trim())items.push({id:'favorite',label:'收藏',icon:<IconStar size={20}/>,onClick:()=>favoriteGroup(row)})
                   if(plain.trim())items.push({id:'copy',label:'复制',icon:<IconCopy size={20}/>,onClick:()=>{setMessageAction('');void writeClipboardText(actionSelectedText||plain).then(ok=>{setNotice(ok?'已复制':'没能复制，请重试');if(!ok)recordUserNotice('没能复制，请重试','短暂提示 · 群聊复制')})}})
-                  if(row.text.trim())items.push({id:'edit',label:'编辑',icon:<IconEdit size={20}/>,onClick:()=>{setMessageAction('');setMessageEdit(row)}})
+                  if(row.text.trim()&&queuedStatus!=='running')items.push({id:'edit',label:'编辑',icon:<IconEdit size={20}/>,onClick:()=>{setMessageAction('');setMessageEdit(row)}})
                   items.push({id:'select',label:'多选',icon:<IconList size={20}/>,onClick:()=>{setMessageAction('');setSelected([row.id])}})
                   if(reply&&row.authorId&&messages.at(-1)?.id===row.id&&messages.some(item=>item.authorId===null))
                     items.push({id:'regenerate',label:'重生成',icon:<IconRefresh size={20}/>,disabled:busy,onClick:()=>{setMessageAction('');void rerunGroup(row,'regenerate')}})
-                  items.push({id:'delete',label:'删除',icon:<IconTrash size={20}/>,danger:true,onClick:()=>{setMessageAction('');void removeMessages([row.id])}})
+                  if(queuedStatus==='pending'||queuedStatus==='needs_review')items.push({id:'cancel-queued',label:'撤回排队',icon:<IconTrash size={20}/>,danger:true,onClick:()=>{setMessageAction('');void removeMessages([row.id])}})
+                  if(queuedStatus==='needs_review')items.push({id:'confirm-batch',label:'整批发送',icon:<IconRefresh size={20}/>,disabled:busy,onClick:()=>{setMessageAction('');persistQueue(queueRef.current.map(job=>job.status==='needs_review'?{...job,status:'pending' as const}:job));pumpQueue()}})
+                  if(!queuedStatus)items.push({id:'delete',label:'删除',icon:<IconTrash size={20}/>,danger:true,onClick:()=>{setMessageAction('');void removeMessages([row.id])}})
                   return <MessageBubbleMenu items={items} mine={row.authorId===null}/>
                 })()}
               </div>
@@ -956,16 +999,6 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       {members.map(member=><button key={member.id} type="button" onClick={()=>void saveGroupAlbum(member.id,albumImage)}>{member.name}的相册</button>)}
       <button type="button" onClick={()=>setAlbumImage(null)}><IconClose size={15}/>取消</button>
     </div>}
-    {queueJobs.some(job=>job.status==='needs_review')&&<div className="qj-select-bar" aria-label="待确认的排队消息">
-      <span>{queueJobs.filter(job=>job.status==='needs_review').length} 条排队消息上次没确认是否已回复</span>
-      <button type="button" onClick={()=>{
-        persistQueue(queueRef.current.map(job=>job.status==='needs_review'?{...job,status:'pending' as const}:job))
-        pumpQueue()
-      }}>重新发送</button>
-      <button type="button" onClick={()=>persistQueue(queueRef.current.filter(job=>job.status!=='needs_review'))}>撤回</button>
-    </div>}
-    {queueJobs.some(job=>job.status==='pending')&&<small className="qj-circle-chat-error" role="status">
-      已排队 {queueJobs.filter(job=>job.status==='pending').length} 条，当前回复完依次发</small>}
     {selected?<div className="qj-select-bar" aria-label="多选操作">
       <button type="button" disabled={!selected.length} onClick={()=>setPosterOpen(true)}><IconShare size={15}/>合并转发</button>
       <button type="button" disabled={!selected.length} onClick={()=>void removeMessages(selected)}><IconTrash size={15}/>删除</button>

@@ -18,7 +18,7 @@ export function assetIdsOfMessages(list: MessageLike[] | null | undefined, optio
 export function collectReferencedAssetIds(state?: {
   conversations?: Record<string, Array<{ id?: string; messages?: MessageLike[] }>> | null
   messages?: Record<string, MessageLike[]> | null
-  pendingSends?: Record<string, { id?: string; attachments?: AttachLike[] } | null> | null
+  pendingSends?: Record<string, { id?: string; attachments?: AttachLike[] } | Array<{ id?: string; attachments?: AttachLike[] }> | null> | null
   groupMessages?: MessageLike[] | null
   excludeMessageIds?: Iterable<string> | Set<string> | null
 }): Set<string>

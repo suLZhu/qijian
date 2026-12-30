@@ -211,7 +211,7 @@ test('清单7 附件引用：共享附件不误删，独占附件释放', () => 
   const still = collectReferencedAssetIds({ conversations, messages: {}, pendingSends: {}, excludeMessageIds: new Set(['m1']) })
   assert.deepEqual(releasedAssetIds(removed, still), ['only'])
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
-  assert.match(app, /await persistConversationsNow\(next,activeConversationIdsRef\.current\)[\s\S]{0,400}releaseAssetsAfterPersist\(removed,next,idSet\)/)
+  assert.match(app, /await persistConversationsNow\(next,activeConversationIdsRef\.current\)[\s\S]{0,900}releaseAssetsAfterPersist\(removed,next,idSet\)/)
   assert.match(app, /const complete=await readCompleteLargeChats\(\)[\s\S]{0,250}removedRows=\(complete\?\.conversations\[owner\]/)
   assert.match(app, /if\(!await persistConversationsNow\(nextAll,nextActiveIds\)\)return[\s\S]{0,1800}releaseAssetsAfterPersist\(assetIdsOfMessages\(removedRows\),nextAll/)
 })

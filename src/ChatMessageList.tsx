@@ -69,6 +69,8 @@ export type ChatMessageActions = {
   translateReasoning?: (text: string) => Promise<string>
   phoneWidgetEvent?: WidgetBridge
   chooseTaglet?: (messageId: string, blockKey: string, resolution: TagletResolution, sendText: string) => void
+  cancelQueuedMessage?: (messageId: string) => void
+  confirmQueuedBatch?: () => void
 }
 
 type PressState = { timer: ReturnType<typeof setTimeout> | null; start: { x: number; y: number }; suppress: boolean }
@@ -99,6 +101,7 @@ type RowProps = {
   showInfo: boolean
   regeneratable: boolean
   sending?: boolean
+  queuedStatus?: string
   generatingMessageId?: string
   privateConversation: boolean
   sharedWidgetId?: string | null
@@ -264,6 +267,7 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
 </div> : null) : hasVoice ? <div className={'qj-ai-bubble qj-user-voice-bubble' + (voiceOnly ? ' qj-voice-only' : '')}>
   {m.content && <p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>{inBubbleStickers}
 </div> : inBubbleStickers ? <div className="qj-user-sticker-bubble">{m.content && <p>{m.content}</p>}{inBubbleStickers}</div> : m.content ? <p>{m.content}</p> : null}{externalAttachments}
+{(props.queuedStatus==='pending'||props.queuedStatus==='needs_review') && <small className="qj-queued-mark" role="status">{props.queuedStatus==='needs_review'?'等待确认':'已排队'}</small>}
 {m.role === 'assistant' && m.historyVisionNotice && <small className="qj-history-vision-notice" role="status">{m.historyVisionNotice}</small>}
 {showInfo && <div className="qj-message-info">
   {detailTime && <time dateTime={props.dateIso}>{detailTime}</time>}
@@ -283,10 +287,13 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
   if (m.id && plain.trim()) items.push({id:'quote',label:'引用',icon:<IconQuote size={20}/>,onClick:()=>actions.quoteMessage(m,props.actionSelectedText)})
   if (m.id && plain.trim()) items.push({id:'favorite',label:'收藏',icon:<IconStar size={20}/>,onClick:()=>actions.favoriteMessage(m,props.actionSelectedText)})
   if (plain.trim()) items.push({id:'copy',label:'复制',icon:<IconCopy size={20}/>,onClick:()=>actions.copyMessage(props.actionSelectedText||plain)})
-  if (m.id && (props.hasEditHandler || (m.role === 'user' && props.hasEditAndResend))) items.push({id:'edit',label:'编辑',icon:<IconEdit size={20}/>,onClick:()=>actions.editMessage(m)})
+  if (m.id && props.queuedStatus!=='running' && (props.hasEditHandler || (m.role === 'user' && props.hasEditAndResend))) items.push({id:'edit',label:'编辑',icon:<IconEdit size={20}/>,onClick:()=>actions.editMessage(m)})
   if (m.id) items.push({id:'select',label:'多选',icon:<IconList size={20}/>,onClick:()=>actions.selectMessage(m.id!)})
   if (m.id && props.regeneratable && props.hasRegenerate) items.push({id:'regenerate',label:'重生成',icon:<IconRefresh size={20}/>,disabled:props.sending,onClick:()=>actions.regenerateMessage(m.id!)})
-  if (m.id && props.hasDelete) items.push({id:'delete',label:'删除',icon:<IconTrash size={20}/>,danger:true,onClick:()=>{actions.closeMessageAction();actions.confirmDeleteMessage(m.id!)}})
+  // 排队气泡接住前可撤回；等待确认批次可整批发送（不回输入框上方条）。
+  if (m.id && (props.queuedStatus==='pending'||props.queuedStatus==='needs_review')) items.push({id:'cancel-queued',label:'撤回排队',icon:<IconTrash size={20}/>,danger:true,onClick:()=>{actions.closeMessageAction();actions.cancelQueuedMessage?.(m.id!)}})
+  if (m.id && props.queuedStatus==='needs_review') items.push({id:'confirm-batch',label:'整批发送',icon:<IconRefresh size={20}/>,disabled:props.sending,onClick:()=>{actions.closeMessageAction();actions.confirmQueuedBatch?.()}})
+  if (m.id && props.hasDelete && !props.queuedStatus) items.push({id:'delete',label:'删除',icon:<IconTrash size={20}/>,danger:true,onClick:()=>{actions.closeMessageAction();actions.confirmDeleteMessage(m.id!)}})
   return <MessageBubbleMenu items={items} mine={m.role==='user'}/>
 })()}
 </div>}{m.role === 'user' && display.userAvatar && <span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme, '', true, display.avatarShape !== 'square')}>{props.userAvatar ? <img src={assetUrl(props.userAvatar)} alt=""/> : (props.userName || '我').slice(0, 1)}</span>}</div>}</Fragment>
@@ -310,6 +317,7 @@ export type ChatMessageListProps = {
   toolCalls: ToolCallRecord[]
   conversationId: string
   sending?: boolean
+  queuedStatuses?: Record<string,string>
   generationLabel: string
   generatingMessageId?: string
   selecting: boolean
@@ -381,7 +389,7 @@ export function ChatMessageList(props: ChatMessageListProps) {
         actionPhoto={props.messageAction?.scope === props.scope && props.messageAction.id === actionId ? props.messageAction.photo : undefined}
         showInfo={canShowInfo && props.shownMessageInfoId === actionId}
         regeneratable={Boolean(m.id && m.id === props.regeneratableMessageId)}
-        sending={props.sending} generatingMessageId={props.generatingMessageId}
+        sending={props.sending} queuedStatus={m.id?props.queuedStatuses?.[m.id]:undefined} generatingMessageId={props.generatingMessageId}
         privateConversation={props.privateConversation}
         sharedWidgetId={props.sharedWidget?.id ?? null}
         sharedWidgetPersonMatches={props.sharedWidget?.person === props.person}

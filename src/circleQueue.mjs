@@ -78,3 +78,30 @@ export function recoverCircleQueue(jobs,rows){
     review:kept.filter(job=>job.status==='needs_review'),
   }
 }
+
+// 连续发送整批取任务：当前全部 pending 合并成一轮，目标取并集
+// （某条 @晏、另一条 @言 → 两人各回一轮接整批；@指定只有被@的接，
+// 沿用每条入队时算好的 targetIds，不重算语义）。needs_review 在队时
+// 整批堵住不跳序：失败批没确认前，后面的连发不抢先被接，免得重试
+// 时同一批话被接两遍。返回 {jobs,userMessageIds,targetIds,blockedByReview}。
+export function takeCircleBatch(jobs){
+  const rows=Array.isArray(jobs)?jobs:[]
+  if(rows.some(job=>job.status==='needs_review'))
+    return {jobs:[],userMessageIds:[],targetIds:[],blockedByReview:true}
+  const batch=rows.filter(job=>job.status==='pending')
+  const targetIds=[]
+  for(const job of batch)for(const targetId of job.targetIds)
+    if(!targetIds.includes(targetId))targetIds.push(targetId)
+  return {jobs:batch,userMessageIds:batch.map(job=>job.userMessageId),
+    targetIds,blockedByReview:false}
+}
+
+export function patchCircleJobs(jobs,ids,status){
+  const mark=new Set(ids||[])
+  return jobs.map(job=>mark.has(job.id)?{...job,status}:job)
+}
+
+export function removeCircleJobs(jobs,ids){
+  const drop=new Set(ids||[])
+  return jobs.filter(job=>!drop.has(job.id))
+}

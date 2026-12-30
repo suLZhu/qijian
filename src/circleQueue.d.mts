@@ -11,3 +11,7 @@ export function patchCircleJob(jobs:CircleQueueJob[],id:string,status:CircleQueu
 export function removeCircleJob(jobs:CircleQueueJob[],id:string):CircleQueueJob[]
 export function recoverCircleQueue(jobs:CircleQueueJob[],rows:{id:string}[]):
   {jobs:CircleQueueJob[];run:CircleQueueJob[];review:CircleQueueJob[]}
+export function takeCircleBatch(jobs:CircleQueueJob[]):
+  {jobs:CircleQueueJob[];userMessageIds:string[];targetIds:string[];blockedByReview:boolean}
+export function patchCircleJobs(jobs:CircleQueueJob[],ids:string[],status:CircleQueueJob['status']):CircleQueueJob[]
+export function removeCircleJobs(jobs:CircleQueueJob[],ids:string[]):CircleQueueJob[]

@@ -23,7 +23,6 @@ import {useShellSwipe} from './useShellSwipe'
 import {ChatComposer} from './ChatComposer'
 import {getChatDraft,setChatDraft} from './chatDrafts.mjs'
 import {useChatBottomFollow} from './useChatBottomFollow'
-import {ExpandableTextarea} from './ExpandableTextarea'
 import {PhotoAlbum} from './PhotoAlbum'
 import {addAlbumPhoto,ALBUM_LIMIT} from './albumStore.mjs'
 import { MessageEditDialog } from './MessageEditDialog'
@@ -146,9 +145,8 @@ type AppLayoutProps = {
   sending?: boolean
   generationStage?: string
   generatingMessageId?: string
-  pending?: {text:string;status:string;attachments?:{name?:string}[]}
-  onCancelPending?:()=>void
-  onEditPending?:(text:string)=>boolean
+  pending?: {id:string;text:string;status:string;bubbleId?:string;attachments?:{name?:string}[]}[]
+  onCancelPending?:(id?:string)=>void
   onStop?:()=>void
   onEditMessage?:(id:string,text:string)=>boolean
   onEditAndResend?:(id:string,text:string)=>Promise<unknown>
@@ -340,7 +338,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   },[emojiOpen])
 
   const composeRef=useRef<HTMLTextAreaElement>(null)
-  const [pendingEdit,setPendingEdit]=useState<{scope:string;text:string}|null>(null)
   const quickPanelRef=useRef<HTMLDivElement>(null)
   const attachmentActionsRef=useRef<HTMLDivElement>(null)
   const toolsButton=useRef<HTMLButtonElement>(null)
@@ -831,7 +828,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(messageEdit){setMessageEdit(null);return true}
     if(messageAction){setMessageAction(null);return true}
     if(selection){setSelection(null);return true}
-    if(pendingEdit){setPendingEdit(null);return true}
     if(chatPanel){setChatPanel(null);return true}
     if(section){
       if(section==='生活日常'&&quickWorkflow&&quickWorkflowReturn.current!=='settings'){go(quickWorkflowReturn.current);return true}
@@ -1009,7 +1005,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     confirmDeleteMessage:id=>{void messageLatest.current.confirmDeleteMessages([id])},
     editMessage:message=>{
       setChatPanel(null)
-      setMessageEdit({scope:messageLatest.current.scope,id:message.id!,text:message.content,canResend:message.role==='user'});setMessageAction(null)
+      setMessageEdit({scope:messageLatest.current.scope,id:message.id!,text:message.content,
+        canResend:message.role==='user'&&!(messageLatest.current.props.pending||[]).some((row:any)=>(row.bubbleId||('pending-user-'+row.id))===message.id)});setMessageAction(null)
     },
     selectMessage:id=>{setSelection({scope:messageLatest.current.scope,ids:[id]});setMessageAction(null)},
     regenerateMessage:id=>{
@@ -1021,6 +1018,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     translateReasoning:text=>messageLatest.current.props.onTranslateReasoning(text),
     phoneWidgetEvent:(event,signal)=>messageLatest.current.props.onPhoneWidgetEvent(event,signal),
     chooseTaglet:(messageId,blockKey,resolution,sendText)=>messageLatest.current.props.onTagletChoose?.(messageId,blockKey,resolution,sendText),
+    cancelQueuedMessage:messageId=>{
+      const item=(messageLatest.current.props.pending||[]).find((row:any)=>(row.bubbleId||('pending-user-'+row.id))===messageId)
+      if(item)messageLatest.current.props.onCancelPending?.(item.id)
+    },
+    confirmQueuedBatch:()=>messageLatest.current.props.onConfirmPending?.(),
   }),[])
   const homeWindows=useMemo(()=>view!=='home'?[]:people.map(owner=>{
     const conversations=data.conversations[owner]||[]
@@ -1139,6 +1141,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           userAvatar={props.userAvatar} userName={props.userName} avatarFrameTheme={props.avatarFrameTheme}
           display={display} stickerSources={stickerSources} toolCalls={toolCalls}
           conversationId={activeConversation?.id||''} sending={props.sending} generationLabel={generationLabel}
+          queuedStatuses={Object.fromEntries((props.pending||[]).map((item,index,queue)=>[
+            item.bubbleId||('pending-user-'+item.id),
+            item.status==='running'?'running'
+              :queue.slice(0,index+1).some(row=>row.status==='needs_review')?'needs_review':'pending']))}
           generatingMessageId={props.generatingMessageId} selecting={selecting} selectedIds={selected}
           messageAction={messageAction} shownMessageInfoId={shownMessageInfo?.scope===scope?shownMessageInfo.id:null}
           regeneratableMessageId={regeneratableMessageId} privateConversation={isPrivateMemory(activeConversation)}
@@ -1255,8 +1261,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       })
     }))} assistantName={displayName(person)} userName={props.userName||'我'} assistantAvatar={assetUrl(avatarSource(person)||'')} userAvatar={assetUrl(props.userAvatar||'')} stickerSources={stickerSources} onClose={()=>setPosterOpen(false)}/>}
     {view === 'chat' && modelOpen && <Suspense fallback={<div className="qj-tool-tray assistant-theme-scope" style={activeChatStyle} role="status">正在加载模型…</div>}><div className="qj-picker-scope assistant-theme-scope" style={activeChatStyle}>{props.renderModelPicker?.(()=>setChatPanel(current=>current==='model'?null:current))}</div></Suspense>}
-    {view === 'chat' && props.pending && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送消息"><span>{props.pending.status==='needs_review'?'等待确认':'待发送'}：{props.pending.text||'附件'}{props.pending.attachments?.map(a=>' · '+(a.name||'附件')).join('')}<button onClick={()=>setPendingEdit({scope,text:props.pending?.text||''})}>编辑</button><button onClick={()=>{setPendingEdit(null);props.onCancelPending?.()}}>撤回</button>{props.pending.status==='needs_review'&&<button disabled={props.sending} onClick={props.onConfirmPending}>发送</button>}</span></div>}
-    {view === 'chat' && props.pending && pendingEdit?.scope===scope && <div className="qj-pending-edit assistant-theme-scope" style={activeChatStyle}><ExpandableTextarea aria-label="编辑待发送消息" value={pendingEdit.text} onChange={e=>setPendingEdit({scope,text:e.target.value})}/><button onClick={()=>{if(props.onEditPending?.(pendingEdit.text))setPendingEdit(null)}} disabled={!pendingEdit.text.trim()&&!props.pending.attachments?.length}>保存</button><button onClick={()=>setPendingEdit(null)}>取消</button></div>}
     {view === 'chat' && attachments.length>0 && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送附件">{attachments.map((a,i)=><ChatDraftAttachment key={a.assetId||i} name={a.name} src={a.type?.startsWith('image/')?assetUrl(a.dataUrl||a.preview||(a.assetId?'/api/attachments/'+encodeURIComponent(a.assetId):'')):undefined} onRemove={()=>setAttachments(old=>old.filter((_,j)=>i!==j))}/>)}</div>}
     {view==='chat'&&copyNotice?.scope===scope&&<p className="qj-chat-copy-toast assistant-theme-scope" style={activeChatStyle}
       role={copyNotice.failed?'alert':'status'}>{copyNotice.failed?'没能复制，请再试一次':'已复制'}</p>}
