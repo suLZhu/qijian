@@ -39,7 +39,8 @@ try{
  const first=await until(()=>row('第一条验收消息'),'没有验收消息')
  // Real message-menu entry, then the shared multi-select confirmation.
  first.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
- await click(()=>labelled('多选消息'),'没有多选入口')
+ // 气泡菜单已统一为浮起网格，标签是「多选」不是旧操作栏的「多选消息」。
+ await click(()=>first.querySelector('[aria-label="多选"]'),'没有多选入口')
  await click(()=>row('附带微件')?.querySelector('input[type=checkbox]'),'没有微件消息复选框')
  const selectedDelete=()=>button('.qj-select-bar button','删除')
  await click(selectedDelete,'没有删除所选入口')
@@ -79,7 +80,7 @@ try{
  await click(()=>button('.qj-window-session-entry span:first-child','另一个会话'),'另一会话未保留')
  await until(()=>row('另一会话同编号'),'删除串到同助手另一会话')
  row('另一会话同编号').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
- await click(()=>labelled('删除消息'),'另一会话的长按删除按钮')
+ await click(()=>row('另一会话同编号')?.querySelector('[aria-label="删除"]'),'另一会话的长按删除按钮')
  confirm=await until(()=>dialog('删除消息'),'单条删除未经过共享弹窗')
  // Simulate an external scope change while an old confirmation is pending.
  await click(()=>labelled('切换助手'),'切换助手')

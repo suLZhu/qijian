@@ -6,9 +6,10 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {importImageStickers} from '/src/imageStickers.ts'
+import {readCompleteGroupChat,readCompleteLargeChats,warmupLargeChats} from '/src/largeChatStore.mjs'
 const q=s=>document.querySelector(s),wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const assert=(value,why)=>{if(!value)throw Error(why)}
-async function until(test,why){for(let i=0;i<180;i++){const v=test();if(v)return v;await wait(22)}throw Error(why)}
+async function until(test,why){for(let i=0;i<180;i++){try{const v=await test();if(v)return v}catch{}await wait(22)}throw Error(why)}
 async function click(selector,why){(await until(()=>q(selector),why||selector)).click()}
 const byText=(selector,value)=>[...document.querySelectorAll(selector)].find(n=>n.textContent.trim()===value)
 const owner='assistant-yanweixi',conversation='gif-chat-test'
@@ -69,6 +70,9 @@ try{
     const stored=JSON.parse(localStorage.getItem('ai-home.imageStickers')||'[]')
     assert(imported.added===1||(imported.errors.length===1&&imported.errors[0].endsWith('已经存在')&&stored.includes('data:image/gif;base64,'+gif)),'通用 MIME 的 GIF 未能加入表情库')
   }
+  // 真入口 main.tsx 先等专库预热再渲染；夹具直挂 App 必须同口径，
+  // 否则刷新后空读派生的 legacy 会话抢先保存、把 active 切到空会话。
+  await warmupLargeChats().catch(()=>{})
   root.render(React.createElement(App))
   await click('.qj-home-chat-entry')
   const privateImages='.qj-message-attachment img[data-chat-photo]'
@@ -103,9 +107,11 @@ try{
   await click('[aria-label="关闭图片预览"]')
   await until(()=>!q('.qj-chat-photo-view')&&q('.qj-circle-chat'),'关闭大图后没有留在同一群聊')
   if(!checkpoint){
-    // 225：聊天镜像防抖落盘，等最新一份写下再验引用形态。
-    const local=await until(()=>{const v=localStorage.getItem('ai-home.conversations')||'';return v.includes('/api/attachments/')?v:null},'私聊没有使用可恢复的附件引用')
-    assert(!local.includes('data:image/gif'),'私聊镜像混入了动图 data URL')
+    // 聊天已迁 IndexedDB 专库、legacy 键被清：缓存出现引用≠已落盘，
+    // 刷新前必须等完整代真写进专库（私聊+群聊），否则刷新丢消息。
+    const local=await until(async()=>{const v=JSON.stringify((await readCompleteLargeChats())?.conversations||{});return (v.includes('/api/attachments/')||v.includes('"assetId"'))&&v.includes('收到动图 2')?v:null},'私聊没有使用可恢复的附件引用落盘')
+    assert(!local.includes('data:image/gif'),'私聊专库混入了动图 data URL')
+    await until(async()=>{const v=JSON.stringify(await readCompleteGroupChat()||{});return v.includes('"sticker":true')&&(v.match(/"assetId"/g)||[]).length>=2?v:null},'群聊动图/表情没有落盘')
     localStorage.removeItem('ai-home.imageStickers')
     sessionStorage.setItem('gif-chat-test-phase','reload')
     location.reload()

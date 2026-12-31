@@ -43,6 +43,7 @@ try{
   return React.createElement(AppLayout,{
    assistants:[{id:'a',name:'晏未晞',avatar:img},{id:'b',name:'言朔'}],person,onPersonChange:setPerson,onConversationChange:(_id,owner)=>setPerson(owner),
    conversations:{a:[{id:'original',title:'聊天',messages:[]}],b:[]},activeIds:{a:'original'},
+   canVoiceCall:()=>true, // 现行口径：模拟来电开关已开（上）且该助手语音/听觉线路已配
    onVoiceTurn:async(id,conversationId,file)=>{
      turns.push({id,conversationId,type:file.type,text:await file.text()})
      return new Blob(['audible'],{type:'audio/mpeg'})
@@ -51,7 +52,9 @@ try{
  }
  root.render(React.createElement(ControlledCaller))
  await until(()=>q('.qj-home'),'主页没打开')
- check(requestIncomingAssistantCall({assistantId:'a'}),'未创建原生来电')
+ // 来电监听在 useEffect 里订阅，主页先画出来不等于已订阅；失败的请求无副作用，
+ // 等到真响铃为止（一直不响仍超时失败，不蒙混）。
+ await until(()=>requestIncomingAssistantCall({assistantId:'a'}),'未创建原生来电')
  const accept=await until(()=>button('接听'),'无接听')
  check(!callBridge.requests.some(row=>row.method==='start'),'响铃前打开了录音服务')
  accept.click()

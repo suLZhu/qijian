@@ -38,7 +38,15 @@ const model=createServer(async(req,res)=>{
   }
   const tool=body.messages.findLast(row=>row.role==='tool'&&row.tool_call_id==='game-smoke')
   let delta,usage
-  if(tool){
+  let turn
+  try{turn=JSON.parse(body.messages.at(-1).content)}catch{}
+  if(turn?.event==='user_action'||turn?.event==='app_opened'||turn?.event==='game_finished'){
+    // 互动回复已改流式（requestInteractiveReply stream:true），mock 同口径流式回 JSON。
+    const data=turn.event==='user_action'
+      ? {type:'gomoku_move',row:2,column:(turn.state.moves.length+1)/2,comment:'跟你下一手。'}
+      : {type:'gomoku_comment',comment:'继续下棋吧。'}
+    delta={content:JSON.stringify(data)}
+  }else if(tool){
     usage={prompt_tokens:17,completion_tokens:5,prompt_tokens_details:{cached_tokens:4}}
     toolResults.push(JSON.parse(tool.content))
     delta={reasoning_content:'按已完成的工具结果提供棋盘。',content:'桌面和聊天都可以下棋。'}
@@ -52,7 +60,7 @@ const model=createServer(async(req,res)=>{
   res.writeHead(200,{'Content-Type':'text/event-stream'})
   const frame=payload=>'data: '+JSON.stringify(payload)+'\n\n'
   const stats=usage?frame({choices:[],usage}):''
-  res.end(frame({choices:[{delta}]})+stats+stats+'data: [DONE]\n\n')
+  res.end(frame({choices:[{delta,finish_reason:'stop'}]})+stats+stats+'data: [DONE]\n\n')
 })
 model.listen(0,'127.0.0.1')
 await once(model,'listening')
@@ -83,7 +91,7 @@ try {
     // The old assetId attachment and scoped move data must stay usable without re-mounting it.
     if(location.protocol!=='http:'||localStorage.getItem('smoke-seeded'))return
     const save=(key,value)=>localStorage.setItem('ai-home.'+key,JSON.stringify(value))
-    save('vendors',[{id:'smoke',name:'本地联调',endpoint,keys:[{id:'smoke-key',value:'local-test-key'}]}])
+    save('vendors',[{id:'smoke',name:'本地联调',endpoint,keys:[{id:'smoke-key',value:'local-test-key'}],models:[{id:'smoke-chat',selected:true}]}])
     save('modelProfiles',[{id:'smoke-model',vendorId:'smoke',endpoint,model:'smoke-chat'}])
     save('defaultModel','smoke-model')
     const person='assistant-yanweixi',legacyId='legacy-gomoku'

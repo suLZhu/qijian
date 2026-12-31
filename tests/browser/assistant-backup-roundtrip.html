@@ -4,10 +4,10 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
-import {exportEmotionMemorySnapshot} from '/src/emotionStore.mjs'
-import {memoryTransaction,LEGACY_MEMORY_KEY} from '/src/memoryDatabase.mjs'
-import {normalizeMemory} from '/src/memorySchema.mjs'
 import {applyLocalAttachments, exportLocalAttachments} from '/src/localBackend.mjs'
+import {coreKey,readCoreState,saveCoreState} from '/src/memoryCoreStore.mjs'
+import {readChatStorage,saveLargeChats,currentLargeChats} from '/src/largeChatStore.mjs'
+import {backupNativeMock} from './backupNativeMock.js'
 
 const A='assistant-yanweixi',B='assistant-yanshuo',Convs='ai-home.conversations',phaseKey='fixture-backup-assistant', savedKey='fixture-backup-files'
 const aid='11111111-1111-4111-8111-111111111111', bid='22222222-2222-4222-8222-222222222222'
@@ -17,21 +17,16 @@ async function until(read,reason){for(let i=0;i<145;i++){const found=read();if(f
 const check=(value,reason)=>{if(!value)throw Error(reason)}
 const row=label=>qa('.backup-kind').find(el=>el.querySelector('b').textContent===label)
 const saved=()=>JSON.parse(sessionStorage.getItem(savedKey)||'[]')
-const chats=()=>JSON.parse(localStorage.getItem(Convs))
+const chats=()=>JSON.parse(readChatStorage(Convs)||'{}')
 const selected=()=>qa('.backup-center .soft-select button').find(el=>el.getAttribute('aria-label')==='聊天与记忆助手')||q('[aria-label="聊天与记忆助手"]')
 const phase=sessionStorage.getItem(phaseKey)
 const now='2026-12-10T06:30:00.000Z'
 const attachment=(id,text)=>({id,name:'image.png',mime:'image/png',data:btoa(text)})
 const conversation=(id,content,assetId)=>[{id,title:id,messages:[{id:id+'-reply',role:'assistant',content,at:now,attachments:[{assetId,name:'image.png',type:'image/png',preview:'/api/attachments/'+assetId}]}],updatedAt:now}]
-const memory=(person,title,updatedAt=now)=>normalizeMemory({person,id:'same-note-id',title,content:title,updatedAt,createdAt:now,lifecycle:'active',scope:'private'})
-const getRecords=async()=>Object.fromEntries((await exportEmotionMemorySnapshot()).memories.map(m=>[m.person,m]))
-window.AiHomeSystem={
- status:()=>JSON.stringify({sdk:35,notifications:true,battery:true,fullScreen:true}),
- saveBackup:(name,content)=>{sessionStorage.setItem(savedKey,JSON.stringify([...saved(),{name,content}]));return JSON.stringify({ok:true,name})},
- listBackups:()=>JSON.stringify({ok:true,files:saved().map(x=>({name:x.name,modifiedAt:Date.now(),size:x.content.length}))}),
- deleteBackup:name=>{sessionStorage.setItem(savedKey,JSON.stringify(saved().filter(x=>x.name!==name)));return JSON.stringify({ok:true})},
- readBackup:name=>JSON.stringify({ok:true,content:saved().find(x=>x.name===name)?.content||''}),
-}
+// 记忆唯一源是 per-assistant core（ai-home.memoryCore.<id>），旧记录表已整删
+const seedMemory=(person,text)=>saveCoreState(person,{records:text?[{id:'same-note-id',text,state:'current',level:'L1',createdAt:now,createdAtMs:Date.parse(now),updatedAtMs:Date.parse(now)}]:[]})
+const memoryText=person=>readCoreState(person).records.map(r=>r.text).join()
+window.AiHomeSystem=backupNativeMock(savedKey,'fixture-backup-pool')
 async function choose(name){
  const select=await until(()=>selected(),'没有按助手的选择器')
  select.click()
@@ -50,7 +45,7 @@ try{
   localStorage.setItem('ai-home.assistants',JSON.stringify([{id:A,name:'甲助手',createdAt:now},{id:B,name:'乙助手',createdAt:now}]))
   localStorage.setItem(Convs,JSON.stringify({[A]:conversation('original-a','甲的回复',aid),[B]:conversation('original-b','乙的回复',bid)}))
   await applyLocalAttachments([attachment(aid,'image A'),attachment(bid,'image B')])
-  await memoryTransaction(undefined,(_rows,table)=>{table.put(memory(A,'甲的记忆'));table.put(memory(B,'乙的记忆'))})
+  seedMemory(A,'甲的记忆');seedMemory(B,'乙的记忆')
   sessionStorage.setItem('ai-home.afterRestoreSection','data')
  }
  createRoot(q('#app')).render(React.createElement(App))
@@ -66,14 +61,15 @@ try{
   const chat=JSON.parse(saved()[0].content), mem=JSON.parse(saved()[1].content)
   check(chat.assistant.id===A && mem.assistant.id===A,'备份没有锁定助手 ID')
   check(!JSON.stringify(chat).includes('乙的回复') && chat.data.indexed.attachments.map(x=>x.id).join()===aid,'聊天备份夹带其他助手数据')
-  check(JSON.parse(mem.data.local[LEGACY_MEMORY_KEY]).map(x=>x.title).join()==='甲的记忆','记忆备份夹带其他助手数据')
+  check(JSON.parse(mem.data.local[coreKey(A)]).records.map(x=>x.text).join()==='甲的记忆'&&!JSON.stringify(mem).includes('乙的记忆')&&!mem.data.local[coreKey(B)],'记忆备份夹带其他助手数据')
   await choose('乙助手')
   listed('聊天').click()
   await until(()=>q('[role="alert"]')?.textContent.includes('另一位助手'),'不匹配助手仍能恢复')
   check(!q('.ui-dialog-ok'),'错误助手弹出了确认')
   await choose('甲助手')
-  localStorage.setItem(Convs,JSON.stringify({[A]:conversation('changed-a','待替换',aid),[B]:conversation('changed-b','乙的最新记录',bid)}))
-  await memoryTransaction(undefined,(_rows,table)=>{table.put(memory(A,'甲待恢复'));table.put(memory(B,'乙最新记忆'))})
+  await saveLargeChats({[A]:conversation('changed-a','待替换',aid),[B]:conversation('changed-b','乙的最新记录',bid)},currentLargeChats()?.activeConversationIds||{})
+  // 记忆恢复是并集语义：甲的记录先删掉，恢复应带回；乙的最新记录保留
+  seedMemory(A,'');seedMemory(B,'乙最新记忆')
   sessionStorage.setItem(phaseKey,'chat-restored')
   listed('聊天').click()
   ;(await until(()=>q('.ui-dialog-ok'),'聊天恢复确认框没出现')).click()
@@ -85,9 +81,8 @@ try{
   listed('记忆').click()
   ;(await until(()=>q('.ui-dialog-ok'),'记忆恢复确认框没出现')).click()
  }else{
-  const list=await getRecords()
-  check(list[A].title==='甲的记忆'&&list[B].title==='乙最新记忆','记忆恢复没有隔离两位助手')
-  check(chats()[A][0].id==='original-a'&&chats()[B][0].id==='changed-b','恢复记忆改了聊天')
+  check(memoryText(A)==='甲的记忆'&&memoryText(B)==='乙最新记忆','记忆恢复没有隔离两位助手')
+  await until(()=>chats()?.[A]?.[0]?.id==='original-a'&&chats()?.[B]?.[0]?.id==='changed-b','恢复记忆改了聊天')
   check((await exportLocalAttachments()).length===2,'恢复使另一位助手的附件丢失')
   q('#result').textContent='PASS'
  }

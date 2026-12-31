@@ -98,8 +98,8 @@ try{
  const groupBubble=q('.qj-circle-message:not(.is-mine) p')
  groupBubble.click()
  const groupMenu=await until('.qj-circle-message:not(.is-mine) .qj-bubble-menu')
- const groupButtons=[...groupMenu.querySelectorAll('button[data-icon-action]')]
- test(groupButtons.length>=5&&groupButtons.every(b=>{const r=b.getBoundingClientRect();return Math.abs(r.width-21)<.6&&Math.abs(r.height-21)<.6}),'群聊操作图标不是 21px 小图标')
+ const groupButtons=[...groupMenu.querySelectorAll('button.qj-bubble-menu-item')]
+ test(groupButtons.length>=5&&getComputedStyle(groupMenu).display==='grid'&&groupButtons.every(b=>{const r=b.getBoundingClientRect();return r.width>=52&&b.querySelector('.qj-bubble-menu-label')?.textContent.trim()===b.getAttribute('aria-label')&&b.querySelector('.qj-bubble-menu-icon')}),'群聊操作不是私聊同套图标+小字浮起菜单:'+groupButtons.map(b=>b.getAttribute('aria-label')+'/'+Math.round(b.getBoundingClientRect().width)).join(','))
  groupBubble.click()
  for(let i=0;i<50&&q('.qj-circle-message .qj-bubble-menu');i++)await new Promise(r=>setTimeout(r,24))
  test(!q('.qj-circle-message .qj-bubble-menu'),'群聊再点气泡没有收起操作栏')

@@ -37,7 +37,7 @@ try{
  }))))
  root.render(React.createElement(AppLayout,{
   assistants:roster,person:'a',conversations:{a:[{id:'chat',title:'私聊',messages:[]}]},
-  activeIds:{a:'chat'},onCircleReply:(target,messages)=>new Promise(resolve=>{sends.push(messages.at(-1).text);complete.push(resolve)})
+  activeIds:{a:'chat'},onCircleReply:(target,messages)=>new Promise(resolve=>{sends.push(messages.at(-1).text);complete.push(text=>resolve({text}))})
  }))
  const input=await open()
  await until(()=>log().scrollHeight>log().clientHeight+500&&gap()<=2,'初次进入聊天室没有贴到最新')

@@ -38,8 +38,10 @@ function Standalone(){
 const profiles=[{id:'m1',name:'简短模型',model:'very-long-model-id-'.repeat(7),vendorId:'v'}]
 function Demo(){
   const [routeState,update]=useState(normalizeRouteState({}))
+  // 单主题口径（每助手外观已整套删除）：palette 经 appearanceStyle 进聊天作用域，
+  // 与 documentElement 上先设的 global 区分，聊天浮层必须吃 palette 不是 global。
   return React.createElement(AppLayout,{
-    appearanceStyle:global,assistantAppearanceStyle:palette,
+    appearanceStyle:palette,
     assistants:[{id:'a',name:'当前助手'}],person:'a',
     messages:[],conversations:{a:[{id:'c',title:'聊天',messages:[]}]},activeIds:{a:'c'},
     modelLabel:'简短模型',renderBinding:()=>React.createElement('p',null,'绑定列表'),
@@ -87,8 +89,8 @@ try{
   await click('[aria-label="聊天工具"]')
   await click('.qj-compose-model')
   const sheet=await until(()=>q('.model-sheet'),'模型面板未打开')
-  ok(getComputedStyle(sheet).backgroundColor===palette['--bg-surface']&&getComputedStyle(sheet).borderTopColor===palette['--border-color'],'模型面板未使用助手主题')
-  ok(getComputedStyle(q('.model-sheet-backdrop')).backgroundColor===palette['--scrim'],'模型遮罩未跟随助手主题')
+  ok(getComputedStyle(sheet).backgroundColor===palette['--bg-surface']&&getComputedStyle(sheet).borderTopColor===palette['--border-color'],'模型面板未使用聊天主题 bg='+getComputedStyle(sheet).backgroundColor+' bc='+getComputedStyle(sheet).borderTopColor)
+  ok(getComputedStyle(q('.model-sheet-backdrop')).backgroundColor===palette['--scrim'],'模型遮罩未跟随聊天主题')
   ok(!q('.model-sheet-handle')&&sheet.scrollWidth<=sheet.clientWidth+1&&bounds(sheet).height<innerHeight*.55,'模型较少时面板仍留有大块空白')
   ok(q('.model-sheet-name small').textContent===profiles[0].model,'自定义型号只藏在工具提示里')
   ok(document.activeElement===q('.model-sheet-close'),'模型面板未接管键盘焦点')
@@ -108,7 +110,7 @@ try{
   const tools=await until(()=>q('.qj-tools-panel'),'加号面板未打开')
   const grid=[...tools.querySelectorAll('.qj-attachment-actions button')]
   ok(grid.length===5&&grid.every(e=>Math.abs(bounds(e).top-bounds(grid[0]).top)<1),'快捷工具未排成一行五格')
-  ok(bounds(tools).top>=bounds(q('.qj-compose-input')).bottom-1&&getComputedStyle(tools).getPropertyValue('--bg-surface').trim()===palette['--bg-surface'],'加号面板遮住输入区或没有继承助手配色')
+  ok(bounds(tools).top>=bounds(q('.qj-compose-input')).bottom-1&&getComputedStyle(tools).getPropertyValue('--bg-surface').trim()===palette['--bg-surface'],'加号面板遮住输入区或没有继承聊天配色')
   await click('[aria-label="Token 明细"]')
   const token=await until(()=>q('.qj-turn-tokens'),'Token 明细未打开')
   ok(token.scrollWidth<=token.clientWidth+1&&getComputedStyle(token).backgroundColor===palette['--bg-surface'],'Token 弹层溢出或主题不一致')

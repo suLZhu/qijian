@@ -54,25 +54,26 @@ try{
  await back()
  await back()
  ;(await until(()=>q('[data-destination=phone]'),'缺少小手机入口')).click()
- const mini=await until(()=>q('.qj-circle-mini-calendar'),'未显示小日历')
- const tile=mini.getBoundingClientRect(),grid=mini.querySelector('.qj-circle-mini-grid').getBoundingClientRect()
- check(tile.width>tile.height&&grid.height>tile.height*.50&&!q('.phone-icon-grid')&&!q('.qj-bottom'),'蜡笔日历不是公共客厅整宽卡或仍有分页点')
- check(getComputedStyle(mini).borderRadius==='2px'&&getComputedStyle(mini).borderTopWidth==='0px'&&getComputedStyle(mini).backgroundImage.includes('linear-gradient')&&!q('.qj-circle-game'),'日历不是 212 断角卡或小游戏占位未去掉')
+ const fridge=await until(()=>q('.qj-fridge-window'),'未显示冰箱贴窗口')
+ const mini=await until(()=>q('.qj-week-band'),'未显示一周日历带')
+ const tile=mini.getBoundingClientRect()
+ check(fridge.nextElementSibling===mini&&fridge.querySelector('.qj-fridge-window-tag')?.textContent==='冰箱贴'&&tile.width>tile.height&&mini.querySelectorAll('.qj-week-day').length===7&&mini.querySelector('.qj-week-day[data-today]')&&!q('.phone-icon-grid')&&!q('.qj-bottom'),'蜡笔公共页不是冰箱贴窗口+一周带整宽排布或仍有分页点')
+ check(!q('.qj-circle-game')&&q('[aria-label="栖间邮局"]')&&q('[aria-label="收藏柜"]'),'小游戏占位未去掉或邮局/收藏柜入口缺失')
  const head=await until(()=>printed('phone'),'小手机顶栏没有大图或装饰截获按钮')
- check(head.getBoundingClientRect().bottom<=tile.top,'小手机大图挡住日历')
+ check(head.getBoundingClientRect().bottom<=fridge.getBoundingClientRect().top+1,'小手机大图挡住冰箱贴窗口')
  const foot=await until(()=>footer('phone'),'小手机底部缺少插画')
  const footRect=foot.getBoundingClientRect()
- const overlapY=Math.min(tile.bottom,footRect.bottom)-4
- check(getComputedStyle(foot).zIndex==='-1'&&footRect.bottom>tile.bottom&&document.elementFromPoint(tile.left+tile.width/2,overlapY)?.closest('.qj-circle-mini-calendar')===mini,'小手机底部遮住日历：'+JSON.stringify({footTop:footRect.top,footBottom:footRect.bottom,tileTop:tile.top,tileBottom:tile.bottom,zIndex:getComputedStyle(foot).zIndex,hit:document.elementFromPoint(tile.left+tile.width/2,overlapY)?.className}))
+ check(getComputedStyle(foot).zIndex==='-1'&&footRect.bottom>tile.bottom&&document.elementFromPoint(tile.left+tile.width/2,tile.top+tile.height/2)?.closest('.qj-week-band')===mini,'小手机底部遮住一周带：'+JSON.stringify({footTop:footRect.top,footBottom:footRect.bottom,tileTop:tile.top,tileBottom:tile.bottom,zIndex:getComputedStyle(foot).zIndex,hit:document.elementFromPoint(tile.left+tile.width/2,tile.top+tile.height/2)?.className}))
  await open('群聊')
  const lone=await until(()=>q('.qj-circle-message p[data-circle-bare]'),'单表情没有识别为无框消息')
- const plain=[...document.querySelectorAll('.qj-circle-message p:not([data-circle-bare])')]
- check(plain.length===2,'带文字的表情被当成单表情了')
+ // 助手正文已统一走 RichText：缝线画在气泡容器上（用户 p / 助手 .qj-circle-bubble），不在内层 p。
+ const plain=[...document.querySelectorAll('.qj-circle-message>div>:is(p,.qj-circle-bubble):not([data-circle-bare])')]
+ check(plain.length===2&&plain.some(n=>n.textContent.includes('今天天气不错'))&&plain.some(n=>n.textContent.includes('正适合出去走走')),'带文字的表情被当成单表情了')
  for(const node of [lone,...plain]){
    check(getComputedStyle(node).backgroundColor==='rgba(0, 0, 0, 0)','蜡笔群聊气泡不透明')
    check(getComputedStyle(node,'::after').content==='none','气泡残留悬空缝线')
  }
- check(plain.every(n=>getComputedStyle(n).outlineStyle==='dashed')&&getComputedStyle(lone).outlineStyle==='none','普通文本未恢复蜡笔缝线或表情误画线')
+ check(plain.every(n=>getComputedStyle(n).outlineStyle==='dashed')&&getComputedStyle(lone).outlineStyle==='none','普通文本未恢复蜡笔缝线或表情误画线:'+plain.map(n=>n.className+'/'+getComputedStyle(n).outlineStyle).join(','))
  check(getComputedStyle(q('.qj-circle-compose .qj-composer'),'::before').content==='none','群聊输入框上方还有静态飞机色条')
  const group=await until(()=>printed('circle-chat')&&footer('circle-chat')&&printed('circle-chat'),'群聊页首或页尾缺少插画')
  document.documentElement.dataset.keyboard='open'

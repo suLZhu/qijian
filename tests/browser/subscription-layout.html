@@ -12,20 +12,28 @@ try{
  const rows=[...document.querySelectorAll('.sub-channel')]
  if(rows.map(row=>row.dataset.subChannel).join(',')!=='gpt,grok,claude,gemini')throw Error('订阅渠道显示不完整或顺序不对')
  for(const row of rows){
-  const heading=row.querySelector('h3')?.getBoundingClientRect(),button=row.querySelector('button')
+  const heading=row.querySelector('h3')?.getBoundingClientRect(),button=row.querySelector('button'),note=row.querySelector('.sub-state')
   if(row.scrollWidth>row.clientWidth||!heading)throw Error('订阅项重叠或超出屏幕')
-  if(!button)throw Error('订阅按钮缺失')
-  const rect=button.getBoundingClientRect()
-  if(heading.right>rect.left+1||rect.right>innerWidth+1)throw Error('标题与按钮重叠')
-  const csBtn=getComputedStyle(button);if(csBtn.backgroundColor!=='rgba(0, 0, 0, 0)'||csBtn.backgroundImage!=='none')throw Error('33 订阅按钮应无框文字钮 bg='+csBtn.backgroundColor+' bw='+csBtn.borderTopWidth+' img='+csBtn.backgroundImage.slice(0,80)+' text='+button.textContent.trim()+' h='+button.getBoundingClientRect().height)
+  // GPT/Grok 走订阅登录钮；Claude/Gemini 不走订阅登录，行内明示用 API Key 接入。
+  const control=button||note
+  if(!control)throw Error('订阅行缺少登录钮或接入说明')
+  const rect=control.getBoundingClientRect()
+  if(heading.right>rect.left+1||rect.right>innerWidth+1)throw Error('标题与行内控件重叠')
+  if(button){
+   const csBtn=getComputedStyle(button);if(csBtn.backgroundColor!=='rgba(0, 0, 0, 0)'||csBtn.backgroundImage!=='none')throw Error('33 订阅按钮应无框文字钮 bg='+csBtn.backgroundColor+' bw='+csBtn.borderTopWidth+' img='+csBtn.backgroundImage.slice(0,80)+' text='+button.textContent.trim()+' h='+button.getBoundingClientRect().height)
+  }
+ }
+ for(const id of ['gpt','grok']){
+  const button=q('[data-sub-channel='+id+'] .sub-add')
+  if(!button||button.disabled||!button.textContent.includes('登录'))throw Error(id+' 缺少可用的订阅登录钮')
  }
  for(const id of ['claude','gemini']){
-  const row=q('[data-sub-channel='+id+']'), button=row.querySelector('button')
-  if(button.textContent.trim()!=='登录'||!button.disabled||row.querySelector('a,.sub-state'))throw Error(id+' 没有使用无说明的登录占位')
-  button.click()
+  const row=q('[data-sub-channel='+id+']'), note=row.querySelector('.sub-state')
+  if(row.querySelector('button,a')||note?.textContent.trim()!=='用 API Key 接入：在供应商列表点 + 添加')throw Error(id+' 不是 API Key 接入说明行')
+  note.click()
  }
  await wait(100)
- if(q('.vendor-add-form,.sub-auth-card')||q('[data-sub-channel=claude]')!==rows[2])throw Error('占位按钮不应跳转或开始授权')
+ if(q('.vendor-add-form,.sub-auth-card')||q('[data-sub-channel=claude]')!==rows[2])throw Error('说明行不应跳转或开始授权')
  q('#result').textContent='PASS';root.unmount()
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

@@ -21,16 +21,15 @@ const root=createRoot(q('#app'))
 try{
   document.documentElement.style.setProperty('--native-safe-top','30px')
   document.documentElement.style.setProperty('--native-safe-bottom','26px')
+  // 每助手外观已删：聊天与主页同走全局 appearanceStyle，不再传死 prop。
   const globalStyle={...themeStyle({...DEFAULT_THEME,theme:'paper',scale:125}),
     '--bg-surface':'#f0e5d2','--bg-page':'#f1dec6','--text-primary':'#291c11','--border-color':'#847062',
-    '--radius-control':'7px','--ui-section-gap':'9px','--divider-color':'#ccc3b6'}
-  const assistantStyle={...themeStyle({...DEFAULT_THEME,theme:'night',scale:125}),
-    '--bg-surface':'#232b47','--bg-page':'#181d2d','--text-primary':'#fffefd','--border-color':'#54607b',
-    '--radius-control':'11px','--bubble-me-bg':'#36435d','--ui-section-gap':'7px'}
+    '--radius-control':'7px','--ui-section-gap':'9px','--divider-color':'#ccc3b6',
+    '--chat-topbar-bg':'#f0e5d2','--bubble-me-bg':'#36435d'}
   let edited='',opened=''
   const secondChats=Array.from({length:24},(_,i)=>({id:'other-'+i,title:'助手二号会话 '+i,messages:[]}))
   root.render(React.createElement(React.Fragment,null,React.createElement(AppLayout,{
-    appearanceStyle:globalStyle,assistantAppearanceStyle:assistantStyle,person:'one',assistants:people,
+    appearanceStyle:globalStyle,person:'one',assistants:people,
     conversations:{one:[{id:'chat',title:'需要编辑的测试会话',messages:[{id:'m1',role:'user',content:huge}]}],two:secondChats},
     activeIds:{one:'chat'},
     draft:'测试',chatError:'请稍后重试',
@@ -88,8 +87,9 @@ try{
   await returnToHome()
   ;(await until(()=>q('.qj-home-chat-entry'),'无法返回主页')).click()
   const composer=await until(()=>q('.qj-compose-box'),'聊天未打开')
-  T(css(q('.qj-chat-topbar'),'backgroundColor')==='rgb(35, 43, 71)'&&css(composer,'backgroundColor')!=='rgba(0, 0, 0, 0)','顶栏未跟随助手主题或输入区无一体底色')
-  T(!shell.hasAttribute('data-chat-stationery'),'默认信纸不应覆盖独立助手主题')
+  T(css(q('.qj-chat-topbar'),'backgroundColor')==='rgb(240, 229, 210)'&&css(composer,'backgroundColor')!=='rgba(0, 0, 0, 0)','顶栏未跟随全局主题或输入区无一体底色')
+  // 默认聊天面带信纸皮肤标记，但上面的顶栏/气泡色仍由全局 token 决定。
+  T(shell.getAttribute('data-chat-stationery')==='true','默认聊天面应带信纸皮肤标记')
   T(css(composer,'borderRadius')==='2px'&&css(q('.qj-message.mine p'),'backgroundColor')==='rgb(54, 67, 93)','输入区圆角或气泡色被固定皮肤拦截')
   T(R(composer).width<R(shell).width&&q('.qj-chat-scroll').scrollWidth<=q('.qj-chat-scroll').clientWidth+1,'长消息或模型名导致横向溢出')
   const controls=[...composer.querySelectorAll('button')].map(R)
@@ -97,7 +97,7 @@ try{
   T(controls.every(r=>r.left>=bounds.left-.5&&r.right<=bounds.right+.5&&r.top>=bounds.top-.5&&r.bottom<=bounds.bottom+.5),'输入区操作超界')
   T(controls.every((r,i)=>controls.slice(i+1).every(s=>Math.min(r.right,s.right)-Math.max(r.left,s.left)<=.5||Math.min(r.bottom,s.bottom)-Math.max(r.top,s.top)<=.5)),'输入区操作重叠')
   getButton('放大编辑输入消息').click()
-  T(css(await until(()=>q('.qj-long-text-screen'),'放大编辑没打开'),'backgroundColor')==='rgb(24, 29, 45)','全屏编辑没有继承助手主题')
+  T(css(await until(()=>q('.qj-long-text-screen'),'放大编辑没打开'),'backgroundColor')==='rgb(241, 222, 198)','全屏编辑没有继承全局主题')
   q('.qj-long-text-done').click()
   await until(()=>!q('.qj-long-text-viewport'),'放大编辑没有收起')
   const notice=q('.qj-chat-error[role=alert]')

@@ -38,7 +38,7 @@ export async function checkSettingsHeaderPrints(browser,origin,executablePath){
  assert.equal(state.pointer,'none')
  assert.equal(state.oldBand,false,'装饰不能单独占一行')
  assert.equal(state.columns,2)
- assert.equal(state.count,16)
+ assert.equal(state.count,15)
  await page.click(index+' [data-settings-entry="全局主题"]')
  await page.waitForSelector(index,{hidden:true})
  assert.equal(await page.$('.theme-plain-notice'),null)

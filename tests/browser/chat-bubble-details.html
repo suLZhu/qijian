@@ -29,7 +29,7 @@ try{
  bubble.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',clientX:20,clientY:20}))
  const menu=await until(()=>q('.qj-message.from .qj-bubble-menu'),'触屏长按没有打开消息操作')
  bubble.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'touch'}))
- for(const [label,asset] of [['引用','quote'],['收藏','star'],['复制','copy'],['编辑','edit'],['多选','check'],['删除','trash']]){
+ for(const [label,asset] of [['引用','quote'],['收藏','star'],['复制','copy'],['编辑','edit'],['多选','list'],['删除','trash']]){
    check(menu.querySelector('[aria-label="'+label+'"] .ui-icon-image')?.style.maskImage.includes('/'+asset+'.png'),'长按图标错误：'+label)
  }
  document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}))
@@ -38,13 +38,14 @@ try{
  const tapBubble=el=>{el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',clientX:20,clientY:20}));el.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'touch'}));el.click()}
  tapBubble(bubble.querySelector('.rich-text'))
  const tapMenu=await until(()=>q('.qj-message.from .qj-bubble-menu'),'点一下气泡没有出现操作栏')
- const actionButtons=[...tapMenu.querySelectorAll('button[data-icon-action]')]
+ const actionButtons=[...tapMenu.querySelectorAll('button.qj-bubble-menu-item')]
  check(actionButtons.length>=5&&!tapMenu.querySelector('[aria-label="消息详情"]'),'单击操作栏图标不全或仍有详情图标')
+ check(actionButtons.every(b=>b.querySelector('.qj-bubble-menu-label')?.textContent.trim()===b.getAttribute('aria-label')),'浮起菜单缺图标下小字')
  const rects=actionButtons.map(b=>b.getBoundingClientRect())
- check(rects.every(r=>Math.abs(r.width-21)<.6&&Math.abs(r.height-21)<.6),'操作图标按钮不是 21px：'+rects.map(r=>r.width+'x'+r.height).join(','))
- check(Math.abs(rects[1].left-rects[0].right-1)<.6,'操作图标间距不是 1px')
+ check(getComputedStyle(tapMenu).display==='grid'&&rects.slice(0,4).every(r=>Math.abs(r.top-rects[0].top)<.6)&&rects[4].top>rects[0].bottom-1,'浮起菜单不是四列网格：'+rects.map(r=>r.width+'x'+r.height+'@'+r.top).join(','))
+ check(rects.every(r=>r.width>=52&&r.height>=40),'浮起菜单触区太小：'+rects.map(r=>r.width+'x'+r.height).join(','))
  const glyph=actionButtons[0].querySelector('.ui-icon-image').getBoundingClientRect()
- check(Math.abs(glyph.width-11)<.6&&Math.abs(glyph.height-11)<.6,'操作图标字形不是 11px')
+ check(Math.abs(glyph.width-20)<.6&&Math.abs(glyph.height-20)<.6,'操作图标字形不是 20px')
  tapBubble(bubble.querySelector('.rich-text'))
  await until(()=>!q('.qj-message.from .qj-bubble-menu'),'再点气泡没有收起操作栏')
  // 思考过程和链接点击不误触操作栏。
@@ -62,7 +63,7 @@ try{
  tapBubble(mineBubble)
  await until(()=>!q('.qj-message.mine .qj-bubble-menu'),'再点用户气泡没有收起操作栏')
  bubble.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',clientX:20,clientY:20}))
- ;(await until(()=>q('.qj-message.from [aria-label="多选消息"]'),'多选入口没出现')).click()
+ ;(await until(()=>q('.qj-message.from [aria-label="多选"]'),'多选入口没出现')).click()
  bubble.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'touch'}))
  const merge=await until(()=>[...document.querySelectorAll('.qj-select-bar button')].find(b=>b.textContent==='合并转发'&&!b.disabled),'多选后未出现合并转发')
  merge.click()

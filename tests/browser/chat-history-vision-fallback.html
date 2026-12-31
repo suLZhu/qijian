@@ -3,6 +3,7 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
+import {currentLargeChats,saveLargeChats} from '/src/largeChatStore.mjs'
 const owner='assistant-yanweixi',id='history-vision-fallback'
 const endpoint=location.origin+'/history-vision-model/v1'
 const source='https://vision.fixture.invalid/'
@@ -70,10 +71,14 @@ try {
  assert(requests.filter(x=>x==='slow').length===1,'二次追问没有从缓存读取')
  // Reopen the actual application with a single never-resolving historical
  // image, proving the timeout branch rather than simulating a missing file.
+ // 首次保存已把聊天迁入 IndexedDB 专库并清掉 legacy localStorage 副本，
+ // 重开前的改种子必须走专库现行形状，不能再读 ai-home.conversations。
+ await until(()=>currentLargeChats()?.conversations?.[owner]?.find(row=>row.id===id)?.messages?.some(row=>row.content?.includes('历史图片联调 2')),'聊天未落入专库')
  root.unmount()
- const data=JSON.parse(localStorage.getItem('ai-home.conversations'))
+ const durable=currentLargeChats()
+ const data=structuredClone(durable.conversations)
  data[owner].find(row=>row.id===id).messages[0].attachments=[{type:'image/png',name:'超时图',size:99,preview:source+'hopeless'}]
- localStorage.setItem('ai-home.conversations',JSON.stringify(data))
+ await saveLargeChats(data,durable.activeConversationIds)
  const second=createRoot(q('#app'))
  try{
    second.render(React.createElement(App))

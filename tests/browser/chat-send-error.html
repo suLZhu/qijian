@@ -20,6 +20,14 @@ const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'valu
 const fill=text=>{const field=input();setter.call(field,text);field.dispatchEvent(new Event('input',{bubbles:true}))}
 const send=()=>q('.qj-send[aria-label="发送"]').click()
 const bubble=text=>[...document.querySelectorAll('.qj-message.mine')].filter(row=>row.textContent.includes(text))
+// 连续发送口径：失败批次转「等待确认」堵住队头不自动重发，后一条要发
+// 必须先整批发送或撤回排队。本夹具逐条验失败提示，撤回失败气泡再发下一条。
+const withdraw=async text=>{
+ const row=await until(()=>bubble(text).find(r=>r.querySelector('.qj-queued-mark')?.textContent.includes('等待确认')),'失败气泡未标等待确认：'+text)
+ row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+ ;(await until(()=>row.querySelector('[aria-label="撤回排队"]'),'等待确认气泡缺撤回排队')).click()
+ await until(()=>!bubble(text).length,'撤回排队后气泡仍在')
+}
 let started=0,finish=null
 const original=window.fetch
 try{
@@ -28,8 +36,9 @@ try{
   conversations:{[primary]:[{id:'a',title:'甲的会话',messages:[]}],[peer]:[{id:'b',title:'乙的会话',messages:[]}]},
   activeConversationIds:{[primary]:'a',[peer]:'b'},
   chatDrafts:{[peerScope]:'甲失败也不该改掉这段'},
-  modelConfig:{[primary]:{endpoint,model:'fixture'}},
-  apiKey:{[primary]:'mock-only'},
+  vendors:[{id:'send-error-test',name:'测试供应商',endpoint,apiProtocol:'openai',keys:[{id:'k',value:'mock-only'}],models:[{id:'fixture',selected:true}]}],
+  modelProfiles:[{id:'send-error-profile',name:'测试模型',vendorId:'send-error-test',model:'fixture',endpoint}],
+  bindings:{[primary]:{modelProfileId:'send-error-profile',keyId:'k'}},
   chatDisplay:{toolsEnabled:false},
  }
  for(const [key,value] of Object.entries(seed))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
@@ -63,6 +72,7 @@ try{
  check(notice(),'提示还没看就自动消失')
  notice().querySelector('[aria-label="关闭聊天提示"]').click()
  await until(()=>!notice(),'手动关闭无效')
+ await withdraw('已进入气泡的失败消息')
 
  fill('第二条失败消息')
  await until(()=>!q('.qj-send')?.disabled,'第二条没有准备就绪')
@@ -74,12 +84,15 @@ try{
  await until(()=>notice()?.textContent.includes('401')&&notice().textContent.includes('鉴权失败'),'401 没有显示鉴权建议')
  check(!notice().textContent.includes('mock-only'),'错误提醒露出 API Key')
  check(input().value==='等回复时另打的新草稿','失败覆盖了用户新打的内容')
+ await withdraw('第二条失败消息')
  switchAssistant()
  await until(()=>q('.qj-chat')?.dataset.conversationId==='b','未切到乙')
  check(input().value==='甲失败也不该改掉这段'&&!notice(),'切换后草稿或错误串进另一会话')
  send()
  await until(notice,'缺配置时没有顶部提示')
- check(input().value==='甲失败也不该改掉这段'&&!bubble('甲失败也不该改掉这段').length&&started===2,'未入气泡的配置错误丢了草稿或误发请求')
+ // 连续发送：缺配置也先上屏排队转等待确认，不静默丢字、不误发请求。
+ check(input().value===''&&bubble('甲失败也不该改掉这段').length===1&&started===2,'缺配置丢了已排队气泡或误发请求')
+ await withdraw('甲失败也不该改掉这段')
  switchAssistant()
  await until(()=>q('.qj-chat')?.dataset.conversationId==='a','未切回甲')
  check(JSON.parse(localStorage.getItem(drafts))[primaryScope]==='等回复时另打的新草稿','甲的草稿没有照常持久化')
@@ -92,6 +105,7 @@ try{
    finish(status,error)
    await until(()=>notice()?.textContent.includes('HTTP '+status)&&notice().textContent.includes(expected),'HTTP '+status+' 提示不正确')
    await until(()=>JSON.parse(localStorage.getItem('ai-home.requestDiag.v1')||'[]')[0]?.error?.includes(expected),'问题诊断没记录同样的原因')
+   await withdraw('HTTP 测试 '+status+' '+previous)
  }
  q('#result').textContent='PASS';root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}

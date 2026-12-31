@@ -8,6 +8,7 @@ import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {readWorkflows} from '/src/workflows.mjs'
 import {readLife} from '/src/autonomyLife.mjs'
+import {configurePulse} from '/src/autonomyPulse.mjs'
 import {handleBack} from '/src/backStack.mjs'
 const q=s=>document.querySelector(s),owner='assistant-yanweixi'
 const endpoint=location.origin+'/workflow-chat-fixture/v1'
@@ -42,6 +43,7 @@ try{
   const args={name:'每日整理项目备忘',trigger:'daily',time:'22:30',steps:[{type:'memory'}]}
   return sse({tool_calls:[{index:0,id:'create-workflow',type:'function',function:{name:'workflow_create',arguments:JSON.stringify(args)}}]})
  }
+ configurePulse(owner,{enabled:true}) // 总开关默认关会真拦 set_alarm；本夹具验开着时助手自定闹钟
  root.render(React.createElement(App))
  ;(await until(()=>q('.qj-home-chat-entry'),'找不到聊天入口')).click()
  const composer=await until(()=>q('.qj-compose-input'),'没有输入框')
@@ -58,14 +60,16 @@ try{
  if(alarmResult.ok!==true||!alarmResult.wakeAt)throw Error('set_alarm 没有成功：'+JSON.stringify(alarmResult))
  const once=readLife(owner).workflows.find(w=>w.trigger?.type==='once')
  if(!once||once.nextWakeAt<=Date.now()||!once.steps.some(st=>st.text.includes('整理项目备忘'))||once.deleteAfterRun!==true)throw Error('一次性工作流没有持久化到当前助手')
- if(readLife('assistant-yanshuo').workflows.length)throw Error('一次性工作流串到其他助手')
+ if(readLife('assistant-yanshuo').workflows.some(w=>w.id!=='random-wake'||w.steps.some(st=>st.text.includes('整理项目备忘'))))throw Error('一次性工作流串到其他助手：'+JSON.stringify(readLife('assistant-yanshuo').workflows.map(w=>w.id)))
  await until(()=>!q('[aria-label="停止生成"]'),'对话未完成')
  if(!handleBack())throw Error('未回主页')
  await openSettings()
  ;(await until(()=>exact('.qj-settings-cell span','生活日常'),'没有自主生活入口')).click()
  await until(()=>q('.workflow-panel')?.textContent.includes('工作流')&&q('.workflow-list'),'自主生活页面没有定时列表')
  if(q('.workflow-list').textContent.includes('每日整理项目备忘'))throw Error('出现了聊天建的旧工作流')
- if(!q('.life-workflow-card')?.textContent.includes('整理项目备忘'))throw Error('助手定的一次性工作流没在卡片列表里')
+ const cards=[...document.querySelectorAll('.life-workflow-card')]
+ if(!cards.some(c=>c.textContent.includes('没事时随机醒来看看')))throw Error('随机醒卡不在卡片列表里：'+cards.map(c=>c.textContent.slice(0,40)).join('|'))
+ if(!cards.some(c=>c.textContent.includes('整理项目备忘')))throw Error('助手定的一次性工作流没在卡片列表里：'+cards.map(c=>c.textContent.slice(0,40)).join('|'))
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{window.fetch=original;root.unmount()}

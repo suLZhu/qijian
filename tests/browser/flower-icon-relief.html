@@ -4,7 +4,7 @@
 <script type="module">
 import React from 'react'
 import {createRoot} from 'react-dom/client'
-import {AssistantIconsContext,IconBook,IconBack,IconSend,IconTrash,IconCircleChat,IconMoments} from '/src/icons.tsx'
+import {IconBook,IconBack,IconSend,IconTrash,IconCircleChat,IconMoments} from '/src/icons.tsx'
 import {applyPackVars,normalizeThemePack} from '/src/themePack.mjs'
 import {DEFAULT_THEME,themeStyle} from '/src/theme.ts'
 import '/src/FlowerNotes.css'
@@ -12,13 +12,13 @@ const root=createRoot(document.getElementById('app'))
 const h=React.createElement
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const flush=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
-const draw=(flower=true,assistant)=>root.render(h(AssistantIconsContext.Provider,{value:assistant},h('div',{className:'qj-preview','data-default-flower':flower?'peony':undefined,style:{...themeStyle(DEFAULT_THEME),'--border-color':'#dfd3c5','--bg-surface':'#faf7f1'}},
+const draw=(flower=true)=>root.render(h('div',{className:'qj-preview','data-default-flower':flower?'peony':undefined,style:{...themeStyle(DEFAULT_THEME),'--border-color':'#dfd3c5','--bg-surface':'#faf7f1'}},
   h('button',{className:'phone-app-icon','aria-label':'记忆回廊'},h(IconBook,{size:24})),
   h('button',{'aria-label':'返回'},h(IconBack,{size:16})),
   h('button',{'aria-label':'发送'},h(IconSend)),
   h('button',{'aria-label':'删除',style:{color:'#a33532'}},h(IconTrash)),
   h('button',{'aria-label':'三人群聊'},h(IconCircleChat)),h('button',{'aria-label':'朋友圈'},h(IconMoments))
-)))
+))
 const get=name=>document.querySelector('[aria-label="'+name+'"] .ui-icon-image')
 const outer=name=>getComputedStyle(get(name))
 try{
@@ -41,7 +41,7 @@ try{
   }
   check(get('返回').getBoundingClientRect().width===16,'图标尺寸改变')
   draw(false);await flush()
-  check(outer('返回').backgroundImage==='none'&&outer('返回').maskImage.includes('/back.png'),'助手自定义页面被默认图标配色覆盖')
+  check(outer('返回').backgroundImage==='none'&&outer('返回').maskImage.includes('/back.png'),'非花笺页面被默认图标配色覆盖')
   document.body.classList.remove('base-ui')
   applyPackVars(normalizeThemePack({name:'图标测试',tokens:{icon:'#123456'},icons:{world:'📚','circle-chat':'💬',moments:'data:image/png;base64,broken'}}))
   draw();await flush()
@@ -50,28 +50,30 @@ try{
   const start=performance.now()
   while(!get('朋友圈').dataset.icon&&performance.now()-start<3000)await flush()
   check(outer('朋友圈').maskImage.includes('/moments.png'),'损坏的自定义图片未回退')
-  draw(false,{'circle-chat':'🗨️'});await flush()
-  check(get('三人群聊').textContent==='🗨️','助手主题未覆盖全局图标')
-  // A valid-looking PNG may decode to zero visible pixels. Hold the
-  // global glyph while the assistant override loads, and never replace it
-  // with the transparent file. Preserve joined emoji as one grapheme.
+  applyPackVars(normalizeThemePack({name:'图标测试2',tokens:{icon:'#123456'},icons:{'circle-chat':'🗨️'}}))
+  draw(false);await flush()
+  check(get('三人群聊').textContent==='🗨️','主题包新图标未覆盖旧图标')
+  // A valid-looking PNG may decode to zero visible pixels: the pack
+  // override must fall back to the default glyph, never show blank.
+  // Preserve joined emoji as one grapheme.
   const transparent=document.createElement('canvas')
   transparent.width=32;transparent.height=32
   const clear=transparent.toDataURL()
-  const themed=normalizeThemePack({name:'空图校验',tokens:{icon:'rgba(33,44,55,0)'},icons:{world:'👩‍❤️‍💋‍👨',moments:'\u200b\u2800'}})
+  const themed=normalizeThemePack({name:'空图校验',tokens:{icon:'rgba(33,44,55,0)'},icons:{world:'👩‍❤️‍💋‍👨',send:'\u200b',moments:clear}})
   applyPackVars(themed)
-  draw(true,{world:clear,send:'\u200b',moments:clear})
+  draw(true)
   await flush()
   check(get('记忆回廊').textContent==='👩‍❤️‍💋‍👨'&&get('朋友圈').dataset.icon==='moments','加载时显示空白主题图')
   await new Promise(r=>setTimeout(r,160))
-  check(get('记忆回廊').textContent==='👩‍❤️‍💋‍👨'&&get('朋友圈').dataset.icon==='moments','透明主题图片没有逐级回退')
+  check(get('记忆回廊').textContent==='👩‍❤️‍💋‍👨'&&get('朋友圈').dataset.icon==='moments','透明主题图片没有回退默认图标')
   check(get('发送').dataset.icon==='send'&&outer('发送').backgroundColor!=='rgba(33, 44, 55, 0)','零宽字符或透明 icon 色吞掉默认图标')
   const ctx=transparent.getContext('2d');ctx.fillStyle='#334455';ctx.fillRect(6,6,20,20)
   const good=transparent.toDataURL()
-  draw(true,{world:good})
+  applyPackVars(normalizeThemePack({name:'可见图校验',tokens:{icon:'#123456'},icons:{world:good}}))
+  draw(true)
   await flush()
   for(let i=0;i<15&&get('记忆回廊').getAttribute('src')!==good;i++)await flush()
-  check(get('记忆回廊').getAttribute('src')===good,'可见的助手图片不能覆盖全局主题')
+  check(get('记忆回廊').getAttribute('src')===good,'可见的主题包图片不能生效')
   draw();applyPackVars(null);document.body.classList.add('base-ui');await flush()
   check(outer('三人群聊').maskImage.includes('/circle-chat.png'),'恢复主题没有切回默认图标')
   document.getElementById('result').textContent='PASS'

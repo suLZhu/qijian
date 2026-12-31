@@ -101,7 +101,8 @@ try {
  check(observers.update===2&&observers.probe===3,'要且只要重探重新启用的 MCP')
  bound[bob]=[]
  await tab('世界书').click();await wait();announceMcpBindingChange();await tab('MCP').click();await wait(40);expandGroups()
- await until(()=>status().some(x=>x.includes('1 个工具'))&&!status().some(x=>x.includes('未绑定')),'绑定变化应刷新设置状态')
+ // 解绑后未绑定如实显示「未绑定」，另一服务仍保留已连通状态。
+ await until(()=>status().filter(x=>x.includes('1 个工具')).length===1&&status().filter(x=>x.includes('未绑定')).length===1,'绑定变化应刷新设置状态：'+status().join('|'))
  check(observers.probe===3,'解绑不应探测服务或清空其他服务状态')
  q('#result').textContent='PASS';root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)+' / '+JSON.stringify(observers)}

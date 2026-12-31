@@ -4,7 +4,8 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
-import {memoryTransaction,LEGACY_MEMORY_KEY} from '/src/memoryDatabase.mjs'
+import {LEGACY_MEMORY_KEY} from '/src/memoryDatabase.mjs'
+import {readCoreState} from '/src/memoryCoreStore.mjs'
 import {currentLargeChats,warmupLargeChats,CHAT_STORE_MARKER,saveLargeChats} from '/src/largeChatStore.mjs'
 import {buildBackupPayload} from '/src/backupService.mjs'
 import {scopeAssistantBackup} from '/src/backupAssistant.mjs'
@@ -32,7 +33,7 @@ function file(payload,name){
  const dt=new DataTransfer();dt.items.add(new File([JSON.stringify(payload)],name,{type:'application/json'}))
  const input=q('[aria-label="选择 Operit 导出文件"]');input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}))
 }
-const preservedMemory=async()=>await memoryTransaction(b)
+const preservedMemory=()=>readCoreState(b).records
 const readImported=()=>currentLargeChats()?.conversations[a]?.find(row=>row.id==='operit:chat:big')
 try{
  if(!phase){
@@ -72,8 +73,8 @@ try{
   await confirm()
  }else{
   check(readImported()?.messages.length===3030,'恢复记忆导致聊天丢失')
-  check((await preservedMemory()).some(row=>row.id==='native-ys-note'&&row.lifecycle==='candidate'),'栖间记忆未恢复')
-  check(!(await memoryTransaction(a)).some(row=>row.id==='native-ys-note'),'记忆串助手')
+  check(preservedMemory().some(row=>row.legacyId==='native-ys-note'&&row.state==='candidate'&&row.text.includes('候选内容')),'旧栖间记忆未迁入 core')
+  check(!readCoreState(a).records.some(row=>row.legacyId==='native-ys-note'),'记忆串助手')
   const exportFile=await buildBackupPayload('chat',[a,b],{assistant:{id:a,name:'甲'}})
   const exported=JSON.parse(exportFile.data.local['ai-home.conversations'])
   check(exported[a].find(c=>c.id==='operit:chat:big').messages.length===3030&&!exported[b],'分项备份不完整')

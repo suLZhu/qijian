@@ -990,12 +990,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     return()=>{cancelled=true;window.clearTimeout(timer)}
   },[searchOpen,searchQuery,data.conversations,data.assistants,searchGroupTick])
   const messageLatest=useRef<any>(null)
-  messageLatest.current={props,scope,person,copyMessage,openChatPhoto,confirmDeleteMessages,toggleSelected,openHearingSetup,quoteMessage,favoriteMessage,jumpToAnchor}
+  messageLatest.current={props,scope,person,copyMessage,openChatPhoto,saveChatPhoto,confirmDeleteMessages,toggleSelected,openHearingSetup,quoteMessage,favoriteMessage,jumpToAnchor}
   const messageActions=useMemo<ChatMessageActions>(()=>({
     openMessageAction:(id,photo,selectedText)=>setMessageAction({scope:messageLatest.current.scope,id,photo,selectedText}),
     closeMessageAction:()=>setMessageAction(null),
     toggleSelected:id=>messageLatest.current.toggleSelected(id),
     openChatPhoto:(attachment,trigger,message,index)=>messageLatest.current.openChatPhoto(attachment,trigger,message,index),
+    savePhotoToAlbum:(attachment,message,index)=>{setMessageAction(null);void messageLatest.current.saveChatPhoto(attachment,message,index)},
     copyMessage:content=>{void messageLatest.current.copyMessage(content)},
     quoteMessage:(message,selectedText)=>messageLatest.current.quoteMessage(message,selectedText),
     favoriteMessage:(message,selectedText)=>messageLatest.current.favoriteMessage(message,selectedText),

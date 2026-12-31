@@ -59,8 +59,8 @@ try{
  check(handleBack(),'返回键没有收起大编辑区')
  await until(()=>!q('.qj-long-text-screen')&&q('textarea',fields[0]).value==='保留这个草稿','返回后丢失草稿')
  check(document.activeElement===trigger,'关闭后没有恢复焦点')
- q('[role=tab][aria-selected=false]',profile).click()
- await until(()=>all('.us-field',profile).length===2,'用户设置字段未保留')
+ // 旧「用户」页签已撤：称呼唯一源是身份卡，这里只留我的头像，不再有 us-field 双份字段
+ check(!q('[role=tab]',profile)&&all('.us-field',profile).length===0&&q('.us-avatar-row',profile)&&profile.textContent.includes('称呼在设置→记忆的身份卡里改'),'用户页签/us-field 残留或我的头像丢失')
  q('.qj-topbar [aria-label="返回"]').click()
  ;(await until(()=>q('.qj-home-chat-entry'),'没返回主页')).click()
  const chat=await until(()=>q('.qj-compose-input'),'单聊没打开')

@@ -166,7 +166,7 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
             </div>
           })}
         <label className="aggregate-name"><span>失败冷却（分钟，0.25–30）</span>
-          <input type="number" min={0.25} max={30} step={0.25} value={editor.cooldownMin}
+          <input type="number" min={0.25} max={30} step="any" value={editor.cooldownMin}
             onChange={e=>setEditor({...editor,cooldownMin:Number(e.target.value)})}/></label>
         <p className="aggregate-note">一家失败先换它自己的下一把 Key，全换完才换下一家；模型在思考时不算故障、不冷却。</p>
       </div>
@@ -188,7 +188,7 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
               </small>
             </div>
             <button data-icon-action="" type="button" className="aggregate-icon" aria-label={'编辑聚合 '+group.name} onClick={()=>{
-              setEditor({id:group.id,name:group.name,members:group.nodes.map(memberOf),cooldownMin:Math.round((group.cooldownMs||DEFAULT_ROUTE_COOLDOWN_MS)/60000*10)/10,error:''})
+              setEditor({id:group.id,name:group.name,members:group.nodes.map(memberOf),cooldownMin:(group.cooldownMs||DEFAULT_ROUTE_COOLDOWN_MS)/60000,error:''})
             }}><IconEdit size={16}/></button>
             <button data-icon-action="" type="button" className="aggregate-icon" aria-label={'删除聚合 '+group.name} onClick={()=>{
               void confirmDialog({title:'删除聚合',message:'删除「'+group.name+'」？原模型和供应商不受影响。',confirmLabel:'删除',danger:true}).then(ok=>{if(ok)onRemove(group.id)})

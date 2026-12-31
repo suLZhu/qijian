@@ -16,9 +16,10 @@ const profiles=[
   {id:'aux-model',name:'向量模型',model:'embedding-fixture',vendorId:'c'},
   {id:'b-secondary',name:'视觉模型',model:'another-name',vendorId:'b'},
 ]
-const vendors=['a','b'].map(id=>({id,name:'站点 '+id.toUpperCase(),endpoint:'https://'+id+'.example.test/v1',keys:[{id:'saved-'+id,value:'not-a-real-key'}]}))
-vendors.push({id:'c',name:'功能站点',usage:'function',endpoint:'https://aux.example.test/v1',keys:[{id:'aux-key',value:'test-only'}]})
-const legacy={id:'legacy-manual',logicalId:'separate',model:'legacy-model',label:'旧线路',baseUrl:'https://old.example.test/v1',source:'api',apiKey:'test-only',enabled:true}
+const vendorModels={a:['thinking-v1','real-a-model'],b:['thinking-v1','another-name']}
+const vendors=['a','b'].map(id=>({id,name:'站点 '+id.toUpperCase(),endpoint:'https://'+id+'.example.test/v1',keys:[{id:'saved-'+id,value:'not-a-real-key'}],models:vendorModels[id].map(m=>({id:m,selected:true}))}))
+vendors.push({id:'c',name:'功能站点',usage:'function',endpoint:'https://aux.example.test/v1',keys:[{id:'aux-key',value:'test-only'}],models:[{id:'embedding-fixture',selected:true},{id:'legacy-aux',selected:true},{id:'legacy-aux-key',selected:true}]})
+const legacy={id:'legacy-manual',logicalId:'separate',model:'legacy-model',label:'旧线路',baseUrl:'https://old.example.test/v1',source:'api',apiKey:'legacy-only-key',enabled:true}
 const group={id:'g',name:'常用组合',cooldownMs:180000,logicalIds:['mixed-model'],nodes:[{id:'n',vendorId:'a',keyId:'',models:{'mixed-model':'real-a-model'},enabled:true}]}
 const functionOnlyGroup={...group,id:'aux',name:'仅功能组合',nodes:group.nodes.map(node=>({...node,vendorId:'c'}))}
 const inserted=normalizeRouteState({routes:[legacy,{...legacy,id:'aux-direct',vendorId:'c',model:'legacy-aux'},{...legacy,id:'aux-key-only',keyId:'aux-key',label:'旧功能线路',model:'legacy-aux-key'}],active:{[person]:'separate','chooser-b':'separate'},fixed:{[person]:'legacy-manual','chooser-b':'legacy-manual'},aggregates:[group,functionOnlyGroup]})
@@ -52,9 +53,10 @@ try{
   check(getComputedStyle(q('.model-sheet-list')).overflowY==='auto','模型列表无法滚动')
   check(sheet.scrollWidth<=sheet.clientWidth+1,'窄屏面板横向溢出')
   check(!sheet.querySelector('input,[role=tablist],[aria-label="选择 API Key"],.aggregate-panel,.model-sheet-fav,.model-sheet-specs,.model-sheet-filter,.model-sheet-route-toggle'),'面板默认不是只读平铺')
-  check([...sheet.querySelectorAll('.model-vendor-heading')].map(el=>el.textContent).join('|')==='常用组合|站点 A|站点 B|旧线路','模型没有按供应商/聚合名称平铺')
+  check([...sheet.querySelectorAll('.model-vendor-heading')].map(el=>el.textContent).join('|')==='常用组合|站点 A|站点 B|旧线路（待迁移旧线路）','模型没有按供应商/聚合名称平铺：'+[...sheet.querySelectorAll('.model-vendor-heading')].map(el=>el.textContent).join('|'))
+  check(!sheet.textContent.includes('功能站点')&&!sheet.textContent.includes('向量模型')&&!sheet.textContent.includes('仅功能组合'),'功能专用/隐藏真拦失效')
   check(!sheet.textContent.includes('不能当成模型 ID 的显示名')&&q(model('站点 A','思考模型'))?.title==='thinking-v1','显示名被误当成 model ID')
-  check(q(model('旧线路','legacy-model'))?.getAttribute('aria-pressed')==='true','已有固定旧线路未显示选中')
+  check(q(model('旧线路（待迁移旧线路）','legacy-model'))?.getAttribute('aria-pressed')==='true','已有固定旧线路未显示选中')
   const selected=q('.model-sheet-row.selected'),selectedMark=selected?.querySelector('.model-sheet-selected')
   check(getComputedStyle(sheet).borderTopLeftRadius===paper['--radius-sheet']&&
     getComputedStyle(selected).backgroundColor==='rgba(0, 0, 0, 0)'&&

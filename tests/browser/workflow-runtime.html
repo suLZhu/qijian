@@ -9,6 +9,7 @@ import {readWorkflows,WORKFLOW_EVENT,WORKFLOW_STORAGE_KEY} from '/src/workflows.
 import {readLife} from '/src/autonomyLife.mjs'
 import {handleBack} from '/src/backStack.mjs'
 import {readHeavyLocal,writeHeavyLocal,removeHeavyLocal} from '/src/idbStateStore.mjs'
+import {currentLargeChats} from '/src/largeChatStore.mjs'
 const q=s=>document.querySelector(s)
 const node=(s,t)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===t)
 const row=name=>[...document.querySelectorAll('.workflow-record')].find(el=>el.querySelector('h3,b')?.textContent===name)
@@ -83,7 +84,8 @@ try{
    if(new URL(String(url),location.href).origin!==location.origin)throw Error('禁止未模拟的外部请求')
    return original(url,init)
  }
- const saved=()=>JSON.parse(localStorage.getItem('ai-home.conversations'))
+ // 聊天已迁 IDB 专库：首次保存清 legacy 副本，读现行专库（未迁时回退 legacy 种子）
+ const saved=()=>currentLargeChats()?.conversations||JSON.parse(localStorage.getItem('ai-home.conversations'))
  const messageCount=()=>Object.values(saved()).flat().reduce((sum,c)=>sum+c.messages.length,0)
  const beforeCount=messageCount()
  root.render(React.createElement(App))
@@ -114,9 +116,10 @@ try{
  check(byId('run-a').enabled&&!byId('history-run').enabled&&rawAfter.length===5,'手动/已停用被误迁移或旧数据被删')
  const daily=readLife(a).workflows.find(w=>w.trigger?.type==='daily')
  check(daily&&daily.trigger.time===dailyTime&&daily.steps.some(st=>st.text.includes('去花园论坛逛逛')),'每日旧任务没有迁成工作流卡')
- const onceA=readLife(a).workflows.find(w=>w.trigger?.type==='once'),onceB=readLife(b).workflows.find(w=>w.trigger?.type==='once')
- check(onceA&&onceA.nextWakeAt>now&&onceA.steps.some(st=>st.text.includes(setupText)),'静默旧任务没有迁成一次性工作流')
- check(onceB&&onceB.nextWakeAt>now&&onceB.steps.some(st=>st.text.includes('乙的自动固定文本')),'间隔旧任务没有迁成一次性工作流')
+ // 直迁保留触发类型：silence→silence、interval→interval，不再压成一次性
+ const silenceA=readLife(a).workflows.find(w=>w.trigger?.type==='silence'),intervalB=readLife(b).workflows.find(w=>w.trigger?.type==='interval')
+ check(silenceA&&silenceA.trigger.silenceMinutes===120&&silenceA.nextWakeAt>now&&silenceA.steps.some(st=>st.text.includes(setupText)),'静默旧任务没有迁成沉默触发工作流：'+JSON.stringify(readLife(a).workflows.map(w=>w.trigger)))
+ check(intervalB&&intervalB.trigger.intervalMinutes===5&&intervalB.nextWakeAt>now&&intervalB.steps.some(st=>st.text.includes('乙的自动固定文本')),'间隔旧任务没有迁成间隔触发工作流：'+JSON.stringify(readLife(b).workflows.map(w=>w.trigger)))
  ;(await until(()=>node('button','转成工作流'),'迁移后按钮不见了（手动仍启用）')).click()
  await until(()=>q('.workflow-panel [role=status]')?.textContent.includes('没有可转的启用中旧工作流'),'重复迁移没有如实汇报')
  check(readLife(a).workflows.filter(w=>w.trigger?.type==='daily').length===1,'重复迁移建了重复工作流')

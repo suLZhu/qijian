@@ -27,8 +27,15 @@ try{
   'ai-home.conversations':{[owner]:[{id:'fixture-chat',title:'验收',messages:[{id:'old-user',role:'user',content:'不要把这段聊天发送给判断模型',at:new Date(Date.now()-125*60000).toISOString()}]}]},
   'ai-home.activeConversationIds':{[owner]:'fixture-chat'},
  }))localStorage.setItem(key,JSON.stringify(value))
- Capacitor.PluginHeaders=[{name:'QijianAutonomousLock',methods:['status','configure','apply','applyFromChat','release','openUsageSettings'].map(name=>({name,rtype:'promise'}))}]
+ Capacitor.PluginHeaders=[{name:'QijianAutonomousLock',methods:['status','configure','apply','applyFromChat','release','openUsageSettings'].map(name=>({name,rtype:'promise'}))},
+  {name:'KeepAlive',methods:['status','configure','openNotificationSettings','openBatterySettings'].map(name=>({name,rtype:'promise'}))}]
+ const keepAlive={enabled:false,masterOn:false,running:false,notificationsEnabled:true,saved:true}
  Capacitor.nativePromise=async(plugin,method,payload)=>{
+   if(plugin==='KeepAlive'){
+     if(method==='configure')Object.assign(keepAlive,payload||{})
+     keepAlive.running=keepAlive.enabled&&keepAlive.masterOn
+     return {...keepAlive,opened:true}
+   }
    if(plugin!=='QijianAutonomousLock')throw Error('意外的原生插件 '+plugin)
    if(method==='status')return {...state,...(payload.includeUsage?{allowedPackages:apps.map(a=>a.pkg),usage:apps.map(a=>({pkg:a.pkg,label:a.label,usedMs:120000}))}:{})}
    if(method==='configure'){
@@ -52,7 +59,7 @@ try{
    }
    return {ok:true}
  }
- window.AiHomeSystem={status:()=>({sdk:34}),appLockStatus:()=>JSON.stringify({hasPin:true,accessibility:true}),
+ window.AiHomeSystem={status:()=>JSON.stringify({sdk:34,notifications:true,lockScreen:true,background:true,battery:true,overlay:true,fullScreen:true}),appLockStatus:()=>JSON.stringify({hasPin:true,accessibility:true}),
    appLockApps:()=>JSON.stringify(apps), modelHttp(id,policy,method,url,headers,body){
      void (async()=>{
        const event=payload=>globalThis.__aihomeHttpStream(id,JSON.stringify(payload))
@@ -124,7 +131,7 @@ try{
  await new Promise(r=>setTimeout(r,150))
  check(seenContext.length===0&&applied.length===0,'总开关关时查岗不应打模型或锁应用')
  state.eligible=false
- const masterSwitch=await until(()=>[...document.querySelectorAll('.pulse-controls .qj-switch-row')].find(row=>row.querySelector('.qj-switch-row-label')?.textContent.trim()==='自主生活')?.querySelector('.ui-switch'),'没有自主生活总开关')
+ const masterSwitch=await until(()=>[...document.querySelectorAll('.pulse-controls .qj-switch-row')].find(row=>row.querySelector('.qj-switch-row-label')?.textContent.trim()==='自主生活总开关')?.querySelector('.ui-switch'),'没有自主生活总开关')
  masterSwitch.click()
  await until(()=>masterSwitch.checked,'总开关未打开')
  check(state.assistantId===owner&&state.packages.join()===pkg,'授权名单加入了未选择的应用')

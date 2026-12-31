@@ -985,8 +985,10 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
           const userBody=row.authorId===null&&rowText
             ?userParts.map((part,index)=>typeof part==='string'?part
               :<img key={index} className="qj-chat-sticker" src={part.src} alt={part.alt} loading="lazy" referrerPolicy="no-referrer"/>):null
+          // 本地 blob 附件不 lazy：占位图零尺寸时浏览器会一直推迟加载，
+          // 跟随最新滚动又把它顶出视口，贴纸就永远空白。
           const attachedStickers=stickerImages.map(a=>
-            <img key={a.assetId} className="qj-chat-sticker" src={localAttachmentUrl(chatMediaPath(a.assetId!))} alt="图片表情" loading="lazy" decoding="async"/>)
+            <img key={a.assetId} className="qj-chat-sticker" src={localAttachmentUrl(chatMediaPath(a.assetId!))} alt="图片表情" decoding="async"/>)
           const bare=row.authorId===null&&!attachments.length&&userParts.every(part=>typeof part!=='string'||!part.trim()||emojiOnly.test(part.trim()))
           const bubbleContent=<>
             {showReasoning&&rowReasoning&&<MessageReasoning source={rowReasoning} durationLabel={reasoningDurationLabel({reasoningMs:row.reasoningMs},showReasoningDuration)||undefined} autoTranslate={autoTranslateReasoning&&!isLiveRow} onTranslate={onTranslateReasoning}/>}

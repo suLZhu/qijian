@@ -86,7 +86,7 @@ try{
   check(itinerary.scrollWidth<=itinerary.clientWidth+1,'聚合线路横向溢出')
   const plan=buildAggregatePlan(group,AGGREGATE_CHAIN_TARGET,vendors)
   check(plan.map(node=>node.model).join(',')==='siteb-actual-thinking,SiteA/core','实际模型 ID 或尝试顺序错误')
-  check(plan[0].apiKeys.join(',')==='fixture-secret-site-b','聚合线路应只使用一把凭据')
+  check(plan[0].apiKeys.join(',')==='fixture-backup,fixture-secret-site-b'&&plan[1].apiKeys.join(',')==='fixture-secret-site-a','聚合多 Key 应同家备用→主号轮换且不串家：'+plan.map(n=>n.apiKeys.join('/')).join('|'))
   check(!JSON.stringify(group).includes('fixture-secret'),'聚合存储了密钥原值')
   await click('[aria-label="编辑聚合 旧线路"]')
   await fill('.aggregate-name input','旧线路留存')

@@ -14,7 +14,9 @@ const seed={
  conversations:{[person]:[{id:conv,title:'验收',messages:[]}],[peer]:[{id:'two',title:'他人草稿',messages:[]}]},
  activeConversationIds:{[person]:conv,[peer]:'two'},
  chatDrafts:{[JSON.stringify([peer,'two'])]:'保留其他聊天'},
- modelConfig:{[person]:{endpoint:source,model:'fixture'}},apiKey:{[person]:'test-token'},
+ vendors:[{id:'token-test',name:'测试供应商',endpoint:source,apiProtocol:'openai',keys:[{id:'k',value:'test-token'}],models:[{id:'fixture',selected:true}]}],
+ modelProfiles:[{id:'token-test-profile',name:'测试模型',vendorId:'token-test',model:'fixture',endpoint:source}],
+ defaultModel:'token-test-profile',
  chatDisplay:{token:true,toolsEnabled:false},
 }
 try{
@@ -138,10 +140,10 @@ try{
  const openActions=row=>row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
  openActions(assistantRows().at(-1))
  await until(()=>assistantRows().at(-1).querySelector('.qj-bubble-menu'),'工作流消息菜单未打开')
- check(!assistantRows().at(-1).querySelector('[aria-label="重新生成"]'),'工作流消息被当成聊天重新生成')
+ check(!assistantRows().at(-1).querySelector('[aria-label="重生成"]'),'工作流消息被当成聊天重新生成')
  fill(compose,'重生前旧草稿');await wait()
  openActions(assistantRows().at(-2))
- ;(await until(()=>q('.qj-message.from [aria-label="重新生成"]'),'缺少重新生成')).click()
+ ;(await until(()=>q('.qj-message.from [aria-label="重生成"]'),'缺少重新生成')).click()
  await until(()=>count===3&&compose.value==='','重新生成未清空当前主输入框')
  await until(()=>assistantRows().at(-2)?.textContent.includes('真实模拟回复 3'),'旧回复没有原位替换')
  check(assistantRows().at(-1)?.textContent.includes('工作流尾部消息')&&assistantRows().length===2&&q('.qj-message.mine').textContent.includes('修改的文本'),'重新生成误动了工作流或用户消息')

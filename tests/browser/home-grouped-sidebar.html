@@ -5,8 +5,10 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {handleBack} from '/src/backStack.mjs'
+import {readChatStorage} from '/src/largeChatStore.mjs'
 const personA='assistant-yanweixi', personB='assistant-yanshuo'
 const read=key=>JSON.parse(localStorage.getItem(key)||'{}')
+const readConvs=()=>JSON.parse(readChatStorage('ai-home.conversations')||'{}')
 const save=(key,value)=>localStorage.setItem(key,JSON.stringify(value))
 const q=(selector,root=document)=>root?.querySelector(selector)
 const all=(selector,root=document)=>Array.from(root?.querySelectorAll(selector)||[])
@@ -87,7 +89,8 @@ try{
  rename.dispatchEvent(new Event('input',{bubbles:true}))
  await click(()=>q('.ui-dialog-ok'),'重命名不能保存')
  await until(()=>getRow('乙改名'),'乙组改名没有生效')
- if(read('ai-home.conversations')[personA]?.[0]?.title!=='甲旧对话')throw Error('改名误写了同 ID 的甲会话')
+ await until(()=>readConvs()[personB]?.find(c=>c.id==='same-id')?.title==='乙改名','改名未落盘')
+ if(readConvs()[personA]?.find(c=>c.id==='same-id')?.title!=='甲旧对话')throw Error('改名误写了同 ID 的甲会话')
  await click(()=>more('乙改名'),'乙组更多未打开')
  const unpin=await until(()=>action('取消置顶'),'已置顶后的操作没有切换')
  if(unpin.getAttribute('aria-pressed')!=='true'||!q('.ui-icon-image',unpin)?.style.maskImage.includes('/pin-off.png'))throw Error('取消置顶未使用独立图标')
@@ -112,7 +115,7 @@ try{
  const newA=await until(()=>q('[aria-label="阿栖：新建会话"]'),'主窗没有新建会话')
  if(!newA.nextElementSibling?.matches('.qj-window-more')||!q('[aria-label="浅言：新建会话"]'))throw Error('两窗新建没有放在更多之前')
  newA.click()
- await until(()=>q('.qj-chat')&&read('ai-home.conversations')[personA]?.length===4&&read('ai-home.conversations')[personB]?.length===2,'新会话写到了错误的助手')
+ await until(()=>q('.qj-chat')&&readConvs()[personA]?.length===4&&readConvs()[personB]?.length===2,'新会话写到了错误的助手')
  await backHome()
  const created=await until(()=>stamp('新对话 4')||all('.qj-home-person.is-main .qj-window-stamp').find(node=>!node.querySelector('time')),'新会话未出现新邮票')
  if(created.querySelector('time')||created.dataset.stampMotif===motif||stamp('甲旧对话').dataset.stampMotif!==motif)throw Error('新会话伪造日期，或已有邮票图案被改掉')

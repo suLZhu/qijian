@@ -9,11 +9,13 @@ import {checkIconPixelMatrix} from './icon-pixel-matrix.mjs'
 import {checkSettingsHeaderPrints} from './settings-header-prints.mjs'
 import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'
 
+// memory-auto-rules / memory-governance-compact 已移出：记忆全重做后旧自动整理与
+// 治理面板整删、夹具文件随之删除，现行等价覆盖在 memory-privacy-gate 与记忆单测。
 const fixtures=[
   'system-setup-dialog','dialog-shell-unified','popups-compact-theme','feedback-visual-layout','voice-call','chat-composer-voice','chat-quick-grid','voice-call-entry','voice-call-permission','phone-call-native','voice-recognition-fallback','chat-history-vision-fallback','autonomy-simulated-call',
   'theme-icons','flower-icon-relief','chat-composer-token','chat-poster-four-long','chat-shell-controls','settings-form','chat-topbar',
-  'chat-bubble-details','chat-background-reply','chat-notebook','latent-window-recall','home-grouped-sidebar','workflow-shell','autonomy-tools-settings','autonomous-app-lock','autonomy-pulse-runtime','autonomy-backup-roundtrip','assistant-backup-roundtrip','large-operit-roundtrip','phone-shared-desktop','phone-route-repair','workflow-runtime','workflow-panel','time-select-no-moments','workflow-assistant-chat',
-  'theme-component-coverage','batch-a-theme-relief','inline-expand-controls','settings-paper-overlays','settings-paper-skins','settings-grey-controls','skill-workbench','settings-surfaces','phone-files-chat','settings-all-pages','settings-maintenance','token-usage-history','provider-settings-shell','usage-assistant-totals','model-picker-layout','model-aggregates','provider-themed-narrow','settings-back-hierarchy','worldbook-search-flow','memory-auto-rules','memory-privacy-gate','memory-governance-compact','antigravity-gateway','mcp-settings-session','chat-mcp-mount','chat-phone-dialogs','shell-compact-theme','edit-and-resend','chat-send-error','chat-follow-latest','chat-photo-album','chat-animated-images','chat-sticker-bounds','chat-composer-ime','chat-draft-isolation','chat-stream-isolation','circle-composer-ime','circle-crayon-paper','rain-radio','circle-model-connect','chat-reasoning-position','emoji-picker-density','sticker-restore','sticker-management','chat-injection-assistant','subscription-usage-dropdown','subscription-device-dialog','subscription-layout','request-diagnostics','scrapbook-theme','window-home','home-marks','home-shade','home-native-paint','launch-splash',
+  'chat-bubble-details','chat-background-reply','chat-notebook','home-grouped-sidebar','workflow-shell','autonomy-tools-settings','autonomous-app-lock','autonomy-pulse-runtime','autonomy-backup-roundtrip','assistant-backup-roundtrip','large-operit-roundtrip','phone-shared-desktop','phone-route-repair','workflow-runtime','workflow-panel','time-select-no-moments','workflow-assistant-chat',
+  'theme-component-coverage','batch-a-theme-relief','inline-expand-controls','settings-paper-overlays','settings-paper-skins','settings-grey-controls','skill-workbench','settings-surfaces','phone-files-chat','settings-all-pages','settings-maintenance','token-usage-history','provider-settings-shell','usage-assistant-totals','model-picker-layout','model-aggregates','provider-themed-narrow','settings-back-hierarchy','worldbook-search-flow','memory-privacy-gate','antigravity-gateway','mcp-settings-session','chat-mcp-mount','chat-phone-dialogs','shell-compact-theme','edit-and-resend','chat-send-error','chat-follow-latest','chat-photo-album','chat-animated-images','chat-sticker-bounds','chat-composer-ime','chat-draft-isolation','chat-stream-isolation','circle-composer-ime','circle-crayon-paper','rain-radio','circle-model-connect','chat-reasoning-position','emoji-picker-density','sticker-restore','sticker-management','chat-injection-assistant','subscription-usage-dropdown','subscription-device-dialog','subscription-layout','request-diagnostics','scrapbook-theme','window-home','home-marks','home-shade','home-native-paint','launch-splash',
 ]
 
 // Startup runs the curated core suite. The explicit expanded pass exercises
@@ -92,7 +94,10 @@ try{
           await page.tap(name==='circle-composer-ime'?'.qj-send[aria-label="发送群聊消息"]':'.qj-send[aria-label="发送"]')
         }
       }
-      await page.waitForFunction(()=>Boolean(document.querySelector('#result'))&&document.querySelector('#result').textContent!=='RUNNING',{timeout:18000,polling:50})
+      // chat-mcp-mount direct 是九轮真发送（含慢服务探测超时与工具轮）、
+      // worldbook-search-flow 是整条世界书流程（导入/分组/双助手发送），
+      // 18s 上限装不下；只放宽等待，断言不减。
+      await page.waitForFunction(()=>Boolean(document.querySelector('#result'))&&document.querySelector('#result').textContent!=='RUNNING',{timeout:['chat-mcp-mount','worldbook-search-flow'].includes(name)?60000:18000,polling:50})
       const result=await page.$eval('#result',el=>el.textContent.trim())
       if(name==='ui-density-theme-audit')assert.match(result,/^PASS [1-9]\d* 个页面状态 /)
       else assert.equal(result,protocol?'PASS '+protocol:'PASS')

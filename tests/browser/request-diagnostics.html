@@ -60,10 +60,14 @@ try{
   await expand(modelRows[0])
   if(!modelRows[0].querySelector('pre')?.textContent.includes('fixture-network-error'))throw Error('模型错误详情丢失:'+modelRows[0].innerHTML.slice(0,200))
   if(panel.scrollWidth>panel.clientWidth+1){const wide=[...panel.querySelectorAll('*')].map(el=>{const r=el.getBoundingClientRect();return [Math.round(r.right*10)/10,el.tagName,(el.className.baseVal??el.className),Math.round(r.width),Math.round(r.left),el.parentElement?.className.baseVal??el.parentElement?.className,(el.textContent||'').slice(0,20)]}).sort((a,b)=>b[0]-a[0]).slice(0,8);throw Error('窄屏长模型名或明细撑破页面 sw='+panel.scrollWidth+' cw='+panel.clientWidth+' iw='+innerWidth+' wide='+JSON.stringify(wide))}
-  for(const [id,text] of [['dream','做梦整理 · 文学梦记'],['memory','记忆潜规则'],['workflow','工作流 · 日程提醒'],['aux','未记录模型']]){
+  for(const [id,text] of [['dream','做梦整理 · 文学梦记'],['memory','记忆整理'],['workflow','工作流 · 日程提醒'],['aux','未记录模型']]){
     await expand(category(id))
     if(!category(id).textContent.includes(text))throw Error('归类错误：'+id)
   }
+  const procedure=category('memory').querySelector('[data-stage="memory_procedure"]')
+  if(!procedure)throw Error('记忆运行记录未归入记忆类')
+  await expand(procedure)
+  if(!procedure.querySelector('pre')?.textContent.includes('记忆召回设定有一条潜规则'))throw Error('记忆运行记录详情丢失')
   if(!category('dream').querySelector('[data-stage=dream_job]')||category('dream').querySelectorAll('[data-stage]').length!==2)throw Error('夜梦运行结果和模型调用未归在一类')
   await expand(group())
   const newest=group().querySelector('[data-stage="memory_recall"]')

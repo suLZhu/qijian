@@ -86,7 +86,9 @@ try{
  check(!mixedSticker.hasAttribute('data-chat-photo-open'),'贴纸被误当普通照片')
  mixedSticker.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
  await until(()=>q('.qj-message.mine [aria-label="存入相册"]'),'贴纸移动后丢失长按动作')
- q('.qj-message.mine [aria-label="关闭操作"]').click()
+ // 浮起菜单没有「关闭操作」按钮，点菜单外收起。
+ q('.qj-chat').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',button:0}))
+ await until(()=>!q('.qj-message.mine [aria-label="存入相册"]'),'点菜单外没有收起气泡菜单')
  function exact(selector,value){return qa(selector).find(node=>node.textContent===value)}
  function lines(node){
    const range=document.createRange();range.selectNodeContents(node)
@@ -117,8 +119,14 @@ try{
  for(const sticker of groupStickers)await checkCompact(sticker,'群聊贴纸未按同一比例缩到 96')
  const groupUser=q('.qj-circle-message.is-mine p')
  check(groupUser?.querySelector('.qj-chat-sticker')&&groupUser.textContent===short,'群聊用户贴纸没有沿用同一个文本气泡')
- check(!q('.qj-circle-message img[src="'+ordinaryUrl+'"]')&&!q('.qj-circle-message iframe'),'群聊不应激活普通图片或 HTML')
- check(qa('.qj-circle-message').at(-2).textContent.includes('![]('),'群聊的贴纸地址跨助手串用')
+ // 群私气泡一致后普通 Markdown 图片在群聊也按普通图渲染（私聊同口径），
+ // 但不冒充贴纸；iframe 仍不激活。
+ const groupOrdinary=q('.qj-circle-message img[src="'+ordinaryUrl+'"]')
+ check(groupOrdinary&&!groupOrdinary.classList.contains('qj-chat-sticker')&&!q('.qj-circle-message iframe'),'群聊普通图片应按普通图渲染且不激活 HTML')
+ // 另一位助手用甲的世界书贴纸地址：不认作他的贴纸（不带贴纸类/小尺寸）。
+ const crossRow=qa('.qj-circle-message').at(-2)
+ const crossImg=crossRow.querySelector('img[src="'+guideUrl+'"]')
+ check(crossImg&&!crossImg.classList.contains('qj-chat-sticker'),'群聊的贴纸地址跨助手串用')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount()}

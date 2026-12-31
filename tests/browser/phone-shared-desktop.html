@@ -46,22 +46,22 @@ try{
  await wait(()=>q('[data-autonomy-owner=a]'),'侧边栏未打开当前助手的自主生活')
  handleBack()
  await click('.qj-chat-header-actions '+btn('打开小手机'))
- // 公共客厅默认：只有日历与小游戏那排，右侧纸签红/黄/绿圆点（220 条目17，
- // 不再显示 ○/01/02 数字），无 Dock/应用网格。
+ // 公共客厅默认：冰箱贴大窗口+一周日历带+应用网格，右侧纸签红/黄/绿圆点
+ //（220 条目17，不再显示 ○/01/02 数字），底栏固定四项、无私人画布。
  const tabs=await wait(()=>all('.mini-space-tab').length===3&&all('.mini-space-tab'),'没有三空间侧签')
  check(tabs.map(b=>b.querySelector('.mini-space-tab-dot')?.dataset.dot).join('|')==='public|space_1|space_2'
   &&tabs.every(b=>!b.textContent.trim())
   &&tabs.map(b=>getComputedStyle(b.querySelector('.mini-space-tab-dot')).backgroundColor).join('|')
    ==='rgb(201, 79, 66)|rgb(224, 168, 60)|rgb(77, 154, 95)',
   '侧签圆点不对:'+tabs.map(b=>b.querySelector('.mini-space-tab-dot')?.dataset.dot+':'+b.textContent.trim()))
- check(q('[data-space="public"]')&&q('.qj-phone-calendar'),'公共客厅缺日历')
+ check(q('[data-space="public"]')&&q('.qj-fridge-window')&&q('.qj-week-band'),'公共客厅缺冰箱贴窗口或一周日历带')
  check(q('.phone-launcher-dock')&&!q('.mini-canvas-grid'),'公共客厅应有底栏、无私人画布')
  check(!document.body.textContent.includes('小游戏与自主足迹'),'小游戏占位应去掉')
  check(q('.mini-public-sugar'),'糖罐应挪到公共客厅')
  check(q('.qj-topbar '+btn('切换助手')),'小手机切换应收进顶栏标题后')
  check(q('.mini-public-apps '+btn('夜梦回响'))&&!q('.mini-public-apps '+btn('书房')),'公共页入口不对(书房应回助手页)')
  const pubLabels=[...document.querySelectorAll('.mini-public-apps button')].map(b=>b.getAttribute('aria-label'))
- check(pubLabels.join()==='糖罐,共读小屋,夜梦回响,游戏屋','公共网格不对:'+pubLabels)
+ check(pubLabels.join()==='糖罐,共读小屋,夜梦回响,游戏屋,栖间邮局,收藏柜','公共网格不对:'+pubLabels)
  const pubDock=[...document.querySelectorAll('.phone-launcher-dock button')].map(b=>b.getAttribute('aria-label'))
  check(pubDock.join()==='聊天,通话,记忆回廊,中转账本','公共底栏不对:'+pubDock)
  check(resolveDesktopSlot(people,'a',1)==='shared-id'&&resolveDesktopSlot(people,'b',1)==='shared-id','桌面位置没有指向主人')
@@ -117,7 +117,7 @@ try{
  await click('.qj-topbar '+btn('切换助手'))
  await wait(()=>q('[data-memory-owner=b]'),'记忆页内切换助手失败')
  handleBack()
- await wait(()=>q('[data-space="public"]')&&q('.qj-phone-calendar'),'返回小手机应默认落公共页')
+ await wait(()=>q('[data-space="public"]')&&q('.qj-fridge-window'),'返回小手机应默认落公共页')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

@@ -41,7 +41,7 @@ try{
   const chapterRows=all('.guide-page details.guide-section')
   check(chapterRows.length>=7&&chapterRows.every(e=>!e.open),'说明章节应逐章折叠')
   const chapters=chapterRows.map(e=>e.querySelector('summary').textContent).filter(text=>!text.includes('验收速查'))
-  check(chapters.length===9&&chapters[0].includes('快速开始')&&chapters.at(-1).includes('常见问题'),'说明不是按上手到排障的顺序：'+JSON.stringify(chapters))
+  check(chapters.length===10&&chapters[0]==='在哪找'&&chapters.slice(1).every((t,i)=>t.startsWith((i+1)+'. '))&&chapters[1].includes('快速开始')&&chapters.at(-1).includes('常见问题'),'说明不是在哪找索引+上手到排障的顺序：'+JSON.stringify(chapters))
   chapterRows.find(e=>e.querySelector('summary').textContent.includes('快速开始')).querySelector('summary').click()
   check(chapterRows.find(e=>e.querySelector('summary').textContent.includes('快速开始')).open,'章节行点不开')
   // 章节正文展开才渲染（工具箱去卡）：逐章展开后再查全文

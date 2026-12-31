@@ -10,7 +10,7 @@ import { ChatWidget } from './PhoneDesktop'
 import { VoiceMessage } from './VoiceMessage'
 import type { VoiceRecognitionFailure } from './voiceRecognitionFallback.mjs'
 import { MessageBubbleMenu, type BubbleMenuItem } from './MessageBubbleMenu'
-import { IconBack, IconChevronRight, IconCopy, IconEdit, IconList, IconQuote, IconRefresh, IconStar, IconTrash } from './icons'
+import { IconBack, IconChevronRight, IconCopy, IconEdit, IconList, IconPhoto, IconQuote, IconRefresh, IconStar, IconTrash } from './icons'
 import type { ChatQuote } from './chatQuote.mjs'
 import { MessageReasoning } from './MessageReasoning'
 import { reasoningDurationLabel } from './messagePresentation.mjs'
@@ -55,6 +55,7 @@ export type ChatMessageActions = {
   closeMessageAction: () => void
   toggleSelected: (id: string) => void
   openChatPhoto: (attachment: ChatAttachment, trigger: HTMLElement, message: ChatMessageView, index: number) => void
+  savePhotoToAlbum: (attachment: ChatAttachment, message: ChatMessageView, index: number) => void
   copyMessage: (content: string) => void
   quoteMessage: (message: ChatMessageView, selectedText?: string) => void
   favoriteMessage: (message: ChatMessageView, selectedText?: string) => void
@@ -287,6 +288,9 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
   if (m.id && plain.trim()) items.push({id:'quote',label:'引用',icon:<IconQuote size={20}/>,onClick:()=>actions.quoteMessage(m,props.actionSelectedText)})
   if (m.id && plain.trim()) items.push({id:'favorite',label:'收藏',icon:<IconStar size={20}/>,onClick:()=>actions.favoriteMessage(m,props.actionSelectedText)})
   if (plain.trim()) items.push({id:'copy',label:'复制',icon:<IconCopy size={20}/>,onClick:()=>actions.copyMessage(props.actionSelectedText||plain)})
+  // 长按图片/贴纸存私人相册：贴纸打不开大图查看器，这是它唯一的存相册入口，
+  // 菜单统一时曾漏掉（actionPhoto 只传不用）。
+  if (props.actionPhoto!==undefined&&files[props.actionPhoto]) items.push({id:'album',label:'存入相册',icon:<IconPhoto size={20}/>,onClick:()=>actions.savePhotoToAlbum(files[props.actionPhoto!],m,props.actionPhoto!)})
   if (m.id && props.queuedStatus!=='running' && (props.hasEditHandler || (m.role === 'user' && props.hasEditAndResend))) items.push({id:'edit',label:'编辑',icon:<IconEdit size={20}/>,onClick:()=>actions.editMessage(m)})
   if (m.id) items.push({id:'select',label:'多选',icon:<IconList size={20}/>,onClick:()=>actions.selectMessage(m.id!)})
   if (m.id && props.regeneratable && props.hasRegenerate) items.push({id:'regenerate',label:'重生成',icon:<IconRefresh size={20}/>,disabled:props.sending,onClick:()=>actions.regenerateMessage(m.id!)})

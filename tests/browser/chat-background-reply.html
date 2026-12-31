@@ -4,12 +4,16 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
+import {currentLargeChats,readCompleteLargeChats} from '/src/largeChatStore.mjs'
 const q=s=>document.querySelector(s)
 const wait=(ms=35)=>new Promise(r=>setTimeout(r,ms))
-const until=async(fn,why)=>{for(let i=0;i<150;i++){const x=fn();if(x)return x;await wait()}throw Error(why)}
+const until=async(fn,why)=>{for(let i=0;i<150;i++){try{const x=await fn();if(x)return x}catch{}await wait()}throw Error(why)}
 const check=(value,why)=>{if(!value)throw Error(why)}
 const primary='assistant-yanweixi', peer='assistant-yanshuo',endpoint='https://chat-background.fixture.invalid/v1'
-const stored=()=>JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')
+// 聊天已迁 IndexedDB 专库、legacy 键被清：先等专库缓存出现回复，
+ // 再读完整代确认真落盘（缓存≠落盘，不能只看缓存）。
+const stored=async()=>(await readCompleteLargeChats())?.conversations||{}
+const cached=()=>currentLargeChats()?.conversations||{}
 const reply='字已经在后台收到了，末尾也完整。'
 const bytes=s=>btoa(String.fromCharCode(...new TextEncoder().encode(s)))
 const delta=s=>({type:'chunk',bytes:bytes('data: '+JSON.stringify({choices:[{delta:{content:s}}]})+'\n\n')})
@@ -42,8 +46,9 @@ try{
   assistants:[{id:primary,name:'甲'},{id:peer,name:'乙'}],
   conversations:{[primary]:[{id:'a',title:'甲的会话',messages:[]}],[peer]:[{id:'b',title:'乙的会话',messages:[]}]},
   activeConversationIds:{[primary]:'a',[peer]:'b'},
-  modelConfig:{[primary]:{endpoint,model:'fixture'}},
-  apiKey:{[primary]:'test-only'},
+  vendors:[{id:'bg-test',name:'测试供应商',endpoint,apiProtocol:'openai',keys:[{id:'k',value:'test-only'}],models:[{id:'fixture',selected:true}]}],
+  modelProfiles:[{id:'bg-test-profile',name:'测试模型',vendorId:'bg-test',model:'fixture',endpoint}],
+  defaultModel:'bg-test-profile',
   chatDisplay:{toolsEnabled:false},
  }
  for(const [key,value] of Object.entries(seed))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
@@ -62,9 +67,10 @@ try{
  await wait(50)
  check(requests===1,'后台期间重复提交')
  hidden=false;window.__aihomeSystemResume()
- await until(()=>stored()[primary]?.[0]?.messages?.some(row=>row.content===reply),'恢复时回复没完整落盘')
+ await until(()=>cached()[primary]?.[0]?.messages?.some(row=>row.content===reply),'恢复时回复没显示')
+ await until(async()=>(await stored())[primary]?.[0]?.messages?.some(row=>row.content===reply),'恢复时回复没完整落盘')
  window.__aihomeSystemResume();document.dispatchEvent(new Event('visibilitychange'))
- check(stored()[primary][0].messages.length===2&&stored()[peer][0].messages.length===0,'重复写入或助手串台')
+ {const rows=await stored();check(rows[primary][0].messages.length===2&&rows[peer][0].messages.length===0,'重复写入或助手串台')}
  check(requests===1&&mailbox.size===0,'恢复重发了请求或未清理缓存')
  const owner=fgs.find(item=>item.action==='start').messageId
  const phases=fgs.filter(item=>item.action==='progress'&&item.messageId===owner)
@@ -81,8 +87,9 @@ try{
  await until(()=>requests===2,'未开始第二次生成')
  hidden=true;document.dispatchEvent(new Event('visibilitychange'))
  mailbox.set(requestId,[{type:'start',status:200},delta('不用解锁，'),delta('这一条也收完了。'),{type:'chunk',bytes:bytes('data: [DONE]\n\n')}])
- await until(()=>stored()[primary]?.[0]?.messages?.some(row=>row.content==='不用解锁，这一条也收完了。'),'漏了唤醒回调后，后台没有继续取响应并落盘')
- check(document.hidden&&requests===2&&stored()[peer][0].messages.length===0,'后台补取重发或串了会话')
+ await until(()=>cached()[primary]?.[0]?.messages?.some(row=>row.content==='不用解锁，这一条也收完了。'),'漏了唤醒回调后，后台没有继续取响应')
+ await until(async()=>(await stored())[primary]?.[0]?.messages?.some(row=>row.content==='不用解锁，这一条也收完了。'),'后台回复没落盘')
+ check(document.hidden&&requests===2&&(await stored())[peer][0].messages.length===0,'后台补取重发或串了会话')
  await until(()=>fgs.filter(item=>item.action==='stop').length===2,'第二次前台服务未释放')
  const secondOwner=fgs.filter(item=>item.action==='start').at(-1).messageId
  check(fgs.some(item=>item.action==='stop'&&item.messageId===secondOwner&&item.completed===true),'实际回复没有发出完成标记')
@@ -101,6 +108,11 @@ try{
    const stop=await until(()=>fgs.find(item=>item.action==='stop'&&item.messageId===id),'未释放失败或空回复的前台服务')
    check(stop.completed===false,'失败或空回复错误地标记完成')
    hidden=false;window.__aihomeSystemResume()
+   // 失败批次转等待确认堵队头：撤回排队后下一条才能发（不自动重发）。
+   const row=await until(()=>[...document.querySelectorAll('.qj-message.mine')].find(r=>r.textContent.includes(prompt)&&r.querySelector('.qj-queued-mark')?.textContent.includes('等待确认')),'失败气泡未标等待确认')
+   row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+   ;(await until(()=>row.querySelector('[aria-label="撤回排队"]'),'等待确认气泡缺撤回排队')).click()
+   await until(()=>![...document.querySelectorAll('.qj-message.mine')].some(r=>r.textContent.includes(prompt)),'撤回排队后气泡仍在')
  }
  await verifyNoCompletion('空回复不亮勾',[{type:'start',status:200},{type:'chunk',bytes:bytes('data: [DONE]\n\n')}])
  await verifyNoCompletion('断线不亮勾',[{type:'error',message:'测试断线'}])

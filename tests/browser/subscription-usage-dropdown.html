@@ -49,12 +49,12 @@ try{
  await until(()=>!current[0].pickedModels.includes('gpt-test-a'),'取消选择没有保存')
  const requestCount=calls.length
  for(const id of ['claude','gemini']){
-   const button=q('[data-sub-channel='+id+'] .sub-add')
-   check(button?.disabled&&button.textContent.trim()==='登录',id+' 缺少统一的登录占位')
-   button.click()
+   const row=q('[data-sub-channel='+id+']'),note=row?.querySelector('.sub-state')
+   check(!row?.querySelector('button,a')&&note?.textContent.trim()==='用 API Key 接入：在供应商列表点 + 添加',id+' 不是 API Key 接入说明行')
+   note.click()
  }
  await wait(50)
- check(!opened.length&&calls.length===requestCount,'登录占位不应打开外部浏览器或发起请求')
+ check(!opened.length&&calls.length===requestCount,'接入说明行不应打开外部浏览器或发起请求')
  q('#result').textContent='PASS';root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 </script></body></html>
