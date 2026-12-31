@@ -11,10 +11,7 @@ import {
   purgeChatPreviousGenerations, saveGroupChat, saveLargeChats, warmupLargeChats,
 } from '../src/largeChatStore.mjs'
 import { appendCircleRow, circleConversationId, readCircleConversation, readCircleRows } from '../src/circleHistory.mjs'
-import {
-  commitMessageVersion, ensureMessageVersions, messageVersionCount,
-  messageVersionIndex, switchMessageVersion, withNewMessageVersion,
-} from '../src/messageVersions.mjs'
+import { collapseMessageVersions } from '../src/messageVersions.mjs'
 import { buildBackupPayload } from '../src/backupService.mjs'
 import { backupBeforeCloudApply, RECOVERY_BACKUP_KEY } from '../src/cloudRecovery.mjs'
 import { createChatDraftStore } from '../src/chatDrafts.mjs'
@@ -138,12 +135,16 @@ test('群聊并入专库：id 原样、换成员不孤儿、合成 id 双认、l
   assert.equal(currentGroupChat().messages.length, 3)
 })
 
-test('旧备份恢复+导出同构往返：私聊/群聊/分支版本不丢', async () => {
+test('旧备份恢复+导出同构往返：私聊/群聊不丢，存量分支取当前版', async () => {
   const storage = await resetStore()
   const groupKey = JSON.stringify([A, B].sort())
-  const branched = withNewMessageVersion(
-    msg('m2', 'assistant', '旧版回复', { usage: { ledgerId: 'u1', model: 'x', promptTokens: 10, completionTokens: 5 } }),
-    { content: '新版回复', usage: { ledgerId: 'u2', model: 'x', promptTokens: 12, completionTokens: 6 } })
+  const branched = msg('m2', 'assistant', '新版回复', {
+    usage: { ledgerId: 'u2', model: 'x', promptTokens: 12, completionTokens: 6 },
+    versionIndex: 1,
+    versions: [
+      { content: '旧版回复', usage: { ledgerId: 'u1', model: 'x', promptTokens: 10, completionTokens: 5 } },
+      { content: '新版回复', usage: { ledgerId: 'u2', model: 'x', promptTokens: 12, completionTokens: 6 } },
+    ] })
   const values = {
     [CHAT_CONVERSATIONS]: JSON.stringify({ [A]: [conv('c1', [msg('m1', 'user', '问'), branched])] }),
     [CHAT_MESSAGES]: '{}',
@@ -155,7 +156,7 @@ test('旧备份恢复+导出同构往返：私聊/群聊/分支版本不丢', as
   const prepared = await applyLargeChatRestore(storage, values, true, true)
   assert.deepEqual(prepared.values, {})
   assert.equal(currentLargeChats().conversations[A][0].messages[1].content, '新版回复')
-  assert.equal(messageVersionCount(currentLargeChats().conversations[A][0].messages[1]), 2)
+  assert.equal(currentLargeChats().conversations[A][0].messages[1].versions, undefined)
   assert.equal(currentGroupChat().messages[0].text, '群备份')
   assert.equal(currentGroupChat().replyPrefs.mode, 'sequence')
   // 导出投影回同构键，旧版恢复路径可读。
@@ -163,7 +164,8 @@ test('旧备份恢复+导出同构往返：私聊/群聊/分支版本不丢', as
     localMode: true, collectIndexed: async () => ({}),
     collectMemorySnapshot: async () => ({ memories: [] }),
   })
-  assert.equal(JSON.parse(backup.data.local[CHAT_CONVERSATIONS])[A][0].messages[1].versions.length, 2)
+  assert.equal(JSON.parse(backup.data.local[CHAT_CONVERSATIONS])[A][0].messages[1].content, '新版回复')
+  assert.equal(JSON.parse(backup.data.local[CHAT_CONVERSATIONS])[A][0].messages[1].versions, undefined)
   assert.equal(backup.data.local[CHAT_MESSAGES], '{}')
   assert.equal(JSON.parse(backup.data.local['ai-home.companionCircle.chat.v1.' + groupKey])[0].text, '群备份')
   assert.equal(JSON.parse(backup.data.local['ai-home.companionCircle.reply.v1.' + groupKey]).mode, 'sequence')
@@ -172,43 +174,39 @@ test('旧备份恢复+导出同构往返：私聊/群聊/分支版本不丢', as
   assert.equal(currentGroupChat(), undefined)
 })
 
-test('分支版本：编辑/重生开新版、切换保锚点、上下文只用当前版、旧数据兼容', () => {
+test('重生成/编辑覆盖：存量分支取当前版删净，锚点不变，旧数据兼容', () => {
   const old = msg('m1', 'assistant', '原回复', { attachments: [{ name: '图', type: 'image/png', size: 1, assetId: 'asset-old' }] })
-  assert.equal(messageVersionCount(old), 1)
-  // 编辑开新版，旧版保留，附件继承。
-  const edited = withNewMessageVersion(old, { content: '编辑后' })
+  assert.equal(collapseMessageVersions(old), old)
+  // 编辑直接覆盖，不开新版。
+  const edited = { ...collapseMessageVersions(old), content: '编辑后' }
   assert.equal(edited.id, 'm1')
   assert.equal(edited.content, '编辑后')
-  assert.equal(messageVersionCount(edited), 2)
-  assert.equal(switchMessageVersion(edited, 0).content, '原回复')
-  assert.equal(switchMessageVersion(edited, 1).content, '编辑后')
-  // 重生：占位收旧版，流式顶层覆盖，成功提交成新版；失败恢复旧版顶层。
-  const placeholder = { ...ensureMessageVersions(edited), content: '' }
-  const streamed = { ...placeholder, content: '重生回复' }
-  const committed = commitMessageVersion(streamed)
-  assert.equal(messageVersionCount(committed), 3)
-  assert.equal(messageVersionIndex(committed), 2)
-  assert.equal(switchMessageVersion(committed, 1).content, '编辑后')
-  // 锚点回跳：糖果/相册/鱼塘/引用/收藏共用 conversationId+messageId，
-  // 切换版本后仍按 id 找到同一气泡；追问 seen 以 messageId 为键不重追。
+  assert.equal(edited.versions, undefined)
+  assert.equal(edited.attachments[0].assetId, 'asset-old')
+  // 存量分支取当前版正文，版本字段删净。
+  const stock = { ...old, content: '第二版', versionIndex: 1,
+    versions: [{ content: '原回复' }, { content: '第二版' }] }
+  const collapsed = collapseMessageVersions(stock)
+  assert.equal(collapsed.content, '第二版')
+  assert.equal(collapsed.versions, undefined)
+  assert.equal(collapsed.versionIndex, undefined)
+  // 锚点回跳仍按 conversationId+messageId 找到同一气泡。
   const anchor = { conversationId: 'c1', messageId: 'm1' }
-  const seen = { m1: { decisions: 1 } }
-  const switched = switchMessageVersion(committed, 0)
-  assert.equal([switched].find(m => m.id === anchor.messageId).content, '原回复')
-  assert.equal(seen[switched.id].decisions, 1)
-  // 上下文只读顶层当前版。
-  assert.equal(switched.content, '原回复')
-  assert.ok(!JSON.stringify({ role: switched.role, content: switched.content }).includes('重生回复'))
-  // 旧版附件仍是活引用，不被释放扫描误删。
-  assert.ok(assetIdsOfMessages([committed]).has('asset-old'))
-  assert.ok(collectReferencedAssetIds({ conversations: { [A]: [conv('c1', [committed])] } }).has('asset-old'))
+  assert.equal([collapsed].find(m => m.id === anchor.messageId).content, '第二版')
+  // 当前版附件仍是活引用，不被释放扫描误删。
+  assert.ok(assetIdsOfMessages([collapsed]).has('asset-old'))
+  assert.ok(collectReferencedAssetIds({ conversations: { [A]: [conv('c1', [collapsed])] } }).has('asset-old'))
 })
 
-test('用量对账：分支各版逐版入账、当前版不双计、重扫幂等', async () => {
+test('用量对账：存量分支各版逐版入账、当前版不双计、重扫幂等', async () => {
   const storage = memoryStorage()
-  const branched = withNewMessageVersion(
-    msg('m1', 'assistant', '旧', { usage: { ledgerId: 'u-old', model: 'x', promptTokens: 100, completionTokens: 50 } }),
-    { content: '新', usage: { ledgerId: 'u-new', model: 'x', promptTokens: 120, completionTokens: 60 } })
+  const branched = msg('m1', 'assistant', '新', {
+    usage: { ledgerId: 'u-new', model: 'x', promptTokens: 120, completionTokens: 60 },
+    versionIndex: 1,
+    versions: [
+      { content: '旧', usage: { ledgerId: 'u-old', model: 'x', promptTokens: 100, completionTokens: 50 } },
+      { content: '新', usage: { ledgerId: 'u-new', model: 'x', promptTokens: 120, completionTokens: 60 } },
+    ] })
   const conversations = { [A]: [conv('c1', [branched])] }
   const first = await foldTokenLedgerStockAsync(storage, { conversationsByAssistant: conversations })
   assert.ok(first.added >= 2)

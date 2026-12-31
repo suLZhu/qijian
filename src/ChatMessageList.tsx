@@ -10,7 +10,7 @@ import { ChatWidget } from './PhoneDesktop'
 import { VoiceMessage } from './VoiceMessage'
 import type { VoiceRecognitionFailure } from './voiceRecognitionFallback.mjs'
 import { MessageBubbleMenu, type BubbleMenuItem } from './MessageBubbleMenu'
-import { IconBack, IconChevronRight, IconCopy, IconEdit, IconList, IconPhoto, IconQuote, IconRefresh, IconStar, IconTrash } from './icons'
+import { IconCopy, IconEdit, IconList, IconPhoto, IconQuote, IconRefresh, IconStar, IconTrash } from './icons'
 import type { ChatQuote } from './chatQuote.mjs'
 import { MessageReasoning } from './MessageReasoning'
 import { reasoningDurationLabel } from './messagePresentation.mjs'
@@ -20,7 +20,6 @@ import { RichText } from './RichText'
 import { TagletMessageText } from './TagletCards'
 import { stripTagletCards, type TagletResolution, type TagletResolutions } from './tagletCards.mjs'
 import { cleanupMessageText } from './messageCleanup.mjs'
-import { messageVersionCount, messageVersionIndex } from './messageVersions.mjs'
 import { assetUrl } from './apiBase.mjs'
 import { chatTimeDivider, messageDate, messageDetailTime, type ChatDisplayPrefs } from './chatDisplayPrefs.mjs'
 import { SugarJarScopeContext } from './sugarJarContext'
@@ -44,7 +43,7 @@ export type ChatAttachment = {
 export type ChatMessageView = TokenMessage & {
   content: string; toolRunId?: string | null; toolTraceAlways?: boolean; reasoning?: string
   contextNote?: string; taskDetails?: string; workflowFolded?: boolean
-  quote?: ChatQuote; incomplete?: boolean; versions?: Record<string,unknown>[]; versionIndex?: number
+  quote?: ChatQuote; incomplete?: boolean
   historyVisionNotice?: string; attachments?: ChatAttachment[]; taskRunId?: string
   // 互动卡片已选状态，按 blockKey 记在消息上，随消息落盘/备份。
   tagletChoices?: TagletResolutions
@@ -65,7 +64,6 @@ export type ChatMessageActions = {
   editMessage: (message: ChatMessageView) => void
   selectMessage: (id: string) => void
   regenerateMessage: (id: string) => void
-  switchVersion: (id: string, index: number) => void
   openHearingSetup: () => void
   translateReasoning?: (text: string) => Promise<string>
   phoneWidgetEvent?: WidgetBridge
@@ -275,29 +273,22 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
   {bubbleUsage && <TokenUsageDetails usage={bubbleUsage}/>}
 </div>}
 {props.continuable && props.hasContinue && !props.sending && <div className="qj-continue-row"><button type="button" className="qj-continue-button" onClick={event=>{event.stopPropagation();if(m.id)actions.continueMessage(m.id)}}>继续生成</button></div>}
-{m.id && messageVersionCount(m)>1 && <div className="qj-version-row" aria-label="消息版本">
-  <button type="button" className="qj-icon" aria-label="上一版" disabled={props.sending||messageVersionIndex(m)<=0}
-    onClick={event=>{event.stopPropagation();actions.switchVersion(m.id!,messageVersionIndex(m)-1)}}><IconBack size={12}/></button>
-  <span>{messageVersionIndex(m)+1}/{messageVersionCount(m)}</span>
-  <button type="button" className="qj-icon" aria-label="下一版" disabled={props.sending||messageVersionIndex(m)>=messageVersionCount(m)-1}
-    onClick={event=>{event.stopPropagation();actions.switchVersion(m.id!,messageVersionIndex(m)+1)}}><IconChevronRight size={12}/></button>
-</div>}
 {props.actionOpen && !selecting && (() => {
   const plain = m.role === 'assistant' ? stripTagletCards(text) : m.content
   const items: BubbleMenuItem[] = []
-  if (m.id && plain.trim()) items.push({id:'quote',label:'引用',icon:<IconQuote size={20}/>,onClick:()=>actions.quoteMessage(m,props.actionSelectedText)})
-  if (m.id && plain.trim()) items.push({id:'favorite',label:'收藏',icon:<IconStar size={20}/>,onClick:()=>actions.favoriteMessage(m,props.actionSelectedText)})
-  if (plain.trim()) items.push({id:'copy',label:'复制',icon:<IconCopy size={20}/>,onClick:()=>actions.copyMessage(props.actionSelectedText||plain)})
+  if (m.id && plain.trim()) items.push({id:'quote',label:'引用',icon:<IconQuote size={16}/>,onClick:()=>actions.quoteMessage(m,props.actionSelectedText)})
+  if (m.id && plain.trim()) items.push({id:'favorite',label:'收藏',icon:<IconStar size={16}/>,onClick:()=>actions.favoriteMessage(m,props.actionSelectedText)})
+  if (plain.trim()) items.push({id:'copy',label:'复制',icon:<IconCopy size={16}/>,onClick:()=>actions.copyMessage(props.actionSelectedText||plain)})
   // 长按图片/贴纸存私人相册：贴纸打不开大图查看器，这是它唯一的存相册入口，
   // 菜单统一时曾漏掉（actionPhoto 只传不用）。
-  if (props.actionPhoto!==undefined&&files[props.actionPhoto]) items.push({id:'album',label:'存入相册',icon:<IconPhoto size={20}/>,onClick:()=>actions.savePhotoToAlbum(files[props.actionPhoto!],m,props.actionPhoto!)})
-  if (m.id && props.queuedStatus!=='running' && (props.hasEditHandler || (m.role === 'user' && props.hasEditAndResend))) items.push({id:'edit',label:'编辑',icon:<IconEdit size={20}/>,onClick:()=>actions.editMessage(m)})
-  if (m.id) items.push({id:'select',label:'多选',icon:<IconList size={20}/>,onClick:()=>actions.selectMessage(m.id!)})
-  if (m.id && props.regeneratable && props.hasRegenerate) items.push({id:'regenerate',label:'重生成',icon:<IconRefresh size={20}/>,disabled:props.sending,onClick:()=>actions.regenerateMessage(m.id!)})
+  if (props.actionPhoto!==undefined&&files[props.actionPhoto]) items.push({id:'album',label:'存入相册',icon:<IconPhoto size={16}/>,onClick:()=>actions.savePhotoToAlbum(files[props.actionPhoto!],m,props.actionPhoto!)})
+  if (m.id && props.queuedStatus!=='running' && (props.hasEditHandler || (m.role === 'user' && props.hasEditAndResend))) items.push({id:'edit',label:'编辑',icon:<IconEdit size={16}/>,onClick:()=>actions.editMessage(m)})
+  if (m.id) items.push({id:'select',label:'多选',icon:<IconList size={16}/>,onClick:()=>actions.selectMessage(m.id!)})
+  if (m.id && props.regeneratable && props.hasRegenerate) items.push({id:'regenerate',label:'重生成',icon:<IconRefresh size={16}/>,disabled:props.sending,onClick:()=>actions.regenerateMessage(m.id!)})
   // 排队气泡接住前可撤回；等待确认批次可整批发送（不回输入框上方条）。
-  if (m.id && (props.queuedStatus==='pending'||props.queuedStatus==='needs_review')) items.push({id:'cancel-queued',label:'撤回排队',icon:<IconTrash size={20}/>,danger:true,onClick:()=>{actions.closeMessageAction();actions.cancelQueuedMessage?.(m.id!)}})
-  if (m.id && props.queuedStatus==='needs_review') items.push({id:'confirm-batch',label:'整批发送',icon:<IconRefresh size={20}/>,disabled:props.sending,onClick:()=>{actions.closeMessageAction();actions.confirmQueuedBatch?.()}})
-  if (m.id && props.hasDelete && !props.queuedStatus) items.push({id:'delete',label:'删除',icon:<IconTrash size={20}/>,danger:true,onClick:()=>{actions.closeMessageAction();actions.confirmDeleteMessage(m.id!)}})
+  if (m.id && (props.queuedStatus==='pending'||props.queuedStatus==='needs_review')) items.push({id:'cancel-queued',label:'撤回排队',icon:<IconTrash size={16}/>,danger:true,onClick:()=>{actions.closeMessageAction();actions.cancelQueuedMessage?.(m.id!)}})
+  if (m.id && props.queuedStatus==='needs_review') items.push({id:'confirm-batch',label:'整批发送',icon:<IconRefresh size={16}/>,disabled:props.sending,onClick:()=>{actions.closeMessageAction();actions.confirmQueuedBatch?.()}})
+  if (m.id && props.hasDelete && !props.queuedStatus) items.push({id:'delete',label:'删除',icon:<IconTrash size={16}/>,danger:true,onClick:()=>{actions.closeMessageAction();actions.confirmDeleteMessage(m.id!)}})
   return <MessageBubbleMenu items={items} mine={m.role==='user'}/>
 })()}
 </div>}{m.role === 'user' && display.userAvatar && <span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme, '', true, display.avatarShape !== 'square')}>{props.userAvatar ? <img src={assetUrl(props.userAvatar)} alt=""/> : (props.userName || '我').slice(0, 1)}</span>}</div>}</Fragment>

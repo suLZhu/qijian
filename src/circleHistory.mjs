@@ -11,6 +11,7 @@ export const CIRCLE_CHAT_KEY='ai-home.companionCircle.chat.v1'
 import {readHeavyLocal} from './idbStateStore.mjs'
 import {currentGroupChat,isGroupConversationId,mutateGroupChat} from './largeChatStore.mjs'
 import {circleRowContextText} from './circleAttachments.mjs'
+import {collapseRowVersions} from './messageVersions.mjs'
 
 export function circleGroupKey(assistants){
 return JSON.stringify((Array.isArray(assistants)?assistants:[]).slice(0,2).map(a=>a?.id).filter(Boolean).sort())
@@ -50,6 +51,7 @@ const key=CIRCLE_CHAT_KEY+'.'+groupKey
 const raw=(storage===undefined||storage===globalThis.localStorage
 ?readHeavyLocal(key):storage?.getItem(key))||'[]'
 const rows=JSON.parse(raw)
+if(Array.isArray(rows))collapseRowVersions(rows)
 return {rows:Array.isArray(rows)?rows:[],raw,conversationId:'circle:'+groupKey,legacyGroupKey:groupKey,fromStore:false}
 }catch{return {rows:[],conversationId:circleConversationId(assistants),legacyGroupKey:circleGroupKey(assistants),fromStore:false}}
 }

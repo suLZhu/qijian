@@ -1887,7 +1887,35 @@ export function traitsFromLegacyProfile(value){
     return legacyPlainTextRow(row)
   })
   if(Array.isArray(parsed?.traits))return traitsFromLegacyProfile(parsed.traits)
-  if(parsed&&typeof parsed==='object'&&firstBodyText(parsed))return expandLegacyTextRow(parsed)||[parsed]
+  if(parsed&&typeof parsed==='object'&&firstBodyText(parsed))return expandLegacyTextRow(parsed)||[stampRowLevel(parsed)]
+  if(parsed&&typeof parsed==='object'){
+    // 240 真机：画像散键还有容器/键值形状（{items:[...]}、
+    // {profile:{...}}、{喜好:'...',性格:[...]}），旧解析认不出
+    // 就每启动报解析失败、原文保留不清。逐键抢救：容器递归、
+    // 数组递归、字符串成「键：值」便条，元数据键跳过不造假行。
+    const meta=new Set(['id','at','createdAt','created_at','updatedAt','updated_at',
+      'date','status','version','person','assistantId','owner','source'])
+    const containers=new Set(['items','rows','data','profile','portrait','notes','list','entries','records'])
+    const out=[]
+    for(const [key,entry] of Object.entries(parsed)){
+      if(meta.has(key)||entry===null||entry===undefined||entry==='')continue
+      if(Array.isArray(entry)){
+        out.push(...traitsFromLegacyProfile(entry).map(r=>
+          r&&typeof r==='object'&&r.text&&!containers.has(key)&&!String(r.text).startsWith(key+'：')
+            ?{...r,text:key+'：'+r.text}:r))
+        continue
+      }
+      if(typeof entry==='string'){
+        const rows=traitsFromLegacyProfile(entry)
+        if(rows.length)out.push(...rows.map(r=>r&&typeof r==='object'&&r.text&&!containers.has(key)?{...r,text:key+'：'+r.text}:r))
+        continue
+      }
+      if(typeof entry==='object'){out.push(...traitsFromLegacyProfile(entry));continue}
+      if(typeof entry==='number'||typeof entry==='boolean')
+        out.push({text:key+'：'+String(entry)})
+    }
+    return out
+  }
   return []
 }
 // ---------- 全量迁移映射（旧管线 → core 唯一源） ----------

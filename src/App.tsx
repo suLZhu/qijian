@@ -36,7 +36,7 @@ import {lockPermissions,lockEventContext,readLockPlay,claimCrossUnlockGroupLine,
 import {nextInboxPollDelay} from './inboxPoll.mjs'
 import {EMOTION_FACES} from './emotionState.mjs'
 import {appendCircleRow,readCircleRows} from './circleHistory.mjs'
-import {commitMessageVersion,ensureMessageVersions,switchMessageVersion,withNewMessageVersion} from './messageVersions.mjs'
+import {collapseConversationVersions,collapseMessageVersions} from './messageVersions.mjs'
 import {isPhoneFileTool,phoneFilesAvailable,phoneFileTools,readPhoneFilesEnabled,runPhoneFileTool} from './phoneFiles.mjs'
 import type {CircleReply} from './CompanionCircle'
 import {requestDeadline} from './requestAbort.mjs'
@@ -261,7 +261,7 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
 }
 type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure; audioObservation?:string; audioAnalysisFailure?:true }
 type TokenUsage = { rounds?: LedgerRound[]; ledgerId?: string; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; reasoningTokens?: number; elapsedMs?: number; reasoningMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
-type ChatMessage = { toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number;cachedTokens?:number;reasoningTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string; tagletChoices?: TagletResolutions; quote?: ChatQuote; incomplete?: boolean; versions?: Record<string,unknown>[]; versionIndex?: number }
+type ChatMessage = { toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number;cachedTokens?:number;reasoningTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string; tagletChoices?: TagletResolutions; quote?: ChatQuote; incomplete?: boolean }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
 // 糖果柜收藏的真实消息解析：只在当前助手自己的私聊 + 三人群聊里找
 // （工具层隔离，另一位的私聊不进他的柜子）。按 messageId 精确找，
@@ -495,10 +495,12 @@ function initialConversations():Record<Person,Conversation[]> {
   bootLog('initial-conversations')
   const large=currentLargeChats()
   if(large)return large.conversations as Record<Person,Conversation[]>
-  return restoreConversationLists({
+  const restored = restoreConversationLists({
     conversations: read('ai-home.conversations', null),
     messages: readMessages(),
   }) as Record<Person,Conversation[]>
+  collapseConversationVersions(restored)
+  return restored
 }
 
 // 真实工具调用事件统一由 src/toolCalls.ts 的事件层上报（见 send() 内调用点）；
@@ -2602,7 +2604,7 @@ export default function App() {
       if (!regen) return
       updateMessages(target, prev => prev.map(m => {
         if(m.id!==assistantMessageId)return m
-        const restored=switchMessageVersion(m,m.versionIndex??0)
+        const restored=collapseMessageVersions(m)
         return {...restored,content:regen.originalContent,incomplete:regen.continuePrefix?true:restored.incomplete,toolRunId:oldToolRunId,usage:regen.originalUsage,attachments:regen.originalAttachments,historyVisionNotice:convHistory.find(row=>row.id===assistantMessageId)?.historyVisionNotice}
       }), sendConversationId)
     }
@@ -2611,7 +2613,7 @@ export default function App() {
     // 重新生成不插用户气泡，只把旧回复清空成「正在思考……」占位再原位重写。
     const assistantDraft:ChatMessage={...privateMark,role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId,toolRunId,toolTraceAlways:options.agent?.showToolTrace||undefined,...(options.agent?.deliverToChat?{taskRunId:options.agent.id,taskDetails:options.agent.taskDetails,contextNote:options.agent.contextNote||'定时任务'}:{})}
     updateMessages(target,prev=>regen
-      ? prev.map(m=>m.id===assistantMessageId?{...ensureMessageVersions(m),...privateMark,content:regen.continuePrefix||'',incomplete:undefined,toolRunId,usage:undefined,attachments:undefined,historyVisionNotice:undefined}:m)
+      ? prev.map(m=>m.id===assistantMessageId?{...collapseMessageVersions(m),...privateMark,content:regen.continuePrefix||'',incomplete:undefined,toolRunId,usage:undefined,attachments:undefined,historyVisionNotice:undefined}:m)
       : options.insertUser===false
           ? [...(privateTurn&&queuedIdSet?prev.map(m=>m.id&&queuedIdSet.has(m.id)?{...m,...privateMark}:m):prev),assistantDraft]
           : [...prev,userMessage,{...assistantDraft,nonFactual:asksForDream||undefined}],sendConversationId)
@@ -4043,10 +4045,10 @@ export default function App() {
         updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'（接口已响应，但没有收到文本内容。请检查模型名称、工具调用兼容性或接口的流式支持。）',usage:finalUsage,nonFactual:true,contextNote:'接口提示'}:m),sendConversationId)
       }
       else if(finalUsage || turnTokens || asksForDream || voiceSent || widgetSent || imageSent || widgetReceipt || voiceTextFallback || agentFinishReason==='length') updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:voiceSent||widgetSent||imageSent||widgetReceipt||voiceTextFallback?(regen?.continuePrefix||'')+answer:m.content,incomplete:agentFinishReason==='length'?true:undefined,usage:finalUsage,turnTokens,reportedTurnTokens,nonFactual:asksForDream || undefined}:m),sendConversationId)
-      // 分支版本：重生成成功把流式结果收成新版，旧版保留可切换；
-      // 普通回合不建版本。失败/空白已在上面恢复旧版顶层。
+      // 重生成直接覆盖原回复（240）：不留分支版本、不出 1/2 切换；
+      // 失败/空白已在上面恢复原回复。存量版本字段顺手删净。
       if(regen&&answer||regen&&(voiceSent||widgetSent||imageSent))
-        updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?commitMessageVersion(m,{at:new Date().toISOString()}):m),sendConversationId)
+        updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...collapseMessageVersions(m),at:new Date().toISOString()}:m),sendConversationId)
       // Ordinary replies now use the same deduplicated native notification path as
       // proactive/task messages. The decision layer suppresses it only while the
       // exact conversation is visibly open; background/lock-screen/other-chat gets it.
@@ -4508,6 +4510,7 @@ export default function App() {
       return
     }
     flushLockRef.current.add(key)
+    let batchSettledOk = false
     const batchIds = batch.map(item => item.id)
     setFlushingBatchIds(old=>new Set([...old,...batchIds]))
     try {
@@ -4541,6 +4544,7 @@ export default function App() {
           batchIds.includes(item.id) ? { ...item, status: 'pending' as const } : item) })
       } else {
         // 成功只清这一批（生成期间新连发的进下一批）；失败整批待确认。
+        batchSettledOk = outcome === 'ok'
         const settled = settlePendingBatch(pendingSendsRef.current, assistantId, conversationId, batchIds, outcome === 'ok')
         if (!commitPending(settled) && outcome === 'ok') {
           // 回复已完成但清队没落盘：存储里仍是等待确认，重启会
@@ -4557,7 +4561,11 @@ export default function App() {
     } finally {
       flushLockRef.current.delete(key)
       setFlushingBatchIds(old=>{const next=new Set(old);for(const id of batchIds)next.delete(id);return next})
-      if (takePendingBatch(pendingSendsRef.current, assistantId, conversationId).length
+      // 只在整批真结算成功（有进展）时立刻接下一批；noop 恢复排队/
+      // 失败待确认不零间隔重排——无进展自激会占死主线程卡死白屏。
+      // noop 的批次等占 scope 的回合说完由其 finally 整批接住。
+      if (batchSettledOk
+        && takePendingBatch(pendingSendsRef.current, assistantId, conversationId).length
         && !sendingRef.current[key]) schedulePendingFlush(assistantId, conversationId, 0)
     }
   }
@@ -4572,6 +4580,12 @@ export default function App() {
   useEffect(() => {
     if (authStatus !== 'signedIn') return
     const resume = () => {
+      // 存量对账（240）：回复已存在的等待确认批次先清掉，
+      // 不留假标签、不用他整批重发。未水合不拿空读误判。
+      if (cloudReady) {
+        const reconciled = clearAcceptedPending(pendingSendsRef.current, conversationsRef.current)
+        if (reconciled !== pendingSendsRef.current) commitPending(reconciled)
+      }
       for (const queue of Object.values(pendingSendsRef.current)) {
         const head = queue[0]
         if (!head) continue
@@ -6382,7 +6396,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     const intent=queued?boundPrivacyIntentFor(target,convId,text,'direct'):null
     updateActiveConversationMessages(target, prev => prev.map(m => {
       if(m.id!==messageId)return m
-      const next=withNewMessageVersion(m,{content:text})
+      const next={...collapseMessageVersions(m),content:text}
       if(intent){if(intent.privacyIntent)next.privacyLevel=intent.privacyIntent;else delete next.privacyLevel}
       return next
     }), convId)
@@ -6390,29 +6404,6 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
       intent?{privacyIntent:intent.privacyIntent||null,intentSource:intent.intentSource}:null))
     markConversationDirty()
     return true
-  }
-  // 分支版本切换：只换当前版顶层，messageId 锚点不变，引用/收藏
-  // 跳回同一气泡；上下文下一轮只读当前版。
-  function switchMessageVersionAt(messageId:string,index:number){
-    if(sending)return
-    const target=person, convId=activeConversationIds[target]||''
-    let switchedText:string|undefined
-    updateActiveConversationMessages(target,prev=>prev.map(m=>{
-      if(m.id!==messageId)return m
-      const switched=switchMessageVersion(m,index);switchedText=switched.content;return switched
-    }),convId)
-    // 排队气泡切版本同步队列正文，整批接住的是气泡上这一版。
-    const queued=pendingQueue(pendingSendsRef.current,target,convId).find(item=>pendingBubbleId(item)===messageId)
-    if(queued&&switchedText!==undefined&&!flushingBatchIds.has(queued.id)){
-      const intent=boundPrivacyIntentFor(target,convId,switchedText,'direct')
-      commitPending(patchPendingText(pendingSendsRef.current,target,convId,switchedText,queued.id,
-        {privacyIntent:intent.privacyIntent||null,intentSource:intent.intentSource}))
-      updateActiveConversationMessages(target,prev=>prev.map(m=>{
-        if(m.id!==messageId)return m
-        const next={...m};if(intent.privacyIntent)next.privacyLevel=intent.privacyIntent;else delete next.privacyLevel;return next
-      }),convId)
-    }
-    markConversationDirty()
   }
   // 多选批量删除：一次性中止在途请求，同时过滤当前会话的视图与持久化——
   // 刷新不恢复，也不碰其他助手/会话。排队气泡已入聊天记录，删除时同步撤下队列项。
@@ -7102,7 +7093,7 @@ if(section==='中转'){
     onEditMessage={editMessage}
     onEditAndResend={editAndResend}
     onDeleteMessages={deleteMessages}
-    onRegenerateMessage={regenerateMessage} onContinueMessage={continueMessage} onSwitchMessageVersion={switchMessageVersionAt}
+    onRegenerateMessage={regenerateMessage} onContinueMessage={continueMessage}
     onConfirmPending={()=>void flushPending(person,activeConversationIds[person]||'',true)}
     renderBinding={()=><WorldMcpMatrix key={person} person={person} worldEntries={worldEntries} setWorldEntries={setWorldEntries}/>}
   />

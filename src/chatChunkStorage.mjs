@@ -234,11 +234,24 @@ export function createChatChunkStorage(openDb){
         if(!all&&!anchored&&!literal&&!asset&&!keyword)continue
         matches.push(ref)
       }
+      const literalTerms=substringQuery?String(substringQuery).toLowerCase().trim().split(/\s+/).filter(Boolean):null
       for(const batch of readBatches(matches)){
         signal?.throwIfAborted()
         const values=await readValidatedBatch(db,batch,'冻结聊天包缺失或损坏')
         signal?.throwIfAborted()
-        for(const messages of values)rows.push(...messages)
+        for(const messages of values){
+          // 界面子串搜索（240）：候选段解码后只留真命中行。常用词
+          // 布隆几乎全命中，旧实现把整库冷行都攒进内存再克隆进
+          // worker，大库直接卡死/OOM 白屏重启。
+          if(literalTerms?.length){
+            for(const m of messages){
+              const text=((groupSlot(slot)?m?.text:m?.content)||'')+' '+(m?.quote?.private?'':m?.quote?.text||'')
+              const lower=text.toLowerCase()
+              if(literalTerms.every(term=>lower.includes(term)))rows.push(m)
+            }
+          }else rows.push(...messages)
+        }
+        if(literalTerms?.length)await yieldToMain()
         // IndexedDB transaction completion already yields the event loop;
         // an additional timer for each segment dominates large recall time.
       }

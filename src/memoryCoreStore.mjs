@@ -457,6 +457,22 @@ function migrateLegacyVectorConfigs(store) {
   }
   return problems
 }
+const PROBLEMS_NOTED_KEY = 'ai-home.memoryMigrationProblemsNoted.v1'
+function noteLegacyProblemsOnce(store, problems, message) {
+  if (!problems.length) return
+  let fingerprint = ''
+  try {
+    fingerprint = problems.map(p => {
+      const raw = store?.getItem(p.key) || ''
+      let hash = 2166136261
+      for (let i = 0; i < raw.length; i++) hash = Math.imul(hash ^ raw.charCodeAt(i), 16777619)
+      return p.key + ':' + raw.length + ':' + (hash >>> 0).toString(36)
+    }).join('|')
+    if (store?.getItem(PROBLEMS_NOTED_KEY) === fingerprint) return
+    centralSet(store, PROBLEMS_NOTED_KEY, fingerprint)
+  } catch { /* 标记写失败仍报一次，不静默 */ }
+  recordUserNotice(message, '记忆迁移')
+}
 const bucketHasData = b => !!(b && (b.entries.length || b.summaries.length || b.traits.length ||
   b.relations.length || b.tombstones.length || b.destroyedPrints.length))
 // 全量迁移：幂等（legacyId/同文去重）。全部落 core 并回读校验后才
@@ -483,8 +499,8 @@ export async function migrateLegacyMemoryOnce(people, { storage, db, openDb } = 
   const persons = [...new Set([...knownPeople, ...[...buckets.keys()].filter(p => bucketHasData(buckets.get(p)))])]
   const anyLegacy = persons.some(p => bucketHasData(buckets.get(p)))
   if (!anyLegacy) {
-    if (local.problems.length)
-      recordUserNotice('旧记忆散键解析失败已保留未清理：' + local.problems.map(p => p.key).join('、'), '记忆迁移')
+    noteLegacyProblemsOnce(store, local.problems,
+      '旧记忆散键解析失败已保留未清理：' + local.problems.map(p => p.key).join('、'))
     return { migrated: false, reports: {}, problems: local.problems }
   }
   // 损坏 core 预检：任一目标损坏整批不迁不清，诊断明示
@@ -514,8 +530,8 @@ export async function migrateLegacyMemoryOnce(people, { storage, db, openDb } = 
   }
   if (buckets.has(UNKNOWN_PERSON) && bucketHasData(buckets.get(UNKNOWN_PERSON)))
     recordUserNotice('旧记忆里有未知归属条目，已迁入保留库（' + UNKNOWN_PERSON + '）未丢弃，可在备份中查看', '记忆迁移')
-  if (local.problems.length)
-    recordUserNotice('旧记忆部分散键解析失败已保留未清理：' + local.problems.map(p => p.key).join('、'), '记忆迁移')
+  noteLegacyProblemsOnce(store, local.problems,
+    '旧记忆部分散键解析失败已保留未清理：' + local.problems.map(p => p.key).join('、'))
   if (idbError) {
     recordUserNotice('旧记忆库读取失败（' + idbError + '），已迁移本机散键部分，旧表未清理，下次打开重试', '记忆迁移')
     return { migrated: anyLegacy, reports, idbError, problems: local.problems }

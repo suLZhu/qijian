@@ -11,6 +11,7 @@ import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive,leftoverRestor
 import {preserveCorruptRaw} from './corruptBackup.mjs'
 import {createChatChunkStorage, CHAT_HOT_DAYS} from './chatChunkStorage.mjs'
 import {msSinceInteraction} from './perfYield.mjs'
+import {collapseConversationVersions,collapseRowVersions} from './messageVersions.mjs'
 
 export const CHAT_STORE_MARKER='ai-home.chatStorage.v1'
 export const CHAT_CONVERSATIONS='ai-home.conversations'
@@ -163,6 +164,8 @@ export async function warmupLargeChats() {
     try{
       const group=await readDualSlots(GROUP_SLOTS,validGroupShape,'群聊库')
       if(group){groupCache=group.row;groupSlot=group.slot;lastGroupGeneration=Math.max(lastGroupGeneration,generationOf(group.row))
+        // 存量分支版本取当前版删净（240 重生成覆盖），下次保存落盘。
+        if(collapseRowVersions(group.row.messages))chunks.invalidateHot(group.slot)
         try{globalThis.window?.dispatchEvent(new CustomEvent(GROUP_CHAT_EVENT,{detail:{id:group.row.id}}))}catch{/* Node 无 window */}}
       groupLoaded=true;lastGroupWarmupError=null
     }catch(error){lastGroupWarmupError=error}
@@ -172,7 +175,8 @@ export async function warmupLargeChats() {
     const data=picked.row
     bootLog('idb-read-done')
     const stripped=stripInlineAttachmentPreviews(data.conversations)
-    if(stripped)chunks.invalidateHot(picked.slot) // 删除内嵌重复字节后不得复用其旧 revision
+    const collapsed=collapseConversationVersions(data.conversations)
+    if(stripped||collapsed)chunks.invalidateHot(picked.slot) // 删除内嵌重复字节/旧版本后不得复用其旧 revision
     bootLog('idb-strip-previews',`stripped=${stripped}`)
     // activeIds 的小键比快照新（切换会话只写小键），启动时以它为准合并。
     const localActiveRaw=globalThis.localStorage?.getItem(CHAT_ACTIVE)??null
@@ -235,12 +239,14 @@ export function hasFrozenWorkflowReceipt(owner,taskRunId){return !!cacheSlot&&ch
 export async function readFrozenChatPage(owner,id,options={}){
   const row=cache,slot=cacheSlot
   const result=slot?await chunks.readFrozen(slot,owner,id,options):{rows:[],start:0,total:0}
+  collapseRowVersions(result.rows)
   if(cache!==row||cacheSlot!==slot)throw Error('聊天记录正在变化，请重试翻页')
   return result
 }
 export async function readFrozenGroupPage(id,options={}){
   const row=groupCache,slot=groupSlot
   const result=slot?await chunks.readFrozen(slot,'',id===groupCache?.id||id?.startsWith('circle:')?groupCache.id:id,options):{rows:[],start:0,total:0}
+  collapseRowVersions(result.rows)
   if(groupCache!==row||groupSlot!==slot)throw Error('群聊记录正在变化，请重试翻页')
   return result
 }
@@ -317,6 +323,7 @@ async function writeLargeChats(conversations,activeConversationIds,{complete=fal
   const storage=globalThis.localStorage
   if(!storage)throw new Error('本机聊天存储无法打开')
   const enabled=largeChatEnabled(storage)
+  collapseConversationVersions(conversations)
   const generation=Math.max(lastGeneration,generationOf(cache))+1
   const row={version:2,generation,conversations,activeConversationIds}
   if(!validChatRowShape(row))throw new Error('本机聊天数据格式无效，未写入')
@@ -477,6 +484,7 @@ async function runGroupSaveJob(current){
         messages:[...current.group.messages,...concurrent]
           .sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')))}
     }
+    collapseRowVersions(current.group.messages)
     const generation=Math.max(lastGroupGeneration,generationOf(groupCache))+1
     const row={...current.group,version:2,generation}
     if(!validGroupShape(row))throw new Error('群聊数据格式无效，未写入')

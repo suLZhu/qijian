@@ -63,13 +63,36 @@ export function removeCircleJob(jobs,id){
   return jobs.filter(job=>job.id!==id)
 }
 
-// 恢复裁决：用户消息已不在记录里（被删）的任务丢弃；running 转
-// needs_review 防重发；pending 原样续跑。返回 {jobs,run,review}。
+// 已回复对账（240 真机，群聊同私聊口径）：用户气泡之后跳过同批
+// 排队气泡，紧跟目标助手的真回复（非半截）即算接住，队列状态
+// 清掉不留「等待确认」假标签；半截/隔着用户新话不算已答。
+export function circleJobAnswered(job, rows, queuedUserIds) {
+  const at = (rows || []).findIndex(row => row?.id === job.userMessageId && row.authorId === null)
+  if (at < 0) return false
+  for (let i = at + 1; i < rows.length; i++) {
+    const row = rows[i]
+    if (!row) continue
+    if (row.authorId === null) {
+      if (queuedUserIds?.has(row.id)) continue
+      return false
+    }
+    if (!job.targetIds.includes(row.authorId)) continue
+    if (row.incomplete) continue
+    return !!((typeof row.text === 'string' && row.text.trim()) || row.attachments?.length)
+  }
+  return false
+}
+
+// 恢复裁决：用户消息已不在记录里（被删）的任务丢弃；已真回复的
+// 任务清掉不留假标签；running 转 needs_review 防重发；pending
+// 原样续跑。返回 {jobs,run,review}。
 export function recoverCircleQueue(jobs,rows){
   const present=new Set((Array.isArray(rows)?rows:[]).map(row=>row?.id))
+  const queuedUserIds=new Set((jobs||[]).map(job=>job?.userMessageId))
   const kept=[]
   for(const job of jobs){
     if(!present.has(job.userMessageId))continue
+    if(circleJobAnswered(job,rows,queuedUserIds))continue
     kept.push(job.status==='running'?{...job,status:'needs_review'}:job)
   }
   return {
@@ -130,8 +153,11 @@ export function reconcileCircleQueueAfterRestore(jobs, rows) {
   const present = new Set((Array.isArray(rows) ? rows : []).map(row => row?.id))
   const kept = []
   let dropped = 0, isolated = 0
+  const queuedUserIds = new Set((Array.isArray(jobs) ? jobs : []).map(job => job?.userMessageId))
   for (const job of (Array.isArray(jobs) ? jobs : [])) {
     if (!present.has(job.userMessageId)) { dropped++; continue }
+    // 已真回复过的任务恢复后直接清掉，不隔离成等待确认（240）。
+    if (circleJobAnswered(job, rows, queuedUserIds)) { dropped++; continue }
     if (job.status !== 'needs_review') isolated++
     kept.push({ ...job, status: 'needs_review' })
   }

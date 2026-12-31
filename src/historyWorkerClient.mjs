@@ -255,9 +255,10 @@ export async function searchHistoryInWorker(scope,conversations,cores,query,opti
 // User search is explicitly global, so it scans all matching scope's cold rows
 // only during a search, never during startup or normal turns. UI substring
 // matching cannot safely use the history tokenizer as an exclusion rule.
-let userSearchController
+let userSearchController,userSearchGeneration=0
+const USER_SEARCH_SCOPE='__user_search__'
 export async function searchUserHistoryInWorker(input){
-  userSearchController?.abort();const controller=new AbortController();userSearchController=controller
+  userSearchController?.abort();const controller=new AbortController();userSearchController=controller;userSearchGeneration++
   const {conversationsByAssistant,groupMessages,groupConversationId,...rest}=input
   const frozen=await readFrozenRecall(Object.keys(conversationsByAssistant||{}),{substringQuery:input.query,signal:controller.signal})
   controller.signal.throwIfAborted()
@@ -267,6 +268,20 @@ export async function searchUserHistoryInWorker(input){
     const hotIds=new Set((groupMessages||[]).map(m=>m.id))
     conversations.push({id:groupConversationId,workerGroup:true,messages:[...(frozen.group?.messages||[]).filter(m=>!hotIds.has(m.id)),...(groupMessages||[])]})
   }
-  return transient(conversations,{op:'ui-search',input:{...rest,groupConversationId}})
+  // 常驻 scope 增量同步（240 搜索卡死）：旧实现每查一次把热库+冷
+  // 候选整份克隆进 worker 再释放，大库下重复克隆占满主线程/内存。
+  // 现在未变会话跳过、只 patch 变化行；关搜索页 release 释放。
+  return scoped(USER_SEARCH_SCOPE,conversations,{op:'ui-search',input:{...rest,groupConversationId}},512)
 }
-export function releaseUserHistoryIndex(){userSearchController?.abort();userSearchController=undefined}
+export function releaseUserHistoryIndex(){
+  userSearchController?.abort();userSearchController=undefined
+  const state=scopes.get(USER_SEARCH_SCOPE)
+  if(!state)return
+  const generation=++userSearchGeneration
+  state.synced.clear();scopes.delete(USER_SEARCH_SCOPE)
+  // 等在途同步落定再 reset，且期间重开搜索（新一代）不被旧 reset 误清。
+  void state.tail.catch(()=>{}).then(()=>{
+    if(worker&&generation===userSearchGeneration&&!scopes.has(USER_SEARCH_SCOPE))
+      return rpc({scope:USER_SEARCH_SCOPE,op:'reset'})
+  }).catch(()=>{})
+}

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import 'fake-indexeddb/auto'
 import { searchChatHistory } from '../src/chatSearch.mjs'
 import { saveUserFavorite, readUserFavorites, saveSugarCard, runSugarJarTool } from '../src/sugarJar.mjs'
-import { withNewMessageVersion, switchMessageVersion, messageVersionCount } from '../src/messageVersions.mjs'
+import { collapseMessageVersions } from '../src/messageVersions.mjs'
 import { ledgerEntriesFromConversations } from '../src/tokenLedger.mjs'
 import {
   __resetLargeChatForTests, applyLargeChatRestore, currentGroupChat,
@@ -87,17 +87,25 @@ test('糖罐归属闸与跨会话去重：助手工具读不到顾惟收藏', ()
   assert.throws(() => saveSugarCard(storage, '__user__', { kind: 'code', source: '串罐' }), /归属/)
 })
 
-test('分支：编辑继承存量用量不虚增，toolRunId 随版切换，坏 versions 计数一致', () => {
-  const edited = withNewMessageVersion(
-    { id: 'm1', role: 'assistant', content: '旧', toolRunId: 'run-old', usage: { model: 'x', promptTokens: 100, completionTokens: 50 } },
-    { content: '编辑后' })
+test('覆盖：编辑继承存量用量不虚增，存量分支迁移取当前版', () => {
+  const edited = { id: 'm1', role: 'assistant', content: '编辑后', toolRunId: 'run-old',
+    usage: { model: 'x', promptTokens: 100, completionTokens: 50 } }
   const entries = ledgerEntriesFromConversations(A, [{ id: 'c1', messages: [edited] }])
   assert.equal(entries.length, 1)
-  const regen = withNewMessageVersion({ ...edited, toolRunId: 'run-new' },
-    { content: '重生', usage: { model: 'x', promptTokens: 120, completionTokens: 60 } })
-  assert.equal(ledgerEntriesFromConversations(A, [{ id: 'c1', messages: [regen] }]).length, 2)
-  assert.equal(switchMessageVersion(regen, 0).toolRunId, 'run-old')
-  assert.equal(messageVersionCount({ id: 'm2', content: 'x', versions: [{ content: 'a' }, null] }), 1)
+  // 存量带 versions 的消息账本仍逐版认（迁移前不丢已花用量）。
+  const stock = { ...edited, content: '重生', toolRunId: 'run-new',
+    usage: { model: 'x', promptTokens: 120, completionTokens: 60 }, versionIndex: 1,
+    versions: [
+      { content: '旧', toolRunId: 'run-old', usage: { model: 'x', promptTokens: 100, completionTokens: 50 } },
+      { content: '重生', toolRunId: 'run-new', usage: { model: 'x', promptTokens: 120, completionTokens: 60 } },
+    ] }
+  assert.equal(ledgerEntriesFromConversations(A, [{ id: 'c1', messages: [stock] }]).length, 2)
+  const collapsed = collapseMessageVersions(stock)
+  assert.equal(collapsed.content, '重生')
+  assert.equal(collapsed.toolRunId, 'run-new')
+  assert.equal(collapsed.versions, undefined)
+  // 坏 versions 形状不丢顶层正文。
+  assert.equal(collapseMessageVersions({ id: 'm2', content: 'x', versions: [{ content: 'a' }, null] }).content, 'x')
 })
 
 test('stage2：旧备份多份群聊键合并恢复不丢第二份', async () => {

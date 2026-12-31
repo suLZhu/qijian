@@ -285,30 +285,48 @@ export function savePendingSends(storage, store) {
   return sanitized
 }
 
-// Legacy cleanup only: an old-shape item (bubbleShown=false) whose bubble
-// is durably in the conversation AND already has a real assistant reply
-// after it was accepted and answered by the old flush; drop it so it is
-// never resent and never wedges the queue head. Bubble presence alone is
-// NOT acceptance any more: migration resume inserts the bubble for a
-// not-yet-sent legacy item, and a failed/stopped legacy flush leaves a
-// failure placeholder after the bubble — both must stay needs_review for
-// the user to confirm or withdraw, never silently dropped. New continuous
-// items (bubbleShown=true) are authoritative until the batch settles.
+// 已回复对账（240 真机）：批次真被接住并回复过就清掉队列状态，
+// 不留「等待确认」假标签、不重发、不堵队头。旧实现只清
+// bubbleShown=false 的旧存量，连续发送新气泡（bubbleShown=true）
+// 回复已落屏、状态却没清时永远挂着标签，他只能整批重发。
+// 判据收紧防误清真失败：气泡之后跳过同批排队气泡与工作流细线条，
+// 紧跟的必须是真回复（非 incomplete、非 nonFactual、非失败占位）；
+// 中间隔着用户新话的回复不算接住这批，失败占位/半截不算已答。
+export function pendingItemAnswered(item, messages, queuedBubbleIds) {
+  const bubbleId = pendingBubbleId(item)
+  const at = (messages || []).findIndex(m => m?.role === 'user' && m.id === bubbleId &&
+    (item.bubbleShown || m.content === item.text.trim()))
+  if (at < 0) return false
+  for (let i = at + 1; i < messages.length; i++) {
+    const m = messages[i]
+    if (!m) continue
+    if (m.role === 'user') {
+      if (queuedBubbleIds?.has(m.id)) continue
+      return false
+    }
+    if (m.role !== 'assistant') continue
+    if (m.taskRunId || m.nonFactual) continue
+    if (m.incomplete) return false
+    const text = typeof m.content === 'string' ? m.content.trim() : ''
+    if (text.includes('（回复未完成')) return false
+    return !!(text || m.attachments?.length)
+  }
+  return false
+}
+
 export function clearAcceptedPending(store, conversations) {
   let next = store || {}
   for (const queue of Object.values(store || {})) {
-    for (const item of (Array.isArray(queue) ? queue : [queue])) {
-      if (!item || item.status !== 'needs_review' || item.bubbleShown) continue
+    const rows = Array.isArray(queue) ? queue : [queue]
+    const queuedBubbleIds = new Set(rows.filter(Boolean).map(item => pendingBubbleId(item)))
+    for (const item of rows) {
+      // pending 同样对账：回复已紧跟气泡落屏还留 pending，
+      // 回前台续跑会整批重发一遍（240 重复生成）。
+      if (!item) continue
       const conversation = (conversations?.[item.assistantId] || []).find(c => c.id === item.conversationId)
-      const messages = conversation?.messages || []
-      const at = messages.findIndex(m => m.role === 'user'
-        && m.id === pendingBubbleId(item) && m.content === item.text.trim())
-      if (at < 0) continue
-      const answered = messages.slice(at + 1).some(m => m.role === 'assistant'
-        && !m.incomplete && !m.nonFactual
-        && ((typeof m.content === 'string' && m.content.trim()
-          && !m.content.includes('（回复未完成')) || m.attachments?.length))
-      if (answered) next = clearPending(next, item.assistantId, item.conversationId, [item.id])
+      if (!conversation) continue
+      if (pendingItemAnswered(item, conversation.messages || [], queuedBubbleIds))
+        next = clearPending(next, item.assistantId, item.conversationId, [item.id])
     }
   }
   return next
@@ -357,6 +375,15 @@ export function reconcilePendingAfterRestore(store, { conversations = {}, strict
       const conversation = (conversations?.[item.assistantId] || [])
         .find(c => c && c.id === item.conversationId)
       const bubble = conversation?.messages?.find(m => m && m.id === pendingBubbleId(item))
+      // 已真回复过的批次恢复后直接清掉，不隔离成等待确认假标签（240）。
+      const queueRows = Array.isArray(queue) ? queue : [queue]
+      if (conversation && bubble?.role === 'user' && pendingItemAnswered(
+        item, conversation.messages || [],
+        new Set(queueRows.filter(Boolean).map(row => pendingBubbleId(row))))) {
+        next = clearPending(next, item.assistantId, item.conversationId, [item.id])
+        dropped++
+        continue
+      }
       if (!conversation || (strict && !bubble) || (bubble && bubble.role !== 'user')) {
         next = clearPending(next, item.assistantId, item.conversationId, [item.id])
         dropped++

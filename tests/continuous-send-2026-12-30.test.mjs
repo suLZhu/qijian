@@ -266,7 +266,7 @@ test('复扫P1：撤回等待确认后pending续触发、running守卫、群聊�
   assert.match(app,/正在被接住的批次不可撤回/)
   assert.match(app,/正在被接住的批次不可编辑/)
   assert.match(app,/正在被接住的排队气泡不可删/)
-  assert.match(app,/排队气泡切版本同步队列正文/)
+  assert.match(app,/patchPendingText\(pendingSendsRef\.current,target,convId,text,queued\.id/,'编辑排队气泡同步队列正文，整批接住的是气泡上这一版')
   const circle=readFileSync(new URL('../src/CompanionCircle.tsx',import.meta.url),'utf8')
   assert.match(circle,/同步进内存队列[\s\S]{0,800}persistQueue\(jobs,false\)/,'群聊入队不等落盘，攒批不拆轮')
   assert.match(circle,/撤掉堵队头[\s\S]{0,300}schedulePump\(\)/)

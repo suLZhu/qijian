@@ -64,7 +64,7 @@ import { ChatPoster } from './ChatPoster'
 import { ChatDraftAttachment } from './ChatDraftAttachment'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
 import {readCircleConversation,readCircleRows} from './circleHistory.mjs'
-import {GROUP_CHAT_EVENT,frozenChatCount,hasFrozenChatMessage,hasFrozenGroupMessage,readFrozenChatPage} from './largeChatStore.mjs'
+import {frozenChatCount,hasFrozenChatMessage,hasFrozenGroupMessage,readFrozenChatPage} from './largeChatStore.mjs'
 import {FrozenChatPage,type FrozenPageData} from './FrozenChatPage'
 import {makeQuote,planFavoriteCards,type ChatQuote} from './chatQuote.mjs'
 import {saveUserFavorite,readUserFavorites} from './sugarJar.mjs'
@@ -153,7 +153,6 @@ type AppLayoutProps = {
   onDeleteMessages?:(ids:string[])=>void
   onRegenerateMessage?:(id:string)=>Promise<unknown>
   onContinueMessage?:(id:string)=>Promise<unknown>
-  onSwitchMessageVersion?:(id:string,index:number)=>void
   onConfirmPending?:()=>void
   chatError?: string
   onDismissChatError?:()=>void
@@ -411,8 +410,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [searchQuery,setSearchQuery]=useState('')
   const [searchResult,setSearchResult]=useState<{hits:ChatSearchHit[];total:number;truncated:boolean}|null>(null)
   const [searchError,setSearchError]=useState('')
-  const [searchGroupTick,setSearchGroupTick]=useState(0)
-  useEffect(()=>{if(!searchOpen)return;const changed=()=>setSearchGroupTick(v=>v+1);window.addEventListener(GROUP_CHAT_EVENT,changed);return()=>{window.removeEventListener(GROUP_CHAT_EVENT,changed);releaseUserHistoryIndex()}},[searchOpen])
+  useEffect(()=>{
+    if(searchOpen){setSearchQuery('');setSearchResult(null);setSearchError('');return}
+    releaseUserHistoryIndex()
+  },[searchOpen])
   const [messageEdit,setMessageEdit]=useState<{scope:string;id:string;text:string;canResend:boolean}|null>(null)
   const [chatPhoto,setChatPhoto]=useState<(ChatPhotoView&{scope:string;attachment:Attachment;message:MessageView;index:number})|null>(null)
   const [shownMessageInfo,setShownMessageInfo]=useState<{scope:string;id:string}|null>(null)
@@ -568,6 +569,23 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
   const actualMessages = props.messages || activeConversation?.messages || []
   const regeneratableIds=useMemo(()=>new Set(regeneratableMessageIds(actualMessages)),[actualMessages])
+  const homeLifeHits=useMemo(()=>{
+    if(!searchOpen||!searchQuery.trim())return []
+    const {state,broken}=normalizeHomeLifeState(readHeavyLocal(HOME_LIFE_KEY))
+    if(broken)return []
+    settleHomeLife(state)
+    const found=searchHomeLife(state,'user',searchQuery)
+    return [
+      ...found.notes.map(row=>({key:'note'+row.id,builtin:'fridge' as const,title:'冰箱贴',
+        head:row.authorName,sub:row.archivedAt?'已揭下抽屉':'墙上便签',
+        snippet:row.text||row.sticker||'（图片便签）'})),
+      ...found.letters.map(row=>({key:'letter'+row.id,builtin:'post' as const,title:'栖间邮局',
+        head:row.fromName+' → '+row.toName,sub:row.status==='draft'?'未寄出抽屉':'信件',
+        snippet:row.title||row.body.slice(0,80)})),
+      ...found.items.map(row=>({key:'item'+row.id,builtin:'cabinet' as const,title:'收藏柜',
+        head:row.name,sub:row.creatorName+'做的',snippet:row.description||row.note})),
+    ]
+  },[searchOpen,searchQuery])
   const readLetterKey=activeConversation?.id?windowSessionKey(person,activeConversation.id):''
   const openLetterStamp=view==='chat'?incomingStamp(actualMessages):''
   useEffect(()=>{
@@ -988,7 +1006,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       }).then(result=>{if(!cancelled)setSearchResult(result)},()=>{if(!cancelled)setSearchError('历史检索未完成，请重新搜索')})
     },180)
     return()=>{cancelled=true;window.clearTimeout(timer)}
-  },[searchOpen,searchQuery,data.conversations,data.assistants,searchGroupTick])
+  },[searchOpen,searchQuery]) // eslint-disable-line react-hooks/exhaustive-deps -- 只随关键词搜，会话变化不整库重搜（240）
   const messageLatest=useRef<any>(null)
   messageLatest.current={props,scope,person,copyMessage,openChatPhoto,saveChatPhoto,confirmDeleteMessages,toggleSelected,openHearingSetup,quoteMessage,favoriteMessage,jumpToAnchor}
   const messageActions=useMemo<ChatMessageActions>(()=>({
@@ -1013,7 +1031,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       setChatPanel(null)
       setMessageAction(null);void messageLatest.current.props.onRegenerateMessage?.(id)
     },
-    switchVersion:(id,index)=>{messageLatest.current.props.onSwitchMessageVersion?.(id,index)},
     openHearingSetup:()=>messageLatest.current.openHearingSetup(),
     translateReasoning:text=>messageLatest.current.props.onTranslateReasoning(text),
     phoneWidgetEvent:(event,signal)=>messageLatest.current.props.onPhoneWidgetEvent(event,signal),
@@ -1143,10 +1160,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           userAvatar={props.userAvatar} userName={props.userName} avatarFrameTheme={props.avatarFrameTheme}
           display={display} stickerSources={stickerSources} toolCalls={toolCalls}
           conversationId={activeConversation?.id||''} sending={props.sending} generationLabel={generationLabel}
-          queuedStatuses={Object.fromEntries((props.pending||[]).map((item,index,queue)=>[
+          queuedStatuses={Object.fromEntries((props.pending||[]).map(item=>[
             item.bubbleId||('pending-user-'+item.id),
-            item.status==='running'?'running'
-              :queue.slice(0,index+1).some(row=>row.status==='needs_review')?'needs_review':'pending']))}
+            item.status]))}
           generatingMessageId={props.generatingMessageId} selecting={selecting} selectedIds={selected}
           messageAction={messageAction} shownMessageInfoId={shownMessageInfo?.scope===scope?shownMessageInfo.id:null}
           regeneratableMessageIds={regeneratableIds} privateConversation={isPrivateMemory(activeConversation)}
@@ -1284,28 +1300,14 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             <i>{hit.snippet}</i>
           </button></li>)}</ul>
       </>}
-      {searchQuery.trim()&&(()=>{const {state,broken}=normalizeHomeLifeState(readHeavyLocal(HOME_LIFE_KEY))
-        if(broken)return null
-        settleHomeLife(state)
-        const found=searchHomeLife(state,'user',searchQuery)
-        const rows=[
-          ...found.notes.map(row=>({key:'note'+row.id,builtin:'fridge' as const,title:'冰箱贴',
-            head:row.authorName,sub:row.archivedAt?'已揭下抽屉':'墙上便签',
-            snippet:row.text||row.sticker||'（图片便签）'})),
-          ...found.letters.map(row=>({key:'letter'+row.id,builtin:'post' as const,title:'栖间邮局',
-            head:row.fromName+' → '+row.toName,sub:row.status==='draft'?'未寄出抽屉':'信件',
-            snippet:row.title||row.body.slice(0,80)})),
-          ...found.items.map(row=>({key:'item'+row.id,builtin:'cabinet' as const,title:'收藏柜',
-            head:row.name,sub:row.creatorName+'做的',snippet:row.description||row.note})),
-        ]
-        if(!rows.length)return null
-        return <><small role="status">冰箱贴/邮局/收藏柜里找到 {rows.length} 条</small>
-          <ul>{rows.map(row=><li key={row.key}>
-            <button type="button" onClick={()=>{setChatPanel(null)
-              setPhoneApp({owner:'',id:row.builtin,title:row.title,builtin:row.builtin});go('phone')}}>
-              <span><b>{row.head}</b><small>{row.title} · {row.sub}</small></span>
-              <i>{row.snippet}</i>
-            </button></li>)}</ul></>})()}
+      {searchQuery.trim()&&homeLifeHits.length>0&&<>
+        <small role="status">冰箱贴/邮局/收藏柜里找到 {homeLifeHits.length} 条</small>
+        <ul>{homeLifeHits.map(row=><li key={row.key}>
+          <button type="button" onClick={()=>{setChatPanel(null)
+            setPhoneApp({owner:'',id:row.builtin,title:row.title,builtin:row.builtin});go('phone')}}>
+            <span><b>{row.head}</b><small>{row.title} · {row.sub}</small></span>
+            <i>{row.snippet}</i>
+          </button></li>)}</ul></>}
     </div>}
     {view==='chat'&&selection?.scope!==scope&&voiceScope===scope&&activeConversation?.id&&props.onSendVoice&&<ComposerVoiceRecorder key={scope} stopSignal={voiceStopSignal}
       onClose={()=>setChatPanel(current=>current==='voice'?null:current)} sending={props.sending}

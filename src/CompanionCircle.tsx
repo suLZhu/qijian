@@ -4,7 +4,7 @@ import {fishRoundToken,recordFishMessage} from './fishpond.mjs'
 import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
 import {circleConversationId,readCircleRows} from './circleHistory.mjs'
 import {currentGroupChat,groupChatHydrated,largeChatGroupWarmupError,saveGroupChat,GROUP_CHAT_EVENT,frozenGroupCount,hasFrozenGroupMessage,readFrozenGroupPage,warmupLargeChats} from './largeChatStore.mjs'
-import {messageVersionCount,messageVersionIndex,switchMessageVersion,withNewMessageVersion} from './messageVersions.mjs'
+import {collapseMessageVersions} from './messageVersions.mjs'
 import {MessageBubbleMenu,type BubbleMenuItem} from './MessageBubbleMenu'
 import {IconCopy,IconEdit,IconFile,IconList,IconQuote,IconRefresh,IconStar,IconStop,IconTrash} from './icons'
 import {makeQuote,planFavoriteCards,type ChatQuote} from './chatQuote.mjs'
@@ -27,7 +27,7 @@ import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCamera,IconChevronRight,IconMore,IconSearch,IconPhoto,IconSend,IconShare} from './icons'
+import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCamera,IconMore,IconSearch,IconPhoto,IconSend,IconShare} from './icons'
 import {ChatNotebookButton} from './ChatNotebook'
 import {EmojiPicker} from './EmojiPicker'
 import {groupStickerParts} from './chatStickerDisplay.mjs'
@@ -65,7 +65,7 @@ import {recordCircleReplyEmotion} from './emotionStore.mjs'
 const emojiOnly=/^@?\s*(?:(?:[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}|\p{Regional_Indicator})(?:[\uFE0E\uFE0F]|\p{Emoji_Modifier}|[\u{E0020}-\u{E007F}])*[\s\u200D]*)+$/u
 
 type Member={id:string;name:string;avatar?:string}
-export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;attachments?:CircleAttachment[];reasoning?:string;reasoningMs?:number;incomplete?:boolean;stickerId?:string;imageId?:string;tagletChoices?:TagletResolutions;quote?:ChatQuote;versions?:Record<string,unknown>[];versionIndex?:number}
+export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;attachments?:CircleAttachment[];reasoning?:string;reasoningMs?:number;incomplete?:boolean;stickerId?:string;imageId?:string;tagletChoices?:TagletResolutions;quote?:ChatQuote}
 export type CircleReplyResult={text:string;reasoning?:string;reasoningMs?:number;incomplete?:boolean;attachments?:CircleAttachment[];warnings?:string[]}
 export type CircleReply=(target:string,history:CircleMessage[],signal:AbortSignal,binding:{conversationId:string;messageId:string},options?:{onDelta?:(delta:{text:string;reasoning:string})=>void;continuePrefix?:string;batchIds?:string[]})=>Promise<CircleReplyResult>
 type DraftAttachment=CircleAttachment&{dataUrl?:string;preview?:string}
@@ -508,7 +508,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
         {onDelta:liveRun.onDelta,...(mode==='continue'?{continuePrefix:row.text}:{})})
       if(!result.text.trim()&&!result.attachments?.length)throw Error('模型没有返回可显示的文字或媒体')
       if(saveHistory(old=>old.map(item=>item.id===row.id
-        ?withNewMessageVersion(item,{text:result.text,attachments:mode==='continue'?[...circleAttachments(item),...(result.attachments||[])]:result.attachments,reasoning:result.reasoning||undefined,reasoningMs:result.reasoningMs||undefined,incomplete:result.incomplete||undefined,at:iso()}):item))&&await groupPersistRef.current){
+        ?{...collapseMessageVersions(item),text:result.text,attachments:mode==='continue'?[...circleAttachments(item),...(result.attachments||[])]:result.attachments,reasoning:result.reasoning||undefined,reasoningMs:result.reasoningMs||undefined,incomplete:result.incomplete||undefined,at:iso()}:item))&&await groupPersistRef.current){
         const delivered=currentGroupChat()?.messages.find((item:CircleMessage)=>item.id===row.id)
         if(delivered)noteDeliveredEmotion(delivered)
         if(fishRoundId)recordFishMessage({roundId:fishRoundId,conversationId:toolConversationId,assistantId:member.id,messageId:row.id,role:'assistant',text:result.text})
@@ -518,7 +518,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       const partial=liveRef.current
       if(partial&&partial.text.trim()&&partial.text!==row.text)
         saveHistory(old=>old.map(item=>item.id===row.id
-          ?withNewMessageVersion(item,{text:partial.text,reasoning:partial.reasoning||item.reasoning,incomplete:true,at:iso()}):item))
+          ?{...collapseMessageVersions(item),text:partial.text,reasoning:partial.reasoning||item.reasoning,incomplete:true,at:iso()}:item))
       if(!controller.signal.aborted)setGroupError(member.name+'：'+circleReplyHint(error))
     }finally{
       liveRun.finish()
@@ -912,7 +912,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
         // 正在被接住的批次不可编辑（编辑框先开、批次后接也拦）。
         if(queueRef.current.some(job=>job.userMessageId===messageEdit.id&&job.status==='running')){
           setGroupError('这条正在被接住，不能编辑了。');return false}
-        return saveHistory(old=>old.map(row=>row.id===messageEdit.id?withNewMessageVersion(row,{text}):row))}}/>}
+        return saveHistory(old=>old.map(row=>row.id===messageEdit.id?{...collapseMessageVersions(row),text}:row))}}/>}
     {posterOpen&&selected&&<ChatPoster messages={messages.filter(row=>selected.includes(row.id)).map(row=>({
       role:row.authorId===null?'user':'assistant',authorName:row.authorId===null?userName||'我':row.authorName,content:row.text,
       stickerSources:row.authorId===null?libraryStickerSources:authorStickerSources.get(row.authorId),
@@ -1038,26 +1038,19 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
                 {row.incomplete&&row.authorId&&messages.at(-1)?.id===row.id&&!busy&&
                   <div className="qj-continue-row"><button type="button" className="qj-continue-button"
                     onClick={event=>{event.stopPropagation();void rerunGroup(row,'continue')}}>继续生成</button></div>}
-                {messageVersionCount(row)>1&&<div className="qj-version-row" aria-label="消息版本">
-                  <button type="button" className="qj-icon" aria-label="上一版" disabled={isLiveRow||busy||messageVersionIndex(row)<=0}
-                    onClick={event=>{event.stopPropagation();saveHistory(old=>old.map(item=>item.id===row.id?switchMessageVersion(item,messageVersionIndex(item)-1):item))}}><IconBack size={12}/></button>
-                  <span>{messageVersionIndex(row)+1}/{messageVersionCount(row)}</span>
-                  <button type="button" className="qj-icon" aria-label="下一版" disabled={isLiveRow||busy||messageVersionIndex(row)>=messageVersionCount(row)-1}
-                    onClick={event=>{event.stopPropagation();saveHistory(old=>old.map(item=>item.id===row.id?switchMessageVersion(item,messageVersionIndex(item)+1):item))}}><IconChevronRight size={12}/></button>
-                </div>}
                 {messageAction===row.id&&!selected&&(() => {
                   const plain=row.authorId===null?row.text:stripTagletCards(row.text)
                   const items:BubbleMenuItem[]=[]
-                  if(plain.trim())items.push({id:'quote',label:'引用',icon:<IconQuote size={20}/>,onClick:()=>quoteGroup(row)})
-                  if(plain.trim())items.push({id:'favorite',label:'收藏',icon:<IconStar size={20}/>,onClick:()=>favoriteGroup(row)})
-                  if(plain.trim())items.push({id:'copy',label:'复制',icon:<IconCopy size={20}/>,onClick:()=>{setMessageAction('');void writeClipboardText(actionSelectedText||plain).then(ok=>{setNotice(ok?'已复制':'没能复制，请重试');if(!ok)recordUserNotice('没能复制，请重试','短暂提示 · 群聊复制')})}})
-                  if(row.text.trim()&&queuedStatus!=='running')items.push({id:'edit',label:'编辑',icon:<IconEdit size={20}/>,onClick:()=>{setMessageAction('');setMessageEdit(row)}})
-                  items.push({id:'select',label:'多选',icon:<IconList size={20}/>,onClick:()=>{setMessageAction('');setSelected([row.id])}})
+                  if(plain.trim())items.push({id:'quote',label:'引用',icon:<IconQuote size={16}/>,onClick:()=>quoteGroup(row)})
+                  if(plain.trim())items.push({id:'favorite',label:'收藏',icon:<IconStar size={16}/>,onClick:()=>favoriteGroup(row)})
+                  if(plain.trim())items.push({id:'copy',label:'复制',icon:<IconCopy size={16}/>,onClick:()=>{setMessageAction('');void writeClipboardText(actionSelectedText||plain).then(ok=>{setNotice(ok?'已复制':'没能复制，请重试');if(!ok)recordUserNotice('没能复制，请重试','短暂提示 · 群聊复制')})}})
+                  if(row.text.trim()&&queuedStatus!=='running')items.push({id:'edit',label:'编辑',icon:<IconEdit size={16}/>,onClick:()=>{setMessageAction('');setMessageEdit(row)}})
+                  items.push({id:'select',label:'多选',icon:<IconList size={16}/>,onClick:()=>{setMessageAction('');setSelected([row.id])}})
                   if(reply&&row.authorId&&messages.slice(Math.max(0,messages.findIndex(item=>item.id===row.id)-18),messages.findIndex(item=>item.id===row.id)).some(item=>item.authorId===null))
-                    items.push({id:'regenerate',label:'重生成',icon:<IconRefresh size={20}/>,disabled:busy,onClick:()=>{setMessageAction('');void rerunGroup(row,'regenerate')}})
-                  if(queuedStatus==='pending'||queuedStatus==='needs_review')items.push({id:'cancel-queued',label:'撤回排队',icon:<IconTrash size={20}/>,danger:true,onClick:()=>{setMessageAction('');void removeMessages([row.id])}})
-                  if(queuedStatus==='needs_review')items.push({id:'confirm-batch',label:'整批发送',icon:<IconRefresh size={20}/>,disabled:busy,onClick:()=>{setMessageAction('');persistQueue(queueRef.current.map(job=>job.status==='needs_review'?{...job,status:'pending' as const}:job));pumpQueue()}})
-                  if(!queuedStatus)items.push({id:'delete',label:'删除',icon:<IconTrash size={20}/>,danger:true,onClick:()=>{setMessageAction('');void removeMessages([row.id])}})
+                    items.push({id:'regenerate',label:'重生成',icon:<IconRefresh size={16}/>,disabled:busy,onClick:()=>{setMessageAction('');void rerunGroup(row,'regenerate')}})
+                  if(queuedStatus==='pending'||queuedStatus==='needs_review')items.push({id:'cancel-queued',label:'撤回排队',icon:<IconTrash size={16}/>,danger:true,onClick:()=>{setMessageAction('');void removeMessages([row.id])}})
+                  if(queuedStatus==='needs_review')items.push({id:'confirm-batch',label:'整批发送',icon:<IconRefresh size={16}/>,disabled:busy,onClick:()=>{setMessageAction('');persistQueue(queueRef.current.map(job=>job.status==='needs_review'?{...job,status:'pending' as const}:job));pumpQueue()}})
+                  if(!queuedStatus)items.push({id:'delete',label:'删除',icon:<IconTrash size={16}/>,danger:true,onClick:()=>{setMessageAction('');void removeMessages([row.id])}})
                   return <MessageBubbleMenu items={items} mine={row.authorId===null}/>
                 })()}
               </div>

@@ -1436,20 +1436,57 @@ final class SystemBridge {
     public String ensurePoolNomedia() {
         try {
             if (findPoolFile(".nomedia") != null
-                || (Build.VERSION.SDK_INT < 29 && new File(poolDir(), ".nomedia").exists()))
+                || new File(poolDir(), ".nomedia").exists())
                 return new JSONObject().put("ok", true).put("exists", true).toString();
-            JSONObject begin = new JSONObject(savePoolBegin(".nomedia", "application/octet-stream", 0));
-            if (!begin.optBoolean("ok")) return begin.toString();
-            if (begin.optBoolean("exists"))
-                return new JSONObject().put("ok", true).put("exists", true).toString();
-            String committed = savePoolCommit(begin.getString("id"));
-            JSONObject result = new JSONObject(committed);
-            // 提交后验真名：被系统改名的 .nomedia 等于没有，图片
-            // 会进相册，必须明示失败而不是报 ok。
-            if (result.optBoolean("ok") && Build.VERSION.SDK_INT >= 29
-                && findPoolFile(".nomedia") == null)
+            // 路一：直写文件（部分机型/旧系统可写公共下载目录）。
+            // .nomedia 只要真在目录里，媒体扫描就跳过，不依赖索引行。
+            try {
+                File direct = new File(poolDir(), ".nomedia");
+                if (direct.createNewFile() && direct.exists())
+                    return new JSONObject().put("ok", true).put("via", "file").toString();
+            } catch (Throwable ignored) { /* 分区存储下走 MediaStore */ }
+            if (Build.VERSION.SDK_INT < 29)
                 return backupErrorJson("io", ".nomedia 未能以原名落盘", true);
-            return committed;
+            // 路二：MediaStore insert 不带 MIME_TYPE。旧实现带
+            // application/octet-stream，无扩展名的 .nomedia 被系统
+            // 补扩展/改名，提交后按原名查不到，备份每回中止（240）。
+            deletePendingPoolRows(".nomedia");
+            ContentResolver resolver = ctx().getContentResolver();
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, ".nomedia");
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME + "/" + POOL_DIR_NAME);
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) return backupErrorJson("io", ".nomedia 创建失败（MediaStore 未返回）", true);
+            try {
+                OutputStream raw = resolver.openOutputStream(uri);
+                if (raw != null) raw.close();
+                ContentValues commit = new ContentValues();
+                commit.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                resolver.update(uri, commit, null, null);
+                if (findPoolFile(".nomedia") != null)
+                    return new JSONObject().put("ok", true).put("via", "mediastore").toString();
+                // 被改名：查实际名，试着改回 .nomedia 再验。
+                String actual = null;
+                try (Cursor cursor = resolver.query(uri,
+                    new String[]{MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst()) actual = cursor.getString(0);
+                }
+                ContentValues rename = new ContentValues();
+                rename.put(MediaStore.MediaColumns.DISPLAY_NAME, ".nomedia");
+                try { resolver.update(uri, rename, null, null); } catch (Throwable ignored) { }
+                if (findPoolFile(".nomedia") != null
+                    || new File(poolDir(), ".nomedia").exists())
+                    return new JSONObject().put("ok", true).put("via", "mediastore-rename").toString();
+                // 改不回：清掉改名残行不留垃圾，明示实际名进诊断。
+                try { resolver.delete(uri, null, null); } catch (Throwable ignored) { }
+                return backupErrorJson("io",
+                    ".nomedia 未能以原名落盘（系统改名为 " + (actual == null ? "未知" : actual) + "）", true);
+            } catch (Throwable e) {
+                try { resolver.delete(uri, null, null); } catch (Throwable ignored) { }
+                throw e;
+            }
         } catch (Throwable e) {
             return backupErrorJson(e, true);
         }

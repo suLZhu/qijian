@@ -1,30 +1,32 @@
-/* 微信式浮起菜单：浮在气泡上方，两行网格，主题变量走花笺/夜白同一套。 */
+/* 微信式浮起菜单：浮在气泡上方，两行网格，主题变量走花笺/夜白同一套。
+   240 收紧：图标 16、整菜单约 216 宽，米白纸面+宋体小字，不大块头。 */
 .qj-message-content,.qj-circle-message>div{position:relative}
 .qj-bubble-menu{
-  position:absolute;inset-block-end:calc(100% + 8px);inset-inline-start:0;z-index:30;
-  display:grid;grid-template-columns:repeat(4,minmax(52px,1fr));gap:2px;
-  inline-size:min(272px,78vw);padding:8px 6px;
+  position:absolute;inset-block-end:calc(100% + 6px);inset-inline-start:0;z-index:30;
+  display:grid;grid-template-columns:repeat(4,minmax(46px,1fr));gap:1px;
+  inline-size:min(216px,72vw);padding:6px 4px;
   background:var(--bg-surface);color:var(--text-primary);
   border:var(--border-width) var(--border-style) var(--border-color);
-  border-radius:14px;box-shadow:var(--shadow-md,var(--shadow-sm));
+  border-radius:12px;box-shadow:var(--shadow-md,var(--shadow-sm));
+  font-family:"Qijian Paper Song","Noto Serif CJK SC","Songti SC","SimSun",serif;
 }
 .qj-bubble-menu.is-mine{inset-inline-start:auto;inset-inline-end:0}
 .qj-bubble-menu::after{
-  content:"";position:absolute;inset-block-start:100%;inset-inline-start:26px;
-  border:6px solid transparent;border-block-start-color:var(--bg-surface);
+  content:"";position:absolute;inset-block-start:100%;inset-inline-start:22px;
+  border:5px solid transparent;border-block-start-color:var(--bg-surface);
   filter:drop-shadow(0 1px 0 var(--border-color));
 }
-.qj-bubble-menu.is-mine::after{inset-inline-start:auto;inset-inline-end:26px}
+.qj-bubble-menu.is-mine::after{inset-inline-start:auto;inset-inline-end:22px}
 .qj-bubble-menu-item{
-  display:grid;justify-items:center;gap:3px;padding:7px 2px 5px;
-  border:0;border-radius:10px;background:transparent;color:inherit;
+  display:grid;justify-items:center;gap:2px;padding:5px 2px 4px;
+  border:0;border-radius:8px;background:transparent;color:inherit;
   font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;
 }
 .qj-bubble-menu-item:active{background:var(--bg-subtle)}
 .qj-bubble-menu-item:disabled{opacity:.45}
 .qj-bubble-menu-item.is-danger{color:var(--danger)}
-.qj-bubble-menu-icon{display:grid;place-items:center;block-size:22px}
-.qj-bubble-menu-label{font-size:11px;line-height:1.2;color:var(--text-secondary)}
+.qj-bubble-menu-icon{display:grid;place-items:center;block-size:18px;opacity:.82}
+.qj-bubble-menu-label{font-size:10.5px;line-height:1.2;letter-spacing:.04em;color:var(--text-secondary)}
 .qj-bubble-menu-item.is-danger .qj-bubble-menu-label{color:var(--danger)}
 
 /* 引用条（输入框上方）与气泡灰引用块 */
