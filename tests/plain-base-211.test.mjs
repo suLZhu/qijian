@@ -80,7 +80,7 @@ test('213 四层间距+箭头恢复+细线外框', () => {
   assert.doesNotMatch(css, /\.qj-window-stamp\{display:none/)
   assert.doesNotMatch(read('src/UiControls.tsx'), /uiSystem\.css/)
   assert.match(read('android/app/build.gradle'), /versionCode 237/)
-  assert.match(read('android/app/build.gradle'), /6.86-test/)
+  assert.match(read('android/app/build.gradle'), /6.87-test/)
 })
 
 test('214 源码级手术:图标走IconImage/无order/无逐段气泡框', () => {
