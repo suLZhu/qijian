@@ -31,21 +31,23 @@ function memStorage(entries = {}) {
 }
 const noon = Date.parse('2026-12-22T12:00:00+08:00')
 
-test('Top1 真闸矩阵：关开关/免打扰/上限0/达上限全拦，开闸照常', async () => {
+test('Top1 真闸矩阵：关开关全拦；安静/上限只停随机不连带', async () => {
   const storage = memStorage()
   configurePulse('a', { enabled: false, allowMessages: true, dailyMessageCap: 30 }, storage)
   assert.equal(autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage }).reason, 'disabled')
   configurePulse('a', { enabled: true, quietStart: '11:00', quietEnd: '13:00' }, storage)
   const quiet = autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage })
-  assert.equal(quiet.reason, 'quiet'); assert.ok(quiet.retryAt > noon)
+  assert.equal(quiet.allowed, true, '安静时段查岗工作流追问照常'); assert.equal(quiet.quiet, true); assert.equal(quiet.randomAllowed, false); assert.ok(quiet.quietRetryAt > noon)
   configurePulse('a', { quietStart: '00:00', quietEnd: '00:00', dailyMessageCap: 0 }, storage)
-  assert.equal(autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage }).reason, 'daily-cap')
+  const cap0 = autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage })
+  assert.equal(cap0.allowed, true, '上限0不连带工作流追问查岗')
+  assert.equal(cap0.capReached, true); assert.equal(cap0.randomAllowed, false)
   configurePulse('a', { dailyMessageCap: 2 }, storage)
   assert.equal(autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage }).allowed, true)
   recordAutonomyMessage('a', { now: noon, timeZone: 'Asia/Shanghai', storage })
   recordAutonomyMessage('a', { now: noon, timeZone: 'Asia/Shanghai', storage })
   const capped = autonomyGate('a', { now: noon, timeZone: 'Asia/Shanghai', storage })
-  assert.equal(capped.reason, 'daily-cap'); assert.equal(capped.usedToday, 2)
+  assert.equal(capped.allowed, true); assert.equal(capped.capReached, true); assert.equal(capped.randomAllowed, false); assert.equal(capped.usedToday, 2)
   // force 不绕闸：关开关时到期唤醒不决策
   configurePulse('a', { enabled: false }, storage)
   let decided = 0
@@ -70,8 +72,9 @@ test('清单2 队首退避不阻塞后续，due 按到期排序', () => {
   assert.deepEqual(dueLifeWorkflows('a', now, storage).map(w => w.id), [w2.id])
   assert.ok(claimLifeWorkflow('a', w2.id, now, storage))
   const head = listLifeWorkflows('a', storage).find(w => w.id === w1.id)
-  assert.match(head.runs.at(-1).summary, /退避/)
-  assert.equal(head.runs.at(-1).failed, true)
+  assert.equal(head.deferred, true, '正常暂缓只顺延（2026-12-27 P1-6）')
+  assert.equal(head.gateDeferStreak, 0, '正常暂缓不计熔断账')
+  assert.equal(head.failureStreak, 0)
 })
 
 test('清单3 查岗 ignore 显著退避、不污染计数、真闸拦锁', async () => {
@@ -208,8 +211,9 @@ test('清单7 附件引用：共享附件不误删，独占附件释放', () => 
   const still = collectReferencedAssetIds({ conversations, messages: {}, pendingSends: {}, excludeMessageIds: new Set(['m1']) })
   assert.deepEqual(releasedAssetIds(removed, still), ['only'])
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
-  assert.match(app, /await persistConversationsNow\(next,activeConversationIdsRef\.current\)[\s\S]{0,400}releaseAssetsAfterPersist\(removed,next,idSet\)/)
-  assert.match(app, /releaseAssetsAfterPersist\(assetIdsOfMessages\(target\.messages/)
+  assert.match(app, /await persistConversationsNow\(next,activeConversationIdsRef\.current\)[\s\S]{0,900}releaseAssetsAfterPersist\(removed,next,idSet\)/)
+  assert.match(app, /const complete=await readCompleteLargeChats\(\)[\s\S]{0,250}removedRows=\(complete\?\.conversations\[owner\]/)
+  assert.match(app, /if\(!await persistConversationsNow\(nextAll,nextActiveIds\)\)return[\s\S]{0,1800}releaseAssetsAfterPersist\(assetIdsOfMessages\(removedRows\),nextAll/)
 })
 
 test('清单13/14/15 MCP 描述可达、余额整回合、abort 透传接线', () => {

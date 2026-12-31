@@ -24,6 +24,15 @@ export declare function listBackupFiles(): { name: string; size: number; modifie
 export declare function listBackupFilesStrict(): { name: string; size: number; modifiedAt: number }[]
 export declare function readBackupFile(name: string): { ok: boolean; name?: string; content?: string; error?: string; errorCode?: string } | null
 export declare function deleteBackupFile(name: string): boolean
+export declare function utf8ByteLength(text: string): number
+export declare function poolFilesAvailable(): boolean
+export declare function listPoolFiles(): { name: string; size: number; modifiedAt: number }[]
+export declare function listPoolFilesStrict(): { name: string; size: number; modifiedAt: number }[]
+export declare function ensurePoolNomedia(): any
+export declare function savePoolFile(name: string, bytes: Uint8Array, mime: string): Promise<any>
+export declare function readPoolFile(name: string): Promise<any>
+export declare function deletePoolFile(name: string): boolean
+export declare function nativePoolOps(): any
 
 
 export declare function openWidgetBrowser(url: string): boolean
@@ -31,6 +40,8 @@ export declare function openExternalUrl(url: string): boolean
 
 export declare function nativeHttpStreamAvailable(): boolean
 export declare function directModelFetch(url: string, options?: RequestInit): Promise<Response>
+export declare function publicWebFetch(url: string, options?: RequestInit): Promise<Response>
+export declare function publicWebFetchAvailable(): boolean
 export declare function subscriptionModelFetch(url: string, options?: RequestInit): Promise<Response>
 
 export declare function openNativeWebView(url: string, title?: string): boolean
@@ -42,3 +53,5 @@ export declare function appVersion(): string
 export declare function appVersionCode(): number
 
 export declare function requestWebCacheClear(): boolean
+export declare function nativeResolveHostAvailable(): boolean
+export declare function resolveHostNative(host: string): Promise<string[]>

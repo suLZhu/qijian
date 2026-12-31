@@ -18,7 +18,6 @@ export function syncLockPlayProfile(profile:any):Promise<boolean>
 export function consumeLockEvent():Promise<any>
 export function normalizeChatUnlockArgs(args:unknown):{message:string;emotion:string}|null
 export function releaseAutonomousAppLockWithCard(assistantId:string,expectedPackage:string,args?:{message?:string;emotion?:string}):Promise<{ok:boolean;card:any}>
-export function releaseAutonomousAppLock(assistantId:string,expectedPackage:string,args?:{message?:string;emotion?:string}):Promise<boolean>
 export function lockEnabledOwners(state:AutonomousLockStatus|null):string[]
 export function lockPackagesFor(state:AutonomousLockStatus|null,assistantId:string):string[]
 export function canMountChatAppLock(state:AutonomousLockStatus|null,assistantId:string):boolean
@@ -36,7 +35,7 @@ export function createAutonomousLockRuntime(options:{
   readState?:()=>Promise<AutonomousLockStatus|null>;lastUserAt:(assistantId:string)=>number;
   requestDecision:(assistantId:string,context:{app:string;idleMinutes:number;foregroundMinutes:number},signal:AbortSignal)=>Promise<unknown>;
   apply?:typeof applyAutonomousAppLock;publish?:(assistantId:string,decision:Exclude<AutonomousDecision,{action:'ignore'}>,meta?:{runId:string;pkg:string;session:string})=>void|Promise<void>;
-  clock?:()=>number;storage?:()=>Storage|undefined;sentinelWatching?:(assistantId:string)=>boolean|string;onTickState?:(state:any)=>void;onForeground?:(assistantId:string,app:{label:string;pkg:string})=>void;autonomyGate?:(assistantId:string)=>{allowed:boolean;reason?:string;retryAt?:number;message?:string;messagesAllowed?:boolean};
+  clock?:()=>number;storage?:()=>Storage|undefined;sentinelWatching?:(assistantId:string)=>boolean|string;sentinelStopped?:(assistantId:string)=>boolean;onTickState?:(state:any)=>void;onForeground?:(assistantId:string,app:{label:string;pkg:string})=>void;autonomyGate?:(assistantId:string)=>{allowed:boolean;reason?:string;retryAt?:number;message?:string;messagesAllowed?:boolean};
 }):{tick:()=>Promise<void>;stop:()=>void}
 export function unlockAutonomousAppLock(assistantId:string):Promise<boolean>
 export const AUTONOMOUS_LOCK_COOLDOWN_KEY:string

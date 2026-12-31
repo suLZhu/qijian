@@ -5,7 +5,7 @@ import {
   createLifeWorkflow, updateLifeWorkflow, deleteLifeWorkflow, listLifeWorkflows,
   dueLifeWorkflows, claimLifeWorkflow, finishLifeWorkflow, setLifeWorkflowPaused,
   nextWakeAt, isQuestionText, followupCandidate, recordFollowup, setFollowupPrefs,
-  lifeStateForRestore, LIFE_WORKFLOW_PERMISSION, addRoutine, setCheckpoint, listAlarms, migrateLegacyLifeToWorkflows,
+  lifeStateForRestore, LIFE_WORKFLOW_PERMISSION, migrateLegacyLifeToWorkflows, readLife, LIFE_STORAGE_PREFIX,
 } from '../src/autonomyLife.mjs'
 
 const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) } }
@@ -35,7 +35,8 @@ test('工作流助手自己定：骨架三步、内容自由、下次唤醒自�
   // 暂停/恢复/删除
   setLifeWorkflowPaused('a', w.id, true, now, s)
   assert.equal(listLifeWorkflows('a', s)[0].paused, true)
-  assert.equal(deleteLifeWorkflow('a', w.id, s), true)
+  assert.equal(deleteLifeWorkflow('a', w.id, s), false, '用户暂停的卡助手删不掉（2026-12-27 P1-3）')
+  assert.equal(deleteLifeWorkflow('a', w.id, s, { byUser: true }), true, '他本人能删')
   assert.equal(listLifeWorkflows('a', s).length, 0)
 })
 
@@ -68,7 +69,8 @@ test('追问：问句未回才候选，用户回复即停，次数间隔助手�
   const c = followupCandidate('a', msgs, now, s)
   assert.ok(c?.due, '默认3小时后到期')
   assert.equal(c.question, '今晚想吃火锅还是烧烤？')
-  assert.ok(c.context.length >= 2)
+  assert.equal(c.context.some(m=>m.content===c.question),false,'问句只出现一遍')
+  assert.ok(c.context.length >= 1)
   recordFollowup('a', 'a1', now, s)
   assert.equal(followupCandidate('a', msgs, now + H, s).due, false, '追过一次等间隔')
   recordFollowup('a', 'a1', now + 3 * H, s)
@@ -92,9 +94,8 @@ test('追问：问句未回才候选，用户回复即停，次数间隔助手�
   const s2=store();recordFollowup('d','a1',now,s2)
   assert.equal(followupCandidate('d',msgs,now+3*H,s2).due,false,'第二次间隔翻倍未到')
   assert.equal(followupCandidate('d',msgs,now+6*H,s2).due,true,'翻倍间隔到点')
-  // quiet 顺延
-  assert.equal(followupCandidate('e',msgs,now,s2,{quietUntil:now+2*H}).due,false,'quiet时段顺延')
-  assert.equal(followupCandidate('e',msgs,now+2*H,s2,{quietUntil:now+2*H}).due,true)
+  // 安静时段只管随机醒，追问不顺延
+  assert.equal(followupCandidate('e',msgs,now,s2).due,true,'追问夜里照常到期')
 })
 
 test('备份恢复：过期工作流不补跑，追问记录清掉', () => {
@@ -110,10 +111,10 @@ test('接线：助手工具、哨兵执行、追问投递、卡片 UI', () => {
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
   for (const name of ['life_workflow_list', 'life_workflow_create', 'life_workflow_update', 'life_workflow_delete', 'followup_prefs'])
     assert.match(app, new RegExp(name))
-  assert.match(app, /dueLifeWorkflows\(target\)/)
-  assert.match(app, /claimLifeWorkflow\(target,wf\.id\)/)
+  assert.match(app, /dueLifeWorkflows\(target,Date\.now\(\),localStorage,\{lastUserAt:/)
+  assert.match(app, /claimLifeWorkflow\(target,wf\.id,Date\.now\(\),localStorage,\{requireReceipt:true\}\)/)
   assert.match(app, /finishLifeWorkflow\(target,wf\.id/)
-  assert.match(app, /followCandidateFor\(target,conversation\.messages\)/)
+  assert.match(app, /followTargetFor\(target\)/)
   assert.match(app, /recordFollowup\(target,candidate\.messageId\)/)
   assert.doesNotMatch(app, /taskDetails:'追问/,'追问投递不带标记细线')
   const panel = readFileSync(new URL('../src/WorkflowPanel.tsx', import.meta.url), 'utf8')
@@ -131,8 +132,9 @@ test('接线：助手工具、哨兵执行、追问投递、卡片 UI', () => {
 
 test('196 旧定时/闹钟迁成工作流卡：数据不丢、幂等、一次性跑完自删', () => {
   const s = store(), now = new Date('2026-12-16T21:00:00').getTime()
-  addRoutine('a', { id: 'r1', name: '逛花园', instruction: '去花园论坛逛一圈，记得调用工具', time: '10:00', days: [] }, s)
-  setCheckpoint('a', { goal: '查天气', reason: '早上提醒穿衣', wakeInMinutes: 60 }, now, s)
+  s.setItem(LIFE_STORAGE_PREFIX + 'a', JSON.stringify({ ...readLife('a', s),
+    routines: [{ id: 'r1', name: '逛花园', instruction: '去花园论坛逛一圈，记得调用工具', time: '10:00', days: [], lastFiredDay: '', retryAt: 0, failures: 0, sourceWorkflowId: '', paused: false, resumeAfter: 0 }],
+    checkpoint: { goal: '查天气', state: '', stopCondition: '', wakeAt: now + 60 * 60000, reason: '早上提醒穿衣', setAt: now, pausedMs: 0, failures: 0 } }))
   const { migrated } = migrateLegacyLifeToWorkflows('a', now, s)
   assert.equal(migrated.length, 2)
   const rows = listLifeWorkflows('a', s)
@@ -143,7 +145,8 @@ test('196 旧定时/闹钟迁成工作流卡：数据不丢、幂等、一次性
   const once = rows.find(w => w.trigger.type === 'once')
   assert.equal(once.deleteAfterRun, true)
   assert.equal(once.nextWakeAt, now + 60 * 60000)
-  assert.equal(listAlarms('a', now, s).length, 0, '旧入口数据已清，只剩工作流')
+  assert.equal(readLife('a', s).checkpoint, null, '旧检查点已迁走')
+  assert.equal(readLife('a', s).routines.length, 0, '旧 routine 已迁走，只剩工作流')
   assert.deepEqual(migrateLegacyLifeToWorkflows('a', now, s).migrated, [], '幂等不重复迁')
   assert.equal(listLifeWorkflows('a', s).length, 2)
   // 一次性跑成功且没定下一次 -> 自行删掉；失败保留重试

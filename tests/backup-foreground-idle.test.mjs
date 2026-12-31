@@ -27,13 +27,45 @@ test('被卸载的检查不再继续等待或大备份',async()=>{
  assert.equal(await waitForQuietIdle({foregroundOnly:true,signal:controller.signal}),false)
 })
 
-test('手机输入法不依赖 keydown，input 与 compositionupdate 也刷新交互时间',async()=>{
- const source=await import('node:fs').then(fs=>fs.readFileSync(new URL('../src/perfYield.mjs',import.meta.url),'utf8'))
- assert.match(source,/['"]input['"]/)
- assert.match(source,/['"]compositionupdate['"]/)
+test('切回前台重置安静期，IME 输入也让行，不把后台停留时间视为空闲授权',async()=>{
+ const oldDoc=globalThis.document,oldWin=globalThis.window
+ const callbacks=new Map(),oldNow=Date.now
+ let now=3000
+ Date.now=()=>now
+ const doc={hidden:false,addEventListener(type,fn){callbacks.set(type,fn)}}
+ globalThis.document=doc;globalThis.window={addEventListener(type,fn){callbacks.set(type,fn)}}
+ try{
+  const perf=await import('../src/perfYield.mjs?resume-fixture')
+  now+=60000
+  doc.hidden=true;callbacks.get('visibilitychange')()
+  assert.equal(perf.msSinceInteraction(),60000)
+  doc.hidden=false;callbacks.get('visibilitychange')()
+  assert.equal(perf.msSinceInteraction(),0)
+  now+=9000;callbacks.get('compositionupdate')()
+  assert.equal(perf.msSinceInteraction(),0)
+  now+=9000;callbacks.get('input')()
+  assert.equal(perf.msSinceInteraction(),0)
+ }finally{globalThis.document=oldDoc;globalThis.window=oldWin;Date.now=oldNow}
+})
+
+test('仅超时触发的idle回调不启动后台重任务',async()=>{
+ const oldDoc=globalThis.document,oldWin=globalThis.window
+ const controller=new AbortController()
+ let attempts=0
+ globalThis.document={hidden:false,addEventListener(){}}
+ globalThis.window={requestIdleCallback(fn){attempts++;queueMicrotask(()=>{fn({didTimeout:true,timeRemaining:()=>0});controller.abort()});return attempts},cancelIdleCallback(){}}
+ try{
+  assert.equal(await waitForQuietIdle({quietMs:0,pollMs:1,foregroundOnly:true,signal:controller.signal}),false)
+  assert.equal(attempts,1)
+ }finally{globalThis.document=oldDoc;globalThis.window=oldWin}
+})
+
+test('夜梦 tick 回前台等安静（236 移植），不整取旧记忆维护 tick',async()=>{
  const app=await import('node:fs').then(fs=>fs.readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8'))
- const part=app.slice(app.indexOf('let running=false\n    const idleController=new AbortController()',app.indexOf('const localDreamCheckedAt')),app.indexOf('memoryMaintenanceTick.current=async()=>'))
- assert.match(part,/await waitForQuietIdle\(\{quietMs:8000,foregroundOnly:true,signal:idleController.signal\}\)/)
- assert.match(part,/!quiet&&!document.hidden/)
- assert.match(part,/idleController.abort\(\)/)
+ const start=app.indexOf('// 夜梦后台')
+ const part=app.slice(start,app.indexOf('function recognitionRoute',start))
+ assert.match(part,/waitForQuietIdle\(\{quietMs:8000,foregroundOnly:true,signal:idleController\.signal\}\)/)
+ assert.match(part,/!quiet&&!document\.hidden/)
+ assert.match(part,/runAssistantDream\(assistant\.id,false\)/)
+ assert.doesNotMatch(part,/memoryMaintenanceTick/)
 })

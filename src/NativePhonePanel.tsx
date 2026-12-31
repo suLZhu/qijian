@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState,type RefObject} from 'react'
+import {recordFailure} from './useFailureNotice'
 import {avatarPixels,callAudioBase64,colorForNative,nativePhone,type CallCommand} from './nativePhoneCall'
 import {PhoneCallControls} from './PhoneCallControls'
 
@@ -66,7 +67,7 @@ export function NativePhonePanel(props:Props){
             const message=error instanceof Error?error.message:'通话未能继续。'
             if(message.includes('接口未返回识别文字')){
               // A quiet/empty turn is not a dropped call. Let the caller speak again.
-              setNotice('刚才没听清，可以再说一次。')
+              setNotice(recordFailure('刚才没听清，可以再说一次。','通话'))
               void nativePhone.command({id,op:'next',turn:event.turn}).catch(fail)
             }else fail(error)
           })
@@ -90,14 +91,14 @@ export function NativePhonePanel(props:Props){
   async function command(options:Omit<CallCommand,'id'>,done?:()=>void){
     setNotice('')
     try{await nativePhone.command({id,...options});if(mounted.current)done?.()}
-    catch(error){if(mounted.current)setNotice(error instanceof Error?error.message:'通话操作未生效。')}
+    catch(error){if(mounted.current)setNotice(recordFailure(error instanceof Error?error.message:'通话操作未生效。','通话'))}
   }
   return <section className="voice-call phone-native-call">
     <p className="phone-live-phase" role="status">{phase}</p>
     {!!notice&&<p role="alert">{notice}</p>}
     {listening&&<button type="button" className="voice-call-finish-turn" onClick={()=>void command({op:'finish'})}>说完了</button>}
     <div className="phone-live-footer">
-      {needsOverlay&&ready&&<button type="button" className="phone-overlay-settings" onClick={()=>void nativePhone.overlaySettings().then(result=>setNeedsOverlay(!result.enabled)).catch(error=>setNotice(error.message))}>开启桌面小窗</button>}
+      {needsOverlay&&ready&&<button type="button" className="phone-overlay-settings" onClick={()=>void nativePhone.overlaySettings().then(result=>setNeedsOverlay(!result.enabled)).catch(error=>setNotice(recordFailure(error.message,'通话')))}>开启桌面小窗</button>}
       <PhoneCallControls muted={muted} speaker={speaker} canRoute={ready}
         onMute={()=>{if(ready)void command({op:'mute',enabled:!muted},()=>setMuted(!muted))}}
         onSpeaker={()=>void command({op:'speaker',enabled:!speaker},()=>setSpeaker(!speaker))}

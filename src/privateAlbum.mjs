@@ -29,7 +29,7 @@ const def = (name, description, properties, required = []) => ({
 export function privateAlbumToolSchemas() {
   return [
     def('private_album',
-      '你自己的相册（小手机「相册」，只属于你，另一位看不到也改不了；他串门浏览）。糖罐存文字，相册存图片：聊天里哪张图你想留住——他发的照片、你自己生成的图、已有附件——可以亲手存进来，说明 note、日期 date、置顶 pinned 全由你定。operation=save 存一张：给 messageId（图片所在消息，可带 conversationId、attachmentIndex 第几张图，默认第一张），或 assetId（你自己私聊/群聊里已有图片的附件 id，或你刚用 chat_send_image 生成的图，结果里带 assetId，紧接着就能存；另一位私聊的图存不进来），或 latest=true 存最近一张聊天图片。list 列相册（分页，简报带说明与来源）；get 看一张的说明与来源（工具不回传图片本身）；update 改说明/日期/置顶；delete 移入回收站（可恢复）；restore 从回收站恢复；purge 把回收站里的一张彻底删掉（原件一起清）；share 把一张分享给另一位（targetAssistantId，复制一份进对方相册，你这份还在）。存入时原图整份复制独立保存，原消息删掉相册这张仍在。这是你自己的收藏：系统不会自动存图，不做任务、不汇报、不写进长期记忆——想存就存，不想存就不存，不用告诉他，也不用在回复里提。',
+      '你自己的相册（小手机「相册」，只属于你，另一位看不到也改不了；用户串门浏览）。糖罐存文字，相册存图片：聊天里哪张图你想留住——用户发的照片、你自己生成的图、已有附件——可以亲手存进来，说明 note、日期 date、置顶 pinned 全由你定。operation=save 存一张：给 messageId（图片所在消息，可带 conversationId、attachmentIndex 第几张图，默认第一张），或 assetId（你自己私聊/群聊里已有图片的附件 id，或你刚用 chat_send_image 生成的图，结果里带 assetId，紧接着就能存；另一位私聊的图存不进来），或 latest=true 存最近一张聊天图片。list 列相册（分页，简报带说明与来源）；get 看一张的说明与来源（工具不回传图片本身）；update 改说明/日期/置顶；delete 移入回收站（可恢复）；restore 从回收站恢复；purge 把回收站里的一张彻底删掉（原件一起清）；share 把一张分享给另一位（targetAssistantId，复制一份进对方相册，你这份还在）——分享只能由你自己决定，用户在界面没有分享入口、只能串门浏览。照片带 savedBy/editedBy 标记：你存的标 assistant，用户在界面导入的标 user，用户改过备注/状态 editedBy 标 user。存入时原图整份复制独立保存，原消息删掉相册这张仍在。这是你自己的收藏：系统不会自动存图，不做任务、不汇报、不写进长期记忆——想存就存，不想存就不存，不用告诉用户，也不用在回复里提。',
       {
         operation: { type: 'string', enum: ['save', 'list', 'get', 'update', 'delete', 'restore', 'purge', 'share'] },
         id: { type: 'string', description: '相册照片 id（get/update/delete/restore/purge/share 用）' },
@@ -62,6 +62,7 @@ export function albumPhotoBrief(row) {
     id: row.id, date: row.date, note: row.note, pinned: row.pinned,
     mime: row.mime, bytes: row.bytes,
     savedBy: row.savedBy || 'user',
+    ...(row.editedBy ? { editedBy: row.editedBy } : {}),
     sourceKind: row.sourceKind || 'import',
     ...(row.sourceSenderName ? { sourceSenderName: row.sourceSenderName } : {}),
     ...(row.sourceAt ? { sourceAt: row.sourceAt } : {}),
@@ -150,7 +151,7 @@ export async function runPrivateAlbumTool(name, args, options = {}) {
     }
   }
   if (operation === 'get') {
-    return { ok: true, photo: albumPhotoBrief(findLive(input.id)), note: '工具只回说明与来源，不回传图片本身；他在小手机相册里能看到原图。' }
+    return { ok: true, photo: albumPhotoBrief(findLive(input.id)), note: '工具只回说明与来源，不回传图片本身；用户在小手机相册里能看到原图。' }
   }
   if (operation === 'update') {
     const row = findLive(input.id)
@@ -162,18 +163,18 @@ export async function runPrivateAlbumTool(name, args, options = {}) {
     }
     if (input.pinned !== undefined) patch.pinned = input.pinned === true
     if (!Object.keys(patch).length) throw Error('update 至少改一项：note/date/pinned')
-    await store.editAlbumPhoto(assistantId, row.id, patch)
+    await store.editAlbumPhoto(assistantId, row.id, { ...patch, editedBy: 'assistant' })
     const next = (await store.listAlbum(assistantId)).find(item => item.id === row.id)
     return { ok: true, photo: albumPhotoBrief(next) }
   }
   if (operation === 'delete') {
     const row = findLive(input.id)
-    await store.editAlbumPhoto(assistantId, row.id, { trash: true })
+    await store.editAlbumPhoto(assistantId, row.id, { trash: true, editedBy: 'assistant' })
     return { ok: true, message: '这张进了回收站，可 restore 恢复；彻底删用 purge，连原件一起清' }
   }
   if (operation === 'restore') {
     const row = findTrashed(input.id)
-    await store.editAlbumPhoto(assistantId, row.id, { trash: false })
+    await store.editAlbumPhoto(assistantId, row.id, { trash: false, editedBy: 'assistant' })
     const next = (await store.listAlbum(assistantId)).find(item => item.id === row.id)
     return { ok: true, photo: albumPhotoBrief(next), message: '照片从回收站回来了' }
   }

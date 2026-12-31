@@ -1,3 +1,4 @@
+import {centralSet} from './centralWriteGate.mjs'
 // 主动消息 / 定时任务的通知决策层（纯函数）。
 // 关键约束：只有「消息确实写进聊天」之后才允许调用；同一 runId / inbox id 只通知一次；
 // 用户正在该助手的对应会话里时不弹系统通知；渠道按 assistantId 动态生成，不写死两位助手。
@@ -30,6 +31,22 @@ export function channelIdFor(kind, person) {
   if (TASK_KINDS.has(String(kind ?? ''))) return SYSTEM_CHANNEL_ID
   return assistantChannelId(person) || SYSTEM_CHANNEL_ID
 }
+
+/**
+ * 声音/震动开关的真路径（P1 死开关修复）：Android 8+ 声音与震动
+ * 由通知渠道决定、单条通知改不了，所以按开关组合走不同渠道变体，
+ * 原生层按变体建渠道（enableVibration / setSound）。关震动走
+ * .novib 真不震（含夜里提醒渠道），开震动走默认渠道真震；声音
+ * 同理。系统设置里他亲手改过的渠道仍以系统为准（安卓规则，
+ * App 覆盖不了），设置页文案明示。
+ */
+export function notificationChannelVariant({ sound = true, vibration = true } = {}) {
+  if (sound && vibration) return ''
+  if (sound) return '.novib'
+  if (vibration) return '.nosound'
+  return '.quiet'
+}
+export const NOTIFICATION_VARIANT_LABEL = { '.novib': '（不震动）', '.nosound': '（无声）', '.quiet': '（静默）' }
 
 export function channelNameFor(kind, person, label) {
   if (channelIdFor(kind, person) === SYSTEM_CHANNEL_ID) return SYSTEM_CHANNEL_NAME
@@ -140,7 +157,7 @@ export function markNotified(storage, key, now = Date.now()) {
   try{previous=JSON.parse(String(storage.getItem(NOTIFIED_STORAGE_KEY)||'{}'))||{}}catch{/* unusable record */}
   const record = Object.create(null)
   for (const k of keys) record[k] = k===key?now:Number(previous[k])
-  try { storage.setItem(NOTIFIED_STORAGE_KEY, JSON.stringify(record)); return true } catch { return false }
+  try { centralSet(storage,NOTIFIED_STORAGE_KEY, JSON.stringify(record)); return true } catch { return false }
 }
 
 /**

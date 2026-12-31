@@ -49,7 +49,7 @@ body.base-ui :is(.web-browser-head,.web-browser-foot,.backup-files-head,.backup-
 .account-row,.world-entry) {
   border-bottom:var(--border-width) var(--border-style) var(--ui-divider);
 }
-body.base-ui :is(.rich-text code,.rich-text pre,.rich-text th,.rich-text mark,
+body.base-ui :is(.rich-text code:not(pre code),.rich-text pre:not(.qj-rich-copy-block.is-code>pre),.rich-text th,.rich-text mark,
 .rich-text kbd,.rich-text details) { background:var(--bg-surface); border-radius:0; }
 body.base-ui .rich-text :is(pre,blockquote,hr,th,td,details) { border-color:var(--ui-border); }
 

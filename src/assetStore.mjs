@@ -9,7 +9,7 @@
 //   - 成功读过之后保存才是权威（用户真清空照常生效）；
 //   - 保存前严格重读已存值，读失败明示抛错不覆盖未知状态。
 import { preserveCorruptRaw } from './corruptBackup.mjs'
-import { assertNoLeftoverRestoreJournal, ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
+import {centralSet,centralRemove,centralAssertNoLeftover} from './centralWriteGate.mjs'
 
 const DB_NAME = 'ai-home-assets'
 const STORE = 'kv'
@@ -37,8 +37,8 @@ export function customAssetsFingerprint(assets) {
 }
 function stampCustomAssetsFingerprint(assets) {
   try {
-    if (typeof localStorage !== 'undefined' && !ordinaryRestoreWriteError(localStorage))
-      localStorage.setItem(CUSTOM_ASSETS_FINGERPRINT_KEY, customAssetsFingerprint(assets))
+    if (typeof localStorage !== 'undefined')
+      centralSet(localStorage,CUSTOM_ASSETS_FINGERPRINT_KEY, customAssetsFingerprint(assets))
   } catch { /* 戳写不进时指纹可能误判不变，下次保存/读取再补 */ }
 }
 let loadSucceeded = false
@@ -84,7 +84,7 @@ const hasAssetValue = assets => !!assets && typeof assets === 'object' &&
   Object.values(assets).some(value => typeof value === 'string' ? value.length > 0 : value != null && value !== '')
 
 export async function saveCustomAssets(assets) {
-  assertNoLeftoverRestoreJournal(typeof localStorage !== 'undefined' ? localStorage : null, '主题素材保存')
+  centralAssertNoLeftover(typeof localStorage !== 'undefined' ? localStorage : null, '主题素材保存')
   // 保存前严格重读：读失败/已存值损坏时抛错，绝不覆盖未知状态。
   const stored = await readStoredCustomAssets()
   let next = assets
@@ -100,7 +100,7 @@ export async function saveCustomAssets(assets) {
       if (typeof value === 'string' ? value.length > 0 : value != null && value !== '') next[key] = value
   }
   const db = await openDb()
-  assertNoLeftoverRestoreJournal(typeof localStorage !== 'undefined' ? localStorage : null, '主题素材写入')
+  centralAssertNoLeftover(typeof localStorage !== 'undefined' ? localStorage : null, '主题素材写入')
   await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite')
     tx.objectStore(STORE).put(next, ASSETS_KEY)
@@ -116,13 +116,13 @@ export async function saveCustomAssets(assets) {
   // legacy 键会删掉恢复刚落的旧副本/拼代；闸内跳过清理，下次
   // 保存再清（legacy 副本留着无害，读取以 IDB 为准）。
   try {
-    if (typeof localStorage !== 'undefined' && !ordinaryRestoreWriteError(localStorage)) {
+    if (typeof localStorage !== 'undefined') {
       const raw = localStorage.getItem(LEGACY_KEY)
       if (raw) {
         try { const parsed = JSON.parse(raw); if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) preserveCorruptRaw(localStorage, LEGACY_KEY, raw) }
         catch { preserveCorruptRaw(localStorage, LEGACY_KEY, raw) }
       }
-      localStorage.removeItem(LEGACY_KEY)
+      centralRemove(localStorage,LEGACY_KEY)
     }
   } catch { /* 清理失败不影响保存 */ }
   return 'saved'
@@ -144,10 +144,10 @@ export async function readStoredCustomAssets() {
 }
 export async function writeStoredCustomAssets(value, { restoreBypass = false } = {}) {
   if (!restoreBypass)
-    assertNoLeftoverRestoreJournal(typeof localStorage !== 'undefined' ? localStorage : null, '主题素材写入')
+    centralAssertNoLeftover(typeof localStorage !== 'undefined' ? localStorage : null, '主题素材写入')
   if (value !== null && (typeof value !== 'object' || Array.isArray(value))) throw new Error('主题素材备份无效')
   const db = await openDb()
-  if (!restoreBypass) assertNoLeftoverRestoreJournal(typeof localStorage !== 'undefined' ? localStorage : null, '主题素材写入')
+  if (!restoreBypass) centralAssertNoLeftover(typeof localStorage !== 'undefined' ? localStorage : null, '主题素材写入')
   await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
     if (value === null) store.delete(ASSETS_KEY); else store.put(value, ASSETS_KEY)

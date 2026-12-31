@@ -1,31 +1,39 @@
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
+import {useFailureNotice,recordFailure} from './useFailureNotice'
 // 分类备份与恢复：模型 / 记忆 / 聊天 / 整体。
 // 固定保存到手机「下载/栖间/」：有原生桥用 MediaStore，浏览器环境退回普通下载。
 import { useEffect, useRef, useState } from 'react'
 import './BackupCenter.css'
 import {SoftSelect} from './SoftSelect'
 import { apiFetch, isLocalMode } from './apiBase.mjs'
+import { listLocalAttachmentDescriptors } from './localBackend.mjs'
 import { applyBackupIndexed } from './backupIndexed.mjs'
 import { isAssistantBackupKind, scopeAssistantBackup } from './backupAssistant.mjs'
 import { buildBackupPayload, savePreRestoreBackup } from './backupService.mjs'
+import { collectPoolReferencedHashes, legacySecretBackupNames, poolOrphanPlan, inspectPoolReferences, beginBackupOperation, readPoolKnownIndex, syncSlimPayloadMedia, readCurrentRosterLocal, resolveSlimRestore } from './backupPool.mjs'
+import { countImportedThemePacks, restoreSelfCheck, settingsRestoreNotices } from './backupSlim.mjs'
+import { appLockStatus } from './appLock.mjs'
+import { recordUserNotice } from './safeMode.mjs'
+import { centralSet } from './centralWriteGate.mjs'
 import { attachBackupManifest, verifyBackupManifest } from './backupManifest.mjs'
 import {
-  BACKUP_CATEGORIES, backupOccupancy, backupTextUnconfirmed, bundleIndexEntry, bundleModeFromName, bundleRestoreLabel, categoryOfLocalKey,
+  LEGACY_BACKUP_CATEGORIES, backupOccupancy, backupTextUnconfirmed, bundleIndexEntry, bundleModeFromName, bundleRestoreLabel, categoryLabel, categoryOfLocalKey,
   cropSnapshotToCategory, decodeBundle, decodeBundleCategory, formatBytes, mergeCategoryPayloads, parseBundle,
-  readBackupPlanState, readBundleIndex, runBackupPlan, saveVerifiedBackupFile, writeBackupPlanState, writeBundleIndex,
+  readBackupPlanState, readBundleIndex, runBackupPlan, saveVerifiedBackupFile, insuranceFiles, verifiedInsurancePrune, writeBackupPlanState, writeBundleIndex,
 } from './backupPlan.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from './backupRestore.mjs'
-import { abandonRestoreJournal, ordinaryRestoreWriteError, restoreJournalStatus } from './restoreWriteGate.mjs'
+import { abandonRestoreJournal, restoreJournalStatus } from './restoreWriteGate.mjs'
 import { prepareBackupAttachments } from './backupAttachments.mjs'
 import { prepareBackupStorage } from './backupStorage.mjs'
 import { prepareBackupMcp } from './backupMcp.mjs'
 import { chooseDialog, confirmDialog } from './uiDialog'
 import { vectorStore } from './vectorRecall.mjs'
+import {centralWriteError} from './centralWriteGate.mjs'
 import {
   BACKUP_DIR_LABEL, BACKUP_KINDS, backupKind, backupFileName, kindFromFileName,
-  localKeysForRestore, parseBackup, summarizeBackup,
+  backupFutureVersion, localKeysForRestore, parseBackup, summarizeBackup,
 } from './backups.mjs'
-import { backupFilesAvailable, deleteBackupFile, listBackupFiles, listBackupFilesStrict, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
+import { backupFilesAvailable, deleteBackupFile, deletePoolFile, listBackupFiles, listBackupFilesStrict, listPoolFiles, listPoolFilesStrict, nativePoolOps, poolFilesAvailable, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
 import { syncVendorProfiles, type Vendor } from './vendors.mjs'
 import { parseKelivoModelConfigs, kelivoConfigsToVendors, kelivoImportSummary } from './kelivoImport.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
@@ -60,7 +68,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   const [files, setFiles] = useState<BackupFile[]>([])
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useFailureNotice('备份')
   const [operit, setOperit] = useState<ImportPreview | null>(null)
   const [backupAssistantId, setBackupAssistantId] = useState('')
   const backupAssistant = assistants.find(assistant => assistant.id === backupAssistantId)
@@ -70,6 +78,11 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   const [operitAssistant, setOperitAssistant] = useState('')
   const [operitPrivate, setOperitPrivate] = useState(true)
   const [showAllBundles, setShowAllBundles] = useState(false)
+  const [showAllFiles, setShowAllFiles] = useState(false)
+  const [poolFiles, setPoolFiles] = useState<any[]>([])
+  const poolCheckGeneration = useRef(0)
+  const [poolCheck, setPoolCheck] = useState<any>(null)
+  const [planState, setPlanState] = useState<any>(() => readBackupPlanState(localStorage))
   const [unconfirmedNames, setUnconfirmedNames] = useState<Set<string>>(new Set())
   // 残留恢复 journal 出口（rescan P1-C）：上次恢复中途被结束时
   // 普通写入被禁防拼代；这里明示状态并给「确认放弃」人工出口，
@@ -88,6 +101,8 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     const list = listBackupFiles() as BackupFile[]
     if (!mounted.current) return
     setPlanError(readBackupPlanState(localStorage).lastError)
+    setPlanState(readBackupPlanState(localStorage))
+    if (poolFilesAvailable()) setPoolFiles(listPoolFiles())
     const sorted = list.slice().sort((a, b) => Number(b.modifiedAt) - Number(a.modifiedAt))
     setFiles(sorted)
     // 无完整性清单的旧备份标「未确认」：只查列表里展示的几份非束文件，
@@ -118,6 +133,26 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     let index = readBundleIndex(localStorage).filter((entry: any) => names.has(entry.name))
     index = index.sort((a: any, b: any) => String(b.createdAt || b.date).localeCompare(String(a.createdAt || a.date)))
     if (mounted.current) setBundleIndex(index)
+    // 图片池对账（补8）：最新瘦包的池索引 vs 池里实际文件，缺图明示。
+    const poolGeneration = ++poolCheckGeneration.current
+    setPoolCheck(null)
+    if (poolFilesAvailable()) {
+      const pool = listPoolFiles()
+      setPoolFiles(pool)
+      const latestSlim = index.find((entry: any) => entry.slim)
+      if (latestSlim) {
+        void (async () => {
+          try {
+            const read = readBackupFile(latestSlim.name)
+            const bundle = read?.ok ? parseBundle(String(read.content || '')) : null
+            if (!bundle) return
+            const payload = mergeCategoryPayloads(await decodeBundle(bundle))
+            const check = await inspectPoolReferences(payload.data, nativePoolOps(), { includeIndex: true })
+            if (mounted.current && poolGeneration === poolCheckGeneration.current) setPoolCheck({ at: Date.now(), ...check })
+          } catch { if (mounted.current && poolGeneration === poolCheckGeneration.current) setPoolCheck(null) }
+        })()
+      }
+    }
     const missing = list.filter(file => bundleModeFromName(file.name)
       && !index.some((entry: any) => entry.name === file.name))
     if (!missing.length) { writeBundleIndex(localStorage, index); return }
@@ -174,6 +209,8 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     if (busy) return
     const kind = backupKind(kindId)
     if (!kind) return
+    const release = beginBackupOperation(localStorage)
+    if (!release) { setError('另有备份或清理正在进行，请稍后重试'); return }
     setBusy(kindId)
     setError('')
     setMessage('')
@@ -181,7 +218,10 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       const scoped = isAssistantBackupKind(kindId)
       if (scoped && !backupAssistant) throw new Error('请先在「分项备份」里选择助手')
       const payload = await buildBackupPayload(kindId, people, {assistant:scoped ? backupAssistant : undefined})
-      const content = JSON.stringify(payload) // 紧凑序列化：大备份不 pretty 白涨体积
+      // 图片先入池、包里只留引用；池不可用整轮中止明示，不出假完整包。
+      if (native) await syncSlimPayloadMedia(payload, nativePoolOps(), { storage: localStorage })
+      else delete payload.__mediaDescriptors
+      const content = JSON.stringify(payload) // 紧凑序列化：瘦包只有文字+引用
       const ownerLabel = backupAssistant?.name.replace(/[^\p{L}\p{N}_]/gu,'_').slice(0,28) || backupAssistant?.id
       const name = scoped ? backupFileName(kindId).replace(/\.json$/, () => '-' + ownerLabel + '.json') : backupFileName(kindId)
       if (native) {
@@ -201,11 +241,12 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         anchor.download = name
         anchor.click()
         URL.revokeObjectURL(url)
-        setMessage('当前环境没有本机目录桥，已交给浏览器下载：' + name)
+        setMessage('当前环境没有本机目录桥，已交给浏览器下载：' + name + '。注意：浏览器没有本机图片池，这个文件只含文字与部分引用，图片和语音原件未导出。')
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '备份失败')
     } finally {
+      release()
       setBusy('')
     }
   }
@@ -221,11 +262,22 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     else if (Object.hasOwn(payload,'assistant')) throw new Error('这是一份按助手备份的文件，请使用对应的分项恢复')
     const target = scoped ? assistant : undefined
     const restoreLocalMode = isLocalMode()
+    // 瘦包先从图片池解析引用（缺图列清单、文字照常恢复，拍板G）
+    const slim = payload.data?.slim === 1
+    let slimResolved: any = null
+    if (slim) {
+      if (!restoreLocalMode) throw new Error('瘦身备份的图片在图片池里，服务器模式恢复不支持；请在本机模式恢复')
+      // characters 是重键可能已 spill 到 IndexedDB，直读
+      // localStorage 会把人物卡当空覆盖掉——走预热+重键缓存。
+      const currentLocal = await readCurrentRosterLocal(localStorage)
+      slimResolved = await resolveSlimRestore(payload, native ? nativePoolOps() : null, { currentLocal })
+      payload = slimResolved.payload
+    }
     const converted = prepareBackupMcp(prepareBackupStorage(payload, kindId, localKeysForRestore(payload, kindId), restoreLocalMode), kindId, restoreLocalMode)
     // 按助手裁剪出的快照分片/记忆镜像/画像键不在分项 kind 键表里，
     // 显式带回（已只含本人），恢复侧字段级合并，不串代另一位。
     if (target) {
-      for (const key of ['ai-home.local.state', 'ai-home.memory', 'ai-home.memoryEntries', 'ai-home.profileTraits.' + target.id])
+      for (const key of ['ai-home.local.state', 'ai-home.memory', 'ai-home.memoryEntries', 'ai-home.profileTraits.' + target.id, 'ai-home.memoryCore.' + target.id, 'ai-home.nightDream.' + target.id])
         if (typeof payload.data?.local?.[key] === 'string') converted.local[key] = payload.data.local[key]
     }
     // 单类恢复：跨模式转换可能合成别类的键/段，写回前按分类再裁一遍，
@@ -237,7 +289,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         if (key === 'ai-home.local.state') {
           const cropped = cropSnapshotToCategory(converted.local[key], opts.categoryId)
           if (cropped === '{}') delete converted.local[key]; else converted.local[key] = cropped
-        } else if (categoryOfLocalKey(key) !== opts.categoryId) delete converted.local[key]
+        } else if (!['ai-home.assistants', 'ai-home.characters', 'ai-home.userSettings'].includes(key) && categoryOfLocalKey(key, slim) !== opts.categoryId) delete converted.local[key]
       }
       for (const field of Object.keys(converted.server)) if (!(serverFields[opts.categoryId] || []).includes(field)) delete converted.server[field]
     }
@@ -255,7 +307,8 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       Object.keys(local).length ? Object.keys(local).length + ' 项本地设置' : '',
       summary.memoryCount ? summary.memoryCount + ' 条记忆' : '',
       albumCount ? albumCount + ' 张相册照片' : '',
-      summary.apiKeys ? summary.apiKeys + ' 把 API Key' : '',
+      slim ? '不含 Key，模型/世界书/MCP 不在包里（换手机需重填）' : summary.apiKeys ? '含旧供应商 Key/MCP 令牌（旧包）' + summary.apiKeys + ' 把' : '',
+      slimResolved?.missing?.length ? '图片池缺 ' + slimResolved.missing.length + ' 项（文字照常恢复）：' + slimResolved.missing.slice(0, 6).join('、') : '',
       integrity.verified ? '完整性清单校验通过' : '未确认（旧备份无完整性清单，未校验）',
     ].filter(Boolean).join(' · ') || '空内容'
     // 完整恢复语义：整份本机备份且段落齐全时给选择——并集（备份后
@@ -265,7 +318,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     const replaceable = wholeRestore && opts.completeBundle !== false && restoreLocalMode && !converted.crossMode
       && payload.data?.albums !== undefined && payload.data?.dreaming !== undefined
       && payload.data?.emotionStates !== undefined && payload.data?.indexed !== undefined
-      && typeof local['ai-home.local.state'] === 'string'
+      && (slim || typeof local['ai-home.local.state'] === 'string')
     // journal scope 显式传参（rescan P1-C）：只有段落齐全的整份
     // 恢复才算 full、成功后清残留 journal；每日增量束（只有变化
     // 分类）、分类/按助手/分项、段落不齐的旧备份、跨模式一律
@@ -276,14 +329,14 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       ? '只恢复「' + target.name + '」一位助手，其他助手不受影响。'
       : opts.allAssistants ? '恢复全部助手的这一类数据。'
       : opts.categoryId ? '这一类是全局数据，不分助手。'
-      : '恢复全部助手与全局数据。'
+      : slim ? '恢复全部助手的聊天文字与记忆和设置小件（工具/通知开关、定位城市，本机设过的优先）；模型/世界书/主题包不动。' : '恢复全部助手与全局数据。'
     const semanticsLine = replaceable
-      ? '两种方式：\n· 并集恢复（推荐）：备份内容合并进来，备份之后新建的聊天/记忆/照片保留。\n· 回到那一天：以这份备份为准，备份之后新建的内容会被删掉。已永久销毁的记忆两种方式都不会复活；Latent 服务器上的活副本不在恢复范围内，不受影响。'
+      ? '两种方式：\n· 并集恢复（推荐）：备份内容合并进来，备份之后新建的聊天/记忆/照片保留。\n· 回到那一天：' + (slim ? '聊天与记忆回到备份那一天（备份之后新建的聊天/记忆会被删掉），设置小件回到备份那天（旧包没带的保住本机），模型/世界书/主题包不动。' : '以这份备份为准，备份之后新建的内容会被删掉。') + '已永久销毁的记忆两种方式都不会复活；旧记忆段会迁入新记忆库。'
       : wholeRestore
         ? '这是并集恢复：备份内容合并进来，备份之后新建的内容保留，不会回到备份那一天的原样。'
           + (opts.completeBundle === false ? '这份文件只有变化的分类，未包含的分类保持现状。'
             : restoreLocalMode ? '这份备份段落不齐（旧备份可能没有相册/梦记等段），缺的段保持现状不动。' : '服务器段同样合并写回。')
-          + '已永久销毁的记忆不会复活；Latent 活副本不受影响。'
+          + '已永久销毁的记忆不会复活；旧记忆段会迁入新记忆库。'
         : (kindId === 'chat' && target ? '会替换这位助手当前的聊天记录。' : '这一类按并集恢复，备份之后新建的内容保留，其他分类保持现状。')
     const message = '从「' + sourceName + '」恢复' + (opts.label || kind.label) + '？\n'
       + scopeLine + '\n' + semanticsLine + '\n包含：' + details
@@ -320,7 +373,9 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       sessionStorage.setItem('ai-home.afterRestorePage', 'settings')
       sessionStorage.setItem('ai-home.afterRestoreSection', 'data')
     } catch { /* sessionStorage 不可用时仍可正常恢复，只是回到默认页 */ }
-    if (native) await savePreRestoreBackup(people)
+    if (native) await savePreRestoreBackup(people, {
+      scope: slim || opts.categoryId === 'chat' || opts.categoryId === 'memory' || kindId === 'chat' || kindId === 'memory' ? 'slim' : 'full',
+    })
     // 分类恢复时 indexed 段同样按类裁：附件归聊天、主题素材归设置。
     const indexedForRestore = opts.categoryId === 'chat'
       ? (payload.data?.indexed?.attachments !== undefined ? { attachments: payload.data.indexed.attachments } : undefined)
@@ -334,17 +389,20 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       local,
       mode: restoreMode,
       restoreScope,
-      snapshotMerge: !!opts.categoryId || scoped,
+      slim,
+      keepAlbumKeys: slimResolved?.keepAlbumKeys || [],
+      snapshotMerge: !!opts.categoryId || scoped || opts.completeBundle === false,
       clearVectors: restoreMode === 'replace' ? () => vectorStore().clearAll() : undefined,
       markPending: needsRestoredSnapshotSync(local, kindId, restoreLocalMode, converted.crossMode),
       memoryBackup,
+      serverMemory: restoreLocalMode && memoryCategory ? converted.server.memory : undefined,
       memoryTombstones: restoreLocalMode && kind.serverMemory && memoryCategory ? payload.data?.memoryTombstones : undefined,
       dreamBackup: restoreLocalMode && kind.serverMemory && memoryCategory ? payload.data?.dreaming : undefined,
       emotionBackup: restoreLocalMode && kind.serverMemory && memoryCategory ? payload.data?.emotionStates : undefined,
       albumBackup: (kindId === 'full' || kindId === 'memory') && memoryCategory ? payload.data?.albums : undefined,
       chatAssistant:kindId === 'chat' ? target?.id : undefined,
       useIndexedChats:restoreLocalMode && (kindId==='chat'||kindId==='full'),
-      applyIndexed: () => applyBackupIndexed(kindId, prepared.indexed, undefined, {preserveExisting:!!target, replace: restoreMode === 'replace'}),
+      applyIndexed: () => applyBackupIndexed(kindId, prepared.indexed, undefined, {preserveExisting:!!target, replace: restoreMode === 'replace', keepAttachmentIds: slimResolved?.keepAttachmentIds || []}),
       syncServer: async () => {
         if (restoreLocalMode) return
         const server = converted.server
@@ -385,14 +443,26 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       sessionStorage.setItem('ai-home.afterRestorePage', 'settings')
       sessionStorage.setItem('ai-home.afterRestoreSection', 'data')
     } catch { /* sessionStorage 不可用时仍可正常恢复，只是回到默认页 */ }
-    setMessage('已恢复' + (opts.label || kind.label) + '，正在刷新…')
+    const check = restoreSelfCheck(local)
+    // 主题包/PIN 明示：包本体不进备份，恢复后说清没跟过来几个、
+    // PIN 需重设（只读本机计数与 PIN 有无，不碰主题包逻辑）。
+    const settingsNotices = slim ? settingsRestoreNotices(payload.data?.settingsMeta, {
+      localThemePackCount: countImportedThemePacks(localStorage),
+      localHasPin: appLockStatus()?.hasPin === true,
+    }) : []
+    const checkLine = '本次恢复内容：' + check.conversations + ' 个会话、' + check.messages + ' 条消息、' + check.memoryRecords + ' 条记忆'
+      + (slimResolved?.missing?.length ? '；图片池缺 ' + slimResolved.missing.length + ' 项：' + slimResolved.missing.slice(0, 10).join('、') : slim ? '；图片池引用齐全' : '')
+      + (settingsNotices.length ? '；' + settingsNotices.join('；') : '')
+    recordUserNotice(checkLine, '备份恢复')
+    try { centralSet(localStorage, 'qijian.lastRestoreCheck.v1', JSON.stringify({ at: Date.now(), line: checkLine }), { bypass: 'diagnostic' }) } catch { /* 诊断已记 */ }
+    setMessage('已恢复' + (opts.label || kind.label) + '。' + checkLine + '，正在刷新…')
     window.setTimeout(() => location.reload(), 800)
   }
 
   async function importKelivoConfigs(configs: any[], sourceName: string) {
     // 三窗口写闸（scan77 P1-3）：恢复进行中/待刷新/残留 journal
     // 期间供应商写不进盘，只改界面状态是假成功，拒绝明示。
-    if (ordinaryRestoreWriteError(localStorage))
+    if (centralWriteError(localStorage))
       throw new Error('备份恢复未结束，模型配置导入已被拒绝以免拼代；请先重新完成完整恢复或确认放弃。')
     const converted = kelivoConfigsToVendors(configs, vendors)
     if (!converted.length) throw new Error('这个文件里没有可导入的供应商（需要接口地址、Key 或模型名）')
@@ -406,7 +476,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     })
     if (!ok) return
     // 确认框等待期间恢复可能开始：落状态前复查写闸。
-    if (ordinaryRestoreWriteError(localStorage))
+    if (centralWriteError(localStorage))
       throw new Error('备份恢复未结束，模型配置导入已被拒绝以免拼代；请先重新完成完整恢复或确认放弃。')
     const next = [...vendors, ...converted]
     setVendors(next)
@@ -417,7 +487,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   // 束分项恢复：聊天/记忆必须先选一位助手或明说全部，绝不默认覆盖
   // 全部助手；设置/世界书是全局数据，确认框明示。
   async function applyBundleCategory(payload: any, categoryId: string, sourceName: string) {
-    const label = BACKUP_CATEGORIES.find(c => c.id === categoryId)?.label || categoryId
+    const label = categoryLabel(categoryId)
     if (categoryId === 'chat' || categoryId === 'memory') {
       const choice = await chooseDialog({
         title: '恢复「' + label + '」恢复谁的？',
@@ -440,18 +510,24 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   }
 
   async function handleRestoreText(text: string, kindId: string, sourceName: string) {
+    const future = backupFutureVersion(text)
+    if (future) throw new Error('不支持此版本的备份文件：来自更新版本的栖间（备份版本 ' + future + '），请先升级栖间，未修改本机数据')
     const bundle = parseBundle(text)
     if (bundle) {
       // 新束文件：分项入口选的只恢复对应分类，整体入口恢复束内全部分类。
       const categoryByKind: Record<string, string> = { chat: 'chat', memory: 'memory', models: 'settings', world: 'world', mcp: 'world' }
       const categoryId = categoryByKind[kindId]
+      if (categoryId && !bundle.categories[categoryId])
+        throw new Error(bundle.slim === 1
+          ? '这是瘦身备份，只有聊天文字与记忆，没有「' + categoryLabel(categoryId) + '」；模型/世界书/MCP 不备，换手机重填'
+          : '这份备份里没有「' + categoryLabel(categoryId) + '」')
       if (categoryId) {
         const payload = await decodeBundleCategory(bundle, categoryId)
         await applyBundleCategory(payload, categoryId, sourceName)
       } else {
         const merged = mergeCategoryPayloads(await decodeBundle(bundle))
         await attachBackupManifest(merged)
-        const complete = bundleRestoreLabel(bundle.categories) === '全部'
+        const complete = bundleRestoreLabel(bundle.categories, bundle.slim === 1) === '全部'
         await applyRestore(merged, 'full', sourceName, undefined, { label: complete ? '全部（完整恢复）' : '恢复本次变化（仅这份文件里有变化的分类，其他保持现状）', completeBundle: complete })
       }
       return
@@ -509,11 +585,16 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
 
   async function removeListed(file: BackupFile) {
     if (!(await confirmDialog({ title: '删除备份', message: '删除「' + file.name + '」？', confirmLabel: '删除', danger: true }))) return
-    if (!deleteBackupFile(file.name)) { setError('删除失败'); return }
-    setFiles(old => old.filter(item => item.name !== file.name))
-    const index = readBundleIndex(localStorage).filter((entry: any) => entry.name !== file.name)
-    writeBundleIndex(localStorage, index)
-    setBundleIndex(index)
+    const release = beginBackupOperation(localStorage)
+    if (!release) { setError('另有备份或清理正在进行，请稍后重试'); return }
+    try {
+      if (!deleteBackupFile(file.name)) { setError('删除失败'); return }
+      setFiles(old => old.filter(item => item.name !== file.name))
+      const index = readBundleIndex(localStorage).filter((entry: any) => entry.name !== file.name)
+      writeBundleIndex(localStorage, index)
+      setBundleIndex(index)
+      await refreshFiles()
+    } finally { release() }
   }
 
   async function previewOperit(input: HTMLInputElement) {
@@ -587,7 +668,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       setMessage('新增 ' + result.added + ' ' + kind
         + (result.activated ? '，另有 ' + result.activated + ' 条旧导入记忆已直接生效' : '')
         + '，跳过 ' + result.skipped + ' 项。'
-        + (data.kind === 'memories' && (result.added || result.activated) ? '可在「记忆管理 → 记忆记录」查看；原私密标记保留。' : ''))
+        + (data.kind === 'memories' && (result.added || result.activated) ? '可在「设置 → 记忆」查看；原私密标记保留。' : ''))
     } catch (err) {
       if (mounted.current) setError(err instanceof Error ? err.message : 'Operit 导入失败')
     } finally {
@@ -628,10 +709,10 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         people, storage: localStorage,
         available: backupFilesAvailable, list: listBackupFilesStrict,
         save: saveBackupFile, read: readBackupFile, remove: deleteBackupFile,
-        build: buildBackupPayload, forceMode: 'manual',
+        build: buildBackupPayload, forceMode: 'manual', pool: nativePoolOps(),
       })
       if(!result.saved.length)throw new Error('没有生成已校验的备份：'+(result.skipped==='unavailable'?'本机备份服务不可用':result.skipped==='busy'?'已有备份正在运行，请稍后重试':'备份未完成'))
-      setMessage(result.warning||('手动备份已存（全部分类，压缩）' + (result.pruned.length ? '，清理过期自动备份 ' + result.pruned.length + ' 份' : '')))
+      setMessage((result.warning?recordFailure(result.warning,'备份'):null)||('手动备份已存（聊天文字+记忆，图片在图片池' + ((result as any).pool ? '，池里共 ' + (result as any).pool.totalFiles + ' 张' : '') + '）' + (result.pruned.length ? '，清理过期自动备份 ' + result.pruned.length + ' 份' : '')))
       await refreshFiles()
     } catch (err) {
       setError(err instanceof Error ? err.message : '备份失败')
@@ -651,6 +732,8 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     try {
       const read = readBackupFile(entry.name)
       if (!read?.ok) throw new Error(read?.error || '读取备份失败')
+      const future = backupFutureVersion(String(read.content || ''))
+      if (future) throw new Error('不支持此版本的备份文件：来自更新版本的栖间（备份版本 ' + future + '），请先升级栖间，未修改本机数据')
       const bundle = parseBundle(String(read.content || ''))
       if (!bundle) throw new Error('这不是新版分类备份文件')
       if (categoryId) {
@@ -659,7 +742,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       } else {
         const merged = mergeCategoryPayloads(await decodeBundle(bundle))
         await attachBackupManifest(merged)
-        const complete = bundleRestoreLabel(bundle.categories) === '全部'
+        const complete = bundleRestoreLabel(bundle.categories, bundle.slim === 1) === '全部'
         await applyRestore(merged, 'full', entry.name, undefined, { label: complete ? '全部（完整恢复）' : '恢复本次变化（仅本行有变化的分类，其他保持现状）', completeBundle: complete })
       }
     } catch (err) {
@@ -669,8 +752,67 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     }
   }
 
-  const occupancy = backupOccupancy(files)
-  const modeLabel = (mode: string) => mode === 'weekly' ? '每周完整' : mode === 'manual' ? '手动' : '每日变化'
+
+  // 手动清理出口（补9/拍板F/H）：永不自动，确认后逐个删明示结果。
+  async function cleanupInsurance() {
+    if (busy) return
+    const release = beginBackupOperation(localStorage)
+    if (!release) { setError('另有备份或清理正在进行，请稍后重试'); return }
+    setBusy('insurance-cleanup'); setError(''); setMessage('')
+    try {
+      const freshFiles = listBackupFilesStrict() as BackupFile[]
+      if (insuranceFiles(freshFiles).length <= 3) { setMessage('保险不超过最近 3 份，无需清理。'); return }
+      // Keep the newest verified insurance of each scope, and every unverifiable
+      // file. A text-only slim point does not replace a legacy settings backup.
+      const safePrune = await verifiedInsurancePrune(freshFiles, readBackupFile, nativePoolOps())
+      if (!safePrune.length) { setMessage('没有确认可以安全删除的旧保险，全部保留。'); return }
+      if (!(await confirmDialog({ title: '清理旧保险', message: '保留最近 3 份、各范围最后一份已验证保险及未能确认的文件，删除已被替代的 ' + safePrune.length + ' 份？', confirmLabel: '删除旧保险', danger: true }))) return
+      const rechecked = await verifiedInsurancePrune(listBackupFilesStrict(), readBackupFile, nativePoolOps())
+      const names = safePrune.filter((name: string) => rechecked.includes(name))
+      let deleted = 0
+      for (const name of names) if (deleteBackupFile(name)) deleted++
+      setMessage('已删除旧保险 ' + deleted + '/' + safePrune.length + ' 份，其余保留。')
+      await refreshFiles()
+    } catch (err) { setError(err instanceof Error ? err.message : '清理保险失败') }
+    finally { release(); setBusy('') }
+  }
+  async function cleanupPoolOrphans() {
+    if (busy || !poolFilesAvailable()) return
+    const release = beginBackupOperation(localStorage)
+    if (!release) { setError('另有备份或清理正在进行，请稍后重试'); return }
+    setBusy('pool-cleanup'); setError(''); setMessage('')
+    try {
+      const calculate = async () => {
+        const referenced = await collectPoolReferencedHashes(listBackupFilesStrict(), {
+          read: readBackupFile, parseBundle, decodeBundle, parseBackup, futureVersion: backupFutureVersion,
+        })
+        const known = readPoolKnownIndex(localStorage)
+        for (const row of await listLocalAttachmentDescriptors()) {
+          const entry = known[row.id]
+          if (entry?.hash) referenced.add(entry.hash)
+        }
+        return poolOrphanPlan(listPoolFilesStrict(), referenced)
+      }
+      const plan = await calculate()
+      if (!plan.count) { setMessage('图片池没有没人引用的图，无需清理。'); return }
+      if (!(await confirmDialog({ title: '清理图片池', message: '有 ' + plan.count + ' 张图（' + formatBytes(plan.bytes) + '）没被本机附件和保留的备份引用，删除它们？还在引用的图不动。', confirmLabel: '删除', danger: true }))) return
+      const current = new Set((await calculate()).orphans.map((row: any) => row.name))
+      let deleted = 0
+      for (const orphan of plan.orphans) if (current.has(orphan.name) && deletePoolFile(orphan.name)) deleted++
+      setMessage('已删除仍无人引用的图片 ' + deleted + '/' + plan.count + ' 张。')
+      await refreshFiles()
+    } catch (err) { setError(err instanceof Error ? err.message : '清理图片池失败') }
+    finally { release(); setBusy('') }
+  }
+
+  const occupancy = backupOccupancy(files, poolFiles)
+  const modeLabel = (mode: string) => mode === 'weekly' ? '每周完整' : mode === 'manual' ? '手动' : '每日文字'
+  const tableCategories = LEGACY_BACKUP_CATEGORIES.filter(c =>
+    c.id === 'chat' || c.id === 'memory' || bundleIndex.some((entry: any) => entry.categories?.[c.id]))
+  const verifiedAt = Number(planState?.lastVerifiedAt) || 0
+  const nextWeeklyAt = planState?.lastWeeklyAt ? Number(planState.lastWeeklyAt) + 7 * 864e5 : 0
+  const legacySecretNames = legacySecretBackupNames(files)
+  const insuranceCount = insuranceFiles(files).length
   const latestAt = Math.max(0, ...files.map(file => Number(file.modifiedAt) || 0),
     ...bundleIndex.map((entry: any) => Date.parse(entry.createdAt || '') || 0))
   const latestLabel = (() => {
@@ -687,7 +829,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     return <div className="backup-kind" key={kind.id}>
       <span className="backup-kind-text"><b>{kind.label}</b><small>{kind.desc}</small></span>
       <span className="backup-kind-actions">
-        <button type="button" className="backup-save" disabled={locked} onClick={() => void createBackup(kind.id)}>{busy === kind.id ? '备份中…' : '备份'}</button>
+        {!(kind as any).exportDisabled && <button type="button" className="backup-save" disabled={locked} onClick={() => void createBackup(kind.id)}>{busy === kind.id ? '备份中…' : '备份'}</button>}
         <label className={'backup-restore' + (locked ? ' disabled' : '')}>恢复
           <input type="file" accept="application/json,.json" aria-label={'从文件恢复' + kind.label} disabled={locked}
             onChange={event => void restoreFromFile(event.currentTarget, kind.id)}/>
@@ -712,18 +854,22 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     </div>}
     {/* 预览图版式（顾惟 2026-12-16）：状态卡 → 大按钮 → 自动备份卡 →
         日期×分类表格 → 旧快照/分项/Operit/云同步收成行。文字说人话。 */}
-    <div className={'backup-status' + (latestAt ? ' ok' : '')} role="status">
-      <b>{latestAt ? '✓ 数据已保护' : '还没有备份'}</b>
-      <small>{latestAt
-        ? '上次备份：' + latestLabel + ' · 存在 ' + BACKUP_DIR_LABEL.replace(/\/$/, '')
-        : native ? '点下面「备份一份」，先存一份到 ' + BACKUP_DIR_LABEL.replace(/\/$/, '') + '。'
-        : '浏览器模式下备份会下载到设备。'}</small>
+    <div className={'backup-status' + (verifiedAt ? ' ok' : '')} role="status">
+      <b>{verifiedAt ? (poolCheck && !poolCheck.complete ? '图片池存在缺失，文字备份仍保留' : '有已验证备份记录') : latestAt ? '有备份文件，未确认能恢复' : '还没有备份'}</b>
+      <small>{verifiedAt
+        ? '上次验证通过的完整备份：' + formatDate(verifiedAt)
+          + (poolCheck ? ' · 最近瘦包图片内容校验 ' + (Number(poolCheck.wanted) - Number(poolCheck.missing || 0)) + '/' + poolCheck.wanted + ' 张通过' + (poolCheck.unbound ? '，有未绑定附件' : '') : ' · 图片池当前未核验')
+          + ' · 存在 ' + BACKUP_DIR_LABEL.replace(/\/$/, '')
+        : latestAt
+          ? '最近文件：' + latestLabel + '，但没有回读验证记录，不敢说能恢复。点「备份一份」存一份并验证。'
+          : native ? '点下面「备份一份」，先存一份到 ' + BACKUP_DIR_LABEL.replace(/\/$/, '') + '。'
+          : '浏览器模式下备份会下载到设备。'}</small>
     </div>
     <div className="backup-big-actions">
       <button type="button" className="backup-big backup-big-main" disabled={!!busy}
         onClick={() => void (native ? runManualBundle() : createBackup('full'))}>
         <b>{busy === 'snapshot' || busy === 'full' ? '备份中…' : '备份一份'}</b>
-        <small>全部数据打包保存</small>
+        <small>聊天文字 + 记忆，图片进图片池</small>
       </button>
       <label className={'backup-big' + (busy ? ' disabled' : '')}>
         <b>恢复备份</b><small>从备份文件还原</small>
@@ -735,23 +881,29 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       <div className="backup-auto-head"><b>自动备份</b>
         <span className={planEnabled && native ? 'backup-auto-on' : 'backup-auto-off'}>
           {!native ? '浏览器模式不可用' : planEnabled ? '已开启' : '已关闭'}</span></div>
-      <p>每天只存有变化的，每周存一份完整的，旧的自动清理。恢复前还会先存一份保险。</p>
+      <p>每天存聊天文字和记忆，每周存一份完整的，图片/语音增量进「下载/栖间/图片/」去重池（不进相册）。模型/世界书/主题/设置不备，换手机重填。旧的自动备份按天数清理，恢复前先存保险。App 被杀期间到期不跑，回到前台空闲时补上。</p>
       <label className="backup-auto-toggle"><input type="checkbox" checked={planEnabled} disabled={!native}
         onChange={event => { const next = event.currentTarget.checked; if (writeBackupPlanState(localStorage, { ...readBackupPlanState(localStorage), enabled: next })) setPlanEnabled(next); else setError('自动备份开关未能保存（恢复未完成期间暂停写入，或存储空间不足）。') }} />
         <span>按计划自动存</span></label>
-      {native && <small className="backup-auto-meta">本机共 {files.length} 份 · 占用 {formatBytes(occupancy.totalBytes)} / 清理目标约 {formatBytes(occupancy.targetBytes)}（只清理过期自动备份，不拦写入）{occupancy.manualBytes ? ' · 手动 ' + formatBytes(occupancy.manualBytes) : ''}{occupancy.insuranceBytes ? ' · 恢复前保险 ' + formatBytes(occupancy.insuranceBytes) : ''}{(occupancy.manualBytes || occupancy.insuranceBytes) ? '（手动/保险不会自动删）' : ''}</small>}
+      {native && <small className="backup-auto-meta">本机共 {files.length} 份 · 占用 {formatBytes(occupancy.totalBytes)}（自动 {formatBytes(occupancy.autoBytes)} · 图片池 {occupancy.poolFiles} 张 {formatBytes(occupancy.poolBytes)}{occupancy.manualBytes ? ' · 手动 ' + formatBytes(occupancy.manualBytes) : ''}{occupancy.insuranceBytes ? ' · 恢复前保险 ' + formatBytes(occupancy.insuranceBytes) : ''}；手动/保险/图片池不会自动删）{planState?.lastDailyDate ? ' · 上次每日 ' + planState.lastDailyDate : ''}{nextWeeklyAt ? ' · 下次每周到期约 ' + formatDate(nextWeeklyAt) : ''}</small>}
+      {native && legacySecretNames.length > 0 && <p className="backup-hint">有 {legacySecretNames.length} 份旧整体/保险备份可能含供应商 Key，别发给别人；确认不用了可在下方文件列表手动删，永不自动删。</p>}
+      {native && <span className="backup-kind-actions">
+        <button type="button" className="backup-restore" disabled={!!busy} onClick={() => void cleanupInsurance()}>清理旧保险（至少留3份{insuranceCount ? '，现有' + insuranceCount + '份' : ''}）</button>
+        <button type="button" className="backup-restore" disabled={!!busy || !poolFilesAvailable()} onClick={() => void cleanupPoolOrphans()}>清理图片池没人引用的图</button>
+      </span>}
       {planError && <p className="mcp-error" role="alert">最近一次自动备份失败{planError.at ? '（' + formatDate(planError.at) + '）' : ''}：{planError.message}。下次打开会重试，也可以点上面「备份一份」手动存。</p>}
     </div>
     {native && bundleIndex.length > 0 && <>
-      <p className="backup-hint">点格子里的大小，只恢复那一类。「—」是那天这类没变化，没存。每日行只有变化的分类，点「恢复本次变化」只覆盖这些分类、其他保持现状，不是完整恢复；每周完整/手动行四类齐全，点「全部」才是整份恢复。</p>
+      <p className="backup-hint">点格子里的大小，只恢复那一类。「—」是那天这类没变化，没存。每日行只有变化的文字分类，点「恢复本次变化」只覆盖这些分类、其他保持现状，不是完整恢复；每周完整/手动行聊天+记忆齐全，点「全部」才是整份恢复（图片从图片池对账，缺图会明示）。旧四类束的设置/世界书格照常可恢复。</p>
       <div className="backup-table-wrap"><table className="backup-table" aria-label="分类备份表">
-        <thead><tr><th>日期</th>{BACKUP_CATEGORIES.map(c => <th key={c.id}>{c.label}</th>)}<th>整行</th><th aria-label="删除" /></tr></thead>
+        <thead><tr><th>日期</th>{tableCategories.map(c => <th key={c.id}>{c.label}</th>)}<th>图片池</th><th>整行</th><th aria-label="删除" /></tr></thead>
         <tbody>{(showAllBundles ? bundleIndex : bundleIndex.slice(0, 14)).map((entry: any) => <tr key={entry.name}>
           <td className="backup-table-date">{entry.date}<small>{modeLabel(entry.mode)}</small></td>
-          {BACKUP_CATEGORIES.map(c => <td key={c.id}>{entry.categories?.[c.id]
+          {tableCategories.map(c => <td key={c.id}>{entry.categories?.[c.id]
             ? <button type="button" className="backup-table-cell" disabled={!!busy} aria-label={'恢复 ' + entry.date + ' 的' + c.label} onClick={() => void restoreBundle(entry, c.id)}>{formatBytes(entry.categories[c.id])}</button>
             : <span className="backup-table-empty">—</span>}</td>)}
-          <td><button type="button" className="backup-table-cell backup-table-all" disabled={!!busy} aria-label={'恢复 ' + entry.date + ' ' + bundleRestoreLabel(entry.categories)} onClick={() => void restoreBundle(entry, '')}>{bundleRestoreLabel(entry.categories)}</button></td>
+          <td>{entry.slim ? <span className="backup-table-empty">{entry.mediaCount || 0} 张</span> : <span className="backup-table-empty">旧包内嵌</span>}</td>
+          <td><button type="button" className="backup-table-cell backup-table-all" disabled={!!busy} aria-label={'恢复 ' + entry.date + ' ' + bundleRestoreLabel(entry.categories, entry.slim)} onClick={() => void restoreBundle(entry, '')}>{bundleRestoreLabel(entry.categories, entry.slim)}</button></td>
           <td><button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + entry.name} onClick={() => void removeListed({ name: entry.name, size: 0, modifiedAt: 0 })}><IconTrash size={14}/></button></td>
         </tr>)}</tbody>
       </table></div>
@@ -761,14 +913,16 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     {native && bundleIndex.length === 0 && <p className="backup-hint">{planEnabled ? '还没有自动备份记录，开关已开启，到期会自动存；也可以先点「备份一份」。' : '还没有自动备份记录。打开上面的开关，或先点「备份一份」。'}</p>}
     {native && <details className="backup-row backup-files">
       {rowHead('旧快照与本机备份', files.length ? '以前的备份文件都在这 · 共 ' + files.length + ' 份' : '还没有备份文件')}
-      {files.slice(0, 12).map(file => <div className="backup-file" key={file.name}>
+      {(showAllFiles ? files : files.slice(0, 12)).map(file => <div className="backup-file" key={file.name}>
         <span className="backup-file-text"><b>{file.name}</b><small>{formatDate(file.modifiedAt)} · {formatSize(file.size)}{unconfirmedNames.has(file.name) ? ' · 未确认（无完整性清单）' : ''}</small></span>
         <button type="button" className="backup-file-restore" disabled={!!busy} onClick={() => void restoreListed(file)}>恢复</button>
         <button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + file.name} onClick={() => void removeListed(file)}><IconTrash size={14}/></button>
       </div>)}
+      {files.length > 12 && <button type="button" className="backup-table-more"
+        onClick={() => setShowAllFiles(v => !v)}>{showAllFiles ? '收起' : '显示全部 ' + files.length + ' 份'}<QjChevron open={showAllFiles}/></button>}
     </details>}
     <details className="backup-row">
-      {rowHead('分项备份', '只备份聊天 / 记忆 / 主题等一部分')}
+      {rowHead('分项备份与旧文件恢复', '聊天/记忆可新备份；模型/世界书/MCP 只恢复旧文件')}
       <div className="backup-operit-target"><span>聊天与记忆助手</span>
         <SoftSelect ariaLabel="聊天与记忆助手" placeholder="请选择助手" value={backupAssistantId} disabled={!!busy}
           onChange={setBackupAssistantId} options={[{value:'',label:'请选择助手'},...assistants.map(assistant=>({value:assistant.id,label:assistant.name}))]}/>
@@ -816,6 +970,6 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     </details>
     {error && <p className="mcp-error" role="alert">{error}</p>}
     {message && <p className="mcp-notice" role="status">{message}</p>}
-    <p className="backup-warning">备份里可能有密钥和令牌，别发给别人。</p>
+    <p className="backup-warning">新备份不含密钥（模型/世界书/MCP/主题/设置不备，换手机重填）；旧整体/模型/保险备份可能含供应商 Key，别发给别人。</p>
   </section>
 }

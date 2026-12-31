@@ -8,8 +8,8 @@
 // 本地模式后端垫片：未配置服务器地址时，/api/* 全部由浏览器内 LocalBackend 应答。
 // 只依赖 timeContext.mjs，不会与本模块形成循环引用。
 import { localHandle, localAttachmentUrl } from './localBackend.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 import { recordUserNotice } from './safeMode.mjs'
+import {centralSet,centralRemove,centralWriteError} from './centralWriteGate.mjs'
 
 export const API_BASE_STORAGE_KEY = 'ai-home.apiBaseOverride'
 // 显式选择「本机模式」的哨兵值。构建期 VITE_API_BASE_URL 会注入默认服务器地址，
@@ -30,21 +30,21 @@ export function setSessionToken(token) {
   // journal 禁写（rescan 82c0 P1-2 removeItem/凭证路）：恢复未
   // 完成期间会话 token 不落盘拼代，退回仅 Cookie 模式并明示。
   try {
-    if (typeof localStorage !== 'undefined' && ordinaryRestoreWriteError(localStorage)) {
+    if (typeof localStorage !== 'undefined' && centralWriteError(localStorage)) {
       recordUserNotice('上次恢复未完成，登录凭证未保存（仅 Cookie 会话），请先完成恢复', '存储落盘')
       return false
     }
-    if (token && typeof localStorage !== 'undefined') localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, String(token))
+    if (token && typeof localStorage !== 'undefined') centralSet(localStorage,SESSION_TOKEN_STORAGE_KEY, String(token))
     return true
   } catch { return false /* 存储不可用则退回仅 Cookie 模式 */ }
 }
 export function clearSessionToken() {
   try {
-    if (typeof localStorage !== 'undefined' && ordinaryRestoreWriteError(localStorage)) {
+    if (typeof localStorage !== 'undefined' && centralWriteError(localStorage)) {
       recordUserNotice('上次恢复未完成，登录凭证未清除，请先完成恢复后重新退出登录', '存储落盘')
       return false
     }
-    if (typeof localStorage !== 'undefined') localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY)
+    if (typeof localStorage !== 'undefined') centralRemove(localStorage,SESSION_TOKEN_STORAGE_KEY)
     return true
   } catch { return false }
 }

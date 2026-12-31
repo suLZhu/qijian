@@ -1,3 +1,4 @@
+export const NOTION_TOOL_NAMES:readonly string[]
 export const NOTION_MCP_URL: string
 export const isNotionReadTool: (name: string) => boolean
 export const isNotionWriteTool: (name: string) => boolean

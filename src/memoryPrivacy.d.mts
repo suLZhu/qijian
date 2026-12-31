@@ -8,4 +8,5 @@ export function allowsPrivateRecall(context:MemoryRecallContext|null|undefined,a
 export function isPrivateMemory(record:unknown):boolean
 export function hasPrivateMemorySource(record:unknown,conversations:readonly unknown[]|undefined):boolean
 export function memoryPrivacyLevel(record:unknown):MemoryPrivacyLevel|undefined
-export function canRecallMemory(record:unknown,assistantId?:string,context?:MemoryRecallContext|null,conversationId?:string):boolean
+
+export function resolveTurnPrivacy(input?:{assistantId?:string;conversationId?:string;history?:readonly RecallTurn[];text?:string;batch?:readonly {text?:string;intentSource?:string;status?:string;createdAt?:number}[];foregroundDirect?:boolean;protectedIntent?:boolean;userAuthored?:boolean;sessionStartedAt?:number;now?:number}):{protectedTurn:boolean;allowRecall:boolean}

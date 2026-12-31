@@ -1,4 +1,4 @@
-const CHANNEL='qijian-widget-realtime-v1'
+const CHANNEL='qijian-sandbox-v2'
 const FORBIDDEN=new Set(['__proto__','constructor','prototype'])
 const ACTION=/^[\p{L}\p{N}_:-]{1,48}$/u
 const KEY=/^[A-Za-z0-9_-]{1,40}$/
@@ -24,9 +24,9 @@ export function normalizeWidgetState(input){
 export function parseWidgetRealtimeMessage(event,source,token){
   const data=event?.data
   if(!source||event.source!==source||event.origin!=='null'||data?.channel!==CHANNEL||data.token!==token||
-    !['user_action','game_finished'].includes(data.kind)||typeof data.action!=='string'||!ACTION.test(data.action)||
+    data.kind!=='realtime'||!['user_action','game_finished'].includes(data.event)||typeof data.action!=='string'||!ACTION.test(data.action)||
     !Number.isSafeInteger(data.id)||data.id<1||!Number.isSafeInteger(data.clickId)||data.clickId<1)return null
-  try{return {kind:data.kind,id:data.id,clickId:data.clickId,action:data.action,state:normalizeWidgetState(data.state)}}catch{return null}
+  try{return {kind:data.event,id:data.id,clickId:data.clickId,action:data.action,state:normalizeWidgetState(data.state)}}catch{return null}
 }
 
 function commentOf(value){

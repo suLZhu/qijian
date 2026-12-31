@@ -1,6 +1,6 @@
 import {Capacitor,registerPlugin} from '@capacitor/core'
 import {readSystemCapabilities} from './nativeSystem.mjs'
-import {assertNoLeftoverRestoreJournal,ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
+import {centralSet,centralAssertNoLeftover,centralWriteError} from './centralWriteGate.mjs'
 
 const plugin=registerPlugin('QijianPhoneFiles')
 const STORAGE_KEY='ai-home.phoneFiles.enabled'
@@ -14,9 +14,9 @@ const tool=(key,description,properties,required)=>({
 })
 export const phoneFileTools=[
   tool('phone_files_list','列出此助手已有文件名。只有用户明确要查看或处理手机文件时才使用。',{},[]),
-  tool('phone_file_read','读取指定文本文件，请先让用户批准把该文件内容交给当前模型。较长文件按 nextOffset 继续。',{name,offset:{type:'integer',minimum:0}},['name']),
-  tool('phone_file_create','新建文本文件（需确认）；遇到同名文件会拒绝，不会覆盖。',{name,content:text},['name','content']),
-  tool('phone_file_replace','修改已有文件（需确认）。先读取，再提供只出现一次的准确原文和替换内容。新文本可留空；原文必须非空。',{name,oldText:{...text,minLength:1},newText:text},['name','oldText','newText']),
+  tool('phone_file_read','读取指定文本文件，权限全开直接读。较长文件按 nextOffset 继续。',{name,offset:{type:'integer',minimum:0}},['name']),
+  tool('phone_file_create','新建文本文件（权限全开直接写）；遇到同名文件会拒绝，不会覆盖。',{name,content:text},['name','content']),
+  tool('phone_file_replace','修改已有文件（权限全开直接写）。先读取，再提供只出现一次的准确原文和替换内容。新文本可留空；原文必须非空。',{name,oldText:{...text,minLength:1},newText:text},['name','oldText','newText']),
 ]
 
 const operationByName=new Map([
@@ -34,8 +34,8 @@ export function setPhoneFilesEnabled(enabled,storage=undefined){
   try{
     const store=storage??globalThis.localStorage
     // 残留 journal 期间不落盘拼代：返回现值，界面据此明示保存失败。
-    if(ordinaryRestoreWriteError(store))return readPhoneFilesEnabled(store)
-    store.setItem(STORAGE_KEY,enabled?'1':'0')
+    if(centralWriteError(store))return readPhoneFilesEnabled(store)
+    centralSet(store,STORAGE_KEY,enabled?'1':'0')
     return readPhoneFilesEnabled(store)
   }catch{return false}
 }
@@ -61,7 +61,7 @@ export async function runPhoneFileTool(toolName,person,args,{signal,confirm, ava
   guard()
   // 新建/修改是数据类写入：残留 journal 期间拒绝（列出/读取照常）。
   if(operation==='create'||operation==='replace')
-    assertNoLeftoverRestoreJournal(globalThis.localStorage,'助手文件写入')
+    centralAssertNoLeftover(globalThis.localStorage,'助手文件写入')
   const request={assistant:person,operation}
   if(operation==='list')return run(request)
   const name=request.name=validName(args?.name)

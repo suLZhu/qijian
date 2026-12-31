@@ -44,7 +44,7 @@ test('前情提要消息告诉模型覆盖了多少条、可以回顾原文', ()
   const text = buildSummarySystemMessage('摘要正文', 12)
   assert.match(text, /更早的 12 条对话未逐条发送/)
   assert.match(text, /摘要正文/)
-  assert.match(text, /conversation_search/)
+  assert.match(text, /memory_search/)
 })
 
 
@@ -65,7 +65,7 @@ test('当前聊天窗召回对空查询不返回内容', () => {
   assert.deepEqual(searchMessageList(messages(10), ''), [])
 })
 
-test('conversation_search 检索原始消息并隔离助手', () => {
+test('searchHistory 检索原始消息并隔离助手', () => {
   const conversations = {
     'assistant-yanweixi': [
       { id: 'c1', title: '桂花茶', messages: [

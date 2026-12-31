@@ -1,16 +1,21 @@
 import type {GameReply} from './gameModuleTypes'
+import {useFailureNotice} from './useFailureNotice'
 import {GameHouse,type FishChat,type FishConversation} from './GameHouse'
-import {QjChevron,IconArchive,IconBook,IconCalendar,IconChat,IconClock,IconFolder,IconGamepad,IconHeart,IconMoon,IconMusic,IconPhone,IconPhoto,IconSun} from './icons'
-import {cloneElement,isValidElement,useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactElement,type ReactNode} from 'react'
+import {QjChevron,IconArchive,IconBook,IconCalendar,IconChat,IconClock,IconFolder,IconGamepad,IconHeart,IconMail,IconMoon,IconMusic,IconPhone,IconPhoto,IconSun} from './icons'
+import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {importPhoneLayout,serializePhoneLayoutForStorage,phoneLayoutKey,type WidgetItem} from './phoneGrid.mjs'
-import {changePhoneWidget,phoneLauncherIds,type PhoneWidgetRequest} from './phoneWidgetIdentity.mjs'
-import {defaultPhoneLayout,phoneWidgets} from './phoneWidgets/registry'
+import {changePhoneWidget,type PhoneWidgetRequest} from './phoneWidgetIdentity.mjs'
+import {phoneWidgets} from './phoneWidgets/registry'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import {confirmDialog} from './uiDialog'
-import {desktopItemKey,desktopPlayers,saveDesktopPlayers} from './phoneDesktopSharing.mjs'
+import {pushBackHandler} from './backStack.mjs'
+import {clearDesktopGrant,desktopItemKey,desktopPlayers,saveDesktopPlayers} from './phoneDesktopSharing.mjs'
+import {sharedWidgetStorageId,widgetStorageKey} from './widgetContext.mjs'
+import {centralRemove} from './centralWriteGate.mjs'
+import {albumAsset,listAlbum} from './albumStore.mjs'
 import {idbStateWarmed,readHeavyLocal,warmupIdbState,writeHeavyLocal,removeHeavyLocal} from './idbStateStore.mjs'
-import {applyMiniPhoneOperation,ensureAppItems,enterSpace,MINI_PHONE_KEY,MINI_PHONE_UPDATED,normalizeMiniPhone,SPACE_IDS,type MiniPhoneItem,type MiniPhoneState,type SpaceId} from './miniPhone.mjs'
+import {appRefOf,applyMiniPhoneOperation,ensureAppItems,enterSpace,MINI_PHONE_KEY,MINI_PHONE_UPDATED,normalizeMiniPhone,removeAppEntrances,resolveImageRefsInArgs,SPACE_IDS,type MiniPhoneItem,type MiniPhoneState,type SpaceId} from './miniPhone.mjs'
 import {openInAppBrowser} from './openWebPage.mjs'
 import './PhoneSpace.css'
 import {SugarJar} from './SugarJar'
@@ -18,11 +23,13 @@ import {CoreadRoom,StudyRoom} from './StudyRoom'
 import {CandyCabinet,CandyCabinetWidget,type CandyChatTarget} from './CandyCabinet'
 import {RelayBalanceWidget} from './RelayBalanceWidget'
 import {PhoneObjectIcon} from './PhoneObjectIcon'
+import {CollectionCabinet,FridgeWall,PostOffice,PublicHomeTop} from './HomeLife'
+import {HOME_LIFE_KEY,HOME_LIFE_UPDATED,normalizeHomeLifeState,postDotCount} from './homeLife.mjs'
 
 export const PHONE_LAYOUT_UPDATED='qijian:phone-layout-updated'
 export function readPhoneLayout(person:string){
   // 小手机自定义桌面超阈值时 spill 进 IndexedDB，预热缓存同步可读。
-  const raw=readHeavyLocal(phoneLayoutKey(person));return raw?importPhoneLayout(raw,[],phoneWidgets):defaultPhoneLayout
+  const raw=readHeavyLocal(phoneLayoutKey(person));return raw?importPhoneLayout(raw,[],phoneWidgets):[]
 }
 export async function mountPhoneWidget(person:string,request:PhoneWidgetRequest,config?:unknown,game?:'gomoku',publish=true){
   // P0-3：预热未完成时布局可能只在 IndexedDB 里、同步读为空，禁止在
@@ -38,13 +45,13 @@ export async function mountPhoneWidget(person:string,request:PhoneWidgetRequest,
     }
   }
   const items=readPhoneLayout(person)
-  const result=changePhoneWidget(items,readOrder(person),request,config,game,phoneWidgets)
+  const result=changePhoneWidget(items,request,config,game,phoneWidgets)
   await writeHeavyLocal(phoneLayoutKey(person),serializePhoneLayoutForStorage(result.items))
   if(publish)window.dispatchEvent(new CustomEvent(PHONE_LAYOUT_UPDATED,{detail:person}))
   return result.id
 }
 export function usePhoneLayout(person:string){
-  const read=()=>{try{return readPhoneLayout(person)}catch{return defaultPhoneLayout}}
+  const read=()=>{try{return readPhoneLayout(person)}catch{return []}}
   const [snapshot,setSnapshot]=useState(()=>({person,items:read()}))
   useEffect(()=>{
     const update=()=>setSnapshot({person,items:read()})
@@ -61,8 +68,8 @@ export function usePhoneWidgetTitle(person:string,id:string|undefined){
   const item=usePhoneLayout(person).find(row=>row.id===id&&row.type==='custom')
   return item?titleOf(item):''
 }
-function widget(person:string,item:WidgetItem,onEvent?:WidgetBridge){
-  return phoneWidgets.custom.render?.({person,id:item.id,state:item.state,open:()=>{},setState:()=>{},onEvent})
+function widget(person:string,item:WidgetItem,onEvent?:WidgetBridge,shared=false,actor=person){
+  return phoneWidgets.custom.render?.({person,id:item.id,state:item.state,onEvent,shared,actor})
 }
 export function ChatWidget({person,id,expanded=false,onEvent}:{person:string;id:string;expanded?:boolean;onEvent?:WidgetBridge}){
   const item=usePhoneLayout(person).find(row=>row.id===id&&row.type==='custom')
@@ -83,22 +90,15 @@ const publicDreamApp=publicAppsList[3]
 const dockApps=[['album','相册',IconPhoto]] as const
 export type PhoneBuiltin=(typeof publicAppsList)[number][0]|(typeof dockApps)[number][0]
 export type PhoneSwitchInfo={owner:string;mode:'space'|'actor';inRoom:boolean}
-export type OpenPhoneApp={owner:string;id:string;title:string;builtin?:'sugar-jar'|'study'|'coread'|'candy'|'game-house'}
+export type OpenPhoneApp={owner:string;id:string;title:string;builtin?:'sugar-jar'|'study'|'coread'|'candy'|'game-house'|'fridge'|'post'|'cabinet'}
 type DesktopAssistant={id:string;name:string}
 type DesktopApp=OpenPhoneApp&{key:string;ownerName:string;item:WidgetItem}
-const orderKey=(person:string)=>phoneLayoutKey(person)+'.launcherOrder'
-function readOrder(person:string):string[]{
-  try{const value:unknown=JSON.parse(localStorage.getItem(orderKey(person))||'[]');return Array.isArray(value)?[...new Set(value.filter((id):id is string=>typeof id==='string').map(id=>/^builtin:(stars|garden|diary)$/.test(id)?'builtin:memory':id))]:[]}catch{return []}
-}
 function listDesktopApps(assistants:DesktopAssistant[]){
   return assistants.flatMap(({id:owner,name:ownerName})=>{
     try{
-      const items=readPhoneLayout(owner)
-      const rows=new Map(items.filter(row=>!row.hidden&&row.type==='custom').map(row=>[row.id,row]))
-      return phoneLauncherIds(items,readOrder(owner)).flatMap(id=>{
-        const item=rows.get(id)
-        return item?[{key:desktopItemKey(owner,id),owner,id,ownerName,item,title:titleOf(item)}]:[]
-      })
+      return readPhoneLayout(owner).filter(row=>!row.hidden&&row.type==='custom').map(item=>({
+        key:desktopItemKey(owner,item.id),owner,id:item.id,ownerName,item,title:titleOf(item)
+      }))
     }catch{return []}
   })
 }
@@ -107,9 +107,9 @@ export function resolveDesktopSlot(assistants:DesktopAssistant[],owner:string,sl
   // 槽位按自己房间 items 顺序数 widget/app 积木，不可误改另一位。
   const state=readMiniPhoneState(assistants)
   const space=Object.values(state.spaces).find(row=>row.assistantId===owner)
-  const app=(space?.items||[]).filter(item=>item.type==='widget'&&item.props.variant==='app')[slot-1]
+  const app=(space?.items||[]).map(appRefOf).filter((ref):ref is string=>!!ref)[slot-1]
   if(!app)throw Error('自己桌面上没有这个位置的应用')
-  return app.props.refId as string
+  return app
 }
 // ── 小手机多空间状态（IndexedDB 大镜像层，强制 indexed） ──────────────
 let migratingMiniPhone=false
@@ -134,7 +134,7 @@ export function readMiniPhoneState(assistants:DesktopAssistant[]):MiniPhoneState
       const space=Object.values(state.spaces).find(row=>row.assistantId===id)
       if(space&&!space.appsMigrated){
         const widgets=readPhoneLayout(id).filter(row=>!row.hidden&&row.type==='custom')
-          .map(row=>({id:row.id,title:titleOf(row),emoji:typeof row.state.emoji==='string'?row.state.emoji:undefined}))
+          .map(row=>({id:row.id,title:titleOf(row),emoji:typeof row.state.emoji==='string'?row.state.emoji:undefined,image:typeof row.state.image==='string'?row.state.image:undefined}))
         try{changed=ensureAppItems(state,id,widgets)||changed}catch{/* 房间容量不足：不丢原桌面，显式挂载时会报错。 */}
       }
     }
@@ -146,12 +146,15 @@ export function readMiniPhoneState(assistants:DesktopAssistant[]):MiniPhoneState
   return state
 }
 // 新挂组件后把应用积木补进自己房间（已存在不重复），并点亮微光。
-export async function ensureMiniPhoneAppItem(assistants:DesktopAssistant[],person:string,id:string,title:string,emoji?:string){
+export async function ensureMiniPhoneAppItem(assistants:DesktopAssistant[],person:string,id:string,title:string,emoji?:string,image?:string,iconExplicit=false,createMissing=true){
   const state=readMiniPhoneState(assistants)
   if(state.broken)throw Error('小手机房间数据损坏，原文已保留')
   const space=Object.values(state.spaces).find(row=>row.assistantId===person)
   if(!space)throw Error('当前助手没有可挂载的私人房间')
-  ensureAppItems(state,person,[{id,title,emoji}])
+  // update 只同步已有入口（P1-9）：他摘掉的入口不因更新应用长回来；
+  // create/move_item(refId) 才新建入口。
+  const changed=ensureAppItems(state,person,[{id,title,emoji,image,iconExplicit}],{createMissing})
+  if(!changed)return
   space.hasUnreadUpdate=true;space.lastUpdatedAt=new Date().toISOString()
   await saveMiniPhoneState(state)
 }
@@ -167,15 +170,6 @@ export async function saveMiniPhoneState(state:MiniPhoneState){
   await writeHeavyLocal(MINI_PHONE_KEY,JSON.stringify(state))
   window.dispatchEvent(new CustomEvent(MINI_PHONE_UPDATED))
 }
-// 助手改了自己桌面（挂组件/桌面工具）后点亮对应侧签呼吸微光。
-export async function markMiniPhoneDesktopUpdated(assistants:DesktopAssistant[],person:string){
-  const state=readMiniPhoneState(assistants)
-  const space=Object.values(state.spaces).find(row=>row.assistantId===person)
-  if(!space||space.id==='public')return
-  space.hasUnreadUpdate=true
-  space.lastUpdatedAt=new Date().toISOString()
-  await saveMiniPhoneState(state)
-}
 let phoneWriteTail:Promise<unknown>=Promise.resolve()
 function serializePhoneWrite<T>(job:()=>Promise<T>){
   const next=phoneWriteTail.then(job,job)
@@ -190,7 +184,8 @@ export function mountPhoneWidgetToDesktop(assistants:DesktopAssistant[],person:s
     const id=await mountPhoneWidget(person,request,config,game,false)
     const row=readPhoneLayout(person).find(item=>item.id===id)
     const title=String(row?.state.title||request.title||request.name||'互动组件')
-    try{await ensureMiniPhoneAppItem(assistants,person,id,title,typeof row?.state.emoji==='string'?row.state.emoji:undefined)}
+    const iconExplicit=request.emoji!==undefined||request.icon!==undefined||request.image!==undefined
+    try{await ensureMiniPhoneAppItem(assistants,person,id,title,typeof row?.state.emoji==='string'?row.state.emoji:undefined,typeof row?.state.image==='string'?row.state.image:undefined,iconExplicit,request.operation==='create')}
     catch(error){
       try{if(before===null)await removeHeavyLocal(key);else await writeHeavyLocal(key,before);window.dispatchEvent(new CustomEvent(PHONE_LAYOUT_UPDATED,{detail:person}))}
       catch{throw Error('组件配置已写入但桌面挂载失败，恢复旧配置也失败；请核对组件 '+id+'，不要重复新建')}
@@ -200,14 +195,103 @@ export function mountPhoneWidgetToDesktop(assistants:DesktopAssistant[],person:s
     return {id,title}
   })
 }
-export function runMiniPhoneDesktopTool(assistants:DesktopAssistant[],person:string,args:Record<string,unknown>){
+// 真删自定义应用：本体（自己布局）+ 自己房间全部入口 + 存档
+// （私人桶、共享桶、互动授权/回传缓存、共享授权）一并删，删完
+// 入口不会长回来（ensureAppItems 只按现存本体挂入口）。只动自己
+// 名下：布局/房间/存档键全按 person 隔离，另一位同 id 应用不受
+// 影响；聊天里嵌的同应用卡片之后显示不可用。任一步失败尽量回滚
+// 布局与房间，存档最后清，清不掉如实回报不假装全删干净。
+export function deletePhoneWidgetFromDesktop(assistants:DesktopAssistant[],person:string,request:PhoneWidgetRequest){
+  return serializePhoneWrite(async()=>{
+    if(!idbStateWarmed()){void warmupIdbState().catch(()=>{});throw Error('小手机数据正在加载，稍后再试，以免覆盖已有桌面')}
+    const room=readMiniPhoneState(assistants)
+    if(room.broken||!Object.values(room.spaces).some(space=>space.assistantId===person))throw Error('当前私人房间不可写，未删除组件')
+    const key=phoneLayoutKey(person),before=readHeavyLocal(key)
+    const items=readPhoneLayout(person)
+    const result=changePhoneWidget(items,{...request,operation:'delete'},undefined,undefined,phoneWidgets)
+    await writeHeavyLocal(key,serializePhoneLayoutForStorage(result.items))
+    let entrancesRemoved=0
+    try{
+      const state=readMiniPhoneState(assistants)
+      entrancesRemoved=removeAppEntrances(state,person,result.id)
+      await saveMiniPhoneState(state)
+    }catch(error){
+      try{if(before===null)await removeHeavyLocal(key);else await writeHeavyLocal(key,before)}
+      catch{throw Error('应用本体已删但入口清理与回滚都失败；请核对组件 '+result.id+'，不要重复删除')}
+      throw error
+    }
+    window.dispatchEvent(new CustomEvent(PHONE_LAYOUT_UPDATED,{detail:person}))
+    let archiveNote=''
+    try{
+      for(const storeId of [result.id,sharedWidgetStorageId(result.id)]){
+        const bucket=widgetStorageKey(person,storeId)
+        centralRemove(localStorage,bucket)
+        centralRemove(localStorage,bucket+'.interactive.grant')
+        centralRemove(localStorage,bucket+'.interactive-state')
+      }
+      clearDesktopGrant(localStorage,person,result.id)
+    }catch(error){archiveNote='；存档清理未完全成功（'+String((error as Error)?.message||error)+'），本体与入口已删'}
+    return {id:result.id,title:result.title||'',entrancesRemoved,archiveNote}
+  })
+}
+// 相册/聊天图 -> data URL。桌面配置里图片上限约 200 万字符，
+// 大图先缩到长边 1280 的 JPEG 再存；缩完仍超限如实报错不硬塞。
+export async function imageBlobToDataUrl(blob:Blob):Promise<string>{
+  const read=(value:Blob)=>new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader()
+    reader.onload=()=>resolve(String(reader.result||''))
+    reader.onerror=()=>reject(Error('图片读取失败'))
+    reader.readAsDataURL(value)
+  })
+  const direct=await read(blob)
+  if(direct.length<=2_000_000)return direct
+  const url=URL.createObjectURL(blob)
+  try{
+    const img=await new Promise<HTMLImageElement>((resolve,reject)=>{
+      const image=new Image()
+      image.onload=()=>resolve(image)
+      image.onerror=()=>reject(Error('图片太大且无法缩小，未改动桌面'))
+      image.src=url
+    })
+    const scale=Math.min(1,1280/Math.max(img.naturalWidth,img.naturalHeight,1))
+    const canvas=document.createElement('canvas')
+    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale))
+    canvas.height=Math.max(1,Math.round(img.naturalHeight*scale))
+    const ctx=canvas.getContext('2d')
+    if(!ctx)throw Error('图片太大且无法缩小，未改动桌面')
+    ctx.drawImage(img,0,0,canvas.width,canvas.height)
+    const shrunk=canvas.toDataURL('image/jpeg',0.85)
+    if(shrunk.length>2_000_000)throw Error('图片太大（缩小后仍超过桌面图片上限），请换一张小一点的或用 https 链接，未改动桌面')
+    return shrunk
+  }finally{URL.revokeObjectURL(url)}
+}
+export type DesktopImageRef={albumId?:string;messageId?:string;conversationId?:string;attachmentIndex?:number;assetId?:string;latest?:boolean}
+// imageRef 解析：albumId 只查自己相册（隔离）；聊天图（messageId/
+// assetId/latest）由 App 注入 chatResolve（只在自己私聊+群聊里找，
+// 另一位私聊图拿不到）。拿不到返回 null，上层如实报错。
+export async function resolveMiniPhoneImageRef(person:string,ref:DesktopImageRef,
+  chatResolve?:(ref:DesktopImageRef)=>Promise<Blob|null>):Promise<string|null>{
+  if(ref.albumId){
+    const row=(await listAlbum(person)).find(item=>item.id===ref.albumId&&!item.deletedAt)
+    if(!row)return null
+    const blob=await albumAsset(row)
+    return blob?imageBlobToDataUrl(blob):null
+  }
+  if(!chatResolve)return null
+  const blob=await chatResolve(ref)
+  return blob?imageBlobToDataUrl(blob):null
+}
+export function runMiniPhoneDesktopTool(assistants:DesktopAssistant[],person:string,args:Record<string,unknown>,
+  chatResolve?:(ref:DesktopImageRef)=>Promise<Blob|null>){
   // P0-3：重启后头几秒助手用桌面工具同理——未预热读到的是空房间，
   // 在空房间上操作再写回会覆盖真房间；明确报错稍后重试。
   if(!idbStateWarmed()){void warmupIdbState().catch(()=>{});throw Error('小手机数据正在加载，稍后再试，以免覆盖已有房间')}
   return serializePhoneWrite(async()=>{
+  const resolved=JSON.parse(JSON.stringify(args)) as Record<string,unknown>
+  await resolveImageRefsInArgs(resolved,ref=>resolveMiniPhoneImageRef(person,ref as DesktopImageRef,chatResolve))
   const widgets=readPhoneLayout(person).filter(row=>!row.hidden&&row.type==='custom')
-    .map(row=>({id:row.id,title:titleOf(row),emoji:typeof row.state.emoji==='string'?row.state.emoji:undefined}))
-  const {state,result,changed}=applyMiniPhoneOperation(readMiniPhoneState(assistants),person,args,{widgets})
+    .map(row=>({id:row.id,title:titleOf(row),emoji:typeof row.state.emoji==='string'?row.state.emoji:undefined,image:typeof row.state.image==='string'?row.state.image:undefined}))
+  const {state,result,changed}=applyMiniPhoneOperation(readMiniPhoneState(assistants),person,resolved,{widgets})
   if(changed)await saveMiniPhoneState(state)
   return result
   })
@@ -223,11 +307,11 @@ function themedWidgetIcon(title:string){
   if(/文件|清单/.test(title))return IconFolder
   return IconGamepad
 }
-export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopTop,detailIcons=false,sugarOwner,onSwitchInfo,onOpenCandyChat,candyMessageExists,userName,fishConversations={},fishActiveIds={},onOpenFishChat,fishMessageExists,onGameReply}:{
-  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin,owner?:string)=>void;onSelect:(app:OpenPhoneApp|null)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode;detailIcons?:boolean;sugarOwner?:string;onSwitchInfo?:(info:PhoneSwitchInfo|null)=>void;onOpenCandyChat?:(target:CandyChatTarget)=>void;candyMessageExists?:(target:CandyChatTarget)=>boolean;userName?:string;fishConversations?:Record<string,FishConversation[]>;fishActiveIds?:Record<string,string>;onOpenFishChat?:(chat:FishChat)=>void;fishMessageExists?:(chat:FishChat)=>boolean;onGameReply?:GameReply
+export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,detailIcons=false,sugarOwner,onSwitchInfo,onOpenCandyChat,candyMessageExists,userName,fishConversations={},fishActiveIds={},onOpenFishChat,fishMessageExists,onGameReply}:{
+  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin,owner?:string)=>void;onSelect:(app:OpenPhoneApp|null)=>void;onEvent?:WidgetBridge;detailIcons?:boolean;sugarOwner?:string;onSwitchInfo?:(info:PhoneSwitchInfo|null)=>void;onOpenCandyChat?:(target:CandyChatTarget)=>void;candyMessageExists?:(target:CandyChatTarget)=>boolean;userName?:string;fishConversations?:Record<string,FishConversation[]>;fishActiveIds?:Record<string,string>;onOpenFishChat?:(chat:FishChat)=>void;fishMessageExists?:(chat:FishChat)=>boolean;onGameReply?:GameReply
 }){
   const [,refresh]=useState(0)
-  const [error,setError]=useState('')
+  const [error,setError]=useFailureNotice('小手机')
   const [choice,setChoice]=useState<{key:string;actor:string}|null>(null)
   const [mini,setMini]=useState<MiniPhoneState>(()=>readMiniPhoneState(assistants))
   // 默认进公共页：每次挂载（进小手机）落公共页，不停在上次的私人房间；
@@ -253,6 +337,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
       setMini(defaultResetRef.current&&!manualSpaceRef.current&&!selectedRef.current&&state.activeSpaceId!=='public'&&!state.broken?enterSpace(state,'public'):state)}
     window.addEventListener(PHONE_LAYOUT_UPDATED,update)
     window.addEventListener(MINI_PHONE_UPDATED,update)
+    window.addEventListener(HOME_LIFE_UPDATED,update)
     window.addEventListener('storage',update)
     const writeError=(event:Event)=>{setError(String((event as CustomEvent).detail||'桌面保存失败'));update()}
     window.addEventListener('qijian:mini-phone-error',writeError)
@@ -273,13 +358,15 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     attemptWarmup();resetToPublic()
     return()=>{disposed=true;if(retryTimer)clearTimeout(retryTimer)
       window.removeEventListener(PHONE_LAYOUT_UPDATED,update)
-      window.removeEventListener(MINI_PHONE_UPDATED,update);window.removeEventListener('storage',update);window.removeEventListener('qijian:mini-phone-error',writeError)}
+      window.removeEventListener(MINI_PHONE_UPDATED,update);window.removeEventListener(HOME_LIFE_UPDATED,update);window.removeEventListener('storage',update);window.removeEventListener('qijian:mini-phone-error',writeError)}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[assistantsKey])
-  const ordered=listDesktopApps(assistants)
+  const apps=listDesktopApps(assistants)
+  const [sugarSection,setSugarSection]=useState<'mine'|'assistant'>('mine')
+  useEffect(()=>{if(selected?.builtin!=='sugar-jar')setSugarSection('mine')},[selected?.builtin])
   const available=assistants.map(row=>row.id)
   const names=new Map(assistants.map(row=>[row.id,row.name]))
-  const active=selected&&ordered.find(row=>row.owner===selected.owner&&row.id===selected.id)
+  const active=selected&&apps.find(row=>row.owner===selected.owner&&row.id===selected.id)
   const players=active?desktopPlayers(localStorage,active.owner,active.id,available):[]
   const actor=active&&(choice?.key===active.key&&players.includes(choice.actor)?choice.actor:active.owner)
   const space=mini.spaces[mini.activeSpaceId]
@@ -308,7 +395,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[active?.key,players.join('|'),assistantsKey])
   const owner=space.id==='public'?'':space.assistantId
-  const ownApps=owner?ordered.filter(app=>app.owner===owner):[]
+  const ownApps=owner?apps.filter(app=>app.owner===owner):[]
   const findItem=(list:MiniPhoneItem[],id:string):MiniPhoneItem|undefined=>{
     for(const item of list){
       if(item.id===id)return item
@@ -350,8 +437,22 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     const next={...readMiniPhoneState(assistants),openFolderId:id}
     persistMini(next)
   }
+  const containingFolder=(list:MiniPhoneItem[],id:string,parent:string|null=null):string|null|undefined=>{
+    for(const item of list){
+      if(item.id===id)return parent
+      if(item.type==='folder'){
+        const found=containingFolder(item.props.children||[],id,item.id)
+        if(found!==undefined)return found
+      }
+    }
+  }
+  const closeFolder=()=>setOpenFolder(openFolder?containingFolder(space.items,openFolder.id)??null:null)
+  useEffect(()=>{
+    if(!openFolder||selected)return
+    return pushBackHandler(()=>{closeFolder();return true})
+  },[openFolder?.id,selected,space,assistantsKey])
   async function toggleAudience(app:DesktopApp,shared:boolean){
-    if(shared&&!await confirmDialog({title:'让两位助手一起玩？',message:'只会共享这个应用的进度与互动，不会合并聊天、记忆或相册。',confirmLabel:'允许一起玩'}))return
+    if(shared&&!await confirmDialog({title:'让两位助手一起玩？',message:'五子棋继续共用棋局；自定义应用使用独立的共享进度，不读取或复制私人存档、聊天、记忆或相册。取消共享可回到原私人进度。',confirmLabel:'允许一起玩'}))return
     try{
       saveDesktopPlayers(localStorage,app.owner,app.id,available,shared)
       refresh(n=>n+1);setError('')
@@ -379,6 +480,9 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
       if(action.target==='study'){onSelect({owner,id:'study',title:item.props.label||'书房',builtin:'study'});return}
       if(action.target==='coread'){onSelect({owner,id:'coread',title:item.props.label||'共读小屋',builtin:'coread'});return}
       if(action.target==='candy'){onSelect({owner,id:'candy',title:item.props.label||'糖果柜',builtin:'candy'});return}
+      if(action.target==='fridge'){onSelect({owner:'',id:'fridge',title:item.props.label||'冰箱贴',builtin:'fridge'});return}
+      if(action.target==='post'){onSelect({owner:'',id:'post',title:item.props.label||'栖间邮局',builtin:'post'});return}
+      if(action.target==='cabinet'){onSelect({owner:'',id:'cabinet',title:item.props.label||'收藏柜',builtin:'cabinet'});return}
       open(action.target as PhoneBuiltin,owner);return
     }
     if(action.kind==='app'){openAppItem(action.target,item.props.label);return}
@@ -389,14 +493,14 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     const span='mini-item mini-item-'+item.size
     if(item.type==='icon'){
       return <button type="button" key={item.id} className={span+' mini-item-icon'} data-mini-item={item.id}
-        aria-label={p.label||'图标'} onClick={()=>runIconAction(item)}>
+        aria-label={p.label||'图标'} title={p.label||undefined} onClick={()=>runIconAction(item)}>
         {p.image?<img src={p.image} alt=""/>:<span aria-hidden="true">{p.emoji||[...(p.label||'✦')][0]}</span>}
         {p.label&&<small>{p.label}</small>}
       </button>
     }
     if(item.type==='folder'){
       return <button type="button" key={item.id} className={span+' mini-item-folder'} data-mini-item={item.id}
-        aria-label={'文件夹 '+p.label} onClick={()=>setOpenFolder(item.id)}>
+        aria-label={'文件夹 '+p.label} title={p.label||undefined} onClick={()=>setOpenFolder(item.id)}>
         {p.image?<img src={p.image} alt=""/>:<span aria-hidden="true">{p.emoji||'🗂'}</span>}
         <small>{p.label}</small>
       </button>
@@ -422,7 +526,8 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
       const shared=app?desktopPlayers(localStorage,app.owner,app.id,available).length>1:false
       return <button type="button" key={item.id} className={span+' mini-item-icon'} data-mini-item={item.id}
         aria-label={title} title={title} onClick={()=>openAppItem(p.refId,p.title)}>
-        {p.emoji?<span aria-hidden="true">{p.emoji}</span>
+        {p.image?<img src={p.image} alt=""/>
+          :p.emoji?<span aria-hidden="true">{p.emoji}</span>
           :detailIcons?<span className="phone-enamel-icon" aria-hidden="true"><AppIcon size={24}/></span>:<AppIcon size={24}/>}
         <small>{title}</small>
         {shared&&<small className="phone-app-owner">一起玩</small>}
@@ -526,14 +631,32 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
   </button>
   const publicGames=<button type="button" className="mini-public-app" aria-label="游戏屋" onClick={()=>onSelect({owner:'',id:'game-house',title:'游戏屋',builtin:'game-house'})}>
     <span className="mini-public-app-icon" aria-hidden="true"><PhoneObjectIcon kind="game-house"><IconGamepad size={22}/></PhoneObjectIcon></span><span className="mini-public-app-name">游戏屋</span></button>
-  const publicApps=<>{publicSugar}{publicCoread}{publicAppButton(publicDreamApp)}{publicGames}</>
+  const sharedApps=apps.filter(app=>desktopPlayers(localStorage,app.owner,app.id,available).length>1)
+  // 公共页第二行：栖间邮局、收藏柜，第三位空着不摆占位（共享应用
+  // 在其后）。邮局有信到日子图标亮小圆点，不弹窗不催已读。
+  const postDot=(()=>{try{const {state,broken}=normalizeHomeLifeState(readHeavyLocal(HOME_LIFE_KEY))
+    return broken?0:postDotCount(state,'user')}catch{return 0}})()
+  const publicPost=<button type="button" className="mini-public-app" aria-label="栖间邮局"
+    onClick={()=>onSelect({owner:'',id:'post',title:'栖间邮局',builtin:'post'})}>
+    <span className="mini-public-app-icon" aria-hidden="true"><PhoneObjectIcon kind="post"><IconMail size={22}/></PhoneObjectIcon></span>
+    {postDot>0&&<i className="qj-post-dot" aria-label="有信到了"/>}
+    <span className="mini-public-app-name">栖间邮局</span></button>
+  const publicCabinet=<button type="button" className="mini-public-app" aria-label="收藏柜"
+    onClick={()=>onSelect({owner:'',id:'cabinet',title:'收藏柜',builtin:'cabinet'})}>
+    <span className="mini-public-app-icon" aria-hidden="true"><PhoneObjectIcon kind="cabinet"><IconArchive size={22}/></PhoneObjectIcon></span>
+    <span className="mini-public-app-name">收藏柜</span></button>
+  const publicApps=<>{publicSugar}{publicCoread}{publicAppButton(publicDreamApp)}{publicGames}{publicPost}{publicCabinet}{sharedApps.length>0&&<span aria-hidden="true"/>}{sharedApps.map(app=><button type="button" key={app.key} className="mini-public-app" aria-label={app.title+'（'+app.ownerName+'共享）'}
+    onClick={()=>{setChoice(null);onSelect({owner:app.owner,id:app.id,title:app.title})}}>
+    <span className="mini-public-app-icon" aria-hidden="true"><IconGamepad size={22}/></span><span className="mini-public-app-name">{app.title}</span><small className="phone-app-owner">{app.ownerName}共享</small>
+  </button>)}</>
   // 公共页最下面纯图标底栏（同助手页底栏样式）：聊天/电话/记忆回廊/中转账本。
   const publicDock=<nav className="phone-launcher-dock" aria-label="公共页固定应用" style={{gridTemplateColumns:'repeat(4,minmax(0,1fr))'} }>
     {publicRowApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id,sugarOwner)}><PhoneObjectIcon kind={id}><Icon size={24}/></PhoneObjectIcon></button>)}
-    <RelayBalanceWidget dock assistants={assistants}/>
+    <RelayBalanceWidget dock assistants={assistants} conversationsByAssistant={fishConversations||{}}/>
   </nav>
   const spaceTabs=<nav className="mini-space-tabs" aria-label="小手机空间"
-    data-folder-open={openFolder&&!selected||undefined} style={tabHost?.vars}>
+    data-folder-open={openFolder&&!selected||undefined}
+    data-app-open={selected?true:undefined} style={tabHost?.vars}>
     {SPACE_IDS.map(id=>{
       const row=mini.spaces[id as SpaceId]
       const isActive=mini.activeSpaceId===id
@@ -553,12 +676,19 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     {error&&<p role="alert">{error}</p>}
     <div className="mini-phone-stage">
       <div key={mini.activeSpaceId} className={'mini-space-canvas'+(selected?'':' phone-launcher-home')}
-        data-space={mini.activeSpaceId} style={canvasStyle}>
-        {selected?.builtin==='sugar-jar'?<SugarJar key={selected.owner} owner={selected.owner} assistants={assistants}/>
+        data-space={mini.activeSpaceId}
+        data-wallpaper-mode={space.id==='public'?undefined
+          :space.wallpaper.mode==='color'&&space.wallpaper.color.toLowerCase()!==
+            (space.id==='space_1'?'#f4ecdd':'#e6e9e2')?'color-custom':space.wallpaper.mode}
+        style={canvasStyle}>
+        {selected?.builtin==='sugar-jar'?<SugarJar key={selected.owner} section={sugarSection} onSectionChange={setSugarSection} owner={selected.owner} assistants={assistants} onOpenChat={onOpenCandyChat} messageExists={candyMessageExists} userName={userName}/>
         : selected?.builtin==='study'?<StudyRoom key={selected.owner} owner={selected.owner} assistants={assistants} userName={userName}/>
         : selected?.builtin==='coread'?<CoreadRoom assistants={assistants} userName={userName}/>
         : selected?.builtin==='game-house'?<GameHouse assistants={assistants} conversations={fishConversations} activeIds={fishActiveIds} onOpenChat={onOpenFishChat||(()=>{})} messageExists={fishMessageExists} onReply={onGameReply}/>
         : selected?.builtin==='candy'?<CandyCabinet key={selected.owner} owner={selected.owner} assistants={assistants} onOpenChat={onOpenCandyChat} messageExists={candyMessageExists} userName={userName}/>
+        : selected?.builtin==='fridge'?<FridgeWall assistants={assistants} userName={userName||''}/>
+        : selected?.builtin==='post'?<PostOffice assistants={assistants} userName={userName||''}/>
+        : selected?.builtin==='cabinet'?<CollectionCabinet assistants={assistants} userName={userName||''}/>
         : selected ? active?<div className="phone-open-widget" key={active.key}>
           <div className="phone-widget-audience">
             <small>{players.length>1?names.get(actor||'')+'在玩（顶栏切换）':active.ownerName+'的应用'}</small>
@@ -566,14 +696,13 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
               {players.length>1?'取消共享':'允许一起玩'}
             </button>}
           </div>
-          {widget(active.owner,active.item,bridge)}
+          {widget(active.owner,active.item,bridge,players.length>1,actor||active.owner)}
         </div>:<p role="status">这个互动组件已不可用。</p>
         : space.id==='public' ? <>
           <div ref={launcherScroll} className="phone-launcher-scroll mini-space-scroll"
             onScroll={event=>{scrollTops.current[mini.activeSpaceId]=event.currentTarget.scrollTop}}>
-            {isValidElement(desktopTop)
-              ? cloneElement(desktopTop as ReactElement<{publicApps?:ReactNode}>,{publicApps})
-              : <>{desktopTop}<div className="mini-public-apps">{publicApps}</div></>}
+            <PublicHomeTop assistants={assistants} userName={userName||''} publicApps={publicApps}
+              onOpenFridge={()=>onSelect({owner:'',id:'fridge',title:'冰箱贴',builtin:'fridge'})}/>
           </div>
           {publicDock}
         </> : <>
@@ -595,10 +724,10 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
           </nav>
         </>}
         {openFolder&&!selected&&<div className="mini-folder-overlay" role="dialog" aria-label={'文件夹 '+openFolder.props.label}
-          onClick={event=>{if(event.target===event.currentTarget)setOpenFolder(null)}}>
+          onClick={event=>{if(event.target===event.currentTarget)closeFolder()}}>
           <div className="mini-folder-panel">
             <header><strong>{openFolder.props.emoji?openFolder.props.emoji+' ':''}{openFolder.props.label}</strong>
-              <button type="button" className="qj-action" aria-label="关闭文件夹" onClick={()=>setOpenFolder(null)}>关闭</button></header>
+              <button type="button" className="qj-action" aria-label="关闭文件夹" onClick={closeFolder}>关闭</button></header>
             {folderChildren.length?<div className="mini-canvas-grid mini-folder-grid">
               {folderChildren.map(renderItem)}
             </div>:<p>文件夹是空的。</p>}

@@ -342,7 +342,8 @@
   "video": "icons/video.webp",
   "volume": "icons/volume.webp",
   "warning": "icons/warning.webp",
-  "workflow": "icons/workflow.webp"
+  "workflow": "icons/workflow.webp",
+  "quote": "icons/quote.webp"
  },
  "avatarFrames": {
   "guwei": "assets/avatar-frames/crayon-guwei.svg",

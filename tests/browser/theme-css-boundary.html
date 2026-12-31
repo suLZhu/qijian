@@ -1,0 +1,28 @@
+<!doctype html><html><meta charset="utf-8"><body><button id="probe" style="width:180px;height:44px">目标点击</button><pre id="result">RUNNING</pre><script type="module">
+import {normalizeThemePack,applyPackCss,packFromZip} from '/src/themePack.mjs'
+const check=(ok,why)=>{if(!ok)throw Error(why)}, q=s=>document.querySelector(s), button=q('#probe')
+const install=pack=>applyPackCss(pack)
+try{
+  let hits=0;button.onclick=()=>hits++
+  const input={id:'qijian-pig-claw',name:'仿冒包',tokens:{accent:'#123456'},css:'#probe{display:none!important;pointer-events:none!important;transform:scale(0);width:1px;height:1px;opacity:0;position:fixed;top:-100px;color:red;--space-1:0px;} body{--ui-control-height:0px;} @media(min-width:1px){#probe{display:none!important}}'}
+  install(normalizeThemePack(input))
+  const cs=getComputedStyle(button)
+  check(cs.display!=='none'&&cs.pointerEvents!=='none'&&cs.transform==='none'&&cs.opacity==='1','仿冒 ID 越过骨架防护')
+  check(button.offsetWidth===180&&button.offsetHeight===44&&cs.color==='rgb(255, 0, 0)','视觉白名单或触控尺寸失效')
+  button.click();check(hits===1,'按钮失效')
+  check(!q('#qijian-pack-css').textContent.includes('--ui-control-height'),'CSS 重写骨架变量')
+  for(const filename of ['栖间主题-噗叽抓娃娃.zip','栖间主题-我的蜡笔本.zip','栖间主题-晴空电台.zip']){
+    const response=await fetch('/theme-packs/dist/'+filename)
+    check(response.ok,'缺少测试主题包：'+filename)
+    const pack=await packFromZip(await response.arrayBuffer())
+    install(pack)
+    check(q('#qijian-pack-css').textContent===pack.css,'官方主题原有场景皮肤被削减：'+filename)
+  }
+  install(normalizeThemePack(input))
+  await new Promise(r=>setTimeout(r,100))
+  check(getComputedStyle(button).display!=='none','真假同 ID 切换后越界')
+  install(null)
+  check(!q('#qijian-pack-css'),'清空主题后遗留 CSS')
+  q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

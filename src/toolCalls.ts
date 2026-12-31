@@ -10,7 +10,7 @@
 //      localStorage cache so cards survive a refresh before the server answers.
 import { useEffect, useState } from 'react'
 import { apiFetch } from './apiBase.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 
 export type ToolCallStatus = 'queued' | 'awaiting_confirmation' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'timed_out'
 export type ToolCallSource = 'mcp' | 'worldbook' | 'ledger' | 'workflow' | 'memory' | 'workspace' | 'widget' | 'web'
@@ -85,16 +85,24 @@ const LOCAL_TOOL_NAMES: Record<string, string> = {
   room_get_layout: '房间 · 读取布局',
   room_set_layout: '房间 · 设计场景',
   theme_pack_list: '美化包 · 列表',
-  theme_pack_apply: '美化包 · 暂存',
-  theme_pack_save: '美化包 · 保存并暂存',
+  theme_pack_apply: '美化包 · 应用',
+  theme_pack_save: '美化包 · 保存并应用',
+  builtin_game_start:'游戏屋 · 开局',builtin_game_status:'游戏屋 · 存档进度',public_calendar:'公共小日历',
   sugar_jar: '糖罐 · 代码收藏',
+  incoming_call: '通话 · 来电响铃',
+  schedule_incoming_call: '通话 · 定来电',
   phone_widget_mount: '小手机 · 挂载互动组件',
   mini_phone_desktop: '小手机 · 布置自己房间',
   chat_send_image: '聊天 · 生成图片',
   chat_send_voice: '聊天 · 发送语音',
-  workflow_create: '工作流 · 新建',
-  workflow_list: '工作流 · 查看',
-  workflow_manage: '工作流 · 管理',
+  life_workflow_list: '自主生活 · 看自己的工作流',
+  life_workflow_create: '自主生活 · 新建工作流',
+  life_workflow_update: '自主生活 · 改工作流',
+  life_workflow_delete: '自主生活 · 删工作流',
+  set_alarm: '自主生活 · 定闹钟',
+  followup_prefs: '自主生活 · 追问设置',
+  plan_note: '自主生活 · 计划便签',
+  send_group_message: '聊天 · 发群聊',
   web_search: '联网 · 搜索',
   qijian_capabilities: '栖间 · 能力清单',
   open_web_page: '联网 · 打开网页',
@@ -160,10 +168,10 @@ let persistTimer: ReturnType<typeof setTimeout> | undefined
 function persistCacheNow() {
   // 三窗口写闸（scan77 P1-3）：工具卡缓存进备份，恢复期间落盘会
   // 把恢复前记录拼进恢复结果；记录留内存，闸解除后下次事件再落。
-  try { if (ordinaryRestoreWriteError(localStorage)) return } catch { return }
+  try { if (centralWriteError(localStorage)) return } catch { return }
   try {
     const list = [...records.values()].sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)).slice(0, MAX_CACHE_RECORDS)
-    localStorage.setItem(CACHE_KEY, JSON.stringify(list))
+    centralSet(localStorage,CACHE_KEY, JSON.stringify(list))
   } catch { /* 存储满/隐私模式：缓存失败不影响聊天 */ }
 }
 function persistCache() {

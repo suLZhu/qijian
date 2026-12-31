@@ -2,13 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
 import {indexedDB} from 'fake-indexeddb'
-import {allowsPrivateRecall,canRecallMemory,createMemoryRecallContext,hasPrivateMemorySource,isPrivateMemory,memoryPrivacyLevel} from '../src/memoryPrivacy.mjs'
-import {selectMemoryRecall} from '../src/memoryRecall.mjs'
-import {rankMemoryRecords} from '../src/memoryPages.mjs'
-import {circleMemoryContext} from '../src/circleMemory.mjs'
-import {normalizeMemory,reviseMemory} from '../src/memorySchema.mjs'
+import {allowsPrivateRecall,createMemoryRecallContext,hasPrivateMemorySource,isPrivateMemory,memoryPrivacyLevel} from '../src/memoryPrivacy.mjs'
+import {blankMemoryState,appendRecord,searchRecords,surfaceRecords,migrateLegacyToCore} from '../src/memoryCore.mjs'
 import {initMemoryIndex,rebuildMemoryIndex,searchMemoryIndex} from '../src/memoryIndex.mjs'
-import {initMemoryStore,importMemoryRecords,SQLiteMemoryProvider} from '../src/server/agent/MemoryStore.mjs'
 import {prepareBackupStorage} from '../src/backupStorage.mjs'
 import {LEGACY_MEMORY_KEY} from '../src/memoryDatabase.mjs'
 import {localHandle} from '../src/localBackend.mjs'
@@ -51,43 +47,31 @@ test('私密门禁只接受同助手同窗口的一对一明确邀请或同场�
   assert(!allowsPrivateRecall({...current(),allowPrivate:true},A,C))
 })
 
-test('向量、日期、置顶、群聊和跨助手不会绕过私密等级',()=>{
-  const records=[ordinary,{...hidden,tier:'pinned',embedding:[1,2]},wrongOwner,conflicting]
-  const vector={vector:[1,2],cosine:()=>1,assistantId:A}
-  assert.deepEqual(selectMemoryRecall(records,marker,vector).hits.map(x=>x.record.id),[ordinary.id])
-  assert.deepEqual(rankMemoryRecords(records,marker,[1,2],()=>1,'',vector).map(x=>x.record.id),[ordinary.id])
-  assert(selectMemoryRecall(records,marker,{...vector,privacyContext:current()}).hits.some(x=>x.record.id===hidden.id))
-  assert.equal(canRecallMemory(hidden,A,current(),'wrong-window'),false)
-  assert.deepEqual(selectMemoryRecall(records,marker,{...vector,privacyContext:current(),sessionId:'another'}).hits.map(x=>x.record.id),[ordinary.id])
-  assert.equal(canRecallMemory(wrongOwner,A,current()),false)
-  assert.equal(canRecallMemory(conflicting,A,current()),false)
-  assert.match(circleMemoryContext(records,A,marker,{privacyContext:current()}),/ordinary-marker/)
-  assert.doesNotMatch(circleMemoryContext(records,A,marker,{privacyContext:current()}),/private-marker|foreign-marker/)
+test('core L3：群聊/未邀请不浮现不检索，迁移不降级',()=>{
+  let state=blankMemoryState()
+  state=appendRecord(state,{text:marker+' 普通约定',level:'L1'}).state
+  state=appendRecord(state,{text:marker+' 私密约定',level:'L3'}).state
+  const later=Date.now()+3*3600000
+  assert.deepEqual(surfaceRecords(state,{query:marker,allowL3:false,at:later}).surfaced.map(h=>h.text),[marker+' 普通约定'])
+  assert.equal(searchRecords(state,{query:marker,allowL3:false}).length,1)
+  assert.equal(searchRecords(state,{query:marker,allowL3:true}).length,2)
+  const migrated=migrateLegacyToCore({entries:[{...hidden},{...ordinary}]})
+  assert.equal(migrated.state.records.find(r=>r.legacyId===hidden.id).level,'L3')
+  assert.equal(memoryPrivacyLevel({privacy_level:'L2_personal'}),'L2_personal')
+  assert.equal(isPrivateMemory(hidden),true)
   assert.equal(isPrivateMemory(ordinary),false)
 })
 
-test('旧标签与来源保守识别，常规编辑与旧备份不能抹去标记',()=>{
-  assert.equal(memoryPrivacyLevel({privacy_level:'L2_personal'}),'L2_personal')
-  for(const value of [
-    {category:'intimate_boundary'}, {source:{privacy_level:L3}},
-    {privacyLevel:'L1_general',privacy_level:L3}, {history:[{state:{privacyLevel:L3}}]},
-  ])assert.equal(normalizeMemory({...ordinary,...value}).privacyLevel,L3)
-  const prior=normalizeMemory(hidden)
-  const edited=reviseMemory(prior,normalizeMemory({...ordinary,id:hidden.id}),'restore',new Date().toISOString())
-  assert.equal(edited.privacyLevel,L3)
-  assert.equal(isPrivateMemory(edited),true)
-})
-
-test('来源跨过私密原话即受限，跨模式备份不会丢掉等级',()=>{
+test('来源跨过私密原话即受限，跨模式备份折叠不丢等级',()=>{
   const chats=[{id:C,messages:[{id:'before'},{id:'secret',privacyLevel:L3},{id:'after'}]}]
   assert(hasPrivateMemorySource({source:{sessionId:C,startMessageId:'before',endMessageId:'after'}},chats))
   assert(hasPrivateMemorySource({sourceConversationId:C},chats))
   assert(!hasPrivateMemorySource({sourceConversationId:C,sourceMessageIds:['after']},chats))
-  const id='c18ed211-966a-42a6-975f-262325fe250b'
-  const item={...ordinary,id}
-  const local={[LEGACY_MEMORY_KEY]:JSON.stringify([{...item,privacyLevel:L3}])}
-  const result=prepareBackupStorage({data:{storageMode:'local',server:{memory:{[A]:[item]}}}},'memory',local,false)
-  assert.equal(result.server.memory[A][0].privacyLevel,L3)
+  const local={[LEGACY_MEMORY_KEY]:JSON.stringify([{...hidden}])}
+  const result=prepareBackupStorage({data:{storageMode:'server',server:{memory:{[A]:[{...ordinary}]}}}},'memory',local,true)
+  const rows=JSON.parse(result.local[LEGACY_MEMORY_KEY])
+  assert.equal(rows.find(r=>r.id===hidden.id).privacyLevel,L3)
+  assert.equal(result.server.memory,undefined)
 })
 
 test('服务器原话索引不暴露标记消息和有私密内容会话的标题',()=>{
@@ -105,26 +89,7 @@ test('服务器原话索引不暴露标记消息和有私密内容会话的标�
   }finally{db.close()}
 })
 
-test('SQLite 管理仍可备份和编辑私密记忆，工具检索从来不返回它',()=>{
-  const db=new DatabaseSync(':memory:')
-  try{
-    initMemoryStore(db)
-    const memory=SQLiteMemoryProvider(db)
-    const publicRow=memory.propose({...ordinary,createdBy:'user'}).record
-    const privateRow=memory.propose({...hidden,createdBy:'user',privacyLevel:undefined,privacy_level:L3}).record
-    assert.equal(privateRow.privacyLevel,L3)
-    assert.equal(memory.edit(privateRow.id,A,{title:'新的标题'}).privacyLevel,L3)
-    assert.equal(memory.list({person:A}).some(row=>row.privacyLevel===L3),true)
-    assert.deepEqual(memory.search({person:A,query:marker}).map(x=>x.id),[publicRow.id])
-    assert.equal(importMemoryRecords(db,A,[{...hidden,id:privateRow.id,privacyLevel:undefined}]).imported,1)
-    assert.equal(memory.get(privateRow.id).privacyLevel,L3)
-    assert.deepEqual(memory.search({person:A,query:marker}).map(x=>x.id),[publicRow.id])
-    assert.equal(memory.propose({...ordinary,privacyLevel:L3,createdBy:'user'}).duplicate,true)
-    assert.deepEqual(memory.search({person:A,query:marker}),[])
-  }finally{db.close()}
-})
-
-test('本地接口始终按助手存储元数据，普通 PATCH 不得降级，旧原话检索跳过标记行',async()=>{
+test('本地旧记忆路由已退役，原话检索跳过标记行',async()=>{
   const data=new Map()
   globalThis.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)}
   globalThis.indexedDB=indexedDB
@@ -132,13 +97,8 @@ test('本地接口始终按助手存储元数据，普通 PATCH 不得降级，�
     const response=await localHandle(path,{method,headers:{'Content-Type':'application/json'},body:input&&JSON.stringify(input)})
     return [response.status,await response.json()]
   }
-  const [status,{record}]=await req('/api/memory/records','POST',{...hidden,privacyLevel:undefined,privacy_level:L3})
-  assert.equal(status,201)
-  assert.equal(record.privacyLevel,L3)
-  const [,edited]=await req('/api/memory/records/'+record.id,'PATCH',{person:A,category:'其他',privacyLevel:'L1_general'})
-  assert.equal(edited.record.privacyLevel,L3)
-  const [,list]=await req('/api/memory/records?person='+A,'GET')
-  assert.equal(list.records[0].privacyLevel,L3)
+  const [status]=await req('/api/memory/records','POST',{...hidden})
+  assert.equal(status,404)
   data.set('ai-home.conversations',JSON.stringify({[A]:[{id:C,title:'不外带标题',messages:[
     {role:'user',content:'案例原话公有'},
     {role:'user',content:'案例原话隐藏',privacyLevel:L3},

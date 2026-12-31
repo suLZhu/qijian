@@ -13,7 +13,7 @@ import {WindowStampArt,stampDateCorners} from './WindowStampArt'
 import './WindowHome.css'
 import {ClawCabinet,type HomeSceneTheme} from './HomeThemeScenes'
 import {bootLog} from './bootLog.mjs'
-import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
+import {centralSet} from './centralWriteGate.mjs'
 
 type Session={id:string;title:string;at:string;lastChatAt:string;pinned:boolean;unread:boolean;excerpt?:string}
 type WindowInfo={
@@ -100,7 +100,7 @@ export function WindowHome({scrapbook=false,radio=false,gingerbread=false,sceneT
   const motifSnapshot=JSON.stringify(motifs)
   useEffect(()=>{
     if(motifSnapshot===JSON.stringify(savedMotifs))return
-    try{if(!ordinaryRestoreWriteError(localStorage))localStorage.setItem(WINDOW_STAMP_KEY,motifSnapshot)}catch{/* Motifs still work without access to persistence. */}
+    try{centralSet(localStorage,WINDOW_STAMP_KEY,motifSnapshot)}catch{/* Motifs still work without access to persistence. */}
     setSavedMotifs(motifs)
   },[motifSnapshot])
   const [panel,setPanel]=useState<{owner:string;kind:'options'|'archive'|'sessions'|'session';id?:string;direct?:boolean}|null>(null)
@@ -156,7 +156,7 @@ export function WindowHome({scrapbook=false,radio=false,gingerbread=false,sceneT
   const collect=(ids:string[],bonus:boolean)=>{
     const caught=[...new Set([...clawCaught,...ids])]
     setClawCaught(caught)
-    try{if(!ordinaryRestoreWriteError(localStorage))localStorage.setItem(CLAW_CAUGHT_KEY,JSON.stringify(caught))}catch{/* Still keep this visit's collection. */}
+    try{centralSet(localStorage,CLAW_CAUGHT_KEY,JSON.stringify(caught))}catch{/* Still keep this visit's collection. */}
     const owner=windows.find(item=>item.id===ids[0])
     setClawBonus(bonus&&ids.length>1)
     setClawNotice(bonus&&ids.length>1?'抓到你啦！他俩一起掉出来啦。':owner?'抓到'+owner.name+'啦！':'抓到了！')

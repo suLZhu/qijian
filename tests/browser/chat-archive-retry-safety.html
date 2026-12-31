@@ -1,0 +1,57 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><body><pre id="result">RUNNING</pre><script type="module">
+import {saveLargeChats,currentLargeChats,readCompleteLargeChats,frozenRecallVersion} from '/src/largeChatStore.mjs'
+import {backgroundHistoryIndex} from '/src/historyWorkerClient.mjs'
+import {blankMemoryState} from '/src/memoryCore.mjs'
+const out=document.querySelector('#result'),owner='assistant-yanweixi',sibling='assistant-yanshuo'
+const now=Date.now(),old=new Date(Date.UTC(new Date(now).getUTCFullYear(),new Date(now).getUTCMonth()-1,15)).toISOString(),recent=new Date(now-60000).toISOString()
+const msg=(id,at,content)=>({id,at,content,role:'user'})
+const check=(ok,why)=>{if(!ok)throw Error(why)}
+const run=async(query,refs,mutate)=>{
+ const oldPost=Worker.prototype.postMessage
+ let raced=false,error
+ Worker.prototype.postMessage=function(payload,...args){
+  if(!raced&&payload.command?.op==='prepare'&&payload.command?.scope.startsWith('__frozen_history__')){
+   raced=true;mutate().then(()=>oldPost.call(this,payload,...args),err=>{error=err;oldPost.call(this,payload,...args)})
+   return
+  }
+  return oldPost.call(this,payload,...args)
+ }
+ try{
+   const result=await backgroundHistoryIndex(owner,currentLargeChats().conversations[owner],[blankMemoryState()]).prepare(query,[],{now,timeZone:'Asia/Shanghai',excludeIds:new Set()},refs)
+   if(error)throw error
+   check(raced,'回归未触发并发写入')
+   return result
+ }finally{Worker.prototype.postMessage=oldPost}
+}
+try{
+ const conversations={
+  [owner]:[{id:'main',title:'旧窗',messages:[msg('old-number',old,'上个月说过的锁柜口令是793416。'),msg('retained-cold',old,'上个月说过的锁柜使用说明。'),msg('near',recent,'近期记录')]},{id:'another',title:'近期窗',messages:[msg('hot-secret',recent,'私人锚点557799')]}],
+  [sibling]:[{id:'other',title:'其他助手',messages:[msg('sibling-number',old,'锁柜口令是882211。')]}]
+ },active={[owner]:'main',[sibling]:'other'}
+ const real=Date.now.bind(Date);Date.now=()=>real()+10000
+ try{await saveLargeChats(conversations,active,{freeze:true})}finally{Date.now=real}
+ // Mirrored immutable cold directory, two distinct physical slots.
+ let row=currentLargeChats()
+ await saveLargeChats(row.conversations,row.activeConversationIds)
+ let version=frozenRecallVersion([owner])
+ const query='上个月说过的锁柜口令是什么？'
+ const result=await run(query,[{sessionId:'another',refId:'hot-secret'}],async()=>{
+   row=currentLargeChats()
+   const list=row.conversations[owner]
+   await saveLargeChats({...row.conversations,[owner]:[list[0],{...list[1],privacyLevel:'L3_intimate'}]},active)
+ })
+ check(version===frozenRecallVersion([owner]),'仅热会话改私密不应改变冷目录')
+ check(result.keyword.hits.some(h=>h.content.includes('793416')),'旧公开口令错误被丢弃')
+ check(!result.current[0]&&!JSON.stringify(result).includes('557799'),'热窗改私密后仍返回旧锚点')
+ const deleted=await run(query,[],async()=>{
+   const full=await readCompleteLargeChats()
+   const list=full.conversations[owner]
+   Date.now=()=>real()+10000
+   try{await saveLargeChats({...full.conversations,[owner]:list.map(c=>({...c,messages:c.messages.filter(m=>m.id!=='old-number')}))},active,{complete:true,freeze:true})}finally{Date.now=real}
+ })
+ check(version!==frozenRecallVersion([owner]),'冷原文已删除但冷目录身份未变')
+ check(deleted.keyword.hits.some(h=>h.content.includes('锁柜使用说明')),'其他冷原文未保留')
+ check(!JSON.stringify(deleted).includes('793416')&&!JSON.stringify(deleted).includes('882211'),'冷原文删除后旧临时索引复活或串助手')
+ out.textContent='PASS'
+}catch(e){out.textContent='FAIL '+(e.stack||e)}
+</script>

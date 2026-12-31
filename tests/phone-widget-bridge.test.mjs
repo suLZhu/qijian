@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {normalizeWidgetState,parseWidgetRealtimeMessage,normalizeWidgetCommand,runWidgetJob} from '../src/phoneWidgetBridge.mjs'
-import {chooseOfflineWhiteMove,gomokuBridgeState,gomokuWhiteCell,readGomokuBridgeState} from '../src/phoneWidgets/gomoku.mjs'
+import {gomokuBridgeState,gomokuWhiteCell,readGomokuBridgeState} from '../src/phoneWidgets/gomoku.mjs'
 
 test('sandbox 互动只接受当前 iframe、空源与本轮 capability，限制事件及纯数据',()=>{
   const source={},token='frame-token'
-  const payload={channel:'qijian-widget-realtime-v1',token,kind:'user_action',action:'落子',clickId:1,id:1,state:{cell:[4,6]}}
+  const payload={channel:'qijian-sandbox-v2',token,kind:'realtime',event:'user_action',action:'落子',clickId:1,id:1,state:{cell:[4,6]}}
   assert.deepEqual(parseWidgetRealtimeMessage({data:payload,origin:'null',source},source,token),{kind:'user_action',action:'落子',clickId:1,id:1,state:{cell:[4,6]}})
   assert.equal(parseWidgetRealtimeMessage({data:payload,origin:'https://else.invalid',source},source,token),null)
   assert.equal(parseWidgetRealtimeMessage({data:payload,origin:'null',source:{}},source,token),null)
@@ -27,8 +27,6 @@ test('仅白棋回合接受未占的棋位，伪造棋局与可执行指令拒�
   assert.equal(gomokuWhiteCell(game.moves,command),4)
   assert.equal(gomokuWhiteCell(game.moves,{...command,column:1}),null)
   assert.equal(gomokuWhiteCell(game.moves.slice(0,-1),command),null)
-  assert.equal(chooseOfflineWhiteMove(game.moves),4)
-  assert.equal(chooseOfflineWhiteMove(game.moves.slice(0,-1)),null)
   assert.equal(normalizeWidgetCommand({type:'gomoku_move',row:1.3,column:5},'gomoku'),null)
   assert.equal(normalizeWidgetCommand({type:'script',value:'console.log(1)'},'custom'),null)
   assert.equal(normalizeWidgetCommand({type:'widget_update',key:'constructor',value:'1'},'custom'),null)

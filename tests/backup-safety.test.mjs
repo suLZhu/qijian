@@ -37,9 +37,9 @@ function memoryStorage(seed = {}) {
 }
 function payloadFixture(marker) {
   const payload = makeBackupEnvelope('full', {
-    'ai-home.conversations': JSON.stringify({ a: [{ id: 'c-' + marker, messages: [] }] }),
-    'ai-home.messages': JSON.stringify({ ['c-' + marker]: [{ role: 'user', content: '聊天-' + marker }] }),
-    'ai-home.local.memoryRecords': JSON.stringify([{ id: 'm-' + marker, text: '记忆-' + marker }]),
+    'ai-home.conversations': JSON.stringify({ a: [{ id: 'c-' + marker, messages: [{id:'m-chat-'+marker,role:'user',content:'聊天-'+marker}] }] }),
+    'ai-home.messages': JSON.stringify({ a: [{id:'m-chat-'+marker,role:'user',content:'聊天-'+marker}] }),
+    'ai-home.local.memoryRecords': JSON.stringify([{ id: 'm-' + marker, person: 'assistant-yanweixi', text: '记忆-' + marker }]),
     'ai-home.vendors': JSON.stringify([{ id: 'v-' + marker }]),
     'ai-home.worldEntries': JSON.stringify([{ id: 'w-' + marker }]),
   }, {})
@@ -124,9 +124,11 @@ async function restoreBundleContent(content) {
   return { storage, bundle, merged }
 }
 function assertRestoredMarker(storage, marker) {
-  assert.equal(storage.getItem('ai-home.conversations'), JSON.stringify({ a: [{ id: 'c-' + marker, messages: [] }] }))
+  const list=JSON.parse(storage.getItem('ai-home.conversations')).a
+  assert.equal(list.find(c=>c.id==='c-'+marker)?.messages[0]?.content,'聊天-'+marker)
+  if(list.length>1)assert.ok(list.some(c=>c.id==='current'),'并集必须保住当前会话')
   assert.match(storage.getItem('ai-home.messages'), new RegExp('聊天-' + marker))
-  assert.match(storage.getItem('ai-home.local.memoryRecords'), new RegExp('记忆-' + marker))
+  assert.match(storage.getItem('ai-home.memoryCore.assistant-yanweixi') || '', new RegExp('记忆-' + marker))
 }
 
 test('新备份写入失败（空间不足）：超龄旧恢复点不被先删，仍能真恢复，原因明示', async t => {
@@ -216,7 +218,7 @@ test('每日增量成功不删最后一份完整恢复点，且只恢复本次�
   storage.setItem('qijian.backupPlan.v1', JSON.stringify(state))
   bridge._now = t1
   const changed = payloadFixture('old')
-  changed.data.local['ai-home.local.memoryRecords'] = JSON.stringify([{ id: 'm-new', text: '记忆-new' }])
+  changed.data.local['ai-home.local.memoryRecords'] = JSON.stringify([{ id: 'm-new', person: 'assistant-yanweixi', text: '记忆-new' }])
   const daily = await runBackupPlan({ ...deps, now: t1, build: async () => changed })
   assert.equal(daily.mode, 'daily')
   assert.deepEqual(daily.categories, ['memory'])
@@ -228,7 +230,7 @@ test('每日增量成功不删最后一份完整恢复点，且只恢复本次�
   assert.equal(bundleRestoreLabel(parseBundle(dailyContent).categories), '恢复本次变化')
   const { storage: restored, merged } = await restoreBundleContent(dailyContent)
   assert.equal(merged.data.local['ai-home.conversations'], undefined)
-  assert.match(restored.getItem('ai-home.local.memoryRecords'), /记忆-new/)
+  assert.match(restored.getItem('ai-home.memoryCore.assistant-yanweixi') || '', /记忆-new/)
   assert.equal(restored.getItem('ai-home.conversations'), '{"a":[{"id":"current","messages":[]}]}')
   // 每周束四类齐全，标签才是「全部」，且仍能真恢复整份。
   const weeklyContent = await bridge.diskContent(weeklyName)
@@ -252,14 +254,14 @@ test('同名不覆盖：已有恢复点同名时新份改名保存，旧内容�
   assertRestoredMarker((await restoreBundleContent(await bridge.diskContent(result.saved[0]))).storage, 'new')
 })
 
-test('保留清理 protect：超龄+超上限也不删受保护的恢复点', () => {
+test('保留清理 protect：超龄也不删受保护的恢复点，没超龄不删', () => {
   const now = Date.parse('2026-12-16T09:00:00')
   const files = [
     { name: '栖间-自动备份-每周-2026-10-01-090000.json', modifiedAt: now - 76 * DAY, size: 900 },
     { name: '栖间-自动备份-每日-2026-12-15-090000.json', modifiedAt: now - DAY, size: 900 },
   ]
-  const plan = retentionPrunePlan(files, { now, maxTotalBytes: 500, protect: [files[0].name] })
-  assert.deepEqual(plan, [files[1].name])
+  const plan = retentionPrunePlan(files, { now, protect: [files[0].name] })
+  assert.deepEqual(plan, [], '受保护的超龄周份保留，昨天的每日没超龄')
 })
 
 test('存量旧自动快照仍能真恢复（调度器退役不丢历史文件）', async t => {
@@ -282,7 +284,7 @@ test('诊断原始查询与片段不进常规备份，正常聊天记忆不受�
   const storage = memoryStorage({
     'ai-home.conversations': '{"a":[{"id":"c1","messages":[]}]}',
     'ai-home.messages': '{"c1":[{"role":"user","content":"你好"}]}',
-    'ai-home.local.memoryRecords': '[{"id":"m1","text":"正常记忆"}]',
+    'ai-home.memoryCore.assistant-yanweixi': '{"records":[{"id":"m1","text":"正常记忆"}]}',
     'ai-home.memoryDebug.v1.assistant-a': JSON.stringify([{ query: '原始查询', layers: [{ name: '召回', text: '记忆片段' }] }]),
     'ai-home.requestDiag.v1': '[{"messages":[{"content":"原始请求"}]}]',
     'ai-home.toolDebug.v1': '[{"raw":"工具原始返回"}]',
@@ -292,8 +294,8 @@ test('诊断原始查询与片段不进常规备份，正常聊天记忆不受�
   const full = collectBackupLocal(storage, 'full')
   for (const key of Object.keys(full)) assert.ok(!/memoryDebug|requestDiag|toolDebug|genDebug|bootDiag/.test(key), key)
   assert.equal(full['ai-home.conversations'], '{"a":[{"id":"c1","messages":[]}]}')
-  assert.match(full['ai-home.local.memoryRecords'], /正常记忆/)
-  assert.deepEqual(Object.keys(collectBackupLocal(storage, 'memory')), ['ai-home.local.memoryRecords'])
+  assert.match(full['ai-home.memoryCore.assistant-yanweixi'], /正常记忆/)
+  assert.deepEqual(Object.keys(collectBackupLocal(storage, 'memory')), ['ai-home.memoryCore.assistant-yanweixi'])
   // 上游 payload 混入诊断键时，分类切分也剥掉；老备份恢复同样不带回。
   const payload = payloadFixture('x')
   payload.data.local['ai-home.memoryDebug.v1.assistant-a'] = '[{"query":"原始查询"}]'
@@ -314,7 +316,7 @@ test('备份中心每日行文案：恢复本次变化，不冒充完整恢复�
   const source = await readFile(new URL('../src/BackupCenter.tsx', import.meta.url), 'utf8')
   assert.match(source, /恢复本次变化（仅本行有变化的分类，其他保持现状）/)
   assert.match(source, /不是完整恢复/)
-  assert.match(source, /bundleRestoreLabel\(entry\.categories\)/)
+  assert.match(source, /bundleRestoreLabel\(entry\.categories, entry\.slim\)/)
   assert.ok(!source.includes("label: '全部（本行分类）'"))
   assert.ok(!source.includes("label: '全部（束内分类）'"))
 })
@@ -411,7 +413,7 @@ test('坏的更新全量不能挤掉旧的好全量：每日增量轮换只认�
   storage.setItem('qijian.backupPlan.v1', JSON.stringify(state))
   bridge._now = t1
   const changed = payloadFixture('old')
-  changed.data.local['ai-home.local.memoryRecords'] = JSON.stringify([{ id: 'm-new', text: '记忆-new' }])
+  changed.data.local['ai-home.local.memoryRecords'] = JSON.stringify([{ id: 'm-new', person: 'assistant-yanweixi', text: '记忆-new' }])
   const daily = await runBackupPlan({ ...deps, now: t1, build: async () => changed })
   assert.equal(daily.mode, 'daily')
   assert.ok(!daily.pruned.includes(goodName), '旧的好全量不能被轮换删掉')
@@ -511,7 +513,7 @@ test('无清单旧全量不挤掉已验证全量：每日轮换两者都留、�
   storage.setItem('qijian.backupPlan.v1', JSON.stringify(state))
   bridge._now = t1
   const changed = payloadFixture('good')
-  changed.data.local['ai-home.local.memoryRecords'] = JSON.stringify([{ id: 'm-new', text: '记忆-new' }])
+  changed.data.local['ai-home.local.memoryRecords'] = JSON.stringify([{ id: 'm-new', person: 'assistant-yanweixi', text: '记忆-new' }])
   const daily = await runBackupPlan({ ...deps, now: t1, build: async () => changed })
   assert.equal(daily.mode, 'daily')
   assert.ok(!daily.pruned.includes(goodName), '不能因无清单份把已验证全量轮换掉')
@@ -580,7 +582,7 @@ test('34 写入失败只腾过期每日增量重试，完整恢复点不动，�
     people: ['a'], storage, ...bridge, now: t0 + DAY, forceMode: 'weekly',
     save: () => ({ ok: false, error: '空间不足' }), build: async () => payloadFixture('y'),
   }).catch(e => e)
-  assert.match(failed.message, /备份写入失败（新份约 .+，本机备份共 .+，清理目标约 500\.0MB（只作清理目标、不拦写入）。*）：空间不足/)
+  assert.match(failed.message, /备份写入失败（新份约 .+，本机备份共 .+.*）：空间不足/)
   assert.ok(bridge.names().includes(weeklyName), '失败也不删完整恢复点')
 })
 

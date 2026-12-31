@@ -7,7 +7,6 @@ export declare function localHandle(path: string, init?: RequestInit): Promise<R
 
 // 启动预热：把 IndexedDB 中的附件字节换成本会话有效的 blob: objectURL。
 // 失败静默（图片按既有逻辑显示失效占位），不阻塞渲染。
-export declare function warmupLocalAttachments(): Promise<void>
 export declare function ensureLocalAttachment(id: string): Promise<string>
 
 // assetUrl() 在本地模式下用它把 /api/attachments/<id> 稳定引用换成
@@ -20,3 +19,5 @@ export function applyLocalAttachments(records: BackupAttachment[], options?: {pr
 export function rollbackLocalAttachments(previous: Array<{id:string;value:BackupAttachment|null}>, options?: {restoreBypass?: boolean}): Promise<void>
 export function localAttachmentsFingerprint(): Promise<string>
 export function localKeyShapeValidator(key: string, sample?: unknown): ((value: unknown) => boolean) | undefined
+
+export function listLocalAttachmentDescriptors(ids?: Set<string>): Promise<Array<{ id: string; name: string; mime: string; stamp: string; size: number }>>

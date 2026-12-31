@@ -3,7 +3,7 @@
 import {buildTimeContext} from './timeContext.mjs'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
 import {asksForOlderChat} from './contextCompression.mjs'
-import {memoryHistoryAllowed} from './memoryContinuity.mjs'
+import {coreHistoryAllowed} from './memoryCore.mjs'
 import {asksExplicitRecall,stripRecallCues} from './explicitRecall.mjs'
 import {parseRecallTimeRange} from './historyIndex.mjs'
 
@@ -55,15 +55,15 @@ export function recurringTopicHooks(query){
   return [...result]
 }
 
-export async function findOldChatHook(conversations,query,ledger,{sessionId='',now=Date.now(),timeZone,signal,deadlineMs=800,excludeIds}={}){
+export async function findOldChatHook(conversations,query,coreState,{sessionId='',now=Date.now(),timeZone,signal,deadlineMs=800,excludeIds}={}){
   const hooks=recurringTopicHooks(query)
-  if(!hooks.length||!Array.isArray(ledger)||signal?.aborted)return ''
+  if(!hooks.length||signal?.aborted)return ''
   const explicit=asksExplicitRecall(query)
   const range=parseRecallTimeRange(query,now,timeZone)
   const requireOld=!explicit&&!asksForOlderChat(query)&&!retrospective.test(query)
   const deadline=performance.now()+deadlineMs
-  const known=ledger.filter(row=>row.life?.v===1)
-  const sourceIds=new Set(known.flatMap(row=>(row.life?.points||[]).map(p=>JSON.stringify([p.sessionId,p.messageId]))))
+  const known=(coreState?.records||[]).filter(row=>row.recordState==='current')
+  const sourceIds=new Set(known.flatMap(row=>[row.anchor?.messageId].filter(Boolean).map(id=>JSON.stringify([row.anchor?.sessionId,id]))))
   // Use the same scoped history protection as private chat; check only scored
   // candidates against the ledger, not every message in the conversation.
   const filtered=conversations.filter(c=>c?.id&&c.id!==sessionId&&!isPrivateMemory(c)&&Array.isArray(c.messages)) // 含归档窗、不设窗数上限
@@ -82,7 +82,7 @@ export async function findOldChatHook(conversations,query,ledger,{sessionId='',n
       const matched=hooks.filter(hook=>normalized.includes(hook))
       const score=matched.reduce((max,x)=>Math.max(max,x.length),0)
       if(score<(explicit?2:3)||(best&&(score<best.score||score===best.score&&at<=best.at)))continue
-      if(sourceIds.has(JSON.stringify([window.id,message.id]))||!memoryHistoryAllowed(message,window.id,ledger))continue
+      if(sourceIds.has(JSON.stringify([window.id,message.id]))||!coreHistoryAllowed(coreState,message))continue
       best={at,score,text:raw.slice(0,145)}
     }
   }

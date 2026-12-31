@@ -1,9 +1,10 @@
 import {friendlyHttpError,readHttpErrorDetail} from './chatHttpError.mjs'
-import { modelListUrl, orderedKeys } from './vendors.mjs'
+import { modelListUrl, orderedKeys, providerProtocolOf, isRetryableKeyStatus, vendorAllowsFunction } from './vendors.mjs'
+import { specForModel } from './modelSpecs.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
 import { readAssistantVoiceId,writeAssistantVoiceId } from './assistantVoice.mjs'
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
 import { runWithPipelineTimeout } from './chatSendState.mjs'
+import {centralSet,centralRemove,centralAssertNoLeftover} from './centralWriteGate.mjs'
 
 export const SPEECH_SETTINGS_KEY = 'ai-home.media.audio'
 export const ELEVENLABS_KEY = 'ai-home.speech.elevenlabs-key'
@@ -111,20 +112,20 @@ export function readElevenLabsKey(storage = globalThis.localStorage) {
 }
 
 export function saveSpeechSettings(settings, {elevenLabsApiKey,storage=globalThis.localStorage} = {}) {
-  assertNoLeftoverRestoreJournal(storage,'语音设置保存')
+  centralAssertNoLeftover(storage,'语音设置保存')
   const normalized = normalizeSpeechSettings(settings)
   const previous = storage.getItem(SPEECH_SETTINGS_KEY)
-  storage.setItem(SPEECH_SETTINGS_KEY,JSON.stringify(normalized))
+  centralSet(storage,SPEECH_SETTINGS_KEY,JSON.stringify(normalized))
   try {
     if (elevenLabsApiKey !== undefined) {
       const key=trimmed(elevenLabsApiKey)
-      if(key) storage.setItem(ELEVENLABS_KEY,key)
-      else storage.removeItem(ELEVENLABS_KEY)
+      if(key) centralSet(storage,ELEVENLABS_KEY,key)
+      else centralRemove(storage,ELEVENLABS_KEY)
     }
   } catch (error) {
     try {
-      if (previous===null) storage.removeItem(SPEECH_SETTINGS_KEY)
-      else storage.setItem(SPEECH_SETTINGS_KEY,previous)
+      if (previous===null) centralRemove(storage,SPEECH_SETTINGS_KEY,{bypass:'rollback'})
+      else centralSet(storage,SPEECH_SETTINGS_KEY,previous,{bypass:'rollback'})
     } catch { /* Report the original storage failure. */ }
     throw error
   }
@@ -144,13 +145,13 @@ export function readAssistantSpeechSettings(assistantId,storage=globalThis.local
 }
 
 export function setAssistantSpeechVoice(assistantId,voiceId,storage=globalThis.localStorage) {
-  assertNoLeftoverRestoreJournal(storage,'助手音色保存')
+  centralAssertNoLeftover(storage,'助手音色保存')
   const {settings,scoped}=readAssistantSpeechSettings(assistantId,storage)
   if(!scoped){
     writeAssistantVoiceId(assistantId,voiceId,storage)
     return
   }
-  storage.setItem(assistantKey(assistantId),JSON.stringify(normalizeSpeechSettings({...settings,profileVoiceId:voiceId})))
+  centralSet(storage,assistantKey(assistantId),JSON.stringify(normalizeSpeechSettings({...settings,profileVoiceId:voiceId})))
 }
 
 export function normalizeSpeechEndpoint(raw,allowPublicHttp=false) {
@@ -189,19 +190,19 @@ export function saveAssistantSpeechSettings(assistantId,settings,{apiKey,storage
   if(!assistantId)return saveSpeechSettings(settings,{elevenLabsApiKey:apiKey,storage})
   // journal 禁写（rescan 82c0 P1-2 同类全扫）：助手语音配置与
   // 独立密钥写/删恢复未完成不落盘拼代（此前只有全局路有守卫）。
-  assertNoLeftoverRestoreJournal(storage,'助手语音设置保存')
+  centralAssertNoLeftover(storage,'助手语音设置保存')
   const normalized=normalizeSpeechSettings({...settings,source:settings.source || (settings.provider==='elevenlabs'?'independent':'vendor')})
   const slot=assistantKey(assistantId)
   const previous=storage.getItem(slot)
-  storage.setItem(slot,JSON.stringify(normalized))
+  centralSet(storage,slot,JSON.stringify(normalized))
   try {
     if(apiKey!==undefined&&normalized.source==='independent'){
       const binding=independentBinding(normalized),value=trimmed(apiKey)
-      if(binding&&value)storage.setItem(secretKey(assistantId),JSON.stringify({binding,value}))
-      else storage.removeItem(secretKey(assistantId))
+      if(binding&&value)centralSet(storage,secretKey(assistantId),JSON.stringify({binding,value}))
+      else centralRemove(storage,secretKey(assistantId))
     }
   }catch(error){
-    try{if(previous===null)storage.removeItem(slot);else storage.setItem(slot,previous)}catch{ /* Keep the original error. */ }
+    try{if(previous===null)centralRemove(storage,slot,{bypass:'rollback'});else centralSet(storage,slot,previous,{bypass:'rollback'})}catch{ /* Keep the original error. */ }
     throw error
   }
   return normalized
@@ -248,39 +249,96 @@ function compatibleVoice(config,vendor){
   return /^voice_[A-Za-z0-9_-]+$/u.test(value)&&/^https:\/\/api\.openai\.com(?:[:/]|$)/iu.test(vendor.endpoint)?{id:value}:value
 }
 
-async function postCompatibleSpeech({vendor,config,text,signal,fetchImpl}) {
+async function postCompatibleSpeech({vendor,config,text,signal,fetchImpl,onAttempt}) {
   if (!vendor || !trimmed(config?.model)) throw new Error('请选择语音接口并填写模型')
   const endpoint=normalizeSpeechEndpoint(vendor.endpoint,config.source!=='independent')
   if(!endpoint) throw new Error('请填写有效的语音 Base URL')
   const base = (config.source==='independent'||endpoint==='https://api.deepinfra.com/v1/openai')?new URL(endpoint+'/'):new URL('./',modelListUrl({ ...vendor, endpoint, modelsPath: '' }))
   const url = new URL(config.path || 'audio/speech', base)
   if (url.protocol!==base.protocol || url.origin !== base.origin || url.username || url.password) throw new Error('接口路径必须属于所选供应商')
-  const key = orderedKeys(vendor.keys).find(item => item.value)?.value
-  if (!key || /[\r\n]/u.test(key)) throw new Error('请填写有效的语音 API Key')
+  // 多 Key 统一顺序（并12）：备用先用、主号兜底，额度/鉴权/限流换下一把。
+  const keys=[...new Set(orderedKeys(vendor.keys).map(item=>item.value).filter(value=>value&&!/[\r\n]/u.test(value)))]
+  if (!keys.length) throw new Error('请填写有效的语音 API Key')
   const speed=config.speed??1
-  const response = await fetchImpl(url.href, {
-    method: 'POST', redirect:'error',headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model:config.model.trim(), input:text, voice:compatibleVoice(config,vendor),...(url.hostname==='api.groq.com'?{response_format:'wav'}:speed!==1?{speed}:{}) }), signal,
-  })
-  if (!response.ok) throw new Error(friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:'语音接口',includeHint:false}))
-  const audio = await response.blob()
-  if (!audio.size) throw new Error('语音接口没有返回音频')
-  return audio
+  let lastError=null
+  // 真发出请求前回调来源（账侧复扫 P1-5）：失败入账靠它；配置
+  // 校验没过不回调、不虚记。多 Key 中间尝试只记一笔（P2 不追）。
+  try{onAttempt?.({model:config.model.trim(),vendorId:vendor.id,vendor:vendor.name||vendor.id,
+    sourceType:config.source==='independent'?'independent':'vendor',endpoint:vendor.endpoint||''})}catch{/* 记账回调不挡合成 */}
+  for(let i=0;i<keys.length;i++){
+    let response
+    try{
+      response = await fetchImpl(url.href, {
+        method: 'POST', redirect:'error',headers: { Authorization: 'Bearer ' + keys[i], 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model:config.model.trim(), input:text, voice:compatibleVoice(config,vendor),...(url.hostname==='api.groq.com'?{response_format:'wav'}:speed!==1?{speed}:{}) }), signal,
+      })
+    }catch(error){
+      if(signal?.aborted)throw error
+      lastError=error
+      if(i+1<keys.length)continue
+      throw error
+    }
+    if (!response.ok) {
+      const detail=await readHttpErrorDetail(response)
+      lastError=new Error(friendlyHttpError(response.status,detail,{label:'语音接口',includeHint:false}))
+      if(i+1<keys.length&&isRetryableKeyStatus(response.status))continue
+      throw lastError
+    }
+    const audio = await response.blob()
+    if (!audio.size) throw new Error('语音接口没有返回音频')
+    return audio
+  }
+  throw lastError||new Error('语音接口请求失败')
+}
+
+// 语音模型下拉口径（并15，照生图筛）：已勾选、没隐藏、不是绘图/嵌入，
+// 有明确语音命名的只列那些；原生 Claude/Gemini 协议供应商不进语音。
+export function speechVendorUsable(vendor){
+  if(!vendorAllowsFunction(vendor)||vendor.subscription||vendor.subscriptionAccountId||vendor.subscriptionChannel)return false
+  const protocol=providerProtocolOf(vendor)
+  return protocol!=='anthropic'&&protocol!=='gemini'
+}
+const SPEECH_MODEL_RE=/tts|speech|voice|audio|cosyvoice|fish[-_ ]?speech|eleven|orpheus|kokoro|edge[-_ ]?tts/i
+export function speechModelOptions(vendor){
+  if(!speechVendorUsable(vendor))return []
+  const picked=(vendor.models||[]).filter(model=>model.selected&&!model.hidden
+    &&specForModel(vendor,model.id).type==='chat')
+  const named=picked.filter(model=>SPEECH_MODEL_RE.test(model.id))
+  return (named.length?named:picked).map(model=>({value:model.id,label:model.name&&model.name!==model.id?model.name+' · '+model.id:model.id}))
+}
+// 语音模型阻断原因（复扫 P1-4）：合成前真查隐藏/删除/取消勾选，
+// 明说原因不照发。目录整个为空的老手填配置保留（没目录可删）。
+export function speechModelBlockReason(vendor, modelId) {
+  const models = Array.isArray(vendor?.models) ? vendor.models : []
+  const entry = models.find(model => model?.id === modelId)
+  if (!entry) return models.length ? '语音模型「' + modelId + '」已被删除，请在语音设置里重新选' : ''
+  if (entry.hidden === true) return '语音模型「' + modelId + '」已隐藏，请在语音设置里重新选'
+  if (entry.selected !== true) return '语音模型「' + modelId + '」已取消勾选，请在语音设置里重新选'
+  return ''
+}
+// 语音工具真配好才挂（补25，照生图口径）：没配不宣称可用。
+export function hasConfiguredSpeech(assistantId,vendors=[],storage=globalThis.localStorage){
+  try{
+    const {settings:config}=readAssistantSpeechSettings(assistantId,storage)
+    if(config.provider==='elevenlabs'){
+      const key=readAssistantSpeechKey(assistantId,config,storage)
+      const voice=config.profileVoiceId||config.elevenLabs.voiceId
+      return !!key&&/^[A-Za-z0-9_-]{1,128}$/u.test(voice||'')
+    }
+    if(!trimmed(config.model))return false
+    if(config.source==='independent')
+      return !!normalizeSpeechEndpoint(config.endpoint)&&!!readAssistantSpeechKey(assistantId,config,storage)
+    const vendor=(vendors||[]).find(v=>v?.id===config.vendor)
+    if(!speechVendorUsable(vendor))return false
+    if(!orderedKeys(vendor.keys).some(item=>item.value))return false
+    return !speechModelBlockReason(vendor,config.model)
+  }catch{return false}
 }
 
 // P2-6c：语音合成总超时。接口挂死（连接不断、无响应）时此前
 // 只有用户手动停止能解，busy 停在输出中；现在到期 abort 请求
 // 并拒绝调用方走失败收尾。60s 对 2000 字合成足够宽裕。
 export const SPEECH_SYNTHESIS_TIMEOUT_MS = 60000
-
-/** Legacy OpenAI-compatible path, retained for existing configurations. */
-export async function synthesizeSpeech({vendor,config,text,signal,fetchImpl=directModelFetch,timeoutMs}) {
-  signal?.throwIfAborted()
-  const spoken = requireSpokenText(text)
-  return runWithPipelineTimeout(
-    pipelineSignal => postCompatibleSpeech({vendor,config,text:spoken,signal:pipelineSignal,fetchImpl}),
-    { timeoutMs: timeoutMs ?? SPEECH_SYNTHESIS_TIMEOUT_MS, signal, label: '语音合成' })
-}
 
 // Translate known provider codes without echoing the response, which can contain credentials.
 const elevenLabsErrorMessages = new Map([
@@ -314,7 +372,7 @@ export async function synthesizeConfiguredSpeech(args) {
     { timeoutMs: args?.timeoutMs ?? SPEECH_SYNTHESIS_TIMEOUT_MS, signal: args?.signal, label: '语音合成' })
 }
 async function synthesizeConfiguredSpeechInner({vendors=[],text:rawText,assistantId,voiceId,signal,fetchImpl=directModelFetch,
-  settings,apiKey,elevenLabsApiKey,storage=globalThis.localStorage}) {
+  settings,apiKey,elevenLabsApiKey,storage=globalThis.localStorage,onAttempt}) {
   signal?.throwIfAborted()
   const config = settings===undefined ? readAssistantSpeechSettings(assistantId,storage).settings : normalizeSpeechSettings(settings)
   const text = requireSpokenText(rawText,config.filterDirections!==false,config.provider==='elevenlabs'&&['eleven_v3','eleven_v4'].includes(config.elevenLabs.model))
@@ -328,6 +386,7 @@ async function synthesizeConfiguredSpeechInner({vendors=[],text:rawText,assistan
     const model=config.elevenLabs.model, speed=config.speed??1
     const endpoint=config.source==='independent'?independentEndpoint(config):ELEVENLABS_ENDPOINT
     if(!endpoint) throw new Error('请填写有效的语音 Base URL')
+    try{onAttempt?.({model,vendorId:'elevenlabs',vendor:'ElevenLabs',sourceType:'credits',endpoint})}catch{/* 记账回调不挡合成 */}
     const response=await fetchImpl(endpoint+'/text-to-speech/'+encodeURIComponent(selectedVoice),{
       method:'POST',redirect:'error',signal,
       headers:{'xi-api-key':key,'Content-Type':'application/json',Accept:'audio/mpeg'},
@@ -338,14 +397,24 @@ async function synthesizeConfiguredSpeechInner({vendors=[],text:rawText,assistan
     if(!decoded.size) throw new Error('ElevenLabs 未返回音频')
     const audio=await generatedVoiceFile(decoded)
     signal?.throwIfAborted()
-    return {audio,text,model,vendorId:'elevenlabs',vendor:'ElevenLabs'}
+    return {audio,text,model,vendorId:'elevenlabs',vendor:'ElevenLabs',sourceType:'credits',endpoint}
   }
-  const vendor=config.source==='independent'
-    ?{id:'speech-custom',name:'独立语音接口',endpoint:config.endpoint,keys:[{value:getKey(),enabled:true}]}
-    :vendors.find(v=>v?.id===config.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
-  const audio=await postCompatibleSpeech({vendor,config:{...config,voice:voiceOverride||config.voice},text,signal,fetchImpl})
+  let vendor
+  if (config.source==='independent') {
+    vendor={id:'speech-custom',name:'独立语音接口',endpoint:config.endpoint,keys:[{value:getKey(),enabled:true}]}
+  } else {
+    vendor=vendors.find(v=>v?.id===config.vendor)
+    if (!vendor) throw new Error('语音供应商已被删除，请在语音设置里重新选')
+    if (!speechVendorUsable(vendor))
+      throw new Error('语音供应商「' + (vendor.name || vendor.id) + '」现在'
+        + (vendor.hidden ? '已隐藏' : vendor.enabled === false ? '已停用' : '不能用于语音')
+        + '，请在语音设置里重新选')
+    const blockReason=speechModelBlockReason(vendor,config.model)
+    if (blockReason) throw new Error(blockReason)
+  }
+  const audio=await postCompatibleSpeech({vendor,config:{...config,voice:voiceOverride||config.voice},text,signal,fetchImpl,onAttempt})
   signal?.throwIfAborted()
-  return {audio,text,model:config.model,vendorId:vendor.id,vendor:vendor.name||vendor.id}
+  return {audio,text,model:config.model,vendorId:vendor.id,vendor:vendor.name||vendor.id,sourceType:config.source==='independent'?'independent':'vendor',endpoint:vendor.endpoint||''}
 }
 
 const voiceFormats = new Map([

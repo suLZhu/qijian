@@ -1,17 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {setCheckpoint,dueCheckpoint,consumeCheckpoint,detectGoodnight,detectStopCheck,sentinelEvent,claimSentinelDuty,proactiveGate,recordProactiveSent,recordUserReply,recordTrace,wakeReason,isNeverLockApp,readLife,listAlarms,cancelAlarm,addRoutine,setSentinelCheck,updateRoutine} from '../src/autonomyLife.mjs'
+import {peekCheckpoint,ackCheckpoint,detectGoodnight,detectStopCheck,sentinelEvent,claimSentinelDuty,proactiveGate,recordProactiveSent,recordTrace,wakeReason,isNeverLockApp,readLife,LIFE_STORAGE_PREFIX} from '../src/autonomyLife.mjs'
 
 const store=()=>{const m=new Map();return{getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)}}
 const T=Date.parse('2026-12-13T22:00:00+08:00')
 
-test('自定闹钟检查点：睡前定、到点带理由醒、消费后清空',()=>{
+test('存量检查点（旧轨未迁兜底）：到点带理由、确认后清空，写入口已删',()=>{
   const s=store()
-  const cp=setCheckpoint('a',{goal:'早上查天气',state:'他刚睡',stopCondition:'确认息屏',wakeInMinutes:480,reason:'早上提醒穿衣'},T,s)
-  assert.equal(cp.reason,'早上提醒穿衣')
-  assert.equal(dueCheckpoint('a',T+479*60000,s),null)
-  assert.equal(dueCheckpoint('a',T+480*60000,s).goal,'早上查天气')
-  assert.equal(consumeCheckpoint('a',T+480*60000,s).reason,'早上提醒穿衣')
+  // 旧 checkpoint 只作未迁兜底执行，不再有新建入口；种子直写存量形态。
+  s.setItem(LIFE_STORAGE_PREFIX+'a',JSON.stringify({...readLife('a',s),
+    checkpoint:{goal:'早上查天气',state:'他刚睡',stopCondition:'确认息屏',wakeAt:T+480*60000,reason:'早上提醒穿衣',setAt:T,pausedMs:0,failures:0}}))
+  assert.equal(peekCheckpoint('a',T+479*60000,s),null)
+  const due=peekCheckpoint('a',T+480*60000,s)
+  assert.equal(due.goal,'早上查天气')
+  assert.equal(ackCheckpoint('a',due,s),true)
   assert.equal(readLife('a',s).checkpoint,null)
 })
 
@@ -52,7 +54,7 @@ test('双助手协调只一位查岗；主动五条未回暂停、回应解除',
   assert.equal(claimSentinelDuty(['a','b'],T+120000,s),'a')
   for(let i=0;i<5;i++)recordProactiveSent('a',T+i*60000,s)
   assert.equal(proactiveGate('a',T+5*60000,s).allowed,false)
-  recordUserReply('a',T+6*60000,s)
+  sentinelEvent('a',{type:'user-return'},T+6*60000,s) // 回复清未回（recordUserReply 已删）
   assert.equal(proactiveGate('a',T+6*60000,s).allowed,true)
 })
 
@@ -63,28 +65,8 @@ test('探索痕迹回流与醒来理由',()=>{
   assert.match(reason,/自己定的闹钟/); assert.match(reason,/论坛发了帖/); assert.match(reason,/好奇/)
 })
 
-test('闹钟可见可查可取消：检查点+每日定时都在列表里',()=>{
-  const s=store()
-  setCheckpoint('a',{goal:'早上查天气',wakeInMinutes:480,reason:'提醒穿衣'},T,s)
-  addRoutine('a',{id:'r1',name:'论坛探索',instruction:'去论坛逛逛',time:'10:00',days:[]},s)
-  const rows=listAlarms('a',T,s)
-  assert.equal(rows.length,2)
-  assert.ok(rows.some(r=>r.kind==='checkpoint'&&r.reason==='提醒穿衣'&&r.wakeAt===T+480*60000))
-  assert.ok(rows.some(r=>r.kind==='routine'&&r.time==='10:00'&&r.wakeAt>0))
-  assert.equal(cancelAlarm('a','checkpoint','checkpoint',s),true)
-  assert.equal(cancelAlarm('a','routine','r1',s),true)
-  assert.equal(listAlarms('a',T,s).length,0)
-  assert.equal(cancelAlarm('a','routine','r1',s),false)
-})
-
-test('用户自己设定：哨兵可新建、每日定时可编辑、取消清理',()=>{
-  const s=store()
-  setSentinelCheck('a',30,T,s)
-  addRoutine('a',{id:'r2',name:'天气',instruction:'查天气',time:'08:00',days:[1,2]},s)
-  updateRoutine('a','r2',{name:'早上天气',instruction:'查天气提醒穿衣',time:'07:30',days:[]},s)
-  const rows=listAlarms('a',T,s)
-  assert.ok(rows.some(r=>r.kind==='sentinel'&&r.wakeAt===T+30*60000))
-  assert.ok(rows.some(r=>r.kind==='routine'&&r.time==='07:30'&&r.name==='早上天气'))
-  cancelAlarm('a','sentinel','sentinel',s);cancelAlarm('a','routine','r2',s)
-  assert.equal(listAlarms('a',T,s).length,0)
+test('旧写入口整删：checkpoint/routine/listAlarms 等不再导出',async()=>{
+  const mod=await import('../src/autonomyLife.mjs')
+  for(const name of ['setCheckpoint','dueCheckpoint','consumeCheckpoint','addRoutine','updateRoutine','listAlarms','cancelAlarm','setSentinelCheck','recordUserReply','IDEA_PERMISSION'])
+    assert.equal(name in mod,false,name+' 应已整删')
 })

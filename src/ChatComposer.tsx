@@ -6,8 +6,9 @@ import { ExpandableTextarea } from './ExpandableTextarea'
 import { ChatNotebookButton, type InsertChatNote } from './ChatNotebook'
 import { ChatQuickToolTile } from './ChatQuickToolTile'
 import { PaperFooterPrint } from './PaperHeaderPrint'
-import { IconCamera, IconChart, IconClose, IconEdit, IconEmoji, IconFile, IconGrid, IconMic, IconPhoto, IconPlug, IconPlus, IconSend, IconStop } from './icons'
+import { IconCamera, IconChart, IconClose, IconEdit, IconEmoji, IconFile, IconGrid, IconMic, IconPhoto, IconPlug, IconPlus, IconSearch, IconSend, IconStop } from './icons'
 import type { VoiceRecognitionFailure } from './voiceRecognitionFallback.mjs'
+import type { ChatQuote } from './chatQuote.mjs'
 
 // The composer owns the draft subscription: typing re-renders only this
 // component, never the message list, sidebar or top bar. In the real app
@@ -19,7 +20,7 @@ import type { VoiceRecognitionFailure } from './voiceRecognitionFallback.mjs'
 export type ComposerAttachment = {
   name: string; type: string; size: number; preview?: string; dataUrl?: string
   textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean
-  voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure
+  voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure; audioObservation?:string; audioAnalysisFailure?:true
 }
 
 export type ChatComposerProps = {
@@ -49,7 +50,8 @@ export type ChatComposerProps = {
   onToggleEmoji: () => void
   notebook?: {
     panelHost: () => HTMLElement | null
-    beforeOpen: () => void
+    open: boolean
+    onOpenChange: (open:boolean)=>void
     insert: InsertChatNote
   } | null
   modelLabel?: string
@@ -61,6 +63,9 @@ export type ChatComposerProps = {
   onOpenBinding: () => void
   onOpenTokens: () => void
   onOpenModel: () => void
+  onOpenSearch?: () => void
+  quote?: ChatQuote | null
+  onClearQuote?: () => void
   onSend?: (text: string, attachments: ComposerAttachment[], onUserAccepted?: () => void, preserveDraft?: boolean) => void | Promise<unknown>
   onStop?: () => void
   submitLockRef: RefObject<symbol | null>
@@ -70,7 +75,6 @@ export type ChatComposerProps = {
   selectionScope?: string
   voiceScope?: string | null
   appearanceStyle?: CSSProperties
-  assistantAppearanceStyle?: CSSProperties
   notebookHostRef: RefObject<HTMLDivElement | null>
 }
 
@@ -89,7 +93,7 @@ export function ChatComposer(props: ChatComposerProps) {
   const ime = useChatComposerIme(composeRef, setDraftValue, 'chat' + scope)
   useLayoutEffect(
     () => observeComposerSize(composeRef.current),
-    [draft, scope, props.selectionScope, props.voiceScope, props.appearanceStyle, props.assistantAppearanceStyle],
+    [draft, scope, props.selectionScope, props.voiceScope, props.appearanceStyle],
   )
   const { attachments, setAttachments, readingFiles } = props
   const submit = async () => {
@@ -115,7 +119,12 @@ export function ChatComposer(props: ChatComposerProps) {
       if (result === 'ok') onAccepted()
     } finally { unlock() }
   }
-  return <div className="qj-composer assistant-theme-scope" style={props.style}><PaperFooterPrint slot="chat"/><div className="qj-compose-box qj-compact-compose-box">
+  return <div className="qj-composer assistant-theme-scope" style={props.style}><PaperFooterPrint slot="chat"/>
+      {props.quote && <div className="qj-quote-bar" role="note" aria-label="正在引用">
+        <span><b>{props.quote.authorName}</b><i>{props.quote.text}</i></span>
+        <button type="button" className="qj-icon" aria-label="取消引用" onClick={props.onClearQuote}><IconClose size={15}/></button>
+      </div>}
+      <div className="qj-compose-box qj-compact-compose-box">
       {props.voiceMode && props.voiceReady
         ? <button type="button" className="qj-hold-talk" aria-label="按住说话" aria-pressed={props.voiceScopeActive}
           onPointerDown={e => { e.preventDefault(); props.onVoicePressStart() }}
@@ -129,14 +138,15 @@ export function ChatComposer(props: ChatComposerProps) {
         {props.toolsOpen ? <IconClose size={18}/> : <IconPlus size={18}/>}
       </button>
         <span className="qj-compose-spacer" aria-hidden="true"/>
+        {props.onOpenSearch && <button type="button" className="qj-icon" aria-label="搜历史" title="搜历史" onClick={props.onOpenSearch}><IconSearch size={18}/></button>}
         {props.notebook && <ChatNotebookButton key={scope} panelHost={props.notebook.panelHost}
-          beforeOpen={props.notebook.beforeOpen}
+          open={props.notebook.open} onOpenChange={props.notebook.onOpenChange}
           insert={props.notebook.insert}/>}
         <button ref={props.emojiButtonRef} type="button" className="qj-icon" aria-label="表情" aria-expanded={props.emojiOpen} onClick={props.onToggleEmoji}><IconEmoji size={19}/></button>
         {props.voiceMode && props.voiceReady ? <button type="button" className="qj-icon" aria-label="切换键盘" onClick={props.onShowKeyboard}><IconEdit size={19}/></button>
         : props.voiceReady && <button type="button" className="qj-icon" aria-label="语音输入" onClick={props.onShowVoice}><IconMic size={19}/></button>}
-        {props.sending && !draft.trim() && !attachments.length && !ime.active ? <button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>
-        : (!!draft.trim() || attachments.length > 0 || ime.active || !props.voiceReady) && <button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim() && !attachments.length && !ime.active) || readingFiles} onPointerDown={ime.preserveFocus} onClick={() => void submit()}><IconSend size={17}/></button>}
+        {props.sending && <button type="button" className="qj-send qj-stop" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>}
+        {(!!draft.trim() || attachments.length > 0 || ime.active || !props.voiceReady) && <button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim() && !attachments.length && !ime.active) || readingFiles} onPointerDown={ime.preserveFocus} onClick={() => void submit()}><IconSend size={17}/></button>}
       </div></div>
       {props.toolsOpen && <div ref={props.attachmentActionsRef} className="qj-tool-tray qj-tools-panel assistant-theme-scope" style={props.style} role="dialog" aria-label="聊天工具">
         <div className="qj-attachment-actions">

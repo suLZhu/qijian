@@ -151,10 +151,85 @@ final class SystemBridge {
 
     @JavascriptInterface
     public void modelHttpBinary(String id, String policy, String method, String url, String headersJson, String body) {
-        modelHttpInternal(id, policy, method, url, headersJson, body, true);
+        modelHttpInternal(id, policy, method, url, headersJson, body, true, false);
     }
 
+    // 公开网页读页路（web_read/搜索）：3xx 原样交回 JS 逐跳校验跟随，
+    // 连接前解析域名并拦截解析到内网的地址。模型接口仍走 modelHttp，
+    // 带凭据绝不自动跟随跳转、也不拦用户自设的局域网模型地址。
+    @JavascriptInterface
+    public void modelHttpPublic(String id, String policy, String method, String url, String headersJson, String body) {
+        modelHttpInternal(id, policy, method, url, headersJson, body, false, true);
+    }
+
+    // 域名解析通道：JS 本地模式没有 DNS，借这里解析供 web_read 连接前
+    // 校验。同步返回 JSON；解析失败如实报 ok:false，JS 侧 fail-closed。
+    @JavascriptInterface
+    public String resolveHost(String host) {
+        try {
+            String name = host == null ? "" : host.trim();
+            if (name.isEmpty()) throw new java.io.IOException("主机名为空");
+            java.util.concurrent.FutureTask<java.net.InetAddress[]> task =
+                    new java.util.concurrent.FutureTask<>(() -> java.net.InetAddress.getAllByName(name));
+            new Thread(task, "aihome-resolve").start();
+            java.net.InetAddress[] addresses = task.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            JSONArray list = new JSONArray();
+            for (java.net.InetAddress address : addresses) list.put(address.getHostAddress());
+            return new JSONObject().put("ok", true).put("addresses", list).toString();
+        } catch (Exception e) {
+            try {
+                return new JSONObject().put("ok", false)
+                        .put("error", "域名解析失败：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()))
+                        .toString();
+            } catch (Exception ignored) { return "{\"ok\":false,\"error\":\"域名解析失败\"}"; }
+        }
+    }
+
+    // 与 JS isPrivateIp 同口径的内网/保留地址判定（连接前复检用）。
+    private static boolean isPrivateAddress(java.net.InetAddress address) {
+        if (address.isLoopbackAddress() || address.isLinkLocalAddress()
+                || address.isSiteLocalAddress() || address.isMulticastAddress()
+                || address.isAnyLocalAddress()) return true;
+        byte[] b = address.getAddress();
+        if (b.length == 4) {
+            int a = b[0] & 0xff, c = b[1] & 0xff, d = b[2] & 0xff;
+            if (a == 0 || a >= 240) return true;
+            if (a == 100 && c >= 64 && c <= 127) return true; // CGNAT
+            if (a == 192 && c == 0) return true;
+            if (a == 198 && (c == 18 || c == 19)) return true;
+            if (a == 198 && c == 51 && d == 100) return true;
+            if (a == 203 && c == 0 && d == 113) return true;
+            return false;
+        }
+        if (b.length == 16) {
+            int a = b[0] & 0xff;
+            if ((a & 0xfe) == 0xfc) return true; // fc00::/7 唯一本地
+            // IPv4-mapped ::ffff:a.b.c.d 按内嵌 IPv4 判
+            boolean mapped = true;
+            for (int i = 0; i < 10; i++) if (b[i] != 0) { mapped = false; break; }
+            if (mapped && (b[10] & 0xff) == 0xff && (b[11] & 0xff) == 0xff) {
+                try {
+                    return isPrivateAddress(java.net.InetAddress.getByAddress(
+                            new byte[]{b[12], b[13], b[14], b[15]}));
+                } catch (Exception e) { return true; }
+            }
+            return false;
+        }
+        return true; // 认不出的地址形态 fail-closed
+    }
+
+    @JavascriptInterface
+    public void publicWebHttp(String id, String url, String headersJson) {
+        modelHttpInternal(id, "public-web", "GET", url, headersJson, "", false);
+    }
+
+    private final java.util.concurrent.ConcurrentHashMap<String, okhttp3.Call> publicWebCalls = new java.util.concurrent.ConcurrentHashMap<>();
+
     private void modelHttpInternal(String id, String policy, String method, String url, String headersJson, String body, boolean binary) {
+        modelHttpInternal(id, policy, method, url, headersJson, body, binary, false);
+    }
+
+    private void modelHttpInternal(String id, String policy, String method, String url, String headersJson, String body, boolean binary, boolean publicManual) {
         if (id == null || id.isEmpty()) return;
         // Publish a cancellation flag before starting the worker, including while resolving the proxy.
         java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
@@ -164,8 +239,46 @@ final class SystemBridge {
         new Thread(() -> {
             java.net.HttpURLConnection conn = null;
             try {
+                if ("public-web".equals(policy)) {
+                    if (!"GET".equals(method) || binary || !body.isEmpty()) throw new java.io.IOException("只读公开网页");
+                    okhttp3.Call call = PublicWebNetwork.open(url, headersJson);
+                    publicWebCalls.put(id, call);
+                    if (cancelled.get()) { call.cancel(); return; }
+                    try (okhttp3.Response response = call.execute()) {
+                        JSONObject responseHeaders = new JSONObject();
+                        for (String key : response.headers().names())
+                            responseHeaders.put(key, android.text.TextUtils.join(", ", response.headers(key)));
+                        emitHttpStream(id, new JSONObject().put("type", "start").put("status", response.code()).put("headers", responseHeaders));
+                        // JS validates Location before starting the next independent request.
+                        if (response.code() < 300 || response.code() >= 400) {
+                            okhttp3.ResponseBody payload = response.body();
+                            if (payload != null) try (InputStream in = payload.byteStream()) {
+                                emitModelBody(id, in, cancelled, mailbox, 2_500_001);
+                            }
+                        }
+                        if (!cancelled.get()) emitHttpStream(id, new JSONObject().put("type", "done"));
+                    }
+                    return;
+                }
                 if (!"POST".equals(method) && !"GET".equals(method)) throw new java.io.IOException("不支持的模型请求方法");
                 java.net.URL target = new java.net.URL(url);
+                if (publicManual) {
+                    // 连接前紧挨着解析校验（JS 已查过一遍，这里收 TOCTOU
+                    // 窗口；解析与连接仍是两次解析，极端 DNS rebinding
+                    // 不能百分百排除，如实记 P2）。解析失败 fail-closed。
+                    java.net.InetAddress[] addresses;
+                    try {
+                        addresses = java.net.InetAddress.getAllByName(target.getHost());
+                    } catch (Exception e) {
+                        throw new java.io.IOException("已拦截：无法确认 " + target.getHost() + " 的解析地址，本次不读");
+                    }
+                    if (addresses.length == 0)
+                        throw new java.io.IOException("已拦截：" + target.getHost() + " 没有解析结果，本次不读");
+                    for (java.net.InetAddress address : addresses) {
+                        if (isPrivateAddress(address))
+                            throw new java.io.IOException("已拦截：" + target.getHost() + " 解析到内网地址 " + address.getHostAddress());
+                    }
+                }
                 conn = ModelNetwork.open(target, policy);
                 streams.put(id, conn);
                 if (cancelled.get()) return;
@@ -189,20 +302,23 @@ final class SystemBridge {
                     try (OutputStream os = conn.getOutputStream()) { os.write(out); }
                 }
                 int status = conn.getResponseCode();
-                if (status >= 300 && status < 400) throw new java.io.IOException("上游返回重定向 HTTP " + status);
+                // 模型路 3xx 抛错（不带凭据跟随）；公开读页路把 3xx 与
+                // Location 交回 JS，逐跳校验公开地址后由 JS 跟随。
+                if (status >= 300 && status < 400 && !publicManual)
+                    throw new java.io.IOException("上游返回重定向 HTTP " + status);
                 JSONObject responseHeaders = new JSONObject();
                 for (java.util.Map.Entry<String, java.util.List<String>> field : conn.getHeaderFields().entrySet()) {
                     if (field.getKey() != null) responseHeaders.put(field.getKey(), android.text.TextUtils.join(", ", field.getValue()));
                 }
                 emitHttpStream(id, new JSONObject().put("type", "start").put("status", status).put("headers", responseHeaders));
+                if (status >= 300 && status < 400) {
+                    // 跳转响应体不要：直接结束，JS 读 Location 跟下一跳。
+                    if (!cancelled.get()) emitHttpStream(id, new JSONObject().put("type", "done"));
+                    return;
+                }
                 try (InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream()) {
                     if (in != null) {
-                        byte[] buf = new byte[8192];
-                        int n;
-                        while (!cancelled.get() && !mailbox.isTerminal() && (n = in.read(buf)) != -1) {
-                            String bytes = android.util.Base64.encodeToString(buf, 0, n, android.util.Base64.NO_WRAP);
-                            emitHttpStream(id, new JSONObject().put("type", "chunk").put("bytes", bytes));
-                        }
+                        emitModelBody(id, in, cancelled, mailbox, Long.MAX_VALUE);
                     }
                 }
                 if (!cancelled.get()) emitHttpStream(id, new JSONObject().put("type", "done"));
@@ -214,6 +330,7 @@ final class SystemBridge {
                 } catch (Exception ignored) { }
             } finally {
                 streams.remove(id);
+                publicWebCalls.remove(id);
                 pendingModelRequests.remove(id);
                 if (conn != null) conn.disconnect();
                 // A renderer can navigate/reload and abandon a mailbox without
@@ -225,12 +342,26 @@ final class SystemBridge {
         }, "aihome-model-http").start();
     }
 
+    private void emitModelBody(String id, InputStream in, java.util.concurrent.atomic.AtomicBoolean cancelled,
+            ModelStreamBuffer mailbox, long remaining) throws Exception {
+        byte[] buf = new byte[8192];
+        int n;
+        while (remaining > 0 && !cancelled.get() && !mailbox.isTerminal()
+                && (n = in.read(buf,0,(int)Math.min(buf.length,remaining))) != -1) {
+            remaining -= n;
+            String bytes = android.util.Base64.encodeToString(buf, 0, n, android.util.Base64.NO_WRAP);
+            emitHttpStream(id, new JSONObject().put("type", "chunk").put("bytes", bytes));
+        }
+    }
+
     @JavascriptInterface
     public void httpStreamCancel(String id) {
         try {
             modelEvents.remove(id);
             java.util.concurrent.atomic.AtomicBoolean cancelled = pendingModelRequests.get(id);
             if (cancelled != null) cancelled.set(true);
+            okhttp3.Call publicCall = publicWebCalls.remove(id);
+            if (publicCall != null) publicCall.cancel();
             java.net.HttpURLConnection conn = streams.remove(id);
             if (conn != null) conn.disconnect();
         } catch (Exception ignored) { }
@@ -408,7 +539,7 @@ final class SystemBridge {
         updateDownloadCancelled = false;
         activity.runOnUiThread(() -> showUpdateDialog(
             "发现新版本 " + (versionLabel == null || versionLabel.isEmpty() ? "" : versionLabel),
-            notes == null || notes.isEmpty() ? "是否下载并安装？更新前会先自动备份。" : notes,
+            notes == null || notes.isEmpty() ? "是否下载并安装？备份只按时间计划自动跑，更新前不自动备份；覆盖安装不丢数据，不要卸载。" : notes,
             url));
     }
 
@@ -741,6 +872,7 @@ final class SystemBridge {
     // String+byte[] 双份形态进 Java 堆。旧 saveBackup/readBackup 整串
     // 方法保留兼容旧 JS，但内部同样分块写、读只许小文件。
     private static final String BACKUP_DIR_NAME = "栖间";
+    private static final String POOL_DIR_NAME = "图片";
     private static final long BACKUP_SESSION_TTL_MS = 15 * 60 * 1000L;
     private static final int BACKUP_READ_CHUNK_BYTES = 384 * 1024;
     private static final int BACKUP_WRITE_CHUNK_MAX_CHARS = 2 * 1024 * 1024;
@@ -759,6 +891,7 @@ final class SystemBridge {
         OutputStream out;
         long bytes;
         boolean finished;
+        boolean pool;
         BackupWriteSession(String id, String name) { this.id = id; this.name = name; }
     }
 
@@ -769,16 +902,23 @@ final class SystemBridge {
         InputStream in;
         long bytes;
         boolean finished;
+        boolean pool;
         BackupReadSession(String id, String name) { this.id = id; this.name = name; }
     }
 
-    private Uri findBackup(String name) throws Exception {
+    private Uri findBackup(String name) throws Exception { return findInBackupDir(name, null, false); }
+    // 池文件只认已提交（IS_PENDING=0）的行：写入中断留下的 pending
+    // 行内容不完整，认它已存在会让这张图永远不重写、备份假完整。
+    private Uri findPoolFile(String name) throws Exception { return findInBackupDir(name, POOL_DIR_NAME, true); }
+    private Uri findInBackupDir(String name, String subDir, boolean committedOnly) throws Exception {
         if (Build.VERSION.SDK_INT < 29) return null;
         ContentResolver resolver = ctx().getContentResolver();
         String[] projection = { MediaStore.MediaColumns._ID };
         String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
-            + MediaStore.MediaColumns.RELATIVE_PATH + "=?";
-        String[] args = { name, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME + "/" };
+            + MediaStore.MediaColumns.RELATIVE_PATH + "=?"
+            + (committedOnly ? " AND " + MediaStore.MediaColumns.IS_PENDING + "=0" : "");
+        String[] args = { name, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME
+            + (subDir == null ? "/" : "/" + subDir + "/") };
         try (Cursor cursor = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args, null)) {
             if (cursor == null) throw new Exception("无法确认备份目录");
             if (cursor.moveToFirst()) {
@@ -1007,7 +1147,7 @@ final class SystemBridge {
                 }
                 Log.i("AiHome:gen", "backup_saved name=" + name + " bytes=" + session.bytes);
                 return new JSONObject().put("ok", true).put("name", name).put("bytes", session.bytes)
-                    .put("path", "下载/" + BACKUP_DIR_NAME + "/" + name).toString();
+                    .put("path", "下载/" + BACKUP_DIR_NAME + "/" + (session.pool ? POOL_DIR_NAME + "/" : "") + name).toString();
             } catch (Throwable e) {
                 boolean cleanupHandled = deletePendingBackup(session);
                 return backupErrorJson(e, cleanupHandled);
@@ -1242,6 +1382,321 @@ final class SystemBridge {
         }
     }
 
+
+    // ── 图片池：下载/栖间/图片/ 二进制分块，.nomedia 不进相册 ──
+    // 文件名只认 <sha256>.<ext> / .nomedia / .pending-*，防路径穿越。
+    // 同哈希已存在直接报 exists 不重写（去重增量）；写入走
+    // IS_PENDING=1，commit 才可见，中断由会话超时清理 pending 行。
+    private File poolDir() {
+        File dir = new File(backupDir(), POOL_DIR_NAME);
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+    private static boolean safePoolName(String name) {
+        return name != null && (name.equals(".nomedia")
+            || name.matches("[a-f0-9]{64}\\.[a-z0-9]{2,4}")
+            || name.matches("\\.pending-[A-Za-z0-9-]{8,80}"));
+    }
+    private static String poolMime(String name, String mime) {
+        if (mime != null && mime.matches("[a-z]+/[a-z0-9.+-]+")) return mime;
+        if (name.endsWith(".jpg")) return "image/jpeg";
+        if (name.endsWith(".png")) return "image/png";
+        if (name.endsWith(".webp")) return "image/webp";
+        if (name.endsWith(".gif")) return "image/gif";
+        if (name.endsWith(".mp3")) return "audio/mpeg";
+        if (name.endsWith(".m4a")) return "audio/mp4";
+        if (name.endsWith(".wav")) return "audio/wav";
+        if (name.endsWith(".ogg")) return "audio/ogg";
+        return "application/octet-stream";
+    }
+
+    // 清同名 pending 残行（上次写入被杀留下的）：不先清，insert
+    // 同名会被 MediaStore 改名成「hash (1).png」，恢复按哈希名
+    // 找不到图。只删 pending 行，已提交的同名文件不动。
+    private void deletePendingPoolRows(String name) throws Exception {
+        if (Build.VERSION.SDK_INT < 29) return;
+        ContentResolver resolver = ctx().getContentResolver();
+        String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
+            + MediaStore.MediaColumns.RELATIVE_PATH + "=? AND "
+            + MediaStore.MediaColumns.IS_PENDING + "=1";
+        String[] args = { name, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME
+            + "/" + POOL_DIR_NAME + "/" };
+        try (Cursor cursor = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            new String[]{MediaStore.MediaColumns._ID}, selection, args, null)) {
+            if (cursor == null) throw new Exception("无法确认图片池目录");
+            while (cursor.moveToNext()) {
+                Uri uri = ContentUris.withAppendedId(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(0));
+                resolver.delete(uri, null, null);
+            }
+        }
+    }
+
+    @JavascriptInterface
+    public String ensurePoolNomedia() {
+        try {
+            if (findPoolFile(".nomedia") != null
+                || (Build.VERSION.SDK_INT < 29 && new File(poolDir(), ".nomedia").exists()))
+                return new JSONObject().put("ok", true).put("exists", true).toString();
+            JSONObject begin = new JSONObject(savePoolBegin(".nomedia", "application/octet-stream", 0));
+            if (!begin.optBoolean("ok")) return begin.toString();
+            if (begin.optBoolean("exists"))
+                return new JSONObject().put("ok", true).put("exists", true).toString();
+            String committed = savePoolCommit(begin.getString("id"));
+            JSONObject result = new JSONObject(committed);
+            // 提交后验真名：被系统改名的 .nomedia 等于没有，图片
+            // 会进相册，必须明示失败而不是报 ok。
+            if (result.optBoolean("ok") && Build.VERSION.SDK_INT >= 29
+                && findPoolFile(".nomedia") == null)
+                return backupErrorJson("io", ".nomedia 未能以原名落盘", true);
+            return committed;
+        } catch (Throwable e) {
+            return backupErrorJson(e, true);
+        }
+    }
+
+    @JavascriptInterface
+    public String savePoolBegin(String filename, String mime, long expectedBytes) {
+        BackupWriteSession session = null;
+        try {
+            sweepExpiredBackupSessions();
+            String name = filename == null ? "" : filename.trim();
+            if (!safePoolName(name)) return backupErrorJson("invalid", "图片池文件名无效", true);
+            if (backupWriteSessions.size() >= 4)
+                return backupErrorJson("session", "写入会话过多，请稍后重试", true);
+            checkBackupSpace(expectedBytes);
+            // 同哈希已存在：去重跳过，不覆盖。
+            if (Build.VERSION.SDK_INT >= 29) {
+                if (findPoolFile(name) != null)
+                    return new JSONObject().put("ok", true).put("exists", true).put("name", name).toString();
+            } else if (new File(poolDir(), name).exists()) {
+                return new JSONObject().put("ok", true).put("exists", true).put("name", name).toString();
+            }
+            session = new BackupWriteSession(java.util.UUID.randomUUID().toString(), name);
+            session.pool = true;
+            if (Build.VERSION.SDK_INT >= 29) {
+                // 续跑：先清同名 pending 残行再 insert，防改名。
+                deletePendingPoolRows(name);
+                ContentResolver resolver = ctx().getContentResolver();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, poolMime(name, mime));
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME + "/" + POOL_DIR_NAME);
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                session.uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (session.uri == null) throw new java.io.IOException("无法创建图片池文件");
+                OutputStream raw = resolver.openOutputStream(session.uri);
+                if (raw == null) throw new java.io.IOException("无法写入图片池文件");
+                session.out = new java.io.BufferedOutputStream(raw, 65536);
+            } else {
+                File file = new File(poolDir(), name);
+                if (!file.createNewFile())
+                    return new JSONObject().put("ok", true).put("exists", true).put("name", name).toString();
+                session.file = file;
+                session.out = new java.io.BufferedOutputStream(new FileOutputStream(file), 65536);
+            }
+            backupWriteSessions.put(session.id, session);
+            return new JSONObject().put("ok", true).put("id", session.id).put("name", name).toString();
+        } catch (Throwable e) {
+            boolean cleanupHandled = session == null || deletePendingBackup(session);
+            return backupErrorJson(e, cleanupHandled);
+        }
+    }
+
+    @JavascriptInterface
+    public String savePoolChunk(String id, String base64Chunk) {
+        BackupWriteSession session = id == null ? null : backupWriteSessions.get(id);
+        if (session == null || !session.pool) return backupErrorJson("session", "图片池写入会话已失效", false);
+        synchronized (session) {
+            if (session.finished) return backupErrorJson("session", "图片池写入会话已结束", true);
+            try {
+                byte[] bytes = android.util.Base64.decode(base64Chunk == null ? "" : base64Chunk,
+                    android.util.Base64.NO_WRAP);
+                if (bytes.length > 2 * 1024 * 1024)
+                    throw new IllegalArgumentException("图片池分块过大：" + bytes.length);
+                session.out.write(bytes);
+                session.bytes += bytes.length;
+                return new JSONObject().put("ok", true).put("bytes", session.bytes).toString();
+            } catch (Throwable e) {
+                session.finished = true;
+                backupWriteSessions.remove(session.id, session);
+                boolean cleanupHandled = deletePendingBackup(session);
+                return backupErrorJson(e, cleanupHandled);
+            }
+        }
+    }
+
+    @JavascriptInterface
+    public String savePoolCommit(String id) {
+        BackupWriteSession session = id == null ? null : backupWriteSessions.get(id);
+        if (session == null || !session.pool) return backupErrorJson("session", "图片池写入会话已失效", false);
+        return saveBackupCommit(id);
+    }
+
+    @JavascriptInterface
+    public String savePoolAbort(String id) {
+        BackupWriteSession session = id == null ? null : backupWriteSessions.get(id);
+        if (session != null && !session.pool) return backupErrorJson("session", "图片池写入会话已失效", false);
+        return saveBackupAbort(id);
+    }
+
+    @JavascriptInterface
+    public String listPool() {
+        JSONArray files = new JSONArray();
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentResolver resolver = ctx().getContentResolver();
+                String[] projection = { MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED };
+                // 只列已提交文件：pending 残行不算池里有这张图。
+                String selection = MediaStore.MediaColumns.RELATIVE_PATH + "=? AND "
+                    + MediaStore.MediaColumns.IS_PENDING + "=0";
+                String[] args = { Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME + "/" + POOL_DIR_NAME + "/" };
+                try (Cursor cursor = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args,
+                    MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
+                    if (cursor == null) throw new Exception("图片池目录查询无结果，无法确认现有文件");
+                    while (cursor.moveToNext()) {
+                        String name = cursor.getString(0);
+                        if (name == null) continue;
+                        files.put(new JSONObject().put("name", name)
+                            .put("size", cursor.getLong(1))
+                            .put("modifiedAt", cursor.getLong(2) * 1000L));
+                    }
+                }
+            } else {
+                File[] list = poolDir().listFiles();
+                if (list == null) throw new Exception("无法读取图片池目录");
+                for (File file : list) {
+                    if (!file.isFile()) continue;
+                    files.put(new JSONObject().put("name", file.getName())
+                        .put("size", file.length()).put("modifiedAt", file.lastModified()));
+                }
+            }
+            return new JSONObject().put("ok", true).put("files", files).toString();
+        } catch (Throwable e) {
+            try {
+                return new JSONObject().put("ok", false).put("errorCode", backupErrorCode(e))
+                    .put("error", e.getMessage() == null ? "读取失败" : e.getMessage()).put("files", files).toString();
+            } catch (Throwable ignored) { return "{\"ok\":false,\"files\":[]}"; }
+        }
+    }
+
+    private InputStream openPoolInput(String name) throws Exception {
+        if (Build.VERSION.SDK_INT >= 29) {
+            Uri uri = findPoolFile(name);
+            if (uri == null) throw new java.io.FileNotFoundException("找不到图片池文件");
+            InputStream in = ctx().getContentResolver().openInputStream(uri);
+            if (in == null) throw new java.io.IOException("无法读取图片池文件");
+            return new java.io.BufferedInputStream(in, 65536);
+        }
+        return new java.io.BufferedInputStream(new FileInputStream(new File(poolDir(), name)), 65536);
+    }
+
+    // Verify pool bytes where they live. The WebView receives only a small
+    // receipt, not base64 copies of every unchanged image on every backup.
+    private final java.util.concurrent.ConcurrentHashMap<String, String> poolVerificationResults =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private static final String POOL_VERIFY_PENDING = "{\"pending\":true}";
+
+    @JavascriptInterface
+    public synchronized String beginPoolVerification(String filename, String expectedHash) {
+        try {
+            final String name = filename == null ? "" : filename.trim();
+            if (!safePoolName(name) || expectedHash == null || !expectedHash.matches("[a-fA-F0-9]{64}"))
+                return backupErrorJson("invalid", "图片池校验参数无效", true);
+            if (poolVerificationResults.size() >= 4)
+                return backupErrorJson("session", "图片池校验任务过多", true);
+            final String id = java.util.UUID.randomUUID().toString();
+            poolVerificationResults.put(id, POOL_VERIFY_PENDING);
+            // Bound abandoned jobs; never publish into a cancelled/expired slot.
+            modelBufferExpiry.postDelayed(() -> poolVerificationResults.remove(id), 300000L);
+            new Thread(() -> {
+                String result;
+                try (InputStream input = openPoolInput(name)) {
+                    java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+                    byte[] buffer = new byte[65536];
+                    long total = 0;
+                    int size;
+                    while ((size = input.read(buffer)) != -1) {
+                        if (size > 0) { digest.update(buffer, 0, size); total += size; }
+                    }
+                    StringBuilder hex = new StringBuilder(64);
+                    for (byte b : digest.digest()) {
+                        int n = b & 0xff;
+                        if (n < 16) hex.append('0');
+                        hex.append(Integer.toHexString(n));
+                    }
+                    result = new JSONObject().put("ok", true)
+                        .put("match", total > 0 && hex.toString().equalsIgnoreCase(expectedHash))
+                        .put("bytes", total).toString();
+                } catch (Throwable e) { result = backupErrorJson(e, true); }
+                poolVerificationResults.replace(id, POOL_VERIFY_PENDING, result);
+            }, "qijian-pool-verify").start();
+            return new JSONObject().put("ok", true).put("id", id).toString();
+        } catch (Throwable e) { return backupErrorJson(e, true); }
+    }
+
+    @JavascriptInterface
+    public String takePoolVerification(String id) {
+        if (id == null) return backupErrorJson("session", "校验会话无效", true);
+        String result = poolVerificationResults.get(id);
+        if (result == null) return backupErrorJson("session", "校验会话已失效", true);
+        if (!POOL_VERIFY_PENDING.equals(result)) poolVerificationResults.remove(id, result);
+        return result;
+    }
+
+    @JavascriptInterface
+    public String readPoolBegin(String filename) {
+        BackupReadSession session = null;
+        try {
+            sweepExpiredBackupSessions();
+            String name = filename == null ? "" : filename.trim();
+            if (!safePoolName(name)) return backupErrorJson("invalid", "图片池文件名无效", true);
+            if (backupReadSessions.size() >= 4)
+                return backupErrorJson("session", "读取会话过多，请稍后重试", true);
+            session = new BackupReadSession(java.util.UUID.randomUUID().toString(), name);
+            session.pool = true;
+            session.in = openPoolInput(name);
+            backupReadSessions.put(session.id, session);
+            return new JSONObject().put("ok", true).put("id", session.id).put("name", name).toString();
+        } catch (Throwable e) {
+            if (session != null) { closeQuietly(session.in); session.in = null; }
+            return backupErrorJson(e, true);
+        }
+    }
+
+    @JavascriptInterface
+    public String readPoolChunk(String id) {
+        BackupReadSession session = id == null ? null : backupReadSessions.get(id);
+        if (session == null || !session.pool) return backupErrorJson("session", "图片池读取会话已失效", true);
+        return readBackupChunk(id);
+    }
+
+    @JavascriptInterface
+    public String readPoolEnd(String id) { return readBackupEnd(id); }
+
+    @JavascriptInterface
+    public String deletePool(String filename) {
+        try {
+            String name = filename == null ? "" : filename.trim();
+            if (!safePoolName(name)) return backupErrorJson("invalid", "图片池文件名无效", true);
+            if (Build.VERSION.SDK_INT >= 29) {
+                Uri uri = findPoolFile(name);
+                if (uri == null) throw new java.io.FileNotFoundException("找不到图片池文件");
+                if (ctx().getContentResolver().delete(uri, null, null) <= 0)
+                    throw new java.io.IOException("删除失败（未删除任何文件）");
+                if (findPoolFile(name) != null) throw new java.io.IOException("删除后文件仍在");
+            } else {
+                File file = new File(poolDir(), name);
+                if (!file.exists()) throw new java.io.FileNotFoundException("找不到图片池文件");
+                if (!file.delete() || file.exists()) throw new java.io.IOException("删除失败");
+            }
+            return new JSONObject().put("ok", true).toString();
+        } catch (Throwable e) {
+            return backupErrorJson(e, true);
+        }
+    }
+
     /** 通知点击：MainActivity 的 onCreate / onNewIntent 都会转到这里。 */
     void handleOpenIntent(Intent intent) {
         if (intent == null || !intent.getBooleanExtra(SystemNotifier.EXTRA_FROM_NOTIFICATION, false)) return;
@@ -1426,7 +1881,7 @@ final class SystemBridge {
     }
 
     // 199 顾惟定：备份直接按时间备份，安装/更新不自动备份。
-    // 确认后直接下载安装，不再被备份卡住；自动备份只剩每日增量/每周全量计划。
+    // 确认后直接下载安装，不再被备份卡住；自动备份只按时间计划跑（每日聊天文字+记忆/每周完整）。
     private void startUpdateDownload(String apkUrl) {
         if (!canInstallPackages()) {
             // REQUEST_INSTALL_PACKAGES：先授权再下载，免得下完装不了。

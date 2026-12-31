@@ -332,7 +332,7 @@ test('账单类型：消费才真实扣费，充值/退款/错误/管理/系统�
   assert.deepEqual(parsed.rows.map(r => r.ok), [null, true, null, null, false, null])
 })
 
-test('备份脱敏：全量/增量束/恢复都抹面板令牌，假令牌带不回', async () => {
+test('备份脱敏：账本进瘦包但抹面板令牌，旧束切分/恢复都抹，假令牌带不回', async () => {
   const { collectBackupLocal, localKeysForRestore, makeBackupEnvelope } = await import('../src/backups.mjs')
   const { splitFullPayload, mergeCategoryPayloads } = await import('../src/backupPlan.mjs')
   const fake = 'pat-fake-ledger-secret'
@@ -344,7 +344,8 @@ test('备份脱敏：全量/增量束/恢复都抹面板令牌，假令牌带不
   Object.defineProperty(storage, 'length', { get: () => storage.map.size })
   const full = collectBackupLocal(storage, 'full')
   assert.equal(JSON.stringify(full).includes(fake), false)
-  assert.equal(JSON.parse(full[RELAY_LEDGER_KEY]).sites['https://api.jiuzhan.top'].hasPanelToken, true)
+  assert.ok(full[RELAY_LEDGER_KEY], '中转账本随瘦包（补29）')
+  assert.equal(JSON.parse(full[RELAY_LEDGER_KEY]).sites['https://api.jiuzhan.top'].panelToken, undefined)
   // 每日增量束切分（settings 类）同样抹
   const split = splitFullPayload(makeBackupEnvelope('full', { [RELAY_LEDGER_KEY]: ledgerValue }))
   assert.equal(JSON.stringify(split).includes(fake), false)

@@ -1,0 +1,49 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body class="base-ui"><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
+import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
+import {warmupIdbState,writeHeavyLocal} from '/src/idbStateStore.mjs'
+import {MINI_PHONE_KEY,normalizeMiniPhone,applyMiniPhoneOperation} from '/src/miniPhone.mjs'
+import {handleBack} from '/src/backStack.mjs'
+import '/src/index.css'
+const people=[{id:'a',name:'甲'},{id:'b',name:'乙'}]
+const at=new Date().toISOString()
+let s=normalizeMiniPhone(null,people)
+s=applyMiniPhoneOperation(s,'b',{operation:'upsert_item',item:{id:'f',type:'folder',props:{label:'测试文件夹',children:[{id:'n',type:'note',props:{text:'测试便签'}}]}}}).state
+s=applyMiniPhoneOperation(s,'b',{operation:'upsert_item',item:{id:'chat',type:'icon',props:{label:'乙的聊天',action:{kind:'builtin',target:'messages'}}}}).state
+await warmupIdbState();await writeHeavyLocal(MINI_PHONE_KEY,JSON.stringify(s))
+window.audit={created:[],owner:'a',back:handleBack}
+function Harness(){
+ const [person,setPerson]=useState('a'),[convs,setConvs]=useState({a:[],b:[{id:'b-existing',title:'乙原来的聊天',updatedAt:at,messages:[{id:'b-message',role:'assistant',content:'乙的原话',at}]}]})
+ const [ids,setIds]=useState({b:'b-existing'})
+ window.audit.owner=person
+ return React.createElement(React.Fragment,null,React.createElement(AppLayout,{assistants:people,person,conversations:convs,activeIds:ids,appearanceStyle:themeStyle(DEFAULT_THEME),onPersonChange:setPerson,onCreateConversation:(owner=person)=>{window.audit.created.push(owner);const id=owner+'-new';setConvs(old=>({...old,[owner]:[...old[owner],{id,title:'新对话',messages:[],updatedAt:at}]}));setIds(old=>({...old,[owner]:id}));setPerson(owner)},renderMemorySpace:(id,tab)=>React.createElement('div',{'data-test-memory':id},tab)}),React.createElement(UiDialogHost))
+}
+createRoot(document.querySelector('#app')).render(React.createElement(Harness))
+const wait=async(fn,label)=>{for(let i=0;i<250;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20))}throw Error(label)}
+const q=selector=>document.querySelector(selector)
+const click=async selector=>(await wait(()=>q(selector),'缺少 '+selector)).click()
+const check=(test,message)=>{if(!test)throw Error(message)}
+try{
+ await click('[data-destination=phone]')
+ await click('[data-space-tab=space_2]')
+ await click('[aria-label="文件夹 测试文件夹"]')
+ await wait(()=>q('.mini-folder-overlay'),'文件夹未打开')
+ await click('.qj-topbar [aria-label="返回"]')
+ await wait(()=>q('.mini-phone')&&!q('.mini-folder-overlay'),'返回跳过了文件夹父级')
+ await click('[aria-label="乙的聊天"]')
+ await wait(()=>q('.qj-chat')?.dataset.conversationId==='b-existing','跳错助手或会话')
+ check(window.audit.created.length===0&&window.audit.owner==='b','新建了错误的会话')
+ await click('.qj-chat-header-actions [aria-label="打开小手机"]')
+ await click('[aria-label="游戏屋"]')
+ await click('.game-house-travel')
+ await wait(()=>q('.game-house-module'),'未进入旅行')
+ await click('.qj-topbar [aria-label="返回"]')
+ await wait(()=>q('.game-house-travel')&&!q('.game-house-module'),'返回跳过游戏屋')
+ await click('.qj-topbar [aria-label="返回"]')
+ await wait(()=>q('.mini-public-apps'),'未回公共客厅')
+ document.querySelector('#result').textContent='PASS'
+}catch(error){document.querySelector('#result').textContent='FAIL '+error.message;throw error}
+</script></body></html>

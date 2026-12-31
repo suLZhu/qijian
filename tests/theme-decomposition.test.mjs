@@ -11,47 +11,48 @@ const read = path => readFileSync(new URL(path, root), 'utf8')
 const packDir = mkdtempSync(join(tmpdir(), 'qijian-theme-packs-'))
 execFileSync('node', ['scripts/build-theme-packs.mjs', packDir], { stdio: 'ignore' })
 
-test('主包只留花笺+夜白：三套资产/CSS/loader 不在 src', () => {
+test('主包只留花笺：四套资产/CSS/loader 不在 src', () => {
   for (const gone of [
     'src/assets/crayon-scrapbook.zip', 'src/assets/rain-radio.zip',
     'src/PigClawSkin.css', 'src/RainRadio.css',
-    'src/builtinCrayon.ts', 'src/builtinPigClaw.ts', 'src/assets/sunny-sky',
+    'src/builtinCrayon.ts', 'src/builtinPigClaw.ts', 'src/assets/sunny-sky', 'src/NightWhiteSkin.css', 'src/builtinNightWhite.ts', 'src/assets/night-white-memory.svg',
   ]) assert.equal(existsSync(new URL(gone, root)), false, gone)
   const frames = readdirSync(new URL('src/assets/avatar-frames', root))
-  assert.ok(frames.every(f => f.startsWith('flower-') || f.startsWith('night-')), frames.join())
+  assert.ok(frames.every(f => f.startsWith('flower-')), frames.join())
   const grid = readdirSync(new URL('src/assets/settings-grid', root))
-  assert.ok(grid.every(f => f.startsWith('flower-') || f.startsWith('night-')), grid.join())
+  assert.ok(grid.every(f => f.startsWith('flower-')), grid.join())
   const assets = readdirSync(new URL('src/assets', root))
   assert.ok(!assets.some(f => f.startsWith('pig-claw-')), assets.join())
   // 注册表只有元数据，没有资产 loader
   const registry = read('src/builtinThemes.ts')
   assert.doesNotMatch(registry, /loadBuiltInCrayon|loadBuiltInPigClaw|loadRadio|\.zip\?url/)
-  assert.match(registry, /loadBuiltInNightWhite/)
+  assert.doesNotMatch(registry, /loadBuiltInNightWhite|BUILTIN_THEME_PACKS/)
 })
 
-test('共用机制留主包：16格绘制、场景默认隐藏、夜白/噗叽共享主页规则', () => {
+test('共用机制留主包：16格绘制、统一四季场景、夜白/噗叽共享主页规则', () => {
   const grid = read('src/SettingsGridSkins.css')
   assert.match(grid, /--skin-settings-axis/)
   assert.match(grid, /data-default-flower/)
   assert.match(grid, /data-home-scene-theme=night-white/)
-  // 噗叽场景图默认隐藏是共用规则，花笺/夜白不能露出
-  assert.match(read('src/MemoryCorridor.css'), /\.memory-scene-plush\{display:none\}/)
-  assert.match(read('src/NightWhiteSkin.css'), /\.memory-scene-night\{display:none\}/)
+  // 回廊不再接受主题包场景图片，统一四季道路，旧导入包仍可作为普通主题保存。
+  assert.match(read('src/MemoryCorridor.tsx'), /<MemoryRoadArt/)
+  assert.doesNotMatch(read('src/MemoryCorridor.tsx'), /memory-scene-plush|memory-scene-original|sceneImage/)
   // 夜白与噗叽共用的主页窗卡规则留主包，导入噗叽后仍生效
   assert.match(read('src/HomeThemeScenes.css'),
     /:is\(\[data-home-layout=night-white\],\[data-home-layout=pig-claw\]\) \.qj-window-info/)
   // 花笺/夜白资产在主包
   for (const kept of [
-    'src/assets/flower-notes/paper-song.woff', 'src/assets/night-white-memory.svg',
+    'src/assets/flower-notes/paper-song.woff',
     'src/assets/memory-scroll-kai.woff2', 'src/assets/window-flowers.webp',
   ]) assert.ok(existsSync(new URL(kept, root)), kept)
 })
 
-test('三套主题包可导入且完整：css/头像框/图标/字体/布局齐全', async () => {
+test('四套主题包可导入且完整：css/头像框/图标/字体/布局齐全', async () => {
   const expected = [
-    ['栖间主题-我的蜡笔本.zip', 'qijian-crayon-childbook', 'scrapbook', true, 75],
+    ['栖间主题-夜白.zip', 'qijian-night-white', 'night-white', false, 0],
+    ['栖间主题-我的蜡笔本.zip', 'qijian-crayon-childbook', 'scrapbook', true, 76],
     ['栖间主题-噗叽抓娃娃.zip', 'qijian-pig-claw', 'pig-claw', false, 0],
-    ['栖间主题-晴空电台.zip', 'qijian-rain-radio', 'radio', true, 83],
+    ['栖间主题-晴空电台.zip', 'qijian-rain-radio', 'radio', true, 84],
   ]
   for (const [file, id, layout, hasFont, iconCount] of expected) {
     const pack = await packFromZip(readFileSync(join(packDir, file)))
@@ -77,7 +78,7 @@ test('三套主题包可导入且完整：css/头像框/图标/字体/布局齐�
   assert.match(pig.css, /\[data-home-scene-theme=pig-claw\] \.memory-scene-plush\{display:block\}/)
 })
 
-test('旧版三套包（无 css）被识别为待重新导入，不静默', async () => {
+test('旧版四套包（无 css）被识别为待重新导入，不静默', async () => {
   const { legacyExportedPack } = await import('../src/builtinThemes.ts').catch(() => ({}))
   // builtinThemes.ts 是 TS，node 直读不了时退回源码断言
   if (!legacyExportedPack) {

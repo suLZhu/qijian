@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {miniChatSnapshot} from '../src/miniChat.mjs'
+import {miniChatAvatar,miniChatSnapshot} from '../src/miniChat.mjs'
 
 test('desktop mini chat is a bounded visual projection, not a transcript or tools export',()=>{
   const initial=Array.from({length:41},(_,n)=>({role:'assistant',content:'message-'+n,reasoning:'not for overlay',toolRunId:'secret metadata'}))
@@ -53,4 +53,22 @@ test('desktop overlay gives the newest stickers priority and keeps its payload s
   assert.equal(rows.filter(row=>row.stickers).length,6)
   assert.equal(rows[9].text,'[图片]')
   assert.equal(rows[10].stickers.length,1)
+})
+
+test('desktop mini chat avatar accepts only bounded local raster profile images',()=>{
+  const avatar='data:image/jpeg;base64,AAAA'
+  assert.equal(miniChatAvatar(avatar),avatar)
+  for(const value of [null,'https://example.org/avatar.png','data:image/svg+xml;base64,AAAA','data:image/jpeg;base64,'+'A'.repeat(410000),'data:image/png;base64,<bad>']){
+    assert.equal(miniChatAvatar(value),'')
+  }
+})
+
+test('小窗忙时排队口径统一：JS 进连续队列回 queued，Java 忙时不禁用发送', async () => {
+  const { readFileSync } = await import('node:fs')
+  const app = readFileSync('src/App.tsx', 'utf8')
+  assert.match(app, /enqueuePendingFor\(owner,id,text,\[\],null,\{preserveDraft:true,intentSource:'mini-chat'\}\),busy,queued:true/)
+  const java = readFileSync('android/app/src/main/java/com/sulzhu/aihome/GenerationDesktopBubble.java', 'utf8')
+  assert.match(java, /sendButton\.setEnabled\(!submitting\);/)
+  assert.doesNotMatch(java, /setEnabled\(!busy/)
+  assert.match(java, /已排队，对方回完一起接住/)
 })

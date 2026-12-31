@@ -7,7 +7,7 @@ import {
 } from '../src/nativeSystem.mjs'
 import {
   backupFailureNotice, backupOccupancy, buildBundle, bytesToBase64,
-  dynamicBackupTargetBytes, isCapacityFailure, parseBundle,
+  isCapacityFailure, parseBundle,
   retentionPrunePlan, runBackupPlan, splitFullPayload, verifiedCompleteBackups,
 } from '../src/backupPlan.mjs'
 import { makeBackupEnvelope } from '../src/backups.mjs'
@@ -91,7 +91,7 @@ test('分块写：单块≤512K、代理对不切坏、内容逐字一致', t =>
   assert.ok(chunkLengths.every(n => n <= BACKUP_CHUNK_CHARS), '单块不超上限')
   // 第一块退一字符避开高代理：长度 CHUNK-1，emoji 完整落在第二块。
   assert.equal(chunkLengths[0], BACKUP_CHUNK_CHARS - 1)
-  assert.equal(bridge.calls[0][2], content.length, 'begin 带预期长度')
+  assert.equal(bridge.calls[0][2], new TextEncoder().encode(content).length, 'begin 带 UTF-8 字节数（修14）')
 })
 
 test('分块写 212MB 级：mock 只记块数与总长，不整串留存', t => {
@@ -266,32 +266,22 @@ test('结构化 oom 失败（文案含空间不足）：不腾挪、不重试、
   assert.equal(failed.notice, '今天没备份成功，上一份有效备份还在。')
 })
 
-test('动态清理目标：468MB 存量+212MB 新份装得下双全量，手动/保险不动', () => {
+test('无容量上限公式：只按天数清自动，手动/保险不动，占用一本账含池', () => {
   const MB = 1024 * 1024, now = Date.parse('2026-12-25T09:00:00+08:00')
   const files = [
-    { name: '栖间-自动备份-每周-2026-12-18-090000.json', size: 212 * MB, modifiedAt: now - 7 * DAY },
+    { name: '栖间-自动备份-每周-2026-11-18-090000.json', size: 212 * MB, modifiedAt: now - 37 * DAY },
     { name: '栖间-手动备份-手动-2026-12-20-090000.json', size: 100 * MB, modifiedAt: now - 5 * DAY },
     { name: '栖间-整体-2026-12-24-090000-恢复前保险-abc.json', size: 80 * MB, modifiedAt: now - DAY },
     { name: '栖间-自动备份-每日-2026-12-23-090000.json', size: 38 * MB, modifiedAt: now - 2 * DAY },
-    { name: '栖间-自动备份-每日-2026-12-24-090000.json', size: 38 * MB, modifiedAt: now - DAY },
     { name: '栖间-自动备份-每周-2026-12-25-090000.json', size: 212 * MB, modifiedAt: now },
   ]
-  const total = files.reduce((s, f) => s + f.size, 0)
-  assert.equal(total, 680 * MB, '468MB 存量 + 212MB 新份')
-  const target = dynamicBackupTargetBytes(files, { verifiedNames: [files[5].name] })
-  assert.equal(target, Math.ceil(2.2 * 212 * MB) + 53 * MB)
-  assert.ok(target > 500 * MB, '动态目标高于旧固定上限')
-  const prune = retentionPrunePlan(files, { now, protect: [files[5].name], verifiedNames: [files[5].name] })
-  assert.deepEqual(prune, [files[0].name], '只删被新已验证全量取代的旧自动全量')
-  const remaining = total - prune.reduce((s, name) => s + files.find(f => f.name === name).size, 0)
-  assert.ok(remaining <= target, '轮换后收敛到清理目标内')
-  const occupancy = backupOccupancy(files)
+  const prune = retentionPrunePlan(files, { now, protect: [files[4].name] })
+  assert.deepEqual(prune, [files[0].name], '只删超龄自动，手动/保险不动')
+  const occupancy = backupOccupancy(files, [{ name: 'a'.repeat(64) + '.png', size: 10 * MB }])
   assert.equal(occupancy.manualBytes, 100 * MB)
   assert.equal(occupancy.insuranceBytes, 80 * MB)
-  assert.equal(occupancy.autoBytes, 500 * MB)
-  assert.equal(occupancy.targetBytes, target)
-  // 小库仍是 500MB 地板。
-  assert.equal(dynamicBackupTargetBytes([{ name: files[0].name, size: 10 * MB }]), 500 * MB)
+  assert.equal(occupancy.poolBytes, 10 * MB)
+  assert.equal(occupancy.targetBytes, 0, '无清理目标公式')
 })
 
 test('提醒文案三态分开说，未验完明示，与旧文件未清理不矛盾', () => {

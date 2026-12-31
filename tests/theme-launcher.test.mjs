@@ -16,7 +16,7 @@ test('only the global scrapbook preset can request the preinstalled launcher; we
   assert.equal(await syncThemeLauncherIcon('qijian-crayon-childbook'),false)
   const app=source('src/App.tsx')
   assert.match(app,/syncThemeLauncherIcon\(activePack\?\.id\)/)
-  assert.match(app,/builtInThemePack\(getActivePackId\(\)\)/)
+  assert.doesNotMatch(app,/builtInThemePack\(/)
 })
 test('native launcher aliases toggle only registered branded entries and never MainActivity',()=>{
   const manifest=source('android/app/src/main/AndroidManifest.xml')

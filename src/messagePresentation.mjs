@@ -132,3 +132,41 @@ export function buildTranslationMessages(text) {
     { role: 'user', content: String(text ?? '') },
   ]
 }
+
+/**
+ * 思考耗时计时（「显示思考耗时」真接通）：流式增量里第一段
+ * reasoning 到达开始计、正文开始到达停一段，工具轮后 reasoning
+ * 再来另起一段累加；流结束 finish() 收尾未停的段。没有 reasoning
+ * 增量（如非流式/网关不回思考）totalMs 为 0，界面不显示假耗时。
+ */
+export function createReasoningTimer(now = () => performance.now()) {
+  let segmentStart = null
+  let total = 0
+  const close = () => {
+    if (segmentStart === null) return
+    total += Math.max(0, now() - segmentStart)
+    segmentStart = null
+  }
+  return {
+    observe({ reasoningDelta = false, contentDelta = false } = {}) {
+      if (reasoningDelta && segmentStart === null) segmentStart = now()
+      if (contentDelta) close()
+    },
+    finish() { close(); return Math.round(total) },
+    get totalMs() { return Math.round(total + (segmentStart !== null ? Math.max(0, now() - segmentStart) : 0)) },
+  }
+}
+
+/**
+ * 思考耗时标签：新消息带 usage.reasoningMs（真思考段时长）显示
+ * 「思考 12.3s」；存量消息只有整轮 elapsedMs，如实标「耗时」
+ * 不冒充思考时长；开关关或无数据返回空串不显示。
+ */
+export function reasoningDurationLabel(usage, show) {
+  if (!show || !usage || typeof usage !== 'object') return ''
+  const reasoning = num(usage.reasoningMs)
+  if (reasoning > 0) return '思考 ' + formatDuration(reasoning)
+  const elapsed = num(usage.elapsedMs)
+  if (elapsed > 0) return '耗时 ' + formatDuration(elapsed)
+  return ''
+}

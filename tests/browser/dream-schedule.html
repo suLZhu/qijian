@@ -5,7 +5,7 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {readDreamDashboard} from '/src/dreamStore.mjs'
-import {writeLocalAuto} from '/src/memoryLocalOrganize.mjs'
+import {writeDreamSchedule} from '/src/memoryCoreStore.mjs'
 const owner='assistant-yanweixi', sibling='assistant-yanshuo'
 const q=s=>document.querySelector(s), nativeNow=Date.now, nativeFetch=window.fetch
 const endpoint='https://dream.fixture.invalid/v1', calls=[]
@@ -15,8 +15,8 @@ async function until(fn,label){for(let i=0;i<115;i++){const val=await fn();if(va
 let root=createRoot(q('#app'))
 try{
  Date.now=()=>clock
- writeLocalAuto({enabled:false,dreamEnabled:true,dreamTime:'03:00'},owner)
- writeLocalAuto({enabled:false,dreamEnabled:true,dreamTime:'05:00'},sibling)
+ writeDreamSchedule(owner,{dreamEnabled:true,dreamTime:'03:00'})
+ writeDreamSchedule(sibling,{dreamEnabled:true,dreamTime:'05:00'})
  const at=new Date(clock-10*60000).toISOString()
  const profile='vendor:dreamfix:clock-model'
  const conv=(id,text)=>[{id,title:id,updatedAt:at,messages:[{id:id+'-1',role:'user',content:text,at}]}]
@@ -45,14 +45,14 @@ try{
  if(calls.length)throw Error('未到时间就调用模型')
  clock=+new Date(2026,11,11,3,5);tick()
  await until(async()=>(await readDreamDashboard(owner)).notes.length===1,'恢复前台后没有触发当天的定时整理')
- if(calls.length!==2||calls.some(([,material])=>!material.includes('这是甲')||material.includes('这是乙')))throw Error('定时整理发错助手材料或重复')
+ if(calls.length!==1||calls.some(([,material])=>!material.includes('这是甲')||material.includes('这是乙')))throw Error('定时做梦发错助手材料或重复')
  root.unmount();root=createRoot(q('#app'));root.render(React.createElement(App))
  await until(()=>q('.qj-home'),'重开失败')
  tick();await wait(250)
- if(calls.length!==2)throw Error('重开后同一天重复整理')
+ if(calls.length!==1)throw Error('重开后同一天重复做梦')
  clock=+new Date(2026,11,11,5,5);tick()
  await until(async()=>(await readDreamDashboard(sibling)).notes.length===1,'第二位没遵守自己的设定时刻')
- if(calls.length!==4||calls.slice(2).some(([,material])=>!material.includes('这是乙')||material.includes('这是甲')))throw Error('第二位定时整理串台')
+ if(calls.length!==2||calls.slice(1).some(([,material])=>!material.includes('这是乙')||material.includes('这是甲')))throw Error('第二位定时做梦串台')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount();Date.now=nativeNow;window.fetch=nativeFetch}

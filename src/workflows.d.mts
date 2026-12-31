@@ -19,11 +19,4 @@ export type WorkflowDraft=Pick<Workflow,'assistantId'|'name'|'enabled'|'trigger'
 export const WORKFLOW_EVENT:string
 export const WORKFLOW_STORAGE_KEY:string
 export function readWorkflows(storage?:Storage):Workflow[]
-export function saveWorkflow(draft:WorkflowDraft,storage?:Storage,now?:number,createdBy?:'assistant'):Workflow
-export function deleteWorkflow(id:string,storage?:Storage):boolean
-export function workflowTriggerSummary(trigger:WorkflowTrigger):string
-export function workflowStepsSummary(steps:WorkflowStep[]):string
-export function lastWorkflowWriteError():unknown
-export function lastWorkflowWriteErrorInfo():{error:unknown;seq:number}|null
-export function whenWorkflowWriteSettled():Promise<string>
 export function workflowsForRestore(raw:string,currentRaw?:string):unknown[]

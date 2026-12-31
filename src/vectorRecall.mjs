@@ -1,5 +1,4 @@
-import { guardCorruptOverwrite, readStoredJsonGuarded } from './corruptBackup.mjs'
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { readStoredJsonGuarded } from './corruptBackup.mjs'
 // 221 G2：硅基流动向量预检索（BAAI/bge-m3 + 可选 bge-reranker-v2-m3）。
 //
 // 设计边界：
@@ -11,22 +10,17 @@ import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
 // - 断网/无 Key/请求失败一律降级纯关键词（historyPreflight 原样保留为关键词路）。
 // - 隐私与现行一致：私聊群聊相通；L3_intimate、已删/销毁、nonFactual、
 //   workflowFolded、含密钥类敏感文本不进向量库；删除后增量同步即清行。
-// - 每轮调试记录写 localStorage['ai-home.memoryDebug.v1.<person>']（G3 面板消费），
-//   结构见 buildRecallDebugRecord / appendRecallDebug。
-import { cosine, validMemoryVector } from './memoryModels.mjs'
 import { historyPreflight, historyTokens, parseRecallTimeRange } from './historyIndex.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
-import { canVectorizeMemoryQuery } from './localVectorIndex.mjs'
 import { canExternalizeText, containsSensitiveExternal } from './sensitiveText.mjs'
-import { injectionEvidenceCooling } from './explicitRecall.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
-import { isSensitiveMemory, recordFactKind } from './memoryFactKind.mjs'
+import {centralSet,centralRemove,centralAssertNoLeftover} from './centralWriteGate.mjs'
+import { orderedKeys } from './vendors.mjs'
 
 export const VECTOR_EMBED_MODEL = 'BAAI/bge-m3'
 export const VECTOR_RERANK_MODEL = 'BAAI/bge-reranker-v2-m3'
 export const SILICONFLOW_ENDPOINT = 'https://api.siliconflow.cn/v1'
 export const VECTOR_DB = 'qijian-vector-v1'
-export const RECALL_DEBUG_CAP = 30
 const DAY = 86400000
 const encoder = new TextEncoder()
 // 与 chatTurnTokens.estimateTokenText 同口径：UTF-8 字节/4 向上取整
@@ -35,14 +29,19 @@ const encoder = new TextEncoder()
 export const estimateTokens = text => Math.ceil(encoder.encode(String(text || '')).length / 4)
 
 // ── 配置（按助手存 localStorage；单独 Key 只存本机，不进云端快照） ──
+export const canVectorizeQuery = text => canExternalizeText(text)
+export function validVector(value){return Array.isArray(value)&&value.length>=2&&value.length<=8192&&value.every(n=>Number.isFinite(n))}
+export function cosine(a,b){if(!validVector(a)||!validVector(b)||a.length!==b.length)return 0;let dot=0,na=0,nb=0;for(let i=0;i<a.length;i++){dot+=a[i]*b[i];na+=a[i]*a[i];nb+=b[i]*b[i]}return na&&nb?dot/Math.sqrt(na*nb):0}
 export const vectorConfigKey = person => 'ai-home.vectorRecall.' + encodeURIComponent(person || '')
 export function normalizeVectorConfig(raw) {
   const v = raw && typeof raw === 'object' ? raw : {}
   return {
     enabled: v.enabled === true, // 默认关；主动开启后无 Key 时 resolve 自动关
-    rerank: v.rerank !== false,
+    rerank: v.rerank === true, // 重排默认关（补22），主动勾了才开
     apiKey: typeof v.apiKey === 'string' ? v.apiKey.trim() : '',
     endpoint: typeof v.endpoint === 'string' ? v.endpoint.trim() : '',
+    embedModel: typeof v.embedModel === 'string' ? v.embedModel.trim().slice(0,160) : '',
+    rerankModel: typeof v.rerankModel === 'string' ? v.rerankModel.trim().slice(0,160) : '',
   }
 }
 // 形状校验（rescan P1-1）：存成数组/标量、字段类型不对算损坏保留原文。
@@ -51,25 +50,31 @@ export const validVectorConfigShape = value =>
   (value.enabled === undefined || typeof value.enabled === 'boolean') &&
   (value.rerank === undefined || typeof value.rerank === 'boolean') &&
   (value.apiKey === undefined || typeof value.apiKey === 'string') &&
-  (value.endpoint === undefined || typeof value.endpoint === 'string')
+  (value.endpoint === undefined || typeof value.endpoint === 'string') &&
+  (value.embedModel === undefined || typeof value.embedModel === 'string') &&
+  (value.rerankModel === undefined || typeof value.rerankModel === 'string')
 export function readVectorConfig(person = '', storage) {
   const store = storage || globalThis.localStorage
-  return normalizeVectorConfig(readStoredJsonGuarded(store, vectorConfigKey(person), null, validVectorConfigShape).value)
+  const raw = readStoredJsonGuarded(store, vectorConfigKey(person), null, validVectorConfigShape).value
+  if (raw) return normalizeVectorConfig(raw)
+  // 旧 memoryModels.embed 槽位迁移：设过向量模型即视为已开启（Key 走供应商复用）。
+  try {
+    const legacy = JSON.parse(store?.getItem('ai-home.memoryModels.' + person) || 'null')
+    if (legacy?.embed?.model) return normalizeVectorConfig({ enabled: true })
+  } catch {}
+  return normalizeVectorConfig(null)
 }
 export function writeVectorConfig(person, next, storage) {
   const normalized = normalizeVectorConfig(next)
   const store = storage || globalThis.localStorage
-  assertNoLeftoverRestoreJournal(store, '向量召回配置保存')
-  const guard = guardCorruptOverwrite(store, vectorConfigKey(person), normalized, validVectorConfigShape)
-  if (guard.blocked) throw new Error('已存向量召回配置损坏且原文无法保留，空保存已拒绝以免抹掉原文；请清理存储空间或从备份恢复')
   if (!store) throw new Error('本地存储不可用，向量召回配置未保存')
-  store.setItem(vectorConfigKey(person), JSON.stringify(normalized))
+  centralSet(store,vectorConfigKey(person), JSON.stringify(normalized),{validate:validVectorConfigShape})
   return normalized
 }
 
-const pickKey = vendor => (Array.isArray(vendor?.keys) ? vendor.keys.find(k => k && k.value)?.value : '') || ''
+const pickKey = vendor => orderedKeys(vendor?.keys).find(k => k.value)?.value || ''
 const isSiliconVendor = vendor => !!vendor && (vendor.id === 'siliconflow' || /siliconflow\.(cn|com)/i.test(String(vendor.endpoint || '')))
-const usableVendor = vendor => !!vendor && vendor.enabled !== false && !vendor.subscription && !vendor.subscriptionAccountId && !vendor.subscriptionChannel
+const usableVendor = vendor => !!vendor && vendor.enabled !== false && vendor.hidden !== true && !vendor.subscription && !vendor.subscriptionAccountId && !vendor.subscriptionChannel
 function baseEndpoint(endpoint) {
   const base = String(endpoint || '').trim().replace(/\/+$/, '').replace(/\/(embeddings|rerank)$/, '')
   if (!base) return ''
@@ -77,7 +82,7 @@ function baseEndpoint(endpoint) {
 }
 
 // 解析本轮向量目标。target=null 即降级关键词，reason 说明为什么（调试面板可见）。
-export function resolveVectorTarget({ vendors = [], config, embedSlot } = {}) {
+export function resolveVectorTarget({ vendors = [], config } = {}) {
   const cfg = normalizeVectorConfig(config)
   if (!cfg.enabled) return { target: null, source: null, reason: '开关已关' }
   const make = (endpoint, apiKey, model, source) => {
@@ -89,7 +94,7 @@ export function resolveVectorTarget({ vendors = [], config, embedSlot } = {}) {
         endpoint: base, embeddingsUrl: base + '/embeddings',
         rerankUrl: cfg.rerank ? base + '/rerank' : '',
         apiKey, model: model || VECTOR_EMBED_MODEL,
-        rerankModel: cfg.rerank ? VECTOR_RERANK_MODEL : '',
+        rerankModel: cfg.rerankModel || VECTOR_RERANK_MODEL,
         silicon,
       },
       source, reason: '',
@@ -97,20 +102,13 @@ export function resolveVectorTarget({ vendors = [], config, embedSlot } = {}) {
   }
   // 1) 单独填的 Key（可配自有兼容端点，默认硅基流动）
   if (cfg.apiKey) {
-    const made = make(cfg.endpoint || SILICONFLOW_ENDPOINT, cfg.apiKey, VECTOR_EMBED_MODEL, 'separate')
+    const made = make(cfg.endpoint || SILICONFLOW_ENDPOINT, cfg.apiKey, cfg.embedModel || VECTOR_EMBED_MODEL, 'separate')
     if (made) return made
   }
   // 2) 复用现有硅基流动供应商配置的 Key
   const silicon = (vendors || []).find(v => usableVendor(v) && isSiliconVendor(v) && pickKey(v))
   if (silicon) {
-    const slotModel = embedSlot?.vendorId === silicon.id && embedSlot?.model ? embedSlot.model : VECTOR_EMBED_MODEL
-    const made = make(silicon.endpoint || SILICONFLOW_ENDPOINT, pickKey(silicon), slotModel, 'siliconflow-vendor')
-    if (made) return made
-  }
-  // 3) 旧向量模型槽位（用户已显式选过供应商+型号）
-  const slotVendor = embedSlot?.model ? (vendors || []).find(v => usableVendor(v) && v.id === embedSlot.vendorId && pickKey(v)) : null
-  if (slotVendor) {
-    const made = make(slotVendor.endpoint, pickKey(slotVendor), embedSlot.model, 'embed-slot')
+    const made = make(silicon.endpoint || SILICONFLOW_ENDPOINT, pickKey(silicon), cfg.embedModel || VECTOR_EMBED_MODEL, 'siliconflow-vendor')
     if (made) return made
   }
   return { target: null, source: null, reason: '无可用 Key（自动关）' }
@@ -126,42 +124,58 @@ export function hashText(text) {
 }
 
 // ── embedding / rerank 请求（mock fetch 可测；失败由调用方降级） ──
-export async function embedBatch(target, texts, fetchImpl) {
+// onUsage(info)：调用一发出就回调记账（补27）——成功带接口 usage
+//（没有就带文字估算并标 estimated），失败带 status，Token 未知
+// 不冒充 0。校验/敏感词拦截在发出前，不记账。
+export async function embedBatch(target, texts, fetchImpl, onUsage) {
   const input = (Array.isArray(texts) ? texts : []).map(t => String(t || '').slice(0, 900))
   if (!target?.embeddingsUrl || !target.model || !input.length || input.length > 32) throw Error('向量批次无效。')
   // 外发门最后一道：整批任一条含敏感词（工资/病情/住址/手机/邮箱/凭据）
   // 就不发，调用方降级关键词；不靠上游记得过滤。
   if (input.some(text => containsSensitiveExternal(text))) throw Error('文本含敏感词，不外发向量化。')
   const doFetch = fetchImpl || directModelFetch
-  const response = await doFetch(target.embeddingsUrl, {
-    method: 'POST', signal: AbortSignal.timeout(15000),
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + target.apiKey },
-    body: JSON.stringify({ model: target.model, input }),
-  })
-  if (!response.ok) throw Error('向量请求失败（HTTP ' + response.status + '）')
+  const estimatedTokens = input.reduce((sum, t) => sum + estimateTokens(t), 0)
+  let response
+  try {
+    response = await doFetch(target.embeddingsUrl, {
+      method: 'POST', signal: AbortSignal.timeout(15000),
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + target.apiKey },
+      body: JSON.stringify({ model: target.model, input }),
+    })
+  } catch (error) {
+    try { onUsage?.({ ok: false, status: 0, model: target.model, endpoint: target.endpoint, estimatedTokens }) } catch { /* 记账不拖垮向量 */ }
+    throw error
+  }
+  if (!response.ok) {
+    try { onUsage?.({ ok: false, status: response.status, model: target.model, endpoint: target.endpoint, estimatedTokens }) } catch { /* ignore */ }
+    throw Error('向量请求失败（HTTP ' + response.status + '）')
+  }
   const data = await response.json().catch(() => null)
+  try { onUsage?.({ ok: true, status: response.status, model: target.model, endpoint: target.endpoint, usage: data?.usage, estimatedTokens }) } catch { /* ignore */ }
   const rows = data?.data
   if (!Array.isArray(rows) || rows.length !== input.length) throw Error('向量回包不完整。')
   const vectors = Array(input.length)
   for (const item of rows) {
     const i = item?.index
-    if (!Number.isInteger(i) || i < 0 || i >= vectors.length || vectors[i] || !validMemoryVector(item.embedding)) throw Error('向量回包次序无效。')
+    if (!Number.isInteger(i) || i < 0 || i >= vectors.length || vectors[i] || !validVector(item.embedding)) throw Error('向量回包次序无效。')
     vectors[i] = item.embedding
   }
   if (vectors.some(v => v.length !== vectors[0].length)) throw Error('向量维度不一致。')
   return vectors
 }
-export async function embedQuery(target, text, fetchImpl) {
-  const [vector] = await embedBatch(target, [String(text || '').slice(0, 500)], fetchImpl)
+export async function embedQuery(target, text, fetchImpl, onUsage) {
+  const [vector] = await embedBatch(target, [String(text || '').slice(0, 500)], fetchImpl, onUsage)
   return vector || null
 }
 // reranker 可选：任何失败（断网/HTTP/回包坏）返回 null，调用方跳过重排。
-export async function rerankDocuments(target, query, documents, fetchImpl) {
+export async function rerankDocuments(target, query, documents, fetchImpl, onUsage) {
   if (!target?.rerankUrl || !target.rerankModel || !documents?.length) return null
   // reranker 外发门与 embedding 同表：查询或任一候选原文含敏感词
   // （工资/病情/住址/手机/邮箱/凭据）整批不发，跳过重排降级原排序。
   if (!canExternalizeText(String(query || '')) ||
     documents.some(doc => containsSensitiveExternal(String(doc || '')))) return null
+  const estimatedTokens = estimateTokens(String(query || '').slice(0, 500))
+    + documents.reduce((sum, d) => sum + estimateTokens(String(d || '').slice(0, 900)), 0)
   try {
     const doFetch = fetchImpl || directModelFetch
     const response = await doFetch(target.rerankUrl, {
@@ -173,8 +187,12 @@ export async function rerankDocuments(target, query, documents, fetchImpl) {
         top_n: documents.length, return_documents: false,
       }),
     })
-    if (!response.ok) return null
+    if (!response.ok) {
+      try { onUsage?.({ ok: false, status: response.status, model: target.rerankModel, endpoint: target.endpoint, estimatedTokens }) } catch { /* ignore */ }
+      return null
+    }
     const data = await response.json().catch(() => null)
+    try { onUsage?.({ ok: true, status: response.status, model: target.rerankModel, endpoint: target.endpoint, usage: data?.usage, estimatedTokens }) } catch { /* ignore */ }
     const rows = data?.results
     if (!Array.isArray(rows)) return null
     const out = []
@@ -183,7 +201,10 @@ export async function rerankDocuments(target, query, documents, fetchImpl) {
       if (Number.isInteger(index) && index >= 0 && index < documents.length && Number.isFinite(score)) out.push({ index, score })
     }
     return out.length ? out : null
-  } catch { return null }
+  } catch {
+    try { onUsage?.({ ok: false, status: 0, model: target.rerankModel, endpoint: target.endpoint, estimatedTokens }) } catch { /* ignore */ }
+    return null
+  }
 }
 
 // ── IndexedDB 向量库（独立库，不动记忆主库版本） ──
@@ -231,7 +252,7 @@ export function createVectorStore({ indexed } = {}) {
   }
   async function putMany(rows) {
     if (!rows.length) return 0
-    assertNoLeftoverRestoreJournal(globalThis.localStorage, '向量索引写入')
+    centralAssertNoLeftover(globalThis.localStorage, '向量索引写入')
     await tx('readwrite', store => { for (const row of rows) store.put(row) })
     for (const row of rows) {
       if (!cache.has(row.person)) cache.set(row.person, new Map())
@@ -241,7 +262,7 @@ export function createVectorStore({ indexed } = {}) {
   }
   async function deleteKeys(keys, { restoreBypass = false } = {}) {
     if (!keys.length) return 0
-    if (!restoreBypass) assertNoLeftoverRestoreJournal(globalThis.localStorage, '向量索引删除')
+    if (!restoreBypass) centralAssertNoLeftover(globalThis.localStorage, '向量索引删除')
     await tx('readwrite', store => { for (const key of keys) store.delete(key) })
     for (const rows of cache.values()) for (const key of keys) rows.delete(key)
     return keys.length
@@ -269,7 +290,7 @@ export function messageVectorItems({ person, conversations, allow = () => true, 
     for (const msg of conv.messages) {
       if (!msg?.id || !['user', 'assistant'].includes(msg.role) || msg.nonFactual || msg.workflowFolded) continue
       const content = typeof msg.content === 'string' ? msg.content.trim() : ''
-      if (content.length < 4 || isPrivateMemory(msg) || !allow(conv, msg) || !canVectorizeMemoryQuery(content)) continue
+      if (content.length < 4 || isPrivateMemory(msg) || !allow(conv, msg) || !canVectorizeQuery(content)) continue
       items.push({
         key: person + '|message|' + conv.id + '|' + msg.id, person, kind: 'message',
         refId: msg.id, sessionId: conv.id, role: msg.role, at: msg.at || '',
@@ -279,28 +300,8 @@ export function messageVectorItems({ person, conversations, allow = () => true, 
   }
   return items
 }
-export function memoryVectorItems({ person, records, eligible = () => true, model }) {
-  const items = []
-  for (const record of Array.isArray(records) ? records : []) {
-    if (!record?.id || record.deletedAt || record.supersededBy || record.nonFactual) continue
-    if (!['active', 'archived'].includes(record.lifecycle) || record.scope === 'ops' || isPrivateMemory(record)) continue
-    if (record.factState === 'retracted' || record.factState === 'superseded' || !eligible(record)) continue
-    // 敏感标记与玩笑/假设/已变更不外发向量化（敏感只走关键词明确命中召回）。
-    if (isSensitiveMemory(record) || ['joke', 'hypothesis', 'changed'].includes(recordFactKind(record))) continue
-    const text = [record.title, record.summary || record.content].filter(Boolean).join('\n').slice(0, 900)
-    if (text.length < 4 || !canVectorizeMemoryQuery(text)) continue
-    items.push({
-      key: person + '|memory|' + record.id, person, kind: 'memory', refId: record.id,
-      sessionId: record.source?.sessionId || record.sourceConversationId || '', role: '',
-      at: record.source?.occurredAt || record.occurredAt || record.updatedAt || record.createdAt || '',
-      title: String(record.title || ''), text, model,
-    })
-  }
-  return items
-}
-
 // ── 后台增量索引器：分批、限速、重试；enqueue 不阻塞，失败只记 stats ──
-export function createVectorIndexer({ target, store, fetchImpl, batchSize = 16, minIntervalMs = 1000, maxRetries = 2, sleep, now = Date.now } = {}) {
+export function createVectorIndexer({ target, store, fetchImpl, batchSize = 16, minIntervalMs = 1000, maxRetries = 2, sleep, now = Date.now, onUsage } = {}) {
   const wait = sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)))
   const pending = new Map()
   const stats = { queued: 0, indexed: 0, failed: 0, batches: 0, lastError: '' }
@@ -309,7 +310,7 @@ export function createVectorIndexer({ target, store, fetchImpl, batchSize = 16, 
     let error
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        const vectors = await embedBatch(target, batch.map(item => item.text), fetchImpl)
+        const vectors = await embedBatch(target, batch.map(item => item.text), fetchImpl, info => onUsage?.(info, batch))
         const rows = batch.map((item, i) => ({
           key: item.key, person: item.person, kind: item.kind, refId: item.refId,
           sessionId: item.sessionId || '', role: item.role || '', at: item.at || '',
@@ -349,9 +350,9 @@ export function createVectorIndexer({ target, store, fetchImpl, batchSize = 16, 
   return { enqueue, stats, whenIdle: () => running || Promise.resolve(), get pendingCount() { return pending.size } }
 }
 const indexers = new Map()
-export function sharedVectorIndexer(target, store = vectorStore()) {
+export function sharedVectorIndexer(target, store = vectorStore(), onUsage) {
   const key = vectorModelKey(target)
-  if (!indexers.has(key)) indexers.set(key, createVectorIndexer({ target, store }))
+  if (!indexers.has(key)) indexers.set(key, createVectorIndexer({ target, store, onUsage }))
   return indexers.get(key)
 }
 
@@ -362,14 +363,14 @@ export function sharedVectorIndexer(target, store = vectorStore()) {
 // 候选轮换清空、反复重嵌入。desired 为空且已有行时拒绝清池
 // （多半是数据没加载完，不是真删光），除非 allowEmpty 明示。
 const vectorHashCache = new Map()
-export async function syncVectorIndex({ person, desired, kinds, store = vectorStore(), indexer, maxEnqueue = 1024, authoritative = false, allowEmpty = false }) {
+export async function syncVectorIndex({ person, desired, kinds, store = vectorStore(), indexer, maxEnqueue = 1024, authoritative = false, allowEmpty = false, preserveStale = () => false }) {
   const scope = new Set(kinds || [...new Set(desired.map(item => item.kind))])
   const existing = await store.getAll(person)
   const byKey = new Map(existing.map(row => [row.key, row]))
   const wanted = new Map(desired.map(item => [item.key, item]))
   const scopedExisting = existing.filter(row => scope.has(row.kind))
   const prune = authoritative && (desired.length > 0 || allowEmpty || !scopedExisting.length)
-  const stale = prune ? scopedExisting.filter(row => !wanted.has(row.key)).map(row => row.key) : []
+  const stale = prune ? scopedExisting.filter(row => !wanted.has(row.key) && !preserveStale(row)).map(row => row.key) : []
   if (stale.length) await store.deleteKeys(stale)
   const changed = desired.filter(item => {
     const row = byKey.get(item.key)
@@ -392,7 +393,7 @@ export function semanticHits(rows, queryVector, { kind, limit = 8, minScore = 0.
     if (kind && row.kind !== kind) continue
     if (model && row.model !== model) continue
     if (excludeIds?.has(row.refId)) continue
-    if (!validMemoryVector(row.vector) || row.vector.length !== queryVector.length) continue
+    if (!validVector(row.vector) || row.vector.length !== queryVector.length) continue
     const score = cosine(queryVector, row.vector)
     if (score >= minScore) out.push({ row, score })
   }
@@ -404,7 +405,7 @@ export function semanticHits(rows, queryVector, { kind, limit = 8, minScore = 0.
 export async function runHistoryPreRetrieval({
   index, text, recent = [], now = Date.now(), excludeIds, queryVector = null,
   messageRows = [], model = '', rerank = null, budget = 1800, maxSegments = 3,
-  semanticIncomplete = false, cooldownMap = null, cooldownWindowMs = 2 * 3600000, timeZone,
+  semanticIncomplete = false, timeZone,
 } = {}) {
   const started = Date.now()
   const query = String(text || '')
@@ -412,10 +413,11 @@ export async function runHistoryPreRetrieval({
   // 原文替代；今天/最近等当下词不硬锁（P1-12，见 parseRecallTimeRange）。
   const range = parseRecallTimeRange(query, now, timeZone)
   const inRange = at => { if (!range) return true; const t = Date.parse(at || ''); return Number.isFinite(t) && t >= range.from && t < range.to }
-  const [keyword, semantic] = await Promise.all([
-    Promise.resolve().then(() => index ? historyPreflight(index, query, recent, { now, excludeIds, budget: 100000, timeZone }) : { hits: [], diagnostic: null }),
-    Promise.resolve().then(() => semanticHits(messageRows, queryVector, { kind: 'message', limit: 8, model: model || undefined })),
-  ])
+  const semantic = semanticHits(messageRows, queryVector, { kind: 'message', limit: 8, model: model || undefined })
+  const prepared = index?.prepare
+    ? await index.prepare(query,recent,{now,excludeIds,timeZone},semantic.map(({row})=>({sessionId:row.sessionId,refId:row.refId})))
+    : null
+  const keyword = prepared?.keyword || (index ? historyPreflight(index, query, recent, { now, excludeIds, budget: 100000, timeZone }) : { hits: [], diagnostic: null })
   const merged = new Map()
   const add = (hit, lane, patch) => {
     const key = (hit.sessionId || '') + '\u0000' + hit.id
@@ -438,16 +440,16 @@ export async function runHistoryPreRetrieval({
   // 关键词路的 searchable 弱命中也进候选池（与语义互证时可升级），但单独不注入。
   if (index) {
     try {
-      for (const hit of index.search(query, { limit: 10, excludeIds, ...(range ? { from: range.from, to: range.to } : {}) })) {
+      for (const hit of (prepared?.weak ?? index.search(query, { limit: 10, excludeIds, ...(range ? { from: range.from, to: range.to } : {}) }))) {
         if (!merged.has((hit.sessionId || '') + '\u0000' + hit.id)) add(hit, 'keyword', { keywordScore: hit.score || 0, visibility: hit.visibility || '' })
       }
     } catch { /* 索引异常只丢这一路 */ }
   }
-  for (const { row, score } of semantic) {
+  for (const [semanticIndex,{ row, score }] of semantic.entries()) {
     if (excludeIds?.has(row.refId) || !inRange(row.at)) continue
     // 向量行是旧快照：入上下文前按当前索引状态复核。已删/已排除/私密来源
     // 已不在索引里，一律不注入；仍在的用当前原文，不用旧 snippet。
-    const current = index?.get ? index.get(row.sessionId, row.refId, query) : null
+    const current = prepared ? prepared.current[semanticIndex] : index?.get ? index.get(row.sessionId, row.refId, query) : null
     if (index && !current) continue
     if (current && !inRange(current.at)) continue
     add({ id: row.refId, sessionId: row.sessionId, title: current?.title || row.title, role: current?.role || row.role,
@@ -481,10 +483,6 @@ export async function runHistoryPreRetrieval({
   // 证据线冷却（P1-10 历史路）：强命中（关键词 inject/语义高相似）是
   // 证据，话题问句（「耳机找到了吗」）豁免、提及只挡紧邻一轮；
   // 分段样本是 ambient 吃满窗口（泛问本身明确问旧事已豁免）。
-  const cooling = item => !!cooldownMap && injectionEvidenceCooling({
-    at: cooldownMap['msg:' + item.id], now, query,
-    evidence: !item.timeFallback && item.strong, ambientWindowMs: cooldownWindowMs,
-  })
   // 泛问分段样本需要全天覆盖：段数上限放宽到样本数（R4 短句座位后
   // 至多 12），普通话题召回仍守 maxSegments；样本行按条数动态截短，
   // 总预算不变。
@@ -501,7 +499,6 @@ export async function runHistoryPreRetrieval({
   const ordered = baseOrdered.map((item, index) => ({ item, index }))
     .sort((a, b) => priority(b.item) - priority(a.item) || a.index - b.index).map(row => row.item)
   for (const item of ordered) {
-    if (cooling(item)) { filtered.push({ id: item.id, title: item.title, reason: '刚注入过，冷却中（明确问旧事可豁免）' }); continue }
     if (!item.strong) { filtered.push({ id: item.id, title: item.title, reason: '相关性不足（关键词弱命中且语义未达阈值）' }); continue }
     if (selected.length >= segmentCap) { filtered.push({ id: item.id, title: item.title, reason: '超过预检索段数上限（' + segmentCap + '）' }); continue }
     const line = '· [' + (item.role === 'user' ? '用户' : '助手') + (item.at ? ' ' + String(item.at).slice(0, 10) : '') +
@@ -529,64 +526,3 @@ export async function runHistoryPreRetrieval({
   }
 }
 
-// ── 每轮调试记录（G3 面板消费；结构即接口，字段只增不改） ──
-// { at, person, conversationId, messageId, query, terms[],
-//   layers:[{name,text,tokens,truncated,originalChars}], hits, selected,
-//   filtered, durationMs, vector }
-// 说真话：层文本截断必须带 truncated+originalChars，token 按原文
-// 估算（不是截断后）；hits=候选命中、selected=真注入，两者分开记；
-// 私密轮（privateTurn）整条不写——query 与召回明文不落 localStorage。
-export const RECALL_DEBUG_LAYER_CHARS = 4000
-export function buildRecallDebugRecord({
-  person, conversationId = '', messageId = '', query = '', terms = [], layers = [],
-  hits = [], selected = [], filtered = [], durationMs = null, vector = null, at,
-  privateTurn = false,
-} = {}) {
-  return {
-    at: at || new Date().toISOString(), person, conversationId, messageId,
-    ...(privateTurn ? { privateTurn: true } : {}),
-    query: String(query || '').slice(0, 200), terms: terms.slice(0, 24),
-    layers: layers.map(layer => {
-      const text = String(layer.text || '')
-      return {
-        name: String(layer.name || '未命名层'),
-        text: text.slice(0, RECALL_DEBUG_LAYER_CHARS),
-        truncated: text.length > RECALL_DEBUG_LAYER_CHARS,
-        originalChars: text.length,
-        tokens: layer.tokens ?? estimateTokens(text),
-      }
-    }),
-    hits: hits.slice(0, 40), selected: selected.slice(0, 20), filtered: filtered.slice(0, 60),
-    durationMs, vector,
-  }
-}
-export const recallDebugKey = person => 'ai-home.memoryDebug.v1.' + encodeURIComponent(person)
-export function appendRecallDebug(storage, person, record, cap = RECALL_DEBUG_CAP) {
-  // 私密轮不写记录：哪怕调用方忘了拦，这里最后一道门。
-  if (!record || record.privateTurn) return false
-  try {
-    const store = storage || globalThis.localStorage
-    if (!store || !person) return false
-    const key = recallDebugKey(person)
-    // journal 禁写 + 形状损坏保留原文（rescan P1-1/4）：调试记录
-    // 是诊断数据，禁写期直接不写并返回 false 明示，不拼代。
-    try { assertNoLeftoverRestoreJournal(store, '记忆调试记录') } catch { return false }
-    const list = readStoredJsonGuarded(store, key, [], Array.isArray).value
-    list.push(record)
-    const next = list.slice(-Math.max(1, cap))
-    if (guardCorruptOverwrite(store, key, next, Array.isArray).blocked) return false
-    store.setItem(key, JSON.stringify(next))
-    return true
-  } catch { return false }
-}
-export function clearRecallDebug(storage, person) {
-  try {
-    const store = storage || globalThis.localStorage
-    if (!store || !person) return false
-    // journal 禁删（rescan 82c0 P1-2 removeItem 路）：与 append
-    // 同口径，恢复未完成期间不删调试记录拼代，返回 false 明示。
-    assertNoLeftoverRestoreJournal(store, '记忆调试记录清除')
-    store.removeItem(recallDebugKey(person))
-    return true
-  } catch { return false }
-}

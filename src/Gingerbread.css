@@ -12,7 +12,6 @@
 }
 .qj-preview-home[data-gingerbread] .qj-home-topbar{--qj-header-row:clamp(84px,24vw,118px)}
 .qj-preview-home[data-gingerbread] .qj-scrapbook-wordmark{display:none}
-.qj-preview-home[data-gingerbread]{--qj-rail-y:87%}
 .qj-home[data-home-layout=gingerbread]{padding-top:0;padding-inline:0}
 .qj-home[data-home-layout=gingerbread] .qj-home-people{gap:0}
 .qj-home[data-home-layout=gingerbread] .qj-home-person{inline-size:100%;justify-self:center}
@@ -142,7 +141,6 @@
 .qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-row-icon{
   inline-size:44px;block-size:44px;
 }
-.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row i{color:#8a5a30}
 
 /* ── 聊天：奶油内墙 + 红绿虚线气泡 ─────────────────── */
 .qj-preview[data-gingerbread].qj-preview-chat .qj-chat-topbar{
@@ -152,7 +150,7 @@
 .qj-preview[data-gingerbread] .qj-message.mine .qj-ai-bubble{
   border:1.8px dashed #b04a3a;border-radius:16px;background:transparent;
 }
-.qj-preview[data-gingerbread] .qj-message.from .qj-ai-bubble{
+.qj-preview[data-gingerbread] .qj-message.from .qj-ai-bubble:not(:has(>.qj-html-only:only-child)){
   border:1.8px dashed #2e5a42;border-radius:16px;background:transparent;
 }
 

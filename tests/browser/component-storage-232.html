@@ -8,7 +8,7 @@ import {acquireRestoreWriteGate} from '/src/restoreWriteGate.mjs'
 import {handleWidgetRequest} from '/src/widgetContext.mjs'
 import {SugarJarScopeContext} from '/src/sugarJarContext.ts'
 import {RichText} from '/src/RichText.tsx'
-import {readSugarJar,saveSugarCard} from '/src/sugarJar.mjs'
+import {readSugarJar,readUserFavorites,saveSugarCard} from '/src/sugarJar.mjs'
 const a='assistant-browser-a',b='assistant-browser-b',people=[{id:a,name:'小晏'},{id:b,name:'言朔'}]
 const q=s=>document.querySelector(s),h=React.createElement,root=createRoot(q('#app'))
 const check=(v,msg)=>{if(!v)throw Error(msg)}
@@ -34,14 +34,14 @@ try{
  check(!readMiniPhoneState(people).spaces.space_1.items.some(r=>r.props.text==='不应落盘'),'失败便签残留')
  check(await handleWidgetRequest({op:'get',key:'score'},{person:b,id})===null,'同编号跨助手串数据')
  check(await handleWidgetRequest({op:'get',key:'score'},{person:a,id})===35,'改名删了账本')
- root.render(h(SugarJarScopeContext.Provider,{value:a},h(RichText,{text:'```js\nconst n = 42;\n```'})))
+ root.render(h(SugarJarScopeContext.Provider,{value:{assistantId:a,canFavorite:true}},h(RichText,{text:'```js\nconst n = 42;\n```'})))
  const save=await wait(()=>q('button[data-sugar-block]'));save.click()
- await wait(()=>readSugarJar(localStorage,a).some(row=>row.source.includes('const n = 42;')))
- check(!readSugarJar(localStorage,b).length,'糖罐串助手')
+ await wait(()=>readUserFavorites(localStorage).some(row=>row.source.includes('const n = 42;')))
+ check(!readSugarJar(localStorage,a).length&&!readSugarJar(localStorage,b).length,'用户收藏误写进助手糖罐')
  root.render(h(Desktop))
  ;(await wait(()=>q('[data-space-tab="space_1"]'))).click()
  const icon=await wait(()=>q('button[aria-label="A 已改名"]'));check(!q('button[aria-label="B 组件"]'),'两房间的组件串了')
- icon.click();await wait(()=>q('iframe[title="自定义微件"]'))
+ icon.click();await wait(()=>q('iframe[title="A 已改名"]'))
  check(q('iframe').srcdoc.includes('A content'),'挂载源代码被吞')
  check(readPhoneLayout(b).some(row=>row.id===other.id),'另一位组件被覆盖')
  q('#result').textContent='PASS'

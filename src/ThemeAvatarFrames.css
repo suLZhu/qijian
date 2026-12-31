@@ -2,7 +2,8 @@
    touch target, or row alignment is changed by a selected pack.
    Paint order: bubble (1) < avatar frame (2) < sender name (3), so the
    frame art overflowing the avatar box shows complete over the bubble
-   instead of being covered by it, while the name stays readable. */
+   instead of being covered by it, while the name stays readable. Fullscreen
+   sandbox cards must escape the bubble stacking context. */
 :is(.qj-avatar,.qj-circle-face)[data-avatar-frame]{
   position:relative;
   overflow:visible;
@@ -17,6 +18,6 @@
   pointer-events:none;
   z-index:2;
 }
-.qj-message-content>:is(p,.qj-ai-bubble,.qj-user-sticker-bubble),
-.qj-circle-message>div>:is(p,.qj-circle-tool-bubble,.qj-circle-bubble){position:relative;z-index:1}
+.qj-message-content>:is(p,.qj-ai-bubble,.qj-user-sticker-bubble):not(:has(.qj-sandbox-card.is-fullscreen)),
+.qj-circle-message>div>:is(p,.qj-circle-tool-bubble,.qj-circle-bubble):not(:has(.qj-sandbox-card.is-fullscreen)){position:relative;z-index:1}
 .qj-message-meta,.qj-circle-message>div>small{position:relative;z-index:3}

@@ -20,6 +20,10 @@ public class AutonomyWakeWorker extends Worker {
         Context context = getApplicationContext();
         // 查漏不只重排：错过的唤醒（关机/Doze/被杀）补跑一次——能起
         // 前台服务就静默补跑，起不来留可点开通知，点开即补跑。
+        if (KeepAliveStore.masterKnown(context) && !KeepAliveStore.masterOn(context)) {
+            AutonomyWakeStore.cancelAlarmOnly(context);
+            return Result.success();
+        }
         if (AutonomyWakeStore.consumeMissedWake(context)) {
             try {
                 androidx.core.content.ContextCompat.startForegroundService(context,

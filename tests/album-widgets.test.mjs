@@ -1,11 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import {addAlbumPhoto,editAlbumPhoto,listAlbum,albumAsset,albumPath,fetchAlbumOriginal,publishAlbumOriginals} from '../src/albumStore.mjs'
-import {albumChatContext,handleWidgetRequest,widgetMessage,widgetStorageKey} from '../src/widgetContext.mjs'
-import {normalizeSandboxConfig,sandboxDocument,sampleWidget} from '../src/sandboxWidget.mjs'
+import {addAlbumPhoto,editAlbumPhoto,listAlbum,albumAsset} from '../src/albumStore.mjs'
+import {albumChatContext,handleWidgetRequest,widgetStorageKey} from '../src/widgetContext.mjs'
+import {buildSandboxDocument,normalizeSandboxConfig,parseSandboxMessage} from '../src/sandboxCard.mjs'
 import {warmupLocalMemory} from '../src/memoryDatabase.mjs'
-import {OUTBOX,DIRECTORY_STATE_KEY} from '../src/memoryJournal.mjs'
+// 测试夹具：普通网页写法（不再从生产代码借旧 data-action 协议样本）。
+const sampleWidget=Object.freeze({
+  html:'<p>便利贴</p><textarea id="note" aria-label="便签"></textarea><button id="save">保存</button><small id="status"></small>',
+  css:'textarea{box-sizing:border-box;width:100%;resize:vertical;background:var(--field);color:var(--ink);border:1px solid var(--line)} p{margin:0 0 4px}',
+  js:'const note=document.getElementById("note"); qijian.get("note").then(value=>{note.value=value||""}); document.getElementById("save").addEventListener("click",async()=>{await qijian.set("note",note.value); document.getElementById("status").textContent="已保存";});',
+})
 const values=new Map()
 globalThis.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)}
 const png=new Blob([new Uint8Array([137,80,78,71,13,10,26,10,1,2,3])],{type:'image/png'})
@@ -27,33 +32,26 @@ test('相册原件、元数据与助手隔离，回收站可恢复，近期批�
   assert.equal((await albumAsset(row)).size,png.size)
 })
 
-test('SAF 写入图片原件并校验回读，增量只写元数据',async()=>{
-  values.set(DIRECTORY_STATE_KEY,JSON.stringify({binding:'test',epoch:crypto.randomUUID()}))
+test('固定目录退役后相册写入不再进 outbox（接缝 P1-7）',async()=>{
+  values.set('ai-home.fixedMemoryDirectory',JSON.stringify({binding:'test',epoch:crypto.randomUUID()}))
   const row=await addAlbumPhoto('c',png)
   const db=await warmupLocalMemory()
   const events=await new Promise(resolve=>{
-    const read=db.transaction(OUTBOX).objectStore(OUTBOX).getAll()
+    const read=db.transaction('memoryOutbox').objectStore('memoryOutbox').getAll()
     read.onsuccess=()=>resolve(read.result)
   })
-  assert.equal(events.at(-1).table,'albums')
-  assert.equal(events.at(-1).value.digest,row.digest)
-  assert.ok(!('blob' in events.at(-1).value))
-  const path=await albumPath(row),files=new Map()
-  const bridge={hasBinary:async(_,path)=>files.has(path),writeBinary:async(_,path,data)=>files.set(path,data),readBinary:async(_,path)=>files.get(path)}
-  await publishAlbumOriginals(bridge,'test',[row],db)
-  assert.match(path,/^albums\/assistant-[0-9a-f]{32}\/[a-f0-9-]+\.png$/)
-  assert.deepEqual(await (await fetchAlbumOriginal(bridge,'test',row)).arrayBuffer(),await png.arrayBuffer())
-  files.set(path,btoa('damaged'))
-  await assert.rejects(fetchAlbumOriginal(bridge,'test',row),/校验/)
+  assert.ok(!events.some(event=>event.value?.id===row.id),'退役后不写 journal outbox')
+  assert.equal((await albumAsset(row)).size,png.size)
+  values.delete('ai-home.fixedMemoryDirectory')
 })
 
 test('微件消息来源和授权必须匹配，KV 按实例与助手隔离并限额',async()=>{
   const frame={},other={}
-  const data={channel:'qijian-widget-v1',token:'token',id:1,op:'context'}
-  assert.equal(widgetMessage({source:frame,origin:'null',data},frame,'token'),data)
-  assert.equal(widgetMessage({source:other,origin:'null',data},frame,'token'),null)
-  assert.equal(widgetMessage({source:frame,origin:'https://other.test',data},frame,'token'),null)
-  assert.equal(widgetMessage({source:frame,origin:'null',data},frame,'different'),null)
+  const data={channel:'qijian-sandbox-v2',kind:'request',token:'token',id:1,op:'context'}
+  assert.equal(parseSandboxMessage({source:frame,origin:'null',data},frame,'token'),data)
+  assert.equal(parseSandboxMessage({source:other,origin:'null',data},frame,'token'),null)
+  assert.equal(parseSandboxMessage({source:frame,origin:'https://other.test',data},frame,'token'),null)
+  assert.equal(parseSandboxMessage({source:frame,origin:'null',data},frame,'different'),null)
   const a={person:'a',id:'first'}
   await assert.rejects(handleWidgetRequest(data,a),/未授权/)
   const read=async()=>({emotion:null,memories:['摘要'],dream:{nonFactual:true},album:{secret:true}})
@@ -82,24 +80,43 @@ test('账本沿用旧存档键，可写大于旧上限的记录，超限或存�
   await assert.rejects(handleWidgetRequest({op:'set',key:'balance',value:50},{...options,storage:{...storage,setItem(){throw Error('storage full')}}}),/原存档未改动/)
   assert.equal(store.get(key),record)
 })
-test('沙盒文档限制联网及子框架，用户脚本作为 Worker 源数据编码',()=>{
-  const document=sandboxDocument({...sampleWidget,js:'// </script> literal',token:'test',theme:{'--ink':'#111','--evil':'bad'}})
+test('微件回执须回读确认，假写成功或回读失败均保留旧分叉桶',async()=>{
+  const person='owner',id='current',legacy={person:'shared-preview',id:'old'}
+  const key=widgetStorageKey(person,id),oldKey=widgetStorageKey(legacy.person,legacy.id)
+  const old=JSON.stringify({qijianState:{count:3}})
+  for(const failure of ['dropped','read-failed']){
+    const store=new Map([[oldKey,old]])
+    let didWrite=false
+    const storage={
+      getItem:k=>{if(failure==='read-failed'&&didWrite&&k===key)throw Error('read failed');return store.get(k)??null},
+      setItem:(k,v)=>{didWrite=true;if(failure!=='dropped')store.set(k,v)},
+      removeItem:k=>store.delete(k),
+    }
+    await assert.rejects(handleWidgetRequest({op:'set',key:'count',value:5},{person,id,legacy,storage}),/回读校验失败/)
+    assert.equal(store.get(oldKey),old)
+  }
+})
+
+test('真沙盒文档禁联网/子框架/Worker，用户脚本在卡内 DOM 跑且闭合标签被转义',()=>{
+  const document=buildSandboxDocument({prepared:{html:sampleWidget.html,styles:[],scripts:[],links:[]},
+    css:sampleWidget.css,js:'// </script> literal',token:'test',theme:{'--ink':'#111','--evil':'bad'}})
   assert.match(document,/connect-src 'none'/)
   assert.match(document,/frame-src 'none'/)
-  assert.match(document,/new Worker/)
-  assert.match(document,/\\u003c\/script>/)
+  assert.match(document,/worker-src 'none'/)
+  assert.match(document,/img-src data: blob:/)
+  assert.doesNotMatch(document,/new Worker/)
+  assert.match(document,/<\\\/script> literal/)
   assert.ok(!document.includes('--evil'))
   assert.throws(()=>normalizeSandboxConfig({html:''}))
 })
 
 test('沙盒 CSS 文本保留子级选择器、范围查询及嵌入样式的媒体属性',()=>{
   const css='.tile > span {color:blue} @media (width > 250px) {.tile {gap:8px}}'
-  const embeddedStyles=[{css:'.tile {display:grid}',media:'(min-width:200px)'}]
-  const html=sandboxDocument({...sampleWidget,css,embeddedStyles,token:'test',theme:{}})
+  const styles=[{css:'.tile {display:grid}',media:'(min-width:200px)'}]
+  const html=buildSandboxDocument({prepared:{html:sampleWidget.html,styles,scripts:[],links:[]},css,js:sampleWidget.js,token:'test',theme:{}})
   assert.ok(html.includes(css))
-  assert.ok(html.includes(JSON.stringify(embeddedStyles[0])))
-  assert.match(html,/style\.textContent=block\.css/)
-  assert.match(html,/style-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; img-src 'none'/)
+  assert.ok(html.includes('<style media="(min-width:200px)">.tile {display:grid}</style>'))
+  assert.match(html,/style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'/)
 })
 
 test('微件授权不会随普通整机备份导出或恢复，数据键仍可备份',async()=>{

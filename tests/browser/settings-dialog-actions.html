@@ -4,10 +4,10 @@ import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {UiDialogHost} from '/src/UiDialogHost.tsx'
 import {WorldbookEditor} from '/src/WorldbookEditor.tsx'
-import {MemoryGovernancePanel} from '/src/MemoryGovernancePanel.tsx'
+import {MemoryPanel} from '/src/MemoryPanel.tsx'
 import {WorkflowPanel} from '/src/WorkflowPanel.tsx'
-import {normalizeMemory} from '/src/memorySchema.mjs'
-import {memoryTransaction} from '/src/memoryDatabase.mjs'
+import {blankMemoryState,appendRecord} from '/src/memoryCore.mjs'
+import {readCoreState,saveCoreState} from '/src/memoryCoreStore.mjs'
 import {handleBack} from '/src/backStack.mjs'
 import '/src/index.css'
 import '/src/base-ui.css'
@@ -36,13 +36,13 @@ function Fixture(){
  React.createElement('main',{id:'scrollable',className:'qj-settings-page',style:{height:'55vh',overflow:'auto'}},
  React.createElement('div',{style:{height:200}}),
  section==='world'?React.createElement(WorldbookEditor,{entries,onChange:next=>{counter.world++;setEntries(next)},people:people.map(row=>row.id),viewedPerson:testOwner}):
- section==='memory'?React.createElement(MemoryGovernancePanel,{person:testOwner}):
+ section==='memory'?React.createElement(MemoryPanel,{person:testOwner,assistants:people}):
  React.createElement(WorkflowPanel,{scope:'',people,defaultAssistant:testOwner,models:[],workflows,requestNew:0,onSave:async value=>value,onRun:async()=>{},onDelete:async id=>{counter.workflow++;await wait(100);setWorkflows(rows=>rows.filter(row=>row.id!==id))}}),
  React.createElement('div',{style:{height:400}})),
  React.createElement(UiDialogHost))
 }
 const root=createRoot(q('#app'))
-const record=async (owner,id)=>(await memoryTransaction(owner)).find(row=>row.id===id)
+const record=async (owner,id)=>readCoreState(owner).records.find(row=>row.id===id)
 const openDialog=async (launch,title)=>{
  const button=await until(launch,'缺少 '+title+' 入口')
  button.focus({preventScroll:true})
@@ -73,9 +73,11 @@ async function verify({section,title,prepare=async()=>{},launch,kept,removed,key
  check(!q('[role=dialog]')&&counter[key]===1,'重复执行/排队：'+title+' '+counter[key])
 }
 try{
- const memory=(person,id,title)=>normalizeMemory({person,id,scope:'private',category:'其他',lifecycle:'active',title,content:'需确认删除的记忆',createdAt:iso,updatedAt:iso,deletedAt:iso,createdBy:'user'})
- await memoryTransaction(testOwner,(_rows,store)=>store.put(memory(testOwner,'memory-target','待销毁的记忆')))
- await memoryTransaction(other,(_rows,store)=>store.put(memory(other,'memory-neighbor','保留的另一助手记忆')))
+ const seed=(owner,id,text)=>saveCoreState(owner,appendRecord(blankMemoryState(),{id,text,recordState:'trashed',at:Date.parse(iso)}).state)
+ seed(testOwner,'memory-target','待销毁的记忆')
+ seed(other,'memory-neighbor','保留的另一助手记忆')
+ const oldSet=Storage.prototype.setItem
+ Storage.prototype.setItem=function(k,v){if(k==='ai-home.memoryCore.'+testOwner&&!String(v).includes('memory-target'))counter.memory++;return oldSet.call(this,k,v)}
  root.render(React.createElement(Fixture))
  await until(()=>q('.worldbook-panel'),'世界书未加载')
  const row=title=>[...document.querySelectorAll('.worldbook-entry-card')].find(el=>q('b',el)?.textContent===title)
@@ -92,15 +94,9 @@ try{
  q('.ui-dialog-ok').click()
  await until(()=>!q('[role=dialog]'),'导入提示未关闭')
  check(counter.world===1,'导入失败改动数据')
- await verify({section:'memory',title:'永久销毁记忆',key:'memory',
- prepare:async()=>{
-  if(!q('.memory-record-more')){
-   await click(()=>q('button[aria-label="记忆状态筛选"]'),'状态选择器缺失')
-   await click(()=>byText('[role=option]','回收站'),'回收站入口不存在')
-  }
-  await click(()=>q('.memory-record-more'),'测试记忆未显示')
- },
- launch:()=>q('[role=menuitem][aria-label="永久销毁"]'),
+ await verify({section:'memory',title:'永久销毁',key:'memory',
+ prepare:async()=>{await until(()=>byText('button','永久销毁'),'测试记忆未显示')},
+ launch:()=>byText('button','永久销毁'),
  kept:()=>record(testOwner,'memory-target'),
  removed:async()=>!await record(testOwner,'memory-target')&&!!await record(other,'memory-neighbor')})
  await verify({section:'workflow',title:'删除工作流',key:'workflow',
@@ -109,5 +105,5 @@ try{
  check(counter.native===0,'调用了系统弹窗')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
-finally{root.unmount();window.confirm=oldConfirm;window.alert=oldAlert;window.prompt=oldPrompt;IDBObjectStore.prototype.delete=originalDelete}
+finally{root.unmount();window.confirm=oldConfirm;window.alert=oldAlert;window.prompt=oldPrompt;IDBObjectStore.prototype.delete=originalDelete;delete Storage.prototype.setItem}
 </script></body></html>

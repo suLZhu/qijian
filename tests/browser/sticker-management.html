@@ -10,7 +10,7 @@ import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
 import {UiDialogHost} from '/src/UiDialogHost.tsx'
-import {localHandle,warmupLocalAttachments} from '/src/localBackend.mjs'
+import {localHandle} from '/src/localBackend.mjs'
 import {IMAGE_STICKERS_KEY} from '/src/imageStickers.ts'
 import {readHeavyLocal} from '/src/idbStateStore.mjs'
 const q=s=>document.querySelector(s)
@@ -122,7 +122,6 @@ try{
  check(JSON.parse(localStorage.getItem(IMAGE_STICKERS_KEY)).length===1,'删除时误删旧数据')
  await returnToHome()
  await openGroup()
- await warmupLocalAttachments()
  await until(()=>q('.qj-circle-message img.qj-chat-sticker')?.naturalWidth>0,'从表情库移除后已发群聊图片消失')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}

@@ -2,7 +2,7 @@ import {useEffect,useMemo,useState} from 'react'
 import {readChatImage} from './chatAttachment'
 import {chatStickerSource} from './chatStickerDisplay.mjs'
 import {parseStoredJson,preserveCorruptRaw} from './corruptBackup.mjs'
-import {assertNoLeftoverRestoreJournal} from './restoreWriteGate.mjs'
+import {centralSet} from './centralWriteGate.mjs'
 
 export const IMAGE_STICKERS_KEY='ai-home.imageStickers'
 export const STICKER_LIMIT=50
@@ -34,9 +34,8 @@ function readStored():string[]{
 }
 function writeStored(rows:string[]){
   // journal 禁写（rescan 82c0 P1-2）：恢复未完成期间表情包不落盘拼代。
-  assertNoLeftoverRestoreJournal(localStorage,'表情包保存')
   if(imageStickersCorrupt())throw Error('表情包数据损坏，原文已保留，暂停写入以免覆盖')
-  localStorage.setItem(IMAGE_STICKERS_KEY,JSON.stringify(rows))
+  centralSet(localStorage,IMAGE_STICKERS_KEY,JSON.stringify(rows))
   window.dispatchEvent(new Event(updated))
 }
 const visible=(rows:string[])=>[...new Set(rows.filter(isImageSticker))].slice(0,STICKER_LIMIT)

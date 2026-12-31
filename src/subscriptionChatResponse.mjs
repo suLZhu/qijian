@@ -1,13 +1,15 @@
+import {createSubscriptionUsage,mergeSubscriptionUsage,finalizeSubscriptionUsage} from './subscriptionUsage.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { subscriptionProtocolConfig } from './server/subscriptionChat.mjs'
 import {readStreamChunkWithIdleTimeout,BACKGROUND_STREAM_IDLE_MS} from './backgroundOutput.mjs'
 import {STREAM_MAX_DELTA_CHARS,assertToolArgsWithinCap} from './chatSendState.mjs'
+import {applySpecExtras} from './modelSpecs.mjs'
 
 const json = (status, body) => Response.json(body, { status })
 
 function subscriptionSink(controller, streaming) {
   const encoder = new TextEncoder()
-  const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, prompt_tokens_details: { cached_tokens: 0 }, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+  const usage = createSubscriptionUsage()
   let text = ''
   let reasoningChars = 0
   let tools = []
@@ -43,22 +45,12 @@ function subscriptionSink(controller, streaming) {
       if (!tools.length) return
       write({ choices: [{ index: 0, delta: { tool_calls: tools.map((tool, i) => ({ index: i, id: tool.id || 'call_' + i, type: 'function', function: { name: tool.name, arguments: tool.args || '{}' } })) } }] })
     },
-    setUsage(value) {
-      if (!value) return
-      if (value.prompt_tokens != null) usage.prompt_tokens = Number(value.prompt_tokens) || 0
-      if (value.completion_tokens != null) usage.completion_tokens = Number(value.completion_tokens) || 0
-      if (value.cached_tokens != null) usage.prompt_tokens_details.cached_tokens = Number(value.cached_tokens) || 0
-      if (value.cache_creation_input_tokens != null) usage.cache_creation_input_tokens = Number(value.cache_creation_input_tokens) || 0
-      if (value.cache_read_input_tokens != null) {
-        usage.cache_read_input_tokens = Number(value.cache_read_input_tokens) || 0
-        usage.prompt_tokens_details.cached_tokens = usage.cache_read_input_tokens
-      }
-      usage.total_tokens = value.total_tokens != null ? (Number(value.total_tokens) || 0) : usage.prompt_tokens + usage.completion_tokens
-    },
+    setUsage(value) { mergeSubscriptionUsage(usage,value) },
     finish() {
       if (!streaming || !controller) return
       write({ choices: [{ index: 0, delta: {}, finish_reason: tools.length ? 'tool_calls' : finish }] })
-      write({ choices: [], usage })
+      const finalUsage = finalizeSubscriptionUsage(usage)
+      if (finalUsage) write({ choices: [], usage: finalUsage })
       try { controller.enqueue(encoder.encode('data: [DONE]\n\n')) } catch { /* 已断开 */ }
     },
     result() {
@@ -67,7 +59,7 @@ function subscriptionSink(controller, streaming) {
       return {
         id: 'chatcmpl-local-sub', object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: '',
         choices: [{ index: 0, message, finish_reason: tools.length ? 'tool_calls' : finish }],
-        usage,
+        ...(finalizeSubscriptionUsage(usage) ? { usage: finalizeSubscriptionUsage(usage) } : {}),
       }
     },
   }
@@ -77,6 +69,12 @@ export async function subscriptionChatResponse(b, init, fetchImpl) {
   const protocol = String(b.subscriptionProtocol || '')
   const config = subscriptionProtocolConfig(protocol, String(b.apiKey || ''), String(b.subscriptionAccountId || ''))
   if (!config) return json(400, { error: '未知的订阅聊天协议' })
+  if (b.specExtras) {
+    const buildBase = config.build
+    const specProtocol = protocol === 'anthropic' ? 'anthropic' : 'responses'
+    config.build = (input) => applySpecExtras(buildBase(input), b.specExtras, specProtocol)
+    config.headers = { ...config.headers, ...(b.specExtras.headers || {}) }
+  }
   return mappedChatResponse(b, init, fetchImpl, config)
 }
 

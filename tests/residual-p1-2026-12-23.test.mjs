@@ -48,13 +48,13 @@ test('App/localBackend 普通键接守卫（源码断言）', () => {
   assert.ok(app.includes('preserveCorruptRawOk(localStorage,key,raw)'), 'App read 读坏保留原文')
   // 形状表 82c0 收口到 corruptBackup 一份，App/localBackend 共用
   assert.ok(app.includes('knownStoredShapeOk(key,value)'), '形状损坏同口径')
-  assert.ok(app.includes('storedShapeValidator(key,incoming)'), '表外键推断')
+  assert.ok(read('../src/centralWriteGate.mjs').includes('storedShapeValidator(key, incoming)'), '表外键推断在中央闸')
   assert.ok(app.includes('safeLocalSet(VENDORS_KEY'), 'vendors 写走守卫')
   assert.ok(app.includes('safeLocalSet(SUBSCRIPTION_STORAGE_KEY'), 'subscriptions 写走守卫')
-  assert.ok(app.includes('guardCorruptOverwrite(localStorage,key'), 'safeLocalSet 覆盖守卫')
+  assert.ok(app.includes('tryCentralSet(localStorage,key,value'), 'safeLocalSet 委托中央闸守卫')
   const lb = read('../src/localBackend.mjs')
   assert.ok(lb.includes('readStoredJsonGuarded(s, key, fallback, localKeyShapeValidator(key, fallback))'), 'localBackend readJSON 守卫')
-  assert.ok(lb.includes('guardCorruptOverwrite(s, key, value, localKeyShapeValidator(key, value))'), 'localBackend writeJSON 守卫')
+  assert.ok(lb.includes('centralSet(s, key, JSON.stringify(value), {validate:localKeyShapeValidator(key, value)})'), 'localBackend writeJSON 走中央闸守卫')
 })
 
 test('大聊天异类队列交替三段不丢段、waiter 全 resolve、顺序执行', async () => {
@@ -114,9 +114,9 @@ test('云端 PUT 校验：空覆盖拒绝 + baseUpdatedAt 乐观锁（源码断�
 
 test('调度空转与晚安双发（源码断言）', () => {
   const app = read('../src/App.tsx')
-  assert.ok(app.includes('earliest<=now?300000:15000'), '逾期被挡退避 5 分钟不 60 秒空转')
+  assert.ok(app.includes('earliest<=now?15000:15000'), '逾期 arm 15 秒补跑不干等')
   assert.ok(app.includes('earliestDue<=now?now+300000:now+1000'), '原生闹钟逾期不 60 秒循环')
-  assert.ok(app.includes("action==='unlock-goodnight'&&a.id===duty"), '晚安只值班者发一条')
+  assert.ok(app.includes("if(a.id!==duty||!gnGate?.allowed"), '晚安只值班者发一条、解锁不拦')
 })
 
 test('追问判断上限真落盘：连记 6 次 declined 后候选为空', async () => {

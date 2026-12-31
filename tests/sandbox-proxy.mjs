@@ -14,3 +14,9 @@ export async function installSandboxProxy(page,executablePath){
     }catch{await req.abort().catch(()=>{})}
   })
 }
+
+export async function sandboxAuthorFrame(outerElement){
+  const container=await outerElement.contentFrame()
+  const author=await container.waitForSelector('iframe[title="卡片内容"]')
+  return author.contentFrame()
+}

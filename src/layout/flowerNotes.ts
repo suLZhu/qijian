@@ -15,7 +15,6 @@ function detailMotif(section:string,tab?:string,detail?:string):Motif {
 /** Presentation only: canonical navigation keys and user appearance prefs stay unchanged. */
 export function defaultFlower(view:string,section:string|null|undefined,followsDefault:boolean,phoneApp:boolean,memoryTab:string,settingTab?:string,detail?:string):Motif|undefined {
   if(view==='settings')return section?detailMotif(section,settingTab,detail):'willow'
-  if(view==='theme')return 'peony'
   if(view==='home')return 'willow'
   if(view==='circle')return 'lily-of-the-valley'
   if(view==='circle-chat')return 'willow'

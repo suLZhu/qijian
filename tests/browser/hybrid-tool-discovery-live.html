@@ -1,0 +1,144 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {localHandle} from '/src/localBackend.mjs'
+import {currentLargeChats} from '/src/largeChatStore.mjs'
+import {toolSchemaRevision} from '/src/bridgeToolSchema.mjs'
+import {PULSE_STORAGE_PREFIX,readPulse} from '/src/autonomyPulse.mjs'
+import {readLife,ensureRandomWakeCard,createLifeWorkflow} from '/src/autonomyLife.mjs'
+import {openGroup} from './openSettings.js'
+import {readCircleRows} from '/src/circleHistory.mjs'
+const q=s=>document.querySelector(s), root=createRoot(q('#app')),oldFetch=window.fetch
+const A='assistant-yanweixi',B='assistant-yanshuo',people=[{id:A,name:'助手甲'},{id:B,name:'助手乙'}],active='hybrid-chat'
+const scene=new URLSearchParams(location.search).get('scene')||'private',group=scene==='group',autonomous=scene==='autonomous'
+const params=new URLSearchParams(location.search),longSchema=params.has('long'),direct=params.has('direct'),revocation=params.get('revoke')||''
+const provider=location.origin+'/hybrid-provider/v1',host='https://hybrid-mcp.fixture.invalid/'
+const transcript=[],calls=[],headers=[]
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const until=async(fn,msg)=>{for(let i=0;i<350;i++){const x=fn();if(x)return x;await wait(30)}throw Error(msg+' '+(q('.qj-circle-chat-error')?.textContent||''))}
+let sequence=0,executionRequested=false,revoked=false,service
+const answer=(delta,finish='stop')=>new Response('data: '+JSON.stringify({choices:[{delta,finish_reason:finish}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}})
+const request=(name,args)=>answer({tool_calls:[{index:0,id:'hybrid'+(++sequence),type:'function',function:{name,arguments:JSON.stringify(args)}}]},'tool_calls')
+const toolSchema={type:'object',properties:{value:{type:'string',minLength:2},...(longSchema?Object.fromEntries(Array.from({length:26},(_,i)=>['detail'+i,{type:'string',description:'x'.repeat(1200),minLength:2}])):{})},required:['value'],additionalProperties:false}
+try{
+ window.fetch=async(url,init={})=>{
+  const address=String(url)
+  if(address.startsWith(host)){
+   const payload=JSON.parse(init.body)
+   if(payload.method==='notifications/initialized')return new Response(null,{status:204})
+   let result
+   if(payload.method==='initialize')result={protocolVersion:'2025-03-26'}
+   else if(payload.method==='tools/list'){
+    // 模型已经决定执行、后端仍在等待远端工具定义时撤回权限。
+    // 必须在真实发送边界拦住，不是仅靠模型下一轮不再调用。
+    if(revocation&&executionRequested&&!revoked){
+     revoked=true
+     const response=revocation==='unbind'
+      ?await localHandle('/api/mcp/bindings',{method:'PUT',body:JSON.stringify({person:A,connectionIds:[]})})
+      :await localHandle('/api/agent/policies',{method:'PUT',body:JSON.stringify({person:A,tool:revocation==='bridge'?'qijian_tool_lookup':'mcp:'+service+':opaque_fixture',mode:'deny'})})
+     check(response.ok,'撤回工具权限失败')
+    }
+    result={tools:[{name:'opaque_fixture',description:'合成工具定义（资料）',inputSchema:toolSchema}]}
+   }
+   else if(payload.method==='tools/call'){
+    calls.push(payload.params);headers.push({scene:new Headers(init.headers).get('X-Qijian-Context'),person:new Headers(init.headers).get('X-Qijian-Assistant')})
+    result={content:[{type:'text',text:'真实工具回执 VALUE='+payload.params.arguments.value}]}
+   }else throw Error('unexpected '+payload.method)
+   return Response.json({jsonrpc:'2.0',id:payload.id,result},{headers:{'mcp-session-id':'hybrid-fixture'}})
+  }
+  if(!address.startsWith(provider+'/'))return oldFetch(url,init)
+  const body=JSON.parse(init.body)
+  if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+  transcript.push(body)
+  const names=body.tools?.map(t=>t.function.name)||[]
+  const last=body.messages.at(-1)
+  if(last.role!=='tool'){
+   if(direct){
+    const alias=names.find(n=>n.startsWith('mcp_')&&n.endsWith('_opaque_fixture'))
+    check(alias,'明确工具意图未走直接挂载 '+names)
+    executionRequested=true
+    return request(alias,{value:'pass'})
+   }
+   check(!names.some(n=>n.startsWith('mcp_')),'非显式工具意图下不该直接提交MCP')
+   check(['qijian_tool_lookup','qijian_tool_describe','qijian_tool_execute'].every(n=>names.includes(n)),'稳定入口缺失 '+names)
+   return request('qijian_tool_lookup',{query:'opaque_fixture'})
+  }
+  const value=JSON.parse(last.content)
+  if(value.loaded){
+   if(longSchema){check(!value.complete,'长定义不能一次完成');const {name,schemaVersion}=value.loaded[0];return request('qijian_tool_describe',{name,schemaVersion,offset:0})}
+   check(value.complete&&value.definition.parameters.required[0]==='value','未给出完整准确参数')
+   check(JSON.stringify(body.tools)===JSON.stringify(transcript[0].tools),'查找改变工具前缀')
+   const {name,schemaVersion}=value.loaded[0]
+   executionRequested=true;return request('qijian_tool_execute',{name,schemaVersion,arguments:{value:'pass'}})
+  }
+  if(longSchema&&value.definitionChunk){
+   check(JSON.stringify(body.tools)===JSON.stringify(transcript[0].tools),'分页改变工具前缀')
+   const pages=body.messages.filter(m=>m.role==='tool').map(m=>JSON.parse(m.content)).filter(r=>r.definitionChunk)
+   const {name,schemaVersion}=value
+   if(!value.complete)return request('qijian_tool_describe',{name,schemaVersion,offset:value.nextOffset})
+   check(pages.length>10,'长定义未突破原轮数')
+   check(JSON.stringify(JSON.parse(pages.map(r=>r.definitionChunk).join('')).parameters)===JSON.stringify(toolSchema),'分页定义被压缩或损坏')
+   executionRequested=true;return request('qijian_tool_execute',{name,schemaVersion,arguments:{value:'pass'}})
+  }
+  if(revocation){
+   check(revoked&&value.ok===false&&calls.length===0&&/未执行|禁止|没有绑定/.test(JSON.stringify(value)),'撤权后的真实工具请求未阻断 '+last.content)
+   return answer({content:'真实桥接未执行'})
+  }
+  check(JSON.stringify(value).includes('真实工具回执 VALUE=pass'),'真实工具回执没有进模型 '+last.content)
+  return answer({content:'真实桥接完成'})
+ }
+ const res=await localHandle('/api/mcp',{method:'POST',body:JSON.stringify({name:'合成服务',url:host+'svc',token:'test-only'})})
+ check(res.ok,'创建模拟连接失败')
+ service=(await res.json()).connection.id
+ check((await localHandle('/api/mcp/bindings',{method:'PUT',body:JSON.stringify({person:A,connectionIds:[service]})})).ok,'绑定失败')
+ // Actual local backend must reject stale definitions and invalid values
+ // before its transport, not only during model compilation.
+ const bad=await localHandle('/api/mcp/'+service+'/call',{method:'POST',body:JSON.stringify({person:A,name:'opaque_fixture',arguments:{value:'pass'},schemaRevision:'0'.repeat(64),context:group?'group':'private'})})
+ check(bad.status===409,'变更定义没有被实际调用接口拒绝')
+ const invalid=await localHandle('/api/mcp/'+service+'/call',{method:'POST',body:JSON.stringify({person:A,name:'opaque_fixture',arguments:{value:'x'},schemaRevision:await toolSchemaRevision(toolSchema),context:group?'group':'private'})})
+ check(invalid.status===400&&calls.length===0,'非法参数没有在真实传输前拦截')
+ const stamp=new Date().toISOString()
+ for(const [key,value] of Object.entries({assistants:people,
+   vendors:[{id:'v',name:'v',endpoint:provider,apiProtocol:'openai',keys:[{id:'k',value:'mock'}],models:[{id:'fixture-chat',selected:true,tools:true}]}],
+   modelProfiles:[{id:'profile',name:'profile',vendorId:'v',endpoint:provider,model:'fixture-chat',tools:true}],
+   bindings:{[A]:{modelProfileId:'profile',keyId:'k'},[B]:{modelProfileId:'profile',keyId:'k'}},defaultModel:'profile',
+   chatDisplay:{toolsEnabled:true,toolMountMode:'adaptive',timeEnabled:false,toolRoundLimit:group?3:10},
+   activeConversationIds:{[A]:active},conversations:{[A]:[{id:active,title:'test',updatedAt:stamp,messages:[]}]}
+ }))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ if(autonomous){
+  const now=Date.now()
+  localStorage.setItem(PULSE_STORAGE_PREFIX+encodeURIComponent(A),JSON.stringify({enabled:true,allowMessages:true,quietStart:'00:00',quietEnd:'00:00',dailyMessageCap:30,scoredAt:now-60000}))
+  localStorage.setItem(PULSE_STORAGE_PREFIX+encodeURIComponent(B),JSON.stringify({enabled:false}))
+  ensureRandomWakeCard(A,{now:now-600000,legacyNextAt:now+3600000})
+  check(createLifeWorkflow(A,{id:'hybrid-workflow',name:'测试任务',trigger:{type:'once'},steps:[{kind:'free',text:'测试输出'}],nextWakeAt:now-1000},now-120000),'无法创建测试工作流')
+ }
+ root.render(React.createElement(App))
+ if(autonomous){
+  await until(()=>readLife(A).workflows.find(w=>w.id==='hybrid-workflow')?.runs?.some(r=>r.failed===false)&&!readPulse(A).runId,'真实自主回合未完成')
+  ;(await until(()=>q('.qj-home-chat-entry'),'无法进入自主回执所在私聊')).click()
+ }else{
+ if(group)await openGroup()
+ else (await until(()=>q('.qj-home-chat-entry'),'无法进入私聊')).click()
+ const field=await until(()=>group?q('.qj-circle-chat textarea.qj-compose-input'):q('.qj-compose-input'),'没有输入框')
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,(group?'@助手甲 ':'')+(direct?'请使用 opaque_fixture':'你好呀'))
+ field.dispatchEvent(new Event('input',{bubbles:true}))
+ ;(await until(()=>group?q('.qj-circle-chat .qj-send:not(:disabled)'):q('button[aria-label="发送"]:not(:disabled)'),'不能发送')).click()
+ }
+ const finalText=revocation?'真实桥接未执行':'真实桥接完成'
+ if(group)await until(()=>readCircleRows(people).rows.some(row=>row.authorId===A&&row.text===finalText),'群聊回执未落盘')
+ else await until(()=>(currentLargeChats()?.conversations||JSON.parse(localStorage.getItem('ai-home.conversations')||'{}'))[A]?.find(c=>c.id===active)?.messages.at(-1)?.content===finalText,'私聊回执未落盘')
+ if(revocation)check(calls.length===0,'撤权后实际服务仍收到调用')
+ else{
+  check(calls.length===1&&calls[0].name==='opaque_fixture'&&calls[0].arguments.value==='pass','实际服务调用不符合')
+  check(headers[0].scene===(group?'group':'private')&&headers[0].person===A,'助手/场景串台')
+ }
+ const trace=await until(()=>[...document.querySelectorAll('.qj-message-tool-trace')].find(el=>{el.open=true;return el.textContent.includes('opaque_fixture')}),'看板没有真实工具名')
+ check(!trace.textContent.includes('qijian_tool_execute'),'工具看板错误显示桥入口')
+ q('#result').textContent='PASS '+scene+(longSchema?' long '+transcript.length+' requests':'')+(direct?' direct':'')+(revocation?' revoke='+revocation:'')
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)+'\n'+JSON.stringify({requests:transcript.map(r=>({tools:r.tools?.map(t=>t.function.name),tail:r.messages.at(-1)})),calls,stored:localStorage.getItem('ai-home.conversations'),body:document.body.innerText.slice(-2000)})}
+finally{root.unmount();window.fetch=oldFetch}
+</script>

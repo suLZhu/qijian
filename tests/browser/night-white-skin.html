@@ -11,23 +11,24 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
 import {MemoryCorridor} from '/src/MemoryCorridor.tsx'
-import {builtInThemePack} from '/src/builtinThemes.ts'
 import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
 import {packCssVars,packFromZip,applyPackCss,themePackArt} from '/src/themePack.mjs'
 import {phoneLayoutKey} from '/src/phoneGrid.mjs'
 import {requestIncomingAssistantCall} from '/src/phoneCallEvents.ts'
+import {configurePulse} from '/src/autonomyPulse.mjs'
 import '/src/index.css'
 const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
 const check=(value,why)=>{if(!value)throw Error(why)}
 const wait=async(fn,why)=>{for(let i=0;i<140;i++){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,23))}throw Error(why)}
 const button=(root,txt)=>all(root+' button').find(b=>b.textContent.trim()===txt)
 try{
+ configurePulse('a',{enabled:true,allowCalls:true})
  const params=new URL(location.href).searchParams
  const variant=params.get('view')||'chat', basic=params.has('pig'), plain=params.has('plain')
  const pack=basic
    ?await packFromZip(await (await fetch('/theme-packs/dist/栖间主题-噗叽抓娃娃.zip')).arrayBuffer())
-   :await builtInThemePack('qijian-night-white').load()
- if(basic)applyPackCss(pack)
+   :await packFromZip(await (await fetch('/theme-packs/dist/栖间主题-夜白.zip')).arrayBuffer())
+ applyPackCss(pack)
  check(pack.tokens['--home-layout']===(basic?'pig-claw':'night-white')&&!pack.font,'主题没注册或重设字体')
  const sampleAvatar='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#b5c8da"/><circle cx="51" cy="41" r="21" fill="#d8a58b"/><path d="M25 98q3-38 27-38t26 38" fill="#f3ddb7"/><path d="M30 36q12-27 35-18l8 23-23-7Z" fill="#4e4751"/></svg>')
  const msgs=[{id:'a1',role:'assistant',at:'2026-12-14T14:00:00Z',content:'楼顶的灯熄了。'},{id:'u1',role:'user',at:'2026-12-14T14:01:00Z',content:'那就一起看星星。'}]
@@ -44,7 +45,7 @@ try{
    renderWorkflow:()=>null,onVoiceTurn:async()=>new Blob([]),appearanceStyle:style,
    homeLayout:pack.tokens['--home-layout'],bubbleStyle:pack.bubble.style,chatBackground:plain?'plain':'theme',
    clawArt:{doll:themePackArt(pack,'claw-doll-image'),bonus:themePackArt(pack,'claw-bonus-image')},
-   renderMemorySpace:()=>React.createElement(MemoryCorridor,{records,onOpen:id=>{window.testPicked=id},sceneImage:themePackArt(pack,'memory-scene-image')}),
+   renderMemorySpace:()=>React.createElement(MemoryCorridor,{records,onOpen:id=>{window.testPicked=id}}),
  }))
  await wait(()=>q('.qj-home'),'没有主页')
  check(q('.qj-preview').dataset.homeSceneTheme===(basic?'pig-claw':'night-white'),'主题作用域错误')
@@ -62,9 +63,9 @@ try{
    if(!basic)check(getComputedStyle(dialog.querySelector('.phone-call-avatar')).outlineStyle==='solid','夜白没有细光头像圈')
  }else if(variant==='phone'||variant==='memory'){
    q('.qj-bottom [data-destination=phone]').click()
-   await wait(()=>q('[data-space="public"] .qj-phone-calendar'),'公共客厅没有日历行')
-   q('[data-space-tab="space_1"]').click()
-   const dock=await wait(()=>q('.phone-launcher-dock'),'没有小手机')
+   await wait(()=>q('[data-space="public"] .qj-week-band'),'公共客厅没有日历行')
+   await wait(()=>{if(q('[data-space="space_1"]'))return true;q('[data-space-tab="space_1"]').click();return false},'私人房间数据未就绪')
+   const dock=await wait(()=>q('.phone-launcher-dock[aria-label="小手机固定应用"]'),'没有小手机')
    check(dock.querySelectorAll('button').length===3,'助手页底栏应只留相册+糖果柜+书房')
    await wait(()=>q('.mini-canvas-grid'),'01 房间画布没有读到')
    if(variant==='memory'){
@@ -72,11 +73,11 @@ try{
       await wait(()=>q('.phone-launcher-dock [aria-label="记忆回廊"]'),'公共页缺记忆回廊入口')
       q('.phone-launcher-dock [aria-label="记忆回廊"]').click()
       const stage=await wait(()=>q('.memory-corridor-stage'),'没有记忆回廊')
-      check(all('.memory-stair-target').length===10,'记忆台阶不是一条一阶')
-      check(getComputedStyle(q('.memory-scene-night')).display===(basic?'none':'block'),'星阶布景没有正确隔离')
-      const two=all('.memory-stair-target')[1]
-      two.click();await wait(()=>two.getAttribute('aria-current')==='step','无法走到下一阶')
-      two.click();check(window.testPicked==='rec-1','点击台阶没有打开相应记忆')
+      check(q('.memory-road-art')&&stage.dataset.season==='winter'&&!q('.memory-scene-plush'),'主题不应替换四季公路')
+      q('.memory-corridor-stage').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))
+      const sign=await wait(()=>q('.memory-road-sign[aria-current=location][data-day="11"]'),'无法走到下一站')
+      sign.dispatchEvent(new MouseEvent('click',{bubbles:true}));await wait(()=>q('.memory-trip-note')?.dataset.recordId==='rec-1','点击木牌没有打开相应日记')
+      q('.memory-trip-text').click();check(window.testPicked==='rec-1','点击日记没有打开相应记忆')
    }
  }else{
    await wait(()=>q('.qj-shade-trigger'),'没有侧栏')

@@ -270,7 +270,10 @@ test('chatSendState: 只有本回合置的 busy 才由本回合兜底复位', as
 
 test('App 接线：send 有兜底复位包装，读流用 finish 宽限追踪器', async () => {
   const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
-  assert.match(app, /createChatStreamEndTracker/, 'App 读流必须接入 finish 宽限追踪器')
+  // 读流已抽到群私共用的 chatStream：追踪器在那里接，App 走 readChatStream。
+  const stream = await readFile(new URL('../src/chatStream.mjs', import.meta.url), 'utf8')
+  assert.match(app, /readChatStream/, 'App 读流必须走共用解析器')
+  assert.match(stream, /createChatStreamEndTracker/, '共用解析器必须接入 finish 宽限追踪器')
   assert.match(app, /shouldResetStuckSend/, 'App send 必须有 try 前抛错的 busy 兜底复位')
-  assert.match(app, /tracker\.finished|streamEnd\.finished/, 'finish 后 idle 超时应按正常结束处理')
+  assert.match(stream, /tracker\.finished|streamEnd\.finished/, 'finish 后 idle 超时应按正常结束处理')
 })

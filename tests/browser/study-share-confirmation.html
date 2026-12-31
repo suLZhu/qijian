@@ -1,0 +1,33 @@
+<!doctype html><html><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {StudyRoom} from '/src/StudyRoom.tsx'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
+import {STUDY_KEY,STUDY_UPDATED,runStudyTool,normalizeStudyState} from '/src/studyRoom.mjs'
+import {readHeavyLocal,writeHeavyLocal,warmupIdbState} from '/src/idbStateStore.mjs'
+const assistants=[{id:'a',name:'小晏'},{id:'b',name:'言朔'}], q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,why)=>{for(let i=0;i<140;i++){const x=fn();if(x)return x;await wait(30)}throw Error(why)}
+const button=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t)
+const item=()=>normalizeStudyState(readHeavyLocal(STUDY_KEY)).state.studies.a.items[0]
+const root=createRoot(q('#app'))
+try {
+  await warmupIdbState()
+  await runStudyTool('study_room',{operation:'create',title:'私有日记',body:'仅自己'},{assistantId:'a',assistants,load:()=>readHeavyLocal(STUDY_KEY),save:async raw=>{await writeHeavyLocal(STUDY_KEY,raw);window.dispatchEvent(new Event(STUDY_UPDATED))}})
+  root.render(React.createElement(React.Fragment,null,React.createElement(StudyRoom,{owner:'a',assistants}),React.createElement(UiDialogHost)))
+  const entry=await until(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.includes('私有日记')),'未打开书房')
+  entry.click()
+  ;(await until(()=>button('分享给言朔'),'分享入口未打开')).click()
+  await until(()=>q('[role=dialog]')?.textContent.includes('私有日记'),'没有独立分享确认')
+  if(item().sharedTo.includes('b'))throw Error('确认前已经泄露')
+  q('.ui-dialog-cancel').click()
+  await wait(100)
+  if(item().sharedTo.includes('b'))throw Error('取消后仍共享')
+  button('分享给言朔').click()
+  ;(await until(()=>q('.ui-dialog-ok'),'未再次确认')).click()
+  await until(()=>item().sharedTo.includes('b'),'确认后没分享')
+  ;(await until(()=>button('已分享给言朔（点取消）'),'共享状态没更新')).click()
+  await until(()=>!item().sharedTo.includes('b'),'撤回共享失败')
+  q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{root.unmount()}
+</script></body></html>

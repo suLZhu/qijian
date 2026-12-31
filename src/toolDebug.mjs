@@ -1,3 +1,4 @@
+import {centralSet} from './centralWriteGate.mjs'
 // 开发者工具调试记录：MCP 原始/转换/实际发送定义、模型原始 tool_calls、
 // 实际提交参数、MCP 原始返回、调用来源与重试原因。默认脱敏、限长、环形保留，
 // 只存本机 localStorage，诊断页展开才渲染。绝不记录密钥/token/headers。
@@ -36,6 +37,6 @@ export function appendToolDebug(storage, entry) {
       at: new Date().toISOString(),
       ...entry,
     }))
-    storage?.setItem(TOOL_DEBUG_KEY, JSON.stringify(rows.slice(0, MAX_TOOL_DEBUG)))
+    centralSet(storage,TOOL_DEBUG_KEY, JSON.stringify(rows.slice(0, MAX_TOOL_DEBUG)),{bypass:'diagnostic'})
   } catch { /* 调试记录失败不影响聊天 */ }
 }

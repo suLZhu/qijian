@@ -1,0 +1,8 @@
+.qj-frozen-history{display:flex;flex-direction:column;gap:10px;width:100%;min-width:0;padding:10px;box-sizing:border-box}
+.qj-frozen-history-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.qj-frozen-message{max-width:min(95%,640px);align-self:flex-start;min-width:0;overflow-wrap:anywhere;border:1px solid var(--skin-line,currentColor);border-radius:9px;padding:8px 12px;background:var(--skin-surface,transparent)}
+.qj-frozen-message.mine{align-self:flex-end}
+.qj-frozen-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.qj-frozen-message img{display:block;max-width:100%;max-height:320px;object-fit:contain}
+.qj-frozen-message audio{display:block;max-width:100%}
+.qj-frozen-message blockquote{opacity:.75;border-inline-start:2px solid currentColor;margin:5px 0;padding-inline-start:8px}

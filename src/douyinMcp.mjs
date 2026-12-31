@@ -3,7 +3,7 @@
 // 发布/评论官方只给党政机关等主体，个人账号没有通道，所以这里只挂只读工具，
 // 不挂假的发布/评论工具。凭证与 token 只存本机 localStorage，不进备份、不进日志。
 import { directModelFetch } from './nativeSystem.mjs'
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+import {centralSet,centralRemove,centralAssertNoLeftover} from './centralWriteGate.mjs'
 
 export const DOUYIN_MCP_URL = 'https://open.douyin.com'
 export const DOUYIN_SCOPES = ['user_info', 'video.list', 'aweme.dy.video_search']
@@ -23,9 +23,9 @@ function writeDouyinAuth(data, storage = store()) {
   if (!storage) throw new Error('本机存储不可用，抖音授权无法保存')
   // journal 禁写（rescan 82c0 P1-2）：授权 token 写/删都是凭证类
   // 写入，恢复未完成期间不落盘拼代，明示抛错不假装已连接/已断开。
-  assertNoLeftoverRestoreJournal(storage, data ? '抖音授权保存' : '抖音授权删除')
-  if (data) storage.setItem(AUTH_KEY, JSON.stringify(data))
-  else storage.removeItem(AUTH_KEY)
+  centralAssertNoLeftover(storage, data ? '抖音授权保存' : '抖音授权删除')
+  if (data) centralSet(storage,AUTH_KEY, JSON.stringify(data))
+  else centralRemove(storage,AUTH_KEY)
 }
 export const douyinLinked = (storage) => {
   const auth = readDouyinAuth(storage)
@@ -167,12 +167,12 @@ async function freshAuth({ fetchImpl, storage, now = Date.now() } = {}) {
 export const DOUYIN_TOOLS = [
   {
     name: 'douyin_user_info',
-    description: '只读：看他抖音账号的公开信息（昵称、头像、简介等，scope user_info）。',
+    description: '只读：看用户抖音账号的公开信息（昵称、头像、简介等，scope user_info）。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'douyin_my_videos',
-    description: '只读：列他自己抖音账号发布的作品（标题、封面、发布时间等，scope video.list，需应用已申请该权限）。cursor 分页，count 每页条数。',
+    description: '只读：列用户自己抖音账号发布的作品（标题、封面、发布时间等，scope video.list，需应用已申请该权限）。cursor 分页，count 每页条数。',
     inputSchema: {
       type: 'object',
       properties: {

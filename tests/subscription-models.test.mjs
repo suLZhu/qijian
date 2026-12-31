@@ -2,8 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   SUBSCRIPTION_MODEL_CANDIDATES, subscriptionModelCandidates, normalizeModelIds,
-  mergeAvailableModels, buildSubscriptionModels, applySubscriptionModels,
-  clearSubscriptionModels, pickedModelIds,
+  mergeAvailableModels, buildSubscriptionModels,
 } from '../src/subscriptionModels.mjs'
 import { syncVendorProfiles, normalizeVendors } from '../src/vendors.mjs'
 
@@ -58,23 +57,18 @@ test('buildSubscriptionModels 保留用户手动加的模型，退出只清订�
   assert.deepEqual(built.map(m => m.id), ['gpt-5', 'o3', 'my-own'])
   assert.equal(built.find(m => m.id === 'my-own').selected, true)
 
-  const vendor = { id: 'openai', models: built }
-  const cleared = clearSubscriptionModels([vendor], 'openai')[0]
-  assert.deepEqual(cleared.models.map(m => m.id), ['my-own'])
-  assert.deepEqual(clearSubscriptionModels([{ id: 'deepseek', models: built }], 'openai')[0].models, built)
 })
 
-test('applySubscriptionModels + syncVendorProfiles：勾选的模型进聊天模型池并带供应商分组', () => {
+test('订阅模型 + syncVendorProfiles：勾选的模型进聊天模型池并带供应商分组', () => {
   const vendors = [{ id: 'openai', name: 'GPT / OpenAI', endpoint: 'https://api.openai.com/v1', builtin: true, keys: [], models: [] }]
   const models = buildSubscriptionModels([], ['gpt-5', 'o3'], ['gpt-5'])
-  const next = applySubscriptionModels(vendors, 'openai', models)
-  assert.equal(next[0].subscription, true)
+  const next = [{...vendors[0], subscription:true, models}]
   const profiles = syncVendorProfiles(next, [])
   assert.equal(profiles.length, 1)
   assert.equal(profiles[0].model, 'gpt-5')
   assert.equal(profiles[0].vendor, 'GPT / OpenAI')
   assert.equal(profiles[0].vendorId, 'openai')
-  assert.deepEqual(pickedModelIds(next[0]), ['gpt-5'])
+  assert.deepEqual(next[0].models.filter(m=>m.selected).map(m=>m.id), ['gpt-5'])
 })
 
 test('normalizeVendors 刷新后仍保留订阅标记与模型 source', () => {

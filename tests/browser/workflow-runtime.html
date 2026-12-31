@@ -5,7 +5,7 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
-import {saveWorkflow,readWorkflows,WORKFLOW_EVENT,WORKFLOW_STORAGE_KEY} from '/src/workflows.mjs'
+import {readWorkflows,WORKFLOW_EVENT,WORKFLOW_STORAGE_KEY} from '/src/workflows.mjs'
 import {readLife} from '/src/autonomyLife.mjs'
 import {handleBack} from '/src/backStack.mjs'
 import {readHeavyLocal,writeHeavyLocal,removeHeavyLocal} from '/src/idbStateStore.mjs'
@@ -55,23 +55,25 @@ try{
  }
  const legacyBytes=localStorage.getItem('ai-home.local.tasks')
  // Legacy rows that would all have been due under the old scheduler.
- saveWorkflow({id:'run-a',assistantId:a,name:'多步工作流',enabled:true,trigger:{type:'manual'},
+ const future=new Date(now+2*3600000)
+ const dailyTime=String(future.getHours()).padStart(2,'0')+':'+String(future.getMinutes()).padStart(2,'0')
+ localStorage.setItem(WORKFLOW_STORAGE_KEY,JSON.stringify([
+  {id:'run-a',assistantId:a,name:'多步工作流',enabled:true,trigger:{type:'manual'},createdAt:now,updatedAt:now,
    steps:[{id:'a-1',type:'fixed',text:'第一步固定文本',notify:true},
           {id:'a-2',type:'ai',prompt:'主动第二步',recent:true,context:true,notify:true},
           {id:'a-3',type:'prompt',prompt:'静默第三步',output:'background'},
-          {id:'a-4',type:'memory'}]})
- saveWorkflow({id:'run-b',assistantId:b,name:'自动工作流',enabled:true,createdAt:now-61000,
-   trigger:{type:'interval',amount:1,unit:'minutes'},steps:[{id:'b-0',type:'fixed',text:'乙的自动固定文本',notify:false}]})
- const future=new Date(now+2*3600000)
- const dailyTime=String(future.getHours()).padStart(2,'0')+':'+String(future.getMinutes()).padStart(2,'0')
- saveWorkflow({id:'daily-c',assistantId:a,name:'每日花园探索',enabled:true,
-   trigger:{type:'daily',time:dailyTime,days:[]},steps:[{id:'c-0',type:'ai',prompt:'去花园论坛逛逛',recent:false,context:false,notify:true}]})
- saveWorkflow({id:'idle-check',assistantId:a,name:'空闲时来聊天',enabled:true,createdAt:now-140*60000,
+          {id:'a-4',type:'memory'}]},
+  {id:'run-b',assistantId:b,name:'自动工作流',enabled:true,createdAt:now-61000,updatedAt:now,
+   trigger:{type:'interval',amount:1,unit:'minutes'},steps:[{id:'b-0',type:'fixed',text:'乙的自动固定文本',notify:false}]},
+  {id:'daily-c',assistantId:a,name:'每日花园探索',enabled:true,createdAt:now,updatedAt:now,
+   trigger:{type:'daily',time:dailyTime,days:[]},steps:[{id:'c-0',type:'ai',prompt:'去花园论坛逛逛',recent:false,context:false,notify:true}]},
+  {id:'idle-check',assistantId:a,name:'空闲时来聊天',enabled:true,createdAt:now-140*60000,updatedAt:now,createdBy:'assistant',
    trigger:{type:'silence',hours:2,quietStart:'',quietEnd:''},
-   steps:[{id:'old-assistant-step',type:'fixed',text:setupText,notify:false}]},localStorage,now,'assistant')
- saveWorkflow({id:'history-run',assistantId:a,name:'历史运行',enabled:false,trigger:{type:'manual'},
+   steps:[{id:'old-assistant-step',type:'fixed',text:setupText,notify:false}]},
+  {id:'history-run',assistantId:a,name:'历史运行',enabled:false,trigger:{type:'manual'},createdAt:now,updatedAt:now,
    steps:[{id:'h-1',type:'ai',prompt:'主动第二步',recent:true,context:true,notify:true},
-          {id:'h-2',type:'prompt',prompt:'静默第三步',output:'background'}]})
+          {id:'h-2',type:'prompt',prompt:'静默第三步',output:'background'}]},
+ ]))
  const rawRows=JSON.parse(readHeavyLocal(WORKFLOW_STORAGE_KEY))
  rawRows.find(r=>r.id==='history-run').lastRun={at:now-3600000,status:'success',stepResults:[
    {index:0,id:'h-1',type:'ai',status:'success',kind:'chat',conversationId:'a-chat',conversationTitle:'甲聊天',deliveryId:'workflow:hist-run:1',instruction:'主动第二步',output:'第二步生成文本'},

@@ -1,4 +1,5 @@
 import {useEffect,useId,useRef,useState} from 'react'
+import {useFailureNotice} from './useFailureNotice'
 import {createPortal} from 'react-dom'
 import {loadChatInjection,saveChatInjection,type ChatInjectionPrefs} from './chatInjectionPrefs.mjs'
 import {buildTimeContext} from './timeContext.mjs'
@@ -11,14 +12,14 @@ function isTimeZone(value:string){
   try{new Intl.DateTimeFormat('en-US',{timeZone:value});return true}catch{return false}
 }
 // 189 顾惟：聊天展示底部不再有信息注入段，行目都在上方分组里，改动自动保存。
-export function SettingsInjection({assistantId,legacyZone,drafts,slots}:{
-  assistantId:string;legacyZone:string;drafts:Map<string,ChatInjectionPrefs>
+export function SettingsInjection({assistantId,drafts,slots}:{
+  assistantId:string;drafts:Map<string,ChatInjectionPrefs>
   // 聊天展示页按顾惟行目给挂载点：注入时间/聊天间隔时长/定位/城市/时区/注入值
   slots?:Record<string,HTMLElement|null>
 }){
-  const [saved,setSaved]=useState(()=>loadChatInjection(assistantId,legacyZone))
+  const [saved,setSaved]=useState(()=>loadChatInjection(assistantId))
   const [form,setForm]=useState(()=>drafts.get(assistantId)??saved)
-  const [error,setError]=useState('')
+  const [error,setError]=useFailureNotice('信息注入')
   const [now,setNow]=useState(()=>Date.now())
   const zoneId=useId()
   const [fix,setFix]=useState<LocationPoint|null>(null)

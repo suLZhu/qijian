@@ -1,6 +1,6 @@
 // Local call bookkeeping. No recording or transcript bytes belong in this log.
-import { guardCorruptOverwrite, readStoredJsonGuarded } from './corruptBackup.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
+import { readStoredJsonGuarded } from './corruptBackup.mjs'
+import {centralSet} from './centralWriteGate.mjs'
 export const PHONE_CALL_HISTORY_PREFIX='ai-home.phoneCalls.v1.'
 export const PHONE_CALL_RING_MS=30000
 export const PHONE_CALL_HISTORY_LIMIT=100
@@ -67,14 +67,12 @@ export function savePhoneCall(call,storage=globalThis.localStorage){
   if(!validCall(call,call?.assistantId))return false
   // journal 禁写（rescan 82c0 P1-2）：恢复未完成期间通话记录不
   // 落盘拼代，返回 false 明示未保存（调用方据此不假装已记录）。
-  if(ordinaryRestoreWriteError(storage))return false
   try{
     const rows=readStoredCalls(call.assistantId,storage).filter(row=>row.id!==call.id)
     rows.push(call)
     rows.sort((a,b)=>b.createdAt-a.createdAt)
     const next=rows.slice(0,PHONE_CALL_HISTORY_LIMIT)
-    if(guardCorruptOverwrite(storage,keyFor(call.assistantId),next,Array.isArray).blocked)return false
-    storage.setItem(keyFor(call.assistantId),JSON.stringify(next))
+    centralSet(storage,keyFor(call.assistantId),JSON.stringify(next),{validate:Array.isArray})
     return true
   }catch{ return false }
 }

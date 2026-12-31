@@ -207,12 +207,17 @@ test('App read() 形状表补全 + 诊断按保留结果（P1-1，抽函数真�
 })
 
 test('App 裸写收口 safeLocalSet（P1-2）', () => {
-  const bare = app.split('\n').filter(l => l.includes('localStorage.setItem'))
-  // 只剩 safeLocalSet 本体、模式逃生口 API_BASE×2、熔断账本×1
-  assert.equal(bare.length, 4, bare.join('\n'))
-  assert.ok(bare.every(l => /localStorage\.setItem\(key,value\)|API_BASE_STORAGE_KEY|localStorage\.setItem\(key,JSON\.stringify\(next\)\)/.test(l)), bare.join('\n'))
-  for (const key of ['ai-home.themePrefs', 'ai-home.customAssets', 'ai-home.timeZone', 'ai-home.conversations', 'ai-home.activeConversationIds', 'ai-home.messages'])
+  const bare = app.split('\n').filter(l => /localStorage\.(setItem|removeItem)/.test(l))
+  // 地基阶段1：App 裸写清零，全走中央写闸（safeLocalSet 只是明示翻译层）
+  assert.equal(bare.length, 0, bare.join('\n'))
+  assert.ok(app.includes('tryCentralSet(localStorage,key,value'), 'safeLocalSet 委托中央闸')
+  for (const key of ['ai-home.themePrefs', 'ai-home.customAssets'])
     assert.ok(app.includes(`safeLocalSet('${key}'`), key + ' 走 safeLocalSet')
+  assert.ok(!app.includes("safeLocalSet('ai-home.timeZone'"), '全局时区影子已删，App 不再写旧键')
+  // 阶段2：conversations/messages 镜像写路已删，聊天只写专库。
+  for (const key of ['ai-home.conversations', 'ai-home.messages'])
+    assert.ok(!app.includes(`safeLocalSet('${key}'`), key + ' 镜像写路已删')
+  assert.ok(app.includes('saveLargeChats('), '聊天走专库唯一写入源')
 })
 
 test('App duty 按锁权限选 + 晚安补发/文案/记账（P1-12/13/P2）', () => {
@@ -225,8 +230,8 @@ test('App duty 按锁权限选 + 晚安补发/文案/记账（P1-12/13/P2）', (
   assert.equal(claimSentinelDuty([YS], now + 2000, st), YS, '无人能锁退回首位')
   assert.equal(claimSentinelDuty([], now, st), '')
   assert.match(app, /const duty=claimSentinelDuty\(watchers\)/, '查岗 duty 按锁权限真接线')
-  assert.match(app, /const eligible=due\.filter\(a=>gates\.get\(a\.id\)\?\.allowed\)/, '晚安先按闸筛可发者')
-  assert.match(app, /if\(!eligible\.length\)return/, '无人可发不推进状态，闸开补发')
+  assert.match(app, /解锁不拦：闸只决定晚安消息发不发/, '晚安解锁不被闸拦')
+  assert.match(app, /if\(a\.id!==duty\|\|!gnGate\?\.allowed/, '消息只 duty 且闸开才发')
   assert.match(app, /const duty=pickGoodnightDuty\(due\.map\(a=>a\.id\),id=>gates\.get\(id\)\)/, 'duty 被闸挡另一位补发')
   assert.match(app, /wasLocked&&unlocked/, '真有锁且真解锁才称解锁')
 })

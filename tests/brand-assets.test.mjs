@@ -39,10 +39,7 @@ test('light 四件套齐全；dark 只预留结构并明确回退，不臆造深
   const fallback = JSON.parse(read('public/brand/dark/fallback.json'))
   assert.equal(fallback.status, 'reserved')
   assert.equal(fallback.fallbackTo, 'light')
-  const brand = read('src/brandAssets.ts')
-  assert.match(brand, /export const BRAND_NAME = '栖间'/)
-  assert.match(brand, /brandAsset\(key: BrandAssetKey, dark = false\)/)
-  assert.match(brand, /return BRAND_ASSETS\[key\]/, 'dark 未出品前直接回退 light')
+  assert.equal(has('src/brandAssets.ts'),false,'废弃品牌辅助定义不再保留')
 })
 
 test('五档密度图标尺寸正确，且 foreground 不是同一张 PNG 粗暴复制', () => {

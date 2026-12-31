@@ -4,6 +4,8 @@
 
 import { systemSettingTarget } from './systemCapabilities.mjs'
 import { genDebug } from './generationDebug.mjs'
+import { assertPublicUrl } from './webRead.mjs'
+import { yieldToMain } from './perfYield.mjs'
 
 const BRIDGE = 'AiHomeSystem'
 const CALLBACKS = {
@@ -45,11 +47,77 @@ export function directModelFetch(url, options = {}) {
   return bridge() ? fetchThroughBridge('direct', url, options) : fetch(url, options)
 }
 
+export function publicWebFetch(url,options={}){
+  if(typeof bridge()?.publicWebHttp!=='function')throw Error('当前网络桥无法安全读取公开网页，请更新 APK 或连接配置的栖间服务器')
+  return fetchThroughBridge('public-web',url,options)
+}
+
+export function publicWebFetchAvailable() {
+  return typeof bridge()?.publicWebHttp === 'function'
+}
+
 export function subscriptionModelFetch(url, options = {}) {
   return fetchThroughBridge('subscription', url, options)
 }
 
-async function fetchThroughBridge(policy, url, { method = 'GET', headers, body, signal, timeoutMs = 30000 } = {}) {
+// redirect 语义（修1：此前 redirect 选项被丢弃、Java 对 3xx 直接抛错，
+// 本地 web_read 读不了会跳转的网页）：
+// - 'error'/未指定：旧行为，3xx 抛错（模型接口带凭据，绝不自动跟随）。
+// - 'manual'：公开网页读页路。原生桥 modelHttpPublic 把 3xx 原样交回
+//   （含 Location）且连接前校验解析地址非内网，JS 逐跳复检再跟随。
+// - 'follow'：JS 逐跳 manual 跟随，每跳 assertPublicUrl 校验、跨源剥
+//   凭据头；搜索源跳转走这条。
+// 旧 APK 没有 modelHttpPublic：manual/follow 退回旧通道，撞上 3xx 时
+// 如实报「旧版桥不能跟随跳转，请更新 App」，不假装读到了。
+export async function fetchThroughBridge(policy, url, options = {}) {
+  const mode = options.redirect || 'error'
+  if (mode !== 'manual' && mode !== 'follow') return fetchThroughBridgeOnce(policy, url, options, false)
+  if (mode === 'manual') {
+    try { return await fetchThroughBridgeOnce(policy, url, options, true) } catch (error) {
+      if (/上游返回重定向/.test(String(error?.message || '')))
+        throw new Error('这页会跳转，但当前 App 原生桥版本不能跟随跳转（' + String(error.message) + '），请更新 App 后再读')
+      throw error
+    }
+  }
+  let target = assertPublicUrl(url).href
+  let method = options.method || 'GET'
+  let headers = options.headers
+  for (let hop = 0; hop <= 5; hop++) {
+    const response = await fetchThroughBridgeOnce(policy, target, { ...options, method, headers }, true)
+    const location = response.headers?.get?.('location')
+    if (!(response.status >= 300 && response.status < 400 && location)) return response
+    try { await response.body?.cancel?.() } catch { /* 跳转响应体不要 */ }
+    if (hop === 5) throw new Error('重定向次数过多，已停止')
+    const next = assertPublicUrl(new URL(location, target).href) // 跳内网在这里拦
+    if (next.origin !== new URL(target).origin && headers) {
+      const stripped = new Headers(headers)
+      stripped.delete('authorization'); stripped.delete('cookie')
+      headers = stripped
+    }
+    if (response.status === 303) method = 'GET'
+    target = next.href
+  }
+  throw new Error('重定向次数过多，已停止')
+}
+
+// 域名解析通道（修2）：本地模式 JS 没有 DNS，借原生桥解析，
+// 供 web_read 在连接前校验解析地址非内网。无此方法的桥/桌面返回
+// null（调用方据此知道没校验通道）；解析失败抛错（调用方 fail-closed）。
+export function nativeResolveHostAvailable() {
+  const b = bridge()
+  return !!b && typeof b.resolveHost === 'function'
+}
+export async function resolveHostNative(host) {
+  const b = bridge()
+  if (!b || typeof b.resolveHost !== 'function') throw new Error('当前 App 原生桥没有域名解析通道')
+  const raw = b.resolveHost(String(host || ''))
+  const data = parse(raw)
+  if (!data || data.ok !== true || !Array.isArray(data.addresses))
+    throw new Error(data?.error || '域名解析失败：' + String(host || ''))
+  return data.addresses.map(String)
+}
+
+async function fetchThroughBridgeOnce(policy, url, { method = 'GET', headers, body, signal, timeoutMs = 30000 } = {}, publicManual = false) {
   const b = bridge()
   if (!nativeHttpStreamAvailable()) throw new Error('需要支持模型网络分流的 App 原生网络桥，请更新 APK 或连接栖间服务器')
   signal?.throwIfAborted()
@@ -117,7 +185,11 @@ async function fetchThroughBridge(policy, url, { method = 'GET', headers, body, 
     if(typeof b.takeModelStreamEvents==='function')armModelMailboxPoll()
     try {
       const args = [id, policy, method, String(url), JSON.stringify(Object.fromEntries(new Headers(headers))), payload]
-      if (binary) b.modelHttpBinary(...args)
+      // 公开读页独立通道 publicWebHttp（PublicWebNetwork：DNS 校验地址即连接地址、3xx 交回逐跳）优先；
+      // 旧桥无此方法时 publicManual 走 modelHttpPublic（3xx 交回 + 连接前解析校验），再旧退回 modelHttp 撞 3xx 如实报更新。
+      if(policy==='public-web')b.publicWebHttp(id,String(url),JSON.stringify(Object.fromEntries(new Headers(headers))))
+      else if (binary) b.modelHttpBinary(...args)
+      else if (publicManual && typeof b.modelHttpPublic === 'function') b.modelHttpPublic(...args)
       else b.modelHttp(...args)
     } catch (error) { fail(error) }
   })
@@ -286,7 +358,7 @@ export function saveBackupFile(name, content) {
     try { return parse(b.saveBackupAbort(id)) } catch { return null }
   }
   try {
-    const begin = parse(b.saveBackupBegin(String(name || ''), text.length))
+    const begin = parse(b.saveBackupBegin(String(name || ''), utf8ByteLength(text))) // 预检按字节算（修14），中文不低估
     if (!begin?.ok) return normalizeSaveResult(begin, text.length)
     id = String(begin.id || '')
     if (!id) return { ok: false, cleanupHandled: false, errorCode: 'bridge', error: '原生备份桥未返回写入会话' }
@@ -391,6 +463,148 @@ export function readBackupFile(name) {
   } catch (error) {
     endSession()
     return bridgeError(error, true)
+  }
+}
+
+export function utf8ByteLength(text) {
+  let bytes = 0
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code < 0x80) bytes += 1
+    else if (code < 0x800) bytes += 2
+    else if (code >= 0xd800 && code <= 0xdbff) { bytes += 4; i++ }
+    else bytes += 3
+  }
+  return bytes
+}
+
+// ── 图片池：下载/栖间/图片/ 二进制分块桥（.nomedia 不进相册） ──
+const poolBridge = b => !!b && ['savePoolBegin', 'savePoolChunk', 'savePoolCommit', 'savePoolAbort',
+  'listPool', 'readPoolBegin', 'readPoolChunk', 'readPoolEnd', 'deletePool', 'ensurePoolNomedia']
+  .every(method => typeof b[method] === 'function')
+export function poolFilesAvailable() { return poolBridge(bridge()) }
+export function listPoolFilesStrict() {
+  const b = bridge()
+  if (!poolBridge(b)) throw new Error('无法确认图片池：需要新版 App 的原生桥')
+  let data
+  try { data = parse(b.listPool()) } catch { data = null }
+  if (!data || data.ok !== true || !Array.isArray(data.files))
+    throw new Error('无法确认图片池' + (data?.error ? '：' + data.error : '：列目录失败'))
+  return data.files.filter(f => f && typeof f.name === 'string')
+}
+export function listPoolFiles() { try { return listPoolFilesStrict() } catch { return [] } }
+export function ensurePoolNomedia() {
+  const b = bridge()
+  if (!poolBridge(b)) return { ok: false, error: '需要新版 App 的原生桥' }
+  try { return parse(b.ensurePoolNomedia()) || { ok: false, error: '原生桥无响应' } }
+  catch (error) { return bridgeError(error, true) }
+}
+const POOL_CHUNK_BYTES = 384 * 1024
+function bytesToBase64Chunk(bytes) {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
+  return btoa(binary)
+}
+export async function savePoolFile(name, bytes, mime) {
+  const b = bridge()
+  if (!poolBridge(b)) return { ok: false, cleanupHandled: true, errorCode: 'unavailable', error: '图片池不可用，需要新版 App' }
+  let id = ''
+  const abort = () => { if (!id) return null; try { return parse(b.savePoolAbort(id)) } catch { return null } }
+  try {
+    const begin = parse(b.savePoolBegin(String(name || ''), String(mime || 'application/octet-stream'), bytes.length))
+    if (!begin?.ok) return normalizeSaveResult(begin, bytes.length)
+    if (begin.exists) return { ok: true, name: begin.name || name, exists: true }
+    id = String(begin.id || '')
+    if (!id) return { ok: false, cleanupHandled: false, errorCode: 'bridge', error: '原生图片池桥未返回写入会话' }
+    for (let offset = 0; offset < bytes.length; offset += POOL_CHUNK_BYTES) {
+      await yieldToMain()
+      const chunk = parse(b.savePoolChunk(id, bytesToBase64Chunk(bytes.subarray(offset, Math.min(offset + POOL_CHUNK_BYTES, bytes.length)))))
+      if (!chunk?.ok) {
+        const aborted = abort()
+        const failed = normalizeSaveResult(chunk, bytes.length)
+        failed.cleanupHandled = failed.cleanupHandled || aborted?.cleanupHandled === true
+        return failed
+      }
+    }
+    const committed = parse(b.savePoolCommit(id))
+    if (!committed?.ok) {
+      const aborted = abort()
+      const failed = normalizeSaveResult(committed, bytes.length)
+      failed.cleanupHandled = failed.cleanupHandled || aborted?.cleanupHandled === true
+      return failed
+    }
+    return committed
+  } catch (error) {
+    const aborted = abort()
+    return bridgeError(error, aborted?.cleanupHandled === true)
+  }
+}
+export async function readPoolFile(name) {
+  const b = bridge()
+  if (!poolBridge(b)) return { ok: false, errorCode: 'unavailable', error: '图片池不可用，需要新版 App' }
+  let id = ''
+  const endSession = () => { if (id) try { b.readPoolEnd(id) } catch { /* 会话可能已结束 */ } }
+  try {
+    const begin = parse(b.readPoolBegin(String(name || '')))
+    if (!begin?.ok) return { ok: false, errorCode: begin?.errorCode || 'io', error: begin?.error || '读取图片池文件失败' }
+    id = String(begin.id || '')
+    if (!id) return { ok: false, errorCode: 'bridge', error: '原生图片池桥未返回读取会话' }
+    const parts = []
+    let total = 0, emptyChunks = 0
+    for (;;) {
+      await yieldToMain()
+      const chunk = parse(b.readPoolChunk(id))
+      if (!chunk?.ok) { endSession(); return { ok: false, errorCode: chunk?.errorCode || 'io', error: chunk?.error || '读取图片池文件失败' } }
+      const data = String(chunk.data || '')
+      if (data) {
+        emptyChunks = 0
+        const binary = atob(data)
+        const bytes = new Uint8Array(binary.length)
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+        parts.push(bytes); total += bytes.length
+      } else if (!chunk.eof && ++emptyChunks > 3) {
+        endSession(); return { ok: false, errorCode: 'bridge', error: '原生图片池桥读取无进展' }
+      }
+      if (chunk.eof) break
+    }
+    const out = new Uint8Array(total)
+    let offset = 0
+    for (const part of parts) { out.set(part, offset); offset += part.length }
+    return { ok: true, name: begin.name || String(name || ''), bytes: out }
+  } catch (error) {
+    endSession()
+    return bridgeError(error, true)
+  }
+}
+export function deletePoolFile(name) {
+  const b = bridge()
+  if (!poolBridge(b)) return false
+  try { return parse(b.deletePool(String(name || '')))?.ok === true } catch { return false }
+}
+async function verifyPoolFile(name,hash){
+  const b=bridge()
+  if(typeof b?.beginPoolVerification!=='function'||typeof b?.takePoolVerification!=='function')return null
+  try{
+    const started=parse(b.beginPoolVerification(String(name),String(hash)))
+    if(!started?.ok||!started.id)return started||{ok:false,error:'原生图片校验未启动'}
+    const deadline=Date.now()+180000
+    while(Date.now()<deadline){
+      const result=parse(b.takePoolVerification(started.id))
+      if(!result?.pending)return result||{ok:false,error:'原生图片校验回执丢失'}
+      await new Promise(resolve=>setTimeout(resolve,20))
+    }
+    return {ok:false,error:'原生图片校验超时'}
+  }catch(error){return bridgeError(error,true)}
+}
+export function nativePoolOps() {
+  return {
+    available: poolFilesAvailable,
+    list: listPoolFilesStrict,
+    save: savePoolFile,
+    read: readPoolFile,
+    verify: verifyPoolFile,
+    remove: deletePoolFile,
+    ensureNomedia: ensurePoolNomedia,
   }
 }
 

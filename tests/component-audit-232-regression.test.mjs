@@ -14,6 +14,7 @@ import {phoneLayoutKey} from '../src/phoneGrid.mjs'
 import {widgetStorageKey} from '../src/widgetContext.mjs'
 import {createChatToolMountPlan} from '../src/chatToolMountPlan.mjs'
 import {readWebPage} from '../src/webRead.mjs'
+import {circleRowContextText} from '../src/circleAttachments.mjs'
 const A='assistant-aaaa',B='assistant-bbbb',C='assistant-cccc',people=[{id:A},{id:B}]
 const store=(obj={})=>{const m=new Map(Object.entries(obj));return {get length(){return m.size},key:i=>[...m.keys()][i],getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}}
 const sugarKey='ai-home.sugarJar.v1.'+A
@@ -56,24 +57,24 @@ test('两助手并发做糖、真实快照与背面感想都留下；同幂等�
 })
 test('聊天分项备份带本人引用组件和糖纸，恢复不串另一位且不删未引用组件',async()=>{
  const layout=(...ids)=>JSON.stringify({schemaVersion:1,kind:'desktop',items:ids.map(id=>({id,type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{title:id,config:{html:'<p>'+id+'</p>'}}}))})
- const aKey=phoneLayoutKey(A),bKey=phoneLayoutKey(B),wKey=widgetStorageKey(A,'app-a'),other=widgetStorageKey(B,'app-b')
- const s=store({[conversations]:JSON.stringify({[A]:[{id:'conv-a',messages:[{role:'assistant',content:'embed',attachments:[{type:'application/x-qijian-widget',widgetId:'app-a'}]}]}],[B]:[]}),[aKey]:layout('app-a','unreferenced'),[bKey]:layout('app-b'),[wKey]:'{"score":35}',[wKey+'.interactive.grant']:'secret',[other]:'{"score":99}',[CANDY_KEY]:JSON.stringify({version:1,cabinets:{[A]:{marker:'A note'},[B]:{marker:'B original'}}})})
+ const aKey=phoneLayoutKey(A),bKey=phoneLayoutKey(B),wKey=widgetStorageKey(A,'app-a'),sharedKey=widgetStorageKey(A,'app-a:shared'),other=widgetStorageKey(B,'app-b')
+ const s=store({[conversations]:JSON.stringify({[A]:[{id:'conv-a',messages:[{role:'assistant',content:'embed',attachments:[{type:'application/x-qijian-widget',widgetId:'app-a'}]}]}],[B]:[]}),[aKey]:layout('app-a','unreferenced'),[bKey]:layout('app-b'),[wKey]:'{"score":35}',[sharedKey]:'{"score":4}',[sharedKey+'.interactive.grant']:'shared-secret',[wKey+'.interactive.grant']:'secret',[other]:'{"score":99}',[CANDY_KEY]:JSON.stringify({version:1,cabinets:{[A]:{marker:'A note'},[B]:{marker:'B original'}}})})
  const payload=scopeAssistantBackup(makeBackupEnvelope('chat',collectBackupLocal(s,'chat')),'chat',A,{exporting:true})
- const local=localKeysForRestore(payload,'chat');assert.equal(JSON.parse(local[aKey]).items[0].id,'app-a');assert.equal(JSON.parse(local[aKey]).items.length,1);assert.equal(local[wKey],'{"score":35}');assert(!local[bKey]&&!local[other]&&!local[wKey+'.interactive.grant']);assert.deepEqual(Object.keys(JSON.parse(local[CANDY_KEY]).cabinets),[A])
+ const local=localKeysForRestore(payload,'chat');assert.equal(JSON.parse(local[aKey]).items[0].id,'app-a');assert.equal(JSON.parse(local[aKey]).items.length,1);assert.equal(local[wKey],'{"score":35}');assert.equal(local[sharedKey],'{"score":4}');assert(!local[sharedKey+'.interactive.grant']);assert(!local[bKey]&&!local[other]&&!local[wKey+'.interactive.grant']);assert.deepEqual(Object.keys(JSON.parse(local[CANDY_KEY]).cabinets),[A])
  const dest=store({[aKey]:layout('newer-unrelated'),[bKey]:layout('keep-b'),[other]:'{"score":77}',[CANDY_KEY]:JSON.stringify({version:1,cabinets:{[B]:{marker:'B keep'}}})})
  try{await executeBackupRestore({storage:dest,local,chatAssistant:A,applyIndexed:async()=>async()=>{},syncServer:async()=>{}})}finally{clearRestoreCommittedForTests()}
- assert.deepEqual(JSON.parse(dest.getItem(aKey)).items.map(x=>x.id),['newer-unrelated','app-a']);assert.equal(dest.getItem(wKey),'{"score":35}');assert.deepEqual(JSON.parse(dest.getItem(CANDY_KEY)).cabinets,{[B]:{marker:'B keep'},[A]:{marker:'A note'}});assert.equal(dest.getItem(bKey),layout('keep-b'));assert.equal(dest.getItem(other),'{"score":77}')
+ assert.deepEqual(JSON.parse(dest.getItem(aKey)).items.map(x=>x.id),['newer-unrelated','app-a']);assert.equal(dest.getItem(wKey),'{"score":35}');assert.equal(dest.getItem(sharedKey),'{"score":4}');assert.deepEqual(JSON.parse(dest.getItem(CANDY_KEY)).cabinets,{[B]:{marker:'B keep'},[A]:{marker:'A note'}});assert.equal(dest.getItem(bKey),layout('keep-b'));assert.equal(dest.getItem(other),'{"score":77}')
  const old=scopeAssistantBackup(makeBackupEnvelope('chat',{[conversations]:JSON.stringify({[A]:[]})}),'chat',A);assert(!Object.hasOwn(old.data.local,CANDY_KEY));assert(!Object.hasOwn(old.data.local,aKey))
 })
 test('GitHub 上游分支目录 README 403 不伪装为空；partial 首轮重试不复用错误',async()=>{
  let calls=0;const fetchImpl=async url=>{calls++;return String(url).endsWith('/repos/qa/partial-test')?Response.json({full_name:'qa/partial-test',default_branch:'main'}):new Response('rate limit',{status:403})}
  const data=await readWebPage('https://github.com/qa/partial-test',{fetchImpl});assert.equal(data.partial,true);assert.match(data.markdown,/读取失败：.*HTTP 403/);assert.doesNotMatch(data.markdown,/没有 README/);const before=calls;await readWebPage('https://github.com/qa/partial-test',{fetchImpl});assert(calls>before)
 })
-test('真实收藏入口拒绝系统生成和工作流折叠消息',()=>{
- const src='function resolveCandySnapshot'+readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8').split('function resolveCandySnapshot')[1].split('// 卡片点选')[0]
+test('真实收藏入口拒绝系统生成和工作流折叠消息',async()=>{
+ const src='async function resolveCandySnapshot'+readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8').split('function resolveCandySnapshot')[1].split('// 卡片点选')[0]
  const js=ts.transpileModule(src,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
- const resolver=vm.runInNewContext(js+'\nresolveCandySnapshot',{CIRCLE_CHAT_KEY:'circle',readHeavyLocal:()=>JSON.stringify([{id:'gerror',authorId:B,text:'假群聊',nonFactual:true},{id:'goodgroup',authorId:B,text:'群里真话'}])})
+ const resolver=vm.runInNewContext(js+'\nresolveCandySnapshot',{readFrozenRecall:async()=>({conversations:{[A]:[{id:'old',messages:[{id:'coldfake',role:'user',content:'假话',nonFactual:true},{id:'coldreal',role:'user',content:'冷包真话'}]}]}}),circleRowContextText,readCircleRows:()=>({rows:[{id:'gerror',authorId:B,text:'假群聊',nonFactual:true},{id:'goodgroup',authorId:B,text:'群里真话'}],conversationId:'circle:["'+A+'","'+B+'"]'})})
  const conv={[A]:[{id:'s',messages:[{id:'error',role:'assistant',content:'假报错',nonFactual:true},{id:'folded',role:'assistant',content:'工作流标记',workflowFolded:true},{id:'real',role:'user',content:'真话'}]}]}
  const get=id=>resolver(A,people,conv,{messageId:id,conversationId:'',quote:''})
- assert.equal(get('error'),null);assert.equal(get('folded'),null);assert.equal(get('gerror'),null);assert.equal(get('real').text,'真话');assert.equal(get('goodgroup').text,'群里真话')
+ assert.equal(await get('error'),null);assert.equal(await get('folded'),null);assert.equal(await get('gerror'),null);assert.equal((await get('real')).text,'真话');assert.equal((await get('goodgroup')).text,'群里真话');assert.equal(await get('coldfake'),null);assert.equal((await get('coldreal')).text,'冷包真话')
 })

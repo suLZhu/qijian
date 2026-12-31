@@ -87,11 +87,14 @@ test('P1-6 回忆/鱼册/旅行册分页渲染，不全量上 DOM',()=>{
   assert.match(src('TravelGame.tsx'),/postcards\.slice\(0,cardsShown\)/)
 })
 
-test('P1-7 三处 inline svg 改 IconImage 既有路径',()=>{
+test('P1-7 游戏装饰不再内联 SVG：游戏屋复用本地物件图，其他采用 IconImage',()=>{
   for(const file of ['GameHouse.tsx','TravelGame.tsx','SnacksGame.tsx']){
     assert.doesNotMatch(src(file),/<svg/,file)
-    assert.match(src(file),/from '\.\/icons'/,file)
   }
+  for(const file of ['TravelGame.tsx','SnacksGame.tsx'])assert.match(src(file),/from '\.\/icons'/,file)
+  const house=src('GameHouse.tsx')
+  assert.match(house,/import gameArt from '\.\/assets\/phone-objects\/game-house\.svg'/)
+  assert.match(house,/<img className="fish-house-art"[^>]*alt="" aria-hidden="true"\/>/)
 })
 
 test('P1-8 鱼塘聊天窗口改 ThemedFields，无原生 select 白框',()=>{
@@ -171,7 +174,7 @@ test('P2 结算一致与群聊 Taglet/重新生成接线',()=>{
   // 群聊：点选与手打同一判定；重新生成判新文
   assert.match(circle,/点选发言与手打发言同一鱼塘判定/)
   assert.match(circle,/enqueueGroupTurn\(userMessage,delivery,fishRoundId\)/)
-  const regen=circle.slice(circle.indexOf('async function regenerateGroup'),circle.indexOf('const me='))
+  const regen=circle.slice(circle.indexOf('async function rerunGroup'),circle.indexOf('const me='))
   assert.match(regen,/recordFishMessage/)
 })
 
@@ -187,8 +190,8 @@ test('P2 游戏回复关思考（含 MiMo），400 去参重试',()=>{
   assert.deepEqual(noThinkingParams('deepseek-chat'),{thinking:{type:'disabled'}})
   assert.deepEqual(noThinkingParams('mimo-v2-pro'),{thinking:{type:'disabled'}})
   const app=src('App.tsx')
-  const game=app.slice(app.indexOf('const replyInGame:GameReply='),app.indexOf('const autonomousModelRef='))
-  assert.match(game,/noThinkingParams\(gameModel\.model/)
+  const game=app.slice(app.indexOf('async function requestInteractiveReply('),app.indexOf('const replyInGame:GameReply='))
+  assert.match(game,/noThinkingParams\(model\.model/)
   assert.match(game,/response\.status===400&&Object\.keys\(thinkingOff\)\.length/)
 })
 

@@ -1,14 +1,16 @@
 // 聊天里的富文本渲染：Markdown + 安全 HTML（折叠 / 表格 / 颜色 / 字号）。
 // 先由 marked 转 HTML，再交给 DOMPurify 白名单消毒；最终用 React 注入。
-import { memo, useContext, useEffect, useMemo, useRef } from 'react'
+import { Fragment, memo, useContext, useEffect, useMemo, useRef } from 'react'
 import DOMPurify from 'dompurify'
-import { markdownToHtml, sanitizeInlineStyle, partitionHtmlPreviews } from './richText.mjs'
+import { markdownWithMath, sanitizeInlineStyle, partitionHtmlPreviews } from './richText.mjs'
+import katex from 'katex'
+import 'katex/dist/katex.min.css'
 import './RichText.css'
 import {writeClipboardText} from './nativeSystem.mjs'
 import {openInAppBrowser} from './openWebPage.mjs'
 import {ChatHtmlPreview} from './ChatHtmlPreview'
 import {SugarJarScopeContext} from './sugarJarContext'
-import {saveSugarCard} from './sugarJar.mjs'
+import {saveUserFavorite} from './sugarJar.mjs'
 import {isChatStickerMarkup} from './chatStickerDisplay.mjs'
 import {bindCheckedPostimages,usesCheckedPostimage} from './checkedChatImage'
 
@@ -18,14 +20,14 @@ const ALLOWED_TAGS = [
   'h1', 'h2', 'h3', 'h4', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
   'details', 'summary', 'span', 'div', 'sup', 'sub', 'mark', 'kbd', 'a', 'img',
 ]
-const ALLOWED_ATTR = ['href', 'title', 'target', 'rel', 'colspan', 'rowspan', 'align', 'open', 'style', 'src', 'alt', 'width', 'height', 'loading', 'referrerpolicy', 'class']
+const ALLOWED_ATTR = ['href', 'title', 'target', 'rel', 'colspan', 'rowspan', 'align', 'open', 'style', 'src', 'alt', 'width', 'height', 'loading', 'referrerpolicy', 'class', 'data-qj-math', 'data-lang']
 
 let hooksInstalled = false
 function ensureHooks() {
   if (hooksInstalled) return
   hooksInstalled = true
   DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
-    if(data.attrName==='class'&&!/^qj-syntax-(?:comment|tag|string|number|keyword)$/.test(data.attrValue))data.keepAttr=false
+    if(data.attrName==='class'&&!/^(?:qj-syntax-(?:comment|tag|string|number|keyword|type|function)|qj-task-check)$/.test(data.attrValue))data.keepAttr=false
     if (data.attrName === 'style') {
       const clean = sanitizeInlineStyle(data.attrValue)
       if (!clean) data.keepAttr = false
@@ -57,12 +59,15 @@ function escapeHtml(text: string): string {
 type StickerTextProps={text:string;stickerSources?:ReadonlySet<string>;softWrap?:boolean}
 function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
   const ref=useRef<HTMLDivElement>(null)
-  const owner=useContext(SugarJarScopeContext)
+  const scope=useContext(SugarJarScopeContext)
+  const owner=scope?.assistantId||null
+  const canFavorite=!!owner&&scope?.canFavorite!==false
   const html = useMemo(() => {
     if (!text) return ''
     try {
       ensureHooks()
-      const fragment=DOMPurify.sanitize(markdownToHtml(text,{softWrap}), {
+      const rendered=markdownWithMath(text,{softWrap})
+      const fragment=DOMPurify.sanitize(rendered.html, {
         RETURN_DOM_FRAGMENT:true,
         ALLOWED_TAGS,
         ALLOWED_ATTR,
@@ -70,6 +75,14 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
         FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'video', 'audio', 'svg', 'math'],
       })
       if(!fragment)return escapeHtml(text)
+      for(const slot of fragment.querySelectorAll('[data-qj-math]')){
+        const math=rendered.maths[Number(slot.getAttribute('data-qj-math'))]
+        if(!math){slot.remove();continue}
+        slot.className=math.display?'qj-math qj-math-display':'qj-math'
+        slot.removeAttribute('data-qj-math')
+        try{slot.innerHTML=katex.renderToString(math.tex,{displayMode:math.display,throwOnError:false,trust:false,strict:false})}
+        catch{slot.textContent=math.tex}
+      }
       for(const image of fragment.querySelectorAll('img')){
         const src=image.getAttribute('src')||''
         if(stickerSources&&isChatStickerMarkup({src,alt:image.getAttribute('alt'),title:image.getAttribute('title')},stickerSources)){
@@ -84,17 +97,19 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
       for(const target of fragment.querySelectorAll('table, pre, blockquote')){
         if(target.parentElement?.closest('table, pre, blockquote'))continue
         const wrapper=document.createElement('div')
-        wrapper.className='qj-rich-copy-block'
+        wrapper.className='qj-rich-copy-block'+(target.tagName==='PRE'?' is-code':'')
         const toolbar=document.createElement('div')
         toolbar.className='qj-rich-copy-toolbar'
+        const lang=target.tagName==='PRE'?target.getAttribute('data-lang'):''
+        if(target.tagName==='PRE'){const label=document.createElement('span');label.className='qj-code-lang';label.textContent=lang||'代码';toolbar.append(label)}
         const button=document.createElement('button')
         button.type='button'
         button.dataset.copyBlock=''
         button.textContent='复制'
         button.setAttribute('aria-label',target.tagName==='TABLE'?'复制表格':target.tagName==='PRE'?'复制代码':'复制这段')
         toolbar.append(button)
-        if(owner&&target.tagName==='PRE'&&target.querySelector('code')){
-          const save=document.createElement('button');save.type='button';save.dataset.sugarBlock='';save.textContent='存进糖罐';save.setAttribute('aria-label','存进糖罐');toolbar.append(save)
+        if(canFavorite&&target.tagName==='PRE'&&target.querySelector('code')){
+          const save=document.createElement('button');save.type='button';save.dataset.sugarBlock='';save.textContent='收藏';save.setAttribute('aria-label','收藏代码到糖罐');toolbar.append(save)
         }
         target.replaceWith(wrapper)
         wrapper.append(toolbar,target)
@@ -105,7 +120,7 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
     } catch {
       return escapeHtml(text)
     }
-  },[text,stickerSources,softWrap,owner])
+  },[text,stickerSources,softWrap,canFavorite])
 
   const markup=useMemo(()=>({__html:html}),[html])
   useEffect(()=>ref.current?bindCheckedPostimages(ref.current):undefined,[html])
@@ -113,12 +128,17 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
   // 链接在栖间内置浏览器打开（花园论坛等不跳外部浏览器），关闭即返回聊天。
   const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const save=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-sugar-block]')
-    if(save&&owner){
+    if(save&&owner&&canFavorite){
       event.preventDefault();event.stopPropagation()
-      const source=save.closest('.qj-rich-copy-block')?.querySelector('pre code')?.textContent||''
-      try{saveSugarCard(localStorage,owner,{kind:'code',source});save.textContent='已存进糖罐';save.title='已存进糖罐'}
+      const block=save.closest('.qj-rich-copy-block')
+      const source=block?.querySelector('pre code')?.textContent||''
+      const language=block?.querySelector('pre')?.getAttribute('data-lang')||undefined
+      try{saveUserFavorite(localStorage,{kind:language==='html'||language==='htm'?'html':'code',source,language,authorName:scope?.authorName,
+        ...(scope?.private?{private:true}:{}),
+        anchor:scope?.conversationId&&scope?.messageId?{conversationId:scope.conversationId,messageId:scope.messageId,assistantId:owner,...(scope.source?{source:scope.source}:{})}:undefined})
+        save.textContent='已收藏';save.title='已收藏到糖罐'}
       catch(error){save.textContent='保存失败';save.title=error instanceof Error?error.message:'保存失败'}
-      setTimeout(()=>{if(save.isConnected)save.textContent='存进糖罐'},1800);return
+      setTimeout(()=>{if(save.isConnected)save.textContent='收藏'},1800);return
     }
     const copy=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-copy-block]')
     if(copy){
@@ -147,4 +167,4 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
 
 export const RichText=memo(function RichText({text,previewHtml=false,stickerSources,softWrap}:StickerTextProps&{previewHtml?:boolean}){
   const parts=useMemo(()=>previewHtml?partitionHtmlPreviews(text):[{kind:'markdown',text}],[text,previewHtml])
-  return <div className="rich-text">{parts.map(({kind,text},index)=>kind==='preview'?<ChatHtmlPreview key={index} source={text}/>:<MarkdownFragment key={index} text={text} stickerSources={stickerSources} softWrap={softWrap}/>)}</div>})
+  return <div className={'rich-text'+(parts.every(part=>part.kind==='preview')?' qj-html-only':'')}>{parts.map((part,index)=>part.kind==='preview'?<ChatHtmlPreview key={index} source={part.text}/>:<Fragment key={index}>{'previewUnavailable' in part&&part.previewUnavailable&&<p role="status">网页卡超过预览上限（每张 40000 字符、每条 3 张），仅显示源码。</p>}<MarkdownFragment text={part.text} stickerSources={stickerSources} softWrap={softWrap}/></Fragment>)}</div>})

@@ -1,4 +1,5 @@
 import {localDayKey} from './timeContext.mjs'
+import {useFailureNotice} from './useFailureNotice'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useRef,useState} from 'react'
 import {addAlbumPhoto,albumAsset,ALBUM_UPDATED,editAlbumPhoto,listAlbum,purgeAlbumPhoto,type AlbumPhoto} from './albumStore.mjs'
@@ -36,6 +37,9 @@ export function albumSourceLine(row:AlbumPhoto){
   else if(row.savedBy==='assistant')parts.push(kind==='generated'?'他自己生成的图，自己存的':kind==='attachment'?'他自己存的附件':'聊天里的图，他自己存的')
   else parts.push('你导入的')
   if(row.sourceSenderName&&kind!=='shared')parts.push('原图来自 '+row.sourceSenderName)
+  // 作者标记（P1-7）：谁最后改的备注/状态与存入者不同才明说。
+  if(row.editedBy==='user'&&row.savedBy==='assistant')parts.push('备注/状态最后由你改过')
+  else if(row.editedBy==='assistant'&&row.savedBy==='user')parts.push('备注/状态最后由他改过')
   if(row.sourceAt)parts.push(localDayKey(row.sourceAt))
   return parts.join(' · ')
 }
@@ -80,7 +84,7 @@ export function PhotoAlbum({person}:{person:string}){
 }
 
 function ScopedAlbum({person}:{person:string}){
-  const [rows,setRows]=useState<AlbumPhoto[]>([]),[trash,setTrash]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+  const [rows,setRows]=useState<AlbumPhoto[]>([]),[trash,setTrash]=useState(false),[error,setError]=useFailureNotice('相册'),[busy,setBusy]=useState(false)
   const [loading,setLoading]=useState(true),[selectedId,setSelectedId]=useState<string|null>(null)
   const file=useRef<HTMLInputElement>(null)
   const openTile=useRef<string|null>(null)
@@ -129,12 +133,13 @@ function ScopedAlbum({person}:{person:string}){
       if(!files.length)return
       setBusy(true);setError('')
       try{
-        for(const image of files)await addAlbumPhoto(person,image)
+        for(const image of files)await addAlbumPhoto(person,image,{savedBy:'user',editedBy:'user',sourceKind:'import'})
         setTrash(false)
       }catch(cause){setError(cause instanceof Error?cause.message:'无法导入照片')}
       finally{setBusy(false)}
     }}/>
     {error&&<p className="album-error" role="alert">{error}</p>}
+    <small className="album-photo-source">他的相册，你串门浏览；导入、改备注、移回收站会标明是你动的。分享给另一位只能由他自己决定，这里没有分享入口。</small>
     {selected?<section className="album-browser" ref={detail} tabIndex={-1} aria-label="浏览照片" onKeyDown={event=>{
       if((event.target as HTMLElement).closest('input,textarea'))return
       if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closePhoto()}
@@ -151,7 +156,7 @@ function ScopedAlbum({person}:{person:string}){
       <PhotoDetails key={selected.id} row={selected} mutate={async(row,patch)=>{
         setError('')
         try{
-          await editAlbumPhoto(person,row.id,patch)
+          await editAlbumPhoto(person,row.id,{...patch,editedBy:'user'})
           if(patch.trash!==undefined)closePhoto()
           return true
         }catch(cause){setError(cause instanceof Error?cause.message:'无法更新照片');return false}
@@ -179,7 +184,7 @@ function ScopedAlbum({person}:{person:string}){
             <button className="album-grid-tile" type="button" data-photo-id={row.id}
               aria-label={'查看 '+row.date+(row.note?' · '+row.note:'')} onClick={()=>{openTile.current=row.id;browseOrder.current=visible.map(item=>item.id);setSelectedId(row.id)}}>
               <span className="album-grid-thumb"><AlbumImage row={row} decorative/></span>
-              <span className="album-grid-meta"><time dateTime={row.date}>{row.date}</time>{row.pinned&&!trash&&<small>置顶</small>}{row.savedBy==='assistant'&&<small>{row.sourceKind==='shared'?'分享来的':'他存的'}</small>}</span>
+              <span className="album-grid-meta"><time dateTime={row.date}>{row.date}</time>{row.pinned&&!trash&&<small>置顶</small>}{row.savedBy==='assistant'&&<small>{row.sourceKind==='shared'?'分享来的':'他存的'}</small>}{row.editedBy==='user'&&row.savedBy==='assistant'&&<small>你改过</small>}</span>
               {row.note&&<span className="album-grid-note">{row.note}</span>}
             </button>
           </li>)}

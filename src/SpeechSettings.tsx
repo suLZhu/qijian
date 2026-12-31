@@ -1,10 +1,12 @@
 import {MaskedInput} from './MaskedInput'
+import {recordFailure} from './useFailureNotice'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react'
 import type {Vendor} from './vendors.mjs'
 import {orderedKeys} from './vendors.mjs'
 import {SoftSelect} from './SoftSelect'
-import {SPEECH_COMPATIBLE_PRESETS,DEFAULT_ELEVENLABS_MODEL,ELEVENLABS_ENDPOINT,ELEVENLABS_MODELS,elevenLabsSupportsSpeed,availableSpeechVoices,normalizeSpeechEndpoint,readAssistantSpeechKey,readAssistantSpeechSettings,saveAssistantSpeechSettings,speechVoiceId,speechVoiceScope,synthesizeConfiguredSpeech,generatedVoiceFile,withSpeechVoiceId,type SpeechSettings} from './speechProtocol.mjs'
+import {recordVoiceAttempt,httpStatusFromError} from './usageLedger.mjs'
+import {SPEECH_COMPATIBLE_PRESETS,DEFAULT_ELEVENLABS_MODEL,ELEVENLABS_ENDPOINT,ELEVENLABS_MODELS,elevenLabsSupportsSpeed,availableSpeechVoices,normalizeSpeechEndpoint,readAssistantSpeechKey,readAssistantSpeechSettings,saveAssistantSpeechSettings,speechVoiceId,speechVoiceScope,synthesizeConfiguredSpeech,generatedVoiceFile,withSpeechVoiceId,speechModelOptions,speechVendorUsable,type SpeechSettings} from './speechProtocol.mjs'
 import {VoiceMessage} from './VoiceMessage'
 import {readClipboardText} from './nativeSystem.mjs'
 import {QjChevron} from './icons'
@@ -33,7 +35,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
   const keySlot=settings.provider+'|'+(supportedEndpoint||settings.endpoint||'')
   const key=keys[keySlot]??readAssistantSpeechKey(assistantId,settings)
   const vendor=!independent?vendors.find(v=>v.id===settings.vendor):undefined
-  const models=(vendor?.models||[]).map(({id})=>({value:id,label:id}))
+  const models=speechModelOptions(vendor)
   const [presetName,setPresetName]=useState('')
   const [presetId,setPresetId]=useState('')
   const [voiceMode,setVoiceMode]=useState('')
@@ -59,7 +61,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
     const value=(await readClipboardText()).trim()
     if(epoch!==pasteEpoch.current)return
     if(!/^[\x21-\x7e]{1,2048}$/u.test(value)){
-      setNotice(value?'剪贴板里不像是一整段 API Key，原值未更改。':'没读到可粘贴的内容，原值未更改。')
+      setNotice(recordFailure(value?'剪贴板里不像是一整段 API Key，原值未更改。':'没读到可粘贴的内容，原值未更改。','语音'))
       return
     }
     replaceKey(value)
@@ -83,23 +85,28 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
   async function testVoice(){
     if(active.current)return
     let draft:SpeechSettings
-    try{draft=validate()}catch(error){setNotice(error instanceof Error?error.message:'语音配置不完整');return}
+    try{draft=validate()}catch(error){setNotice(recordFailure(error instanceof Error?error.message:'语音配置不完整','语音'));return}
     const controller=new AbortController()
     active.current=controller
     let timedOut=false
     const timer=setTimeout(()=>{timedOut=true;controller.abort()},45000)
     setBusy(true);setResult('');setNotice('正在生成试听…')
+    // 试测成功失败都入账（账侧复扫 P1-5）：真发出才记，没发出不虚记。
+    let attempt:any=null
     try{
-      const {audio}=await synthesizeConfiguredSpeech({assistantId,vendors,settings:draft,apiKey:independent?key:undefined,text:sample,signal:controller.signal})
+      const speechResult=await synthesizeConfiguredSpeech({assistantId,vendors,settings:draft,apiKey:independent?key:undefined,text:sample,signal:controller.signal,onAttempt:(info:any)=>{attempt=info}})
+      const {audio}=speechResult
+      if(assistantId)try{recordVoiceAttempt(localStorage,assistantId,speechResult,{ok:true,trial:true})}catch{}
       const file=await generatedVoiceFile(audio)
       controller.signal.throwIfAborted()
       setResult(URL.createObjectURL(file))
       setNotice('试听已生成；若未自动播放，可点语音条。试听不会保存配置。')
     }catch(error){
-      if(controller.signal.aborted&&!timedOut)setNotice('已停止等待，已发出的请求可能仍在执行')
-      else if(timedOut||(error instanceof Error&&/timeout|超时/iu.test(error.message)))setNotice('语音请求超时，请重试')
-      else if(error instanceof TypeError)setNotice('无法连接语音服务，请检查网络和接口地址')
-      else setNotice(error instanceof Error?error.message:'试听失败')
+      if(assistantId&&attempt)try{recordVoiceAttempt(localStorage,assistantId,attempt,{ok:false,trial:true,status:httpStatusFromError(error)})}catch{}
+      if(controller.signal.aborted&&!timedOut)setNotice(recordFailure('已停止等待，已发出的请求可能仍在执行','语音'))
+      else if(timedOut||(error instanceof Error&&/timeout|超时/iu.test(error.message)))setNotice(recordFailure('语音请求超时，请重试','语音'))
+      else if(error instanceof TypeError)setNotice(recordFailure('无法连接语音服务，请检查网络和接口地址','语音'))
+      else setNotice(recordFailure(error instanceof Error?error.message:'试听失败','语音'))
     }finally{
       clearTimeout(timer)
       active.current=null
@@ -141,7 +148,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
     </div></>
     :<div className="settings-form-row"><span>供应商</span>
       <SoftSelect ariaLabel="供应商" disabled={busy} value={settings.vendor} onChange={value=>{setVoiceMode('');patch({vendor:value,model:'',profileVoiceId:''})}}
-        options={[{value:'',label:'请选择'},...vendors.map(v=>({value:v.id,label:v.name}))]}/>
+        options={[{value:'',label:'请选择'},...vendors.filter(speechVendorUsable).map(v=>({value:v.id,label:v.name}))]}/>
     </div>}
     {!official&&<div className="settings-form-row">
       <label htmlFor={modelInputId}>模型</label>
@@ -168,7 +175,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
       <input type="checkbox" className="ui-switch" disabled={busy} checked={settings.filterDirections!==false} onChange={e=>patch({filterDirections:e.target.checked})}/>
     </label>
     <div className="media-settings-actions speech-settings-actions">
-      <button type="button" disabled={busy} onClick={()=>{try{save()}catch(error){setNotice(error instanceof Error&&error.name!=='QuotaExceededError'?error.message:'语音配置未保存，请检查存储空间')}}}>保存配置</button>
+      <button type="button" disabled={busy} onClick={()=>{try{save()}catch(error){setNotice(recordFailure(error instanceof Error&&error.name!=='QuotaExceededError'?error.message:'语音配置未保存，请检查存储空间','语音'))}}}>保存配置</button>
       <button type="button" disabled={busy||!sample.trim()} onClick={()=>void testVoice()}>试听测试</button>
       {busy&&<button type="button" onClick={()=>active.current?.abort()}>停止等待</button>}
     </div>
@@ -185,7 +192,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
       <div className="media-settings-actions"><button type="button" disabled={busy||!presetName.trim()||!presetId.trim()||(!independent&&!vendor)||(settings.voicePresets||[]).length>=80}
         onClick={()=>{
           const voiceId=presetId.trim()
-          if(official&&!/^[A-Za-z0-9_-]{1,128}$/u.test(voiceId)){setNotice('请输入正确的 ElevenLabs Voice ID');return}
+          if(official&&!/^[A-Za-z0-9_-]{1,128}$/u.test(voiceId)){setNotice(recordFailure('请输入正确的 ElevenLabs Voice ID','语音'));return}
           patch({voicePresets:[...(settings.voicePresets||[]).filter(p=>p.scope!==presetScope||p.voiceId!==voiceId),{name:presetName.trim(),voiceId,scope:presetScope}]})
           setPresetName('');setPresetId('')
         }}>添加预设</button></div>

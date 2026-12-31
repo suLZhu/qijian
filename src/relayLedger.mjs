@@ -13,7 +13,8 @@
 
 import { normalizeRelayRecord, vendorBalanceConfig } from './relayMonitor.mjs'
 import { parseStoredJson, preserveCorruptRaw } from './corruptBackup.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
+import { lookupLedgerPrice, priceCost } from './ledgerPricing.mjs'
 
 const str = (v) => String(v ?? '').trim()
 const finiteOrNull = (v) => {
@@ -70,13 +71,21 @@ export function normalizeLedgerCallRow(raw) {
   if (!at || Number.isNaN(Date.parse(at))) return null
   const legacy = normalizeRelayRecord(raw)
   const cost = nullableNum(raw.cost)
+  const failed = raw.failed === true
   return {
     id: str(raw.id) || (str(raw.vendorId) + '-' + at),
     at,
     kind: str(raw.kind) || 'chat',
+    trigger: str(raw.trigger),
+    trial: raw.trial === true,
+    failed,
+    source: str(raw.source),
+    sourceType: str(raw.sourceType),
+    estimatedTokens: nullableNum(raw.estimatedTokens),
     assistantId: str(raw.assistantId || raw.assistant_id),
     vendorId: str(raw.vendorId),
-    vendorName: str(raw.vendorName || raw.vendor) || str(raw.vendorId),
+    vendorName: str(raw.vendorName || raw.vendor) || str(raw.vendorId)
+      || (!str(raw.site) ? '未记录来源' : ''),
     site: str(raw.site),
     model: str(raw.model),
     responseModel: str(raw.responseModel) || null,
@@ -84,7 +93,7 @@ export function normalizeLedgerCallRow(raw) {
     completionTokens: nullableNum(raw.completionTokens),
     cacheTokens: nullableNum(raw.cacheTokens ?? raw.cachedTokens ?? raw.cacheReadTokens),
     subscription: raw.subscription === true,
-    ok: typeof raw.ok === 'boolean' ? raw.ok : null,
+    ok: failed ? false : typeof raw.ok === 'boolean' ? raw.ok : null,
     status: nullableNum(raw.status),
     latencyMs: nullableNum(raw.latencyMs),
     cost: raw.costSource === 'estimate' && cost !== null ? Math.max(0, cost) : null,
@@ -111,7 +120,7 @@ export function groupLedgerSites(vendors, records) {
     if (!site) {
       site = {
         id, origin: '', host: '', name: '', kind: 'relay', recordOnly: false,
-        vendorIds: [], vendors: [], keys: [], recordCount: 0, lastRecordAt: '',
+        vendorIds: [], vendors: [], keys: [], recordCount: 0, lastRecordAt: '', recordIds: [],
         currencies: [], order: sites.length, ...init,
       }
       byId.set(id, site)
@@ -156,17 +165,26 @@ export function groupLedgerSites(vendors, records) {
   }
   for (const raw of Array.isArray(records) ? records : []) {
     const record = normalizeLedgerCallRow(raw)
-    if (!record || (!record.vendorId && !record.site)) continue
-    let site = siteByVendorId.get(record.vendorId)
+    if (!record) continue
+    // 无供应商无站点的失败行（网络断/线路未知）此前整行跳过、
+    // 中转账本看不见（账侧复扫近 P1）：归「未记录来源」站点行，
+    // 记录照常可见，不编供应商不编站点。
+    let site = record.vendorId ? siteByVendorId.get(record.vendorId) : undefined
     if (!site && record.site) site = siteByHost.get(record.site)
     if (!site) {
-      const id = record.site ? 'record:' + record.site : 'record:' + record.vendorId
+      const unknownSource = !record.vendorId && !record.site
+      const id = unknownSource ? 'record:unknown-source'
+        : record.site ? 'record:' + record.site : 'record:' + record.vendorId
       site = ensure(id, {
-        host: record.site, name: record.vendorName || record.site || record.vendorId,
+        host: record.site,
+        name: unknownSource ? '未记录来源' : record.vendorName || record.site || record.vendorId,
         kind: 'relay', recordOnly: true,
       })
     }
     site.recordCount++
+    // 归属只算一次（并19）：统计与列表共用这份 recordIds，
+    // 同 host 两站不再各算一次。
+    site.recordIds.push(record.id)
     if (record.at > site.lastRecordAt) site.lastRecordAt = record.at
     if (record.currency && !site.currencies.includes(record.currency)) site.currencies.push(record.currency)
     if (record.vendorId && !site.vendorIds.includes(record.vendorId)) site.vendorIds.push(record.vendorId)
@@ -271,7 +289,7 @@ export function writeRelayLedger(storage, ledger, { force = false } = {}) {
   if (!storage) return false
   // 残留 journal 期间账本配置（含面板令牌）不落盘拼代，返回 false
   // 由界面明示未保存；force 只绕损坏守卫，不绕 journal。
-  if (ordinaryRestoreWriteError(storage)) return false
+  if (centralWriteError(storage)) return false
   try {
     const raw = storage.getItem(RELAY_LEDGER_KEY)
     const parsed = parseStoredJson(raw, v => !!v && typeof v === 'object' && !Array.isArray(v))
@@ -279,7 +297,7 @@ export function writeRelayLedger(storage, ledger, { force = false } = {}) {
       preserveCorruptRaw(storage, RELAY_LEDGER_KEY, raw)
       if (!force) return false
     }
-    storage.setItem(RELAY_LEDGER_KEY, JSON.stringify(normalizeRelayLedger(ledger)))
+    centralSet(storage,RELAY_LEDGER_KEY, JSON.stringify(normalizeRelayLedger(ledger)))
     return true
   } catch { return false }
 }
@@ -641,7 +659,7 @@ const blankCostBucket = () => ({
   calls: 0, ok: 0, failed: 0,
   // balanceCost 旧名保留兼容，恒为 0：本地记录没有账单结算真实扣费。
   balanceCost: 0, settledCost: 0, estimateCost: 0,
-  balanceCalls: 0, estimateCalls: 0, unknownCalls: 0,
+  balanceCalls: 0, estimateCalls: 0, unknownCalls: 0, subscriptionCalls: 0,
   accountChange: 0, accountChangeCalls: 0,
 })
 
@@ -673,7 +691,10 @@ export function summarizeLedgerCosts(records, now = new Date()) {
       bucket.calls++
       if (row.ok === true) bucket.ok++
       else if (row.ok === false) bucket.failed++
-      if (row.cost !== null && row.costSource === 'estimate') {
+      if (row.subscription) {
+        // 订阅只计 Token/次数，不进估算也不算未知费用（修39/46）。
+        bucket.subscriptionCalls++
+      } else if (row.cost !== null && row.costSource === 'estimate') {
         bucket.estimateCost += row.cost
         bucket.estimateCalls++
       } else {
@@ -707,10 +728,11 @@ const boundTime = (value, endOfDay) => {
 // 本地调用记录筛选 + 分页：供应商（可多选）/ 助手 / 模型（不分大小写
 // 子串）/ 时间范围（含边界，日期型 to 按当天结束）。按时间倒序。
 // 旧记录没有 assistantId 时该字段为空串，按助手筛自然不命中，不冒充。
-export function filterLedgerCalls(records, { vendorIds, assistantId, model, from, to, page = 1, pageSize = 20 } = {}) {
+export function filterLedgerCalls(records, { vendorIds, recordIds, assistantId, model, from, to, page = 1, pageSize = 20 } = {}) {
   const vendorSet = new Set(
     (Array.isArray(vendorIds) ? vendorIds : (vendorIds ? [vendorIds] : [])).map(str).filter(Boolean),
   )
+  const recordSet = recordIds ? new Set((Array.isArray(recordIds) ? recordIds : [recordIds]).map(str)) : null
   const wantAssistant = str(assistantId)
   const wantModel = str(model).toLowerCase()
   const fromMs = boundTime(from, false)
@@ -718,7 +740,7 @@ export function filterLedgerCalls(records, { vendorIds, assistantId, model, from
   const rows = (Array.isArray(records) ? records : [])
     .map(normalizeLedgerCallRow)
     .filter(Boolean)
-    .filter(row => !vendorSet.size || vendorSet.has(row.vendorId))
+    .filter(row => recordSet ? recordSet.has(row.id) : (!vendorSet.size || vendorSet.has(row.vendorId)))
     .filter(row => !wantAssistant || row.assistantId === wantAssistant)
     .filter(row => !wantModel || row.model.toLowerCase().includes(wantModel))
     .filter(row => {
@@ -733,4 +755,34 @@ export function filterLedgerCalls(records, { vendorIds, assistantId, model, from
     rows: rows.slice((safePage - 1) * safePageSize, safePage * safePageSize),
     total: rows.length, page: safePage, pages, pageSize: safePageSize,
   }
+}
+
+// 本地估算（删6接上 + 并16唯一价格源）：优先统一价格源
+// （助手+渠道+模型），没有再用供应商「估算单价（元/次）」；
+// 都没有就是未知费用，显示「未提供」，不冒充 0（修39）。
+// 订阅/额度类不估算；旧记录自带 estimate 保留。真实扣费只认
+// 站点账单，这里永远只标估算，币种随价格/供应商配置走不混加。
+export function applyLedgerEstimates(records, { pricing = {}, vendors = [] } = {}) {
+  const vendorById = new Map((vendors || []).map(v => [v.id, v]))
+  return (Array.isArray(records) ? records : []).map(raw => {
+    const row = normalizeLedgerCallRow(raw)
+    if (!row) return raw
+    if (row.subscription || row.sourceType === 'credits')
+      return { ...row, cost: null, costSource: 'unknown', currency: '' }
+    if (row.cost !== null && row.costSource === 'estimate') return row
+    const price = lookupLedgerPrice(pricing, row.assistantId, row.vendorId, row.model, false)
+    const priced = priceCost(price, {
+      calls: 1, promptTokens: row.promptTokens,
+      completionTokens: row.completionTokens, cachedTokens: row.cacheTokens,
+    })
+    if (priced && priced.kind === 'estimate')
+      return { ...row, cost: priced.cost, costSource: 'estimate', currency: priced.currency }
+    const vendor = vendorById.get(row.vendorId)
+    if (vendor) {
+      const config = vendorBalanceConfig(vendor)
+      if (config.estimatePerCall > 0)
+        return { ...row, cost: config.estimatePerCall, costSource: 'estimate', currency: config.currency }
+    }
+    return { ...row, cost: null, costSource: 'unknown', currency: '' }
+  })
 }

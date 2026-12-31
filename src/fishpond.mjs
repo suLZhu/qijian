@@ -1,7 +1,7 @@
-import {isRestoreWriteGateActive,isRestoreCommittedAwaitingReload,leftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {cleanupMessageText} from './messageCleanup.mjs'
 import {stripTagletCards} from './tagletCards.mjs'
 import {OVER_LIMIT_ACCEPT_FACTOR,gameWriteBudget,jsonSize,dropCountToFit,trimNotice,evictNotice,utf8ByteLength,createStorageNotice} from './gameQuota.mjs'
+import {centralSet,centralRemove,centralWriteError} from './centralWriteGate.mjs'
 
 // Local-only game. Never serialize its state into model history, tool metadata or recall.
 export const FISH_KEY='ai-home.fishpond.v1'
@@ -47,7 +47,7 @@ export function readFishState(storage=globalThis.localStorage){
   notice.observe(raw,trimNotice('鱼塘',normalized.parts))
   return normalized.state
 }
-function checkWrite(storage){if(isRestoreWriteGateActive()||isRestoreCommittedAwaitingReload()||leftoverRestoreJournal(storage))throw Error('恢复尚未结束，鱼塘暂不能保存')}
+function checkWrite(storage){if(centralWriteError(storage))throw Error('恢复尚未结束，鱼塘暂不能保存')}
 function emit(detail){if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(FISH_EVENT,{detail}))}
 function write(storage,state,event,shrink=false){
   checkWrite(storage)
@@ -64,7 +64,7 @@ function write(storage,state,event,shrink=false){
     raw=JSON.stringify(next)
   }
   if(utf8ByteLength(raw)>budget)throw Error('鱼塘存档已达上限（四游戏总预算已满），请先整理其他游戏的旧记录，原存档保留')
-  storage.setItem(FISH_KEY,raw)
+  centralSet(storage,FISH_KEY,raw)
   // 主存档能写了，顺带把内存里的待结算槽落盘，防恢复后又重启丢失。
   const pending=readPendingSettlements(storage)
   if(pending.length)persistPendingSettlements(storage,pending)
@@ -175,8 +175,8 @@ function persistPendingSettlements(storage,slots){
     checkWrite(storage)
     if(mem.slots.length){
       const raw=JSON.stringify(mem.slots)
-      storage.setItem(FISH_PENDING_KEY,raw);mem.storedRaw=raw
-    }else{storage.removeItem(FISH_PENDING_KEY);mem.storedRaw=null}
+      centralSet(storage,FISH_PENDING_KEY,raw);mem.storedRaw=raw
+    }else{centralRemove(storage,FISH_PENDING_KEY);mem.storedRaw=null}
   }catch{/* 落盘失败保留内存槽（读侧以内存为准不清槽复活），条件恢复后重试时再落盘/结算 */}
   lastPending={slots:mem.slots,storedRaw:mem.storedRaw}
 }
@@ -198,8 +198,7 @@ function settleSlot(slot,storage){
   write(storage,{...s,round:null,records:[record,...s.records]},{type:record.result,conversationId:r.conversationId,roundId:r.id},true)
   return record
 }
-export function retryFishSettlement(storage=globalThis.localStorage,now=Date.now()){
-  let slots=readPendingSettlements(storage)
+function settlePendingSlots(storage,slots){
   if(!slots.length)return null
   for(const slot of [...slots]){
     let result
@@ -220,36 +219,32 @@ export function retryFishSettlement(storage=globalThis.localStorage,now=Date.now
   if(!slots.length&&fishError){fishError='';emit({type:'error-cleared'})}
   return null
 }
+export function retryFishSettlement(storage=globalThis.localStorage,now=Date.now()){
+  return settlePendingSlots(storage,readPendingSettlements(storage))
+}
 export function recordFishMessage(event,storage=globalThis.localStorage,now=Date.now()){
   // The only callers are accepted user posts and successful committed natural replies.
   if(!event.roundId||!event.messageId||!['user','assistant'].includes(event.role)||event.eligible===false)return null
   const slot={roundId:event.roundId,conversationId:event.conversationId,assistantId:event.assistantId,role:event.role,messageId:event.messageId,at:now}
-  let matched=false
   try{
     const s=readFishState(storage),r=s.round
     // 用户与助手同一判定口径：只认可见普通文字，代码块/引用/链接里贴词不算说出。
     if(!r||r.id!==event.roundId||r.conversationId!==event.conversationId||now<r.startedAt||!r.players.includes(event.assistantId)||!matchFishWord(event.text,r.target))return null
     if(s.records.some(row=>row.messageId===event.messageId&&row.conversationId===r.conversationId))return null
-    matched=true
-    const record=settleSlot(slot,storage)
-    if(record!=='stale')clearPendingSettlements(storage,v=>v.roundId===slot.roundId)
-    return record==='stale'?null:record
   }catch(error){
-    // 未完成说词判定就失败（如存档损坏读不出）不记待结算，防误结算。
-    if(!matched){fishError=String(error?.message||error);emit({type:'error',error:fishError});return null}
-    const slots=[...readPendingSettlements(storage)]
-    if(!slots.some(v=>slotKey(v)===slotKey(slot))){
-      if(slots.length>=MAX_PENDING_SETTLEMENTS){
-        // 超上限不顶掉先到者：本次不记入并明示；先到者重试结算
-        // 清槽后本轮仍在进行，后续说词仍可正常结算（可恢复）。
-        fishError=String(error?.message||error)+'（待结算已达上限 '+MAX_PENDING_SETTLEMENTS+' 条，本次未记入且未顶掉先到者；请先在游戏屋重试待结算，本轮仍在进行）'
-        emit({type:'error',error:fishError});return null
-      }
-      slots.push({...slot,seq:slots.reduce((max,v)=>Math.max(max,v.seq??-1),-1)+1})
-    }
-    persistPendingSettlements(storage,slots)
-    fishError=String(error?.message||error)
-    emit({type:'error',error:fishError})
-    return null
+    // 未完成说词判定就失败不记待结算，防误结算。
+    fishError=String(error?.message||error);emit({type:'error',error:fishError});return null
   }
+  // 先到者可能因配额/恢复闸而待结算，新命中只能排在其后；
+  // 正常投递和手动重试共用同一个结算口，不能先写后来者再清旧槽。
+  const slots=[...readPendingSettlements(storage)]
+  if(!slots.some(v=>slotKey(v)===slotKey(slot))){
+    if(slots.length>=MAX_PENDING_SETTLEMENTS){
+      // 超上限不顶掉先到者，保留原槽并明示，游戏屋可重试。
+      fishError='待结算已达上限 '+MAX_PENDING_SETTLEMENTS+' 条，本次未记入且未顶掉先到者；请先在游戏屋重试待结算'
+      emit({type:'error',error:fishError});return null
+    }
+    slots.push({...slot,seq:slots.reduce((max,v)=>Math.max(max,v.seq??-1),-1)+1})
+  }
+  return settlePendingSlots(storage,slots)
 }

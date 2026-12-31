@@ -3,7 +3,7 @@
 // 纯函数放这里，便于 Node 单测；真正的 DOM 消毒在 RichText.tsx 用 DOMPurify 做。
 // 只保留「排版」需要的内联样式，任何可能影响页面结构的 CSS（position / url / display…）
 // 一律丢弃——模型输出不可信，绝不允许改到气泡以外的界面。
-import { marked } from 'marked'
+import { marked, Marked } from 'marked'
 import { resolveChatStickerUrl } from './chatStickerMap.mjs'
 
 marked.setOptions({ gfm: true, breaks: true })
@@ -55,19 +55,61 @@ export function normalizeRichText(text) {
     .replace(/<\/font\s*>/gi, '</span>')
 }
 
-/** Markdown → HTML（不消毒；消毒在浏览器端交给 DOMPurify）。 */
-export function markdownToHtml(text, { softWrap = false } = {}) {
-  const source = normalizeRichText(text)
-  if (!source.trim()) return ''
+// 公式走 marked 自身的词法扩展；先识别真正的代码/行内代码，再识别公式。
+// 不在 Markdown 原文上全局替换，避免代码中的美元符号和反引号被篡改。
+function mathExtensions(maths){
+  const render=token=>{
+    const index=maths.length
+    maths.push({tex:token.tex.trim(),display:token.display})
+    return '<span data-qj-math="'+index+'"></span>'
+  }
+  return [{
+    name:'qjMathBlock',level:'block',
+    start(src){return /(?:^|\n) {0,3}(?:\$\$|\\\[)/.exec(src)?.index},
+    tokenizer(src){
+      const match=/^ {0,3}(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])[ \t]*(?:\r?\n|$)/.exec(src)
+      if(match)return {type:'qjMathBlock',raw:match[0],tex:match[1]??match[2],display:true}
+    },
+    renderer:render,
+  },{
+    name:'qjMathInline',level:'inline',
+    start(src){return /\$|\\[[(]/.exec(src)?.index},
+    tokenizer(src){
+      const match=/^\$\$([\s\S]+?)\$\$|^\\\[([\s\S]+?)\\\]|^\\\(([^\n]+?)\\\)|^\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<![\s\\])\$(?!\d)/.exec(src)
+      if(!match)return
+      if(match[4]&&!/[\\^_{}]|[a-zA-Z]/.test(match[4]))return
+      return {type:'qjMathInline',raw:match[0],tex:match[1]??match[2]??match[3]??match[4],display:match[1]!==undefined||match[2]!==undefined}
+    },
+    renderer:render,
+  }]
+}
+
+export function markdownWithMath(text, { softWrap = false } = {}) {
+  const source=String(text||'')
+  const maths=[]
+  if (!source.trim()) return { html: '', maths }
   const renderer=new marked.Renderer()
-  renderer.code=({text,lang})=>'<pre><code>'+highlightedCode(text,lang)+'\n</code></pre>\n'
+  // 旧 font 只转换 HTML token，不能改写围栏/行内代码中的原始源码。
+  renderer.html=({text})=>normalizeRichText(text)
+  // GFM 勾选项只展示状态：不放行可操作 input，也不在消毒时丢掉完成标记。
+  renderer.checkbox=({checked})=>'<span class="qj-task-check" aria-label="'+(checked?'已完成':'未完成')+'">'+(checked?'✓':'')+'</span>'
+  renderer.code=({text,lang})=>{
+    const label=String(lang||'').trim().split(/\s+/)[0].slice(0,32)
+    return '<pre'+(label?' data-lang="'+label.replace(/[^A-Za-z0-9#+._-]/g,'')+'"':'')+'><code>'+highlightedCode(text,lang)+'\n</code></pre>\n'
+  }
   const renderImage=renderer.image
   renderer.image=function(token){
     const href=resolveChatStickerUrl(token.href,token.text)
     return renderImage.call(this,href?{...token,href}:token)
   }
-  const html = marked.parse(source, { async: false, gfm: true, breaks: !softWrap, renderer })
-  return typeof html === 'string' ? html : ''
+  const parser=new Marked({extensions:mathExtensions(maths)})
+  const html = parser.parse(source, { async: false, gfm: true, breaks: !softWrap, renderer })
+  return { html: typeof html === 'string' ? html : '', maths }
+}
+
+/** Markdown → HTML（不消毒；消毒在浏览器端交给 DOMPurify）。 */
+export function markdownToHtml(text, options = {}) {
+  return markdownWithMath(text, options).html
 }
 
 const ESCAPE={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}
@@ -86,7 +128,9 @@ export function highlightedCode(text,language){
   let last=0,out=''
   for(const match of source.matchAll(pattern)){
     const raw=match[0],start=match.index
-    const kind=/^(?:<!--|\/\/|\/\*|#)/.test(raw)?'comment':raw.startsWith('<')?'tag':/^["'\x60]/.test(raw)?'string':/^\d/.test(raw)?'number':keywords.test(raw)?'keyword':''
+    const after=source.slice(start+raw.length)
+    const kind=/^(?:<!--|\/\/|\/\*|#)/.test(raw)?'comment':raw.startsWith('<')?'tag':/^["'\x60]/.test(raw)?'string':/^\d/.test(raw)?'number':keywords.test(raw)?'keyword'
+      :/^[A-Z]/.test(raw)?'type':/^\s*\(/.test(after)?'function':''
     out+=escapeCode(source.slice(last,start))
     out+=kind?'<span class="qj-syntax-'+kind+'">'+escapeCode(raw)+'</span>':escapeCode(raw)
     last=start+raw.length
@@ -98,15 +142,16 @@ export function partitionHtmlPreviews(source){
   const text=String(source||'')
   if(!/(?:`{3,}|~{3,})[ \t]*html?\b/i.test(text))return [{kind:'markdown',text}]
   const parts=[]
-  let remaining='',count=0
+  let remaining='',count=0,unavailable=false
   for(const token of marked.lexer(text)){
-    const fence=token.type==='code'&&/^ {0,3}(`{3,}|~{3,})[ \t]*html?[ \t]*\r?\n/i.exec(token.raw)
+    const fence=token.type==='code'&&/^ {0,3}(`{3,}|~{3,})[ \t]*html?(?:[ \t]+[^\r\n]+)?[ \t]*\r?\n/i.exec(token.raw)
     const closed=fence&&new RegExp('\\n {0,3}'+fence[1][0]+'{'+fence[1].length+',}[ \\t]*(?:\\n|$)').test(token.raw.slice(fence[0].length-1))
-    if(!closed||count>=3||!token.text?.trim()||token.text.length>40000){remaining+=token.raw;continue}
-    if(remaining.trim())parts.push({kind:'markdown',text:remaining})
+    if(!closed||!token.text?.trim()){remaining+=token.raw;continue}
+    if(count>=3||token.text.length>40000){remaining+=token.raw;unavailable=true;continue}
+    if(remaining.trim())parts.push({kind:'markdown',text:remaining,...(unavailable?{previewUnavailable:true}:{})})
     parts.push({kind:'preview',text:token.text})
-    remaining='';count++
+    remaining='';unavailable=false;count++
   }
-  if(remaining.trim()||!parts.length)parts.push({kind:'markdown',text:remaining})
+  if(remaining.trim()||!parts.length)parts.push({kind:'markdown',text:remaining,...(unavailable?{previewUnavailable:true}:{})})
   return parts
 }

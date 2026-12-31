@@ -1,8 +1,8 @@
-import { guardCorruptOverwrite, readStoredJsonGuarded } from './corruptBackup.mjs'
-import { assertNoLeftoverRestoreJournal } from './restoreWriteGate.mjs'
+import { readStoredJsonGuarded } from './corruptBackup.mjs'
 import { readZip, bytesToDataUrl } from './zip.mjs'
 import { setThemeIcons } from './themeIconStore.mjs'
 import { themeIconCandidate } from './themeIconAssets.mjs'
+import {centralSet,centralRemove,centralAssertNoLeftover} from './centralWriteGate.mjs'
 // 美化包（Theme Pack）格式 v1（向后兼容，现已升级为全局主题）。
 // 一个包可统一控制整 App 壁纸 / 页面背景 / surface / 控件 / 按钮 / 图标语义色 / 字体 / 聊天气泡。
 // 旧包仍可继续导入；未提供的新 token 会从 accent / surface / field 等基础色自动继承。
@@ -91,7 +91,7 @@ export const PACK_TOKEN_KEYS = [
   'buttonPrimary','buttonPrimaryText','buttonSecondary','buttonSecondaryText','buttonSecondaryBorder','buttonDanger','buttonDangerText',
 ]
 export const MOOD_POSE_ICON_KEYS = Object.freeze(["mood-quiet", "mood-bright", "mood-warm", "mood-sly", "mood-tucked", "mood-tired", "mood-sharp", "mood-thinking"])
-export const PACK_ICON_KEYS = [...MOOD_POSE_ICON_KEYS, "home", "chat", "user", "settings", "gear", "clock", "memory", "grid", "calendar", "coffee", "photo", "music", "ledger", "book", "plus", "sun", "star", "heart", "flower", "list", "palette", "plug", "chart", "sparkles", "folder", "shield", "info", "back", "chevron-right", "chevron-down", "chevron-up", "close", "edit", "trash", "pin", "pin-off", "archive", "volume", "eye", "eye-off", "arrow-up", "arrow-down", "arrow-bottom", "switch", "share", "test", "search", "minus", "file", "warning", "mail", "lock", "check", "more", "video", "camera", "copy", "refresh", "emoji", "menu", "mic", "stop", "send", "world", "mcp", "skill", "assistant", "models", "appearance", "workspace", "system", "phone", "translate", "gamepad", "database", "smartphone", "moon", "activity", "check-check", "expand", "circle-chat", "moments", "workflow"]
+export const PACK_ICON_KEYS = [...MOOD_POSE_ICON_KEYS, "home", "chat", "user", "settings", "gear", "clock", "memory", "grid", "calendar", "coffee", "photo", "music", "ledger", "book", "plus", "sun", "star", "heart", "flower", "list", "palette", "plug", "chart", "sparkles", "folder", "shield", "info", "back", "chevron-right", "chevron-down", "chevron-up", "close", "edit", "trash", "pin", "pin-off", "archive", "volume", "eye", "eye-off", "arrow-up", "arrow-down", "arrow-bottom", "switch", "share", "test", "search", "minus", "file", "warning", "mail", "lock", "check", "more", "video", "camera", "copy", "refresh", "emoji", "menu", "mic", "stop", "send", "world", "mcp", "skill", "assistant", "models", "appearance", "workspace", "system", "phone", "translate", "gamepad", "database", "smartphone", "moon", "activity", "check-check", "expand", "circle-chat", "moments", "workflow", "quote"]
 export const PACK_BUBBLE_STYLES = ['soft', 'outlined', 'bare', 'letter', 'frame', 'glass', 'comic', 'note', 'quill', 'pixel']
 
 const isColor = (v) => typeof v === 'string' && /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|var\()/i.test(v.trim())
@@ -154,8 +154,8 @@ export function normalizeThemePack(input) {
     radius: input.controls.radius != null && Number.isFinite(Number(input.controls.radius)) ? Math.min(32, Math.max(0, Number(input.controls.radius))) : undefined,
     motionMs: input.controls.motionMs != null && Number.isFinite(Number(input.controls.motionMs)) ? Math.min(600, Math.max(0, Number(input.controls.motionMs))) : undefined,
   } : undefined
-  // 226：主题包自带 CSS（原主包里的主题专属规则随包走）。只剥能执行
-  // 脚本/外链拉取的部分；选择器作用域由包作者负责，导入即信任该文件。
+  // CSS 是未信任的文件内容；注入前走 CSSOM 白名单。只有本仓库
+  // 发出的、精确匹配签名摘要的独立包保留原有场景排版规则。
   const css = typeof input.css === 'string' && input.css.trim() ? sanitizePackCss(input.css) : undefined
   const avatarFrames = {}
   if (input.avatarFrames && typeof input.avatarFrames === 'object') {
@@ -213,15 +213,17 @@ export function loadThemePacks(storage = globalThis.localStorage) {
 }
 
 export function saveThemePacks(list, storage = globalThis.localStorage, { explicitDelete = false } = {}) {
-  assertNoLeftoverRestoreJournal(storage, '主题包保存')
   const clean = (Array.isArray(list) ? list : []).map((p) => normalizeThemePack(p)).slice(0, 24)
   const rawText = JSON.stringify(clean)
   // explicitDelete（用户主动删包腾配额，rescan P2）：损坏原文保留
   // 失败也不锁死删除——删包正是腾空间的修复动作；普通空保存仍拦。
-  const guard = guardCorruptOverwrite(storage, PACKS_KEY,
-    explicitDelete && clean.length === 0 ? [{ id: '__explicit-delete__' }] : clean, Array.isArray)
-  if (guard.blocked) throw new Error('已导入主题包数据损坏且原文无法保留，已拒绝覆盖。')
-  try { storage?.setItem(PACKS_KEY, rawText) } catch { throw new Error('主题包太大，存不下，未导入。先删几个旧包再试。') }
+  try { centralSet(storage,PACKS_KEY, rawText,{validate:Array.isArray,
+    guardValue:explicitDelete && clean.length === 0 ? [{ id: '__explicit-delete__' }] : clean}) }
+  catch (error) {
+    if (error?.code === 'CORRUPT_OVERWRITE_BLOCKED') throw new Error('已导入主题包数据损坏且原文无法保留，已拒绝覆盖。')
+    if (error?.code?.startsWith('RESTORE_')) throw error
+    throw new Error('主题包太大，存不下，未导入。先删几个旧包再试。')
+  }
   // 回读校验，防假成功（写了但重启即丢）。32：只比对回读原文，
   // 不再把数 MB 的包全量 JSON.parse+normalize 一遍（导入大包时
   // 这一步和写盘叠在一起冻主线程）；校验通过顺手刷新缓存，
@@ -247,16 +249,16 @@ export function getActivePackId(storage = globalThis.localStorage) {
 }
 
 export function setActivePack(id, storage = globalThis.localStorage) {
-  assertNoLeftoverRestoreJournal(storage, '主题选择保存')
-  try { if (id) storage?.setItem(ACTIVE_PACK_KEY, id); else storage?.removeItem(ACTIVE_PACK_KEY) } catch { throw new Error('主题选择保存失败。') }
+  centralAssertNoLeftover(storage, '主题选择保存')
+  try { if (id) centralSet(storage,ACTIVE_PACK_KEY, id); else centralRemove(storage,ACTIVE_PACK_KEY) } catch { throw new Error('主题选择保存失败。') }
 }
 
 // Old built-in selections stored only their ID. Clear that reference, but
 // never remove or overwrite a real user-imported pack, even with a matching ID.
-export function retireBuiltInGingerbreadSelection(storage = globalThis.localStorage) {
-  const retiredId = 'qijian-gingerbread-christmas'
-  if (getActivePackId(storage) !== retiredId || loadThemePacks(storage).some(pack => pack.id === retiredId)) return false
-  setActivePack('', storage)
+export function retireBuiltInThemeSelection(storage = globalThis.localStorage) {
+  const retiredId=getActivePackId(storage)
+  if (!['qijian-gingerbread-christmas','qijian-night-white'].includes(retiredId) || loadThemePacks(storage).some(pack => pack.id === retiredId)) return false
+  try{setActivePack('', storage)}catch{return false}
   return true
 }
 
@@ -438,14 +440,73 @@ const SKIN_BRIDGE_VARS={
 let baseThemeVars={}
 let appliedThemeKeys=new Set()
 const PACK_CSS_STYLE_ID='qijian-pack-css'
+// 只信任仓库发出的四套独立主题的完整 CSS 字节（含 ZIP 内图案展开的
+// data URL）。主题 ID/作者可伪造，绝不能据它们放行布局规则。更新这些
+// 官方主题时用 build-theme-packs 生成包，更新摘要并通过往返测试。
+const shippedCssDigests={
+  'qijian-night-white':'4f6642e156f3e17cdd3fbca9599119171d43b05ab55bddb77a1bc78f679cce49',
+  'qijian-pig-claw':'bfbb3c5fffe89fc75b9a9ac79759e0efad4bff4198ff5eb535545a6e78798dc2',
+  'qijian-crayon-childbook':'706bbdf4f946f92e301117293fc2ffa7ef492e2c89ee979f6ff1fc4f7d0f7353',
+  'qijian-rain-radio':'b5bb496493c816037c830dae607a9773e66acccb94a313842d78b26581c7a32f',
+}
+const trustedCss=new Map()
+async function verifyShippedCss(pack){
+  const expected=shippedCssDigests[pack?.id]
+  if(!expected||!pack.css||!globalThis.crypto?.subtle)return false
+  try{
+    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(pack.css))
+    const digest=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
+    if(digest!==expected)return false
+    trustedCss.set(pack.id,pack.css)
+    return true
+  }catch{return false}
+}
+// 任意来源的 CSS 仅允许绘制：CSSOM 先解析，逐声明明确白名单。
+// 不接受第三方规则的变量覆盖、尺寸/位置、显示/遮罩、伪元素内容、
+// 点击热区、层级、动效、远程请求或嵌套 @ 规则。无需手写 CSS 解析器。
+const paintProperties=new Set(['color','background-color','background-image','border-color','border-top-color','border-right-color','border-bottom-color','border-left-color','outline-color','text-decoration-color','text-decoration-style','font-style','font-weight','fill','stroke'])
+function paintOnlyCss(css){
+  if(typeof globalThis.CSSStyleSheet!=='function')return ''
+  try{
+    const sheet=new CSSStyleSheet()
+    sheet.replaceSync(css)
+    const output=[]
+    for(const rule of sheet.cssRules){
+      if(rule.type!==1||!rule.style||!rule.selectorText)continue
+      const declarations=[]
+      for(const key of Array.from(rule.style)){
+        if(!paintProperties.has(key))continue
+        const value=rule.style.getPropertyValue(key)
+        // 只支持纯色、渐变、已有 token；图案请通过主题 art token
+        // 接入，拒绝 CSS URL 及其它间接资源表达式。
+        if(/\\|url\s*\(|image-set\s*\(|cross-fade\s*\(|element\s*\(|attr\s*\(|expression\s*\(/i.test(value))continue
+        declarations.push(key+':'+value)
+      }
+      if(declarations.length)output.push(rule.selectorText+'{'+declarations.join(';')+'}')
+    }
+    return output.join('\n')
+  }catch{return ''}
+}
+let currentCssPackId='',currentCssSource='',cssRevision=0
 export function applyPackCss(pack){
   const doc=globalThis.document
   if(!doc)return
-  let el=doc.getElementById(PACK_CSS_STYLE_ID)
-  if(pack?.css){
-    if(!el){el=doc.createElement('style');el.id=PACK_CSS_STYLE_ID;doc.head.appendChild(el)}
-    if(el.textContent!==pack.css)el.textContent=pack.css
-  }else if(el){el.remove()}
+  const id=pack?.id||'',css=pack?.css||''
+  if(id===currentCssPackId&&css===currentCssSource)return
+  currentCssPackId=id;currentCssSource=css
+  const revision=++cssRevision
+  const install=(text)=>{
+    if(cssRevision!==revision)return
+    let el=doc.getElementById(PACK_CSS_STYLE_ID)
+    if(text){
+      if(!el){el=doc.createElement('style');el.id=PACK_CSS_STYLE_ID;doc.head.appendChild(el)}
+      if(el.textContent!==text)el.textContent=text
+    }else if(el){el.remove()}
+  }
+  if(!css){install('');return}
+  if(trustedCss.get(id)===css){install(css);return}
+  install(paintOnlyCss(css))
+  if(shippedCssDigests[id])void verifyShippedCss(pack).then(ok=>{if(ok)install(css)})
 }
 export function applyPackVars(pack, fallback){
   if(fallback!==undefined)baseThemeVars={...fallback}
@@ -486,29 +547,6 @@ function applyPackFont(pack,id=FONT_STYLE_ID){
   }else if(el){el.remove()}
 }
 export function applyAssistantPackFont(pack){applyPackFont(pack,ASSISTANT_FONT_STYLE_ID)}
-
-// 224 空闲预热：内置包解包后把图标/装饰图/字体先解码进缓存，
-// 点击切换时不再首帧解码几十张 data URL 图与 MB 级字体。
-const warmedPacks=new Set()
-export function warmThemePackAssets(pack){
-  const doc=globalThis.document
-  if(!doc||!pack||warmedPacks.has(pack.id))return
-  warmedPacks.add(pack.id)
-  const urls=new Set()
-  for(const value of Object.values(pack.icons||{}))if(typeof value==='string'&&value.startsWith('data:image'))urls.add(value)
-  for(const value of Object.values(pack.tokens||{})){
-    const match=typeof value==='string'&&/url\(\s*["']?(data:image[^"')]+)["']?\s*\)/.exec(value)
-    if(match)urls.add(match[1])
-  }
-  if(pack.background?.image?.startsWith?.('data:image'))urls.add(pack.background.image)
-  for(const url of urls){const img=new Image();img.src=url;img.decode?.().catch(()=>{})}
-  if(pack.font?.src&&globalThis.FontFace&&doc.fonts){
-    try{
-      const face=new FontFace(packedFontFamily(pack),'url('+JSON.stringify(pack.font.src)+')')
-      doc.fonts.add(face);void face.load().catch(()=>{})
-    }catch{/* 预热失败不影响切换 */}
-  }
-}
 
 // ── ZIP 美化包：pack.json + 同目录资源（图片 / 字体）──
 const MIME_BY_EXT = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf' }
@@ -555,7 +593,9 @@ export async function packFromZip(buffer) {
         return bytes ? 'url("' + bytesToDataUrl(bytes, mimeOf(clean)) + '")' : whole
       })
   }
-  return normalizeThemePack(raw)
+  const pack=normalizeThemePack(raw)
+  await verifyShippedCss(pack)
+  return pack
 }
 
 // ── 从背景取色：手机主题那种「跟着壁纸走」的配色 ─────────────────────

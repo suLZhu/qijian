@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {createPulseRuntime,configurePulse,readPulse,PULSE_STORAGE_PREFIX} from '../src/autonomyPulse.mjs'
 import {collectBackupLocal,localKeysForRestore,makeBackupEnvelope} from '../src/backups.mjs'
-import {sentinelEvent,readLife,nextWakeAt,setCheckpoint} from '../src/autonomyLife.mjs'
+import {sentinelEvent,readLife,nextWakeAt,LIFE_STORAGE_PREFIX} from '../src/autonomyLife.mjs'
 import {createHistoryIndex} from '../src/historyIndex.mjs'
 import {readCircleConversation,labelledPrivateConversations} from '../src/circleHistory.mjs'
-import {CIRCLE_CHAT_KEY} from '../src/circleMemory.mjs'
+import {CIRCLE_CHAT_KEY} from '../src/circleHistory.mjs'
 
 const MIN=60_000
 const noon=Date.parse('2026-12-05T12:00:00Z'),env={timeZone:'UTC'}
@@ -49,24 +49,26 @@ const source=store({
 'qijian.gmail.mcp.v1':'secret','qijian.notion.mcp.v1':'secret','qijian.oauth-attempt.v1':'secret',
 'qijian.phone-desktop.audience.v1:["a","b"]':'grant','qijian.phone-desktop.audience.v1:x':'bad','qijian.random':'never',
 'qijian.autonomyLife.v1.%':'{}','qijian.autonomyLife.v1.':'{}',
-'ai-home.companionCircle.chat.v1.["a","b"]':'[{"id":"m1"}]',
+'ai-home.companionCircle.chat.v1.["a","b"]':'[{"id":"m1","text":"fixture"}]',
 })
 const full=collectBackupLocal(source,'full')
-for(const k of [life,'qijian.notification.preferences.v1','qijian.phone-desktop.order.v1',
-'qijian.pig-claw.caught.v1','qijian.quick-actions.position','ai-home.companionCircle.chat.v1.["a","b"]'])
+// 2026-12-30 设置小件进瘦包：通知开关随包（关掉的不因换机变松），
+// 凭证/授权/未知键仍不收。
+for(const k of [life,'qijian.phone-desktop.order.v1','qijian.notification.preferences.v1',
+'qijian.pig-claw.caught.v1','ai-home.companionCircle.chat.v1.["a","b"]'])
 assert.ok(k in full,k+' 应进整体备份')
-for(const k of ['qijian.gmail.mcp.v1','qijian.notion.mcp.v1','qijian.oauth-attempt.v1',
+for(const k of ['qijian.quick-actions.position','qijian.gmail.mcp.v1','qijian.notion.mcp.v1','qijian.oauth-attempt.v1',
 'qijian.phone-desktop.audience.v1:x','qijian.random','qijian.autonomyLife.v1.%','qijian.autonomyLife.v1.'])
 assert.ok(!(k in full),k+' 不得进备份')
 assert.deepEqual(localKeysForRestore(makeBackupEnvelope('full',full),'full'),full)
 // 聊天记录分类含群聊
 const chat=collectBackupLocal(source,'chat')
-assert.deepEqual(Object.keys(chat),['ai-home.companionCircle.chat.v1.["a","b"]'])
+assert.deepEqual(Object.keys(chat).sort(),['ai-home.companionCircle.chat.v1.["a","b"]','qijian.notification.preferences.v1'].sort())
 })
 
 test('P0-4 哨兵 check-due 推进退避，非查岗残留时间戳清零',()=>{
 const storage=store()
-setCheckpoint('A',{goal:'查岗',wakeInMinutes:1},noon,storage)
+storage.setItem(LIFE_STORAGE_PREFIX+'A',JSON.stringify({...readLife('A',storage),checkpoint:{goal:'查岗',state:'',stopCondition:'',wakeAt:noon+MIN,reason:'查岗',setAt:noon,pausedMs:0,failures:0}}))
 // watching 到期推进 +5 分钟（模型失败前已推进，不再 15 秒循环）
 const life=readLife('A',storage)
 storage.setItem('qijian.autonomyLife.v1.A',JSON.stringify({...life,

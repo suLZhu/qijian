@@ -52,19 +52,24 @@ test('旧 localStorage 数据自动迁移至 IndexedDB：大字段迁出、轻�
     timeZone: 'Asia/Shanghai',
   })
   assert.equal(localStorage.getItem(STATE_MARKER_KEY), 'indexed')
-  // 迁移前原文保险槽存在，可回滚取回。
-  const backup = await idbGet('state.legacyBackup')
-  assert.deepEqual(JSON.parse(backup.raw), legacy)
+  // 迁移读回校验成功后保险槽已清，不留残余整份副本（阶段2）。
+  assert.equal(await idbGet('state.legacyBackup'), undefined)
   // GET /api/state 合并返回与旧结构 100% 同构。
   const got = await (await localHandle('/api/state')).json()
   assert.deepEqual(got.state, legacy)
-  // 备份导出叠回完整快照字符串，格式不变。
+  // 瘦备份：聊天/记忆镜像+名册随包，快照整键/主题/世界书不进。
   const payload = await buildBackupPayload('full', ['assistant-yanweixi'], {
     localMode: true,
     collectMemorySnapshot: async () => ({ memories: [], emotions: [] }),
     collectIndexed: async () => ({}),
+    collectAlbum: async () => ({ rows: [], assets: [] }),
   })
-  assert.deepEqual(JSON.parse(payload.data.local[STATE_KEY]), legacy)
+  assert.equal(payload.data.slim, 1)
+  assert.deepEqual(JSON.parse(payload.data.local['ai-home.conversations']), legacy.conversations)
+  assert.deepEqual(JSON.parse(payload.data.local['ai-home.memoryEntries']), legacy.memoryEntries)
+  assert.equal(payload.data.roster.assistants[0].name, '晏未晞')
+  assert.equal(payload.data.local[STATE_KEY], undefined)
+  assert.ok(!JSON.stringify(payload.data.local).includes('世界书'))
   assert.equal(payload.data.local[STATE_MARKER_KEY], undefined)
 })
 
@@ -82,7 +87,9 @@ test('超 5MB 大快照正常读写：解除 4.5MB 上限且不进 localStorage'
   // localStorage 里只有轻量子集，远低于配额。
   assert.ok(localStorage.getItem(STATE_KEY).length < 10_000)
   const got = await (await localHandle('/api/state')).json()
-  assert.equal(got.state.conversations['assistant-yanshuo'][0].messages[0].content, big)
+  // 阶段2：快照聊天字段删写路，PUT 带的 conversations 不再落快照
+  // （聊天只写专库）；大字段 worldEntries 照常冷热分离。
+  assert.notEqual(got.state.conversations?.['assistant-yanshuo']?.[0]?.messages?.[0]?.content, big)
   assert.equal(got.state.worldEntries[0].content.length, 600_000)
   assert.equal(got.state.themePrefs.theme, 'night')
   const estimate = await idbEstimate()
@@ -109,9 +116,10 @@ test('大镜像键 spill 进 IndexedDB 并可同步读回；备份恢复大快�
     applyIndexed: async () => async () => {},
     syncServer: async () => {},
   })
-  { const light = JSON.parse(localStorage.getItem(STATE_KEY)); assert.equal(typeof light.__qijianGeneration, 'number'); delete light.__qijianGeneration; assert.deepEqual(light, { version: 2, themePrefs: { theme: 'forest' } }) }
+  { const light = JSON.parse(localStorage.getItem(STATE_KEY)); assert.equal(typeof light.__qijianGeneration, 'number'); delete light.__qijianGeneration; assert.equal(light.version,2); assert.deepEqual(light.themePrefs,{ theme: 'forest' }); assert.equal(light.conversations,undefined) }
   const { state } = await readLocalState()
-  assert.deepEqual(state, restored)
+  assert.deepEqual(state.themePrefs,restored.themePrefs)
+  assert.ok(state.conversations['assistant-yanweixi'].some(c=>c.id==='r1'&&c.messages[0].content==='恢复后'))
   assert.equal(readHeavyLocal('ai-home.worldEntries'), bigWorld)
 
   await assert.rejects(executeBackupRestore({
@@ -122,7 +130,7 @@ test('大镜像键 spill 进 IndexedDB 并可同步读回；备份恢复大快�
   }), /fixture failure/)
   // 回滚后仍是恢复成功那一代，未被失败恢复污染。
   const after = await readLocalState()
-  assert.deepEqual(after.state, restored)
+  assert.deepEqual(after.state, state)
   // 恢复成功后真机必 reload（committed 标记随页面重建清零）；
   // 后续测试模拟 reload 后继续写。
   clearRestoreCommittedForTests()

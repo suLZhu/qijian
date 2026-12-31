@@ -19,3 +19,17 @@
 .phone-object-icon[data-object="study"]{--phone-object-art:url('./assets/phone-objects/study.svg')}
 
 .phone-object-icon[data-object="game-house"]{--phone-object-art:url('./assets/phone-objects/game-house.svg')}
+.phone-object-icon[data-object="post"]{--phone-object-art:url('./assets/phone-objects/post.svg')}
+.phone-object-icon[data-object="cabinet"]{--phone-object-art:url('./assets/phone-objects/cabinet.svg')}
+
+/* Fill the existing icon well with the miniature itself, rather than
+   shrinking it to the fallback glyph. No separate tile or new touch target. */
+body.base-ui .qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .mini-public-app-icon:has(.phone-object-icon):not(:has(.ui-icon-bitmap,.ui-icon-text)){
+  background-image:none
+}
+body.base-ui .qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .mini-public-app-icon .phone-object-icon:not(:has(.ui-icon-bitmap,.ui-icon-text)){
+  inline-size:100%;block-size:100%
+}
+body.base-ui .qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .phone-launcher-dock .phone-object-icon:not(:has(.ui-icon-bitmap,.ui-icon-text)){
+  inline-size:34px;block-size:34px
+}

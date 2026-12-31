@@ -1,0 +1,140 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {currentLargeChats} from '/src/largeChatStore.mjs'
+import {encodePcmWave} from '/src/hearingProtocol.mjs'
+const q=s=>document.querySelector(s),A='assistant-yanweixi',B='assistant-yanshuo',root=createRoot(q('#app'))
+const oldFetch=window.fetch,requests=[],hearing=[],transcriptions=[]
+const endpoint=location.origin+'/chat-fixture/v1',audioEndpoint=location.origin+'/hearing-fixture/v1beta'
+const content='独立听觉结果夹具，不是模型实听证据'
+let failure=false,holdNext=false,releaseHeld
+function check(ok,msg){if(!ok)throw Error(msg)}
+async function until(fn,msg){for(let i=0;i<320;i++){const v=await fn();if(v)return v;await new Promise(r=>setTimeout(r,25))}throw Error(msg)}
+const wave=encodePcmWave({length:32000,sampleRate:16000,numberOfChannels:1,getChannelData:()=>new Float32Array(32000)})
+const wav64=btoa(String.fromCharCode(...wave))
+const latest=(body)=>body.messages.findLast(m=>m.role==='user')?.content||''
+const stored=owner=>(currentLargeChats()?.conversations||JSON.parse(localStorage.getItem('ai-home.conversations')||'{}'))[owner]?.[0]?.messages||[]
+const fakeSse=text=>new Response('data: '+JSON.stringify({choices:[{delta:{content:text}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+try{
+ const now=new Date().toISOString()
+ const chatVendor={id:'chat',name:'聊天夹具',endpoint,apiProtocol:'openai',keys:[{id:'chatkey',value:'chat-fixture-key'}],models:[{id:'fixture-chat',selected:true},{id:'fixture-asr',selected:true}]}
+ const hearVendor={id:'hear',name:'听觉夹具',endpoint:audioEndpoint,apiProtocol:'gemini',keys:[{id:'hearkey',value:'hear-fixture-key'}],models:[{id:'fixture-hear',selected:true}]}
+ for(const [key,value] of Object.entries({
+   assistants:[{id:A,name:'甲',createdAt:now},{id:B,name:'乙',createdAt:now}],
+   conversations:{[A]:[{id:'a',title:'甲聊天',messages:[],updatedAt:now}],[B]:[{id:'b',title:'乙聊天',messages:[],updatedAt:now}]},
+   activeConversationIds:{[A]:'a',[B]:'b'},
+   vendors:[chatVendor,hearVendor],modelProfiles:[{id:'p',name:'模拟',vendorId:'chat',endpoint,model:'fixture-chat'}],defaultModel:'p',
+   chatDisplay:{toolsEnabled:false,timeEnabled:false}
+ }))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ localStorage.setItem('ai-home.hearing.'+A,JSON.stringify({vendor:'chat',model:'fixture-asr',mode:'transcribe',path:'audio/transcriptions',audioAnalysis:{enabled:true,vendor:'hear',model:'fixture-hear'}}))
+ window.fetch=async(url,init)=>{
+   if(String(url)===audioEndpoint+'/models/fixture-hear:generateContent'){
+     const body=JSON.parse(init.body);hearing.push(body)
+     check(new Headers(init.headers).get('x-goog-api-key')==='hear-fixture-key','听觉使用了错误 Key')
+     check(body.contents[0].parts[1].inlineData.data===wav64&&body.contents[0].parts[1].inlineData.mimeType==='audio/wav','请求未带原音/格式不正确')
+     return failure?Response.json({error:'夹具报错'},{status:503}):Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:content}]}}]})
+   }
+   if(String(url)===endpoint+'/audio/transcriptions'){
+     const form=await new Request(url,init).formData();transcriptions.push(form)
+     check(new Uint8Array(await form.get('file').arrayBuffer()).length===wave.length,'转写不是原文件')
+     return Response.json({text:'降级转写夹具'})
+   }
+   if(String(url)===endpoint+'/chat/completions'){
+     const body=JSON.parse(init.body)
+     if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+     requests.push(body)
+     if(holdNext){
+       holdNext=false
+       await new Promise((resolve,reject)=>{
+         releaseHeld=resolve
+         init.signal?.addEventListener('abort',()=>reject(new DOMException('aborted','AbortError')),{once:true})
+       })
+     }
+     return fakeSse('收到本轮音频信息')
+   }
+   return oldFetch(url,init)
+ }
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'没有主页')).click()
+ await until(()=>q('.qj-chat')?.dataset.conversationId==='a','没有进入甲会话')
+ function draft(text){const el=q('.qj-compose-input');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,text);el.dispatchEvent(new Event('input',{bubbles:true}))}
+ async function sendAudio(text,count){
+   // 打开真正的聊天工具/文件入口，再按浏览器文件选择器回调注入本地测试 WAV。
+   if(!q('button[aria-label="文件"]'))(await until(()=>q('button[aria-label="聊天工具"]'),'没有聊天工具')).click()
+   const btn=await until(()=>q('button[aria-label="文件"]')||[...document.querySelectorAll('.qj-attachment-actions button')].find(x=>x.textContent.includes('文件')),'没有文件入口')
+   const filePicker=await until(()=>q('input[type=file]:not([accept])'),'没有文件选择器')
+   let clicked=false;const oldClick=filePicker.click;filePicker.click=()=>{clicked=true}
+   btn.click();filePicker.click=oldClick
+   check(clicked,'文件按钮未走真实选择器')
+   const transfer=new DataTransfer();transfer.items.add(new File([wave],'本地声音.wav',{type:'audio/wav'}))
+   filePicker.files=transfer.files;filePicker.dispatchEvent(new Event('change',{bubbles:true}))
+   await until(()=>q('.qj-attachment-actions')?.textContent.includes('本地声音.wav')||q('[title="本地声音.wav"]')||document.body.textContent.includes('本地声音.wav'),'附件未进入草稿')
+   draft(text)
+   ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'附件未能发送')).click()
+   if(count!=null)await until(()=>requests.length===count&&!q('button[aria-label="停止生成"]'),'未得到主聊回复')
+ }
+ await sendAudio('想一起听这段',1)
+ check(hearing.length===1&&transcriptions.length===0,'启用原音后重复 ASR')
+ check(latest(requests[0]).includes(content)&&latest(requests[0]).includes('不是用户原话'),'主聊未得到标注过的模型观察')
+ const first=await until(()=>stored(A).find(m=>m.role==='user'&&m.attachments?.[0]?.audioObservation===content),'原音观察未落盘')
+ check(first.content==='想一起听这段'&&first.attachments[0].assetId&&!first.attachments[0].dataUrl&&!first.attachments[0].voiceTranscript,'观察污染用户原文/转写，或音频双份存储')
+ const audio=await until(()=>q('.qj-message.mine audio')?.src.startsWith('blob:')&&q('.qj-message.mine audio'),'音频没有本地播放入口')
+ const played=new Uint8Array(await (await oldFetch(audio.src)).arrayBuffer())
+ check(played.length===wave.length&&played.every((v,i)=>v===wave[i]),'实际播放不是所提交文件')
+ ;(await until(()=>q('.qj-message.mine .qj-voice-button:not(:disabled)'),'无播放按钮')).click()
+ await until(()=>!audio.paused,'点击未播放实际原音')
+ q('.qj-message.mine .qj-voice-text-toggle').click()
+ await until(()=>q('.qj-message.mine .qj-voice-transcript')?.textContent.includes('非转写'),'观察显示未区分转写')
+ draft('下一轮普通文字');q('button[aria-label="发送"]').click()
+ await until(()=>requests.length===2&&!q('button[aria-label="停止生成"]'),'后续普通聊天失败')
+ check(!JSON.stringify(requests[1]).includes(content)&&hearing.length===1,'旧原音或观察被重复发送')
+ failure=true
+ await sendAudio('模拟无法理解',3)
+ check(transcriptions.length===1&&latest(requests[2]).includes('原音理解失败')&&latest(requests[2]).includes('降级转写夹具'),'失败未诚实回退到 ASR')
+ check(await until(()=>stored(A).some(m=>m.attachments?.[0]?.audioAnalysisFailure===true&&m.attachments[0].voiceTranscript==='降级转写夹具'),'未保存失败状态'),'失败记录丢失')
+ ;(await until(()=>q('.qj-chat-topbar [aria-label="切换助手"]'),'无法切换助手')).click()
+ await until(()=>q('.qj-chat')?.dataset.conversationId==='b','无法进入乙会话')
+ await sendAudio('乙不能复用甲的听觉',4)
+ check(hearing.length===2&&transcriptions.length===1&&!JSON.stringify(requests[3]).includes(content),'跨助手使用甲的听觉或观察')
+ check(latest(requests[3]).includes('无法获取语音内容'),'未配置助手没有明确降级')
+ ;(await until(()=>q('.qj-chat-topbar [aria-label="切换助手"]'),'无法切回助手')).click()
+ await until(()=>q('.qj-chat')?.dataset.conversationId==='a','未回到甲会话')
+ failure=false;holdNext=true;releaseHeld=null
+ const baseline=requests.length,heardBefore=hearing.length
+ draft('第一轮正在回复');q('button[aria-label="发送"]').click()
+ await until(()=>requests.length===baseline+1&&releaseHeld,'未开始第一轮')
+ draft('连发文字一');q('button[aria-label="发送"]').click()
+ await until(()=>document.body.textContent.includes('连发文字一'),'第一条排队气泡未即时出现')
+ draft('连发文字二');q('button[aria-label="发送"]').click()
+ await until(()=>document.body.textContent.includes('连发文字二'),'第二条排队气泡未即时出现')
+ await sendAudio('连发的原声音频',null)
+ await until(()=>document.body.textContent.includes('连发的原声音频'),'音频气泡未即时出现')
+ check(requests.length===baseline+1,'生成中不应抢跑')
+ releaseHeld()
+ await until(()=>requests.length===baseline+2&&!q('button[aria-label="停止生成"]'),'整批未完整接住')
+ const batched=latest(requests.at(-1))
+ check(batched.includes('连发了 3 条')&&batched.includes('连发文字一')&&batched.includes('连发文字二')&&batched.includes('连发的原声音频')&&batched.includes(content),'整批原音/文字没有全收到')
+ check(!batched.includes('无法获取语音内容')&&hearing.length===heardBefore+1,'批次仍注入旧的未识别占位或原音重复请求')
+ const good=await until(()=>stored(A).find(m=>m.role==='user'&&m.content==='连发的原声音频'&&m.attachments?.[0]?.audioObservation===content),'原音观察写回错气泡')
+ check(good.attachments.length===1&&!good.attachments[0].dataUrl,'原音附件被重复保存')
+ check(stored(A).filter(m=>m.role==='user'&&m.content==='连发的原声音频').length===1,'音频气泡重复')
+ check(stored(A).filter(m=>['连发文字一','连发文字二'].includes(m.content)).every(m=>!m.attachments?.length),'原音串到文字气泡')
+ holdNext=true;releaseHeld=null
+ draft('测试当前轮停止');q('button[aria-label="发送"]').click()
+ await until(()=>requests.length===baseline+3&&releaseHeld,'未开始待停止轮')
+ draft('停止后应等待确认');q('button[aria-label="发送"]').click()
+ await until(()=>document.body.textContent.includes('停止后应等待确认'),'停止前排队气泡未出现')
+ q('button[aria-label="停止生成"]').click()
+ await until(()=>!q('button[aria-label="停止生成"]'),'停止后仍处于生成')
+ await new Promise(r=>setTimeout(r,1000))
+ check(requests.length===baseline+3,'停止后自动重发：'+requests.length+' / '+(baseline+3))
+ const queue=await until(()=>Object.values(JSON.parse(localStorage.getItem('ai-home.pendingSends.v1')||'{}')).flat().find(row=>row.text==='停止后应等待确认'&&row.status==='needs_review'),'停止后没有待确认记录')
+ check(queue.bubbleId&&document.body.textContent.includes('停止后应等待确认'),'停止后待确认气泡丢失')
+ await until(()=>stored(A).some(m=>m.content==='停止后应等待确认'),'停止后待确认气泡未落盘')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{window.fetch=oldFetch;root.unmount()}
+</script></body></html>

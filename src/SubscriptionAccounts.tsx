@@ -1,10 +1,11 @@
 import {MaskedInput} from './MaskedInput'
+import {recordFailure} from './useFailureNotice'
 import './SubscriptionAccounts.css'
 import './uiTokens.css'
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { ProviderDialog } from './ProviderDialog'
 import { confirmDialog } from './uiDialog'
-import { channelById, SUBSCRIPTION_CHANNELS, SUBSCRIPTION_STORAGE_KEY, blankSubscription, type SubscriptionAccount } from './subscriptionChannels.mjs'
+import { channelById, SUBSCRIPTION_CHANNELS, SUBSCRIPTION_STORAGE_KEY, blankSubscription, subscriptionLoginState, type SubscriptionAccount } from './subscriptionChannels.mjs'
 import { syncVendorProfiles, type Vendor } from './vendors.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
 import { makePkce, buildLoginConfig, chatGptAccountIdFromToken } from './subscriptionOAuth.mjs'
@@ -13,9 +14,8 @@ import { formatLoginError } from './loginError.mjs'
 import { apiFetch } from './apiBase.mjs'
 import { IconChat, QjChevron, IconPlus, IconRefresh, IconSparkles, IconStar, IconTrash, type IconComponent } from './icons'
 import { normalizeModelIds } from './subscriptionModels.mjs'
-import { guardCorruptOverwrite } from './corruptBackup.mjs'
-import { assertNoLeftoverRestoreJournal, ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 import { accountVendorId, applyMergedAccountCatalog, matchGrokLogin, grokMergeSource, mergeGrokAccounts, reconcileAccountCatalog, removeAccountCatalog, subscriptionToken, PENDING_SUBSCRIPTION_DEVICE_KEY as DEVICE_KEY, readPendingSubscriptionDevice as readPendingDevice, type SubscriptionDevice as Device } from './subscriptionAccountCatalog.mjs'
+import {centralSet,centralRemove,centralWriteError} from './centralWriteGate.mjs'
 
 type Props = {
   // 225 第24条：add=抽屉进来只走添加流程；account=列表栏点开看额度选模型。
@@ -68,8 +68,7 @@ function emailFromToken(token?:string) {
 function clearDevice(){
   // journal 禁删（rescan 82c0 P1-2 removeItem 路）：登录任务
   // 记录恢复未完成期间不删拼代，恢复后下次清理再删。
-  if(ordinaryRestoreWriteError(localStorage))return
-  localStorage.removeItem(DEVICE_KEY)
+  try{centralRemove(localStorage,DEVICE_KEY)}catch{/* journal 期间不删拼代，恢复后下次清理再删 */}
 }
 
 async function post(path:string,body:object,signal?:AbortSignal){
@@ -107,25 +106,20 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
   function commit(nextVendors:Vendor[],nextSubs:SubscriptionAccount[],durable=false){
     // 残留 journal 期间凭证类数据绝不落盘拼代；非 durable 只改
     // 界面状态同样拒绝，免得显示已保存、刷新后消失的假成功。
-    if(ordinaryRestoreWriteError(localStorage)){
-      setNotice('备份恢复未结束，供应商/订阅修改已被拒绝以免拼代；请先在备份中心重新完成恢复或确认放弃。')
-      assertNoLeftoverRestoreJournal(localStorage,'供应商/订阅写入')
+    if(centralWriteError(localStorage)){
+      setNotice(recordFailure('备份恢复未结束，供应商/订阅修改已被拒绝以免拼代；请先在备份中心重新完成恢复或确认放弃。','订阅账号'))
+      throw centralWriteError(localStorage,'供应商/订阅写入')
     }
     if(durable){
       // Native keeps the exchange result until both credential and owner are persisted.
       const oldVendors=localStorage.getItem('ai-home.vendors')
       try {
-        const vendorsGuard=guardCorruptOverwrite(localStorage,'ai-home.vendors',nextVendors,Array.isArray)
-        const subsGuard=guardCorruptOverwrite(localStorage,SUBSCRIPTION_STORAGE_KEY,nextSubs,Array.isArray)
-        if (vendorsGuard.blocked || subsGuard.blocked)
-          throw new Error('本地供应商/订阅数据损坏且原文无法保留，已拒绝覆盖')
-        if (vendorsGuard.unpreservedOverwrite || subsGuard.unpreservedOverwrite)
-          setNotice('本地供应商/订阅数据曾损坏且原文无法保留，已被本次新内容覆盖；请从备份核对配置。')
-        localStorage.setItem('ai-home.vendors',JSON.stringify(nextVendors))
-        localStorage.setItem(SUBSCRIPTION_STORAGE_KEY,JSON.stringify(nextSubs))
+        const onNotice=()=>setNotice(recordFailure('本地供应商/订阅数据曾损坏且原文无法保留，已被本次新内容覆盖；请从备份核对配置。','订阅账号'))
+        centralSet(localStorage,'ai-home.vendors',JSON.stringify(nextVendors),{onNotice})
+        centralSet(localStorage,SUBSCRIPTION_STORAGE_KEY,JSON.stringify(nextSubs),{onNotice})
       }catch(e){
-        if(oldVendors===null)localStorage.removeItem('ai-home.vendors')
-        else localStorage.setItem('ai-home.vendors',oldVendors)
+        if(oldVendors===null)centralRemove(localStorage,'ai-home.vendors',{bypass:'rollback'})
+        else centralSet(localStorage,'ai-home.vendors',oldVendors,{bypass:'rollback'})
         throw e
       }
     }
@@ -202,11 +196,10 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
       if(gotWindows?.length){
         // 额度小字缓存：供应商列表栏直接显示剩多少，不必点开才知道。
         try{
-          if(ordinaryRestoreWriteError(localStorage))throw Error('journal')
           const key='ai-home.subscriptionQuota.v1'
           const cache=JSON.parse(localStorage.getItem(key)||'{}')
           cache[id]={windows:gotWindows,at:Date.now()}
-          localStorage.setItem(key,JSON.stringify(cache))
+          centralSet(localStorage,key,JSON.stringify(cache))
         }catch{/* 缓存失败列表如实写点开看额度 */}
       }
       // 查询失败时旧额度只能标「上次查询」展示，不冒充本次结果。
@@ -277,7 +270,7 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
   }
   function authError(error:unknown){
     const formatted=formatLoginError(error)
-    setNotice([formatted.title,formatted.hint].filter(Boolean).join('。'))
+    setNotice(recordFailure([formatted.title,formatted.hint].filter(Boolean).join('。'),'订阅账号'))
   }
   async function runAuth(scope:string,task:(signal:AbortSignal)=>Promise<void>){
     if(auth.current||!live.current)return
@@ -303,8 +296,7 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
         const job:Device={code:String(data.device_code),userCode:String(data.user_code),url,target,attempt:crypto.randomUUID(),
           expiresAt:Date.now()+Math.min(1800,Math.max(60,Number(data.expires_in)||600))*1000,
           interval:Math.min(60,Math.max(2,Number(data.interval)||5))*1000}
-        assertNoLeftoverRestoreJournal(localStorage,'订阅登录任务保存')
-        localStorage.setItem(DEVICE_KEY,JSON.stringify(job))
+        centralSet(localStorage,DEVICE_KEY,JSON.stringify(job))
         setDevice(job)
         await openDeviceAuthorization(url,job.userCode)
         await trackDevice(job,signal)
@@ -367,12 +359,12 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
       if(!live.current||auth.current)return
       const state=latest.current
       const next=mergeGrokAccounts(state.vendors,state.subscriptions,owner.id,source.id)
-      if(!next){setNotice('暂不能安全合并，请保留两条记录。');return}
+      if(!next){setNotice(recordFailure('暂不能安全合并，请保留两条记录。','订阅账号'));return}
       requests.current.get(source.id)?.abort();requests.current.delete(source.id)
       commit(next.vendors,next.subscriptions,true)
       setSync(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>id!==source.id)))
       setNotice('')
-    }catch{setNotice('未能保存合并结果，两条记录均已保留。')}
+    }catch{setNotice(recordFailure('未能保存合并结果，两条记录均已保留。','订阅账号'))}
     finally{removing.current.delete(owner.id);removing.current.delete(source.id)}
   }
   async function remove(a:SubscriptionAccount){
@@ -388,7 +380,7 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
       const vendors=removed.reduce((rows,entry)=>removeAccountCatalog(rows,entry,remaining),latest.current.vendors)
       commit(vendors,remaining,true)
       setSync(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>!ids.has(id))))
-    }catch{setNotice('没能保存移除结果，请重试。')}
+    }catch{setNotice(recordFailure('没能保存移除结果，请重试。','订阅账号'))}
     finally{removing.current.delete(a.id)}
   }
 
@@ -417,8 +409,9 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
       const Mark=marks[channel.id]
       return <section className="sub-channel" data-sub-channel={channel.id} key={channel.id}>
         {mode!=='account'&&<header className="sub-channel-head"><Mark size={15}/><h3>{channel.name}</h3>
-          <button type="button" className="sub-add" disabled={!canLogin||!!authBusy||!!oauth||!!device}
-            onClick={canLogin?()=>login(channel.id):undefined}><IconPlus size={13}/> {canLogin&&authBusy===channel.id?'授权中':canLogin&&accounts.length?'添加账号':'登录'}</button>
+          {canLogin?<button type="button" className="sub-add" disabled={!!authBusy||!!oauth||!!device}
+            onClick={()=>login(channel.id)}><IconPlus size={13}/> {authBusy===channel.id?'授权中':accounts.length?'添加账号':'登录'}</button>
+          :<span className="sub-state">用 API Key 接入：在供应商列表点 + 添加</span>}
         </header>}
         {accounts.map(a=>{
           const state=sync[a.id]
@@ -434,7 +427,7 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
                 <b title={accountLabel(a)}>{accountLabel(a)}</b>
                 <span className="sub-state" role="status">{state?.loading?'同步中…':state?.status==='已自动同步'
                   ?(windows.length?'订阅有效':'订阅有效 · 已自动同步')
-                  :state?.status||(a.loggedIn?'已登录':'未授权')}</span>
+                  :state?.status||subscriptionLoginState(a).label}</span>
               </div>
               <div className="sub-actions">
                 {a.loggedIn&&!!catalogRoutes[a.channelId]&&<button data-icon-action="" type="button" className="sub-icon" aria-label={'刷新 '+accountLabel(a)} disabled={state?.loading||!!authBusy} onClick={()=>void refreshAccount(a.id)}><IconRefresh size={15}/></button>}

@@ -1,6 +1,5 @@
-import { guardCorruptOverwrite } from './corruptBackup.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
 import { recordUserNotice } from './safeMode.mjs'
+import {centralSet} from './centralWriteGate.mjs'
 // 聊天展示偏好：勾选哪些内容出现在对话气泡周围（头像 / 名称 / 时间 / Token）。
 // 只存本机，不进云端快照；保存后广播事件，聊天窗口即时生效。
 export const CHAT_DISPLAY_KEY = 'ai-home.chatDisplay'
@@ -21,10 +20,7 @@ export const DEFAULT_CHAT_DISPLAY = {
   locationLabel: '',
   assistantAvatar: true,
   userAvatar: true,
-  assistantName: true,
-  userName: true,
   time: true,
-  timePos: 'above',
   token: true,
   showReasoning: true,
   autoTranslateReasoning: false,
@@ -36,7 +32,7 @@ export const DEFAULT_CHAT_DISPLAY = {
 export function normalizeChatDisplay(raw) {
   const d = { ...DEFAULT_CHAT_DISPLAY }
   if (!raw || typeof raw !== 'object') return d
-  for (const k of ['toolsEnabled', 'streamOutput', 'timeEnabled', 'lastChatEnabled', 'locationEnabled', 'assistantAvatar', 'userAvatar', 'assistantName', 'userName', 'time', 'token', 'showReasoning', 'autoTranslateReasoning', 'showReasoningDuration']) {
+  for (const k of ['toolsEnabled', 'streamOutput', 'timeEnabled', 'lastChatEnabled', 'locationEnabled', 'assistantAvatar', 'userAvatar', 'time', 'token', 'showReasoning', 'autoTranslateReasoning', 'showReasoningDuration']) {
     if (typeof raw[k] === 'boolean') d[k] = raw[k]
   }
   if (raw.toolMountMode === 'full') d.toolMountMode = 'full'
@@ -47,7 +43,6 @@ export function normalizeChatDisplay(raw) {
   if (raw.avatarShape === 'square') d.avatarShape = 'square'
   if (typeof raw.weatherCity === 'string') d.weatherCity = raw.weatherCity.trim().slice(0, 80)
   if (typeof raw.locationLabel === 'string') d.locationLabel = raw.locationLabel.replace(/[\s\p{Cc}\p{Cf}]+/gu,' ').trim().slice(0, 48)
-  if (raw.timePos === 'above' || raw.timePos === 'below') d.timePos = raw.timePos
   d.showToolCalls = true // 回复内工具调用默认显示，不再提供开关
   d.time = true // 聊天间隔时间提示常显，不再提供开关
   return d
@@ -66,15 +61,27 @@ export function saveChatDisplay(next) {
   // Partial 保存：没传的字段保留现值。旧实现直接 normalize(next)，
   // 部分保存会把 toolMountMode/historyMode 等重置回默认（full 被悄悄
   // 改回 adaptive，工具挂载行为无声变化）。
-  const value = normalizeChatDisplay({ ...loadChatDisplay(), ...(next || {}) })
+  const current = loadChatDisplay()
+  const value = normalizeChatDisplay({ ...current, ...(next || {}) })
+  // 显式标记（设置小件进瘦包合并恢复用）：与现值不同的字段是他
+  // 亲手改的，记时间戳随值一起存；合并恢复时本机显式值优先，
+  // 旧包冲不回他关掉的开关。存量无标记按默认值推断（见备份合并）。
+  let explicit = {}
+  try {
+    const raw = JSON.parse(globalThis.localStorage?.getItem(CHAT_DISPLAY_KEY) || '{}')
+    if (raw?._explicit && typeof raw._explicit === 'object') explicit = { ...raw._explicit }
+  } catch { /* 原文损坏时 centralSet 守卫会拦落盘 */ }
+  for (const key of Object.keys(DEFAULT_CHAT_DISPLAY))
+    if (value[key] !== current[key]) explicit[key] = Date.now()
+  if (Object.keys(explicit).length) value._explicit = explicit
   // journal 禁写 + 损坏守卫（rescan 82c0 P1-2）：恢复未完成/原文
   // 无法保留时只在会话内生效，不落盘拼代，诊断明示未保存。
   const store = globalThis.localStorage
-  if (ordinaryRestoreWriteError(store) ||
-      guardCorruptOverwrite(store, CHAT_DISPLAY_KEY, value, v => !!v && typeof v === 'object' && !Array.isArray(v)).blocked) {
-    recordUserNotice('上次恢复未完成或展示偏好原文无法保留，聊天展示设置未保存（仅本次会话生效）', '存储落盘')
-  } else {
-    try { store?.setItem(CHAT_DISPLAY_KEY, JSON.stringify(value)) } catch { /* 隐私模式 */ }
+  try { centralSet(store,CHAT_DISPLAY_KEY, JSON.stringify(value),
+    {validate:v => !!v && typeof v === 'object' && !Array.isArray(v)}) }
+  catch (error) {
+    if (error?.code) recordUserNotice('上次恢复未完成或展示偏好原文无法保留，聊天展示设置未保存（仅本次会话生效）', '存储落盘')
+    /* 无 code = 隐私模式等落盘失败，会话内生效 */
   }
   try { globalThis.dispatchEvent?.(new CustomEvent(CHAT_DISPLAY_EVENT, { detail: value })) } catch { /* 非浏览器环境 */ }
   return value

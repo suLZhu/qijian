@@ -1,0 +1,54 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {getActivePackId,loadThemePacks,packFromZip,upsertThemePack} from '/src/themePack.mjs'
+const A='assistant-yanweixi',B='assistant-yanshuo',people=[{id:A,name:'甲助手'},{id:B,name:'乙助手'}]
+const base=location.origin+'/theme-tools-fixture',q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms)),check=(ok,msg)=>{if(!ok)throw Error(msg)}
+const until=async(fn,msg)=>{for(let i=0;i<300;i++){const x=fn();if(x)return x;await wait(35)}throw Error(msg+' '+(q('.qj-chat-error')?.textContent||''))}
+const oldFetch=window.fetch,receipts=[],root=createRoot(q('#app'));let id=0,action
+const sse=(delta,finish='stop')=>new Response('data: '+JSON.stringify({choices:[{delta,finish_reason:finish}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}})
+try{
+ for(const [key,value] of Object.entries({assistants:people,conversations:{[A]:[{id:'theme-test-window',title:'私聊',updatedAt:new Date().toISOString(),messages:[]}]},activeConversationIds:{[A]:'theme-test-window'},vendors:[{id:'mock',name:'mock',endpoint:base+'/chat/v1',apiProtocol:'openai',keys:[{id:'k',value:'mock'}],models:[{id:'mock-chat',selected:true,tools:true}]}],modelProfiles:[{id:'p',name:'p',vendorId:'mock',endpoint:base+'/chat/v1',model:'mock-chat',tools:true}],defaultModel:'p',bindings:{[A]:{modelProfileId:'p',keyId:'k'},[B]:{modelProfileId:'p',keyId:'k'}},chatDisplay:{toolsEnabled:true,timeEnabled:false,toolMountMode:'full'}}))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ window.fetch=async(url,init={})=>{
+   if(!String(url).startsWith(base+'/'))return oldFetch(url,init)
+   const body=JSON.parse(init.body),tail=body.messages.at(-1)
+   if(tail?.role==='tool'){
+     let result;try{result=JSON.parse(tail.content)}catch{result=tail.content}
+     receipts.push(result);return sse({content:'回执已收到'})
+   }
+   const def=body.tools?.find(t=>t.function.name===action[0])
+   check(def,'主题工具未挂载')
+   check(!def.function.description.includes('皮肤冻结'),'模型仍收到过期冻结声明')
+   return sse({tool_calls:[{index:0,id:'theme-'+(++id),type:'function',function:{name:action[0],arguments:JSON.stringify(action[1])}}]},'tool_calls')
+ }
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'无私聊入口')).click()
+ async function use(name,args,text){
+  action=[name,args];const prior=receipts.length
+  const field=await until(()=>q('textarea[aria-label="输入消息"]'),'无输入')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,text);field.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'不能发送')).click()
+  await until(()=>receipts.length>prior,'没有工具回执')
+  await wait(600)
+  return receipts.at(-1)
+ }
+ let receipt=await use('theme_pack_list',{},'列一下主题')
+ check(receipt.skinsEnabled&&receipt.packs.some(p=>p.name==='花笺'&&p.active)&&receipt.packs.length===1,'列表遗漏内置主题')
+ receipt=await use('theme_pack_apply',{name:'夜白'},'切不存在的夜白')
+ check(!receipt.ok&&!getActivePackId(),'未导入夜白不应被选择')
+ upsertThemePack(await packFromZip(await (await fetch('/theme-packs/dist/栖间主题-夜白.zip')).arrayBuffer()))
+ receipt=await use('theme_pack_apply',{name:'夜白'},'切夜白')
+ check(receipt.ok&&receipt.skinsEnabled&&receipt.selected==='夜白'&&!receipt.message.includes('冻结'),'夜白回执错误')
+ await until(()=>getActivePackId()==='qijian-night-white'&&document.documentElement.style.getPropertyValue('--home-layout')==='night-white','夜白未实际作用')
+ receipt=await use('theme_pack_apply',{name:'花笺'},'切回花笺')
+ check(receipt.ok&&receipt.selected==='花笺','花笺回执错误')
+ await until(()=>!getActivePackId()&&document.body.classList.contains('base-ui'),'未切回花笺')
+ const count=loadThemePacks().length
+ receipt=await use('theme_pack_save',{pack:{name:'恶意样例',tokens:{accent:'#123456'},css:'button{display:none!important}'}},'保存主题样例')
+ check(loadThemePacks().length===count&&!getActivePackId(),'助手通过不支持 CSS 混入主题')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{window.fetch=oldFetch;root.unmount()}
+</script></body></html>

@@ -1,3 +1,4 @@
+import {centralSet} from './centralWriteGate.mjs'
 // 模型请求诊断（黑匣子）纯函数层。
 // 原则：只旁路观察，绝不修改真实请求、绝不阻断聊天、绝不记录凭证。
 // 快照来自「最终交给 fetch 的 requestBody」，不是 UI 设置值。
@@ -202,7 +203,7 @@ export function saveDiagLogs(storage, logs) {
       }
       return JSON.stringify(log)
     })
-    storage.setItem(DIAG_STORAGE_KEY, '[' + parts.join(',') + ']')
+    centralSet(storage,DIAG_STORAGE_KEY, '[' + parts.join(',') + ']',{bypass:'diagnostic'})
   } catch { /* 存储满时诊断静默降级 */ }
 }
 

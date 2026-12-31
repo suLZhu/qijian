@@ -23,10 +23,9 @@ import { saveNotificationPrefs, readNotificationPrefs, NOTIFICATION_PREFS_KEY } 
 import { writeWorldbookAiPermission, WORLDBOOK_AI_PERMISSION_KEY } from '../src/worldbookTools.mjs'
 import { cacheToolPolicies, readCachedToolPolicies } from '../src/chatToolPolicy.mjs'
 import { setSessionToken, clearSessionToken, getSessionToken, SESSION_TOKEN_STORAGE_KEY } from '../src/apiBase.mjs'
-import { clearRecallDebug, recallDebugKey } from '../src/vectorRecall.mjs'
 import { saveAssistantSpeechSettings } from '../src/speechProtocol.mjs'
 import { stashUnlockEvent, takeUnlockEvent, UNLOCK_EVENT_KEY } from '../src/appLockPlay.mjs'
-import { writeAutoSnapshotState, AUTO_SNAPSHOT_STATE_KEY } from '../src/autoSnapshot.mjs'
+import { writeBackupPlanState, BACKUP_PLAN_STATE_KEY } from '../src/backupPlan.mjs'
 import { markDreamTraceConsumed } from '../src/nightDream.mjs'
 import { registerLocalAgentExecutor, startLocalAgentRun } from '../src/localAgentRuns.mjs'
 
@@ -251,14 +250,6 @@ test('P1-2 journal：注入/展示/通知/世界书权限/工具策略缓存不�
 })
 
 test('P1-2 journal removeItem 路：调试清除/解锁事件取走/快照状态/梦痕标记全守', () => {
-  const debugKey = recallDebugKey('yan')
-  const s = withJournal({ [debugKey]: '[{"at":1}]' })
-  assert.equal(clearRecallDebug(s, 'yan'), false)
-  assert.equal(s.getItem(debugKey), '[{"at":1}]')
-  const ok = memStorage({ [debugKey]: '[{"at":1}]' })
-  assert.equal(clearRecallDebug(ok, 'yan'), true)
-  assert.equal(ok.getItem(debugKey), null)
-
   const u = withJournal()
   const card = { assistantId: 'assistant-yanshuo', app: '抖音', message: '已解锁' }
   // journal 期间 stash 本就不落盘；手工塞入待注入事件验 take 不删
@@ -271,8 +262,8 @@ test('P1-2 journal removeItem 路：调试清除/解锁事件取走/快照状态
   assert.equal(u2.getItem(UNLOCK_EVENT_KEY + '.assistant-yanshuo'), null)
 
   const a = withJournal()
-  assert.equal(writeAutoSnapshotState(a, { enabled: false, last: {} }), false)
-  assert.equal(a.getItem(AUTO_SNAPSHOT_STATE_KEY), null)
+  assert.equal(writeBackupPlanState(a, { enabled: false }), false)
+  assert.equal(a.getItem(BACKUP_PLAN_STATE_KEY), null)
 
   const d = withJournal()
   assert.equal(markDreamTraceConsumed(d, 'yan', 'note1'), false)
@@ -296,20 +287,26 @@ test('P1-2 组件接线：技能工作台/表情包/AppLayout/Token 定价/Heari
   const read = path => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8')
   const workbench = read('SkillWorkbench.tsx')
   assert.match(workbench, /loadSkills\(person\)/)
-  assert.match(workbench, /saveSkills\(person,apply\(current\.current\)\)/)
+  assert.match(workbench, /saveSkills\(person,apply\(loadSkills\(person\)\)\)/)
   assert.doesNotMatch(workbench, /localStorage\.setItem\(storageKey/)
-  assert.match(read('imageStickers.ts'), /assertNoLeftoverRestoreJournal\(localStorage,'表情包保存'\)/)
+  assert.match(read('imageStickers.ts'), /centralSet\(localStorage,IMAGE_STICKERS_KEY/)
   const layout = read('AppLayout.tsx')
   assert.match(layout, /persistLayoutPref\(CONVERSATION_PINS_KEY,updated\)/)
   assert.match(layout, /persistLayoutPref\(READ_LETTERS_KEY,next\)/)
   assert.doesNotMatch(layout, /localStorage\.setItem\(CONVERSATION_PINS_KEY/)
-  assert.match(read('TokenLedger.tsx'), /ordinaryRestoreWriteError\(localStorage\)/)
-  assert.match(read('TokenUsageHistory.tsx'), /ordinaryRestoreWriteError\(localStorage\)/)
-  assert.match(read('HearingSettings.tsx'), /ordinaryRestoreWriteError\(localStorage\)/)
-  assert.match(read('CharacterSettings.tsx'), /ordinaryRestoreWriteError\(localStorage\)/)
-  assert.match(read('SubscriptionAccounts.tsx'), /function clearDevice\(\)\{[\s\S]*?ordinaryRestoreWriteError/)
+  // 地基阶段1：组件不再手动接三窗口，写一律走中央闸
+  // Token 定价写走唯一价格源 ledgerPricing（内部 centralSet），组件不再直写
+  assert.match(read('ledgerPricing.mjs'), /centralSet\(storage, PRICING_KEY/)
+  assert.match(read('TokenLedger.tsx'), /saveLedgerPrice\(localStorage/)
+  assert.match(read('TokenUsageHistory.tsx'), /saveLedgerPrice\(localStorage/)
+  for (const f of ['HearingSettings.tsx','CharacterSettings.tsx','SubscriptionAccounts.tsx']) {
+    assert.match(read(f), /central(Set|Remove)\(localStorage,/, f + ' 走中央闸')
+    assert.doesNotMatch(read(f), /ordinaryRestoreWriteError|assertNoLeftoverRestoreJournal/, f + ' 无手动接线残留')
+  }
   // App safeLocalSet：skipCorruptGuard 小写回仍过守卫、表外推断
   const app = read('App.tsx')
-  assert.match(app, /!opts\?\.skipCorruptGuard\|\|value\.length<=8192/)
-  assert.match(app, /storedShapeValidator\(key,incoming\)/)
+  const central = read('centralWriteGate.mjs')
+  assert.match(central, /skipCorruptGuard && value\.length > 8192/)
+  assert.match(central, /storedShapeValidator\(key, incoming\)/)
+  assert.doesNotMatch(app, /guardCorruptOverwrite|ordinaryRestoreWriteError|assertNoLeftoverRestoreJournal/)
 })

@@ -30,6 +30,8 @@ public class AutonomyWakeReceiver extends BroadcastReceiver {
     }
 
     private void startWakeService(Context context) {
+        // 总开关真关不唤醒（条目保留，恢复后重排补跑窗口内错过的）。
+        if (KeepAliveStore.masterKnown(context) && !KeepAliveStore.masterOn(context)) return;
         try {
             ContextCompat.startForegroundService(context,
                 new Intent(context, AutonomyWakeService.class));

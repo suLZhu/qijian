@@ -43,8 +43,7 @@ export type SubscriptionAccount = {
 
 export const SUBSCRIPTION_STORAGE_KEY: string
 export const SUBSCRIPTION_CHANNELS: SubscriptionChannel[]
-export const SUBSCRIPTION_QUICK_TERMS: string[]
 export declare function channelById(id: string): SubscriptionChannel | undefined
-export declare function searchSubscriptionChannels(query?: string, limit?: number): SubscriptionChannel[]
 export declare function normalizeSubscriptions(raw: unknown): SubscriptionAccount[]
 export declare function blankSubscription(channel: SubscriptionChannel): SubscriptionAccount
+export declare function subscriptionLoginState(account: unknown, now?: number): {state:string;label:string}

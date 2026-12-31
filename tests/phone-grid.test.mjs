@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {arrangePhoneLayout,editPhoneLayout,importPhoneLayout,phoneLayoutJSON,serializePhoneLayoutForStorage,phoneLayoutKey,PHONE_SIZES} from '../src/phoneGrid.mjs'
+import {arrangePhoneLayout,importPhoneLayout,phoneLayoutJSON,serializePhoneLayoutForStorage,phoneLayoutKey,PHONE_SIZES} from '../src/phoneGrid.mjs'
 import {GOMOKU_SIZE,isGomokuTitle,gomokuMove,gomokuPosition,gomokuMovesFromStore} from '../src/phoneWidgets/gomoku.mjs'
 const registry={memory:{sizes:Object.keys(PHONE_SIZES),normalizeState:value=>({count:Number.isInteger(value?.count)?value.count:0})},dream:{sizes:['2×1','2×2','4×2','4×4']}}
 const item=(id,options={})=>({id,type:'memory',x:0,y:0,size:'1×1',hidden:false,state:{},...options})
@@ -16,14 +16,12 @@ function assertNonOverlapping(layout){
     }
   }
 }
-test('五种尺寸均能占格，移动目标优先占位，隐藏释放空间',()=>{
+test('五种旧尺寸仍能无重叠地导入，隐藏项释放空间',()=>{
   const layout=arrangePhoneLayout(Object.keys(PHONE_SIZES).map((size,i)=>item('a'+i,{size})),registry)
   assertNonOverlapping(layout)
-  const edited=editPhoneLayout(layout,'a4',{x:3,y:0},registry)
-  assert.deepEqual([edited[4].x,edited[4].y],[0,0])
-  assertNonOverlapping(edited)
-  assertNonOverlapping(editPhoneLayout(edited,'a4',{hidden:true},registry))
-  assert.deepEqual(arrangePhoneLayout(edited,registry),edited)
+  const hidden=arrangePhoneLayout(layout.map(row=>row.id==='a4'?{...row,hidden:true}:row),registry)
+  assertNonOverlapping(hidden)
+  assert.deepEqual(arrangePhoneLayout(hidden,registry),hidden)
 })
 test('桌面与单卡 JSON 往返并重分配编号，非法数据不能覆盖当前布局',()=>{
   const initial=arrangePhoneLayout([item('memory',{state:{count:2,secret:'ignored'}})],registry)

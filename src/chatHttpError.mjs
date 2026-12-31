@@ -74,7 +74,7 @@ export function httpProblem(status, detail) {
     kind:quota ? 'quota' : code === 429 ? 'rate-limit' : 'http',
     action:quota ? '账号额度或计费受限，请检查可用额度、余额和消费上限；反复重试通常无效。'
       : messages[code] ?? (code >= 500 ? '上游服务暂时不可用，请稍后重试。'
-      : '接口未能完成请求，请查看问题诊断中的线路和状态。'),
+      : '接口未能完成请求，请查看诊断中的线路和状态。'),
   }
 }
 

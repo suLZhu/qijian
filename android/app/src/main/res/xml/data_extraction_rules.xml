@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  系统备份/换机迁移排除（Android 12+ 走这份；allowBackup=false 挡不住
+  厂商换机迁移，必须靠这里的 device-transfer 段）。
+
+  为什么两段都全域排除：Key 明文五堆（供应商/线路、订阅账号、能力
+  槽位、MCP 与外部、旧槽）与聊天、记忆混在同一份 WebView
+  localStorage/IndexedDB（root 域 app_webview）里分不开；原生
+  SharedPreferences 里还有应用锁 PIN 哈希、查岗状态、待消费通知。
+  后果明说：系统云备份与换机迁移都不带栖间数据，新机是空的，
+  靠栖间自己的备份包恢复（包在公共下载目录，不受这份规则影响）。
+  不换签名、不动卸载口径。
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </device-transfer>
+</data-extraction-rules>

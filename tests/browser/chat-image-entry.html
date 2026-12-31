@@ -2,12 +2,12 @@
 import React from 'react';import{createRoot}from'react-dom/client';import {RichText} from '/src/RichText.tsx';
 const q=s=>document.querySelector(s);let network=0;
 try{
-  const root=createRoot(q('#app'));const text='| 项目 | 数值 |\n| --- | --- |\n| 咖啡 | 28 |\n\n<span style="color:teal;position:fixed">变色</span>\n\n```js\nconst n = 42;\n```\n\n```html\n<style>h1{color:teal;background-image:url(/preview-forbidden)}</style><h1 id="card">聊天内预览</h1><script>document.body.textContent="脚本不应运行"</'+'script><img src="/preview-forbidden" onerror="alert(1)">\n```';
+  const root=createRoot(q('#app'));const text='| 项目 | 数值 |\n| --- | --- |\n| 咖啡 | 28 |\n\n<span style="color:teal;position:fixed">变色</span>\n\n```js\nconst n = 42;\n```\n\n```html\n<style>h1{color:teal;background-image:url(/preview-forbidden)}</style><h1 id="card">聊天内预览</h1><script>document.body.dataset.ran="脚本在卡内运行"</'+'script><img src="/preview-forbidden" onerror="alert(1)">\n```';
   const resources=new PerformanceObserver(list=>{for(const row of list.getEntries())if(row.name.includes('preview-forbidden'))network++});resources.observe({entryTypes:['resource']});
   root.render(React.createElement(RichText,{text,previewHtml:true}));let iframe;
   for(let i=0;i<30&&!(iframe=q('iframe'));i++)await new Promise(r=>setTimeout(r,50));
-  if(!iframe||iframe.getAttribute('sandbox')!==''||!iframe.srcdoc.includes("script-src 'none'")||!iframe.srcdoc.includes('聊天内预览'))throw Error('网页没有进入受限预览');
-  if(iframe.srcdoc.includes('脚本不应运行')||iframe.srcdoc.includes('<img'))throw Error('可执行或外部资源标签未过滤');
+  if(!iframe||iframe.getAttribute('sandbox')!=='allow-scripts'||!iframe.srcdoc.includes("connect-src 'none'")||!iframe.srcdoc.includes('聊天内预览'))throw Error('网页没有进入真沙盒');
+  if(iframe.srcdoc.includes('<img src='))throw Error('外部资源标签未过滤');
   if(iframe.contentDocument!==null)throw Error('隔离网页可被父文档读取');
   if(q('table tbody td')?.textContent!=='咖啡'||q('.qj-syntax-keyword')?.textContent!=='const')throw Error('表格或代码高亮未渲染');
   const coloured=[...document.querySelectorAll('span')].find(el=>el.textContent==='变色');

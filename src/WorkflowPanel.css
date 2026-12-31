@@ -103,7 +103,7 @@
 .life-workflow-card.is-paused{opacity:.72}
 .life-workflow-card>header{align-items:center}
 .life-workflow-title{flex:1;min-inline-size:0;background:none;border:0;padding:0;text-align:left;color:inherit;cursor:pointer}
-.life-workflow-title b{font-size:var(--type-body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.life-workflow-title b{font-size:var(--type-body);white-space:normal;overflow-wrap:anywhere;display:block}
 .life-workflow-off{flex:none;font-size:var(--type-meta);color:var(--danger);background-color:transparent;border-radius:2px;padding:2px 7px}
 .life-workflow-switch{flex:none;inline-size:40px;block-size:22px;border-radius:999px;border:var(--border-width) var(--border-style) var(--divider-color);background:var(--bg-subtle);position:relative;cursor:pointer;padding:0}
 .life-workflow-switch i{position:absolute;top:2px;left:2px;inline-size:18px;block-size:18px;border-radius:50%;background:var(--text-secondary);transition:left .18s,background .18s}
@@ -118,7 +118,7 @@
 .workflow-fab{position:sticky;bottom:calc(var(--space-2) + var(--app-safe-bottom,0px));float:right;inline-size:56px;block-size:56px;border-radius:18px;border:0;background:var(--accent-color);color:#fff8ee;display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 18px rgb(0 0 0/.18)}
 .workflow-graph-head{display:flex;align-items:center;gap:10px}
 .workflow-graph-head>button:first-child{background:none;border:0;font-size:20px;color:inherit;cursor:pointer;padding:6px}
-.workflow-graph-head h3{flex:1;min-inline-size:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.workflow-graph-head h3{flex:1;min-inline-size:0;white-space:normal;overflow-wrap:anywhere}
 .workflow-canvas{margin-block:var(--space-2);padding:26px 16px;border-radius:2px;background:var(--bg-surface);background-image:radial-gradient(var(--divider-color) 1.2px,transparent 1.2px);background-size:26px 26px;border:none}
 .workflow-node-wrap{display:grid;justify-items:center}
 .workflow-node{inline-size:min(78%,320px);background:var(--bg-surface);border:2px solid var(--divider-color);border-radius:2px;padding:10px 14px 14px;text-align:center}
@@ -138,7 +138,7 @@
 .life-workflow-card>header{display:flex;align-items:center;gap:10px;min-inline-size:0}
 .life-workflow-cat{display:grid;place-items:center;flex:none;color:var(--accent-color)}
 .life-workflow-title{flex:1 1 0;min-inline-size:0;overflow:hidden}
-.life-workflow-title b{display:block;max-inline-size:100%;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.life-workflow-title b{display:block;max-inline-size:100%;font-size:15px;white-space:normal;overflow-wrap:anywhere}
 .life-workflow-title small{display:block;color:var(--text-secondary);font-size:var(--type-meta)}
 .life-workflow-side{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
 .life-workflow-freq{font-size:11px;line-height:1.3;color:var(--text-secondary)}

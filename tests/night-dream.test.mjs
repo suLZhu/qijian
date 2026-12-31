@@ -4,8 +4,8 @@ import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { readDreamDashboard, restoreDreamData } from '../src/dreamStore.mjs'
 import { runNightDream, selectDreamMaterial, dreamMaterialPool, parseDreamReply, dreamTraceContext } from '../src/nightDream.mjs'
-import { memoryTransaction, openMemoryDatabase } from '../src/memoryDatabase.mjs'
-import { selectMemoryRecall } from '../src/memoryRecall.mjs'
+import { openMemoryDatabase } from '../src/memoryDatabase.mjs'
+import { blankMemoryState, searchRecords } from '../src/memoryCore.mjs'
 
 // 夹具实验（顾惟 2026-12-16）：两助手各生成一篇、素材关联、隔离断言。
 // generate 是同模型调用的替身：断言它收到人格与素材，返回日记式长梦。
@@ -103,13 +103,9 @@ test('梦与记忆隔离：不写记忆库、不进检索、不提炼，旧梦�
     const view = await readDreamDashboard('iso', db)
     assert.equal(view.notes.length, 2, '旧梦保留')
     assert.ok(view.notes.some(note => note.id === 'old'))
-    // 不提炼：记忆库 items 与画像都为空
-    assert.deepEqual(await memoryTransaction('iso', undefined, db), [])
-    assert.deepEqual(view.traits, [])
-    // 不进检索：梦内容作为记录喂给召回也被排除
-    const hits = selectMemoryRecall(view.notes.map(note => ({ id: note.id, title: note.title,
-      content: note.monologue, keywords: '江边 围巾', lifecycle: 'active', nonFactual: note.nonFactual })), '江边围巾').hits
-    assert.deepEqual(hits, [])
+    // 不提炼：梦不写 core，core 检索不到梦内容
+    assert.deepEqual(searchRecords(blankMemoryState(),{query:'江边围巾'}), [])
+    assert.equal(view.traits, undefined)
     // 第二天梦痕浮现，且标注虚构
     const trace = dreamTraceContext(view.notes, night + 8 * 3600000)
     assert.match(trace, /梦痕.*虚构/)

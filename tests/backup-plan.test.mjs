@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict'
-import {gzipText,gunzipText,bytesToBase64,base64ToBytes,dailyIncrementPlan,retentionPrunePlan,backupTableRows} from '../src/backupPlan.mjs'
+import {gzipText,gunzipText,bytesToBase64,base64ToBytes,dailyIncrementPlan,retentionPrunePlan} from '../src/backupPlan.mjs'
 test('大聊天JSON gzip压缩率与往返',async()=>{
   const chat=JSON.stringify(Array.from({length:5000},(_,i)=>({id:i,role:i%2?'assistant':'user',content:'今天天气不错，我们聊聊栖间的备份和记忆。'.repeat(3)})))
   const gz=await gzipText(chat);const back=await gunzipText(base64ToBytes(bytesToBase64(gz)))
@@ -18,10 +18,7 @@ test('保留清理不碰手动',()=>{
    {name:'栖间-恢复前保险.json',modifiedAt:now-90*864e5,size:100}]
   assert.deepEqual(retentionPrunePlan(files,{now}).sort(),['栖间-自动快照-recent-old.json','栖间-自动快照-weekly-old.json'])
 })
-test('表格日期行分类格',()=>{
-  const rows=backupTableRows([{date:'2026-12-16',category:'chat',size:100},{date:'2026-12-16',category:'memory',size:50},{date:'2026-12-15',category:'chat',size:80}])
-  assert.equal(rows[0].total,150);assert.equal(rows.length,2)
-})
+
 
 import {
   splitFullPayload, mergeCategoryPayloads, buildBundle, parseBundle, decodeBundle,
@@ -144,7 +141,7 @@ test('自动备份运行：每周全量、每日无变化跳过、变化只存�
   assert.deepEqual(readBackupPlanState(storage).hashes, hashesBefore)
 })
 
-test('保留清理：上限只删最旧自动备份，手动/保险不动，旧 monthly 留 31 天', () => {
+test('保留清理：只按天数删自动，手动/保险不动，旧 monthly 留 31 天，无容量上限', () => {
   const now = Date.parse('2026-12-16T09:00:00')
   const files = [
     { name: '栖间-自动备份-每日-2026-12-01-090000.json', modifiedAt: now - 15 * 864e5, size: 10 },
@@ -162,10 +159,8 @@ test('保留清理：上限只删最旧自动备份，手动/保险不动，旧 
     { name: '栖间-自动备份-每日-new.json', modifiedAt: now, size: 400 },
     { name: '栖间-手动备份-手动-x.json', modifiedAt: now - 864e5, size: 400 },
   ]
-  // 总量 1200 > 上限 500：删自动两份后剩手动 400，不碰手动。
-  assert.deepEqual(retentionPrunePlan(big, { now, maxTotalBytes: 500 }).sort(), [
-    '栖间-自动备份-每日-new.json', '栖间-自动备份-每周-old.json',
-  ].sort())
+  // 无容量上限公式：没超龄的自动份再大也不删，手动/保险更不动。
+  assert.deepEqual(retentionPrunePlan(big, { now }), [])
 })
 
 test('大聊天夹具（ varied 文本）压缩率实测', async () => {

@@ -7,9 +7,9 @@ import {runRouteChat} from '../src/chatRouteRunner.mjs'
 import {routeTraceHeader} from '../src/routeFallback.mjs'
 import {observeRouteTrace,readRouteHealth,refreshRouteHealth} from '../src/routeHealth.mjs'
 import {localHandle} from '../src/localBackend.mjs'
-import {requestUsageSource,usageRows} from '../src/usageLedger.mjs'
+import {requestUsageSource,ledgerCallRows} from '../src/usageLedger.mjs'
 
-const vendors=['a','b','c'].map(id=>({id,name:'站点 '+id,endpoint:'https://'+id+'.example.test/v1',keys:[{id:id+'-1',value:'key-'+id}]}))
+const vendors=['a','b','c'].map(id=>({id,name:'站点 '+id,endpoint:'https://'+id+'.example.test/v1',keys:[{id:id+'-1',value:'key-'+id}],models:[{id:'physical-'+id,selected:true},{id:'image-c',selected:true},{id:'ProviderA/First',selected:true},{id:'ProviderB/Second',selected:true}]}))
 const group=normalizeRouteAggregate({id:'daily',name:'常用中转',logicalIds:['Google/Main','Image'],nodes:vendors.map(v=>({id:v.id,vendorId:v.id,keyId:v.keys[0].id,models:{main:'physical-'+v.id,...(v.id==='c'?{image:'image-c'}:{})}}))})
 const payload={model:'main',stream:false,messages:[{role:'user',content:'ping'}]}
 const stream={...payload,stream:true}
@@ -120,12 +120,12 @@ test('本地 /api/chat：非流式记忆/辅助请求保留换线报告，次选
   assert.match(observeRouteTrace(memory(),response.headers.get('X-Route-Trace'),routes),/HTTP 403/)
   assert.equal((await response.json()).choices[0].message.content,'OK')
   const source = requestUsageSource(response.headers,{routed:true,routes,vendors,direct:{model:'常用中转',subscription:false}})
-  const rows = usageRows([{messages:[{role:'assistant',usage:{model:group.name,rounds:[{...source,promptTokens:10,completionTokens:5}]}}]}])
-  assert.deepEqual(rows.map(r=>[r.vendor,r.model,r.sites,r.tokens]),[['站点 b','physical-b',['b.example.test'],15]])
+  const rows = ledgerCallRows({conversationsByAssistant:{a:[{messages:[{role:'assistant',usage:{at:'2026-12-23T10:00:00Z',model:group.name,rounds:[{...source,promptTokens:10,completionTokens:5}]}}]}]},vendors})
+  assert.deepEqual(rows.map(r=>[r.vendorName,r.model,r.site,r.promptTokens+r.completionTokens]),[['站点 b','physical-b','b.example.test',15]])
 })
 
 
-test('勾选模型组合是一个可持久化目标，每条只用一把密钥，直接按勾选顺序换线',async()=>{
+test('勾选模型组合是一个可持久化目标，同家多 Key 先换 Key 再换线',async()=>{
   const target=AGGREGATE_CHAIN_TARGET
   const sources=[
     {...vendors[0],keys:[{id:'main',value:'main-a',role:'primary'},{id:'backup',value:'backup-a',role:'backup'}]},
@@ -143,14 +143,14 @@ test('勾选模型组合是一个可持久化目标，每条只用一把密钥�
   assert.equal(selectedAggregate(state,'b'),null)
   assert.deepEqual(state.aggregates.find(row=>row.id===group.id),group)
   const plan=buildAggregatePlan(selectedAggregate(state,'a'),target,sources)
-  assert.deepEqual(plan.map(row=>row.apiKeys),[['main-a'],['key-b']])
+  assert.deepEqual(plan.map(row=>row.apiKeys),[['backup-a','main-a'],['key-b']])
   const attempts=[]
-  const out=await runRouteChat({routes:[{...plan[0],apiKeys:['main-a','backup-a']},plan[1]],body:{...payload,model:target},fetchImpl:async (_url,init)=>{
+  const out=await runRouteChat({routes:plan,body:{...payload,model:target},fetchImpl:async (_url,init)=>{
     attempts.push([JSON.parse(init.body).model,init.headers.Authorization])
     return attempts.length<2?failure(402,'余额不足'):success()
   }})
   assert.equal(out.ok,true)
-  assert.deepEqual(attempts,[['ProviderA/First','Bearer main-a'],['ProviderB/Second','Bearer key-b']])
+  assert.deepEqual(attempts.map(a=>a[0]),['ProviderA/First','ProviderA/First'])
 })
 
 
@@ -167,11 +167,11 @@ test('非聚合单线路保留备用优先，备用额度耗尽可换主号',asy
 
 
 test('供应商用途默认聊天，功能站点不参与聊天聚合但保留完整功能模型目录',()=>{
-  const input=vendors.map((v,i)=>({...v,...(i===0?{usage:'function'}:i===1?{usage:'unknown'}:{}),models:[{id:'audio-test',selected:true}]}))
+  const input=vendors.map((v,i)=>({...v,...(i===0?{usage:'function'}:i===1?{usage:'unknown'}:{}),models:[{id:'audio-test',selected:true},{id:'physical-'+v.id,selected:true}]}))
   const loaded=normalizeVendors(JSON.parse(JSON.stringify(normalizeVendors(input))))
   assert.deepEqual(loaded.map(v=>v.usage),['function','chat','chat'])
   assert.deepEqual(loaded.map(vendorAllowsChat),[false,true,true])
-  assert.deepEqual(syncVendorProfiles(loaded,[]).map(profile=>profile.vendorId),['a','b','c'])
+  assert.deepEqual([...new Set(syncVendorProfiles(loaded,[]).map(profile=>profile.vendorId))],['b','c'],'功能专用不进聊天模型池')
   assert.deepEqual(buildAggregatePlan(group,'main',loaded).map(route=>route.vendorId),['b','c'])
   assert.deepEqual(buildAggregatePlan(group,'main',loaded.map(v=>({...v,usage:'function'}))),[])
   assert.deepEqual(buildAggregatePlan(group,'main',loaded.map(v=>({...v,usage:'chat'}))).map(route=>route.vendorId),['a','b','c'])

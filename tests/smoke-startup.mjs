@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { strict as assert } from 'node:assert'
 import puppeteer from 'puppeteer-core'
-import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'
+import {installSandboxProxy,isSandboxChrome,sandboxAuthorFrame} from './sandbox-proxy.mjs'
 
 // Deterministic local OpenAI-compatible endpoint. The app still uses its
 // real composer, model transport, streaming tool loop and desktop storage.
@@ -256,15 +256,16 @@ try {
   assert.equal(await page.$('.qj-chat-topbar [aria-label="自主生活"]'),null,'life button should leave the chat top bar')
   await assertGlyphPaint('.qj-chat-topbar .qj-chat-mood .ui-icon-default')
   await page.click('.qj-topbar [aria-label="打开小手机"]')
-  // 三空间：公共客厅默认只放日历与小游戏行，点侧签 01 进自己房间看桌面。
-  await page.waitForSelector('[data-space="public"] .qj-phone-calendar')
+  // 三空间：公共页冰箱贴窗口+一周日历带+图标网格，点侧签 01 进自己房间。
+  await page.waitForSelector('[data-space="public"] .qj-fridge-window')
+  await page.waitForSelector('[data-space="public"] .qj-week-band')
   assert.deepEqual(await page.$$eval('.phone-launcher-dock button',rows=>rows.map(row=>row.getAttribute('aria-label'))),['聊天','通话','记忆回廊','中转账本'],'public dock should carry chat/call/memory/ledger')
   // 207 精修几何：索引签中上部贴边且压过快捷栏把手可点、底部无分页点、
   // 日历/游戏上下两张卡且右侧留白避开索引签。
   assert.equal(await page.$('.qj-bottom'),null,'mini phone should not carry bottom pagination dots')
   // 等空间入场动画（translateX 290ms）结束再量几何，否则卡片右留白被动画吃掉。
   await page.waitForFunction(()=>{
-    const cal=document.querySelector('.qj-circle-mini-calendar')?.getBoundingClientRect()
+    const cal=document.querySelector('.qj-fridge-window')?.getBoundingClientRect()
     return cal&&innerWidth-cal.right>=24
   })
   const phoneGeom=await page.evaluate(()=>{
@@ -273,7 +274,7 @@ try {
       return {topPct:100*r.top/innerHeight,rightGap:innerWidth-r.right,width:r.width,
         radius:getComputedStyle(el).borderRadius,hit:hit===el||el.contains(hit)}
     })
-    const cal=document.querySelector('.qj-circle-mini-calendar').getBoundingClientRect()
+    const cal=document.querySelector('.qj-week-band').getBoundingClientRect()
     const game=document.querySelector('.mini-public-apps').getBoundingClientRect()
     const handleEl=document.querySelector('.qj-shade-trigger')
     const hr=handleEl?.getBoundingClientRect()
@@ -291,7 +292,7 @@ try {
   // 224 条目17：侧签再窄（选中 18 / 未选 13，左端大圆角、无框）。
   assert(phoneGeom.tabs[0].width>=17&&phoneGeom.tabs[0].width<=19&&phoneGeom.tabs[1].width>=12&&phoneGeom.tabs[1].width<=14,'tab widths off spec: '+JSON.stringify(phoneGeom.tabs))
   assert(phoneGeom.tabs.every(tab=>tab.radius.startsWith('14px')),'tab left radius off spec: '+JSON.stringify(phoneGeom.tabs))
-  assert(phoneGeom.game.top>=phoneGeom.cal.bottom,'public apps should stack below calendar card')
+  assert(phoneGeom.game.top>=phoneGeom.cal.bottom,'public apps should stack below week band')
   assert(phoneGeom.cal.rightGap>=24&&phoneGeom.game.rightGap>=24,'cards should keep right clearance for tabs: '+JSON.stringify(phoneGeom))
   await page.click('[data-space-tab="space_1"]')
   await page.waitForSelector(gameIcon)
@@ -315,7 +316,7 @@ try {
   await back()
   await page.click('.mini-canvas-grid button[aria-label="便签联调"]')
   const iframe=await page.waitForSelector(inPhone+' iframe')
-  const sandbox=await iframe.contentFrame()
+  const sandbox=await sandboxAuthorFrame(iframe)
   await sandbox.waitForSelector('[data-input=note]')
   await sandbox.type('[data-input=note]','沙盒照常使用')
   await sandbox.click('[data-action=save]')

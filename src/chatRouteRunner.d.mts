@@ -42,4 +42,5 @@ export declare function runRouteChat(args: {
   maxAttempts?: number
   now?: Date
   aggregateTimeoutMs?: number
+  aggregateNonStreamTimeoutMs?: number
 }): Promise<RouteChatResult>

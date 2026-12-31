@@ -1,3 +1,5 @@
+import {pushBackHandler} from './backStack.mjs'
+import {useFailureNotice} from './useFailureNotice'
 import {useEffect,useRef,useState} from 'react'
 import type {GameModuleProps} from './gameModuleTypes'
 import {ExpandableTextarea} from './ExpandableTextarea'
@@ -25,7 +27,7 @@ function SnackTranscript({session,name}:{session:SnackSession;name:(id:string)=>
 }
 export function SnacksGame({assistants,onReply,onBack}:GameModuleProps){
   const [data,setData]=useState(read)
-  const [error,setError]=useState('')
+  const [error,setError]=useFailureNotice('零食铺')
   const [errors,setErrors]=useState<Record<string,string>>({})
   const [busy,setBusy]=useState('')
   const lock=useRef<AbortController|null>(null),mounted=useRef(true),expiredSeen=useRef('')
@@ -47,6 +49,11 @@ export function SnacksGame({assistants,onReply,onBack}:GameModuleProps){
   const minutes=Math.floor(remaining/60),seconds=String(remaining%60).padStart(2,'0')
   const refresh=()=>{if(mounted.current)setData(read())}
   const stopWaiting=()=>{const current=lock.current;if(current){current.abort();lock.current=null;if(mounted.current)setBusy('')}}
+  useEffect(()=>pushBackHandler(()=>{
+    if(importing){setImporting(false);return true}
+    if(showArchive){setShowArchive(false);return true}
+    stopWaiting();onBack();return true
+  }),[importing,showArchive,onBack])
   useEffect(()=>{
     mounted.current=true
     const changed=(event:Event)=>{if(event.type==='storage'&&(event as StorageEvent).key!==SNACKS_KEY&&(event as StorageEvent).key!==null)return;refresh()}

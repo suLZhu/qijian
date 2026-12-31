@@ -11,7 +11,6 @@ import 'fake-indexeddb/auto'
 import { guardCorruptOverwrite, parseStoredJson, preserveCorruptRawDetailed } from '../src/corruptBackup.mjs'
 import { loadSkills, saveSkills, SKILLS_KEY_PREFIX } from '../src/skills.mjs'
 import { loadPendingSends, savePendingSends, PENDING_STORAGE_KEY } from '../src/pendingSend.mjs'
-import { readMemoryModels, writeMemoryModels, MEMORY_MODELS_KEY } from '../src/memoryModels.mjs'
 import { readVectorConfig, writeVectorConfig, vectorConfigKey } from '../src/vectorRecall.mjs'
 import { createChatDraftStore, CHAT_DRAFTS_KEY } from '../src/chatDrafts.mjs'
 import { localHandle } from '../src/localBackend.mjs'
@@ -58,17 +57,11 @@ test('skills 存对象（形状损坏）：读回空但原文保留，空保存�
   assert.equal(loadSkills('yan', s)[0].name, '技能')
 })
 
-test('pendingSend/memoryModels/vectorRecall 存数组：形状损坏保留原文', () => {
+test('pendingSend/vectorRecall 存数组：形状损坏保留原文', () => {
   const s = memStorage({ [PENDING_STORAGE_KEY]: '[{"x":1}]' })
   assert.deepEqual(loadPendingSends(s), {})
   assert.equal(s.getItem(PENDING_STORAGE_KEY + '.corrupt-backup'), '[{"x":1}]')
   assert.deepEqual(savePendingSends(s, {}), {})
-
-  const s2 = memStorage({ [MEMORY_MODELS_KEY]: '[]' })
-  assert.deepEqual(readMemoryModels('', s2).organize, { vendorId: '', model: '' })
-  assert.equal(s2.getItem(MEMORY_MODELS_KEY + '.corrupt-backup'), '[]')
-  writeMemoryModels({ organize: { vendorId: 'v', model: 'flash' }, embed: { vendorId: '', model: '' } }, '', s2)
-  assert.equal(readMemoryModels('', s2).organize.model, 'flash')
 
   const key = vectorConfigKey('yan')
   const s3 = memStorage({ [key]: '[]' })
@@ -144,7 +137,6 @@ test('残留 journal：skills/草稿/主题包/备份索引写路径全禁写明
   const s = memStorage({ [RESTORE_JOURNAL_KEY]: journalEntry })
   assert.throws(() => saveSkills('yan', [{ id: '1', name: 'a', instructions: 'b' }], s), /恢复未完成/)
   assert.throws(() => savePendingSends(s, {}), /恢复未完成/)
-  assert.throws(() => writeMemoryModels({ organize: { vendorId: 'v', model: 'm' } }, '', s), /恢复未完成/)
   assert.throws(() => writeVectorConfig('yan', { enabled: true }, s), /恢复未完成/)
   assert.throws(() => saveThemePacks([], s), /恢复未完成/)
   assert.equal(writeBundleIndex(s, []), false)

@@ -1,10 +1,13 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
+import {useFailureNotice} from './useFailureNotice'
 import {fetchVendorBalance,vendorBalanceConfig} from './relayMonitor.mjs'
-import {readMediaUsage,usageCallRows,MEDIA_USAGE_CHANGED} from './usageLedger.mjs'
+import {readMediaUsageState,ledgerCallRows,readLegacyRelayRecords,USAGE_KIND_LABEL,MEDIA_USAGE_CHANGED} from './usageLedger.mjs'
+import {loadLedgerPricing} from './ledgerPricing.mjs'
+import {localAgentUsageMessages} from './localAgentRuns.mjs'
 import {
   groupLedgerSites,readRelayLedger,writeRelayLedger,ledgerSiteConfig,withLedgerSiteConfig,
   applyQueryResult,manualBalanceResult,mergeSiteBalances,summarizeLedgerCosts,filterLedgerCalls,
-  fetchPanelAccount,fetchSiteLogs,isLowBalance,relayLedgerFailureText,
+  fetchPanelAccount,fetchSiteLogs,isLowBalance,relayLedgerFailureText,applyLedgerEstimates,
   type LedgerSite,type MergedSiteBalances,type SiteLogRow,type LedgerMethod,
 } from './relayLedger.mjs'
 import {normalizeVendors,type Vendor} from './vendors.mjs'
@@ -13,6 +16,7 @@ import {openInAppBrowser} from './openWebPage.mjs'
 import {IconLedger,IconRefresh,QjChevron} from './icons'
 import {PaperPanel} from './WindowHome'
 import {SoftSelect} from './SoftSelect'
+import {DateSelect} from './DateSelect'
 import {MaskedInput} from './MaskedInput'
 import './RelayBalanceWidget.css'
 import {PhoneObjectIcon} from './PhoneObjectIcon'
@@ -31,11 +35,11 @@ const SOURCE_LABEL:Record<string,string>={account:'账户余额',token:'Key 额�
 const METHOD_LABEL:Record<LedgerMethod,string>={key:'模型 Key 查询',panel:'面板令牌查询',manual:'手动记录'}
 const LOG_CATEGORY_LABEL:Record<string,string>={consume:'消费',topup:'充值',refund:'退款',error:'错误',manage:'管理',system:'系统',unknown:'未提供类型'}
 
-function readVendors():Vendor[]{
+function readVendors():{vendors:Vendor[];error:string}{
   try{
     const raw=localStorage.getItem(VENDORS_KEY)
-    return raw?normalizeVendors(JSON.parse(raw)):[]
-  }catch{return []}
+    return {vendors:raw?normalizeVendors(JSON.parse(raw)):[],error:''}
+  }catch{return {vendors:[],error:'供应商配置读不出来，账本暂时关联不到站点（不是没有调用）。'}}
 }
 const money=(currency:string,value:number)=>currency+value.toFixed(2)
 const timeOf=(iso?:string|null)=>iso?new Date(iso).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''
@@ -43,12 +47,13 @@ const numOr=(v:number|null|undefined)=>v===null||v===undefined?'未提供':Strin
 
 type SiteLogsState={rows:SiteLogRow[];total:number;page:number;pages:number;busy?:boolean;error?:string}
 
-export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;assistants?:{id:string;name:string}[]}){
+export function RelayBalanceWidget({dock=false,assistants=[],conversationsByAssistant={}}:{dock?:boolean;assistants?:{id:string;name:string}[];conversationsByAssistant?:Record<string,unknown[]>}){
   const [revision,setRevision]=useState(0)
   const [open,setOpen]=useState(false)
   const [vendors,setVendors]=useState<Vendor[]>([])
+  const [vendorsError,setVendorsError]=useState('')
   const [ledger,setLedger]=useState(()=>readRelayLedger(localStorage))
-  const [writeError,setWriteError]=useState('')
+  const [writeError,setWriteError]=useFailureNotice('中转账本')
   const [merged,setMerged]=useState<Record<string,MergedSiteBalances>>({})
   const [busyIds,setBusyIds]=useState<Set<string>>(new Set())
   const [expandedId,setExpandedId]=useState('')
@@ -72,18 +77,47 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
     }
   },[])
 
-  const records=useMemo(()=>{
+  // 关闭时不读全表不算（修42）；打开才三源合并（并17）：聊天消息
+  // usage + media + agent 运行 + 旧中转记录，按 id 去重，估算按
+  // 唯一价格源/供应商估算单价算，未知明说未提供。
+  const recordsState=useMemo(()=>{
+    if(!open)return {rows:[],error:''}
     try{
-      const mediaByAssistant=Object.fromEntries(assistants.map(a=>[a.id,readMediaUsage(localStorage,a.id)]))
-      return usageCallRows(mediaByAssistant,vendors)
-    }catch{return []}
+      const mediaByAssistant:Record<string,unknown[]>={}
+      const agentByAssistant:Record<string,{usage?:unknown;runId?:string}[]>={}
+      const errors:string[]=[]
+      for(const a of assistants){
+        const media=readMediaUsageState(localStorage,a.id)
+        mediaByAssistant[a.id]=media.rows
+        if(media.corrupt)errors.push(a.name+' 的媒体用量记录损坏，原文已保留，该部分暂时看不到。')
+        try{agentByAssistant[a.id]=localAgentUsageMessages(a.id)}catch{agentByAssistant[a.id]=[]}
+      }
+      const legacy=readLegacyRelayRecords(localStorage)
+      if(legacy.corrupt)errors.push('旧中转记录损坏，原文已保留，旧账户变化暂时看不到。')
+      const rows=ledgerCallRows({conversationsByAssistant,mediaByAssistant,agentByAssistant,legacyRecords:legacy.rows,vendors})
+      const {pricing}=loadLedgerPricing(localStorage)
+      return {rows:applyLedgerEstimates(rows,{pricing,vendors}),error:errors.join(' ')}
+    }catch(error){
+      return {rows:[],error:'本地调用记录读不出来（不是没有调用）：'+(error instanceof Error?error.message:String(error))}
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[revision,open,vendors,assistants])
-  const sites=useMemo(()=>groupLedgerSites(vendors,records),[vendors,records])
-  const hasLow=sites.some(site=>{
-    const config=ledgerSiteConfig(ledger,site.id)
-    return isLowBalance(config.lastSuccess?.remaining,config.lowThreshold??5)
-  })
+  },[revision,open,vendors,assistants,conversationsByAssistant])
+  const records=recordsState.rows
+  const sites=useMemo(()=>open?groupLedgerSites(vendors,records):[],[open,vendors,records])
+  // 归属只算一次（并19）：统计与列表共用 site.recordIds。
+  const recordsBySite=useMemo(()=>{
+    const byId=new Map(records.map(row=>[row.id,row]))
+    return new Map(sites.map(site=>[site.id,site.recordIds.map(id=>byId.get(id)).filter(Boolean)]))
+  },[sites,records])
+  // 低余额只认设了阈值、账户/手动来源、且不是查询失败后的旧值（修41）。
+  const siteLow=(siteId:string,shown:{remaining:number;source?:string;stale?:boolean}|null)=>{
+    if(!shown||shown.stale)return false
+    if(!['account','manual','billing'].includes(shown.source||''))return false
+    return isLowBalance(shown.remaining,ledgerSiteConfig(ledger,siteId).lowThreshold)
+  }
+  const hasLow=Object.entries(ledger.sites||{}).some(([siteId,config])=>
+    !config.lastError&&siteLow(siteId,config.lastSuccess?{remaining:config.lastSuccess.remaining,source:config.lastSuccess.source}:null))
+  const siteBalanceAllowed=(site:LedgerSite)=>site.vendors.some(v=>v.balanceEnabled)
 
   const saveConfig=useCallback((siteId:string,patch:Parameters<typeof withLedgerSiteConfig>[2])=>{
     setLedger(prev=>{
@@ -102,6 +136,9 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
   const querySite=useCallback(async(site:LedgerSite,ledgerNow=ledger)=>{
     if(site.kind!=='relay'||querying.current.has(site.id))return
     const config=ledgerSiteConfig(ledgerNow,site.id)
+    // 余额开关真闸（修41）：供应商里关了「允许中转账本查这家余额」，
+    // 这里就不发请求（手动填的不发请求，不受影响）。
+    if(config.method!=='manual'&&!site.vendors.some(v=>v.balanceEnabled))return
     querying.current.add(site.id)
     setBusyIds(prev=>new Set(prev).add(site.id))
     try{
@@ -110,13 +147,15 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
         const manual=manualBalanceResult(config)
         inputs=manual?[manual]:[{ok:false,reason:'parse'}]
       }else if(config.method==='panel'){
-        const vendor=vendors.find(v=>site.vendorIds.includes(v.id))
+        const allowedIds=site.vendors.filter(v=>v.balanceEnabled).map(v=>v.vendorId)
+        const vendor=vendors.find(v=>allowedIds.includes(v.id))
         const result=vendor
           ?await fetchPanelAccount({vendor,panelToken:config.panelToken,panelUserId:config.panelUserId,fetchImpl:directModelFetch as any,timeoutMs:6000})
           :{ok:false as const,reason:'no-panel' as const}
         inputs=[result]
       }else{
-        inputs=await Promise.all(site.keys.map(async key=>{
+        const allowedIds=new Set(site.vendors.filter(v=>v.balanceEnabled).map(v=>v.vendorId))
+        inputs=await Promise.all(site.keys.filter(key=>allowedIds.has(key.vendorId)).map(async key=>{
           const vendor=vendors.find(v=>v.id===key.vendorId)
           if(!vendor)return {ok:false,reason:'no-key',vendorId:key.vendorId,keyId:key.keyId}
           const result=await fetchVendorBalance({vendor,key:key.keyForQuery,fetchImpl:directModelFetch as any,timeoutMs:6000,probe:true,force:true})
@@ -147,11 +186,11 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
   },[ledger,vendors])
 
   const refreshAll=useCallback(async()=>{
-    const fresh=readVendors()
-    setVendors(fresh)
+    const {vendors:fresh,error}=readVendors()
+    setVendors(fresh);setVendorsError(error)
     const freshLedger=readRelayLedger(localStorage)
     setLedger(freshLedger)
-    const list=groupLedgerSites(fresh,records).filter(site=>site.kind==='relay'&&!site.recordOnly)
+    const list=groupLedgerSites(fresh,records).filter(site=>site.kind==='relay'&&!site.recordOnly&&(ledgerSiteConfig(freshLedger,site.id).method==='manual'||site.vendors.some(v=>v.balanceEnabled)))
     await Promise.all(list.map(site=>querySite(site,freshLedger)))
   },[querySite,records])
 
@@ -165,7 +204,13 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
     logSeq.current.set(site.id,seq)
     const isCurrent=()=>logSeq.current.get(site.id)===seq
     const config=ledgerSiteConfig(ledger,site.id)
-    const vendor=vendors.find(v=>site.vendorIds.includes(v.id))
+    const allowedIds=site.vendors.filter(v=>v.balanceEnabled).map(v=>v.vendorId)
+    const vendor=vendors.find(v=>allowedIds.includes(v.id))
+    if(!allowedIds.length){
+      if(isCurrent())setSiteLogs(prev=>({...prev,[site.id]:{rows:[],total:0,page:1,pages:1,
+        error:'这家的余额查询已关闭（在模型管理供应商配置里开），站点账单不查；「栖间调用」本地记录照常可看。'}}))
+      return
+    }
     if(!vendor||!config.panelToken||!config.panelUserId){
       if(isCurrent())setSiteLogs(prev=>({...prev,[site.id]:{rows:[],total:0,page:1,pages:1,
         error:'站点账单要面板访问令牌＋用户 ID 才能读（在下面配置里填）；没填也能看「栖间调用」本地记录。'}}))
@@ -199,9 +244,9 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
   const renderDetail=(site:LedgerSite)=>{
     const config=ledgerSiteConfig(ledger,site.id)
     const result=merged[site.id]
-    const siteRecords=records.filter(row=>site.vendorIds.includes(row.vendorId)||(site.host&&row.site===site.host))
+    const siteRecords=recordsBySite.get(site.id)||[]
     const costs=summarizeLedgerCosts(siteRecords)
-    const local=filterLedgerCalls(records,{vendorIds:site.vendorIds,assistantId:assistantFilter||undefined,
+    const local=filterLedgerCalls(records,{recordIds:site.recordIds,assistantId:assistantFilter||undefined,
       model:modelFilter||undefined,from:fromDate||undefined,to:toDate||undefined,page:localPage,pageSize:10})
     const logs=siteLogs[site.id]
     return <div className="relay-ledger-detail">
@@ -214,10 +259,10 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
       <div className="relay-ledger-stats">
         {costs.currencies.length===0?<span>本地暂无调用记录</span>:costs.currencies.map(c=><div key={c.currency} className="relay-ledger-stat-row">
           <span>{c.currency||'未提供币种'}</span>
-          <span>今日 估算 {money(c.currency,c.today.estimateCost)}{c.today.accountChangeCalls>0?' · 账户变化 '+money(c.currency,c.today.accountChange):''}</span>
-          <span>近七天 估算 {money(c.currency,c.last7Days.estimateCost)}{c.last7Days.accountChangeCalls>0?' · 账户变化 '+money(c.currency,c.last7Days.accountChange):''}</span>
-          <span>本月 估算 {money(c.currency,c.month.estimateCost)}{c.month.accountChangeCalls>0?' · 账户变化 '+money(c.currency,c.month.accountChange):''}</span>
-          <span>调用 {c.month.calls} 次（本月）</span>
+          <span>今日 {c.today.estimateCalls>0?'估算 '+money(c.currency,c.today.estimateCost):'估算未提供'}{c.today.unknownCalls>0?'（'+c.today.unknownCalls+' 条未知）':''}{c.today.accountChangeCalls>0?' · 账户变化 '+money(c.currency,c.today.accountChange):''}</span>
+          <span>近七天 {c.last7Days.estimateCalls>0?'估算 '+money(c.currency,c.last7Days.estimateCost):'估算未提供'}{c.last7Days.unknownCalls>0?'（'+c.last7Days.unknownCalls+' 条未知）':''}{c.last7Days.accountChangeCalls>0?' · 账户变化 '+money(c.currency,c.last7Days.accountChange):''}</span>
+          <span>本月 {c.month.estimateCalls>0?'估算 '+money(c.currency,c.month.estimateCost):'估算未提供'}{c.month.unknownCalls>0?'（'+c.month.unknownCalls+' 条未知）':''}{c.month.accountChangeCalls>0?' · 账户变化 '+money(c.currency,c.month.accountChange):''}</span>
+          <span>调用 {c.month.calls} 次（本月）{c.month.subscriptionCalls>0?' · 订阅 '+c.month.subscriptionCalls+' 次只计 Token':''}</span>
         </div>)}
       </div>
       <div className="relay-ledger-filters">
@@ -225,8 +270,8 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
           options={[{value:'',label:'全部助手'},...assistants.map(a=>({value:a.id,label:a.name}))]}/>
         <input aria-label="按模型筛选" placeholder="模型" value={modelFilter}
           onChange={e=>{setModelFilter(e.target.value);setLocalPage(1)}}/>
-        <input aria-label="开始日期" type="date" value={fromDate} onChange={e=>{setFromDate(e.target.value);setLocalPage(1)}}/>
-        <input aria-label="结束日期" type="date" value={toDate} onChange={e=>{setToDate(e.target.value);setLocalPage(1)}}/>
+        <DateSelect label="开始日期" value={fromDate} onChange={v=>{setFromDate(v);setLocalPage(1)}}/>
+        <DateSelect label="结束日期" value={toDate} onChange={v=>{setToDate(v);setLocalPage(1)}}/>
       </div>
       <div className="relay-ledger-tabs" role="tablist" aria-label="使用记录">
         <button type="button" role="tab" aria-selected={tab==='site'}
@@ -258,12 +303,13 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
         {local.rows.map(row=><div className="relay-balance-log" key={row.id}>
           <small>{timeOf(row.at)}</small>
           <span>{assistantName(row.assistantId)}</span>
-          <span className="relay-balance-log-model">{row.model||'未提供'}{row.kind==='image'?' · 生图':''}</span>
-          <span>入 {numOr(row.promptTokens)} / 出 {numOr(row.completionTokens)} / 缓存 {numOr(row.cacheTokens)}</span>
+          <span className="relay-balance-log-model">{row.model||'未提供'} · {USAGE_KIND_LABEL[row.kind||'chat']||row.kind}{row.trigger?' · '+row.trigger:''}{row.trial?' · 试测':''}</span>
+          <span>入 {numOr(row.promptTokens)} / 出 {numOr(row.completionTokens)} / 缓存 {numOr(row.cacheTokens)}{row.estimatedTokens?' · 估算 '+row.estimatedTokens+' Token':''}</span>
           <span className={row.ok===false?'is-failed':''}>{row.ok===true?'成功':row.ok===false?'失败'+(row.status?' HTTP '+row.status:''):'已记录'}</span>
           <span>{row.cost!==null?money(row.currency,row.cost)+'（估算）'
             :row.balanceChange!==null&&row.balanceChange!==undefined?'账户变化 '+money(row.currency,row.balanceChange)
-            :'未提供'}</span>
+            :row.subscription||row.sourceType==='credits'?'订阅/额度 · 只计 Token'
+            :'未提供（未设价或用量未上报）'}</span>
         </div>)}
         {local.pages>1&&<div className="relay-ledger-pager">
           <button type="button" disabled={local.page<=1} onClick={()=>setLocalPage(local.page-1)}>上一页</button>
@@ -293,7 +339,7 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
           </div>}
           <div className="relay-ledger-pair">
             <label>低余额提醒（≤）<input aria-label="低余额阈值" type="number" step="any"
-              value={config.lowThreshold??''} placeholder="默认 5"
+              value={config.lowThreshold??''} placeholder="未填不提醒"
               onChange={e=>saveConfig(site.id,{lowThreshold:e.target.value===''?null:Number(e.target.value)})}/></label>
             <label className="relay-ledger-check"><input type="checkbox" checked={config.mergeConfirmed}
               onChange={e=>saveConfig(site.id,{mergeConfirmed:e.target.checked})}/>多 Key 同一账户，合并余额</label>
@@ -319,13 +365,17 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
     const config=ledgerSiteConfig(ledger,site.id)
     const result=merged[site.id]
     const busy=busyIds.has(site.id)
-    const shown=result&&result.remaining!==null
+    // 手动余额改完立即显示（修41），标手动记录，不等刷新。
+    const shown=config.method==='manual'&&config.manualBalance!==null&&config.manualBalance!==undefined
+      ?{remaining:config.manualBalance,currency:config.manualCurrency,source:'manual',stale:false}
+      :result&&result.remaining!==null
       ?{remaining:result.remaining,currency:result.currency||config.manualCurrency,source:result.balances[0]?.source,stale:false}
       :config.lastSuccess
-        ?{remaining:config.lastSuccess.remaining,currency:config.lastSuccess.currency,source:config.lastSuccess.source,stale:!!result}
+        ?{remaining:config.lastSuccess.remaining,currency:config.lastSuccess.currency,source:config.lastSuccess.source,stale:!!result||!!config.lastError}
         :null
-    const low=shown!==null&&isLowBalance(shown.remaining,config.lowThreshold??5)
-    const siteRecords=records.filter(row=>site.vendorIds.includes(row.vendorId)||(site.host&&row.site===site.host))
+    const low=siteLow(site.id,shown)
+    const balanceOff=site.kind==='relay'&&config.method!=='manual'&&!siteBalanceAllowed(site)
+    const siteRecords=recordsBySite.get(site.id)||[]
     const today=summarizeLedgerCosts(siteRecords).currencies
     const expanded=expandedId===site.id
     return <div className="relay-balance-row-wrap" key={site.id}>
@@ -344,13 +394,15 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
           ?<span className="relay-balance-unknown">在模型管理看额度</span>
           :busy&&!shown
             ?<span className="relay-balance-unknown">查询中…</span>
-            :shown
+            :balanceOff
+              ?<span className="relay-balance-unknown">已关闭余额查询</span>
+              :shown
               ?<span className={'relay-balance-amount'+(low?' is-low':'')+(shown.stale?' is-stale':'')}>
-                <small>{shown.currency}</small>{shown.remaining.toFixed(2)}</span>
+                <small>{shown.currency}</small>{shown.remaining.toFixed(2)}{shown.stale?'（上次）':''}</span>
               :<span className="relay-balance-unknown">{result&&result.unlimitedTokenCount>0?'Key 不限额，账户未查到':'余额未查到'}</span>}
         <span className="relay-balance-today">
           {today.length===0?<span>今日无调用</span>:today.map(c=><span key={c.currency}>
-            今日调用 {c.today.calls} 次{c.today.estimateCalls>0?' · '+money(c.currency,c.today.estimateCost)+' 估':''}</span>)}
+            今日调用 {c.today.calls} 次{c.today.estimateCalls>0?' · '+money(c.currency,c.today.estimateCost)+' 估':c.today.unknownCalls>0?' · 估算未提供（'+c.today.unknownCalls+' 条未知）':''}</span>)}
           <span>{busy?'查询中':config.lastError&&result?'查询失败，已保留上次':config.lastSuccess?timeOf(config.lastSuccess.at)+' 更新':METHOD_LABEL[config.method]}</span>
         </span>
         {site.kind==='relay'&&<button type="button" className="relay-balance-refresh" data-icon-action aria-label={'刷新 '+site.name}
@@ -363,12 +415,12 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
   const entry=dock
     ?<button type="button" className="phone-app-icon relay-balance-entry"
         aria-label={'中转账本'+(hasLow?'（有低余额）':'')} title="中转账本"
-        onClick={()=>{setVendors(readVendors());setOpen(true)}}>
+        onClick={()=>{const read=readVendors();setVendors(read.vendors);setVendorsError(read.error);setOpen(true)}}>
         <PhoneObjectIcon kind="ledger"><IconLedger size={24}/></PhoneObjectIcon>{hasLow&&<i className="relay-balance-dot" aria-hidden="true"/>}
       </button>
     :<button type="button" className="mini-public-app relay-balance-entry"
         aria-label={'中转账本'+(hasLow?'（有低余额）':'')}
-        onClick={()=>{setVendors(readVendors());setOpen(true)}}>
+        onClick={()=>{const read=readVendors();setVendors(read.vendors);setVendorsError(read.error);setOpen(true)}}>
         <span className="mini-public-app-icon" aria-hidden="true"><IconLedger size={22}/></span>
         <span className="mini-public-app-name">中转账本</span>
         {hasLow&&<i className="relay-balance-dot" aria-hidden="true"/>}
@@ -386,9 +438,11 @@ export function RelayBalanceWidget({dock=false,assistants=[]}:{dock?:boolean;ass
           </button>
         </div>
         {ledger.corrupt&&<p className="relay-balance-reason" role="alert">账本配置数据损坏，原文已保留备份，暂停写入以免覆盖。</p>}
+        {vendorsError&&<p className="relay-balance-reason" role="alert">{vendorsError}</p>}
+        {recordsState.error&&<p className="relay-balance-reason" role="alert">{recordsState.error}</p>}
         {writeError&&<p className="relay-balance-reason" role="alert">{writeError}</p>}
         {sites.length===0
-          ?<p className="relay-balance-empty">还没有可查的中转站。在「模型管理 → 供应商」里给中转站填好 Key 后，这里会自动关联并查每家的余额。</p>
+          ?<p className="relay-balance-empty">{vendorsError||recordsState.error?'数据读不出来，暂时列不出站点（见上方提示）。':'还没有可查的中转站。在「模型管理 → 供应商」里给中转站填好 Key 后，这里会自动关联并查每家的余额。'}</p>
           :sites.map(renderSite)}
       </div>
     </PaperPanel>}

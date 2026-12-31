@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
 import { stripInlineAttachmentPreviews, saveLargeChats, currentLargeChats, noteActiveConversationIds, readChatStorage, CHAT_STORE_MARKER, CHAT_ACTIVE } from '../src/largeChatStore.mjs'
 import { shouldBackupBeforeApply } from '../src/cloudRecovery.mjs'
-import { collectLocalMemoryMaterial } from '../src/memoryLocalOrganize.mjs'
 
 test('stripInlineAttachmentPreviews 只剥有 assetId 的 data: 预览', () => {
   const convs = { a: [{ id: 'c1', messages: [
@@ -26,16 +25,6 @@ test('shouldBackupBeforeApply 廉价比较语义不变', () => {
   assert.equal(shouldBackupBeforeApply(local, same), false)
   assert.equal(shouldBackupBeforeApply(local, diff), true)
   assert.equal(shouldBackupBeforeApply(local, { a: [] }), true)
-})
-
-test('collectLocalMemoryMaterial 按 since 只收增量', () => {
-  const convs = [{ id: 'c1', messages: [
-    { id: 'm1', role: 'user', content: '旧', at: '2026-12-01T00:00:00Z' },
-    { id: 'm2', role: 'user', content: '新', at: '2026-12-10T00:00:00Z' },
-    { id: 'm3', role: 'user', content: '无时间' },
-  ] }]
-  assert.deepEqual(collectLocalMemoryMaterial(convs, '2026-12-05T00:00:00Z').map(m => m.id), ['m2'])
-  assert.equal(collectLocalMemoryMaterial(convs).length, 3)
 })
 
 test('saveLargeChats 并发保存合并为最新一份', async () => {

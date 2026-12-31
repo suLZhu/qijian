@@ -5,9 +5,11 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {localHandle} from '/src/localBackend.mjs'
+import {currentLargeChats} from '/src/largeChatStore.mjs'
 import {saveChatDisplay} from '/src/chatDisplayPrefs.mjs'
 import {restoreToolCalls,reportToolCallStart,reportToolCallEnd} from '/src/toolCalls.ts'
 import {loadDiagLogs} from '/src/requestDiag.mjs'
+import {MEMORY_TOOLS} from '/src/memoryCore.mjs'
 const q=s=>document.querySelector(s), A='assistant-yanweixi',B='assistant-yanshuo',active='mcp-chat'
 const root=createRoot(q('#app')),oldFetch=window.fetch
 const mode=new URLSearchParams(location.search).get('protocol')||'direct'
@@ -15,7 +17,7 @@ const providerBase=location.origin+'/mcp-mount-provider-fixture',endpoint=provid
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
 const until=async (fn,why)=>{for(let i=0;i<160;i++){const x=fn();if(x)return x;await wait(30)}throw Error(why)}
 const check=(v,why)=>{if(!v)throw Error(why)}
-const saved=()=>JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')[A]?.find(c=>c.id===active)?.messages||[]
+const saved=()=>(currentLargeChats()?.conversations||JSON.parse(localStorage.getItem('ai-home.conversations')||'{}'))[A]?.find(c=>c.id===active)?.messages||[]
 const bind=(person,connectionIds)=>localHandle('/api/mcp/bindings',{method:'PUT',body:JSON.stringify({person,connectionIds})})
 const services=['one','peer','slow']
 const host='https://mcp-mount-tools.fixture.invalid/'
@@ -55,10 +57,9 @@ try{
   if(traceMode==='adaptive'){
    const last=body.messages.at(-1)
    const payload=last.role==='tool'?JSON.parse(last.content):null
-   const name=body.tools?.find(tool=>tool.function.name.endsWith('one_read_fixture'))?.function.name
    const propose=(name,id,args)=>({tool_calls:[{index:0,id,type:'function',function:{name,arguments:JSON.stringify(args)}}]})
    const delta=last.role!=='tool'?propose('qijian_tool_lookup','adaptive-lookup',{query:'one_read_fixture'})
-    :payload.loaded?propose(name,'adaptive-read',{}):{content:'按需查到了结果。'}
+    :payload.loaded?propose('qijian_tool_execute','adaptive-read',{name:payload.loaded[0].name,schemaVersion:payload.loaded[0].schemaVersion,arguments:{}}):{content:'按需查到了结果。'}
    return new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n')
   }
   if(traceMode){
@@ -78,7 +79,7 @@ try{
  check((await bind(A,[one,slow])).ok&&(await bind(B,[peer])).ok,'无法保存测试绑定')
  const timestamp=new Date().toISOString()
  const direct={id:'mcp',name:'测试',endpoint,apiProtocol:'openai',keys:[{id:'key',value:'test-local-only'}],models:[{id:'mock-chat',selected:true}]}
- const nodes=['first','second'].map(id=>({id,name:'测试 '+id,endpoint:providerBase+'/'+id+'/v1',apiProtocol:'openai',keys:[{id:id+'-key',value:'test-'+id}]}))
+ const nodes=['first','second'].map(id=>({id,name:'测试 '+id,endpoint:providerBase+'/'+id+'/v1',apiProtocol:'openai',keys:[{id:id+'-key',value:'test-'+id}],models:[{id:'physical-'+id,selected:true}]}))
  const aggregateSeed=mode==='aggregate'?{routeState:{routes:[],active:{[A]:'logical'},fixed:{},aggregate:{[A]:'group'},aggregates:[
   {id:'group',name:'测试聚合',logicalIds:['logical'],cooldownMs:180000,nodes:nodes.map(node=>({id:node.id,vendorId:node.id,keyId:node.keys[0].id,models:{logical:'physical-'+node.id}}))}
  ]}}:{}
@@ -115,7 +116,8 @@ try{
  check(!JSON.stringify(normal.body).includes('fake-secret'),'凭据不应进入模型请求')
  const beforePrivate=probes.length
  const privateTurn=await send('我想和你聊聊亲密话题，也想回忆栖间。')
- check(tools(privateTurn.body).length===0&&probes.length===beforePrivate,'私密请求泄漏 MCP 或其他外部工具')
+ check(tools(privateTurn.body).every(name=>MEMORY_TOOLS.some(m=>m.name===name))&&probes.length===beforePrivate,'私密请求泄漏 MCP 或其他外部工具: '+tools(privateTurn.body).join(','))
+ check(saved().find(row=>row.content==='我想和你聊聊亲密话题，也想回忆栖间。')?.privacyLevel==='L3_intimate','连续发送气泡漏标私密，后续历史可能泄露')
  check(privateTurn.note.includes('本轮权限'),'私密请求无明确权限诊断')
  await bind(A,[one])
  saveChatDisplay({toolsEnabled:false,timeEnabled:false})
@@ -162,14 +164,14 @@ try{
  check(replyNode.querySelector('.qj-message-tool-trace'),'工具调用应默认显示，不再有开关')
  traceMode='regenerate'
  replyNode.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
- ;(await until(()=>q('[aria-label="重新生成"]'),'没有重新生成入口')).click()
+ ;(await until(()=>q('[aria-label="重生成"]'),'没有重新生成入口')).click()
  await until(()=>saved().at(-1)?.content==='已重新生成，这次没用工具。'&&!q('[aria-label="停止生成"]'),'重新生成未完成')
  check(!q('.qj-message-tool-trace')&&saved().at(-1)?.id===reply.id,'重发复用了上次工具记录，或新增了回复 trace='+!!q('.qj-message-tool-trace')+' id='+saved().at(-1)?.id+' want='+reply.id)
  if(mode==='direct'){
   traceMode=''
   saveChatDisplay({toolsEnabled:true,toolMountMode:'adaptive',timeEnabled:false})
   const idle=await send('晚安，睡个好觉')
-  check(JSON.stringify(tools(idle.body).sort())===JSON.stringify(['qijian_capabilities','qijian_tool_lookup'])&&mcp(idle.body).length===0,'纯闲聊应只带极简核心（能力清单+查找），不带隐藏工具/MCP 完整定义：'+tools(idle.body).join(','))
+  check(['qijian_capabilities','qijian_tool_lookup','qijian_tool_describe','qijian_tool_execute'].every(n=>tools(idle.body).includes(n))&&mcp(idle.body).length===0,'纯闲聊应只带极简核心（能力清单+查找），不带隐藏工具/MCP 完整定义：'+tools(idle.body).join(','))
   const marker=captures.length
   traceMode='adaptive';finishMock=null
   const composer=q('.qj-compose-input')
@@ -178,13 +180,14 @@ try{
   ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'不能发起按需查找')).click()
   const afterLookup=await until(()=>captures[marker+1],'查找后没有重新挂载')
   check(mcp(captures[marker]).length===0,'按需查找之前提前发送了工具')
-  check(mcp(afterLookup).length===1&&mcp(afterLookup)[0].endsWith('one_read_fixture'),'查找没有准确挂载第二页工具')
+  const found=JSON.parse(afterLookup.messages.find(m=>m.tool_call_id==='adaptive-lookup').content)
+  check(found.complete&&found.loaded[0]?.name.endsWith('one_read_fixture')&&JSON.stringify(afterLookup.tools)===JSON.stringify(captures[marker].tools),'查找没有准确读到第二页工具，或改变了工具前缀')
   check(!tools(afterLookup).some(n=>n.includes('game_')),'无关工具跟着查找被挂载')
   ;(await until(()=>finishMock,'按需工具未走到执行入口'))()
   await until(()=>saved().at(-1)?.content==='按需查到了结果。','按需查找未完成回复')
   const bytes=body=>new TextEncoder().encode(JSON.stringify(body.tools??[])).length
   q('#result').setAttribute('data-tool-bytes',JSON.stringify({full:bytes(normal.body),idle:bytes(idle.body),selected:bytes(afterLookup)}))
-  deniedAlias=mcp(afterLookup)[0]
+  deniedAlias=found.loaded[0].name
   check((await localHandle('/api/agent/policies',{method:'PUT',body:JSON.stringify({person:A,tool:'one_read_fixture',mode:'deny'})})).ok,'未保存禁用权限')
   traceMode='denied'
   saveChatDisplay({toolsEnabled:true,toolMountMode:'full',timeEnabled:false})

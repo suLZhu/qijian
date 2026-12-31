@@ -17,7 +17,7 @@ import {
 import {
   createChatStreamEndTracker, runWithPipelineTimeout,
 } from '../src/chatSendState.mjs'
-import { synthesizeSpeech } from '../src/speechProtocol.mjs'
+import { synthesizeConfiguredSpeech } from '../src/speechProtocol.mjs'
 
 const mem = (seed = {}) => {
   const m = new Map(Object.entries(seed))
@@ -133,16 +133,16 @@ test('P2-5 指纹缓存常驻上限 16MB 且淘汰最旧', async () => {
 
 test('P2-5 localCollectStamp 异步分片：大值 yield、值稳定、改一字检出', async () => {
   const big = 'x'.repeat(1024 * 1024)
-  const storage = mem({ 'ai-home.theme': big })
+  const storage = mem({ 'ai-home.conversations': big })
   __resetFingerprintHashStatsForTests()
   const first = await localCollectStamp(storage)
   assert.ok(first)
   assert.ok(fingerprintHashStats().yields > 0, '回退戳大值必须分片 yield，不同步扫完')
   // 与旧同步口径同值：单键 parts 拼接后 fnv。
-  const part = 'ai-home.theme:' + big.length + ':' + hashTextSync(big).toString(36)
+  const part = 'ai-home.conversations:' + big.length + ':' + hashTextSync(big).toString(36)
   assert.equal(first, hashTextSync(part).toString(36) + ':1', '戳值与同步版逐字一致')
   assert.equal(await localCollectStamp(storage), first)
-  storage.setItem('ai-home.theme', big.slice(0, 5000) + 'y' + big.slice(5001))
+  storage.setItem('ai-home.conversations', big.slice(0, 5000) + 'y' + big.slice(5001))
   assert.notEqual(await localCollectStamp(storage), first)
 })
 
@@ -169,8 +169,8 @@ test('P2-6a 增量字符上限：正文/工具参数都计数，超限 capped �
   }), true, '超上限应立即结束本轮流')
   assert.equal(tracker.capped, true)
   assert.ok(tracker.deltaChars > 100)
-  const source = app()
-  assert.match(source, /streamEnd\.capped/, 'App 必须把 capped 明示为未完成，不冒充完整回复')
+  const source = readFileSync(new URL('../src/chatStream.mjs', import.meta.url), 'utf8')
+  assert.match(source, /streamEnd\.capped/, '共用解析器必须把 capped 明示为未完成，不冒充完整回复')
   assert.match(source, /buffer\.length>STREAM_MAX_DELTA_CHARS/, '单行无换行无限涨同样封顶')
 })
 
@@ -247,10 +247,10 @@ test('P2-6c 管线正常完成与调用方主动停止语义不变', async () =>
 
 test('P2-6c 语音合成接口挂死按时超时，不吊住 busy', async () => {
   const vendor = { id: 'v1', name: 'V', endpoint: 'https://example.invalid/v1', keys: [{ value: 'k', enabled: true }] }
-  const config = { model: 'tts-1', voice: 'alloy', path: 'audio/speech' }
+  const config = { provider:'compatible', source:'vendor', vendor:'v1', model: 'tts-1', voice: 'alloy', path: 'audio/speech' }
   let fetchSignal
   await assert.rejects(
-    synthesizeSpeech({ vendor, config, text: '你好', timeoutMs: 60,
+    synthesizeConfiguredSpeech({ vendors:[vendor], settings:config, text: '你好', timeoutMs: 60,
       fetchImpl: (url, init) => { fetchSignal = init?.signal; return new Promise(() => {}) } }),
     /语音合成超时/,
   )

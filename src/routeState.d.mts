@@ -20,11 +20,6 @@ export declare function activeLogicalId(state: unknown, person: string, fallback
 export declare function fixedRouteId(state: unknown, person: string): string
 export declare function selectLogicalModel(state: RouteState, person: string, logicalId: string): RouteState
 export declare function setFixedRoute(state: RouteState, person: string, routeId: string): RouteState
-export declare function addRoute(state: RouteState, logicalId: string, patch?: Partial<ModelRoute>, id?: string): RouteState
-export declare function updateRoute(state: RouteState, routeId: string, patch: Partial<ModelRoute>): RouteState
-export declare function removeRoute(state: RouteState, routeId: string): RouteState
-export declare function primaryRoute(state: RouteState, logicalId: string, routeId: string): RouteState
-export declare function exportRouteState(state: RouteState): Omit<RouteState, 'routes'> & { routes: Partial<ModelRoute>[] }
 
 export const MAX_AGGREGATE_GROUPS:number
 export const MAX_AGGREGATE_NODES:number
@@ -39,3 +34,4 @@ export function selectAggregateModel(state:RouteState,person:string,id:string,lo
 
 export function selectDirectModel(state:RouteState,person:string):RouteState
 export function isDirectModel(state:unknown,person:string):boolean
+export function migrateLegacyRoutes(state: RouteState, vendors: import('./vendors.mjs').Vendor[], makeId?: () => string, subscriptions?: unknown[]): {state: RouteState; vendors: import('./vendors.mjs').Vendor[]; migrated: number; groups: RouteAggregate[]; unmigrated: {logicalId:string;routeIds:string[];reason:string}[]; issues: {logicalId:string;groupName:string;reasons:string[]}[]}

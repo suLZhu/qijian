@@ -40,16 +40,41 @@ public class MainActivity extends BridgeActivity {
     // ackAutonomyWake 回执；服务等不到 ack 就留驻通知点开补跑。
     private static volatile long wakeNudgeToken = 0L;
     private static volatile long wakeAckToken = 0L;
-    static long nudgeAutonomyWake() {
+    private static volatile long wakeNudgeAt = 0L;
+
+    static boolean autonomyActivityPresent() {
         MainActivity activity = current.get();
-        if (activity == null || activity.isDestroyed() || activity.isFinishing() || activity.rendererGone) return 0L;
-        long token = System.currentTimeMillis();
-        wakeNudgeToken = token;
+        return activity != null && !activity.isDestroyed()
+            && !activity.isFinishing() && !activity.rendererGone;
+    }
+
+    private static void dispatchAutonomyWake(MainActivity activity, long token) {
         activity.evalJs("window.dispatchEvent(new CustomEvent('qijian-autonomy-wake',{detail:{token:" + token + "}}))");
+    }
+
+    /**
+     * 开始一次到点唤醒：先记 token（进程刚被闹钟拉起、页面还没
+     * 加载时也不丢），页面在就轻推 JS；页面不在由唤醒服务决定
+     * 是否无头拉起（保活开着才拉，拉起立刻退后台不抢屏）。
+     * JS 挂好监听后经 consumeAutonomyWake 领 token 并 ack，
+     * 页面加载完成也会补推一次未 ack 的 token。
+     */
+    static long beginAutonomyWake() {
+        long token = Math.max(System.currentTimeMillis(), wakeNudgeToken + 1); // 单调递增，同毫秒重复唤醒不撞 token
+        wakeNudgeToken = token;
+        wakeNudgeAt = System.currentTimeMillis();
+        MainActivity activity = current.get();
+        if (autonomyActivityPresent()) dispatchAutonomyWake(activity, token);
         return token;
     }
     static boolean autonomyWakeAcked(long token) {
         return token != 0L && wakeAckToken == token;
+    }
+    /** JS 领未 ack 的唤醒 token（24 小时内，与错过补跑窗口一致）。 */
+    static long pendingAutonomyWakeToken() {
+        if (wakeNudgeToken == 0L || wakeAckToken == wakeNudgeToken) return 0L;
+        if (System.currentTimeMillis() - wakeNudgeAt > 24L * 60 * 60 * 1000) return 0L;
+        return wakeNudgeToken;
     }
 
     // 不再把本 Activity 的 fontScale 固定为 1（那等于全局禁止用户放大字体）。
@@ -71,6 +96,17 @@ public class MainActivity extends BridgeActivity {
     private static final String RENDERER_RECLAIM_STREAK_KEY = "reclaimStreak";
     private static final String RENDERER_LAST_RECOVERY_KEY = "lastRecoveryAt";
     private final Handler rendererRecoveryHandler = new Handler(Looper.getMainLooper());
+    // 真沙盒死循环看门狗：卡片脚本与宿主同渲染进程时，同步死循环会冻住
+    // 宿主 JS，页面内熔断永远轮不到执行。原生主线程独立 ping 渲染进程，
+    // 长时间无回执判定冻死并重载页面；重载次数走同一有界计数窗，超限弹
+    // 原生恢复框。重载前落标记，JS 重启后把嫌疑卡先暂停防再次冻死。
+    private static final String WATCHDOG_RELOADS_KEY = "watchdogReloads";
+    private static final String WATCHDOG_RELOADED_AT_KEY = "watchdogReloadedAt";
+    private final Handler watchdogHandler = new Handler(Looper.getMainLooper());
+    private volatile long watchdogLastPongAt = 0L;
+    private volatile long watchdogPageLoadedAt = 0L;
+    private boolean watchdogRunning = false;
+    private Dialog watchdogDialog;
     private volatile boolean rendererGone = false;
     private boolean rendererRecoveryScheduled = false;
     private Dialog rendererRecoveryDialog;
@@ -172,6 +208,73 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
+    private void startWatchdog() {
+        if (watchdogRunning || rendererGone) return;
+        watchdogRunning = true;
+        watchdogLastPongAt = System.currentTimeMillis();
+        watchdogHandler.postDelayed(this::watchdogTick, 5000L);
+    }
+    private void stopWatchdog() {
+        watchdogRunning = false;
+        watchdogHandler.removeCallbacksAndMessages(null);
+    }
+    private void watchdogTick() {
+        if (!watchdogRunning || rendererGone || isFinishing() || isDestroyed()) return;
+        long now = System.currentTimeMillis();
+        // 页面刚加载/重载的宽限期不判冻死（大库冷启动合法繁忙）。
+        boolean grace = watchdogPageLoadedAt == 0L || now - watchdogPageLoadedAt < 25000L;
+        if (!grace && now - watchdogLastPongAt > 20000L) {
+            onPageFrozen(now);
+            return;
+        }
+        WebView webView = (getBridge() != null) ? getBridge().getWebView() : null;
+        if (webView != null) {
+            webView.evaluateJavascript("1", value -> watchdogLastPongAt = System.currentTimeMillis());
+        }
+        watchdogHandler.postDelayed(this::watchdogTick, 5000L);
+    }
+    private void onPageFrozen(long now) {
+        stopWatchdog();
+        long[] reloads = RendererRecoveryPolicy.record(
+            RendererRecoveryPolicy.decode(getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE)
+                .getString(WATCHDOG_RELOADS_KEY, "")), now);
+        // 先落标记再重载：JS 重启后据此暂停嫌疑沙盒卡，防重载即再冻死。
+        getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).edit()
+            .putString(WATCHDOG_RELOADS_KEY, RendererRecoveryPolicy.encode(reloads))
+            .putLong(WATCHDOG_RELOADED_AT_KEY, now).commit();
+        WebView webView = (getBridge() != null) ? getBridge().getWebView() : null;
+        if (webView == null || rendererGone) return;
+        if (RendererRecoveryPolicy.shouldAutoRecreate(reloads, now)) {
+            watchdogPageLoadedAt = 0L;
+            webView.reload();
+            startWatchdog();
+            return;
+        }
+        if (watchdogDialog != null && watchdogDialog.isShowing()) return;
+        watchdogDialog = NativeRecoveryDialog.show(this,
+            "栖间页面无响应",
+            "页面长时间没有响应（可能是互动卡片脚本卡死）。重新打开不会清除聊天记录、记忆或配置。",
+            "退出栖间", () -> finish(),
+            "重新打开", () -> {
+                getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).edit()
+                    .remove(WATCHDOG_RELOADS_KEY).commit();
+                watchdogPageLoadedAt = 0L;
+                webView.reload();
+                startWatchdog();
+            },
+            false,
+            dismissed -> { if (dismissed == watchdogDialog) watchdogDialog = null; });
+    }
+    /** JS 启动时消费看门狗重载标记：2 分钟内重载过才算，消费即清。 */
+    boolean consumeWatchdogReload() {
+        long at = getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE)
+            .getLong(WATCHDOG_RELOADED_AT_KEY, 0L);
+        if (at <= 0L) return false;
+        getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).edit()
+            .remove(WATCHDOG_RELOADED_AT_KEY).commit();
+        return System.currentTimeMillis() - at < 120000L;
+    }
+
     private float appFontFactor() {
         if (appFontFactor == null) {
             appFontFactor = getSharedPreferences(FONT_PREFS, MODE_PRIVATE).getFloat("factor", 1f);
@@ -231,15 +334,22 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         current = new WeakReference<>(this);
-        registerPlugin(MemoryDirectoryPlugin.class);
         registerPlugin(ChatLocationPlugin.class);
         registerPlugin(PhoneFilesPlugin.class);
         registerPlugin(ChatThumbnailPlugin.class);
         registerPlugin(PhoneCallPlugin.class);
         registerPlugin(AutonomousLockPlugin.class);
         registerPlugin(AutonomyWakePlugin.class);
+        registerPlugin(KeepAlivePlugin.class);
         registerPlugin(ThemeLauncherPlugin.class);
         super.onCreate(savedInstanceState);
+        // 到点无头拉起（保活开着、进程被杀时闹钟叫醒干活）：页面
+        // 加载 JS 执行到期任务，但立刻退到后台，绝不抢屏跳到他
+        // 正在用的 App 前面。干完唤醒服务自停，保活服务按开关常驻。
+        if (getIntent() != null
+                && getIntent().getBooleanExtra("autonomyWakeHeadless", false)) {
+            moveTaskToBack(true);
+        }
         scheduleHealthyReclaimClear();
         setupEdgeToEdge();
         if (getBridge() != null) webStartupRecovery = new WebStartupRecovery(this, getBridge());
@@ -265,6 +375,11 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        // 保活按开关对齐：被杀/开机被拦后打开栖间在此恢复（JS 已活，
+        // 不是假复活）；开关或总开关关着则真停。解锁路径不经这里。
+        // markUiSeen 先行：开机空壳服务的通知文案随重挂换成真保活版。
+        KeepAliveService.markUiSeen();
+        KeepAliveStore.apply(this);
         PhoneCallService.setAppVisible(true);
         GenerationService.setAppVisible(true);
         if (rendererGone) {
@@ -279,6 +394,7 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         if (webStartupRecovery != null) webStartupRecovery.start();
+        startWatchdog();
         // 从后台回来 / 切主题后重新灌一次，防止页面重建丢失内联变量。
         injectSafeArea();
         applyFontScaleToWebView();
@@ -292,6 +408,7 @@ public class MainActivity extends BridgeActivity {
         // 探活与在飞回调，不在后台排队弹「未加载」；回前台
         // onResume 重新布防，已证明加载/已点稍后则 no-op。
         if (webStartupRecovery != null) webStartupRecovery.pause();
+        stopWatchdog();
         super.onPause();
     }
 
@@ -306,6 +423,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         rendererRecoveryHandler.removeCallbacksAndMessages(null);
+        stopWatchdog();
+        if (watchdogDialog != null) watchdogDialog.dismiss();
         if (rendererRecoveryDialog != null) rendererRecoveryDialog.dismiss();
         if (webStartupRecovery != null) webStartupRecovery.stop();
         super.onDestroy();
@@ -396,7 +515,13 @@ public class MainActivity extends BridgeActivity {
         getBridge().addWebViewListener(new WebViewListener() {
             @Override
             public void onPageLoaded(WebView view) {
+                watchdogPageLoadedAt = System.currentTimeMillis();
+                watchdogLastPongAt = watchdogPageLoadedAt;
                 view.post(() -> { injectSafeArea(); applyFontScaleToWebView(); });
+                // 无头拉起/冷启动时唤醒轻推可能早于 JS 监听挂好：
+                // 页面加载完补推未 ack 的 token，JS 领到真执行才 ack。
+                long pending = pendingAutonomyWakeToken();
+                if (pending != 0L) dispatchAutonomyWake(MainActivity.this, pending);
             }
 
             // 渲染进程崩溃兜底：Chromium 渲染器崩溃若无人认领，会连带杀死整个 App
@@ -410,6 +535,7 @@ public class MainActivity extends BridgeActivity {
                 // 不计数、无感重建；detail 缺失按真崩溃保守计数。
                 recordRendererDeath(detail == null || detail.didCrash());
                 if (webStartupRecovery != null) webStartupRecovery.stop();
+                stopWatchdog();
                 // The renderer can be killed while the user briefly switches
                 // apps. Defer recovery until resumed; do not wake the screen.
                 scheduleRendererRecovery();
@@ -464,6 +590,14 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void ackAutonomyWake(long token) {
             if (token == wakeNudgeToken) wakeAckToken = token;
+        }
+        @JavascriptInterface
+        public long consumeAutonomyWake() {
+            return pendingAutonomyWakeToken();
+        }
+        @JavascriptInterface
+        public boolean consumeWatchdogReload() {
+            return MainActivity.this.consumeWatchdogReload();
         }
     }
 

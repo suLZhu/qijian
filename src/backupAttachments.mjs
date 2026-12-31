@@ -7,6 +7,13 @@ export async function prepareBackupAttachments(kind, indexed, server, localMode)
   const records = new Map()
   let total = 0
   for (const item of [...(localItems || []), ...(remoteItems || [])]) {
+    // 瘦包引用（无字节、带池哈希）：本机恢复由图片池解析补字节，
+    // 到这里仍无字节说明缺图已剔除或未解析——引用原样保留给上层
+    // 明示，绝不冒充已恢复。服务器恢复瘦包不支持，明示。
+    if (item && typeof item.data !== 'string' && typeof item.pool === 'string') {
+      if (!localMode) throw new Error('瘦身备份的图片在图片池里，服务器模式恢复不支持；请在本机模式恢复')
+      throw new Error('瘦身备份的图片引用未从图片池解析，已拒绝恢复以免假装完整')
+    }
     if (!item || !/^[0-9a-f-]{36}$/i.test(item.id) || typeof item.data !== 'string' || !item.data || item.data.length > (localMode ? 32 : 20) * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(item.data) || item.data.length % 4 !== 0 || !(localMode ? /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i : /^(?:image|audio)\/[a-z0-9.+-]+$/i).test(item.mime || '') || item.mime.length > 120 || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 200) throw new Error('图片附件备份格式无效')
     let binary
     try { binary = atob(item.data) } catch { throw new Error('图片附件数据无效') }

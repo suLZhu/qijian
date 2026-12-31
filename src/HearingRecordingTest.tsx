@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
+import {recordFailure} from './useFailureNotice'
 import './HearingRecordingTest.css'
 
 type Phase='idle'|'permission'|'recording'|'encoding'|'recognizing'
@@ -39,7 +40,7 @@ export function HearingRecordingTest({runTest,disabled,onBusyChange}:{runTest:(f
     capture.current=null
     discard(current)
     setPhase('idle')
-    setNotice(message)
+    setNotice(message?recordFailure(message,'听觉试测'):'')
     onBusyChange(false)
   },[onBusyChange])
 
@@ -72,7 +73,7 @@ export function HearingRecordingTest({runTest,disabled,onBusyChange}:{runTest:(f
   async function start(pointerId?:number){
     if(disabled||capture.current)return
     if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined'){
-      setNotice('当前设备不支持麦克风录音')
+      setNotice(recordFailure('当前设备不支持麦克风录音','听觉试测'))
       return
     }
     const current:Capture={abort:new AbortController(),pointerId}

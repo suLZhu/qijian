@@ -1,5 +1,6 @@
 import {friendlyHttpError,readHttpErrorDetail} from './chatHttpError.mjs'
 import {apiFetch} from './apiBase.mjs'
+import {localHandle} from './localBackend.mjs'
 import {directModelFetch} from './nativeSystem.mjs'
 import {chatRequestUrl,modelListUrl,orderedKeys,providerProtocolOf,type Vendor} from './vendors.mjs'
 import {specForModel} from './modelSpecs.mjs'
@@ -7,8 +8,8 @@ import type {SubscriptionAccount} from './subscriptionChannels.mjs'
 import {subscriptionToken} from './subscriptionAccountCatalog.mjs'
 import {IMAGE_RATIOS,IMAGE_QUALITIES,imageOutputOptions} from './imageOutputOptions.mjs'
 import type {RouteAggregate} from './routeState.mjs'
-import {assertNoLeftoverRestoreJournal} from './restoreWriteGate.mjs'
 import {runWithPipelineTimeout} from './chatSendState.mjs'
+import {centralSet,centralRemove} from './centralWriteGate.mjs'
 
 export type ChatImageConfig={
   vendor:string;model:string;path:string;source?:'api'|'subscription';subscriptionId?:string;subscriptionModel?:string;
@@ -45,17 +46,16 @@ export function loadImageConfig(assistantId?:string):ChatImageConfig {
   }catch{return normalizeImageConfig(null)}
 }
 export function saveImageConfig(assistantId:string|undefined,config:ChatImageConfig){
-  assertNoLeftoverRestoreJournal(localStorage,'生图配置保存')
   const {apiKey,...settings}=normalizeImageConfig(config)
   const key=storageKey(assistantId,SECRET_KEY)
   const oldSecret=localStorage.getItem(key)
   const endpoint=normalizedImageApiBase(settings.baseUrl||'')
-  if(apiKey&&endpoint)localStorage.setItem(key,JSON.stringify({endpoint,value:apiKey}))
-  else localStorage.removeItem(key)
-  try{localStorage.setItem(storageKey(assistantId),JSON.stringify(settings))}
+  if(apiKey&&endpoint)centralSet(localStorage,key,JSON.stringify({endpoint,value:apiKey}))
+  else centralRemove(localStorage,key)
+  try{centralSet(localStorage,storageKey(assistantId),JSON.stringify(settings))}
   catch(error){
-    if(oldSecret!==null)localStorage.setItem(key,oldSecret)
-    else localStorage.removeItem(key)
+    if(oldSecret!==null)centralSet(localStorage,key,oldSecret,{bypass:'rollback'})
+    else centralRemove(localStorage,key,{bypass:'rollback'})
     throw error
   }
 }
@@ -95,7 +95,7 @@ type ImageCandidate={vendor:Vendor;key:string;account:any;model:string;url:strin
 // 聊天请求路径。独立配置才有手填路径。原生 Gemini/Claude 不是该图片协议。
 function imageCompatibleVendor(vendor:Vendor){
   const protocol=providerProtocolOf(vendor)
-  return vendor.enabled!==false&&!vendor.subscription&&!vendor.subscriptionChannel&&!vendor.subscriptionAccountId
+  return vendor.enabled!==false&&vendor.hidden!==true&&!vendor.subscription&&!vendor.subscriptionChannel&&!vendor.subscriptionAccountId
     &&protocol!=='gemini'&&protocol!=='anthropic'
 }
 function imageModelAllowed(vendor:Vendor,model:string){
@@ -108,10 +108,7 @@ function imageModelAllowed(vendor:Vendor,model:string){
   return /(?:gemini[^/]*[-_.]image(?:$|[-_.])|grok-imagine-image|qwen-image|cogview|hunyuan-image|wanx|recraft|ideogram)/i.test(model)
 }
 function selectedImageModels(vendor:Vendor){
-  return (vendor.models||[]).filter(model=>model.selected&&imageModelAllowed(vendor,model.id))
-}
-function vendorImageKey(vendor:Vendor,keyId=''){
-  return (keyId?vendor.keys?.find(key=>key.id===keyId&&key.value):orderedKeys(vendor.keys).find(key=>key.value))?.value
+  return (vendor.models||[]).filter(model=>model.selected&&!model.hidden&&imageModelAllowed(vendor,model.id))
 }
 function imageVendorNodes(config:ChatImageConfig,sources:Sources){
   const group=sources.aggregates?.find(row=>row.id===config.aggregateId)
@@ -121,9 +118,12 @@ function imageVendorNodes(config:ChatImageConfig,sources:Sources){
     if(node.enabled===false)continue
     const vendor=sources.vendors.find(v=>v.id===node.vendorId&&imageCompatibleVendor(v))
     if(!vendor)continue
-    const key=vendorImageKey(vendor,node.keyId)
     const url=imageEndpoint(vendor,DEFAULT_CONFIG.path)
-    if(key&&url&&!/[\r\n]/.test(key)&&!found.some(row=>row.vendor.id===vendor.id&&row.key===key))found.push({vendor,key,url})
+    // 多 Key 统一顺序（并12）：节点选了哪把哪把先，其余备用→主号兜底。
+    const ordered=orderedKeys(vendor.keys).filter(item=>item.value&&!/[\r\n]/.test(item.value))
+    const picked=node.keyId?ordered.find(item=>item.id===node.keyId):undefined
+    const queue=picked?[picked,...ordered.filter(item=>item.id!==picked.id)]:ordered
+    for(const item of queue){if(url&&!found.some(row=>row.vendor.id===vendor.id&&row.key===item.value))found.push({vendor,key:item.value,url})}
   }
   return found
 }
@@ -211,14 +211,14 @@ export function generatedImageType(base64:string){
 // 无视 abort 信号挂死，busy 仍停在输出中；现在到期 race 拒绝
 // 调用方走失败收尾，迟到结果丢弃不落聊天。预算与内层 abort
 // 定时器同口径（订阅 310s / 直连 150s，含多候选重试总时长）。
-export async function generateConfiguredImage(text:string,sources:Sources,signal?:AbortSignal,config=loadImageConfig()){
+export async function generateConfiguredImage(text:string,sources:Sources,signal?:AbortSignal,config=loadImageConfig(),onAttempt?:(attempt:any)=>void){
   const candidates=imageCandidates(config,sources)
   const budget=candidates[0]?.account?310000:150000
   return runWithPipelineTimeout(
-    pipelineSignal=>generateConfiguredImageInner(text,sources,pipelineSignal,config),
+    pipelineSignal=>generateConfiguredImageInner(text,sources,pipelineSignal,config,onAttempt),
     {timeoutMs:budget,signal,label:'生图'})
 }
-async function generateConfiguredImageInner(text:string,sources:Sources,signal?:AbortSignal,config=loadImageConfig()){
+async function generateConfiguredImageInner(text:string,sources:Sources,signal?:AbortSignal,config=loadImageConfig(),onAttempt?:(attempt:any)=>void){
   const prompt=text.trim()
   if(!prompt||prompt.length>3000)throw Error('请提供 1–3000 字的生图描述')
   const candidates=imageCandidates(config,sources)
@@ -246,13 +246,13 @@ async function generateConfiguredImageInner(text:string,sources:Sources,signal?:
           response=await directModelFetch(url!,options)
         }
       }catch(error){
-        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:0,latencyMs:Date.now()-startedAt})
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:0,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:0,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'})}catch{}
         if(controller.signal.aborted)throw controller.signal.reason
         lastError=error
         continue
       }
       if(!response.ok){
-        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt})
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'})}catch{}
         lastError=new Error(friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:account?'订阅生图接口':'生图接口',includeHint:false}))
         continue
       }
@@ -261,10 +261,10 @@ async function generateConfiguredImageInner(text:string,sources:Sources,signal?:
         const base64=typeof output?.b64_json==='string'?output.b64_json:await downloadImage(output?.url,controller.signal)
         controller.signal.throwIfAborted()
         const format=generatedImageType(base64)
-        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:true,status:response.status,latencyMs:Date.now()-startedAt})
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:true,status:response.status,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:true,status:response.status,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'})}catch{}
         return {...format,base64,model,vendor,account,attempts}
       }catch(error){
-        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt})
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'});try{onAttempt?.({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt,subscription:!!account,sourceType:account?'subscription':vendor.id==='independent-image-api'?'independent':'vendor'})}catch{}
         if(controller.signal.aborted)throw controller.signal.reason
         lastError=error
       }
@@ -278,12 +278,12 @@ async function generateConfiguredImageInner(text:string,sources:Sources,signal?:
     signal?.removeEventListener('abort',forwardAbort)
   }
 }
-export async function saveGeneratedImage(result:{mime:string;extension:string;base64:string},signal?:AbortSignal){
+export async function saveGeneratedImage(result:{mime:string;extension:string;base64:string},signal?:AbortSignal,{localOnly=false}={}){
   const name='生成图片.'+result.extension
   // P2-6c：附件保存（本机 IDB 写）挂死同样不能吊住 busy。
   // response.json() 进超时 race：正文挂死同样按时复位。
   const saved=await runWithPipelineTimeout(async pipelineSignal=>{
-    const response=await apiFetch('/api/attachments',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,mime:result.mime,data:result.base64}),signal:pipelineSignal})
+    const response=await (localOnly?localHandle:apiFetch)('/api/attachments',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,mime:result.mime,data:result.base64}),signal:pipelineSignal})
     const data=await response.json().catch(()=>null)
     return {ok:response.ok,data}
   },{timeoutMs:30000,signal,label:'图片保存'})

@@ -60,6 +60,7 @@ export function ChatDisplaySettings({ compact = false, injection }: {
   }
   return <div className="setting-card settings-inner-card chat-display-settings">
     {!compact&&<b>聊天展示设置</b>}
+    <p className="settings-inline-note">本页大半是全局设置（两位共用）；只有下方信息注入按助手分别配。</p>
     {/* 189 顾惟定稿：打钩的在一起两列，下拉的在一起两个一条，时区一行时间跟后 */}
     <div className="chat-display-checks" role="group" aria-label="聊天展示打钩项">
       <Option checked={prefs.assistantAvatar} label="助手头像" onChange={(v) => patch('assistantAvatar', v)}/>
@@ -90,7 +91,7 @@ export function ChatDisplaySettings({ compact = false, injection }: {
           onChange={value=>patch('historyMode',value)}/></label>
       <div className="chat-display-slot chat-display-zone" ref={slot('zone')}/>
     </div>
-    <div className="chat-display-stepper-row"><span>聊天字号</span>
+    <div className="chat-display-stepper-row"><span>聊天字号<small> · 只管聊天正文，全 app 字号在「全局主题」调</small></span>
       <UiStepper ariaLabel="聊天字号" min={12} max={16} step={1} unit=" 号"
         value={prefs.fontSize} onChange={size=>patch('fontSize',size)}/></div>
     <div className="chat-display-stepper-row"><span>头像大小</span>

@@ -6,7 +6,7 @@ import {
 } from '../src/messagePresentation.mjs'
 
 import { mergeStreamUsageSnapshot, summarizeUsageRounds } from '../src/streamTokenUsage.mjs'
-import { usageRows } from '../src/usageLedger.mjs'
+import { ledgerCallRows } from '../src/usageLedger.mjs'
 
 // ── P1-6 Token 汇总 ──
 
@@ -57,10 +57,11 @@ test('同一请求重复的流式 usage 只计一次；后续工具请求分别�
   assert.deepEqual(summarizeUsageRounds([first,second]),{
     promptTokens:79000, completionTokens:356, cachedTokens:77000, cacheReadTokens:39000, reasoningTokens:0,
   })
-  const usage={...summarizeUsageRounds([first,second]),rounds:[first,second]}
+  const usage={at:'2026-12-23T10:00:00Z',...summarizeUsageRounds([first,second]),rounds:[first,second]}
   assert.equal(summarizeTokenUsage(usage).total,79356)
-  const [ledger]=usageRows([{messages:[{role:'assistant',usage}]}])
-  assert.deepEqual([ledger.calls,ledger.tokens,ledger.promptTokens,ledger.completionTokens,ledger.cachedTokens],[2,79356,79000,356,77000])
+  const ledger=ledgerCallRows({conversationsByAssistant:{a:[{messages:[{role:'assistant',usage}]}]}})
+  assert.equal(ledger.length,2)
+  assert.deepEqual([ledger.reduce((n,r)=>n+r.promptTokens,0),ledger.reduce((n,r)=>n+r.completionTokens,0),ledger.reduce((n,r)=>n+r.cacheTokens,0)],[79000,356,77000])
 })
 
 test('usage 分块合并：空块/非法值不覆盖，显式零有效，兼容接口字段别名', () => {

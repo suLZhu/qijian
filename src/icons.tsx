@@ -1,26 +1,24 @@
 // Shared silhouettes for every theme. Theme-pack glyphs bypass the default treatment.
-import { createContext, useContext, useEffect, useLayoutEffect, useReducer, useRef, useSyncExternalStore, type CSSProperties, type ReactElement } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef, useSyncExternalStore, type CSSProperties, type ReactElement } from 'react'
 import { getThemeIcons, subscribeThemeIcons } from './themeIconStore.mjs'
 import { SHARED_ICON_ALIASES, isEmbeddedIcon, isReadyThemeIcon, markThemeIconFailed, prepareThemeIcon, supportsIconMasks, themeIconCandidate } from './themeIconAssets.mjs'
 import './IconGlyph.css'
 export type IconProps = { size?: number; className?: string }
 export type IconComponent = (props: IconProps) => ReactElement
-export const AssistantIconsContext = createContext<Record<string,string>|undefined>(undefined)
 function IconImage({name,size=20,className}:{name:string}&IconProps){
   const icons = useSyncExternalStore(subscribeThemeIcons, getThemeIcons, getThemeIcons)
-  const scoped = useContext(AssistantIconsContext)
   const alias=SHARED_ICON_ALIASES[name]
-  const [scopeName,scopeAlias,globalName,globalAlias]=[scoped?.[name],scoped?.[alias],icons[name],icons[alias]].map(themeIconCandidate)
-  const candidates=[scopeName,scopeAlias,globalName,globalAlias]
+  const [globalName,globalAlias]=[icons[name],icons[alias]].map(themeIconCandidate)
+  const candidates=[globalName,globalAlias]
   const [,refresh]=useReducer(n=>n+1,0)
   useEffect(()=>{
     let mounted=true
-    for(const value of new Set([scopeName,scopeAlias,globalName,globalAlias])){
+    for(const value of new Set([globalName,globalAlias])){
       if(value&&isEmbeddedIcon(value)&&!isReadyThemeIcon(value))
         void prepareThemeIcon(value).then(ready=>{if(ready&&mounted)refresh()})
     }
     return ()=>{mounted=false}
-  },[scopeName,scopeAlias,globalName,globalAlias])
+  },[globalName,globalAlias])
   const themed=candidates.find((value):value is string=>!!value&&(!isEmbeddedIcon(value)||isReadyThemeIcon(value)))
   const bitmapFallback=useRef<HTMLImageElement>(null)
   useLayoutEffect(()=>{
@@ -152,3 +150,4 @@ export const IconMoodTucked: IconComponent = props => <IconImage name="mood-tuck
 export const IconMoodTired: IconComponent = props => <IconImage name="mood-tired" {...props}/>
 export const IconMoodSharp: IconComponent = props => <IconImage name="mood-sharp" {...props}/>
 export const IconMoodThinking: IconComponent = props => <IconImage name="mood-thinking" {...props}/>
+export const IconQuote: IconComponent = props => <IconImage name="quote" {...props}/>

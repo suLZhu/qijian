@@ -1,5 +1,5 @@
 /* Cascade order is load-bearing: these parts were one historical file
-   and later layers override earlier ones (mist/minimal/base-ui load after
+   and later layers override earlier ones (component CSS loads after
    this in App.tsx). Keep this import order exactly. ChatComposerLegacy
    and ChatSidebarLegacy are the composer/sidebar/top-bar legacy layers;
    AppLegacyLayers still interleaves settings, home and chat rules that

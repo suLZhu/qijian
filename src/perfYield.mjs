@@ -7,8 +7,11 @@ export function msSinceInteraction() { return lastInteractionAt ? Date.now() - l
 export function watchInteractions() {
   if (listening || typeof document === 'undefined') return
   listening = true
-  for (const type of ['pointerdown','click', 'keydown', 'input', 'compositionupdate', 'touchstart', 'wheel'])
+  for (const type of ['pointerdown','click', 'keydown','input','compositionupdate','touchstart', 'wheel'])
     document.addEventListener(type, noteInteraction, { passive: true, capture: true })
+  // 恢复前台本身就是交互：后台经过的安静时间不能授权一回来就扫大库。
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) noteInteraction() }, { capture:true })
+  globalThis.window?.addEventListener?.('focus', noteInteraction, { passive:true })
 }
 watchInteractions()
 export const yieldToMain = () => new Promise(resolve => {
@@ -28,7 +31,7 @@ export async function waitForQuietIdle({ quietMs = 4000, pollMs = 1500, signal, 
         const idle = await new Promise(resolve => {
           const win = window
           let timer
-          const id = win.requestIdleCallback(() => { clearTimeout(timer); resolve(true) }, { timeout: 2000 })
+          const id = win.requestIdleCallback(deadline => { clearTimeout(timer); resolve(!deadline?.didTimeout) }, { timeout: 2000 })
           timer = setTimeout(() => { win.cancelIdleCallback?.(id); resolve(false) }, 2100)
         })
         if (signal?.aborted || (foregroundOnly && typeof document !== 'undefined' && document.hidden)) return false

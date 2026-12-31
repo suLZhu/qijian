@@ -1,5 +1,5 @@
 // Version 3 identity migration. Pure functions: never write or delete legacy data here.
-import {ordinaryRestoreWriteError} from './restoreWriteGate.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 export type AssistantRecord = { id: string; name: string; createdAt: string }
 export const LEGACY_ASSISTANTS = [
   { id: 'assistant-yanweixi', name: '晏未晞' },
@@ -79,14 +79,14 @@ export function migrateLocalStorage(): void {
   if (typeof localStorage === 'undefined') return
   // 残留 journal（恢复中途被结束、数据可能拼代）期间不做键迁移
   // 改写混合状态；journal 解除后下次启动再迁，幂等不丢。
-  if (ordinaryRestoreWriteError(localStorage)) return
+  if (centralWriteError(localStorage)) return
   try {
     for (const key of PERSON_KEYED_STORAGE) {
       const raw = localStorage.getItem(key)
       if (raw === null) continue
       const parsed = JSON.parse(raw)
       const next = remapPersonKeys(parsed)
-      if (next !== parsed) localStorage.setItem(key, JSON.stringify(next))
+      if (next !== parsed) centralSet(localStorage,key, JSON.stringify(next))
     }
     const worldRaw = localStorage.getItem('ai-home.worldEntries')
     if (worldRaw !== null) {
@@ -95,12 +95,12 @@ export function migrateLocalStorage(): void {
         const next = parsed.map((entry: unknown) => isObject(entry)
           ? { ...entry, boundCharacters: (Array.isArray(entry.boundCharacters) ? entry.boundCharacters : entry.boundCharacter ? [entry.boundCharacter] : [LEGACY_ASSISTANTS[0].id]).map((x: unknown) => legacyId(String(x))) }
           : entry)
-        localStorage.setItem('ai-home.worldEntries', JSON.stringify(next))
+        centralSet(localStorage,'ai-home.worldEntries', JSON.stringify(next))
       } else if (isObject(parsed)) {
         // 旧版按人物分组的对象格式 → 展平为数组
         const flat: unknown[] = []
         for (const [name, list] of Object.entries(parsed)) if (Array.isArray(list)) for (const entry of list) if (isObject(entry)) flat.push({ ...entry, boundCharacters: [legacyId(name)] })
-        localStorage.setItem('ai-home.worldEntries', JSON.stringify(flat))
+        centralSet(localStorage,'ai-home.worldEntries', JSON.stringify(flat))
       }
     }
     // 带人物后缀的键：ai-home.skills.晏未晞 → ai-home.skills.assistant-yanweixi（只复制，不删旧键）
@@ -110,7 +110,7 @@ export function migrateLocalStorage(): void {
       for (const [name, id] of Object.entries(LEGACY_NAME_TO_ID)) {
         if (key.endsWith('.' + name)) {
           const target = key.slice(0, key.length - name.length) + id
-          if (localStorage.getItem(target) === null) localStorage.setItem(target, localStorage.getItem(key) || '')
+          if (localStorage.getItem(target) === null) centralSet(localStorage,target, localStorage.getItem(key) || '')
         }
       }
     }

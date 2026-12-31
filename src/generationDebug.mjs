@@ -5,6 +5,7 @@
 // 这不是「修复」，而是「可观测性」：WebView 在后台被系统冻结时，这些点本身就不再被命中——
 // 对比 generation_started / FGS started 与 generation_completed 之间是否缺失 stream_receiving，
 // 即可判断后台生成是否被暂停。真机证据到手后再决定是否要上 native SSE / generation worker。
+import { centralSet, centralRemove } from './centralWriteGate.mjs'
 const STORAGE_KEY = 'ai-home.genDebug.v1'
 export const GEN_DEBUG_CAP = 120
 
@@ -28,7 +29,7 @@ export function genDebug(stage, detail) {
   try {
     const raw = JSON.parse(String(localStorage.getItem(STORAGE_KEY) || '[]'))
     const next = appendGenDebugLog(Array.isArray(raw) ? raw : [], entry)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    centralSet(localStorage, STORAGE_KEY, JSON.stringify(next), { bypass: 'diagnostic' })
   } catch { /* 存储不可用时仅保留 console 输出 */ }
   return entry
 }
@@ -38,5 +39,5 @@ export function getGenDebugLog() {
 }
 
 export function clearGenDebugLog() {
-  try { localStorage.removeItem(STORAGE_KEY) } catch { /* noop */ }
+  try { centralRemove(localStorage, STORAGE_KEY, { bypass: 'diagnostic' }) } catch { /* noop */ }
 }

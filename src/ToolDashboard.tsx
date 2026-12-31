@@ -1,13 +1,15 @@
 import {localDayKey} from './timeContext.mjs'
+import {useFailureNotice} from './useFailureNotice'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import { SoftSelect } from './SoftSelect'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import './ToolDashboard.css'
-import { apiFetch } from './apiBase.mjs'
+import { apiFetch, isLocalMode } from './apiBase.mjs'
 import {
-  useAgentRuns, useAgentRunDetail, useApprovals, startRun, cancelRun, decideApproval, subscribeAgentEvents,
+  useAgentRuns, useAgentRunDetail, startRun, cancelRun, subscribeAgentEvents,
   RUN_STATUS_LABEL, RUN_SOURCE_LABEL, isRunActive, type AgentRun,
 } from './agentRuns'
+import {qualifiedToolKey} from './chatToolPolicy.mjs'
 import { IconActivity, QjChevron } from './icons'
 // P1-8：权限页面显示中文化；内部 mode / 工具 ID 不变。
 import { POLICY_MODES, policyLabel, toolPurpose } from './toolPolicyLabels.mjs'
@@ -61,24 +63,51 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
   const [source, setSource] = useState('全部')
   const [status, setStatus] = useState('全部')
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [error, setError] = useFailureNotice('工具看板')
   const [expanded, setExpanded] = useState<string[]>([])
   const [showAllLogs, setShowAllLogs] = useState(false)
   const logsSignature = useRef('')
   const [auto, setAuto] = useState(true)
   const [today, setToday] = useState(() => new Date().toLocaleDateString('en-CA'))
-  // Agent 运行区：由服务端 Runner 执行的后台任务（与聊天里前端直发的工具调用并列展示）。
-  const { runs, error: runsError, refresh: refreshRuns } = useAgentRuns(person)
+  const localRuns=isLocalMode()
+  const { runs, error: runsError, refresh: refreshRuns } = useAgentRuns(person,localRuns)
   const [runPrompt, setRunPrompt] = useState('')
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
   const [openRun, setOpenRun] = useState<string | null>(null)
-  // 审批（policy=ask）：待确认的工具调用在这里由用户放行或拒绝。
-  const { approvals, refresh: refreshApprovals } = useApprovals(person)
-  const [deciding, setDeciding] = useState('')
-  const [approvalError, setApprovalError] = useState('')
-  // 工具权限策略：auto 立即执行 / ask 每次审批 / deny 永久拒绝。
+  // 工具权限策略：auto 立即执行 / deny 永久拒绝（ask 假模式已删）。
   const [policies, setPolicies] = useState<Record<string, string>>({})
+  const [mcpPolicyTools, setMcpPolicyTools] = useState<{key:string;label:string}[]>([])
+  const [mcpPolicyError, setMcpPolicyError] = useState('')
+  // MCP 工具可预先禁止：拉已绑定服务的工具目录（没跑过也列），策略键
+  // 带服务身份，同名工具不同服务互不误伤。
+  useEffect(() => {
+    let alive = true
+    queueMicrotask(() => { void (async () => {
+      try {
+        const [bindRes, catRes] = await Promise.all([
+          apiFetch('/api/mcp/bindings?person=' + encodeURIComponent(person), { credentials: 'include' }),
+          apiFetch('/api/mcp', { credentials: 'include' }),
+        ])
+        const bind = await bindRes.json().catch(() => ({}))
+        const cat = await catRes.json().catch(() => ({}))
+        if (!bindRes.ok || !catRes.ok || !Array.isArray(bind.connectionIds) || !Array.isArray(cat.connections))
+          throw Error('读取 MCP 绑定/目录失败，MCP 工具预禁列表未加载')
+        const bound = cat.connections.filter((c: any) => bind.connectionIds.includes(c.id) && c.provider !== 'latent')
+        const rows = await Promise.all(bound.map(async (c: any) => {
+          const r = await apiFetch('/api/mcp/' + encodeURIComponent(c.id) + '/tools', {
+            method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ person }),
+          })
+          const d = await r.json().catch(() => ({}))
+          if (!r.ok || !Array.isArray(d.tools)) return [{ key: '', label: (c.name || 'MCP') + '（目录拉取失败，工具未列出）' }]
+          return d.tools.map((t: any) => ({ key: qualifiedToolKey(c.id, t.name), label: (c.name || 'MCP') + ' / ' + t.name }))
+        }))
+        if (alive) { setMcpPolicyTools(rows.flat().filter(r => r.key)); setMcpPolicyError(rows.flat().some(r => !r.key) ? '有服务的工具目录拉取失败，未列出的工具暂时不能预禁，稍后重开本页重试。' : '') }
+      } catch (e) { if (alive) setMcpPolicyError(e instanceof Error ? e.message : 'MCP 工具预禁列表加载失败') }
+    })() })
+    return () => { alive = false }
+  }, [person])
   const [policyError, setPolicyError] = useState('')
   const [policyCorrupt, setPolicyCorrupt] = useState(false)
 
@@ -122,14 +151,14 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
     return () => window.clearInterval(timer)
   }, [auto, refresh])
 
-  // SSE 实时推送：服务端一有工具事件就刷新，比 5 秒轮询先看到状态翻转。
-  // 节流 600ms 合并连发事件；订阅失败静默降级回轮询。
+  // 本机事件统一由此节流刷新调用记录和 Agent 列表，云端仅保留日志轮询。
   useEffect(() => {
+    if(!localRuns||!auto)return
     let timer = 0
     let disposed = false
     try {
       const unsubscribe = subscribeAgentEvents(event => {
-        if (disposed || !event.type.startsWith('tool_') && !event.type.startsWith('run_')) return
+        if (disposed || (event.assistantId||event.person)&&(event.assistantId||event.person)!==person || !event.type.startsWith('tool_') && !event.type.startsWith('run_')) return
         if (timer) return
         timer = window.setTimeout(() => {
           timer = 0
@@ -140,7 +169,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
       })
       return () => { disposed = true; if (timer) window.clearTimeout(timer); unsubscribe() }
     } catch { return () => { disposed = true; if (timer) window.clearTimeout(timer) } }
-  }, [refresh, refreshRuns])
+  }, [refresh, refreshRuns, localRuns, auto, person])
 
   async function handleStartRun() {
     const prompt = runPrompt.trim()
@@ -177,14 +206,6 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
     return () => { alive = false }
   }, [person])
 
-  async function handleDecision(logId: string, decision: 'approve' | 'reject') {
-    if (deciding) return
-    setDeciding(logId)
-    setApprovalError('')
-    try { await decideApproval(logId, decision); refreshApprovals(); refreshRuns() }
-    catch (e) { setApprovalError(e instanceof Error ? e.message : '审批操作失败') }
-    finally { setDeciding('') }
-  }
 
   async function handlePolicyChange(tool: string, mode: string) {
     setPolicyError('')
@@ -206,7 +227,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
   async function handlePolicyRepair() {
     const ok = await confirmDialog({
       title: '修复工具权限？',
-      message: '工具权限数据已损坏，工具调用正被停止。修复会把损坏原文保留到本机备份键，再把全部工具权限重置为默认（自动执行）；之后可在这里逐项改回询问或禁止。也可以取消，改从备份恢复。',
+      message: '工具权限数据已损坏，工具调用正被停止。修复会把损坏原文保留到本机备份键，再把全部工具权限重置为默认（自动执行）；之后可在这里逐项改回禁止。也可以取消，改从备份恢复。',
       confirmLabel: '确认修复重置', danger: true,
     })
     if (!ok) return
@@ -225,9 +246,22 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
   }
 
   // 已知工具的策略编辑器（MCP 工具名按运行记录动态补充）。
-  const knownTools = ['memory_search', 'memory_add', 'worldbook_search','phone_widget_mount','chat_send_voice']
-  for (const log of logs) if (log.toolName && !knownTools.includes(log.toolName) && log.source !== 'mcp') knownTools.push(log.toolName)
-  const policyTools = [...new Set([...knownTools, ...Object.keys(policies)])].slice(0, 12)
+  // 可预先禁止的面补全：内置工具全量列出（含自主生活/联网/论坛类
+  // MCP 从日志补），不截断——没跑过也能先设禁止。
+  const knownTools = ['life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','set_alarm','followup_prefs','plan_note','send_group_message',
+    'web_search','web_read','open_web_page','get_weather','qijian_capabilities','qijian_tool_lookup','qijian_tool_describe','qijian_tool_execute',
+    'autonomous_app_lock','autonomous_app_lock_status','autonomous_app_unlock',
+    'chat_send_voice','chat_send_image','schedule_incoming_call','incoming_call','builtin_game_start','builtin_game_status','public_calendar','phone_widget_mount','mini_phone_desktop',
+    'memory_session_start','memory_search','memory_append','memory_supersede','memory_correct','memory_cleanup','memory_unresolved','memory_thread_close',
+    'worldbook_list','worldbook_read','worldbook_create','worldbook_update','worldbook_archive','worldbook_preview','context_diagnose',
+    'study_room','coread_shelf','coread_read','coread_progress','coread_annotate','coread_review',
+    'sugar_jar','candy_cabinet','candy_jar','candy_collect','candy_piece','candy_random','private_album',
+    'phone_files_list','phone_file_read','phone_file_create','phone_file_replace',
+    'workspace_list','workspace_read','workspace_search','workspace_write','workspace_replace','workspace_delete','workspace_git','workspace_git_commit','workspace_exec',
+    'theme_pack_list','theme_pack_apply','theme_pack_save']
+  for (const log of logs) if (log.toolName && !knownTools.includes(log.toolName)) knownTools.push(log.toolName)
+  const policyTools = [...new Set([...knownTools, ...mcpPolicyTools.map(r => r.key), ...Object.keys(policies)])]
+  const policyLabelOf = (tool: string) => mcpPolicyTools.find(r => r.key === tool)?.label || tool
 
   const counts = { active: 0, succeeded: 0, failed: 0, timedOut: 0 }
   for (const log of logs) {
@@ -256,38 +290,15 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
     </div>
 
 
-    {/* ── 待审批：policy=ask 的工具调用在这里放行/拒绝 ── */}
-    {approvals.length > 0 && <section className="tool-dash-approvals" aria-label="待审批的工具调用">
-      <header className="tool-dash-runs-head">
-        <div><b>待审批</b><small>工具调用等待确认。</small></div>
-      </header>
-      {approvalError && <p className="tool-dash-error" role="alert">{approvalError}</p>}
-      <ul className="tool-dash-approval-list">{approvals.map(item =>
-        <li className="tool-dash-approval" key={item.logId}>
-          <div className="tool-dash-item-top">
-            <span className="tool-dash-badge running">等待确认</span>
-            <code>{item.serverName ? item.serverName + ' / ' + item.tool : item.tool}</code>
-            <span className="tool-dash-item-meta">{formatTime(item.startedAt)}</span>
-          </div>
-          <p className="tool-dash-args">参数：{brief(item.arguments, 200)}</p>
-          {!item.pending && <p className="tool-dash-result is-error">审批已失效（服务已重启），只能清理，不会补执行。</p>}
-          <div className="tool-dash-approval-actions">
-            <button type="button" className="tool-dash-approve" disabled={!!deciding || !item.pending}
-              onClick={() => void handleDecision(item.logId, 'approve')}>{deciding === item.logId ? '处理中…' : '批准执行'}</button>
-            <button type="button" className="tool-dash-reject" disabled={!!deciding || !item.pending}
-              onClick={() => void handleDecision(item.logId, 'reject')}>拒绝</button>
-          </div>
-        </li>)}</ul>
-    </section>}
-
     {/* ── 工具权限策略 ── */}
     <details className="tool-dash-policies" aria-label="工具权限策略"><summary><span className="qj-disclosure-label">工具权限</span><QjChevron/></summary>
       {policyError && <p className="tool-dash-error" role="alert">{policyError}</p>}
+      {mcpPolicyError && <p className="tool-dash-error" role="alert">{mcpPolicyError}</p>}
       {policyCorrupt && <button type="button" className="tool-dash-chip" onClick={() => void handlePolicyRepair()}>修复工具权限（保留原文后重置）</button>}
       <ul className="tool-dash-policy-list">{policyTools.map(tool => {
         const mode = policies[tool] || 'auto'
         return <li className="tool-dash-policy" key={tool}>
-          <div className="tool-dash-policy-name"><code>{tool}</code><small>{toolPurpose(tool)||'扩展工具，按当前权限策略执行。'}</small></div>
+          <div className="tool-dash-policy-name"><code>{policyLabelOf(tool)}</code><small>{tool.startsWith('mcp:')?'MCP 工具，可预先禁止；只禁这个服务的这个工具。':toolPurpose(tool)||'扩展工具，按当前权限策略执行。'}</small></div>
           <div className="tool-dash-chip-row" role="group" aria-label={tool + ' 的权限设置'}>
             {POLICY_MODES.map(m =>
               <button type="button" key={m} className={'tool-dash-chip' + (mode === m ? ' active' : '')}
@@ -330,8 +341,8 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
         onClick={() => setShowAllLogs(v => !v)}>{showAllLogs ? '收起' : '显示全部 ' + logs.length + ' 条'}<QjChevron open={showAllLogs}/></button>}</>}
     <p className="tool-dash-note">记录已脱敏；超过 10 分钟未完成会标记为失败。</p></details>
 
-    {/* ── Agent 运行：服务端 Runner 执行的后台任务 ── */}
-    <details className="tool-dash-runs" aria-label="Agent 运行任务"><summary><span className="qj-disclosure-label">Agent 运行</span><small>高级</small><QjChevron/></summary>
+    {/* 本机 Agent 执行器仍真实存在，云端已无该入口。 */}
+    {localRuns&&<details className="tool-dash-runs" aria-label="Agent 运行任务"><summary><span className="qj-disclosure-label">Agent 运行</span><small>高级</small><QjChevron/></summary>
       <div className="tool-dash-run-panel">
         <form className="tool-dash-run-input" onSubmit={event => { event.preventDefault(); void handleStartRun() }}>
           <ExpandableTextarea
@@ -354,7 +365,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
               onToggle={() => setOpenRun(old => old === run.id ? null : run.id)}
               onCancel={() => void handleCancelRun(run.id)} />)}</ul>}
       </div>
-    </details>
+    </details>}
   </section>
 }
 
@@ -365,7 +376,9 @@ function RunCard({ run, personLabel, open, onToggle, onCancel }: {
   const { logs, loading } = useAgentRunDetail(open ? run.id : null)
   const active = isRunActive(run.status)
   const cssStatus = active ? 'running' : run.status === 'succeeded' ? 'success' : 'error'
-  const usage = run.usage || {}
+  const usage = (run.usage || {}) as typeof run.usage & { rounds?: unknown[] }
+  const roundCount = typeof run.rounds === 'number' ? run.rounds
+    : Array.isArray(usage.rounds) ? usage.rounds.length : 0
   return <li className={'tool-dash-item status-' + cssStatus + ' tool-run-card'}>
     <div className="tool-dash-item-top">
       <span className={'tool-dash-badge ' + cssStatus}>{RUN_STATUS_LABEL[run.status] || run.status}</span>
@@ -380,7 +393,9 @@ function RunCard({ run, personLabel, open, onToggle, onCancel }: {
     <div className="tool-dash-item-meta">
       <span>{formatTime(run.createdAt)}</span>
       {run.model && <span>{run.model}</span>}
-      {usage.calls ? <span>{usage.promptTokens || 0}+{usage.completionTokens || 0} tokens</span> : null}
+      {roundCount ? <span>{roundCount} 轮 · {usage.promptTokens !== undefined || usage.completionTokens !== undefined
+        ? (usage.promptTokens ?? '未上报') + '+' + (usage.completionTokens ?? '未上报') + ' tokens'
+        : 'Token 未上报'}</span> : null}
       {run.finishedAt && <span>耗时 {formatDuration(Date.parse(run.finishedAt) - Date.parse(run.createdAt))}</span>}
     </div>
     <button type="button" className="tool-dash-expand" aria-expanded={open} onClick={onToggle}><>{open?'收起详情':'展开详情'}<QjChevron open={open}/></></button>

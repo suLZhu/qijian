@@ -12,7 +12,6 @@
 .qj-sugar-card{min-inline-size:0}
 .qj-sugar-card h2{font-size:var(--type-item);overflow-wrap:anywhere}
 .qj-sugar-card pre{overflow:auto;max-block-size:48dvh;padding:var(--space-2);background-color:transparent}
-.qj-sugar-card .qj-html-preview iframe{block-size:min(50dvh,26rem)}
 .qj-sugar-save-feedback{font-size:var(--type-caption);color:var(--text-secondary)}
 
 /* 212 糖罐内页：按钮/卡无灰底断角 */
@@ -24,19 +23,27 @@
 
 /* 收藏代码的小小糖罐，不与私人糖果柜混用。 */
 .qj-sugar-jar{--jar-paper:color-mix(in srgb,var(--bg-surface) 95%,#d4ab7f);--jar-edge:color-mix(in srgb,var(--text-primary) 23%,transparent);padding:4px 2px 16px}
-.qj-sugar-head{padding:12px 10px 14px;background:radial-gradient(ellipse at 5% 12%,color-mix(in srgb,#d8b5a4 16%,transparent),transparent 60%),var(--jar-paper);border:1px solid var(--jar-edge);border-radius:14px 5px 14px 8px}
-.qj-sugar-title{display:flex;align-items:center;gap:9px;min-inline-size:0;flex:1 1 180px}
-.qj-sugar-title img{width:66px;height:66px;object-fit:contain;flex:none;pointer-events:none}
+.qj-sugar-head{padding:16px 12px 18px;background:radial-gradient(ellipse at 12% 45%,color-mix(in srgb,#dcc5a2 24%,transparent),transparent 65%),var(--jar-paper);border:1px solid var(--jar-edge);border-radius:6px 22px 7px 7px;box-shadow:0 2px 6px #6d563215}
+.qj-sugar-title{display:flex;align-items:center;gap:12px;min-inline-size:0;flex:1 1 180px}
+.qj-sugar-title img{width:clamp(74px,26vw,96px);height:clamp(74px,26vw,96px);object-fit:contain;flex:none;pointer-events:none}
 .qj-sugar-title>span{display:grid;gap:3px;min-inline-size:0;overflow-wrap:anywhere}
-.qj-sugar-title b{font-size:17px;font-weight:600;line-height:1.4}
+.qj-sugar-title b{font-size:20px;font-weight:600;line-height:1.4}
 .qj-sugar-title small{font-size:10px;letter-spacing:.06em;color:var(--text-secondary)}
 .phone-space .qj-sugar-head>button{min-height:36px;flex:none}
 .qj-sugar-cards{gap:9px}
-.phone-space .qj-sugar-cards button{min-height:57px;border:1px solid var(--jar-edge)!important;border-radius:3px 13px 8px 11px;background:var(--jar-paper);padding:12px 10px;box-shadow:0 2px 0 color-mix(in srgb,var(--text-primary) 5%,transparent);background-image:none;text-wrap:wrap}
+.phone-space .qj-sugar-cards button{min-height:64px;border:1px solid var(--jar-edge)!important;border-radius:4px 14px 7px 7px;background:var(--jar-paper);padding:12px 10px;box-shadow:0 2px 3px color-mix(in srgb,var(--text-primary) 5%,transparent);background-image:linear-gradient(225deg,var(--jar-edge) 0 48%,transparent 50%);background-position:right top;background-size:9px 9px;background-repeat:no-repeat;text-wrap:wrap}
 .qj-sugar-card-label{display:flex;align-items:center;gap:9px;min-width:0}
-.qj-sugar-card-label i{font-style:normal;display:grid;place-items:center;flex:none;width:29px;height:30px;border:1px dashed var(--jar-edge);border-radius:5px 10px 4px 8px;background:color-mix(in srgb,var(--accent-color) 10%,transparent);font-size:16px}
+.qj-sugar-card-label i{font-style:normal;display:grid;place-items:center;flex:none;width:34px;height:38px;border:1px solid var(--jar-edge);border-radius:4px 10px 5px 5px;background:var(--sugar-label,color-mix(in srgb,var(--accent-color) 10%,transparent));font-size:18px}
 .qj-sugar-card-label b{overflow-wrap:anywhere;font-weight:550}
-.qj-sugar-cards button small{flex:none}
+.qj-sugar-cards button small{flex:0 1 auto;max-width:45%;text-align:end;overflow-wrap:anywhere}
+.qj-sugar-cards li:nth-child(3n+1){--sugar-label:color-mix(in srgb,var(--jar-paper) 65%,#d4a3a6)}
+.qj-sugar-cards li:nth-child(3n+2){--sugar-label:color-mix(in srgb,var(--jar-paper) 65%,#aabfa8)}
+.qj-sugar-cards li:nth-child(3n+3){--sugar-label:color-mix(in srgb,var(--jar-paper) 65%,#e4c67e)}
 .qj-sugar-empty{padding:22px 15px;background:var(--jar-paper);border:1px dashed var(--jar-edge);border-radius:11px;text-align:center;line-height:1.7}
 .qj-sugar-form,.qj-sugar-card{background:var(--jar-paper);padding:12px;border:1px solid var(--jar-edge);border-radius:5px 15px 8px 12px}
 .phone-space .qj-sugar-form :is(input,select,textarea){border:1px solid var(--jar-edge);background:var(--bg-surface);border-radius:7px}
+.qj-sugar-sections{display:flex;gap:8px;flex-wrap:wrap}
+.phone-space .qj-sugar-sections button{flex:1 1 100px;min-height:38px;border-radius:5px 12px 5px 5px;background:var(--jar-paper);background-image:none;border-block-end:1px solid var(--jar-edge)!important}
+.phone-space .qj-sugar-sections button[aria-pressed=true]{background:color-mix(in srgb,var(--jar-paper) 80%,#cba488);box-shadow:inset 0 -2px var(--accent-color)}
+.qj-sugar-meta{margin:0 0 8px;color:var(--text-secondary);font-size:var(--type-caption)}
+.qj-sugar-text{margin:0;line-height:1.7;overflow-wrap:anywhere;white-space:pre-wrap}

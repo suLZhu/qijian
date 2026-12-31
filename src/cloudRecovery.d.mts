@@ -1,6 +1,6 @@
 // 云端恢复决策层的类型声明（与 cloudRecovery.mjs 对应）。
 export type CloudLoadErrorLike = { status?: number } | null | undefined
-export type CloudLoadAction = 'sign-out' | 'offline-keep-local' | 'apply-cloud' | 'upload-local'
+export type CloudLoadAction = 'sign-out' | 'offline-keep-local' | 'apply-cloud' | 'upload-local' | 'future-version'
 
 export interface RecoveryMessageLike {
   id?: string
@@ -25,6 +25,9 @@ export interface RecoveryBackup {
 }
 
 export declare const RECOVERY_BACKUP_KEY: string
+export declare const CLOUD_SNAPSHOT_VERSION: number
+export declare function cloudSnapshotFutureVersion(state: unknown): number
+export declare function cloudFutureVersionError(version: number): Error
 export declare function classifyCloudLoadError(status: number | undefined): 'auth' | 'network'
 export declare function conversationsHaveData(convs: ConversationsMap | null | undefined): boolean
 export declare function countConversationMessages(convs: ConversationsMap | null | undefined): number
@@ -42,5 +45,7 @@ export declare function restoreConversationLists(snapshot: { conversations?: unk
 
 export declare function syncRestoredSnapshot(storage: Pick<Storage, 'removeItem'>, snapshot: unknown, send: (snapshot: unknown) => Promise<Response>): Promise<void>
 
-export declare function backupBeforeCloudApply(storage: Pick<Storage, 'setItem'>, localConvs: ConversationsMap, localActiveIds: Record<string, string>, cloudConvs: ConversationsMap): boolean
+export declare function backupBeforeCloudApply(storage: Pick<Storage, 'setItem'|'removeItem'>, localConvs: ConversationsMap, localActiveIds: Record<string, string>, cloudConvs: ConversationsMap, options?: {storeStable?: boolean}): boolean
 export declare function mergeCloudSnapshot(input: { base?: any; local?: any; cloud?: any; cloudWins?: boolean }): { state: any; conflicts: string[] }
+
+export declare function mergeConversationMaps(base:unknown,local:unknown,incoming:unknown,incomingWins?:boolean,onConflict?:()=>void):ConversationsMap

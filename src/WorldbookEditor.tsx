@@ -32,17 +32,22 @@ function InjectionField({name,children}:{name:string;children:ReactNode}){
 export type Person = string
 export type WorldEntry = {
   groupName?: string; groupMuted?: boolean
-  category?: string; aiManaged?: boolean; locked?: boolean; aiAccess?: string
+  category?: string; aiManaged?: boolean
   version?: number; updatedAt?: string; archivedAt?: string; history?: any[]
   id: string; title: string; keywords: string; content: string; enabled: boolean; always: boolean
-  boundCharacters: Person[]; useRegex: boolean; caseSensitive: boolean; scanDepth: number
-  sticky: number; cooldown: number; delay: number; target: 'system'|'user'|'assistant'; position: 'top'|'tail'|'depth'; depth: number; priority: number
+  boundCharacters: Person[]; useRegex: boolean; caseSensitive: boolean
+  // scanDepth 存量兼容：旧条目带的值仍生效，新条目不再生成、无编辑入口。
+  scanDepth?: number
+  target: 'system'|'user'|'assistant'; position: 'top'|'tail'|'depth'; depth: number; priority: number
+  migratedFrom?: string; supplementHash?: string
 }
 const DEFAULT_PEOPLE: Person[] = ASSISTANT_IDS
-const defaults = (id:string):WorldEntry => ({id,title:'',keywords:'',content:'',enabled:true,always:false,boundCharacters:[DEFAULT_PEOPLE[0]],useRegex:false,caseSensitive:false,scanDepth:4,sticky:0,cooldown:0,delay:0,target:'system',position:'tail',depth:4,priority:0})
+const defaults = (id:string):WorldEntry => ({id,title:'',keywords:'',content:'',enabled:true,always:false,boundCharacters:[DEFAULT_PEOPLE[0]],useRegex:false,caseSensitive:false,target:'system',position:'tail',depth:4,priority:0})
 function normalize(raw:any, fallbackPerson:Person, people:Person[]):WorldEntry {
  const d=defaults(String(raw?.id||crypto.randomUUID()))
- return {...d,...raw,id:String(raw?.id||d.id),title:String(raw?.title||raw?.name||''),keywords:Array.isArray(raw?.keywords)?raw.keywords.join(', '):String(raw?.keywords||raw?.key||''),content:String(raw?.content||raw?.entry||''),enabled:raw?.enabled!==false,always:Boolean(raw?.always??raw?.constant),boundCharacters:(Array.isArray(raw?.boundCharacters)?raw.boundCharacters:(raw?.boundCharacter==='both'?[...people]:[raw?.boundCharacter||fallbackPerson])).map((x:unknown)=>toAssistantId(String(x))).filter((x:string)=>!!x) ,useRegex:Boolean(raw?.useRegex??raw?.regex),caseSensitive:Boolean(raw?.caseSensitive),scanDepth:Number.isFinite(Number(raw?.scanDepth))?Math.max(0,Number(raw.scanDepth)):4,sticky:Math.max(0,Number(raw?.sticky)||0),cooldown:Math.max(0,Number(raw?.cooldown)||0),delay:Math.max(0,Number(raw?.delay)||0),target:['system','user','assistant'].includes(raw?.target)?raw.target:'system',position:['top','tail','depth'].includes(raw?.position)?raw.position:'tail',depth:Math.max(0,Number(raw?.depth)||0),priority:Number(raw?.priority)||0}
+ // 死字段 sticky/cooldown/delay/locked/aiAccess：存量有也不带回保存结果。
+ const {sticky:_sticky,cooldown:_cooldown,delay:_delay,locked:_locked,aiAccess:_aiAccess,...rest}=raw||{}
+ return {...d,...rest,id:String(raw?.id||d.id),title:String(raw?.title||raw?.name||''),keywords:Array.isArray(raw?.keywords)?raw.keywords.join(', '):String(raw?.keywords||raw?.key||''),content:String(raw?.content||raw?.entry||''),enabled:raw?.enabled!==false,always:Boolean(raw?.always??raw?.constant),boundCharacters:(Array.isArray(raw?.boundCharacters)?raw.boundCharacters:(raw?.boundCharacter==='both'?[...people]:[raw?.boundCharacter||fallbackPerson])).map((x:unknown)=>toAssistantId(String(x))).filter((x:string)=>!!x) ,useRegex:Boolean(raw?.useRegex??raw?.regex),caseSensitive:Boolean(raw?.caseSensitive),...(Number.isFinite(Number(raw?.scanDepth))&&raw?.scanDepth!==undefined?{scanDepth:Math.max(0,Number(raw.scanDepth))}:{}),target:['system','user','assistant'].includes(raw?.target)?raw.target:'system',position:['top','tail','depth'].includes(raw?.position)?raw.position:'tail',depth:Math.max(0,Number(raw?.depth)||0),priority:Number(raw?.priority)||0}
 }
 export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEOPLE,viewedPerson}:{entries:WorldEntry[],onChange:(next:WorldEntry[])=>void,personLabel?:(id:string)=>string,people?:Person[],viewedPerson?:Person}){
  const fallbackPerson=people[0]||DEFAULT_PEOPLE[0]
@@ -213,8 +218,8 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  }
 
  const renderEntry=(e:WorldEntry)=>{
-       const targetLabel=({system:'系统提示词',user:'用户消息',assistant:'助手消息'})[e.target]
-       const positionLabel=({top:'顶部',tail:'尾部',depth:'深度 '+e.depth})[e.position]
+       const targetLabel=({system:'系统提示词',user:'用户消息',assistant:'助手消息'})[e.target]||'系统提示词'
+       const positionLabel=({top:'顶部',tail:'尾部',depth:'深度 '+(e.depth??4)})[e.position]||'尾部'
        return <article className="worldbook-entry-card" key={e.id}>
          <div className="worldbook-card-head">
            <b className="worldbook-card-title" title={e.title}>{e.title}</b>
@@ -222,7 +227,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
              onChange={event=>onChange(entriesRef.current.map(x=>x.id===e.id?{...x,enabled:event.target.checked,archivedAt:event.target.checked?undefined:x.archivedAt}:x))}/>
          </div>
          <div className="worldbook-card-meta">
-           <span>{e.always?'常驻':'关键词'}</span><span>优先级 {e.priority}</span><span>扫描 {e.scanDepth}</span>
+           <span>{e.always?'常驻':'关键词'}</span><span>优先级 {e.priority}</span>
            <span>{targetLabel}</span><span>{positionLabel}</span>
            <span>v{Number(e.version)||1}</span>
          </div>

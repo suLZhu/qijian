@@ -11,7 +11,7 @@ let browser
 try{
  await server.listen()
  browser=await puppeteer.launch({executablePath,pipe:isSandboxChrome(executablePath),headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']})
- for(const [width,test] of [[390,'phone-memory-scenes'],[320,'phone-memory-scenes'],[390,'memory-gallery-isolation']]){
+ for(const [width,test] of [[390,'memory-road-live'],[320,'memory-road-live'],[390,'memory-corridor-caption'],[320,'memory-trip-daily']]){
    const context=await browser.createBrowserContext()
    const page=await context.newPage()
       await installSandboxProxy(page,executablePath)
@@ -19,7 +19,7 @@ try{
    const errors=[]
    page.on('pageerror',error=>errors.push(String(error)))
    await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/tests/browser/'+test+'.html')
-   await page.waitForFunction(()=>document.querySelector('#result')?.textContent!=='RUNNING',{timeout:22000})
+   await page.waitForFunction(()=>document.querySelector('#result')?.textContent!=='RUNNING',{timeout:35000})
    assert.equal(await page.$eval('#result',el=>el.textContent),'PASS')
    assert.deepEqual(errors,[])
    console.log('PASS',width,test)

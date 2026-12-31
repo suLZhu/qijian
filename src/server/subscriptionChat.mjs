@@ -1,6 +1,8 @@
+import {createSubscriptionUsage,mergeSubscriptionUsage,finalizeSubscriptionUsage} from '../subscriptionUsage.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from '../chatHttpError.mjs'
 import {CODEX_CLIENT_USER_AGENT} from '../codexClientVersion.mjs'
 import {STREAM_MAX_DELTA_CHARS,assertToolArgsWithinCap} from '../chatSendState.mjs'
+import {applySpecExtras} from '../modelSpecs.mjs'
 // 订阅账号聊天协议适配：ChatGPT(Codex Responses) / Claude(Messages) / Grok(xAI Responses)。
 // 前端仍按 OpenAI Chat Completions 发请求，这里做「请求转换 + 流式事件转回 Chat Completions」。
 // 请求保留文本、用户图片和客户端工具调用；转换失败时显式报错。
@@ -290,7 +292,7 @@ function createToolArgsBudget(maxToolArgsChars) {
 
 function createSink(res, streaming, model) {
   let text = ''
-  const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, prompt_tokens_details: { cached_tokens: 0 }, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+  const usage = createSubscriptionUsage()
   let finish = 'stop'
   let tools = []
   return {
@@ -309,23 +311,13 @@ function createSink(res, streaming, model) {
       if (!streaming || !tools.length) return
       res.write(sse({ choices: [{ index: 0, delta: { tool_calls: tools.map((tool, i) => toolCallChunk(tool, i)) } }] }))
     },
-    setUsage(value) {
-      if (!value) return
-      if (value.prompt_tokens != null) usage.prompt_tokens = Number(value.prompt_tokens) || 0
-      if (value.completion_tokens != null) usage.completion_tokens = Number(value.completion_tokens) || 0
-      if (value.cached_tokens != null) usage.prompt_tokens_details.cached_tokens = Number(value.cached_tokens) || 0
-      if (value.cache_creation_input_tokens != null) usage.cache_creation_input_tokens = Number(value.cache_creation_input_tokens) || 0
-      if (value.cache_read_input_tokens != null) {
-        usage.cache_read_input_tokens = Number(value.cache_read_input_tokens) || 0
-        usage.prompt_tokens_details.cached_tokens = usage.cache_read_input_tokens
-      }
-      usage.total_tokens = value.total_tokens != null ? (Number(value.total_tokens) || 0) : usage.prompt_tokens + usage.completion_tokens
-    },
+    setUsage(value) { mergeSubscriptionUsage(usage,value) },
     finish() {
       if (!streaming) return
       const reason = tools.length ? 'tool_calls' : finish
       res.write(sse({ choices: [{ index: 0, delta: {}, finish_reason: reason }] }))
-      res.write(sse({ choices: [], usage }))
+      const finalUsage = finalizeSubscriptionUsage(usage)
+      if (finalUsage) res.write(sse({ choices: [], usage: finalUsage }))
       res.write('data: [DONE]\n\n')
     },
     result() {
@@ -334,7 +326,7 @@ function createSink(res, streaming, model) {
       return {
         id: 'chatcmpl-sub', object: 'chat.completion', created: Math.floor(Date.now() / 1000), model,
         choices: [{ index: 0, message, finish_reason: tools.length ? 'tool_calls' : finish }],
-        usage,
+        ...(finalizeSubscriptionUsage(usage) ? { usage: finalizeSubscriptionUsage(usage) } : {}),
       }
     },
   }
@@ -497,16 +489,19 @@ export function subscriptionProtocolConfig(protocol, token, accountId) {
  * 执行一次订阅聊天。streaming 时直接写 res 的 SSE；非流式返回 json。
  * 返回 { status, streamed, json?, error? }。
  */
-export async function handleSubscriptionChat({ protocol, token, accountId = '', body, res, signal, fetchImpl = fetch }) {
+export async function handleSubscriptionChat({ protocol, token, accountId = '', body, res, signal, fetchImpl = fetch, specExtras }) {
   if (!isSubscriptionProtocol(protocol)) return { status: 400, error: '未知的订阅聊天协议' }
   if (!token) return { status: 400, error: '订阅令牌为空，请重新登录' }
   const config = subscriptionProtocolConfig(protocol, token, accountId)
-  const request = config.build(body || {})
+  const request = specExtras
+    ? applySpecExtras(config.build(body || {}), specExtras, protocol === 'anthropic' ? 'anthropic' : 'responses')
+    : config.build(body || {})
+  const requestHeaders = specExtras ? { ...config.headers, ...(specExtras.headers || {}) } : config.headers
   const streaming = body?.stream !== false
   let upstream
   try {
     upstream = await fetchImpl(config.url, {
-      method: 'POST', headers: config.headers, body: JSON.stringify(request),
+      method: 'POST', headers: requestHeaders, body: JSON.stringify(request),
       redirect: 'error', signal,
     })
   } catch (error) {

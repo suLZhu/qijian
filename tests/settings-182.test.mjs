@@ -62,7 +62,7 @@ test('189 聊天展示打钩在一起下拉在一起：定位/工具挂载/时�
 
 test('182 备份页按预览重排：状态卡→大按钮→自动备份卡→表格→收行', () => {
   const center = read('src/BackupCenter.tsx')
-  const order = ['数据已保护', '备份一份', '恢复备份', '自动备份', '分类备份表',
+  const order = ['有已验证备份记录', '备份一份', '恢复备份', '自动备份', '分类备份表',
     '旧快照与本机备份', '分项备份', '从 Operit 导入']
   let at = -1
   for (const text of order) {
@@ -95,7 +95,7 @@ test('187 联网搜索不限制：常驻挂载、无确认、带来源', () => {
   assert.doesNotMatch(app, /explicitWebSearch/)
   assert.match(app, /联网搜索，不限制：想查什么随时自己搜/)
   assert.doesNotMatch(app, /仅搜索用户要求的公开信息|仅当用户在群聊明确要求查资料/)
-  assert.match(app, /权限全开：群聊工具也不弹窗/)
+  assert.match(app, /await authorizeChatTool\(\{person:target,tool:mcp\?\.routes\.get\(name\)\?\.name\?\?name,serviceId:mcp\?\.routes\.get\(name\)\?\.id,requiredTools:bridgeSchema\?TOOL_BRIDGE_NAMES:undefined,signal:timed/) // 带服务键 deny 真拦
   assert.doesNotMatch(app, /群聊工具确认/)
   const local = read('src/localBackend.mjs')
   assert.match(local, /runWebSearch\(query, directModelFetch\)/)
@@ -110,7 +110,7 @@ test('210 工具面板：已挂载总览分组、断角行全名状态点快捷�
   assert.match(app, /wm-group-title">世界书</)
   assert.match(app, /wm-group-title">MCP 服务</)
   assert.match(app, /wm-group-title">自主技能 \(Skill\)</)
-  assert.match(app, /serverMcpIds\.includes\(c\.id\)\|\|people\.every/)
+  assert.match(app, /visibleMcp=mcp\.connections\.filter\(c=>serverMcpIds\.includes\(c\.id\)\)/)
   assert.doesNotMatch(app, /wm-manage-dot/)
   const layout2 = read('src/AppLayout.tsx')
   assert.match(layout2, /qj-binding-title">工具<\/strong>/)
@@ -127,7 +127,7 @@ test('189 MCP页三组折叠公用，编辑下拉无给谁用，工具面板含�
   assert.match(app, /mcp-group-head" aria-expanded/)
   assert.doesNotMatch(app, /给谁用：|通用（全部助手）/)
   assert.match(app, /ariaLabel="MCP 分组"[\s\S]*?\{value:'all',label:'公用'\}/)
-  assert.match(app, /people\.every\(id=>id===person\?serverMcpIds\.includes\(c\.id\)/)
+  assert.match(app, /visibleMcp=mcp\.connections\.filter\(c=>serverMcpIds\.includes\(c\.id\)\)/)
 })
 
 test('220 Notion/Gmail/抖音像普通MCP：行内无下拉，编辑里只选给谁用，不默认公用', () => {
@@ -144,5 +144,5 @@ test('220 Notion/Gmail/抖音像普通MCP：行内无下拉，编辑里只选给
   assert.match(app, /setMcpOwnerEdit\(\{id:service\.id,name:service\.name,provider:service\.provider,owner\}\)/)
   assert.match(app, /\{value:'none',label:'未绑定'\}/)
   assert.match(app, /if\(!target\.owner\)return/)
-  assert.doesNotMatch(app, /status==='unbound'\?'未绑定'/)
+  assert.match(app, /status==='unbound'\?'未绑定'/, '未绑定如实标，不冒充未挂载')
 })

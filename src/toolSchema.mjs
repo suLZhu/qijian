@@ -3,7 +3,7 @@
 // 根因（6.46 审查）：
 // 1. compactToolSchema 超预算时把嵌套结构压没：facts.items 只剩 {type:'object'}，
 //    fact 字段、required、minItems 全丢，模型只能猜参数形状。
-// 2. 工具描述在挂载时按 600 字硬截断，latent_append 描述里讲 latent_fact_backfill
+// 2. 工具描述在挂载时按 600 字硬截断，工具描述里讲未挂载工具
 //    的部分靠前、讲 facts 必填的部分可能被截掉；且描述引用了本轮根本没挂载的
 //    工具，模型据此传 facts:[]。
 // 3. 客户端从不规范化模型参数：可选字段的空字符串/空数组/0 原样发给 MCP，
@@ -78,30 +78,63 @@ export function compactToolSchemaPreserving(schema, maxChars = 6000) {
   return out
 }
 
-// latent_append 的事实契约写死在栖间侧校验（latentAppendProblem）里，
-// 发给模型的 Schema 必须与校验一致，不依赖服务端描述是否被截断、
-// 也不依据 latent_fact_backfill 是否挂载来判断 facts 传不传。
-export function repairKnownToolSchema(name, schema) {
-  const out = isObj(schema) ? JSON.parse(JSON.stringify(schema)) : { type: 'object', properties: {} }
-  if (name !== 'latent_append') return out
-  out.type = 'object'
-  out.properties = isObj(out.properties) ? out.properties : {}
-  const facts = isObj(out.properties.facts) ? out.properties.facts : {}
-  const items = isObj(facts.items) ? facts.items : {}
-  items.type = 'object'
-  items.properties = isObj(items.properties) ? items.properties : {}
-  if (!isObj(items.properties.fact))
-    items.properties.fact = { type: 'string', minLength: 1, description: '一条明确事实（必填）。事实写在这里，不要只填 text。' }
-  items.required = [...new Set([...(Array.isArray(items.required) ? items.required : []), 'fact'])]
-    .filter(r => r in items.properties)
-  facts.type = 'array'
-  facts.minItems = Math.max(1, Number(facts.minItems) || 1)
-  facts.items = items
-  facts.description = '必填，非空数组：每项用 fact 字段写一条明确事实。没有要记的事实就不要调用本工具，不要传空数组。'
-    + (typeof facts.description === 'string' && facts.description.trim() ? ' ' + clip(facts.description.trim(), 160) : '')
-  out.properties.facts = facts
-  out.required = [...new Set([...(Array.isArray(out.required) ? out.required : []), 'facts'])]
+// ── MCP inputSchema 同源归一化（P1-5/6）────────────────────────────
+// 发现目录、lookup 定义、桥执行校验、服务端 revision 比对必须认
+// 同一份 schema，否则非 {type:'object'} 形状的工具会在某一处整件
+// 消失或查得到执行不了。MCP 工具参数恒为对象：缺 schema/缺 type/
+// 根 $ref/allOf 等形状统一修成可执行的对象 schema；修不了的约束
+// （远端 $ref、非 object 根类型）降为宽松对象，由服务端自己校验，
+// 工具不消失、不冒充容量限制。
+export const MAX_TOOL_SCHEMA_CHARS = 128_000
+const permissiveObjectSchema = () => ({ type: 'object', properties: {}, additionalProperties: true })
+function resolveLocalRef(root, ref) {
+  if (typeof ref !== 'string' || !ref.startsWith('#/')) return null
+  let node = root
+  for (const part of ref.slice(2).split('/')) {
+    const key = part.replace(/~1/g, '/').replace(/~0/g, '~')
+    if (!node || typeof node !== 'object' || !(key in node)) return null
+    node = node[key]
+  }
+  return isObj(node) ? node : null
+}
+export function normalizeMcpInputSchema(schema, depth = 0) {
+  if (!isObj(schema) || depth > 8) return permissiveObjectSchema()
+  let src
+  try { src = JSON.parse(JSON.stringify(schema)) } catch { return permissiveObjectSchema() }
+  if (typeof src.$ref === 'string') {
+    const target = resolveLocalRef(src, src.$ref)
+    const { $ref, ...siblings } = src
+    if (target) {
+      // 根引用展开：目标为底、兄弟键覆盖，$defs 保留供嵌套引用。
+      const merged = { ...JSON.parse(JSON.stringify(target)), ...siblings }
+      if (src.$defs && !merged.$defs) merged.$defs = src.$defs
+      if (src.definitions && !merged.definitions) merged.definitions = src.definitions
+      return normalizeMcpInputSchema(merged, depth + 1)
+    }
+    // 远端/悬空引用本地无法校验：去掉引用、保留兄弟约束；什么都
+    // 没剩就宽松对象，执行时服务端按自己的 schema 把关。
+    src = siblings
+    if (!Object.keys(src).length) return permissiveObjectSchema()
+  }
+  const type = src.type
+  if (type !== undefined && type !== 'object' &&
+      !(Array.isArray(type) && type.includes('object')))
+    return permissiveObjectSchema()
+  const out = { ...src, type: 'object' }
+  if (!isObj(out.properties)) {
+    // 缺 properties 但有组合子/必填时保留原约束，只补空 properties
+    // 让供应商与参数规范化有落点；properties 形状坏了同样补空。
+    out.properties = {}
+    if (!Array.isArray(out.required) && !out.allOf && !out.anyOf && !out.oneOf &&
+        out.additionalProperties === undefined)
+      out.additionalProperties = true
+  }
+  if (Array.isArray(out.required))
+    out.required = out.required.filter(r => typeof r === 'string')
   return out
+}
+export function repairKnownToolSchema(name, schema) {
+  return normalizeMcpInputSchema(schema)
 }
 
 // ── 描述整理：去掉引用未挂载工具的句子，必填契约句优先保留 ──────────
@@ -113,7 +146,7 @@ export function summarizeToolDescription(description, { mountedNames = [], toolN
   const kept = sentences.filter(sentence => {
     const refs = sentence.match(TOOL_NAME_RE) || []
     // 引用了本轮没挂载的工具（且不是自己）的句子会误导模型按不存在的
-    // 工具组织参数（latent_fact_backfill 事件），整句去掉。
+    // 工具组织参数，整句去掉。
     return !refs.some(ref => ref !== toolName && !mounted.has(ref))
   })
   let text = kept.join('')
@@ -128,8 +161,6 @@ export function summarizeToolDescription(description, { mountedNames = [], toolN
     }
     text = picked.join('') || clip(text, maxChars)
   }
-  if (toolName === 'latent_append')
-    text = '写入长期记忆。facts 必填且非空，每项用 fact 字段写明确事实；没有值得长期记的事就不要调用，不要传 facts:[]。' + text
   return clip(text, maxChars + 120)
 }
 
@@ -225,14 +256,20 @@ export function requiredArgumentProblem(args, schema, toolName = '') {
 }
 
 // ── 失败分类与重试决策 ────────────────────────────────────────────
-export function classifyToolFailure(message, status) {
+// toolName 可选：联网工具的 403/404 是对方站点拦/页面不存在，不是工具
+// 没权限（修7：此前搜索被站点 403 就误判 permission、本轮停用联网）。
+export function classifyToolFailure(message, status, toolName = '') {
   const text = String(message || '')
   const code = Number(status) || Number(text.match(/\bHTTP (\d{3})\b/)?.[1]) || 0
+  const webTool = ['web_search', 'web_read', 'open_web_page'].includes(String(toolName || ''))
+  const siteMessage = /搜索没有返回结果|网页读取失败/.test(text)
+  if ((webTool && [401, 403, 404, 410, 451].includes(code)) || siteMessage)
+    return 'site_blocked'
   if (/未写入|缺少必填|必须是非空|参数无效|不是合法 JSON|必须是 JSON 对象|校验失败|invalid (?:argument|parameter)|validation|required (?:field|parameter)/i.test(text) || code === 400 || code === 422)
     return 'validation'
   if (/未开放|没有绑定|不属于当前|权限|禁止|拒绝调用|unauthorized|forbidden|permission/i.test(text) || code === 401 || code === 403)
     return 'permission'
-  if (/工具不存在|未启用这个工具|not found|unknown tool|no such tool/i.test(text) || code === 404)
+  if (/工具不存在|工具定义已变|未启用这个工具|not found|unknown tool|no such tool/i.test(text) || code === 404)
     return 'not_found'
   if (/超时|timed?\s?out|timeout|deadline/i.test(text) || code === 408 || code === 504)
     return 'timeout_unknown'
@@ -257,6 +294,11 @@ export function toolFailurePolicy({ kind, toolName = '', validationFailures = 0,
     case 'permission':
     case 'not_found':
       return { retry: 'never', stopTool: true, note: '权限不足或工具不存在，本轮不要再调用该工具，也不要声称已完成。' }
+    case 'site_blocked':
+      // 对方站点拦/页面不存在 ≠ 工具没权限：不停用联网，换词/换链接可再试。
+      return transientFailures >= 2
+        ? { retry: 'never', stopTool: false, note: '连续几个站点都拦或页面不存在，先用已有信息回答并如实说明；联网工具本身没坏，不要说没权限或没联网功能。' }
+        : { retry: 'corrected_once', stopTool: false, note: '这是对方站点拦截或页面不存在，不是工具没权限、也不是没联网。换个关键词或换一条链接可以再试，不要原样重发同一地址，也不要声称已查到。' }
     case 'timeout_unknown':
       return write
         ? { retry: 'check_status_first', stopTool: true, note: '写入结果未知：可能已经写入。先用只读方式确认状态，不要直接重发写入，避免重复。' }

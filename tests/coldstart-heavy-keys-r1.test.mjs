@@ -8,8 +8,10 @@ import {
   readHeavyLocal, readLocalState, stateStorageError, warmupIdbState,
   writeHeavyLocal, writeLocalState, __resetIdbStateForTests,
 } from '../src/idbStateStore.mjs'
-import { readWorkflows, saveWorkflow, WORKFLOW_STORAGE_KEY } from '../src/workflows.mjs'
-import { scrubDeadMemoryState } from '../src/destroyPropagation.mjs'
+import { readWorkflows, WORKFLOW_STORAGE_KEY } from '../src/workflows.mjs'
+import { propagateDestroy } from '../src/destroyPropagation.mjs'
+import { blankMemoryState, appendRecord } from '../src/memoryCore.mjs'
+import { saveCoreState, readCoreState } from '../src/memoryCoreStore.mjs'
 
 // R1 合成实验：预热闸扩到全部重键。冷启动（真值只在 IDB、缓存空、
 // 未预热）读-改-写不丢旧数据也不丢新改动；首次创建不误拦；
@@ -61,8 +63,9 @@ test('R1 冷启动建工作流：预热后旧工作流与新工作流都在', as
     trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'hi' }], createdAt: 1, updatedAt: 1 }]
   await seedIdb({ [WORKFLOW_STORAGE_KEY]: JSON.stringify(old) })
   assert.deepEqual(readWorkflows(), []) // 冷读空
-  saveWorkflow({ id: 'wf-new', assistantId: 'yan', name: '冷启动新工作流', enabled: true,
-    trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'yo' }] })
+  // 旧工作流写入口已删；冷写合并语义用重键直写验证（迁移停用旧条目走这条路）。
+  await writeHeavyLocal(WORKFLOW_STORAGE_KEY, JSON.stringify([{ id: 'wf-new', assistantId: 'yan', name: '冷启动新工作流', enabled: true,
+    trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'yo' }], createdAt: 2, updatedAt: 2 }]))
   await warmupIdbState() // 队列串行：合并写先落盘，预热随后
   assert.deepEqual(readWorkflows().map(r => r.id), ['wf-old', 'wf-new'])
 })
@@ -89,8 +92,8 @@ test('R1 首次创建不误拦：IDB 与本机都真没有时照常落盘', asyn
   assert.equal(idbStateWarmed(), false)
   assert.equal(await writeHeavyLocal(CIRCLE, JSON.stringify([msg('first', '第一条')])), 'local')
   assert.deepEqual(JSON.parse(localStorage.getItem(CIRCLE)).map(r => r.id), ['first'])
-  saveWorkflow({ id: 'wf-first', assistantId: 'yan', name: '第一个工作流', enabled: true,
-    trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'hi' }] })
+  await writeHeavyLocal(WORKFLOW_STORAGE_KEY, JSON.stringify([{ id: 'wf-first', assistantId: 'yan', name: '第一个工作流', enabled: true,
+    trigger: { type: 'manual' }, steps: [{ id: 's1', type: 'fixed', text: 'hi' }], createdAt: 1, updatedAt: 1 }]))
   await warmupIdbState()
   assert.deepEqual(JSON.parse(readHeavyLocal(CIRCLE)).map(r => r.id), ['first'])
   assert.deepEqual(readWorkflows().map(r => r.id), ['wf-first'])
@@ -178,19 +181,17 @@ test('R1 预热/IDB 失败：合并类改动先落本机打标记，恢复预热
   assert.equal(storage.getItem(CIRCLE), null) // 已合并落回 IDB
 })
 
-test('R1 销毁清理冷启动先等预热：已销毁条目不被冷合并复活', async () => {
-  const key = 'ai-home.memoryEntries'
-  await seedIdb({ [key]: JSON.stringify({ yan: [
-    { id: 'm-del', title: '他怕猫', content: '他怕猫' },
-    { id: 'm-keep', title: '喜欢茶', content: '他喜欢喝茶' },
-  ] }) })
-  const changed = await scrubDeadMemoryState('yan',
-    { id: 'm-del', title: '他怕猫', content: '他怕猫' }, globalThis.localStorage)
-  assert.equal(changed, 1)
-  assert.deepEqual(JSON.parse(readHeavyLocal(key)).yan.map(r => r.id), ['m-keep'])
-  // 清理后小值回 localStorage 权威、IDB 旧副本已删，不会预热复活。
-  const idbCopy = await idbGet('local:' + key)
-  assert.ok(idbCopy === undefined || !String(idbCopy.text ?? idbCopy).includes('m-del'))
+test('R1 销毁清理 core：已销毁条目 scrub 且墓碑留存不复活', async () => {
+  const storage = globalThis.localStorage
+  let state = blankMemoryState()
+  state = appendRecord(state, { text: '他怕猫', level: 'L1', legacyId: 'm-del' }).state
+  state = appendRecord(state, { text: '他喜欢喝茶', level: 'L1', legacyId: 'm-keep' }).state
+  saveCoreState('yan', state, storage)
+  const result = await propagateDestroy('yan', { id: 'm-del', legacyId: 'm-del', text: '他怕猫' }, { storage, people: ['yan'] })
+  assert.ok(result)
+  const after = readCoreState('yan', storage)
+  assert.deepEqual(after.records.map(r => r.legacyId), ['m-keep'])
+  assert.ok(after.tombstones.length >= 1)
 })
 
 test('R1 合并原语：文本冲突保留两边、空值不盖真值、非 JSON 冲突拒绝合并', () => {
@@ -202,7 +203,10 @@ test('R1 合并原语：文本冲突保留两边、空值不盖真值、非 JSON
 
 test('R1 接线：合并广播重读、恢复先等预热、小手机失败提示重试', () => {
   const circle = readFileSync(new URL('../src/CompanionCircle.tsx', import.meta.url), 'utf8')
-  assert.match(circle, /HEAVY_LOCAL_MERGED_EVENT/)
+  // 群聊已迁入独立聊天专库，公共日历走小键；通用旧 rows hook 已退役。
+  assert.match(circle, /window\.addEventListener\(GROUP_CHAT_EVENT/)
+  const homeLife = readFileSync(new URL('../src/HomeLife.tsx', import.meta.url), 'utf8')
+  assert.match(homeLife, /window\.addEventListener\(PUBLIC_CALENDAR_EVENT/)
   const workflows = readFileSync(new URL('../src/workflows.mjs', import.meta.url), 'utf8')
   assert.match(workflows, /HEAVY_LOCAL_MERGED_EVENT/)
   const restore = readFileSync(new URL('../src/backupRestore.mjs', import.meta.url), 'utf8')

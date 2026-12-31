@@ -187,8 +187,8 @@ const DEFAULT_CHAT_DISPLAY_SHELL = {
   toolMountMode: 'adaptive', historyMode: 'lean', streamOutput: true,
   timeEnabled: true, weatherCity: '', lastChatEnabled: false,
   locationEnabled: false, locationLabel: '', assistantAvatar: true,
-  userAvatar: true, assistantName: true, userName: true, time: true,
-  timePos: 'above', token: true, showReasoning: true,
+  userAvatar: true, time: true,
+  token: true, showReasoning: true,
   autoTranslateReasoning: false, showReasoningDuration: true,
   showToolCalls: true, toolRoundLimit: 10,
 }
@@ -250,7 +250,6 @@ const KNOWN_KEY_SHAPES = {
   'ai-home.local.mcp': Array.isArray,
   'ai-home.local.inbox': Array.isArray,
   'ai-home.local.proactiveEvents': Array.isArray,
-  'ai-home.local.hearingEvents': Array.isArray,
   'ai-home.local.widgets': Array.isArray,
   'ai-home.local.agentRuns': Array.isArray,
   'ai-home.local.policies': Array.isArray,
@@ -271,7 +270,7 @@ for (const key of [
   'ai-home.worldbook', 'ai-home.local.proactive', 'ai-home.contextLimits',
   'ai-home.local.state', 'ai-home.local.keys', 'ai-home.local.mcpBindings',
   'ai-home.miniPhone.v1', 'ai-home.study.v1',
-  'ai-home.candy.v1', 'ai-home.chatDisplay', 'ai-home.chatInjectionByAssistant',
+  'ai-home.candy.v1', 'ai-home.homeLife.v1', 'ai-home.chatDisplay', 'ai-home.chatInjectionByAssistant',
   'qijian.notification.preferences.v1', 'ai-home.douyin.auth',
 ]) KNOWN_KEY_SHAPES[key] = plainObject
 for (const key of ['ai-home.defaultModel', 'ai-home.timeZone', 'ai-home.roomName'])
@@ -287,6 +286,9 @@ export function knownStoredShapeOk(key, value) {
   if (key.startsWith('ai-home.phoneCalls.v1.')) return Array.isArray(value)
   if (key.startsWith('ai-home.companionCircle.chat.v1.')) return Array.isArray(value)
   if (key.startsWith('ai-home.phoneLayout.')) return Array.isArray(value) || plainObject(value)
+  if (key === 'ai-home.identityCard') return plainObject(value) && (value.fields === undefined || plainObject(value.fields))
+  if (key.startsWith('ai-home.memoryCore.')) return plainObject(value) && ['records','unresolved','threads','notes','tombstones'].every(k => value[k] === undefined || Array.isArray(value[k]))
+  if (key.startsWith('ai-home.nightDream.')) return plainObject(value)
   return undefined
 }
 // 表外键按样本类型推断形状：incoming 是数组则旧值也该是数组，
@@ -302,7 +304,7 @@ export function inferShapeValidator(sample) {
 }
 export function storedShapeValidator(key, sample) {
   const isKnownKey = !!KNOWN_KEY_SHAPES[key] ||
-    (typeof key === 'string' && /^(ai-home\.hearing\.|ai-home\.skills\.|ai-home\.phoneCalls\.v1\.|ai-home\.companionCircle\.chat\.v1\.|ai-home\.phoneLayout\.)/.test(key))
+    (typeof key === 'string' && (/^(ai-home\.hearing\.|ai-home\.skills\.|ai-home\.phoneCalls\.v1\.|ai-home\.companionCircle\.chat\.v1\.|ai-home\.phoneLayout\.|ai-home\.memoryCore\.|ai-home\.nightDream\.)/.test(key) || key === 'ai-home.identityCard'))
   if (isKnownKey) return value => knownStoredShapeOk(key, value) !== false
   return inferShapeValidator(sample)
 }

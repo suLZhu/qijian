@@ -24,6 +24,23 @@ public class AutonomyWakePlugin extends Plugin {
             .put("nextAt", AutonomyWakeStore.nextAt(getContext())));
     }
 
+    private static long tokenOf(PluginCall call) {
+        Long value = call.getLong("token");
+        if (value != null) return value;
+        Double number = call.getDouble("token");
+        return number == null ? 0L : number.longValue();
+    }
+
+    @PluginMethod public void finishWake(PluginCall call) {
+        long token = tokenOf(call);
+        call.resolve(new JSObject().put("stopped", AutonomyWakeService.finishFromJs(token)));
+    }
+
+    @PluginMethod public void renewWake(PluginCall call) {
+        long token = tokenOf(call);
+        call.resolve(new JSObject().put("renewed", AutonomyWakeService.renewFromJs(token)));
+    }
+
     @PluginMethod public void cancel(PluginCall call) {
         AutonomyWakeStore.cancel(getContext());
         call.resolve(new JSObject().put("scheduled", false));

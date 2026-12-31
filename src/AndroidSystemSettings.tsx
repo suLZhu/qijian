@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
+import {useFailureNotice} from './useFailureNotice'
 import { normalizeCapabilities, type Capabilities } from './systemCapabilities.mjs'
 import {
   readSystemCapabilities, openSystemSetting, registerSystemHandlers,
   showSystemNotification,
 } from './nativeSystem.mjs'
-import { notificationPayload } from './notificationDispatch.mjs'
+import { notificationPayload, notificationChannelVariant } from './notificationDispatch.mjs'
 import { readNotificationPrefs, saveNotificationPrefs } from './notificationPreferences.mjs'
 import { IconChevronRight, IconRefresh, QjChevron } from './icons'
 import { AppLockSettings } from './AppLockSettings'
@@ -30,7 +31,7 @@ export function AndroidSystemSettings({
   const [note, setNote] = useState('')
   const [lockVisited, setLockVisited] = useState(false)
   const [filesEnabled, setFilesEnabled] = useState(readPhoneFilesEnabled)
-  const [filesError, setFilesError] = useState('')
+  const [filesError, setFilesError] = useFailureNotice('助手文件')
   const filesSupported = phoneFilesAvailable()
   const [notificationPrefs, setNotificationPrefs] = useState(() => readNotificationPrefs())
   const updateNotificationPref = (key: string, value: boolean) => setNotificationPrefs(saveNotificationPrefs({ [key]: value }))
@@ -68,18 +69,21 @@ export function AndroidSystemSettings({
       avatar: person ? avatarOf(person) : '', at: Date.now(),
     })
     // test=true：原生层不写入去重集合，可以反复验证渠道、头像与锁屏显示。
-    const sent = showSystemNotification({ ...payload, test: true })
+    // 按当前声音/震动开关发，测的就是开关本身（关震动应真不震）。
+    const prefs = readNotificationPrefs()
+    const sent = showSystemNotification({ ...payload, test: true, sound: prefs.sound, vibration: prefs.vibration, channelVariant: notificationChannelVariant(prefs), silent: !prefs.sound && !prefs.vibration })
     setNote(sent ? '已发送' : '通知未授权或不在 App 内')
     window.setTimeout(() => setNote(''), 2600)
   }
 
   return <div className="syscap-panel" id="android-system-panel">
+    <p className="syscap-hint">本页大半是全局设置（两位共用）；只有应用锁勾选按顶栏当前助手分别配。</p>
     <div className="syscap-head"><b>消息通知偏好</b></div>
     <div className="syscap-list">
       {([
         ['enabled','新消息提醒','助手回复与主动消息通知'],
-        ['sound','提示声音','新消息提醒音（系统渠道声音由 Android 管理）'],
-        ['vibration','震动提醒','跟随系统通知渠道设置'],
+        ['sound','提示声音','关了真无声（震动不受影响）；在系统通知设置里改过渠道的，以系统为准'],
+        ['vibration','震动提醒','关了真不震，包括夜里；在系统通知设置里改过渠道的，以系统为准'],
         ['proactive','工作流与主动消息提醒','工作流结果与主动消息'],
         ['autoClear','查看后清除','进入对应会话时移除该会话的通知'],
       ] as const).map(([key,label,hint]) => <label className="syscap-row settings-form-switch" key={key}>
@@ -113,7 +117,7 @@ export function AndroidSystemSettings({
       <div className="syscap-head"><b>助手文件</b></div>
       {filesSupported ? <>
         <label className="syscap-row settings-form-switch">
-          <span className="syscap-label">新建和修改文件<small>仅限 下载/栖间/助手文件。读取正文和写入前会请求确认。</small></span>
+          <span className="syscap-label">新建和修改文件<small>仅限 下载/栖间/助手文件各自目录。开启后助手读写直接生效，不逐次请求确认。</small></span>
           <input type="checkbox" aria-label="允许助手新建和修改文件" checked={filesEnabled} onChange={e=>{
             const requested=e.target.checked
             const saved=setPhoneFilesEnabled(requested)

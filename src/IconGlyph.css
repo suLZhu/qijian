@@ -11,8 +11,6 @@ body.pack-dark .ui-icon-native-fallback{filter:invert(1)}
 
 /* Native-pseudo disclosure markers follow the same PNG-or-fallback rule. */
 @supports not ((mask-image:url("/ui-icons/chevron-down.png")) or (-webkit-mask-image:url("/ui-icons/chevron-down.png"))){
-  :root .rich-text summary::before{background:url("/ui-icons/chevron-right.png") center/contain no-repeat}
-  :root .rich-text details[open]>summary::before{background-image:url("/ui-icons/chevron-down.png")}
   :root .settings-form details>summary::after,
   :root .memory-advanced-content .memory-panel-section details>summary::after, :root .memory-auto-custom>summary::after{
     background:url("/ui-icons/chevron-down.png") center/contain no-repeat
@@ -21,6 +19,6 @@ body.pack-dark .ui-icon-native-fallback{filter:invert(1)}
 }
 
 /* 212 折叠箭头统一核心层线性箭头，关 PNG 伪元素箭头防双箭头 */
-.rich-text summary::before,.settings-form details>summary::after,
+.settings-form details>summary::after,
 .memory-advanced-content .memory-panel-section details>summary::after,.memory-auto-custom>summary::after{
   content:none!important;background:none!important;-webkit-mask:none!important;mask:none!important}

@@ -83,6 +83,16 @@ test('仅完整 HTML 围栏进入网页预览，保留前后 Markdown 且不执�
   assert.deepEqual(partitionHtmlPreviews('```html\n<div>等待'),[{kind:'markdown',text:'```html\n<div>等待'}])
 })
 
+test('完整带文件名 HTML 围栏可以预览；超限仅显示源码并标明原因',async()=>{
+  const {partitionHtmlPreviews}=await import('../src/richText.mjs')
+  assert.deepEqual(partitionHtmlPreviews('```html index.html\n<button>点我</button>\n```'),[{kind:'preview',text:'<button>点我</button>'}])
+  assert.deepEqual(partitionHtmlPreviews('```html index.html\n<button>流式中'),[{kind:'markdown',text:'```html index.html\n<button>流式中'}])
+  assert.equal(partitionHtmlPreviews('```html\n'+'x'.repeat(40001)+'\n```')[0].previewUnavailable,true)
+  const repeated=partitionHtmlPreviews(Array.from({length:4},()=>'```html\n<b>1</b>\n```').join('\n\n'))
+  assert.equal(repeated.filter(p=>p.kind==='preview').length,3)
+  assert.equal(repeated.at(-1).previewUnavailable,true)
+})
+
 test('助手正文的普通换行不强制断行，保留明确段落和图文位置', () => {
   const text = '晚安\n小溪\n\n明天见\n![思考](思考)\n睡个好觉'
   const html = markdownToHtml(text, { softWrap: true })
@@ -98,4 +108,29 @@ test('助手段落收行不破坏显式换行、列表、表格与代码', () =>
   assert.match(html, /<li>甲<\/li>\n<li>乙<\/li>/)
   assert.match(html, /<td>数据<\/td>/)
   assert.match(html, /<pre><code>行1\n行2\n<\/code><\/pre>/)
+})
+
+test('旧 font 格式只转换正文，不改写代码中的原始 HTML',()=>{
+  const literal='<font color="red">x</font>'
+  const body=markdownToHtml(literal)
+  assert.match(body,/span style="color:red"/)
+  const fenced=markdownToHtml('~~~html\n'+literal+'\n~~~')
+  assert.match(fenced,/&lt;font/)
+  assert.doesNotMatch(fenced,/&lt;span/)
+  assert.match(markdownToHtml('`'+literal+'`'),/&lt;font/)
+})
+test('任务列表保留完成状态，不生成可操作输入框',()=>{
+  const html=markdownToHtml('- [x] 完成\n- [ ] 未完成')
+  assert.match(html,/aria-label="已完成">✓/)
+  assert.match(html,/aria-label="未完成"></)
+  assert.doesNotMatch(html,/<input/)
+})
+test('公式不改动缩进代码、多反引号和长围栏代码，跨段块级公式仍可渲染',async()=>{
+  const {markdownWithMath}=await import('../src/richText.mjs')
+  for(const source of ['    const formula = "$x^2$"','`` $x^2$ and ` ``','````js\nconst n=1;\n```\n$x^2$\n````']){
+    const rendered=markdownWithMath(source)
+    assert.deepEqual(rendered.maths,[])
+    assert.ok(rendered.html.replace(/<[^>]*>/g,'').includes('$x^2$'))
+  }
+  assert.deepEqual(markdownWithMath('$$\na^2+\n\nb^2\n$$').maths,[{tex:'a^2+\n\nb^2',display:true}])
 })

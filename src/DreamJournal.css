@@ -158,3 +158,20 @@
 [data-dream-doodle=sprig] { --dream-drawing:var(--home-stamp-art-sprig); }
 [data-dream-doodle=cats] { --dream-drawing:var(--home-stamp-art-cats); }
 [data-dream-doodle=record] { --dream-drawing:var(--home-stamp-art-record); }
+
+/* The flower-notes cover is a real book with a moonlit illustration.
+   Other imported themes retain their existing cover marks and artwork. */
+body.base-ui .qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .dream-journal-paper[data-dream-cover=true]{
+  background:linear-gradient(90deg,#b9b4a422 0,transparent 18px),radial-gradient(ellipse at 52% 38%,#d2dce69c,transparent 54%),var(--dream-paper);
+}
+body.base-ui .qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .dream-journal-paper[data-dream-cover=true]::before{
+  inset:18px 14px;border:1px solid color-mix(in srgb,var(--text-secondary) 27%,transparent);border-radius:4px 18px 7px 4px;
+  box-shadow:inset 0 0 0 4px var(--dream-paper),inset 0 0 0 5px var(--dream-line)
+}
+body.base-ui .qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .dream-journal-paper[data-dream-cover=true] .dream-journal-mark{
+  width:min(65%,208px);aspect-ratio:180/172;height:auto;stroke:none;filter:none;
+  background:url('./assets/dream/flower-night-book.svg') center/contain no-repeat;
+}
+body.base-ui .qj-preview[data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]) .dream-journal-paper[data-dream-cover=true] h2{
+  color:color-mix(in srgb,var(--text-primary) 82%,#849ab3);margin-block:20px 9px;
+}

@@ -262,6 +262,8 @@
 .qj-candy-jar-meta h2{margin:0 0 4px;font-size:var(--type-title,1.15rem)}
 .qj-candy-jar-meta p{margin:0 0 4px;color:var(--text-secondary);line-height:1.6}
 .qj-candy-jar-meta small{color:var(--text-secondary)}
+.qj-candy-loose{display:grid;gap:var(--space-2)}
+.qj-candy-loose h2{margin:0;font-size:var(--type-body,1rem)}
 .qj-candy-pieces{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .phone-space .qj-candy .qj-candy-piece-button{display:grid;justify-items:center;gap:2px;
   padding:8px 6px 5px;min-block-size:0}

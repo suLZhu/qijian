@@ -1,4 +1,5 @@
 import {localDayKey} from './timeContext.mjs'
+import {recordFailure} from './useFailureNotice'
 import {useEffect,useRef,useState,type ChangeEvent} from 'react'
 import {IconBook,IconFolder,IconLock,IconPlus,IconShare} from './icons'
 import {confirmDialog} from './uiDialog'
@@ -8,10 +9,12 @@ import {idbStateWarmed,readHeavyLocal,warmupIdbState,writeHeavyLocal} from './id
 import {
   STUDY_KEY,STUDY_KINDS,STUDY_KIND_LABELS,STUDY_UPDATED,USER_READER_ID,
   decodeTextBytes,makeBook,mutateStudyState,normalizeStudyState,parseEpub,progressOf,
-  splitTextToChapters,studyId,studyOf,visibleAnnotations,
+  splitTextToChapters,studyId,studyOf,visibleAnnotations,visibleReviews,
   type StudyAnnotation,type StudyBook,type StudyItem,type StudyState,
 } from './studyRoom.mjs'
 import './StudyRoom.css'
+import coreadArt from "./assets/phone-objects/coread.svg"
+import studyArt from "./assets/phone-objects/study.svg"
 
 type Assistant={id:string;name:string}
 const readerName=(assistants:Assistant[],id:string,userName='我')=>
@@ -23,6 +26,8 @@ const dateLabel=(iso:string)=>iso?localDayKey(iso):''
 function useStudyState(){
   const [loaded,setLoaded]=useState(()=>normalizeStudyState(readHeavyLocal(STUDY_KEY)))
   const [warmed,setWarmed]=useState(()=>idbStateWarmed())
+  const [loadError,setLoadError]=useState('')
+  const [retryTick,setRetryTick]=useState(0)
   const [notice,setNotice]=useState('')
   useEffect(()=>{
     let disposed=false
@@ -37,16 +42,33 @@ function useStudyState(){
     }
     const onUpdated=()=>reload()
     window.addEventListener(STUDY_UPDATED,onUpdated)
-    if(!idbStateWarmed()){
-      void warmupIdbState().then(()=>{if(!disposed){setWarmed(idbStateWarmed());reload()}}).catch(()=>{})
+    if(idbStateWarmed()){
+      setWarmed(true);setLoadError('');reload()
+    }else{
+      // 预热失败不装加载中：露原因 + 可重试（warmup 失败后再次调用
+      // 会重新尝试），数据不丢、不拿空书房冒充。
+      void warmupIdbState().then(status=>{
+        if(disposed)return
+        const ready=idbStateWarmed()
+        setWarmed(ready)
+        setLoadError(ready?'':(status?.error||'书房数据预热失败，暂时读不到'))
+        reload()
+      }).catch(error=>{
+        if(disposed)return
+        const ready=idbStateWarmed()
+        setWarmed(ready)
+        if(!ready)setLoadError('书房数据加载失败：'+(error instanceof Error?error.message:String(error)))
+      })
+      reload()
     }
-    reload()
     return()=>{disposed=true;window.removeEventListener(STUDY_UPDATED,onUpdated)}
-  },[])
-  const canWrite=warmed&&!loaded.broken
+  },[retryTick])
+  const retry=()=>{setLoadError('');setRetryTick(tick=>tick+1)}
+  const canWrite=warmed&&!loadError&&!loaded.broken
   const mutate=async(change:(state:StudyState)=>void,okMessage='')=>{
-    if(loaded.broken){setNotice('书房/共读数据损坏：原文已保留在备份键，暂停改动，不会用空数据覆盖。');return false}
-    if(!warmed){setNotice('书房数据正在加载，稍后再试，以免覆盖已有内容。');return false}
+    if(loaded.broken){setNotice(recordFailure('书房/共读数据损坏：原文已保留在备份键，暂停改动，不会用空数据覆盖。','书房'));return false}
+    if(loadError){setNotice(recordFailure('书房数据暂时读不到：'+loadError+'。请先重试加载，以免覆盖已有内容。','书房'));return false}
+    if(!warmed){setNotice(recordFailure('书房数据正在加载，稍后再试，以免覆盖已有内容。','书房'));return false}
     try{
       await mutateStudyState({
         load:()=>{
@@ -64,27 +86,24 @@ function useStudyState(){
     }catch(error){
       // 不回滚到旧 UI 快照：可能已有另一个事务成功写入。
       setLoaded(normalizeStudyState(readHeavyLocal(STUDY_KEY)))
-      setNotice('没有保存成功：'+(error instanceof Error?error.message:String(error)))
+      setNotice(recordFailure('没有保存成功：'+(error instanceof Error?error.message:String(error)),'书房'))
       return false
     }
   }
-  return {state:loaded.state,broken:loaded.broken,warmed,canWrite,mutate,notice,setNotice}
+  return {state:loaded.state,broken:loaded.broken,brokenStudies:loaded.brokenStudies,
+    warmed,loadError,retry,canWrite,mutate,notice,setNotice}
 }
 
-// CSS-drawn books and lamp: decorative only, no image payload or hit area.
-function StudyShelfIllustration(){
-  return <div className="qj-study-art" aria-hidden="true">
-    <i className="qj-study-lamp"/>
-    <span className="qj-study-art-books"><i/><i/><i/><i/></span>
-    <span className="qj-study-art-shelf"/>
-  </div>
+// One lightweight object illustration, reused from the phone icon set.
+function StudyShelfIllustration({shared=false}:{shared?:boolean}){
+  return <img className="qj-study-art" src={shared?coreadArt:studyArt} alt="" aria-hidden="true"/>
 }
 
 type ItemDraft={id:string|null;kind:string;title:string;body:string;folderId:string;tags:string}
 const emptyDraft=():ItemDraft=>({id:null,kind:'diary',title:'',body:'',folderId:'',tags:''})
 
 export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assistants:Assistant[];userName?:string}){
-  const {state,broken,warmed,canWrite,mutate,notice}=useStudyState()
+  const {state,broken,brokenStudies,warmed,loadError,retry,canWrite,mutate,notice}=useStudyState()
   // 助手切换在顶栏右侧（与标题同行）：切换改 owner 并重挂载本组件，
   // 页面内不再占一行切换。selected 只认 owner。
   const selected=owner||assistants[0]?.id||''
@@ -96,8 +115,9 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
   const [folderName,setFolderName]=useState('')
   const scope=assistants.find(row=>row.id===selected)||assistants[0]
   if(!scope)return <p role="status">找不到这位助手的书房。</p>
-  const study=state.studies[scope.id]||{folders:[],items:[]}
-  const peer=assistants.find(row=>row.id!==scope.id)
+  const scopeBroken=brokenStudies.includes(scope.id)
+  const readable=warmed&&!loadError&&!broken&&!scopeBroken
+  const study=readable?(state.studies[scope.id]||{folders:[],items:[]}):{folders:[],items:[]}
   const items=study.items.filter(item=>
     (!kindFilter||item.kind===kindFilter)&&
     (!folderFilter||item.folderId===folderFilter)&&
@@ -114,24 +134,17 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
         const item=target.items.find(row=>row.id===draft.id)
         if(!item)throw Error('单件已不存在，请刷新后重试')
         Object.assign(item,{kind:draft.kind,title:draft.title.trim()||'无题',
-          body:draft.body,folderId:draft.folderId||null,tags,updatedAt:now})
+          body:draft.body,folderId:draft.folderId||null,tags,
+          lastEditedBy:USER_READER_ID,updatedAt:now})
       }else{
         target.items.unshift({id:studyId('item'),kind:draft.kind,
           title:draft.title.trim()||'无题',body:draft.body,
           folderId:draft.folderId||null,tags,sharedTo:[],archived:false,
+          authorId:USER_READER_ID,lastEditedBy:USER_READER_ID,
           createdAt:now,updatedAt:now})
       }
     },'已保存到'+scope.name+'的书房')
     if(ok)setDraft(null)
-  }
-  const toggleShare=async(item:StudyItem,target:string)=>{
-    await mutate(next=>{
-      const row=studyOf(next,scope.id).items.find(entry=>entry.id===item.id)
-      if(!row)throw Error('单件已不存在，请刷新后重试')
-      row.sharedTo=row.sharedTo.includes(target)
-        ?row.sharedTo.filter(entry=>entry!==target):[...row.sharedTo,target]
-      row.updatedAt=new Date().toISOString()
-    })
   }
   const removeItem=async(item:StudyItem)=>{
     if(!await confirmDialog({title:'删掉这一件？',message:'「'+item.title+'」会从'+scope.name+'的书房里删除。',confirmLabel:'删除'}))return
@@ -144,25 +157,35 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
     const name=folderName.trim()
     if(!name)return
     if(await mutate(next=>{studyOf(next,scope.id).folders.push(
-      {id:studyId('folder'),name,createdAt:new Date().toISOString()})},'文件夹已建'))setFolderName('')
+      {id:studyId('folder'),name,createdBy:USER_READER_ID,createdAt:new Date().toISOString()})},'文件夹已建'))setFolderName('')
   }
   const shareLabel=(item:StudyItem)=>item.sharedTo.length
     ?'已分享给'+item.sharedTo.map(id=>readerName(assistants,id,userName)).join('、'):'未分享'
+  // 作者标记（P1-7）：改/删保留方便，但谁写的、谁最后改的明说；
+  // 存量无标记如实说未标记，不冒充助手或顾惟。
+  const authorLabel=(item:StudyItem)=>{
+    const author=item.authorId?readerName(assistants,item.authorId,userName)+'写的':'作者未标记（旧单件）'
+    return item.lastEditedBy&&item.lastEditedBy!==item.authorId
+      ?author+' · '+readerName(assistants,item.lastEditedBy,userName)+'改过':author
+  }
   return <section className="qj-study" aria-label="书房">
     <div className="qj-study-head">
       <div className="qj-study-head-copy">
         <small className="qj-study-kicker"><IconLock size={12}/> 藏书室</small>
         <span className="qj-study-title">{scope.name}的书房</span>
-        <span className="qj-study-tally">{study.items.length} 件收藏 · {study.folders.length} 个文件夹</span>
-        <button className="qj-study-new" type="button" disabled={!canWrite} onClick={()=>{setDraft(emptyDraft());setOpenId(null)}}>
+        {readable&&<span className="qj-study-tally">{study.items.length} 件收藏 · {study.folders.length} 个文件夹</span>}
+        <button className="qj-study-new" type="button" disabled={!canWrite||scopeBroken} onClick={()=>{setDraft(emptyDraft());setOpenId(null)}}>
           <IconPlus size={15}/> 新单件</button>
       </div>
       <StudyShelfIllustration/>
     </div>
-    <p className="qj-study-note">两人书房默认不互开，未分享的单件对方读不到；你在这里分区查看。单件可分享给你或对方。</p>
+    <p className="qj-study-note">两人书房默认不互开，未分享的单件对方读不到。你在这里分区串门查看，可以新建、编辑、删除（会标明是你写的/改的）；分享给另一位只能由{scope.name}自己决定，你在这里只能看分享状态。</p>
     {broken&&<p role="alert" className="qj-study-alert">书房/共读数据损坏：原文已保留，暂停改动，不会用空书房覆盖。</p>}
-    {!warmed&&<p role="status" className="qj-study-note">书房数据加载中…</p>}
-    {draft?<form className="qj-study-form" onSubmit={event=>{event.preventDefault();void saveDraft()}}>
+    {!broken&&scopeBroken&&<p role="alert" className="qj-study-alert">{scope.name}的书房数据形状损坏：原文已隔离保留，暂停读写，不会用空书房覆盖；另一间书房与共读不受影响。</p>}
+    {loadError?<p role="alert" className="qj-study-alert">书房暂时读不到（不是空书房）：{loadError}。数据还在原处，没有被覆盖。
+      <button type="button" onClick={retry}>重试加载</button></p>
+    :!warmed&&<p role="status" className="qj-study-note">书房数据加载中…</p>}
+    {!readable?null:draft?<form className="qj-study-form" onSubmit={event=>{event.preventDefault();void saveDraft()}}>
       <label>标题<input maxLength={200} value={draft.title}
         onChange={e=>setDraft({...draft,title:e.currentTarget.value})}/></label>
       <div className="qj-study-form-row">
@@ -193,17 +216,12 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
       <h2>{open.title}</h2>
       <p className="qj-study-meta">{STUDY_KIND_LABELS[open.kind]||open.kind}
         {open.folderId?' · '+(study.folders.find(f=>f.id===open.folderId)?.name||'文件夹'):''}
-        {' · '}{dateLabel(open.updatedAt)}{open.archived?' · 已归档':''} · {shareLabel(open)}</p>
+        {' · '}{dateLabel(open.updatedAt)}{open.archived?' · 已归档':''} · {authorLabel(open)} · {shareLabel(open)}</p>
       {!!open.tags.length&&<p className="qj-study-tags">{open.tags.map(tag=><span key={tag}>{tag}</span>)}</p>}
       <div className="qj-study-body">{open.body||'（还没有正文）'}</div>
       <div className="qj-study-share">
-        <span><IconShare size={15}/> 分享这一件</span>
-        <button type="button" disabled={!canWrite} aria-pressed={open.sharedTo.includes(USER_READER_ID)}
-          onClick={()=>void toggleShare(open,USER_READER_ID)}>
-          {open.sharedTo.includes(USER_READER_ID)?'已分享给'+userName+'（点取消）':'分享给'+userName}</button>
-        {peer&&<button type="button" disabled={!canWrite} aria-pressed={open.sharedTo.includes(peer.id)}
-          onClick={()=>void toggleShare(open,peer.id)}>
-          {open.sharedTo.includes(peer.id)?'已分享给'+peer.name+'（点取消）':'分享给'+peer.name}</button>}
+        <span><IconShare size={15}/> 分享状态（只读）</span>
+        <span>{shareLabel(open)}。分享给另一位只能由{scope.name}自己用工具决定，这里不能替他分享或取消。</span>
       </div>
     </article>:<>
       <div className="qj-study-filters" role="group" aria-label="按类型过滤">
@@ -217,7 +235,7 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
         {study.folders.map(folder=><button type="button" key={folder.id}
           aria-pressed={folderFilter===folder.id}
           onClick={()=>setFolderFilter(folderFilter===folder.id?'':folder.id)}>
-          <IconFolder size={14}/> {folder.name}</button>)}
+          <IconFolder size={14}/> {folder.name}{folder.createdBy===USER_READER_ID?'（你建的）':''}</button>)}
       </div>
       <div className="qj-study-folder-add">
         <input aria-label="新文件夹名" placeholder="新文件夹名" maxLength={80} value={folderName}
@@ -243,6 +261,7 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
             <small>{item.body.replace(/\s+/g,' ').trim().slice(0,80)||'（无正文）'}</small></span>
           <span className="qj-study-item-side">
             <small>{STUDY_KIND_LABELS[item.kind]||item.kind} · {dateLabel(item.updatedAt)}</small>
+            <small>{authorLabel(item)}</small>
             <small>{item.sharedTo.length?shareLabel(item):<><IconLock size={12}/> 未分享</>}</small>
           </span>
         </button>
@@ -254,7 +273,7 @@ export function StudyRoom({owner,assistants,userName='我'}:{owner:string;assist
 
 type BookDraft={title:string;author:string;note:string;text:string}
 export function CoreadRoom({assistants,userName='我'}:{assistants:Assistant[];userName?:string}){
-  const {state,broken,warmed,canWrite,mutate,notice,setNotice}=useStudyState()
+  const {state,broken,warmed,loadError,retry,canWrite,mutate,notice,setNotice}=useStudyState()
   const [openBookId,setOpenBookId]=useState<string|null>(null)
   const [chapterIndex,setChapterIndex]=useState(0)
   const [tab,setTab]=useState<'annotations'|'reviews'>('annotations')
@@ -303,7 +322,7 @@ export function CoreadRoom({assistants,userName='我'}:{assistants:Assistant[];u
       const chapters=splitTextToChapters(draft.text,draft.title.trim()||'正文')
       await shelve(makeBook({title:draft.title,author:draft.author,source:'paste',
         addedBy:USER_READER_ID,note:draft.note,chapters}))
-    }catch(error){setNotice(error instanceof Error?error.message:'上架失败')}
+    }catch(error){setNotice(recordFailure(error instanceof Error?error.message:'上架失败','书房'))}
   }
   const importFile=async(event:ChangeEvent<HTMLInputElement>)=>{
     const file=event.currentTarget.files?.[0]
@@ -326,7 +345,7 @@ export function CoreadRoom({assistants,userName='我'}:{assistants:Assistant[];u
           note:draft.note,chapters}))
       }
     }catch(error){
-      setNotice('导入失败：'+(error instanceof Error?error.message:String(error)))
+      setNotice(recordFailure('导入失败：'+(error instanceof Error?error.message:String(error)),'书房'))
     }finally{setImporting(false)}
   }
   const removeBook=async(row:StudyBook)=>{
@@ -363,9 +382,12 @@ export function CoreadRoom({assistants,userName='我'}:{assistants:Assistant[];u
     const now=new Date().toISOString()
     const ok=await mutate(next=>{
       if(!next.shelf.books.some(row=>row.id===book.id))throw Error('这本书已下架，请刷新后重试')
+      const progress=progressOf(next,book.id,USER_READER_ID)
       next.shelf.reviews.unshift({id:studyId('review'),bookId:book.id,
         authorId:USER_READER_ID,kind:reviewKind,title:reviewTitle.trim(),
-        text:reviewText.trim(),createdAt:now,updatedAt:now})
+        text:reviewText.trim(),
+        chapterIndex:progress.chapterIndex,offset:progress.offset,
+        createdAt:now,updatedAt:now})
     },reviewKind==='review'?'书评已写好':'读书笔记已记下')
     if(ok){setReviewTitle('');setReviewText('')}
   }
@@ -411,16 +433,18 @@ export function CoreadRoom({assistants,userName='我'}:{assistants:Assistant[];u
       <div className="qj-study-head-copy">
         <small className="qj-study-kicker"><IconBook size={13}/> 共同书架</small>
         <span className="qj-study-title">共读小屋</span>
-        <span className="qj-study-tally">{state.shelf.books.length} 本书 · 各自慢慢读</span>
+        {warmed&&!loadError&&!broken&&<span className="qj-study-tally">{state.shelf.books.length} 本书 · 各自慢慢读</span>}
         {!book&&<button className="qj-study-new" type="button" disabled={!canWrite}
           onClick={()=>setAdding(value=>!value)}><IconPlus size={15}/> 上架一本书</button>}
       </div>
-      <StudyShelfIllustration/>
+      <StudyShelfIllustration shared/>
     </div>
-    <p className="qj-study-note">三人共同书架，各自独立进度与批注；未读到位置的公开批注默认遮蔽防剧透。</p>
+    <p className="qj-study-note">三人共同书架，各自独立进度与批注；未读到进度的公开批注与书评/笔记默认遮蔽防剧透，自己写的全可见。</p>
     {broken&&<p role="alert" className="qj-study-alert">书房/共读数据损坏：原文已保留，暂停改动，不会用空书架覆盖。</p>}
-    {!warmed&&<p role="status" className="qj-study-note">共读数据加载中…</p>}
-    {book?<article className="qj-coread-reader">
+    {loadError?<p role="alert" className="qj-study-alert">共读数据暂时读不到（不是空书架）：{loadError}。数据还在原处，没有被覆盖。
+      <button type="button" onClick={retry}>重试加载</button></p>
+    :!warmed&&<p role="status" className="qj-study-note">共读数据加载中…</p>}
+    {!(warmed&&!loadError&&!broken)?null:book?<article className="qj-coread-reader">
       <div className="qj-study-actions">
         <button type="button" onClick={()=>setOpenBookId(null)}>返回书架</button>
         <button type="button" disabled={!canWrite} onClick={()=>void removeBook(book)}>下架</button>
@@ -494,22 +518,30 @@ export function CoreadRoom({assistants,userName='我'}:{assistants:Assistant[];u
           </div>
         </form>
       </>:<>
-        {state.shelf.reviews.filter(row=>row.bookId===book.id).length
-          ?<ul className="qj-coread-notes">{state.shelf.reviews
-            .filter(row=>row.bookId===book.id).map(row=><li key={row.id}>
+        {visibleReviews(state,book.id,USER_READER_ID).length
+          ?<ul className="qj-coread-notes">{visibleReviews(state,book.id,USER_READER_ID)
+            .map(row=>{
+              const masked=row.masked&&!revealed.has(row.id)
+              const full=masked?null:state.shelf.reviews.find(entry=>entry.id===row.id)
+              return <li key={row.id}>
               <p className="qj-coread-meta">{readerName(assistants,row.authorId,userName)}
                 {' · '}{row.kind==='review'?'书评':'读书笔记'} · {dateLabel(row.createdAt)}</p>
-              {row.title&&<h4>{row.title}</h4>}
-              <div className="qj-study-body">{row.text}</div>
-              {row.authorId===USER_READER_ID&&<div className="qj-study-actions">
-                <button type="button" disabled={!canWrite} onClick={async()=>{
-                  if(!await confirmDialog({title:'删掉这一篇？',message:row.title||'无题',confirmLabel:'删除'}))return
-                  await mutate(next=>{
-                    next.shelf.reviews=next.shelf.reviews.filter(entry=>entry.id!==row.id)
-                  },'已删除')
-                }}>删除</button>
-              </div>}
-            </li>)}</ul>
+              {masked?<button type="button" className="qj-coread-masked"
+                onClick={()=>setRevealed(prev=>new Set(prev).add(row.id))}>
+                <IconLock size={14}/> 这篇写在你还没读到的进度之后，已遮蔽防剧透。点这里展开。</button>
+              :<>
+                {full?.title&&<h4>{full.title}</h4>}
+                <div className="qj-study-body">{full?.text}</div>
+                {row.authorId===USER_READER_ID&&<div className="qj-study-actions">
+                  <button type="button" disabled={!canWrite} onClick={async()=>{
+                    if(!await confirmDialog({title:'删掉这一篇？',message:full?.title||'无题',confirmLabel:'删除'}))return
+                    await mutate(next=>{
+                      next.shelf.reviews=next.shelf.reviews.filter(entry=>entry.id!==row.id)
+                    },'已删除')
+                  }}>删除</button>
+                </div>}
+              </>}
+            </li>})}</ul>
           :<p className="qj-study-empty">还没有书评或读书笔记。</p>}
         <form className="qj-study-form" onSubmit={event=>{event.preventDefault();void addReview()}}>
           <div className="qj-study-form-row">

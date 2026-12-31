@@ -1,0 +1,59 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {configurePulse,readPulse} from '/src/autonomyPulse.mjs'
+import {ensureRandomWakeCard,setFollowupPrefs,readLife,listLifeExecutions} from '/src/autonomyLife.mjs'
+import {readCircleRows,circleGroupKey} from '/src/circleHistory.mjs'
+import {saveGroupChat,readChatStorage,currentGroupChat} from '/src/largeChatStore.mjs'
+const owner='assistant-yanweixi',other='assistant-yanshuo',members=[{id:owner,name:'甲'},{id:other,name:'乙'}]
+const root=createRoot(document.querySelector('#app')),report=document.querySelector('#result'),original=window.fetch
+const url=location.origin+'/followup-fixture/v1',scenario=new URLSearchParams(location.search).get('case')||'group',requests=[]
+const t=Date.now(),time=offset=>new Date(t+offset).toISOString(),H=3600000
+const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v)),wait=ms=>new Promise(r=>setTimeout(r,ms))
+const check=(v,m)=>{if(!v)throw Error(m)}
+async function until(fn,message){for(let i=0;i<180;i++){if(fn())return;await wait(80)}throw Error(message)}
+try{
+ const vendor={id:'followup-test',name:'模拟',endpoint:url,apiProtocol:'openai',keys:[{id:'k',value:'test'}],models:[{id:'fixture',selected:true}]}
+ const pm=[{id:'pm-user',role:'user',at:time(-7*H),content:'在家'}]
+ if(scenario==='answered-group')pm.push({id:'pm-q',role:'assistant',at:time(-5*H),content:'你给车充电了吗？'})
+ if(scenario==='answered-private')pm.push({id:'pm-reply',role:'user',at:time(-H),content:'已经充了'})
+ for(const [k,v] of Object.entries({'ai-home.assistants':members,'ai-home.vendors':[vendor],'ai-home.modelProfiles':[{id:'fixture',name:'模拟',vendorId:vendor.id,endpoint:url,model:'fixture'}],'ai-home.defaultModel':'fixture','ai-home.chatDisplay':{toolsEnabled:true,timeEnabled:false},'ai-home.conversations':{[owner]:[{id:'existing',title:'现有会话',updatedAt:time(-H),messages:pm}]},'ai-home.activeConversationIds':{[owner]:'existing'}}))save(k,v)
+ const groupRows=[{id:'g-user',at:time(-7*H),authorId:null,authorName:'用户',text:'今天去过超市'}]
+ if(scenario==='answered-group')groupRows.push({id:'g-reply',at:time(-H),authorId:null,authorName:'用户',text:'充了'})
+ else groupRows.push({id:'g-q',at:time(-5*H),authorId:owner,authorName:'甲',text:'你给车充电了吗？'})
+ groupRows.push({id:'other-q',at:time(-4*H),authorId:other,authorName:'乙',text:'今晚吃什么？'})
+ const groupKey=circleGroupKey(members)
+ await saveGroupChat({id:'circle:'+groupKey,legacyGroupKey:groupKey,memberIds:[owner,other],messages:groupRows})
+ configurePulse(owner,{enabled:true,quietStart:'00:00',quietEnd:'00:00'})
+ configurePulse(other,{enabled:false})
+ setFollowupPrefs(owner,{afterMinutes:30,maxTimes:2})
+ ensureRandomWakeCard(owner,{now:t,legacyNextAt:t+H})
+ window.fetch=async(input,init)=>{
+   if(!String(input).startsWith(url+'/'))return original(input,init)
+   const b=JSON.parse(init.body),p=b.messages?.map(m=>typeof m.content==='string'?m.content:'').join('\n')||''
+   const follow=p.includes('用户到现在没回')
+   let content='{}'
+   if(follow){requests.push(p);content=JSON.stringify({follow:true,text:'你给车充电了没有呀？'})}
+   return b.stream?new Response('data: '+JSON.stringify({choices:[{delta:{content},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}}):Response.json({choices:[{message:{content},finish_reason:'stop'}]})
+ }
+ root.render(React.createElement(App))
+ await until(()=>document.querySelector('.qj-home-chat-entry'),'App 未启动')
+ if(scenario==='group'){
+   await until(()=>requests.length&&listLifeExecutions(owner).some(e=>e.source==='followup'&&e.status==='delivered'),'群聊追问未投递')
+   const rows=readCircleRows(members).rows
+   check(requests.length===1&&requests[0].includes('三人群聊')&&!requests[0].includes('今晚吃什么？'),'群聊追问请求绑定了错误助手')
+   check(rows.filter(r=>r.id.startsWith('followup-')).length===1&&rows.at(-1).authorId===owner,'追问没回原群聊')
+   check(readLife(owner).followup.seen['g-q']?.count===1,'真实落盘未计追问')
+   const privateRows=JSON.parse(readChatStorage('ai-home.conversations')||'{}')[owner]?.[0]?.messages||[]
+   check(!privateRows.some(r=>r.id?.startsWith('followup-')),'群聊追问误投私聊')
+ }else{
+   await wait(2200)
+   check(!requests.length,'跨面已回复仍启动模型')
+   check(!listLifeExecutions(owner).some(e=>e.source==='followup'&&e.status==='triggered'),'跨面已回复仍有追问执行账')
+ }
+ report.textContent='PASS '+scenario+' followup requests='+requests.length
+}catch(e){report.textContent='FAIL '+scenario+' '+e.stack+' requests='+requests.length+' life='+JSON.stringify(readLife(owner).followup)}
+finally{root.unmount();window.fetch=original}
+</script></body></html>

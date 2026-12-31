@@ -105,7 +105,7 @@ try {
     assert.equal(await message.evaluate(el=>el.querySelector('.qj-voice-transcript')),null)
     const transcriptToggle=await message.$('button[aria-expanded="false"]')
     assert(transcriptToggle,'Expected an explicit saved-transcript toggle')
-    assert.equal(await transcriptToggle.evaluate(el=>el.textContent.trim()),'转文字')
+    assert.equal(await transcriptToggle.evaluate(el=>el.getAttribute('aria-label')),'转文字')
     const visible=await message.evaluate(el=>el.innerText)
     assert(!visible.includes(spoken)&&!visible.includes(action)&&!visible.includes(announcement),'Voice duplicated its spoken transcript or preamble')
     assert((await message.evaluate(el=>el.querySelector('details.reasoning')?.textContent))?.includes('单独保留的思考内容。'),'Voice suppressed separate reasoning')
@@ -113,7 +113,7 @@ try {
     await page.waitForFunction((el,spoken)=>el.querySelector('.qj-voice-transcript')?.textContent.trim()===spoken,{},message,spoken)
     const hide=await message.$('button[aria-expanded="true"]')
     assert(hide)
-    assert.equal(await hide.evaluate(el=>el.textContent.trim()),'收起文字')
+    assert.equal(await hide.evaluate(el=>el.getAttribute('aria-label')),'收起文字')
     await hide.click()
     await page.waitForFunction(el=>!el.querySelector('.qj-voice-transcript'),{},message)
   }

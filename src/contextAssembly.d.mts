@@ -2,7 +2,9 @@ export function assembleRequestMessages(input:{system?:string;summary?:string;hi
 export function sortToolsStable<T>(tools?:T[]):T[]
 export function summarizeToolResult(text:any,limit?:number):string
 export function commonPrefixRatio(a:any,b:any):{common:number;total:number;ratio:number}
+export function worldEntryPriority(entry:any):number
 export function partitionWorldEntries(matched?:any[]):{stable:any[];triggered:any[]}
+export function takeWorldEntriesWithinBudget(entries:any[],formatEntry:(e:any)=>string,maxChars?:number,perItemChars?:number):any[]
 export function triggeredWorldBySlot(triggered?:any[]):{systemTail:any[];depth:any[]}
 export function insertDepthWorldMessages(messages:any[],entries:any[],formatEntry:(e:any)=>string,options?:{hasSystem?:boolean}):string[]
 export function excludeRecallHitsById<T>(hits:T[],ids:Set<string>|string[]):T[]

@@ -21,7 +21,6 @@ import {
   writeStoredCustomAssets, __resetAssetStoreForTests,
 } from '../src/assetStore.mjs'
 import { RESTORE_JOURNAL_KEY, clearRestoreCommittedForTests } from '../src/restoreWriteGate.mjs'
-import { DIRECTORY_STATE_KEY, OUTBOX } from '../src/memoryJournal.mjs'
 import { warmupLocalMemory } from '../src/memoryDatabase.mjs'
 import { restoreDreamData } from '../src/dreamStore.mjs'
 import { emotionTurnId, restoreTurnEmotions } from '../src/emotionStore.mjs'
@@ -163,7 +162,7 @@ test('P1 恢复校验核心键：坏核心键拒绝且不改本机，replace 空
 test('P1 恢复 journal：成功/回滚清 journal，残留 journal 禁写禁备份、恢复可修复', async () => {
   const storage = resetAll(memStorage({ 'ai-home.messages': '{"a":[]}' }))
   await executeBackupRestore({
-    storage, local: { 'ai-home.messages': '{"a":[{"id":"m1"}]}' },
+    storage, local: { 'ai-home.messages': '{"a":[{"id":"m1","role":"user","content":"test"}]}' },
     applyIndexed: async () => async () => {}, syncServer: async () => {},
   })
   assert.equal(storage.getItem(RESTORE_JOURNAL_KEY), null)
@@ -184,7 +183,7 @@ test('P1 恢复 journal：成功/回滚清 journal，残留 journal 禁写禁备
   // 重新完成一次完整恢复是修复手段：显式 full scope 成功后
   // journal 清除、写入恢复（未声明 scope 默认 partial 不洗白）。
   await executeBackupRestore({
-    storage, local: { 'ai-home.messages': '{"a":[{"id":"m2"}]}' }, restoreScope: 'full',
+    storage, local: { 'ai-home.messages': '{"a":[{"id":"m2","role":"user","content":"test"}]}' }, restoreScope: 'full',
     applyIndexed: async () => async () => {}, syncServer: async () => {},
   })
   assert.equal(storage.getItem(RESTORE_JOURNAL_KEY), null)
@@ -192,9 +191,9 @@ test('P1 恢复 journal：成功/回滚清 journal，残留 journal 禁写禁备
   await writeLocalState({ version: 2, themePrefs: { theme: 'paper' } }, storage)
 })
 
-test('P1 恢复 journal 同步：梦记/情绪/相册恢复写进 outbox，目录副本不拼代', async () => {
+test('P1 固定目录退役：梦记/情绪/相册恢复照常落盘且不再写 outbox', async () => {
   const storage = resetAll(memStorage())
-  storage.setItem(DIRECTORY_STATE_KEY, JSON.stringify({ binding: 'test', epoch: crypto.randomUUID() }))
+  storage.setItem('ai-home.fixedMemoryDirectory', JSON.stringify({ binding: 'test', epoch: crypto.randomUUID() }))
   const db = await warmupLocalMemory()
   const scope = { workspaceId: 'local', userId: 'local', assistantId: 'assistant-journal', personaVersion: '1' }
   await restoreDreamData({ dreamJobs: [{ ...scope, id: 'job-journal-1', status: 'queued' }] }, db)
@@ -214,37 +213,34 @@ test('P1 恢复 journal 同步：梦记/情绪/相册恢复写进 outbox，目�
     assets: [{ ...scope, id: row.id, data: Buffer.from(png).toString('base64') }],
   }, {}, db)
   const events = await new Promise((resolve, reject) => {
-    const tx = db.transaction(OUTBOX, 'readonly')
-    const req = tx.objectStore(OUTBOX).getAll()
+    const tx = db.transaction('memoryOutbox', 'readonly')
+    const req = tx.objectStore('memoryOutbox').getAll()
     tx.oncomplete = () => resolve(req.result || [])
     tx.onabort = () => reject(tx.error)
   })
-  const tables = new Set(events.map(event => event.table))
-  assert.ok(tables.has('dreamJobs'), '梦记恢复进 journal')
-  assert.ok(tables.has('emotionStates'), '情绪恢复进 journal')
-  assert.ok(tables.has('albums'), '相册恢复进 journal')
-  storage.removeItem(DIRECTORY_STATE_KEY)
+  assert.ok(!events.some(event => event.value?.id === 'job-journal-1'), '退役后恢复不写 outbox')
+  storage.removeItem('ai-home.fixedMemoryDirectory')
 })
 
 test('P1 备份收集原子：收集期间变化重收集，持续变化拒绝出包', async () => {
-  const storage = resetAll(memStorage({ 'ai-home.theme': 'paper' }))
+  const storage = resetAll(memStorage({ 'ai-home.conversations': 'paper' }))
   let calls = 0
   const payload = await buildBackupPayload('full', ['a'], {
     storage, localMode: true,
     collectMemorySnapshot: async () => {
       calls++
-      if (calls === 1) storage.setItem('ai-home.theme', 'night') // 收集期间并发写
+      if (calls === 1) storage.setItem('ai-home.conversations', 'night') // 收集期间并发写
       return { memories: [], emotions: [] }
     },
-    collectIndexed: async () => ({}),
+    collectIndexed: async () => ({}), collectAlbum: async () => ({rows:[],assets:[]}),
   })
   assert.equal(calls, 2, '变化后整份重收集一次')
-  assert.equal(payload.data.local['ai-home.theme'], 'night', '备份是同一代数据')
+  assert.equal(payload.data.local['ai-home.conversations'], 'night', '备份是同一代数据')
   let n = 0
   await assert.rejects(buildBackupPayload('full', ['a'], {
     storage, localMode: true,
-    collectMemorySnapshot: async () => { storage.setItem('ai-home.theme', 't' + (++n)); return { memories: [], emotions: [] } },
-    collectIndexed: async () => ({}),
+    collectMemorySnapshot: async () => { storage.setItem('ai-home.conversations', 't' + (++n)); return { memories: [], emotions: [] } },
+    collectIndexed: async () => ({}), collectAlbum: async () => ({rows:[],assets:[]}),
   }), /持续变化|拼代/)
 })
 

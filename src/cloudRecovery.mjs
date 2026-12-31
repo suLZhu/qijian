@@ -1,3 +1,5 @@
+import {centralSet,centralRemove} from './centralWriteGate.mjs'
+import {mergeCoreStates,mergeIdentityCards} from './memoryCore.mjs'
 // 云端恢复链的纯决策层（第八阶段：数据安全）。
 // 原则：有数据的一侧不能被空数据的一侧覆盖；不实现双向逐消息合并。
 // App 启动流程 loadCloudState() 的每个分支都由 decideCloudLoadAction 判定，
@@ -53,20 +55,38 @@ export function cloudStateShapeValid(state) {
   if (!plainObject(state)) return false
   const objectFields = ['themePrefs', 'conversations', 'messages', 'activeConversationIds',
     'modelConfig', 'memory', 'memoryEntries', 'prompt', 'characters', 'userSettings',
-    'worldbook', 'mcpConnections', 'bindings', 'chatPool']
+    'worldbook', 'mcpConnections', 'bindings', 'chatPool', 'memoryCore', 'identityCard']
   for (const field of objectFields)
-    if (Object.hasOwn(state, field) && state[field] != null && !plainObject(state[field])) return false
+    if (Object.hasOwn(state, field) && state[field] != null && !plainObject(state[field])
+      && !(['memory','memoryEntries'].includes(field) && Array.isArray(state[field]))) return false
   const arrayFields = ['assistants', 'worldEntries', 'projects', 'modelProfiles']
   for (const field of arrayFields)
     if (Object.hasOwn(state, field) && state[field] != null && !Array.isArray(state[field])
       && !(field === 'worldEntries' && plainObject(state[field]))) return false
-  for (const field of ['conversations', 'messages', 'memoryEntries'])
+  for (const field of ['conversations', 'messages'])
     if (plainObject(state[field]) && !Object.values(state[field]).every(row => Array.isArray(row))) return false
+  // memoryEntries 真实形状 per-person map（值条目数组）或旧数组
+  if (plainObject(state.memoryEntries) && !Object.values(state.memoryEntries).every(row => Array.isArray(row) || typeof row === 'string')) return false
   return true
+}
+
+// 云快照版本（接缝 P1-6）：本版写 version 3。未来版快照旧版
+// apply 后会降级重存 version:3 抹掉新版语义——明示拒绝、保留
+// 本机且关云写入，等升级栖间再同步，绝不降级重存。
+export const CLOUD_SNAPSHOT_VERSION = 3
+export function cloudSnapshotFutureVersion(state) {
+  const version = plainObject(state) ? state.version : undefined
+  return Number.isInteger(version) && version > CLOUD_SNAPSHOT_VERSION ? version : 0
+}
+export function cloudFutureVersionError(version) {
+  const error = new Error('云端数据来自更新版本的栖间（快照版本 ' + version + '），当前版本无法读取，已保留本机数据且未上传覆盖云端；请先升级栖间再同步')
+  error.code = 'CLOUD_SNAPSHOT_FUTURE_VERSION'
+  return error
 }
 
 export function decideCloudLoadAction({ error, cloudState, _localHasData }) {
   if (error) return classifyCloudLoadError(error.status) === 'auth' ? 'sign-out' : 'offline-keep-local'
+  if (cloudSnapshotFutureVersion(cloudState)) return 'future-version'
   // 云端明确无快照（null/undefined）：上传本机（新设备首次迁移 /
   // 服务器空）。空云端本来就没有可覆盖的数据，本机即使是初始空
   // 状态也无害。
@@ -111,9 +131,15 @@ export function shouldBackupBeforeApply(localConvs, cloudConvs) {
   return false
 }
 
-export function backupBeforeCloudApply(storage, localConvs, localActiveIds, cloudConvs) {
+export function backupBeforeCloudApply(storage, localConvs, localActiveIds, cloudConvs, options = {}) {
+  // 聊天专库双代已稳定时不再写整份 recoveryBackup 残余副本，
+  // 并清掉存量那份；双代旧槽就是回退保险。未迁移时保留旧保险。
+  if (options.storeStable) {
+    try { centralRemove(storage,RECOVERY_BACKUP_KEY,{bypass:'restore'}) } catch { /* 下次再清 */ }
+    return false
+  }
   if (!shouldBackupBeforeApply(localConvs, cloudConvs)) return false
-  try { storage.setItem(RECOVERY_BACKUP_KEY, JSON.stringify(buildRecoveryBackup(localConvs, localActiveIds))) }
+  try { centralSet(storage,RECOVERY_BACKUP_KEY, JSON.stringify(buildRecoveryBackup(localConvs, localActiveIds)),{bypass:'restore'}) }
   catch { throw new Error('本地聊天备份失败，已停止覆盖；请先释放空间后重试') }
   return true
 }
@@ -174,7 +200,7 @@ export function pickActiveMessagesFromSnapshot(convs, activeIds) {
 export async function syncRestoredSnapshot(storage, snapshot, send) {
   const response = await send(snapshot)
   if (!response.ok) throw new Error('HTTP ' + response.status)
-  storage.removeItem('ai-home.restorePending')
+  centralRemove(storage,'ai-home.restorePending',{bypass:'restore'})
 }
 
 // ---- 409 stale 三方合并（残留 P1-E）----
@@ -350,6 +376,15 @@ function mergeConversation(base, local, cloud, cloudWins, onConflict) {
   const props = mergeObjectFields(base === MISSING ? MISSING : baseProps, localProps, cloudProps, cloudWins, onConflict, true)
   return { ...props, messages }
 }
+// 同一个会话合并口径用于云端三方合并与备份无共同祖先并集。
+export function mergeConversationMaps(base, local, incoming, incomingWins = false, onConflict) {
+  const result = {}
+  for (const person of new Set([...Object.keys(objOr(base)), ...Object.keys(objOr(local)), ...Object.keys(objOr(incoming))])) {
+    result[person] = mergeById(objOr(base)[person], objOr(local)[person], objOr(incoming)[person],
+      incomingWins, onConflict, (bv, lv, cv) => mergeConversation(bv, lv, cv, incomingWins, onConflict))
+  }
+  return result
+}
 const normalizeWorldEntries = v => Array.isArray(v) ? v
   : Object.entries(objOr(v)).flatMap(([person, list]) => arrOr(list).map(e => ({ ...e, boundCharacters: [person] })))
 export function mergeCloudSnapshot({ base, local, cloud, cloudWins = false } = {}) {
@@ -361,35 +396,52 @@ export function mergeCloudSnapshot({ base, local, cloud, cloudWins = false } = {
   const state = {}
   // 会话：逐人逐会话三方合并；人键取三边并集，删光写 [] 墓碑
   // （restoreConversationLists 以 previous 为底，缺键会复活旧列表）。
-  const convPersons = new Set([...Object.keys(objOr(b.conversations)), ...Object.keys(objOr(l.conversations)), ...Object.keys(objOr(c.conversations))])
-  state.conversations = {}
-  for (const person of convPersons) {
-    state.conversations[person] = mergeById(
-      objOr(b.conversations)[person], objOr(l.conversations)[person], objOr(c.conversations)[person],
-      cloudWins, mark('conversations'),
-      (bv, lv, cv) => mergeConversation(bv, lv, cv, cloudWins, mark('conversations')))
-  }
+  state.conversations = mergeConversationMaps(b.conversations, l.conversations, c.conversations, cloudWins, mark('conversations'))
   state.activeConversationIds = mergeMap(b.activeConversationIds, l.activeConversationIds, c.activeConversationIds, cloudWins, mark('activeConversationIds'), () => '')
   state.messages = pickActiveMessagesFromSnapshot(state.conversations, state.activeConversationIds)
   for (const field of ['assistants', 'projects', 'modelProfiles'])
     state[field] = mergeById(b[field], l[field], c[field], cloudWins, mark(field))
   state.worldEntries = mergeById(normalizeWorldEntries(b.worldEntries), normalizeWorldEntries(l.worldEntries), normalizeWorldEntries(c.worldEntries), cloudWins, mark('worldEntries'))
+  // 旧 memoryEntries 数组形状先归一成 per-person map 再合并，不丢
+  const entriesMap = value => {
+    if (Array.isArray(value)) {
+      const out = {}
+      for (const row of value) {
+        const person = row?.person || row?.assistantId || 'assistant-unknown'
+        ;(out[person] ||= []).push(row)
+      }
+      return out
+    }
+    return objOr(value)
+  }
   for (const field of ['memoryEntries', 'mcpConnections']) {
-    const persons = new Set([...Object.keys(objOr(b[field])), ...Object.keys(objOr(l[field])), ...Object.keys(objOr(c[field]))])
+    const bm = field === 'memoryEntries' ? entriesMap(b[field]) : objOr(b[field])
+    const lm = field === 'memoryEntries' ? entriesMap(l[field]) : objOr(l[field])
+    const cm = field === 'memoryEntries' ? entriesMap(c[field]) : objOr(c[field])
+    const persons = new Set([...Object.keys(bm), ...Object.keys(lm), ...Object.keys(cm)])
     state[field] = {}
     for (const person of persons)
-      state[field][person] = mergeById(objOr(b[field])[person], objOr(l[field])[person], objOr(c[field])[person], cloudWins, mark(field))
+      state[field][person] = mergeById(bm[person], lm[person], cm[person], cloudWins, mark(field))
   }
   const empties = {
     memory: () => '', prompt: () => '', worldbook: () => '',
-    bindings: () => ({ modelProfileId: '', mcpIds: null, keyId: '' }),
+    bindings: () => ({ modelProfileId: '', keyId: '' }),
     characters: () => ({ name: '', avatar: '', description: '', definition: '', greeting: '', language: '', tags: [], notes: '', temperature: '' }),
     modelConfig: () => ({ endpoint: '', model: '', inputPrice: '', outputPrice: '', cachedInputPrice: '', usdToCny: '7.2' }),
     userSettings: () => ({ callName: '', userName: '', pronoun: '', identity: '', relationship: '', preferences: '', notes: '', avatar: '' }),
     themePrefs: () => undefined, chatPool: () => null,
   }
-  for (const field of ['memory', 'prompt', 'worldbook', 'bindings', 'characters', 'modelConfig', 'userSettings', 'themePrefs', 'chatPool'])
-    state[field] = mergeMap(b[field], l[field], c[field], cloudWins, mark(field), empties[field])
+  for (const field of ['memory', 'prompt', 'worldbook', 'bindings', 'characters', 'modelConfig', 'userSettings', 'themePrefs', 'chatPool']) {
+    // memory 数组形状归一成 map（person→条目数组），map 形状原样逐人合并
+    const norm = v => field === 'memory' && Array.isArray(v) ? entriesMap(v) : v
+    state[field] = mergeMap(norm(b[field]), norm(l[field]), norm(c[field]), cloudWins, mark(field), empties[field])
+  }
+  // core/身份卡：并集合并（墓碑优先、L3 不降级），不走三方选一丢记录
+  state.memoryCore = {}
+  for (const person of new Set([...Object.keys(objOr(l.memoryCore)), ...Object.keys(objOr(c.memoryCore))]))
+    state.memoryCore[person] = mergeCoreStates(objOr(l.memoryCore)[person], objOr(c.memoryCore)[person])
+  if (plainObject(l.identityCard) || plainObject(c.identityCard))
+    state.identityCard = mergeIdentityCards(plainObject(l.identityCard) ? l.identityCard : null, plainObject(c.identityCard) ? c.identityCard : null).card
   for (const field of ['timeZone', 'version']) {
     const picked = pick3(
       Object.hasOwn(b, field) ? b[field] : MISSING,

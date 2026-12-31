@@ -2,50 +2,36 @@ import {Capacitor} from '@capacitor/core'
 import {launcherVariantForTheme} from './themeLauncher.mjs'
 import {UiRange} from './UiRange'
 import { useEffect, useRef, useState } from 'react'
-import { DEFAULT_THEME, THEMES, type ThemePrefs } from './theme'
-import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThemePack, setActivePack, upsertThemePack, applyPackVars, warmThemePackAssets, type ThemePack } from './themePack.mjs'
+import { DEFAULT_THEME, type ThemePrefs } from './theme'
+import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThemePack, setActivePack, upsertThemePack, applyPackVars, type ThemePack } from './themePack.mjs'
 import './ThemeSettings.css'
-import {BUILTIN_THEME_PACKS,builtInThemePack,legacyExportedPack} from './builtinThemes'
+import {legacyExportedPack,FLOWER_THEME} from './builtinThemes'
 import { IconTrash } from './icons'
 import { confirmDialog } from './uiDialog'
 import { ENABLE_THEME_SKINS } from './plainBase'
 
 // 花笺是程序内置外观，不计入导入包，不会被同名包覆盖或删除。
-const flowerNotes=THEMES.find(theme=>theme.id===DEFAULT_THEME.theme)!
 export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange: (v: ThemePrefs) => void }) {
   const [packs, setPacks] = useState<ThemePack[]>(() => loadThemePacks())
   const [activeId, setActiveId] = useState<string>(() => getActivePackId())
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
-  const selection = useRef(0)
-
-  // 224：进主题页就空闲预载内置包（蜡笔/电台 zip 解包+图片转 data URL
-  // 不压在点击上），点切换时直接应用。失败静默，点击时照常重试报错。
   useEffect(()=>{
-    // 225：逐包 idle 预载，用户点切换时不与解包抢主线程。
-    let cancelled=false
-    void (async()=>{
-      const {waitForQuietIdle,yieldToMain}=await import('./perfYield.mjs')
-      for(const preset of BUILTIN_THEME_PACKS){
-        if(cancelled||!await waitForQuietIdle({quietMs:4000}))return
-        try{warmThemePackAssets(await preset.load())}catch{/* 点击时重试 */}
-        await yieldToMain()
-      }
-    })()
-    return ()=>{cancelled=true}
+    const on=()=>{setActiveId(getActivePackId());setPacks(loadThemePacks())}
+    window.addEventListener('aihome:theme-pack',on)
+    return ()=>window.removeEventListener('aihome:theme-pack',on)
   },[])
 
   const update = (patch: Partial<ThemePrefs>) => onChange({ ...value, ...patch })
 
-  const customPacks=packs.filter(pack=>!builtInThemePack(pack.id))
-  const builtInActive=value.theme===DEFAULT_THEME.theme&&!builtInThemePack(activeId)&&!customPacks.some(pack=>pack.id===activeId)
+  const customPacks=packs
+  const builtInActive=value.theme===DEFAULT_THEME.theme&&!customPacks.some(pack=>pack.id===activeId)
 
   const applyPack = (pack: ThemePack | null, resetPreferences=false) => {
-    selection.current++
     // 211 素胚模式：选择照常记录保存，皮肤注入旁路暂存，不丢数据。
+    try{setActivePack(pack ? pack.id : '')}catch(error){setError(error instanceof Error?error.message:'主题选择保存失败');return false}
     if(ENABLE_THEME_SKINS)applyPackVars(pack)
-    setActivePack(pack ? pack.id : '')
     window.dispatchEvent(new Event('aihome:theme-pack'))
     setActiveId(pack ? pack.id : '')
     if (!pack) {
@@ -56,6 +42,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
     const androidRadio = Capacitor.getPlatform()==='android' && launcherVariantForTheme(pack?.id)==='radio'
     setNotice(androidRadio ? note+'。回到安卓桌面后会尝试刷新图标。' : note)
     window.setTimeout(() => setNotice(''), androidRadio ? 3200 : 1800)
+    return true
   }
 
   const importPack = async (file: File | undefined) => {
@@ -63,14 +50,10 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
     setError('')
     try {
       const pack = /\.zip$/i.test(file.name) ? await packFromZip(await file.arrayBuffer()) : parseThemePack(await file.text())
-      const builtIn=builtInThemePack(pack.id)
-      if(builtIn){
-        applyPack(await builtIn.load())
-        return
-      }
+      if(pack.id==='flower-notes'||pack.name===FLOWER_THEME.name)throw new Error('花笺是内置主题，请使用新名字。')
       const next = upsertThemePack(pack)
       setPacks(next)
-      applyPack(pack)
+      if(!applyPack(pack))return
       setNotice(ENABLE_THEME_SKINS?`已导入并应用「${pack.name}」`:`已导入并暂存「${pack.name}」，皮肤层恢复后生效`)
     } catch (e: any) {
       setError(e?.message || '导入失败，请检查 JSON。')
@@ -90,31 +73,15 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
   return <section className="theme-settings" aria-label="全局外观设置">
     {!ENABLE_THEME_SKINS&&<p className="theme-plain-notice" role="status">当前为素胚调试模式，皮肤层已暂存。主题选择会照常保存，恢复皮肤后生效。</p>}
     <div className="theme-pack-block">
-      <div className="theme-pack-head"><b>美化包</b><small>{`${BUILTIN_THEME_PACKS.length+1} 个内置${customPacks.length?' · '+customPacks.length+' 个导入':''}`}</small></div>
+      <div className="theme-pack-head"><b>外观主题</b><small>{`1 个内置${customPacks.length?' · '+customPacks.length+' 个导入':''}`}</small></div>
       <div className="theme-pack-list">
         <div className={'theme-pack-row theme-pack-builtin'+(builtInActive?' active':'')}>
           <button type="button" className="theme-pack-main" aria-pressed={builtInActive} onClick={()=>applyPack(null)}>
-            <span className="theme-pack-swatches" aria-hidden="true">{flowerNotes.swatches.map(color=><i key={color} style={{background:color}}/>)}</span>
-            <span className="theme-pack-text"><b>{flowerNotes.name}</b><small>内置默认主题</small></span>
+            <span className="theme-pack-swatches" aria-hidden="true">{FLOWER_THEME.swatches.map(color=><i key={color} style={{background:color}}/>)}</span>
+            <span className="theme-pack-text"><b>{FLOWER_THEME.name}</b><small>暖纸 · 花影 · 日常陪伴</small></span>
             <span className="theme-pack-state">{builtInActive?'使用中':'应用'}</span>
           </button>
         </div>
-        {BUILTIN_THEME_PACKS.map(preset=><div key={preset.id} className={'theme-pack-row theme-pack-builtin'+(activeId===preset.id?' active':'')}>
-          <button type="button" className="theme-pack-main" aria-pressed={activeId===preset.id} onClick={async()=>{
-            setError('')
-            const request=++selection.current
-            try{
-              const pack=await preset.load()
-              if(selection.current===request)applyPack(pack)
-            }catch{if(selection.current===request)setError('内置主题暂时无法读取：'+preset.name)}
-          }}>
-            <span className="theme-pack-swatches" aria-hidden="true">{preset.colors.map(color=><i key={color} style={{background:color}}/>)}</span>
-            <span className="theme-pack-text"><b>{preset.name}</b><small>内置主题 · {preset.hint}</small></span>
-            <span className="theme-pack-state">{activeId===preset.id?'使用中':'应用'}</span>
-          </button>
-        </div>)}
-        {/* 32：蜡笔/噗叽/晴空占位入口去掉，页面只剩花笺夜白+导入；
-            导入成功后才出现在下方列表。 */}
         {customPacks.map(pack => <div className={'theme-pack-row' + (pack.id === activeId ? ' active' : '')} key={pack.id}>
           <button type="button" className="theme-pack-main" aria-pressed={pack.id===activeId} onClick={() => applyPack(pack)} title="应用这个美化包">
             <span className="theme-pack-swatches">{Object.values(pack.tokens).slice(0, 4).map((c, i) => <i key={i} style={{ background: c }}/>)}</span>
@@ -133,8 +100,8 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
     </div>
 
     <div className="theme-fontctl">
-      <UiRange label="字体大小" min={80} max={160} step={5} value={value.scale} onChange={scale=>update({scale})} unit="%"/>
-      <div className="theme-fontctl-foot"><button type="button" className="qj-action" onClick={() => update({ scale: 100 })}>跟随系统</button><small>100% = 系统字号</small></div>
+      <UiRange label="全 app 字号" min={80} max={160} step={5} value={value.scale} onChange={scale=>update({scale})} unit="%"/>
+      <div className="theme-fontctl-foot"><button type="button" className="qj-action" onClick={() => update({ scale: 100 })}>跟随系统</button><small>100% = 系统字号；管整个 app 的文字，聊天正文另在「聊天展示」调聊天字号</small></div>
     </div>
 
     <button type="button" className="theme-reset qj-btn-secondary qj-broken-box" onClick={() => applyPack(null,true)}>恢复默认外观</button>

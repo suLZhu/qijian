@@ -1,0 +1,64 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {setApiBase} from '/src/apiBase.mjs'
+import {saveLargeChats,currentLargeChats,frozenChatCount} from '/src/largeChatStore.mjs'
+import {warmHistoryIndex,backgroundHistoryIndex} from '/src/historyWorkerClient.mjs'
+import {blankMemoryState} from '/src/memoryCore.mjs'
+import {msSinceInteraction} from '/src/perfYield.mjs'
+const owner='assistant-yanweixi',sibling='assistant-yanshuo',now=Date.now(),day=86400000
+const check=(ok,why)=>{if(!ok)throw Error(why)},wait=ms=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,why)=>{for(let i=0;i<300;i++){const v=fn();if(v)return v;await wait(50)}throw Error(why)}
+const root=createRoot(document.querySelector('#app')),out=document.querySelector('#result')
+let metrics={}
+try{
+ localStorage.clear();setApiBase('')
+ localStorage.setItem('ai-home.assistants',JSON.stringify([{id:owner,name:'小晏'},{id:sibling,name:'言朔'}]))
+ const allhot=new URLSearchParams(location.search).has('allhot'),span=(allhot?6:180)*day,total=100000
+ let rows=Array.from({length:total},(_,i)=>({id:'resume-'+i,role:i%2?'assistant':'user',at:new Date(now-span+i*span/total).toISOString(),content:i===total-2?'最近编号是648517。':'普通最近聊天资料 '+i}))
+ const realNow=Date.now.bind(Date);Date.now=()=>realNow()+10000
+ try{await saveLargeChats({[owner]:[{id:'main',title:'压力窗口',messages:rows}],[sibling]:[{id:'other',title:'另一个',messages:[]}]},{[owner]:'main',[sibling]:'other'},{freeze:!allhot})}
+ finally{Date.now=realNow}
+ rows=null
+ let coldReads=0
+ const oldGet=IDBObjectStore.prototype.get
+ IDBObjectStore.prototype.get=function(key,...args){if(String(key).includes('archive'))coldReads++;return oldGet.call(this,key,...args)}
+ const cold=frozenChatCount(owner,'main'),hot=currentLargeChats().conversations[owner][0].messages.length
+ metrics={hot,cold}
+ check(hot+cold===total,'冷热长度不符')
+ const longTasks=[]
+ const observer=new PerformanceObserver(list=>longTasks.push(...list.getEntries()))
+ observer.observe({entryTypes:['longtask']})
+ let t=performance.now()
+ const result=await warmHistoryIndex(owner,currentLargeChats().conversations[owner],[blankMemoryState()])
+ metrics.warmIndexMs=Math.round(performance.now()-t);metrics.indexSize=result.size
+ check(result.size===hot,'热索引漏记录')
+ t=performance.now()
+ const prep=await backgroundHistoryIndex(owner,currentLargeChats().conversations[owner],[blankMemoryState()]).prepare('648517',[],{now,excludeIds:new Set()},[])
+ metrics.hotRecallMs=Math.round(performance.now()-t)
+ check(prep.keyword.hits.some(h=>h.content.includes('648517')),'热编号召回失败')
+ t=performance.now()
+ root.render(React.createElement(App))
+ await until(()=>document.querySelector('.qj-home-chat-entry'),'未打开主页')
+ metrics.homeMs=Math.round(performance.now()-t)
+ await wait(1400)
+ Object.defineProperty(document,'hidden',{configurable:true,value:true})
+ document.dispatchEvent(new Event('visibilitychange'))
+ await wait(300)
+ Object.defineProperty(document,'hidden',{configurable:true,value:false})
+ t=performance.now()
+ document.dispatchEvent(new Event('visibilitychange'))
+ check(msSinceInteraction()<1000,'恢复前台未重置空闲时间')
+ await new Promise(resolve=>requestAnimationFrame(resolve))
+ metrics.resumeFirstFrameMs=Math.round(performance.now()-t)
+ await wait(1000)
+ metrics.resumeLongTaskMaxMs=Math.round(Math.max(0,...longTasks.filter(entry=>entry.startTime>=t).map(e=>e.duration)))
+ metrics.coldReads=coldReads
+ IDBObjectStore.prototype.get=oldGet;observer.disconnect()
+ check(coldReads===0,'正常热查、主页或前后台恢复读取了冷包原文')
+ root.unmount()
+ out.textContent='PASS '+JSON.stringify(metrics)
+}catch(e){out.textContent='FAIL '+e.stack+' '+JSON.stringify(metrics)}
+</script>

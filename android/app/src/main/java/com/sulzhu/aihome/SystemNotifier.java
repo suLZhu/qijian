@@ -110,6 +110,39 @@ final class SystemNotifier {
         nm.createNotificationChannel(channel);
     }
 
+    /**
+     * 声音/震动开关变体渠道（P1 死开关修复）：Android 8+ 声音与震动
+     * 由渠道决定，单条通知改不了，所以按开关组合走不同渠道：
+     * 默认（有声+震动）/ .novib（有声不震）/ .nosound（无声震动）/
+     * .quiet（静默）。变体只在第一次用到时建，名字带后缀，他在系统
+     * 通知设置里能认出来；建好后他在系统里改的仍以系统为准，
+     * App 不覆盖（与 ensureOne 同口径）。
+     */
+    private static String ensureVariantChannel(Context c, String baseId, String baseName,
+                                               boolean sound, boolean vibration) {
+        String variant = sound && vibration ? "" : sound ? ".novib" : vibration ? ".nosound" : ".quiet";
+        if (variant.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            ensureSingle(c, baseId);
+            return baseId;
+        }
+        String id = baseId + variant;
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return baseId;
+        if (nm.getNotificationChannel(id) != null) return id;
+        boolean reminder = REMINDER_CHANNEL_ID.equals(baseId);
+        String label = ".novib".equals(variant) ? "（不震动）" : ".nosound".equals(variant) ? "（无声）" : "（静默）";
+        NotificationChannel channel = new NotificationChannel(id,
+            (baseName == null || baseName.isEmpty() ? "助手消息" : baseName) + label,
+            reminder ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_DEFAULT);
+        channel.enableVibration(vibration);
+        if (reminder && vibration) channel.setVibrationPattern(new long[]{0, 250, 150, 250});
+        if (!sound) channel.setSound(null, null);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        channel.setDescription(reminder ? "定时任务到点提醒（横幅与锁屏弹层）" : "主动消息与定时任务");
+        nm.createNotificationChannel(channel);
+        return id;
+    }
+
     private static void ensureSingle(Context c, String channelId) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -168,9 +201,20 @@ final class SystemNotifier {
         final boolean test = payload.optBoolean("test", false);
         if (!test && SystemStore.wasDelivered(c, key)) return false;
 
-        String channelId = payload.optString("channelId", "");
-        if (!channelId.startsWith("aihome.")) channelId = SYSTEM_CHANNEL_ID;
-        ensureSingle(c, channelId);
+        String baseChannelId = payload.optString("channelId", "");
+        if (!baseChannelId.startsWith("aihome.")) baseChannelId = SYSTEM_CHANNEL_ID;
+        // 声音/震动开关：新 payload 带 sound/vibration 两个独立开关，
+        // 按组合走渠道变体；旧 payload 只有 silent，按旧口径（静默=
+        // 无声无震）兼容。变体后缀由原生按两个开关算（JS 侧
+        // notificationChannelVariant 同口径镜像），网页侧不能
+        // 自带任意渠道 id 绕过开关。
+        final boolean hasSwitches = payload.has("sound") || payload.has("vibration");
+        final boolean sound = hasSwitches ? payload.optBoolean("sound", true)
+            : !payload.optBoolean("silent", false);
+        final boolean vibration = hasSwitches ? payload.optBoolean("vibration", true)
+            : !payload.optBoolean("silent", false);
+        String channelId = ensureVariantChannel(c, baseChannelId,
+            payload.optString("channelName", ""), sound, vibration);
 
         String title = payload.optString("title", "");
         String body = payload.optString("body", "");
@@ -199,7 +243,7 @@ final class SystemNotifier {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
         PendingIntent content = PendingIntent.getActivity(c, displayId, click, flags);
 
-        final boolean reminder = REMINDER_CHANNEL_ID.equals(channelId);
+        final boolean reminder = REMINDER_CHANNEL_ID.equals(baseChannelId);
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, channelId)
             .setSmallIcon(ThemeNotificationIcons.small(c))
             .setContentTitle(title)
@@ -220,8 +264,15 @@ final class SystemNotifier {
         // 助手消息通知带「浮窗回复」：点通知按钮直接弹一个小浮动输入窗。
         String conversationId = payload.optString("conversationId", "");
         if (!assistantId.isEmpty()) b.setGroup("aihome.chat." + assistantId + "." + conversationId);
-        if (payload.optBoolean("silent", false)) b.setSilent(true);
-        if (!assistantId.isEmpty() && channelId.startsWith("aihome.msg.")) {
+        // 两者都关才整条静默；只关声音时震动照常（渠道变体已处理，
+        // 这里 setSilent 会把震动一起杀掉，不能用）。
+        if (!sound && !vibration) b.setSilent(true);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            // 旧系统无渠道：单条通知直接带声音/震动配置。
+            b.setVibrate(vibration ? new long[]{0, 250, 150, 250} : null);
+            if (!sound) b.setSound(null);
+        }
+        if (!assistantId.isEmpty() && baseChannelId.startsWith("aihome.msg.")) {
             Intent reply = new Intent(c, QuickReplyActivity.class);
             reply.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             reply.setData(identity.buildUpon().appendPath("reply").build());

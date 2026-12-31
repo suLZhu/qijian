@@ -1,8 +1,15 @@
-import { journalStore, journalStores } from './memoryJournal.mjs'
 import { DREAM_TABLES } from './dreamStore.mjs'
 import { warmupLocalMemory, memoryTombstoneOf } from './memoryDatabase.mjs'
 import { MEMORY_SCOPE, memoryScope, memoryIdempotencyKey } from './memorySchema.mjs'
-import { normalizeEmotionState, decayedEmotion } from './emotionState.mjs'
+import { normalizeEmotionState, decayedEmotion, nextEmotionForReply } from './emotionState.mjs'
+import { centralAssertNoLeftover, centralSet } from './centralWriteGate.mjs'
+import { currentGroupChat } from './largeChatStore.mjs'
+import { circleAttachments } from './circleAttachments.mjs'
+
+// 写闸（接缝 P1-5）：与相册等 IDB 域一致，恢复三窗口期间迟到
+// 写入明示拒绝不拼代；恢复自身走 restoreTurnEmotions 不受此拦。
+const assertEmotionWritable = action =>
+  centralAssertNoLeftover(typeof localStorage !== 'undefined' ? localStorage : null, action)
 
 export const EMOTION_UPDATED = 'aihome:emotion-updated'
 
@@ -11,24 +18,27 @@ export function emotionTurnId(sessionId, assistantMessageId) {
 }
 
 export async function saveTurnEmotion(input, db) {
+  assertEmotionWritable('回合情绪保存')
   const {assistantId, sessionId, assistantMessageId, turnOrder, partition} = input
   const id = emotionTurnId(sessionId,assistantMessageId)
   const state = normalizeEmotionState(input.state)
   if (!assistantId || !id || !Number.isSafeInteger(turnOrder) || turnOrder <= 0 || !state) return false
   db ??= await warmupLocalMemory()
+  assertEmotionWritable('回合情绪保存')
+  if (input.isCurrent && !input.isCurrent()) return false
   const scope = memoryScope(assistantId,partition)
   const key = [...scope,id]
   return new Promise((resolve,reject)=>{
-    const tx = db.transaction(journalStores(['emotionStates','items','memoryControls']),'readwrite')
-    const store = journalStore(tx,'emotionStates')
-    const items = journalStore(tx,'items')
+    const tx = db.transaction(['emotionStates','items','memoryControls'],'readwrite')
+    const store = tx.objectStore('emotionStates')
+    const items = tx.objectStore('items')
     let saved = false
     const policy = tx.objectStore('memoryControls').get([...scope,'source:'+sessionId])
     policy.onsuccess = () => {
-      if (policy.result) return
+      if (policy.result || (input.isCurrent && !input.isCurrent())) return
       const read = store.get(key)
       read.onsuccess = () => {
-        if (read.result?.turnOrder >= turnOrder) return
+        if (read.result?.turnOrder >= turnOrder || (input.isCurrent && !input.isCurrent())) return
         store.put({...Object.fromEntries(MEMORY_SCOPE.map((name,index)=>[name,scope[index]])),id,sessionId,assistantMessageId,turnOrder,state})
         const related = items.index('scope').getAll(scope)
         related.onsuccess = () => {
@@ -101,12 +111,11 @@ export async function readRecentTurnEmotions(assistantId, since, db, partition, 
 export async function exportEmotionMemorySnapshot(db) {
   db ??= await warmupLocalMemory()
   return new Promise((resolve,reject)=>{
-    const tx = db.transaction(['items','emotionStates','memoryControls',...DREAM_TABLES])
-    const memories = tx.objectStore('items').getAll()
+    const tx = db.transaction(['emotionStates','memoryControls',...DREAM_TABLES])
     const controls = tx.objectStore('memoryControls').getAll()
     const emotions = tx.objectStore('emotionStates').getAll()
     const dreams = Object.fromEntries(DREAM_TABLES.map(name=>[name,tx.objectStore(name).getAll()]))
-    tx.oncomplete=()=>resolve({memories:memories.result,
+    tx.oncomplete=()=>resolve({memories:[],
       // Content-free destroyed markers travel with the backup so a restore
       // on another device cannot resurrect destroyed memories either.
       tombstones:controls.result.map(memoryTombstoneOf).filter(Boolean),
@@ -132,11 +141,9 @@ export async function restoreTurnEmotions(rows, db, { replace = false } = {}) {
     return {key,row:{...row,state}}
   })
   db ??= await warmupLocalMemory()
-  // 恢复写入走 journal（P1）：固定目录/Latent 副本靠 outbox 同步，
-  // 直写绕过 journal 会让副本停在恢复前一代拼代。
   const transaction = (entries,apply) => new Promise((resolve,reject)=>{
-    const tx = db.transaction(journalStores(['emotionStates']),'readwrite')
-    const store = journalStore(tx,'emotionStates')
+    const tx = db.transaction(['emotionStates'],'readwrite')
+    const store = tx.objectStore('emotionStates')
     const changes = []
     let failure
     for (const entry of entries) {
@@ -158,8 +165,8 @@ export async function restoreTurnEmotions(rows, db, { replace = false } = {}) {
   if (replace) {
     const incomingKeys = new Set(incoming.map(entry => JSON.stringify(entry.key)))
     const deletions = await new Promise((resolve,reject)=>{
-      const tx = db.transaction(journalStores(['emotionStates']),'readwrite')
-      const store = journalStore(tx,'emotionStates')
+      const tx = db.transaction(['emotionStates'],'readwrite')
+      const store = tx.objectStore('emotionStates')
       const read = store.getAll(); const changed = []
       read.onsuccess=()=>{
         for (const row of read.result||[]) {
@@ -181,9 +188,42 @@ export async function restoreTurnEmotions(rows, db, { replace = false } = {}) {
   })
 }
 
+// Same offline cue classifier for successfully delivered private/group/task
+// replies. A voice-only reply uses its actual transcript, not a tool receipt.
+export function emotionReplyText(content, attachments = []) {
+  return [typeof content === 'string' ? content.trim() : '',
+    ...attachments.filter(a => typeof a?.type === 'string' && a.type.startsWith('audio/'))
+      .map(a => typeof a.voiceTranscript === 'string' ? a.voiceTranscript.trim() : '')]
+    .filter(Boolean).join('\n')
+}
+let lastEmotionOrder = 0
+export async function recordReplyEmotion({assistantId,sessionId,assistantMessageId,text,isCurrent=()=>true,
+  storage=globalThis.localStorage}, db) {
+  if(!assistantId||!sessionId||!assistantMessageId||!text?.trim()||!storage||!isCurrent())return false
+  assertEmotionWritable('回合情绪保存')
+  const key='ai-home.emotion-streak.'+assistantId
+  const decided=nextEmotionForReply(text,Number(storage.getItem(key))||0)
+  centralSet(storage,key,String(decided.streak))
+  if(!decided.state)return false
+  const turnOrder=lastEmotionOrder=Math.max(Date.now(), lastEmotionOrder+1)
+  const saved=await saveTurnEmotion({assistantId,sessionId,assistantMessageId,turnOrder,state:decided.state,isCurrent},db)
+  if(saved&&typeof window!=='undefined')window.dispatchEvent(new CustomEvent(EMOTION_UPDATED,{detail:assistantId}))
+  return saved
+}
+// Group UI and assistant-authored group delivery share the same durable
+// source check, not the generated result before it is saved.
+export async function recordCircleReplyEmotion(assistantId,sessionId,assistantMessageId){
+  const getRow=()=>{const group=currentGroupChat();return group?.id===sessionId?group.messages.find(row=>row.id===assistantMessageId&&row.authorId===assistantId):null}
+  const row=getRow()
+  if(!row)return false
+  const text=emotionReplyText(row.text,circleAttachments(row))
+  return recordReplyEmotion({assistantId,sessionId,assistantMessageId,text,isCurrent:()=>{
+    const current=getRow();return !!current&&emotionReplyText(current.text,circleAttachments(current))===text
+  }})
+}
 export function isCurrentEmotionReply(conversations, sessionId, messageId, answer) {
   const reply=conversations.find(conversation=>conversation.id === sessionId)?.messages.find(message=>message.id === messageId)
-  return reply?.role === 'assistant' && !reply.nonFactual && reply.content === answer
+  return reply?.role === 'assistant' && !reply.nonFactual && emotionReplyText(reply.content,reply.attachments) === answer
 }
 
 export async function readScopedTurnEmotions(assistantId, db, partition) {

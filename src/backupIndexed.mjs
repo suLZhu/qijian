@@ -1,19 +1,29 @@
-// 备份和恢复 IndexedDB 中的本地附件、主题素材。旧备份没有该字段时不修改现有数据。
-import { exportLocalAttachments, applyLocalAttachments, rollbackLocalAttachments } from './localBackend.mjs'
+// 备份 IndexedDB 附件：新备份只收集引用（编号/名/格式/池哈希），
+// 字节进图片池；旧备份内嵌附件/主题素材照常恢复。旧备份没有
+// indexed 字段时不修改现有数据。
+import { applyLocalAttachments, listLocalAttachmentDescriptors, readLocalAttachmentBytes, rollbackLocalAttachments } from './localBackend.mjs'
 import { readStoredCustomAssets, writeStoredCustomAssets } from './assetStore.mjs'
-import { prepareBackupAttachments } from './backupAttachments.mjs'
 
-const defaults = {exportLocalAttachments, applyLocalAttachments, rollbackLocalAttachments, readStoredCustomAssets, writeStoredCustomAssets}
+const defaults = { listLocalAttachmentDescriptors, readLocalAttachmentBytes, applyLocalAttachments, rollbackLocalAttachments, readStoredCustomAssets, writeStoredCustomAssets }
+// 返回 {indexed:{attachments:[引用]}, descriptors:[入池描述符]}
 export async function collectBackupIndexed(kind, ops = defaults, ids) {
   const data = {}
+  let descriptors = []
   if (kind === 'full' || kind === 'chat') {
-    const attachments = ids?.size === 0 ? [] : (await ops.exportLocalAttachments()).filter(row=>!ids || ids.has(row.id))
-    data.attachments = ops.normalizeAttachments ? await ops.normalizeAttachments(attachments) : (await prepareBackupAttachments('chat', {attachments}, null, true)).indexed.attachments
+    const rows = ids?.size === 0 ? [] : await ops.listLocalAttachmentDescriptors(ids)
+    data.attachments = rows.map(row => ({
+      id: row.id, name: row.name, mime: row.mime,
+      ...(row.createdAt ? { createdAt: row.createdAt } : {}),
+    }))
+    descriptors = rows.map(row => ({
+      kind: 'attachment', id: row.id, label: '聊天附件 ' + (row.name || row.id),
+      mime: row.mime, stamp: row.stamp, size: Number(row.size) || 0,
+      loadBytes: async () => (await ops.readLocalAttachmentBytes(row.id)).bytes,
+    }))
   }
-  if (kind === 'full') data.customAssets = await ops.readStoredCustomAssets()
-  return data
+  return { indexed: data, descriptors }
 }
-export async function applyBackupIndexed(kind, data, ops = defaults, {preserveExisting = false, replace = false} = {}) {
+export async function applyBackupIndexed(kind, data, ops = defaults, { preserveExisting = false, replace = false, keepAttachmentIds = [] } = {}) {
   if (data == null) return async () => {}
   if (typeof data !== 'object' || Array.isArray(data)) throw new Error('附件与主题素材备份格式无效')
   const restoreAttachments = (kind === 'chat' || kind === 'full') && Object.hasOwn(data, 'attachments')
@@ -29,12 +39,9 @@ export async function applyBackupIndexed(kind, data, ops = defaults, {preserveEx
   }
   try {
     if (restoreAssets) { previousAssets = await ops.readStoredCustomAssets(); await ops.writeStoredCustomAssets(data.customAssets, { restoreBypass: true }); assetsChanged = true }
-    if (restoreAttachments) previousAttachments = await ops.applyLocalAttachments(data.attachments,{preserveExisting, replace, restoreBypass: true})
+    if (restoreAttachments) previousAttachments = await ops.applyLocalAttachments(data.attachments, { preserveExisting, replace, restoreBypass: true, keepIds: keepAttachmentIds })
     return rollback
   } catch (error) {
-    // 干净失败标记（rescan P2）：内部回滚完整成功 = 本阶段没留下
-    // 拼代，调用方据此不清/不 orphan journal（无残留时可正常清，
-    // 不把干净失败也禁写）；回滚也失败才标不干净。
     try { await rollback(); error.restoreCleanFailure = true }
     catch (rollbackError) { error.restoreCleanFailure = false; error.rollbackError = rollbackError }
     throw error

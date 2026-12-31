@@ -14,7 +14,41 @@ function latestRegenerateContext(list) {
   let i = idx - 1
   while (i >= 0 && list[i] && list[i].role !== 'user') i--
   if (i < 0 || !list[i] || typeof list[i].content !== 'string') return null
-  return { userIndex: i, assistantIndex: idx, userMessage: list[i], original: target }
+  // 连续发送整批：回复接住的是紧挨着的一串用户气泡，重生要把
+  // 整批文字与附件（早期音频/文件/图片）都带回本轮，不能只取
+  // 末条。batchStartIndex 是整批起点，历史截到批前不重复。
+  let batchStart = i
+  while (batchStart > 0 && list[batchStart - 1]?.role === 'user'
+    && typeof list[batchStart - 1].content === 'string') batchStart--
+  return {
+    userIndex: i, assistantIndex: idx, userMessage: list[i], original: target,
+    batchStartIndex: batchStart, batchMessages: list.slice(batchStart, i + 1),
+  }
+}
+
+// 本轮原话锚点（审计高风险1）：只能引用真实落盘的用户气泡 id。
+// 记忆文本与某条气泡原文有实质重合时锚到那条（真证据）；认不出
+// 具体哪条时锚到整批末条——它定位的是这一轮原话在会话里的位置，
+// 相邻气泡同属本轮。没有真实气泡返回 ''，调用方如实无锚点，
+// 绝不另造未落盘的合成 id 冒充来源。
+export function pickTurnAnchorId(rows, memoryText = '') {
+  const real = (Array.isArray(rows) ? rows : []).filter(row => row && row.id)
+  if (!real.length) return ''
+  if (real.length === 1) return real[0].id
+  const needle = String(memoryText || '').replace(/\s+/g, '')
+  if (needle.length >= 4) {
+    let best = null
+    for (const row of real) {
+      const text = String(row.text ?? row.content ?? '').replace(/\s+/g, '')
+      if (text.length < 4) continue
+      // 原文整段被记忆引用，或记忆整段出自原文：最长者为真证据。
+      const score = needle.includes(text) ? text.length
+        : text.includes(needle) ? needle.length : 0
+      if (score && (!best || score > best.score)) best = { id: row.id, score }
+    }
+    if (best) return best.id
+  }
+  return real[real.length - 1].id
 }
 
 export function latestRegeneratableMessageId(list) {

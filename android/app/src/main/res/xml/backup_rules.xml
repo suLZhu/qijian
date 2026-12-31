@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  系统备份排除（Android 11 及以下走这份，12+ 走 data_extraction_rules.xml）。
+
+  为什么全域排除、不逐文件挑：Key 明文五堆（供应商/线路、订阅账号、
+  能力槽位、MCP 与外部、旧槽）与聊天、记忆混在同一份 WebView
+  localStorage/IndexedDB（root 域 app_webview）里，文件级分不开敏感与
+  不敏感；原生 SharedPreferences 里还有应用锁 PIN 哈希、查岗状态、
+  待消费通知内容。宁可全覆盖：系统云备份/换机迁移什么都不带走，
+  换机靠栖间自己的备份包（不受这份规则影响，包在公共下载目录）。
+  不换签名、不动卸载口径。
+-->
+<full-backup-content>
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
+</full-backup-content>

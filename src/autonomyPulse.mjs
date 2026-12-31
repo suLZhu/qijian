@@ -1,7 +1,7 @@
 import { validateBackgroundOutput, validateBackgroundText } from './backgroundOutput.mjs'
 import { parseStoredJson, preserveCorruptRaw, preserveCorruptRawOk } from './corruptBackup.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
-import { wakeDeferredAlarms } from './autonomyLife.mjs'
+import { wakeDeferredAlarms, postponeRandomWake, randomWakeCard } from './autonomyLife.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 // Local affect and scheduling state. No network and no memory writes in this module.
 // A persisted claim gates a model decision; only the host can perform a whitelisted action.
 export const PULSE_EVENT = 'qijian:autonomy-pulse-changed'
@@ -10,7 +10,8 @@ export const PULSE_DRIVES = Object.freeze(['missing','sharing','curiosity','mood
 const ACTION_TYPES = ['status','game','message','call']
 const TRACE_KINDS = ['quiet','scored','decision','action','silent','failed','relief']
 const MIN = 60_000, HOUR = 60*MIN, DAY = 24*HOUR
-const LEASE = 180_000 // own-time 带工具探索（论坛发帖等）需要更长回合；40s 会系统性超时
+export const PULSE_LEASE_MS = 40*MIN // 与工作流认领 45 分钟、原生前台服务同量级对齐，长活动不被系统性 abort
+const LEASE = PULSE_LEASE_MS
 export const PULSE_CALL_COOLDOWN_MS = DAY
 const CALL_DUE_GRACE = 3*MIN
 const HIDDEN = Symbol('pulse-page-hidden')
@@ -30,27 +31,30 @@ export function pulseOwnerFromStorageKey(key){
 const fallbackStorage = () => { try { return globalThis.localStorage } catch { return undefined } }
 
 function initial(){
-  return {enabled:false,allowMessages:false,allowCalls:false,callCooldownUntil:0,quietStart:'00:00',quietEnd:'00:00',quietConfigured:false,
-    drives:zeroDrives(),nextAt:0,windowStart:0,windowEnd:0,lastInteractionAt:0,
+  return {enabled:false,allowMessages:false,allowCalls:false,callCooldownUntil:0,quietStart:'23:00',quietEnd:'08:00',quietConfigured:false,
+    drives:zeroDrives(),legacyNextAt:0,lastInteractionAt:0,
     day:'',counts:zeroCounts(),dailyMessageCap:30,trace:[],scoredAt:0,emotionAt:0,dreamAt:0,lockAt:0,hourBand:'',unresolvedCount:0,
     relievedIds:[],sequence:0,runId:'',leaseUntil:0}
 }
 
 function normalized(raw){
   const p=initial(),a=raw&&typeof raw==='object'?raw:{}
-  p.enabled=a.enabled===true
-  p.allowMessages=a.allowMessages===true
+  // 双开关合并成一个总开关（存量迁移）：旧 enabled+allowMessages 都开才算开，
+  // 不因合并突然放行主动消息；allowMessages 只作同值镜像兼容旧读侧。
+  p.enabled=a.enabled===true&&a.allowMessages!==false
+  p.allowMessages=p.enabled
   p.allowCalls=a.allowCalls===true
-  // This pair was once written to every record, not picked by the user.
-  const legacyDefault=a.quietStart==='23:00'&&a.quietEnd==='08:00'&&a.quietConfigured!==true
-  if(!legacyDefault){
-    if(hhmm(a.quietStart))p.quietStart=a.quietStart
-    if(hhmm(a.quietEnd))p.quietEnd=a.quietEnd
-    p.quietConfigured=a.quietConfigured===true
+  // 安静时段默认夜里开（23:00–08:00）：没设过的存量也生效；
+  // 明确设过/关过的（quietConfigured=true，起止相同=关）原样保留，
+  // 不强开。旧版未配置的真实时段（老用户手设）同样保留。
+  p.quietConfigured=a.quietConfigured===true
+  if(hhmm(a.quietStart)&&hhmm(a.quietEnd)&&(p.quietConfigured||a.quietStart!==a.quietEnd)){
+    p.quietStart=a.quietStart;p.quietEnd=a.quietEnd
   }
   for(const d of PULSE_DRIVES) p.drives[d]=clamp(a.drives?.[d],100)
   for(const t of ACTION_TYPES) p.counts[t]=Math.floor(clamp(a.counts?.[t],Number.MAX_SAFE_INTEGER))
-  for(const field of ['nextAt','windowStart','windowEnd','callCooldownUntil','lastInteractionAt','scoredAt','emotionAt','dreamAt','lockAt','leaseUntil','sequence'])p[field]=stamp(a[field])
+  for(const field of ['callCooldownUntil','lastInteractionAt','scoredAt','emotionAt','dreamAt','lockAt','leaseUntil','sequence'])p[field]=stamp(a[field])
+  p.legacyNextAt=stamp(a.legacyNextAt||a.nextAt)
   p.unresolvedCount=Math.floor(clamp(a.unresolvedCount,3))
   p.dailyMessageCap=Number.isFinite(a.dailyMessageCap)?Math.floor(clamp(a.dailyMessageCap,200)):30
   p.hourBand=['dawn','day','dusk','night'].includes(a.hourBand)?a.hourBand:''
@@ -82,7 +86,7 @@ export function pulseStateForRestore(raw){
     typeof value.enabled!=='boolean'||typeof value.allowMessages!=='boolean'||
     !PULSE_DRIVES.every(d=>Number.isFinite(value.drives?.[d])&&value.drives[d]>=0&&value.drives[d]<=100))
     throw Error('自主生活脉冲备份格式无效')
-  return {...normalized(value),runId:'',leaseUntil:0,nextAt:0,windowStart:0,windowEnd:0,scoredAt:0}
+  return {...normalized(value),runId:'',leaseUntil:0,scoredAt:0,legacyNextAt:0}
 }
 export function notifyPulseChanged(assistantId){
   try{globalThis.window?.dispatchEvent(new CustomEvent(PULSE_EVENT,{detail:{assistantId}}))}catch{}
@@ -92,29 +96,37 @@ function save(assistantId,state,storage){
   if(!key||!storage)return false
   // journal 禁写（P1-4）：恢复进行中/上次恢复未完成
   // 时不落盘，不把恢复前状态写回拼代。
-  if(ordinaryRestoreWriteError(storage))return false
+  if(centralWriteError(storage))return false
   try{
     const raw=storage.getItem(key)
     // 裸写守卫（P1-2）：原文损坏且保留失败时拒绝覆盖，不抹原文。
     if(parseStoredJson(raw,v=>v&&typeof v==='object'&&!Array.isArray(v)).status==='corrupt'&&
       !preserveCorruptRawOk(storage,key,raw))return false
     const {corrupt,...rest}=state||{}
-    storage.setItem(key,JSON.stringify(rest));notifyPulseChanged(assistantId);return true
+    centralSet(storage,key,JSON.stringify(rest));notifyPulseChanged(assistantId);return true
   }catch{return false}
 }
 const push=(p,row)=>({...p,trace:[row,...p.trace].slice(0,10)})
 
+// 同一份用户开关约束随机来电和显式工作流来电，不另存第二份。
+export function incomingCallAllowed(assistantId, storage=fallbackStorage()) {
+  const state=readPulse(assistantId,storage)
+  return state.enabled && state.allowCalls
+}
 export function configurePulse(assistantId,patch={},storage=fallbackStorage()){
   const old=readPulse(assistantId,storage)
   const next={...old}
-  for(const key of ['enabled','allowMessages','allowCalls'])if(typeof patch[key]==='boolean')next[key]=patch[key]
+  // 一个总开关：enabled/allowMessages 任一写法都落到同一开关。
+  if(typeof patch.enabled==='boolean'){next.enabled=patch.enabled;next.allowMessages=patch.enabled}
+  else if(typeof patch.allowMessages==='boolean'){next.enabled=patch.allowMessages;next.allowMessages=patch.allowMessages}
+  if(typeof patch.allowCalls==='boolean')next.allowCalls=patch.allowCalls
   if(Number.isFinite(patch.dailyMessageCap))next.dailyMessageCap=Math.floor(clamp(patch.dailyMessageCap,200))
   for(const key of ['quietStart','quietEnd'])if(hhmm(patch[key])){next[key]=patch[key];next.quietConfigured=true}
   if(['enabled','allowMessages','allowCalls','quietStart','quietEnd','quietConfigured','dailyMessageCap'].every(k=>old[k]===next[k]))return old
   // Invalidation is durable even when toggles are changed from another page.
   next.runId='';next.leaseUntil=0
   if(old.enabled!==next.enabled||old.quietStart!==next.quietStart||old.quietEnd!==next.quietEnd){
-    next.nextAt=0;next.windowStart=0;next.windowEnd=0;next.scoredAt=0
+    next.scoredAt=0
   }
   return save(assistantId,next,storage)?next:old
 }
@@ -125,9 +137,7 @@ export function relievePulse(assistantId,{id,now=Date.now(),random=Math.random}=
   // A completed chat turn cancels any pending autonomous output. A disabled assistant
   // remembers only the latest interaction timestamp, not an inactive pulse timeline.
   // 聊完一轮把下一次随机唤醒推迟到至少 now+35~110 分钟随机处，不刚聊完就又来。
-  const pushed=old.enabled?now+Math.floor(35+clamp(random(),1)*75)*MIN:0
   let next={...old,lastInteractionAt:now,runId:'',leaseUntil:0,
-    ...(pushed&&old.nextAt<pushed?{nextAt:pushed,windowStart:now+35*MIN,windowEnd:now+110*MIN}:{}),
     relievedIds:[...old.relievedIds,id].slice(-20)}
   if(old.enabled){
     const missing=Math.max(0,old.drives.missing-50),sharing=Math.max(0,old.drives.sharing-45)
@@ -136,7 +146,7 @@ export function relievePulse(assistantId,{id,now=Date.now(),random=Math.random}=
   const saved=save(assistantId,next,storage)
   // 聊天结束唤醒退避（P2）：因忙/无会话被暂缓的闹钟/工作流在
   // 这轮聊完后立刻到期，不干等退避或调度上限。
-  try{wakeDeferredAlarms(assistantId,now,storage)}catch{}
+  try{wakeDeferredAlarms(assistantId,now,storage);if(old.enabled)postponeRandomWake(assistantId,now,storage,random)}catch{}
   return saved?next:old
 }
 
@@ -157,13 +167,13 @@ function quietAt(p,c){
   const a=hhmmToMinutes(p.quietStart),b=hhmmToMinutes(p.quietEnd),m=c.hour*60+c.minute
   return a===b?false:a<b?m>=a&&m<b:m>=a||m<b
 }
-// quiet 时段结束时刻（不在 quiet 内返回 0）；追问等机制顺延用。
+// quiet 时段结束时刻（不在 quiet 内返回 0）；随机醒补跑排程用。
 export function pulseQuietUntil(state,now=Date.now(),timeZone){
   const clock=localClock(now,timeZone)
   if(!quietAt(state,clock))return 0
   const end=hhmmToMinutes(state.quietEnd),cur=clock.hour*60+clock.minute
   const diff=end>cur?end-cur:end-cur+24*60
-  return now+diff*MIN
+  return now-now%MIN+diff*MIN
 }
 // 随机聊天硬门：距最后一条用户消息不足 30 分钟不发 message（刚聊过不打扰）。
 export const PULSE_MESSAGE_MIN_GAP_MS=30*MIN
@@ -173,33 +183,60 @@ export function pulseMessageTooSoon(lastUserAt,now=Date.now()){
 export function pulseActivityCounts(state,timeZone,now=Date.now()){
   return state.day===localClock(now,timeZone).day?{...state.counts}:zeroCounts()
 }
-// 自主生活真闸（顾惟 2026-12-22 拍板）：总开关关 = 工作流/追问/查岗全停；
-// 免打扰与每日主动消息上限同样管住三条线，force（到期唤醒）只绕排程、
-// 不绕 enabled/quiet/cap。上限 0 就是 0。usedToday 含脉冲消息与
-// 工作流/追问/查岗投递（recordAutonomyMessage 统一记账）。
+// 自主生活真闸：总开关关 = 工作流/追问/查岗全停（顾惟 2026-12-22）；
+// 安静时段只管随机醒（2026-12-26 拆开：查岗本来就是夜里的事，
+// 晚安/工作流/追问夜里照常），每日上限同样只停随机消息。
+// allowed 只认总开关；quiet/capReached 单独给随机醒那条线看
+// （randomAllowed）。force（到期唤醒）只绕排程，不绕总开关，
+// 也不把随机醒带进安静时段。上限 0 就是 0。
 export function autonomyGateState(state,{now=Date.now(),timeZone}={}){
   const p=state||initial()
   const clock=localClock(now,timeZone)
   const usedToday=p.day===clock.day?(p.counts?.message||0):0
   const cap=Number.isFinite(p.dailyMessageCap)?p.dailyMessageCap:30
-  // 「允许主动发消息」不只拦脉冲消息：工作流/追问/每日闹钟的投递同样
-  // 是主动发消息，开关关时三条线暂缓（不烧整轮）；脉冲的状态/邀约
-  // 等非消息动作不受影响。allowed 本身仍只管总开关/免打扰/上限。
-  const messagesAllowed=p.allowMessages===true
-  if(!p.enabled)return {allowed:false,reason:'disabled',retryAt:0,usedToday,cap,messagesAllowed,
+  const messagesAllowed=p.enabled===true // 双开关已合并：总开关即允许主动消息
+  const capReached=usedToday>=cap
+  const capRetryAt=capReached?now+((24*60-(clock.hour*60+clock.minute))*MIN):0
+  const quiet=quietAt(p,clock)
+  const quietRetryAt=quiet?pulseQuietUntil(p,now,timeZone):0
+  const capFields={capReached,capRetryAt,quiet,quietRetryAt,
+    randomAllowed:p.enabled===true&&!quiet&&!capReached}
+  if(!p.enabled)return {allowed:false,reason:'disabled',retryAt:0,usedToday,cap,messagesAllowed,...capFields,randomAllowed:false,
     message:'自主生活总开关已关：工作流、追问、查岗全部暂停'}
-  if(quietAt(p,clock))return {allowed:false,reason:'quiet',retryAt:pulseQuietUntil(p,now,timeZone),usedToday,cap,messagesAllowed,
-    message:'免打扰时段（'+p.quietStart+'–'+p.quietEnd+'）：工作流、追问、查岗全部暂停'}
-  if(usedToday>=cap)return {allowed:false,reason:'daily-cap',
-    retryAt:now+((24*60-(clock.hour*60+clock.minute))*MIN),usedToday,cap,messagesAllowed,
-    message:'今日主动消息已达上限（'+usedToday+'/'+cap+'）：工作流、追问、查岗暂停到明天'}
-  return {allowed:true,reason:'',retryAt:0,usedToday,cap,messagesAllowed,message:''}
+  const notes=[]
+  if(quiet)notes.push('安静时段（'+p.quietStart+'–'+p.quietEnd+'）：随机醒暂停，查岗、晚安、工作流、追问照常')
+  if(capReached)notes.push('今日主动消息已达上限（'+usedToday+'/'+cap+'）：随机消息暂停到明天，工作流、追问、查岗照常')
+  return {allowed:true,reason:'',retryAt:0,usedToday,cap,messagesAllowed,...capFields,
+    message:notes.join('；')}
+}
+// 安静时段结束补跑错开：按助手+日期确定性抖动 0–24 分钟，两人
+// 不在同一分钟一起醒；只推迟排程，闸本身仍在结束时刻打开。
+// autonomyGateState 是纯函数被反复调用，不能在里面随机。
+export function quietRetryStaggerMs(assistantId,retryAt){
+  if(!retryAt)return 0
+  const seed=String(assistantId||'')+'|'+new Date(retryAt).toISOString().slice(0,10)
+  let h=0;for(let i=0;i<seed.length;i++)h=(h*31+seed.charCodeAt(i))>>>0
+  return (h%25)*MIN
 }
 export function autonomyGate(assistantId,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
-  return autonomyGateState(readPulse(assistantId,storage),{now,timeZone})
+  const gate=autonomyGateState(readPulse(assistantId,storage),{now,timeZone})
+  if(gate.quiet&&gate.quietRetryAt)
+    return {...gate,quietRetryAt:gate.quietRetryAt+quietRetryStaggerMs(assistantId,gate.quietRetryAt)}
+  return gate
 }
-// 投递复查闸（P2）：长回合生成完投递前复查，不只查 allowed
-// （总开关/免打扰/上限），「允许主动发消息」关了同样不投递——
+// 随机动作投递时的上限口径（咪咪 2026-12-26 差一）：runtime 在
+// apply 前已把本条 message 预占进每日账，预占后 usedToday 恰等于
+// cap 是合法的最后一条，不能再按 capReached（>=）拦——那样上限 2
+// 只发得出 1、上限 1 一条发不出。message 只在真超发（>cap，或
+// cap=0）时拦；status/game/call 没预占 message 账，仍按 capReached
+// 拦（call 轻提示会另记 message，不能借道超发）。群聊发送那道闸
+// 在生成中途、没有预占，继续用 capReached，别跟这里一刀切。
+export function pulseDeliveryCapBlocked(gate,actionType){
+  if(actionType==='message')return gate.cap<=0||gate.usedToday>gate.cap
+  return gate.capReached
+}
+// 投递复查闸（P2）：长回合生成完投递前复查 allowed（只认总开关，
+// 安静时段/上限只管随机消息不在这里拦），「允许主动发消息」关了同样不投递——
 // 此前 deliver 只查 allowed，messagesAllowed 关着照样投递记账，
 // 且投递失败记 failure streak、关几次闸可暂停迁移任务。返回
 // gate 全字段 + ok/reason，调用方 ok=false 时撤回残留且不要按
@@ -209,25 +246,35 @@ export function autonomyDeliveryGate(assistantId,{now=Date.now(),timeZone,storag
   if(manual)return {...gate,ok:true,deliveryReason:''}
   if(!gate.allowed)return {...gate,ok:false,deliveryReason:gate.reason}
   if(!gate.messagesAllowed)return {...gate,ok:false,deliveryReason:'messages-not-allowed',
-    message:'「允许主动发消息」已关：本次投递暂缓，不记失败'}
+    message:'自主生活总开关已关：本次投递暂缓，不记失败'}
   return {...gate,ok:true,deliveryReason:''}
 }
 // 工作流/追问/查岗真投递后记进同一每日账（脉冲消息由 runtime 预留计数，
 // 不走这里防双记）。失败返回 null，调用方明示不静默。
 export function pulseNextWakeAt(id,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
   const p=readPulse(id,storage), gate=autonomyGateState(p,{now,timeZone})
-  if(!p.enabled || !p.nextAt || (gate.reason==='daily-cap'&&gate.cap===0))return 0
-  return Math.max(p.nextAt,gate.retryAt||0,p.runId?p.leaseUntil:0)
+  const card=randomWakeCard(id,storage)
+  const nextAt=card&&!card.paused?card.nextWakeAt||0:0
+  if(!p.enabled || card?.paused)return 0
+  if(card?.claimExpiresAt)return card.claimExpiresAt
+  if(!nextAt)return 0
+  // 每日上限撞顶只停随机消息：随机醒排到明天（上限 0 就是永不随机醒），
+  // 工作流/追问/查岗不受影响。
+  if(gate.capReached)return gate.cap===0?0:Math.max(nextAt,gate.capRetryAt||0)
+  let end=gate.quietRetryAt
+  if(!gate.quiet&&p.quietStart!==p.quietEnd){
+    const clock=localClock(now,timeZone), cur=clock.hour*60+clock.minute
+    const sinceEnd=(cur-hhmmToMinutes(p.quietEnd)+1440)%1440
+    const lastEnd=now-now%MIN-sinceEnd*MIN
+    if(nextAt<lastEnd&&sinceEnd<25)end=lastEnd
+  }
+  const retryAt=end?end+quietRetryStaggerMs(id,end):0
+  return Math.max(nextAt,retryAt,p.runId?p.leaseUntil:0)
 }
 export function recordAutonomyMessage(assistantId,{now=Date.now(),timeZone,storage=fallbackStorage()}={}){
   const p=dayState(readPulse(assistantId,storage),now,timeZone)
   const next={...p,counts:{...p.counts,message:(p.counts.message||0)+1}}
   return save(assistantId,next,storage)?next.counts.message:null
-}
-function schedule(p,now,quiet,random){
-  const [a,b]=quiet?[120,240]:[35,110]
-  const n=clamp(random(),1)
-  return {...p,windowStart:now+a*MIN,windowEnd:now+b*MIN,nextAt:now+Math.floor(a+n*(b-a))*MIN}
 }
 const recent=(at,now,span)=>at>0&&at<=now&&now-at<=span
 function eventAt(at,now){const instant=stamp(at);return instant<=now?instant:0}
@@ -317,10 +364,10 @@ export function parsePulseDecision(raw,eligible=ACTION_TYPES){
 function eligibleActions(p,dominant,now,freshCall=true){
   // Numbers are descriptive, not requirements for ordinary life/chat.
   const types=['status','game']
-  if(p.allowMessages&&p.counts.message<(p.dailyMessageCap??30))types.push('message')
+  if(p.enabled&&p.counts.message<(p.dailyMessageCap??30))types.push('message')
   // Ringing remains separately authorized and interruptive; do not broaden it
   // as a side effect of making ordinary messages easier to send.
-  if(freshCall&&p.allowCalls&&dominant==='missing'&&p.drives.missing>=95&&
+  if(freshCall&&p.allowCalls&&p.counts.message<(p.dailyMessageCap??30)&&dominant==='missing'&&p.drives.missing>=95&&
     now>=p.callCooldownUntil&&p.counts.call<1)types.push('call')
   return types
 }
@@ -330,7 +377,7 @@ function dayState(state,now,zone){
   return state.day!==day?{...state,day,counts:zeroCounts()}:state
 }
 
-export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,random=Math.random,decide,apply}={}){
+export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,random=Math.random,decide,apply,settled}={}){
   const active=new Map()
   let stopped=false
   const listen=e=>{
@@ -343,36 +390,29 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
   globalThis.document?.addEventListener('visibilitychange',visibility)
   globalThis.window?.addEventListener(PULSE_EVENT,listen)
   globalThis.window?.addEventListener('storage',listen)
-  function prepare(id,environment,force=false,background=false){
+  function prepare(id,environment,force=false,background=false,pulseDueOpt){
     const started=now()
     let p=dayState(readPulse(id,storage),started,environment.timeZone)
     if((globalThis.document?.hidden&&!background)||!storage||!keyOf(id))return null
-    // 真闸：force 只绕随机排程，不绕总开关/免打扰/每日上限。
+    // 真闸：force 只绕排程，不绕总开关；安静/上限只停随机醒，
+    // 工作流/追问到期 force 夜里照常跑。
     const gate=autonomyGateState(p,{now:started,timeZone:environment.timeZone})
-    if(!gate.allowed){
-      if(gate.reason==='quiet')save(id,push(schedule({...p,scoredAt:started,runId:'',leaseUntil:0},started,true,random),{at:started,kind:'quiet'}),storage)
-      return null
-    }
+    if(!gate.allowed)return null
+    if((gate.capReached||gate.quiet)&&!force)return null
     if(p.runId&&p.leaseUntil>started)return null
-    const quiet=quietAt(p,localClock(started,environment.timeZone))
-    if(force){ /* 到期唤醒绕随机排程；开关/免打扰/上限已在上面真拦 */ }
-    else if(!p.nextAt||p.nextAt>started+4*HOUR){
-      save(id,schedule({...p,scoredAt:started,runId:'',leaseUntil:0},started,quiet,random),storage)
-      return null
-    }
-    if(!force&&p.nextAt>started)return null
+    // 随机醒只认工作流卡到期（旧脉冲排程已删，不双轨）。
+    const card=randomWakeCard(id,storage)
+    const pulseDue=pulseDueOpt!==undefined?!!pulseDueOpt
+      :!!(card&&!card.paused&&card.nextWakeAt>0&&card.nextWakeAt<=started)
+    if(!force&&!pulseDue)return null
     const next=scorePulse(p,environment,started)
     const dominant=PULSE_DRIVES.reduce((a,b)=>next.drives[a]>=next.drives[b]?a:b)
-    const eligible=eligibleActions(next,dominant,started,!p.runId&&started-p.nextAt<=CALL_DUE_GRACE)
+    const dueAt=card?(card.claimedWakeAt||card.nextWakeAt||0):0
+    const freshCall=pulseDue&&dueAt>0&&started-dueAt<=CALL_DUE_GRACE
+    const eligible=eligibleActions(next,dominant,started,freshCall)
     const delta=Math.round(next.drives[dominant]-p.drives[dominant])
     const canRun=typeof decide==='function'&&typeof apply==='function'
-    // force 唤醒（工作流/追问/查岗到期）不等于脉冲到期：脉冲没到期时
-    // 不重排它的随机窗口（否则查岗每 5 分钟把脉冲永远推后），并把
-    // pulseDue 交给 decide——查岗/暂缓追问只推进各自时钟，不跌落成
-    // 整轮 own-time 烧量。nextAt 为 0（从未排过）时照常首排。
-    const pulseDue=p.nextAt>0&&p.nextAt<=started
-    p=(pulseDue||!p.nextAt)?schedule({...next,runId:'',leaseUntil:0},started,false,random)
-      :{...next,runId:'',leaseUntil:0}
+    p={...next,runId:'',leaseUntil:0}
     if(!canRun){
       save(id,push(p,{at:started,kind:'scored',dominant,delta}),storage)
       return null
@@ -387,15 +427,16 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     if(stopped||(globalThis.document?.hidden&&!background)||active.has(id)||!keyOf(id))return false
     // Web Locks synchronize the short claim across tabs; do not hold one during network calls.
     const locks=globalThis.navigator?.locks
-    const claim=locks?await locks.request('qijian-pulse:'+id,()=>!stopped&&!active.has(id)?prepare(id,environment,options.force,background):null):prepare(id,environment,options.force,background)
+    const claim=locks?await locks.request('qijian-pulse:'+id,()=>!stopped&&!active.has(id)?prepare(id,environment,options.force,background,options.pulseDue):null):prepare(id,environment,options.force,background,options.pulseDue)
     if(!claim||stopped)return false
     const controller=new AbortController(),signal=controller.signal
     active.set(id,{claim:claim.claim,controller,background})
     const current=()=>{
       const latest=readPulse(id,storage)
-      return !stopped&&(!globalThis.document?.hidden||background)&&!signal.aborted&&latest.enabled&&!quietAt(latest,localClock(now(),environment.timeZone))&&latest.runId===claim.claim&&latest.leaseUntil>now()?latest:null
+      // 安静时段只掐随机回合；force 的工作流/追问回合跨进夜里照常跑完。
+      return !stopped&&(!globalThis.document?.hidden||background)&&!signal.aborted&&latest.enabled&&(options.force||!quietAt(latest,localClock(now(),environment.timeZone)))&&latest.runId===claim.claim&&latest.leaseUntil>now()?latest:null
     }
-    const timeout=setTimeout(()=>controller.abort(),LEASE)
+    const timeout=setTimeout(()=>controller.abort(),LEASE);timeout.unref?.()
     const untilAbort=(operation)=>new Promise((resolve,reject)=>{
       if(signal.aborted){reject(signal.reason);return}
       const abort=()=>reject(signal.reason)
@@ -405,32 +446,26 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     const release=(where,{reset=false,kind}={})=>{
       let latest=readPulse(id,storage)
       if(latest.runId!==claim.claim)return
-      // Persist the recurrence before awaiting the model for crash recovery; in the
-      // normal path anchor that same random interval to completion, not initiation.
-      const elapsed=claim.pulseDue?clamp(where-claim.started,LEASE):0
-      latest={...latest,runId:'',leaseUntil:0,nextAt:latest.nextAt+elapsed,
-        windowStart:latest.windowStart+elapsed,windowEnd:latest.windowEnd+elapsed}
+      latest={...latest,runId:'',leaseUntil:0}
       if(reset)latest={...latest,drives:{...latest.drives,[claim.dominant]:15}}
-      if(kind==='failed'){
-        // 坏产出/失败连败退避熔断：下次脉冲至少推后 10m→20m…封顶 6h，
-        // 不按原随机排程反复打模型烧量。
-        let streak=1
-        for(const row of latest.trace){if(row.kind==='failed')streak++;else break}
-        const retryAt=where+Math.min(6*HOUR,10*MIN*Math.pow(2,streak-1))
-        if(latest.nextAt<retryAt){latest.nextAt=retryAt;latest.windowStart=Math.max(latest.windowStart,retryAt);latest.windowEnd=Math.max(latest.windowEnd,retryAt+30*MIN)}
-      }
       if(kind)latest=push(latest,{at:where,kind,dominant:claim.dominant})
       save(id,latest,storage)
     }
     let applied=false,errorWhileApplying=false
+    // 明确结果枚举（P1-5）：delivered 真投递 / silent 助手明确不发 /
+    // deferred 闸关·租约失效·投递被挡（不消费闹钟）/ failed 真失败 /
+    // aborted 被中止。settled 按枚举结算，不再 applied/failed/aborted
+    // 三个布尔猜——此前闸关没发也落进 ack 把一次性闹钟吞掉。
+    let outcome='deferred'
     try{
       if(!current())return false
       const answer=await untilAbort(()=>decide({assistantId:id,dominant:claim.dominant,drives:claim.drives,eligible:claim.eligible,signal,turnId:claim.claim,pulseDue:claim.pulseDue}))
-      if(!current()){release(now(),{kind:globalThis.document?.hidden&&!background?'silent':undefined});return false}
+      if(!current()){outcome=signal.aborted?'aborted':'deferred';release(now(),{kind:globalThis.document?.hidden&&!background?'silent':undefined});return false}
       const requested=decisionArray(answer)
       const actions=parsePulseDecision({actions:requested},claim.eligible)
       if(!actions.length){
-        release(now(),{kind:requested?.length===0?'silent':'failed'})
+        outcome=requested?.length===0?'silent':'failed'
+        release(now(),{kind:outcome})
         return false
       }
       for(const action of actions){
@@ -438,7 +473,7 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
         if(!latest)break
         latest=dayState(latest,now(),environment.timeZone)
         const at=now(), quiet=quietAt(latest,localClock(at,environment.timeZone))
-        if(!eligibleActions(latest,claim.dominant,at).includes(action.type)||quiet)continue
+        if(!eligibleActions(latest,claim.dominant,at).includes(action.type)||(quiet&&!options.force))continue
         // Persist the attempt before applying. The claim prevents duplicate delivery;
         // only the simulated call has an independent limit.
         const reserved={...latest,counts:{...latest.counts,[action.type]:latest.counts[action.type]+1},
@@ -446,30 +481,35 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
         if(!save(id,reserved,storage)||!current())break
         let result=false, nudged=false
         try{
-          const outcome=await untilAbort(()=>apply(action,{assistantId:id,dominant:claim.dominant,signal,turnId:claim.claim,
+          // 生成可取消，已经开始落盘的投递必须等真实回执：
+          // abort 不能抢先把附件清掉或把已落盘消息记作沉默。
+          signal.throwIfAborted()
+          const outcome=await apply(action,{assistantId:id,dominant:claim.dominant,signal,turnId:claim.claim,
             quiet:quietAt(readPulse(id,storage),localClock(now(),environment.timeZone)),
-            canFallback:reserved.allowMessages}))
+            canFallback:reserved.enabled})
           result=outcome!==false
+          if(result)applied=true
           nudged=action.type==='call'&&outcome==='quiet-message'
         }
         catch{errorWhileApplying=true;if(!current())break}
         const after=current()
         if(!after)break
         if(result){
-          applied=true
           const published=nudged?{...after,counts:{...after.counts,message:after.counts.message+1}}:after
           save(id,push(published,{at:now(),kind:'action',dominant:claim.dominant,action:nudged?'message':action.type}),storage)
         }
         else if(action.type!=='call')save(id,{...after,counts:{...after.counts,[action.type]:Math.max(0,after.counts[action.type]-1)}},storage)
       }
+      outcome=applied?'delivered':errorWhileApplying?'failed':signal.aborted?'aborted':'deferred'
       release(now(),{reset:applied,kind:applied?undefined:signal.reason===HIDDEN?'silent':errorWhileApplying?'failed':'silent'})
       return applied
     }catch{
+      outcome=applied?'delivered':signal.aborted?'aborted':'failed'
       release(now(),{reset:applied,kind:stopped||applied?undefined:signal.reason===HIDDEN?'silent':'failed'})
       return applied
     }finally{
       clearTimeout(timeout)
-      active.delete(id)
+      try{await settled?.({assistantId:id,turnId:claim.claim,applied,failed:outcome==='failed',aborted:signal.aborted,outcome})}finally{active.delete(id)}
     }
   }
   return {tick,stop(){

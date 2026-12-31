@@ -71,7 +71,7 @@ test('memory only includes selected records, emotions, dreams and assistant pref
   full.data.emotionStates=[{assistantId:A},{assistantId:B}]
   full.data.dreaming={dreamNotes:[{assistantId:B},{assistantId:A}]}
   const out=scopeAssistantBackup(full,'memory',A)
-  assert.deepEqual(out.data.local,{[MEMORY]:JSON.stringify([a]),[p+'.'+A]:'a'})
+  assert.deepEqual(out.data.local,{[MEMORY]:JSON.stringify([a])},'memoryModels 配置不随记忆包')
   assert.deepEqual(out.data.emotionStates,[{assistantId:A}])
   assert.deepEqual(out.data.dreaming,{dreamNotes:[{assistantId:A}]})
   assert.throws(()=>scopeAssistantBackup(out,'memory',B),/另一位助手/)
@@ -79,13 +79,13 @@ test('memory only includes selected records, emotions, dreams and assistant pref
   assert.throws(()=>scopeAssistantBackup(full,'memory',A),/归属/)
 })
 
-test('scoped server memory export does not fetch other assistants',async()=>{
-  const requests=[]
-  const payload=await buildBackupPayload('memory',[A,B],{assistant:{id:B,name:'B'},storage:storage({}),localMode:false,
-    fetchApi:async url=>{requests.push(url);return Response.json({records:[{person:B,id:'one'}]})}})
-  assert.deepEqual(Object.keys(payload.data.server.memory),[B])
-  assert.ok(requests.length===1 && requests[0].includes('person='+B))
-  assert.ok(!JSON.stringify(payload).includes(A))
+test('scoped memory export 只带所选助手 core（服务器新收集已停用）',async()=>{
+  const payload=await buildBackupPayload('memory',[A,B],{assistant:{id:B,name:'B'},
+    storage:storage({['ai-home.memoryCore.'+A]:'{"records":[{"id":"a1","text":"A的"}]}',['ai-home.memoryCore.'+B]:'{"records":[{"id":"b1","text":"B的"}]}'}),
+    localMode:true,collectMemorySnapshot:async()=>({memories:[],emotions:[],dreams:{},tombstones:[]}),collectAlbum:async()=>({rows:[],assets:[]})})
+  assert.ok(payload.data.local['ai-home.memoryCore.'+B])
+  assert.ok(!JSON.stringify(payload).includes('A的'))
+  await assert.rejects(buildBackupPayload('memory',[A,B],{assistant:{id:B,name:'B'},storage:storage({}),localMode:false}),/服务器模式已停用/)
 })
 
 test('scoped storage failure rolls back selected assistant, sync mark, and attachments',async()=>{

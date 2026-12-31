@@ -24,7 +24,7 @@ test('群聊只执行当前助手已挂载的工具，保留调用结果且不�
     },
     execute:async(name,args)=>{runs.push({name,args});return {ok:'群聊资料'}},
   })
-  assert.equal(final,'资料到了。')
+  assert.equal(final.text,'资料到了。')
   assert.deepEqual(runs,[{name:'bound_mcp',args:{query:'天气'}}])
   assert.equal(requests[1].tools,undefined)
   assert.equal(requests[1].messages.filter(m=>m.role==='tool').length,4)

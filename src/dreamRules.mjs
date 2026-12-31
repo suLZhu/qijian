@@ -1,20 +1,6 @@
-import { isPrivateMemory } from './memoryPrivacy.mjs'
-import { MEMORY_PARTITION, inMemoryPartition } from './memorySchema.mjs'
-export const DREAM_IDLE_MS = 90000
-export const DREAM_PERIOD_MS = 6 * 3600000
+// 夜梦规则：排程/重试/梦境查询/梦记形状。画像 trait 逻辑已随旧管线删除。
 export const DREAM_RETRY_MS = 15 * 60000
-export const TRAIT_SUBJECTS = ['user','assistant','relationship']
-export const TRAIT_KINDS = ['routine','preference','boundary','concern','indirect','growth','procedure']
-export const EXPLICIT_BOUNDARY = /不要|不想|不愿|不同意|不可以|不许|不能|不行|不接受|放开我|到此为止|没同意|别|拒绝|停止|隐私|安全|边界|不授权|离开我|\b(?:no|stop|do not|don't|refuse|private|unsafe)\b/iu
-
-export function consolidationDecision(similarity, confidence) {
-  const score = Math.min(similarity, confidence)
-  return score > 0.9 ? 'merge' : score >= 0.7 ? 'observe' : 'link'
-}
-
-// 每晚必梦：失败隔一刻钟重试，次数给足一整天；模型修好后当天仍能补上这一夜的梦。
 export const DREAM_MAX_DAILY_ATTEMPTS=48
-
 export function normalizeDreamSchedule(raw) {
   return {
     dreamEnabled:raw?.dreamEnabled!==false,
@@ -30,43 +16,6 @@ export function dreamScheduledDay(config, now=Date.now()) {
   if(d.getHours()*60+d.getMinutes()<hour*60+minute)return null
   const pad=n=>String(n).padStart(2,'0')
   return [d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-')
-}
-
-export function collectDreamEvidence(conversations, limit = 100, partition=MEMORY_PARTITION) {
-  const rows = []
-  for (const session of conversations || []) {
-    if (!inMemoryPartition(session,partition)) continue
-    for (const message of session.messages || []) {
-      if (message.nonFactual || isPrivateMemory(message) || !message.id || !['user','assistant'].includes(message.role) || !message.content?.trim()) continue
-      rows.push({id:message.id,sessionId:session.id,role:message.role,content:message.content.trim().slice(0,300),at:message.at || session.updatedAt || ''})
-    }
-  }
-  return rows.sort((a,b)=>String(a.at).localeCompare(String(b.at))).slice(-limit)
-}
-
-export function validateEvidence(ids, evidence) {
-  if (!Array.isArray(ids) || !ids.length || ids.length > 12 || ids.some(id=>typeof id !== 'string' || !evidence.has(id))) return null
-  return [...new Set(ids)].map(id=>evidence.get(id))
-}
-
-export function traitEvidence(subject, kind, ids, evidence) {
-  const refs = validateEvidence(ids,evidence)
-  if (!refs || !TRAIT_SUBJECTS.includes(subject) || !TRAIT_KINDS.includes(kind)) return null
-  const user = refs.filter(ref=>ref.role === 'user')
-  if (subject === 'user' && !user.length) return null
-  if (kind === 'indirect' && (user.length < 2 || refs.some(ref=>EXPLICIT_BOUNDARY.test(ref.content)))) return null
-  // 证据可来自聊天消息，也可来自已导入/已生效记忆（kind:'memory'，带标题
-  // 供展示确认；正文不复制进画像，删记忆不留副本）。
-  return refs.map(ref=>({id:ref.id,sessionId:ref.sessionId,role:ref.role,
-    ...(ref.kind==='memory'?{kind:'memory',title:String(ref.title||'').slice(0,120)}:{})}))
-}
-
-export function proceduralContext(traits, query) {
-  // Procedural cues are weak suggestions. Turn-local explicit instructions always take priority.
-  if (EXPLICIT_BOUNDARY.test(query)) return []
-  return traits.filter(row=>row.status === 'confirmed' && row.subject === 'relationship' && row.kind === 'procedure' &&
-    row.evidenceMessageIds?.length && !EXPLICIT_BOUNDARY.test(row.statement) &&
-    row.trigger && query.includes(row.trigger)).slice(0,2)
 }
 
 export function isDreamQuery(text) {

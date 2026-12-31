@@ -1,4 +1,4 @@
-import type {MemoryRecord} from './memoryGovernance'
+import type {MemoryRecord} from './MemoryCorridor'
 type Source={role?:string;at?:string;id?:string;content?:string;nonFactual?:boolean;taskRunId?:string;attachments?:unknown[]}
 export function chooseChatLookupQuery(input:string,history?:Source[]):string
 export function recurringTopicHooks(query:string):string[]

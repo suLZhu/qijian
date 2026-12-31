@@ -3,38 +3,16 @@
 // 兼容原则：旧快照没有 modelProfiles / bindings 时，行为与改造前完全一致。
 
 export function emptyBinding() {
-  return { modelProfileId: '', mcpIds: null, keyId: '' }
+  return { modelProfileId: '', keyId: '' }
 }
 
-// 「设置页勾选池」：只有被勾进池里的世界书 / MCP 条目才会在聊天窗口的图标面板出现。
-// null = 尚未配置过（老数据），此时默认全部可见；数组 = 显式清单，空数组 = 一项都不放出来。
+// 旧勾选池仅作快照兼容，正式世界书走条目绑定：MCP 绑定真源是 /api/mcp/bindings，
+// 旧 chatPool.mcpIds 死轨已删（读入丢弃）。null = 未配置默认全可见。
 export function normalizePool(raw) {
   const o = raw && typeof raw === 'object' ? raw : {}
   return {
     worldIds: Array.isArray(o.worldIds) ? o.worldIds.filter((x) => typeof x === 'string') : null,
-    mcpIds: Array.isArray(o.mcpIds) ? o.mcpIds.filter((x) => typeof x === 'string') : null,
   }
-}
-
-export function isInPool(pool, kind, id, allIds = []) {
-  const list = pool && pool[kind]
-  if (Array.isArray(list)) return list.includes(id)
-  return (Array.isArray(allIds) ? allIds : []).includes(id)
-}
-
-// 第一次点勾选时，把「当前全部条目」固化成显式清单，再增删，避免 null 语义下取消一项就只剩一项。
-export function togglePool(pool, kind, id, checked, allIds = []) {
-  const base = normalizePool(pool)
-  const current = Array.isArray(base[kind])
-    ? base[kind].slice()
-    : (Array.isArray(allIds) ? allIds : []).filter((x) => typeof x === 'string')
-  const next = checked ? (current.includes(id) ? current : [...current, id]) : current.filter((x) => x !== id)
-  return { ...base, [kind]: next }
-}
-
-// 编号 001 / 002 / 003……：设置页与聊天面板共用，用户说的「001 的世界书」就是它。
-export function poolLabel(index) {
-  return String(index + 1).padStart(3, '0')
 }
 
 export function normalizeProfiles(raw) {
@@ -75,8 +53,6 @@ export function normalizeBindings(raw, people) {
     const v = raw && typeof raw === 'object' ? raw[id] : null
     out[id] = {
       modelProfileId: v && typeof v.modelProfileId === 'string' ? v.modelProfileId : '',
-      // null = 未设置（老数据，全部启用）；数组 = 显式选择，空数组表示全部停用。
-      mcpIds: v && Array.isArray(v.mcpIds) ? v.mcpIds.filter((x) => typeof x === 'string') : null,
       // 多 KEY：助手选用供应商里的哪一把 Key；空串 = 回退旧的「每助手一份」Key。
       keyId: v && typeof v.keyId === 'string' ? v.keyId : '',
     }
@@ -92,7 +68,7 @@ export function resolveModelConfig(profileId, profiles, fallback, vendors = []) 
   if (!found && profileId?.startsWith('vendor:')) {
     for (const vendor of vendors) {
       const prefix = 'vendor:' + vendor.id + ':'
-      if (vendor.enabled === false || !profileId.startsWith(prefix)) continue
+      if (vendor.enabled === false || vendor.hidden || vendor.usage === 'function' || !profileId.startsWith(prefix)) continue
       const id = profileId.slice(prefix.length)
       if (vendor.models.some(model => model.id === id && !model.selected && model.pausedSelection === true)) {
         return { endpoint: vendor.endpoint, model: id, vendor: vendor.name, vendorId: vendor.id }
@@ -113,15 +89,6 @@ export function resolveModelConfig(profileId, profiles, fallback, vendors = []) 
   }
 }
 
-// MCP 保持服务端按 person 的隔离边界；这里只在客户端再按绑定做一层启用过滤。
-export function resolveMcpConnections(connections, binding) {
-  const list = (Array.isArray(connections) ? connections : []).filter((c) => c && c.enabled)
-  const ids = binding && Array.isArray(binding.mcpIds) ? binding.mcpIds : null
-  if (ids === null) return list
-  const set = new Set(ids)
-  return list.filter((c) => set.has(c.id))
-}
-
 // 世界书的绑定真源仍是 worldEntries[].boundCharacters（原本就是全局池 + 每条目绑定）。
 export function isWorldEntryBound(entry, person) {
   return !!(entry && Array.isArray(entry.boundCharacters) && entry.boundCharacters.includes(person))
@@ -140,15 +107,44 @@ export function toggleWorldEntryBinding(entries, person, entryId, checked) {
   })
 }
 
-// allIds 用于「从未设置过绑定」的首次勾选：此时 null 代表全部启用，
-// 取消其中一项必须先固化成完整 id 列表，否则会误变成只启用一项。
-export function toggleMcpId(binding, connectionId, checked, allIds = []) {
-  const base = binding || emptyBinding()
-  const current = Array.isArray(base.mcpIds)
-    ? base.mcpIds
-    : (Array.isArray(allIds) ? allIds.slice() : [])
-  const next = checked
-    ? (current.includes(connectionId) ? current.slice() : [...current, connectionId])
-    : current.filter((x) => x !== connectionId)
-  return { ...base, mcpIds: next }
+// 旧三件套回退明示（并13 + 复扫 P1-3）：绑定失效/没绑定悄悄用旧
+// modelConfig/旧 Key 是最难查的「删了还在烧」。返回一句人话或空串，
+// 调用方必须聊天可见地告诉顾惟（旧配置在 设置→中转 可清理）。
+export function legacyFallbackNotice({ profileId = '', profiles = [], keyId = '', vendors = [], fallback = null, fallbackKey = '', vendorId = '' } = {}) {
+  const notes = []
+  const found = normalizeProfiles(profiles).find(p => p.id === profileId)
+  // pausedSelection 重构出的模型不是旧配置，不误报。
+  let pausedAlive = false
+  if (!found && profileId?.startsWith('vendor:')) {
+    for (const vendor of vendors || []) {
+      const prefix = 'vendor:' + vendor.id + ':'
+      if (!profileId.startsWith(prefix)) continue
+      const id = profileId.slice(prefix.length)
+      if (vendor.enabled !== false && !vendor.hidden && vendor.usage !== 'function'
+        && (vendor.models || []).some(m => m.id === id && !m.selected && m.pausedSelection === true))
+        pausedAlive = true
+    }
+  }
+  if (!pausedAlive && (!found || !found.model.trim()) && (fallback?.endpoint || fallback?.model))
+    notes.push((profileId ? '绑定的模型已不存在' : '还没绑定聊天模型')
+      + '，本轮用了旧配置「' + (fallback.model || fallback.endpoint) + '」')
+  const fbKey = String(fallbackKey || '').trim()
+  if (fbKey) {
+    const boundKeyAlive = !!keyId && (vendors || []).some(v => v.keys?.some(k => k.id === keyId))
+    const owner = (vendors || []).find(v => v.id === vendorId)
+    const sameAsOwnerKey = !!owner?.keys?.some(k => String(k?.value || '').trim() === fbKey)
+    const belongsElsewhere = (vendors || []).some(v => v?.id !== vendorId
+      && v?.keys?.some(k => String(k?.value || '').trim() === fbKey))
+    // 旧 Key 真会进候选（排最后）才明示；与供应商 Key 同值或属于
+    // 别家（候选里会被排除）不误报。
+    if (!sameAsOwnerKey && !belongsElsewhere) {
+      if (keyId && !boundKeyAlive)
+        notes.push('绑定的 Key 已不存在，本轮用了旧的按助手 Key')
+      else if (owner)
+        notes.push((owner.keys || []).some(k => String(k?.value || '').trim())
+          ? '旧的按助手 Key 也在候选里排最后，供应商的 Key 都失败会用它'
+          : '本轮用了旧的按助手 Key（供应商里没填 Key）')
+    }
+  }
+  return notes.join('；')
 }

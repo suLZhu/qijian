@@ -197,28 +197,54 @@ function cleanCabinet(raw) {
   return cabinet
 }
 
-// 规范化任意来源状态。形状不对返回 broken，调用方保留原文、禁止写回，
-// 绝不当空柜子覆盖（同书房口径）。
+// 单个柜子形状坏判定：不是对象，或层板/罐/糖/装饰字段在场却不是
+// 数组、装修字段在场却不是对象。缺字段是旧形态（cleanCabinet 补
+// 默认），不算坏；字段在场形状不对则整柜隔离，绝不静默变空柜。
+export function isBrokenCabinetShape(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true
+  for (const field of ['shelves', 'jars', 'candies', 'decorations']) {
+    if (raw[field] !== undefined && !Array.isArray(raw[field])) return true
+  }
+  return raw.decor !== undefined &&
+    (!raw.decor || typeof raw.decor !== 'object' || Array.isArray(raw.decor))
+}
+
+// 规范化任意来源状态。整体形状不对返回 broken，调用方保留原文、
+// 禁止写回，绝不当空柜子覆盖（同书房口径）。单个柜子形状坏则就地
+// 隔离：原文原样留在 cabinets[assistantId]（落盘/备份合并都原样
+// 带走，不被下次保存覆盖），id 列进 brokenCabinets 报错；其他柜子
+// 照常读写。真空柜（无此 id / 字段齐全的空柜）与读不到严格分清。
 export function normalizeCandyState(raw) {
-  if (raw == null || raw === '') return { state: emptyCandyState(), broken: false }
+  if (raw == null || raw === '') return { state: emptyCandyState(), broken: false, brokenCabinets: [] }
   let value = raw
   if (typeof raw === 'string') {
-    try { value = JSON.parse(raw) } catch { return { state: emptyCandyState(), broken: true } }
+    try { value = JSON.parse(raw) } catch { return { state: emptyCandyState(), broken: true, brokenCabinets: [] } }
   }
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
       !value.cabinets || typeof value.cabinets !== 'object' || Array.isArray(value.cabinets)) {
-    return { state: emptyCandyState(), broken: true }
+    return { state: emptyCandyState(), broken: true, brokenCabinets: [] }
   }
   const state = emptyCandyState()
+  const brokenCabinets = []
   for (const [assistantId, cabinet] of Object.entries(value.cabinets)) {
     if (!assistantId) continue
-    state.cabinets[assistantId.slice(0, 80)] = cleanCabinet(cabinet)
+    const id = assistantId.slice(0, 80)
+    if (isBrokenCabinetShape(cabinet)) {
+      state.cabinets[id] = cabinet
+      brokenCabinets.push(id)
+    } else {
+      state.cabinets[id] = cleanCabinet(cabinet)
+    }
   }
-  return { state, broken: false }
+  return { state, broken: false, brokenCabinets }
 }
 
 export function cabinetOf(state, assistantId) {
-  if (!state.cabinets[assistantId]) state.cabinets[assistantId] = emptyCabinet()
+  const existing = state.cabinets[assistantId]
+  if (existing !== undefined && isBrokenCabinetShape(existing)) {
+    throw Error('这位助手的糖果柜数据形状损坏，原文已隔离保留，暂停读写以免覆盖；请在糖果柜界面查看提示')
+  }
+  if (!existing) state.cabinets[assistantId] = emptyCabinet()
   return state.cabinets[assistantId]
 }
 const liveJars = cabinet => cabinet.jars.filter(jar => !jar.trashedAt)
@@ -226,6 +252,13 @@ const liveCandies = cabinet => cabinet.candies.filter(candy => !candy.trashedAt)
 export const jarCandies = (cabinet, jarId) =>
   liveCandies(cabinet).filter(candy => candy.jarId === jarId)
     .sort((a, b) => a.position - b.position || String(a.createdAt).localeCompare(String(b.createdAt)))
+// 还没进罐的糖（P1-7）：无罐糖（恢复时原罐不在/罐彻底删后保留）
+// 也是真糖，界面必须看得见点得着，计数与 totalCandies 对得上。
+export const unjarredCandies = cabinet => {
+  const liveJarIds = new Set(liveJars(cabinet).map(jar => jar.id))
+  return liveCandies(cabinet).filter(candy => !candy.jarId || !liveJarIds.has(candy.jarId))
+    .sort((a, b) => a.position - b.position || String(a.createdAt).localeCompare(String(b.createdAt)))
+}
 // 罐子渐满：0 颗空罐，之后按颗数涨，满罐封顶（界面透明见糖用）。
 export const jarFillLevel = count => count <= 0 ? 0 : Math.min(1, 0.18 + count * 0.09)
 
@@ -271,6 +304,9 @@ export function cabinetWidgetView(cabinet) {
           .map(candy => ({ id: candy.id, shape: candy.shape, wrapper: candy.wrapper })),
       })),
     decorations: cabinet.decorations,
+    unjarredCandies: unjarredCandies(cabinet).slice(0, 24)
+      .map(candy => ({ id: candy.id, shape: candy.shape, wrapper: candy.wrapper })),
+    unjarredCount: unjarredCandies(cabinet).length,
     totalCandies: liveCandies(cabinet).length,
   }
 }
@@ -356,7 +392,7 @@ const wrapperProp = {
 export function candyToolSchemas() {
   return [
     def('candy_cabinet',
-      '你的糖果柜（只属于你，另一位看不到也改不了；他在小手机里串门浏览）。柜子初始是空的——没有预建的罐子、没有预填的话，第一罐第一颗都由你自己来。operation=view 看柜子全貌（装修/层板/罐子/装饰/糖数）；decorate 装修柜体（material 材质/wallpaper 壁纸/shelfStyle 层板样式/lighting 灯光/frameColor 柜框色/note 柜边小记，自由定）；shelf_add/shelf_update/shelf_remove 管层板（删层板时上面的罐子挪到第一层，不丢糖）；decor_add/decor_update/decor_remove 摆放装饰物（kind: plant盆栽/book小书/photo相框/clock小钟/vase花瓶/figurine摆件/candle蜡烛/ribbon丝带结/stone石头/other，label 名字，color，shelfId，position 层板上位置，size s/m/l）。这是你自己的收藏柜：想装就装、想摆就摆，不用先问他，也不用汇报。',
+      '你的糖果柜（只属于你，另一位看不到也改不了；用户在小手机里串门浏览）。柜子初始是空的——没有预建的罐子、没有预填的话，第一罐第一颗都由你自己来。operation=view 看柜子全貌（装修/层板/罐子/装饰/糖数）；decorate 装修柜体（material 材质/wallpaper 壁纸/shelfStyle 层板样式/lighting 灯光/frameColor 柜框色/note 柜边小记，自由定）；shelf_add/shelf_update/shelf_remove 管层板（删层板时上面的罐子挪到第一层，不丢糖）；decor_add/decor_update/decor_remove 摆放装饰物（kind: plant盆栽/book小书/photo相框/clock小钟/vase花瓶/figurine摆件/candle蜡烛/ribbon丝带结/stone石头/other，label 名字，color，shelfId，position 层板上位置，size s/m/l）。这是你自己的收藏柜：想装就装、想摆就摆，不用先问用户，也不用汇报。',
       {
         operation: { type: 'string', enum: ['view', 'decorate', 'shelf_add', 'shelf_update', 'shelf_remove', 'decor_add', 'decor_update', 'decor_remove'] },
         id: { type: 'string', description: '层板或装饰物 id' },
@@ -391,9 +427,9 @@ export function candyToolSchemas() {
         offset: { type: 'number' }, limit: { type: 'number' },
       }, ['operation']),
     def('candy_collect',
-      '把聊天里的一句真话亲手做成一颗糖，收进你的糖罐。给 messageId（search_history 结果里的证据锚点带 messageId/sessionId）或 quote（原文整句，系统按真实消息核对关联，查不到就报错，不会编造）。口味 flavor、形状 shape（round圆/oval椭圆/star星/heart心/diamond菱/bear小熊/drop水滴/square方）、糖纸 wrapper、放哪个罐 jarId（或 newJar 现场新建一罐 {name,theme,appearance,shelfId}）、位置 position、感想 note（写在糖纸背面，只有拆开翻面才看得到）全由你定。同一句重复的话可以做多颗；带 idempotencyKey 时重试不会重复做（同 key 返回已有的那颗）。这是你自己的收藏：系统不会自动识别哪句值得收藏，不做任务、不汇报、不写进长期记忆——想收就收，不想收就不收，不用告诉他，也不用在回复里提。',
+      '把聊天里的一句真话亲手做成一颗糖，收进你的糖罐。给 messageId（记忆检索结果里的证据锚点带 messageId/sessionId）或 quote（原文整句，系统按真实消息核对关联，查不到就报错，不会编造）。口味 flavor、形状 shape（round圆/oval椭圆/star星/heart心/diamond菱/bear小熊/drop水滴/square方）、糖纸 wrapper、放哪个罐 jarId（或 newJar 现场新建一罐 {name,theme,appearance,shelfId}）、位置 position、感想 note（写在糖纸背面，只有拆开翻面才看得到）全由你定。同一句重复的话可以做多颗；带 idempotencyKey 时重试不会重复做（同 key 返回已有的那颗）。这是你自己的收藏：系统不会自动识别哪句值得收藏，不做任务、不汇报、不写进长期记忆——想收就收，不想收就不收，不用告诉用户，也不用在回复里提。',
       {
-        messageId: { type: 'string', description: '真实消息 id（search_history 锚点）' },
+        messageId: { type: 'string', description: '真实消息 id（记忆检索锚点）' },
         conversationId: { type: 'string', description: '消息所在会话 id（有就带上，核对更准）' },
         quote: { type: 'string', description: '原文整句（没有 messageId 时用，须与原话一致）' },
         jarId: { type: 'string', description: '放进哪个罐' },
@@ -700,7 +736,7 @@ async function runCollect(cabinet, args, now, resolveMessage) {
     quote: trimmed(args.quote, MAX_SNAPSHOT_CHARS),
   }))
   if (!snapshot || !snapshot.messageId) {
-    throw Error('找不到这条真实消息：给 messageId（search_history 锚点）或与原话一致的 quote；糖必须关联真实消息，不凭记忆编造')
+    throw Error('找不到这条真实消息：给 messageId（记忆检索锚点）或与原话一致的 quote；糖必须关联真实消息，不凭记忆编造')
   }
   if (liveCandies(cabinet).length >= MAX_CANDIES) throw Error('糖已达上限')
   let jar

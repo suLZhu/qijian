@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  decodeHtml, parseSearchResults, parseBingResults, parseDuckDuckGoLiteResults,
+  decodeHtml, parseDuckDuckGoResults, parseBingResults, parseDuckDuckGoLiteResults,
   runWebSearch, SEARCH_SOURCES,
 } from '../src/webSearch.mjs'
 
@@ -39,7 +39,7 @@ const liteHtml = `
 const captchaHtml = '<html><body><div class="captcha">请完成验证以继续</div></body></html>'
 
 test('DuckDuckGo 解析出标题、真实链接与摘要', () => {
-  const results = parseSearchResults(ddgHtml)
+  const results = parseDuckDuckGoResults(ddgHtml)
   assert.equal(results.length, 2)
   assert.equal(results[0].title, '桂花茶 怎么泡')
   assert.equal(results[0].url, 'https://example.com/a?x=1')
@@ -49,8 +49,8 @@ test('DuckDuckGo 解析出标题、真实链接与摘要', () => {
 })
 
 test('限制条数、跳过无链接项、实体解码', () => {
-  assert.equal(parseSearchResults(ddgHtml, 1).length, 1)
-  assert.equal(parseSearchResults('<a class="result__a">没有链接</a>').length, 0)
+  assert.equal(parseDuckDuckGoResults(ddgHtml, 1).length, 1)
+  assert.equal(parseDuckDuckGoResults('<a class="result__a">没有链接</a>').length, 0)
   assert.equal(decodeHtml('&lt;b&gt;&#x4F60;&#22909;'), '<b>你好')
 })
 

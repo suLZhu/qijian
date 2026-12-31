@@ -308,3 +308,39 @@ test('小手机：candy 内置入口与桌面组件 variant=candy 不被清洗�
   assert.equal(items[1].props.variant, 'candy')
   assert.equal(items[1].props.emoji, '')
 })
+
+test('单个柜子形状坏：就地隔离保留原文、报错、不被下次保存覆盖', async () => {
+  const brokenCabinet = { jars: '不是数组', candies: [{ id: 'c1', note: '原文别丢' }] }
+  const h = harness()
+  h.seed(JSON.stringify({ version: 1, cabinets: { [A.id]: brokenCabinet } }))
+  const normalized = normalizeCandyState(h.raw())
+  assert.equal(normalized.broken, false)
+  assert.deepEqual(normalized.brokenCabinets, [A.id])
+  assert.deepEqual(normalized.state.cabinets[A.id], brokenCabinet)
+  // 坏柜本人的工具读写全拒（报错而非假空柜），原文不动。
+  await assert.rejects(h.run(A.id, 'candy_cabinet', { operation: 'view' }), /隔离保留/)
+  await assert.rejects(h.run(A.id, 'candy_jar', { operation: 'create', name: '新罐' }), /隔离保留/)
+  assert.deepEqual(JSON.parse(h.raw()).cabinets[A.id], brokenCabinet)
+  // 另一位照常建罐落盘，坏柜原文原样带走不被覆盖。
+  const created = await h.run(B.id, 'candy_jar', { operation: 'create', name: '言朔的罐' })
+  assert.equal(created.ok, true)
+  const after = JSON.parse(h.raw())
+  assert.deepEqual(after.cabinets[A.id], brokenCabinet)
+  assert.equal(after.cabinets[B.id].jars.length, 1)
+  assert.deepEqual(normalizeCandyState(h.raw()).brokenCabinets, [A.id])
+  // 字符串形态的坏柜同样隔离；真空柜不误报。
+  assert.deepEqual(
+    normalizeCandyState(JSON.stringify({ cabinets: { [A.id]: '坏了' } })).brokenCabinets, [A.id])
+  assert.deepEqual(normalizeCandyState(null).brokenCabinets, [])
+  assert.deepEqual(normalizeCandyState('{"version":1,"cabinets":{}}').brokenCabinets, [])
+  assert.throws(() => cabinetOf(normalized.state, A.id), /隔离保留/)
+})
+
+test('加载失败不装空柜：界面只认预热真值、露错误可重试（源码断言）', () => {
+  const ui = readFileSync(new URL('../src/CandyCabinet.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(ui, /setWarmed\(true\);reload/)
+  assert.match(ui, /const ready=idbStateWarmed\(\)/)
+  assert.match(ui, /柜子暂时读不到，点开重试/)
+  assert.match(ui, /重试加载/)
+  assert.match(ui, /不是空柜子/)
+})

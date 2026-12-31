@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState,type PointerEvent} from 'react'
+import {recordFailure} from './useFailureNotice'
 import {IconCheck,IconPlus,IconTrash} from './icons'
 import {confirmDialog} from './uiDialog'
 import {imageStickersCorrupt,importImageStickers,removeImageStickers,STICKER_LIMIT,useImageStickers} from './imageStickers'
@@ -48,7 +49,8 @@ export function StickerManager(){
     pending.current=true;setBusy(true);setNotice('')
     try{
       const {added,errors}=await importImageStickers(files)
-      setNotice([added?'已导入 '+added+' 张':'',...errors.slice(0,2),errors.length>2?'另有 '+(errors.length-2)+' 张未导入':''].filter(Boolean).join('；'))
+      const text=[added?'已导入 '+added+' 张':'',...errors.slice(0,2),errors.length>2?'另有 '+(errors.length-2)+' 张未导入':''].filter(Boolean).join('；')
+      setNotice(errors.length?recordFailure(text,'表情包'):text)
     }finally{pending.current=false;setBusy(false)}
   }
   async function removeSelected(){
@@ -58,7 +60,7 @@ export function StickerManager(){
       const ok=await confirmDialog({title:'移除表情',message:'从表情包移除选中的 '+selected.length+' 张图片？已经发送的消息不受影响。',confirmLabel:'移除',danger:true})
       if(!ok)return
       removeImageStickers(selected);setSelection(null);setNotice('已移除 '+selected.length+' 张')
-    }catch{setNotice('移除失败，请检查本机存储')}
+    }catch{setNotice(recordFailure('移除失败，请检查本机存储','表情包'))}
     finally{pending.current=false;setBusy(false)}
   }
   return <section className="chat-sticker-manager" aria-label="表情包管理">

@@ -122,3 +122,17 @@ test('关键词降级预检也排除当轮 ID，保留同文的历史证据',()=
  const pre=historyPreflight(index,query,[],{now:Date.parse(T(12)),excludeIds:new Set(['now'])})
  assert.deepEqual(pre.hits.map(h=>h.id),['past'])
 })
+
+test('same-ref conversation becoming private or renamed invalidates the history index',()=>{
+  const index=createHistoryIndex()
+  const messages=[{id:'reuse-id',role:'user',content:'独立旧口令793416',at:'2026-01-01T12:00:00Z'}]
+  const initial={id:'reuse-conv',title:'旧标题',messages}
+  const allow=(conv)=>conv.privacyLevel!=='L3_intimate'
+  const opts={allow,allowEpoch:'same'}
+  index.sync([initial],opts)
+  assert.equal(index.search('793416')[0].title,'旧标题')
+  index.sync([{...initial,title:'新标题'}],opts)
+  assert.equal(index.search('793416')[0].title,'新标题')
+  index.sync([{...initial,privacyLevel:'L3_intimate'}],opts)
+  assert.equal(index.search('793416').length,0)
+})

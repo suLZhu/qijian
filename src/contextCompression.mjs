@@ -3,7 +3,7 @@
 // 设计目标（避免「压缩后失忆」）：
 //   1. 原文永不删除：只把早段总结进 conversation.summary，messages 仍完整保留；
 //   2. 摘录之后的消息原样带上；摘录只覆盖部分内容，未被选中的原文仍可检索；
-//   3. AI 可以回顾：摘要会作为 system 消息注入，同时提供 conversation_search 工具，
+//   3. AI 可以回顾：摘要会作为 system 消息注入，同时可用 memory_search 工具，
 //      需要核对原话时按关键词检索当前助手的所有会话。
 //
 // 纯函数放这里，React/网络/存储都不依赖，可直接单测。
@@ -160,7 +160,7 @@ export function buildSummarySystemMessage(summary, coveredMessages) {
     '【前情参考（更早的 ' + count + ' 条对话未逐条发送，内容可能只是部分摘录）】',
     String(summary || '').trim(),
     '',
-    '需要核对原话或细节时，可以用 conversation_search 工具按关键词检索更早的对话。',
+    '需要核对原话或细节时，可以用 memory_search 工具按关键词检索记忆与更早的对话。',
   ].join('\n')
 }
 

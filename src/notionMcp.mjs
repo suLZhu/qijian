@@ -6,6 +6,7 @@ const readTools = new Set(['notion-search', 'notion-fetch'])
 const writeTools = new Set(['notion-create-pages', 'notion-update-page', 'notion-create-comment',
   'notion-move-pages', 'notion-duplicate-page', 'notion-create-database',
   'notion-update-database', 'notion-update-data-source'])
+export const NOTION_TOOL_NAMES = Object.freeze([...readTools, ...writeTools])
 export const isNotionReadTool = name => readTools.has(name)
 export const isNotionWriteTool = name => writeTools.has(name)
 export const isNotionAllowedTool = name => readTools.has(name) || writeTools.has(name)

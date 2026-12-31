@@ -1,0 +1,45 @@
+<!doctype html><html><meta charset="utf-8"><body><pre id="result">RUNNING</pre><script type="module">
+import {saveLargeChats,saveGroupChat,currentLargeChats,currentGroupChat,CHAT_CONVERSATIONS,GROUP_CHAT_KEY_PREFIX} from '/src/largeChatStore.mjs'
+import {executeBackupRestore} from '/src/backupRestore.mjs'
+import {cheapBackupFingerprint,buildBackupPayload} from '/src/backupService.mjs'
+import {readLocalStateSync} from '/src/idbStateStore.mjs'
+import {restoreJournalStatus,clearRestoreCommittedForTests} from '/src/restoreWriteGate.mjs'
+import {makeBackupEnvelope} from '/src/backups.mjs'
+import {attachBackupManifest} from '/src/backupManifest.mjs'
+import {verifyCompleteBackupFile,runBackupPlan} from '/src/backupPlan.mjs'
+const check=(x,msg)=>{if(!x)throw Error(msg)}
+const c=(id,ids)=>({id,title:id,messages:ids.map(id=>({role:'user',content:id,id})),updatedAt:'2026-12-27T00:00:00Z'})
+const gid='["a","b"]',g=ids=>({id:'circle:'+gid,legacyGroupKey:gid,memberIds:['a','b'],messages:ids.map(id=>({id,text:id,at:'2026-12-27T00:00:00Z'}))})
+const key=GROUP_CHAT_KEY_PREFIX+gid
+const restore=local=>executeBackupRestore({storage:localStorage,local,mode:'merge',restoreScope:'partial',useIndexedChats:true,applyIndexed:async()=>async()=>{},syncServer:async()=>{}})
+try {
+ await saveLargeChats({a:[c('old',['m1','m2']),c('new',['m3'])],b:[c('b',['b1'])]},{a:'new',b:'b'})
+ await saveGroupChat(g(['g1']))
+ await buildBackupPayload('full',['a','b'],{localMode:true})
+ const f=await cheapBackupFingerprint()
+ await saveGroupChat(g(['g1','g2']))
+ check(f!==await cheapBackupFingerprint(),'群聊独立变化未进指纹')
+ const files=new Map(),t=Date.parse('2026-12-26T03:00:00Z')
+ const pool={list:()=>[],ensureNomedia:()=>({ok:true}),save:()=>({ok:true}),read:()=>({ok:false})}
+ const deps={people:['a','b'],storage:localStorage,available:()=>true,list:()=>[...files].map(([name,content])=>({name,size:content.length,modifiedAt:t})),save:(name,content)=>{files.set(name,content);return {ok:true,name}},read:name=>({ok:files.has(name),content:files.get(name)}),remove:name=>files.delete(name),build:(kind,p)=>buildBackupPayload(kind,p,{localMode:true}),fingerprint:()=>cheapBackupFingerprint(),pool}
+ check((await runBackupPlan({...deps,now:t})).saved.length===1,'weekly')
+ await saveGroupChat(g(['g1','g2','g3']))
+ check((await runBackupPlan({...deps,now:t+864e5})).saved.length===1,'daily skipped')
+ await restore({[CHAT_CONVERSATIONS]:JSON.stringify({a:[c('old',['m1','old-only'])]}),[key]:JSON.stringify(g(['g1','g-old']).messages)})
+ check(currentLargeChats().conversations.b.length===1&&currentLargeChats().conversations.a.length===2,'private union')
+ check(currentLargeChats().conversations.a.find(c=>c.id==='old').messages.length===3,'messages union')
+ check(currentGroupChat().messages.length===4,'group union')
+ clearRestoreCommittedForTests()
+ const before=JSON.stringify(currentLargeChats().conversations), orig=IDBObjectStore.prototype.put
+ IDBObjectStore.prototype.put=function(v,k){if(typeof k==='string'&&(k.startsWith('group.')||k.startsWith('chat-chunk:group.'))&&v?.messages?.some(m=>m.id==='fail'))throw Error('fixture group failure');return orig.call(this,v,k)}
+ let rejected=false
+ try{await restore({[CHAT_CONVERSATIONS]:JSON.stringify({a:[c('new2',['m4'])]}),[key]:JSON.stringify(g(['fail']).messages)})}catch(e){rejected=e.message.includes('fixture group failure')}finally{IDBObjectStore.prototype.put=orig}
+ check(rejected&&JSON.stringify(currentLargeChats().conversations)===before&&!restoreJournalStatus(localStorage).present,'transaction rollback')
+ localStorage.setItem('ai-home.local.state',JSON.stringify({assistants:[{id:'a'}],themePrefs:{theme:'paper'}}))
+ await restore({'ai-home.local.state':JSON.stringify({worldEntries:[{id:'w'}]})})
+ check(readLocalStateSync(localStorage).themePrefs.theme==='paper'&&readLocalStateSync(localStorage).worldEntries[0].id==='w','partial snapshot')
+ const empty=await attachBackupManifest(makeBackupEnvelope('full',{}))
+ check(await verifyCompleteBackupFile('栖间-整体-空.json',()=>({ok:true,content:JSON.stringify(empty)}))!=='verified','empty complete')
+ document.querySelector('#result').textContent='PASS: 群聊每日备份、私群并集、回滚、旧增量快照、空包拒绝'
+}catch(e){document.querySelector('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

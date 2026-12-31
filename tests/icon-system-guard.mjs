@@ -11,20 +11,14 @@ const nonIconArt={
     /<svg(?= className="qj-claw-arm" viewBox="0 0 44 75" fill="none" aria-hidden="true">)/,
   ],
   'WindowStampArt.tsx': [/<svg(?= className="qj-window-stamp-print" viewBox="0 0 48 46" aria-hidden="true")/],
-  // Workflow thread and kite are non-interactive decoration, not UI glyphs.
-  'ChatTaskLine.tsx': [
-    /<svg(?= className=\{'qj-kite-thread qj-kite-thread-'\+side\} viewBox="0 0 200 24" preserveAspectRatio="none" aria-hidden="true" focusable="false">)/,
-    /<svg(?= className="qj-kite-tail" viewBox="0 0 40 29" aria-hidden="true" focusable="false">)/,
-  ],
+  // 风筝线已改纯 CSS 虚线，ChatTaskLine 无内联 svg 豁免。
   'ChatWaitingIndicator.tsx': [/<svg(?= className="qj-wait-indicator-trace" viewBox="0 0 62 18" aria-hidden="true")/],
   'DreamJournal.tsx': [
     /<svg(?= className="dream-journal-mark" viewBox="0 0 150 100" fill="none" aria-hidden="true">)/,
     /<svg(?= className="radio-log-meter" viewBox="0 0 40 31" fill="none" aria-hidden="true">)/,
   ],
-  'MemoryCorridor.tsx': [
-    /<svg(?= className="memory-stairs-art" viewBox="0 0 324 305" aria-hidden="true">)/,
-    /(<div className="memory-stairs-traveler" style=\{pointStyle\(index-flight,steps\.length\)\} aria-hidden="true">\s*)<svg(?= viewBox="0 0 40 58">)/,
-  ],
+  // The whole road is scenic art; its interactive controls still use IconImage.
+  'MemoryRoadArt.tsx': [/<svg(?= ref=\{svg\} className="memory-road-art" viewBox="0 0 470 836" preserveAspectRatio="xMidYMid slice">)/],
 }
 for(const path of readdirSync('src',{recursive:true}).filter(p=>/\.(tsx?|css)$/.test(p))){
  const source=readFileSync('src/'+path,'utf8')
@@ -35,9 +29,30 @@ for(const path of readdirSync('src',{recursive:true}).filter(p=>/\.(tsx?|css)$/.
  assert(!/<svg\b/.test(iconSource),'Legacy icon renderer: '+path)
 }
 
-for(const path of ['src/App.css','src/minimal.css']) {
- const source=readFileSync(path,'utf8')
- assert(!/\.ui-icon-image\s*>\s*img|\.shell\s+\.ui-icon-image\s*\{|\.vendor-model-brand\s+\.ui-icon-image\s*\{/.test(source),'Legacy icon sizing override: '+path)
+// 守卫扫实际 CSS 入口图：从 src 的 ts/tsx/css 里收集被 import/@import
+// 真正加载的样式表（孤儿文件不算入口，也不靠它充数）。每个被引用
+// 的 CSS 必须存在，旧图标尺寸覆盖在任一实际入口里都不许出现。
+{
+ const referenced=new Set()
+ for(const path of readdirSync('src',{recursive:true}).filter(p=>/\.(tsx?|css)$/.test(p))){
+  const source=readFileSync('src/'+path,'utf8')
+  for(const [,ref] of source.matchAll(/(?:from\s+|import\s+|@import\s+)['"](\.{1,2}\/[^'"]+\.css)['"]/g)){
+   const dir=path.includes('/')?path.slice(0,path.lastIndexOf('/')):''
+   const parts=(dir?dir+'/':'')+ref
+   const normalized=[]
+   for(const seg of parts.split('/')){
+    if(seg==='.'||seg==='')continue
+    if(seg==='..')normalized.pop();else normalized.push(seg)
+   }
+   referenced.add('src/'+normalized.join('/'))
+  }
+ }
+ assert(referenced.size>20,'CSS entry graph suspiciously small: '+referenced.size)
+ for(const path of referenced){
+  assert(existsSync(path),'Referenced CSS missing: '+path)
+  const source=readFileSync(path,'utf8')
+  assert(!/\.ui-icon-image\s*>\s*img|\.shell\s+\.ui-icon-image\s*\{|\.vendor-model-brand\s+\.ui-icon-image\s*\{/.test(source),'Legacy icon sizing override: '+path)
+ }
 }
 
 const shared=Object.keys(JSON.parse(readFileSync('scripts/ui-icon-map.json','utf8')))

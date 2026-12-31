@@ -17,11 +17,10 @@ import { setPhoneFilesEnabled, readPhoneFilesEnabled, runPhoneFileTool } from '.
 import { recordMediaUsage, readMediaUsage, mediaUsageKey } from '../src/usageLedger.mjs'
 import { writeRelayLedger, readRelayLedger, RELAY_LEDGER_KEY } from '../src/relayLedger.mjs'
 import { saveTokenLedger, loadTokenLedger, recordTokenLedgerUsage, flushTokenLedger, emptyTokenLedger, TOKEN_LEDGER_KEY } from '../src/tokenLedger.mjs'
-import { writeMidTermState, readMidTermState } from '../src/midTermMemory.mjs'
-import { writeProfileState, readProfileState } from '../src/profileTraits.mjs'
-import { rememberMemoryHandoff } from '../src/memoryContinuity.mjs'
 import { writeLockPlay, readLockPlay, claimCrossUnlockGroupLine, stashUnlockEvent, YANWEIXI, YANSHUO } from '../src/appLockPlay.mjs'
 import { rememberDestroyedIntercept, readDestroyedIntercept } from '../src/destroyPropagation.mjs'
+import { saveCoreState, readCoreState } from '../src/memoryCoreStore.mjs'
+import { blankMemoryState, appendRecord } from '../src/memoryCore.mjs'
 
 function memStorage(entries = {}, { failKeys = new Set() } = {}) {
   const m = new Map(Object.entries(entries))
@@ -135,14 +134,11 @@ test('B Token 账本 journal 期间入账只进内存，journal 清除后 flush 
   assert.equal(rows[0].promptTokens, 100)
 })
 
-test('B 残留 journal：中期记忆抛错、画像游标/接力标记跳过不落盘', () => {
+test('B 残留 journal：core 写不落盘', () => {
   const s = withJournal()
-  assert.throws(() => writeMidTermState('yan', { days: {} }, s), /恢复未完成/)
-  writeProfileState('yan', { bootstrapped: true, cursor: 9 }, s)
-  assert.equal(readProfileState('yan', s), null)
-  rememberMemoryHandoff(s, 'yan', 'sess1', { id: 'm1', role: 'user', at: new Date().toISOString() })
-  assert.equal([...s.map.keys()].filter(k => k.includes('memoryHandoff')).length, 0)
-  assert.equal(readMidTermState('yan', s).corrupt, undefined)
+  const state = appendRecord(blankMemoryState(), { text: 'journal 期间的记忆' }).state
+  assert.throws(() => saveCoreState('yan', state, s), /恢复|journal|禁写/)
+  assert.equal(readCoreState('yan', s).records.length, 0)
 })
 
 test('B 残留 journal：锁玩法设置/认领/解锁事件不落盘', () => {
@@ -214,7 +210,6 @@ import { beginRestoreJournal, clearRestoreJournal } from '../src/restoreWriteGat
 import { buildBackupPayload, savePreRestoreBackup } from '../src/backupService.mjs'
 import { saveSpeechSettings, setAssistantSpeechVoice } from '../src/speechProtocol.mjs'
 import { writeAssistantVoiceId, readAssistantVoiceId } from '../src/assistantVoice.mjs'
-import { recordRelayCalls, readRelayCalls } from '../src/relayMonitor.mjs'
 import { publishPulseSurface, readPulseSurface } from '../src/pulseSurfaces.mjs'
 import { saveDesktopPlayers, desktopPlayers } from '../src/phoneDesktopSharing.mjs'
 
@@ -248,6 +243,8 @@ test('深探 残留 journal：普通备份拒绝，恢复前保险可存混合�
   const name = await savePreRestoreBackup([], {
     storage: s, buildOptions: stubs,
     available: () => true,
+    list: () => [...files.keys()].map(name => ({ name, size: 1, modifiedAt: 1 })),
+    pool: { list: () => [], ensureNomedia: () => ({ ok: true }), save: () => ({ ok: true }), read: () => ({ ok: false }), remove: () => true },
     save: (n, content) => { files.set(n, content); return { ok: true, name: n } },
     read: n => ({ ok: true, content: files.get(n) }),
     remove: n => files.delete(n),
@@ -262,8 +259,8 @@ test('深探 残留 journal：语音设置/音色/中转调用记录/生活面/�
   assert.throws(() => setAssistantSpeechVoice('yan', 'voice-1', s), /恢复未完成/)
   assert.throws(() => writeAssistantVoiceId('yan', 'voice-1', s), /恢复未完成/)
   assert.equal(readAssistantVoiceId('yan', s), '')
-  assert.deepEqual(recordRelayCalls(s, [{ at: new Date().toISOString(), vendor: 'v', model: 'm', ok: true }]), [])
-  assert.deepEqual(readRelayCalls(s), [])
+  recordMediaUsage(s,'yan',{at:new Date().toISOString(),vendor:'v',model:'m',ok:true})
+  assert.deepEqual(readMediaUsage(s,'yan'), [])
   assert.equal(publishPulseSurface('yan', { type: 'status', label: '在', thought: '想' }, 'turn-1', Date.now(), s), false)
   assert.equal(readPulseSurface('yan', s).status, null)
   assert.throws(() => saveDesktopPlayers(s, 'yan', 'w1', ['yan', 'shuo'], true), /恢复未完成/)

@@ -68,7 +68,7 @@ test('P1-12 分片哈希与同步哈希同结果，精确值缓存只认逐字�
 test('P1-12 大库指纹：首扫分片 yield，复扫吃缓存，改抽样区外一字仍检出', async () => {
   const prior = globalThis.localStorage
   const big = 'x'.repeat(8 * 1024 * 1024)
-  const storage = mem({ 'ai-home.theme': big })
+  const storage = mem({ 'ai-home.conversations': big })
   globalThis.localStorage = storage
   try {
     __resetFingerprintHashStatsForTests()
@@ -88,7 +88,7 @@ test('P1-12 大库指纹：首扫分片 yield，复扫吃缓存，改抽样区�
     assert.ok(afterSecond.charsHashed < 100000,
       '复扫逐字哈希量应骤降，实际 ' + afterSecond.charsHashed)
 
-    storage.setItem('ai-home.theme', big.slice(0, 7000) + 'y' + big.slice(7001))
+    storage.setItem('ai-home.conversations', big.slice(0, 7000) + 'y' + big.slice(7001))
     assert.notEqual(await cheapBackupFingerprint(storage), first,
       '同长、原抽样区外改一字仍必须检出')
   } finally { globalThis.localStorage = prior }
@@ -96,7 +96,7 @@ test('P1-12 大库指纹：首扫分片 yield，复扫吃缓存，改抽样区�
 
 test('P1-12 指纹在飞去重：并发调用只扫一遍', async () => {
   const prior = globalThis.localStorage
-  const storage = mem({ 'ai-home.theme': 'y'.repeat(1024 * 1024) })
+  const storage = mem({ 'ai-home.conversations': 'y'.repeat(1024 * 1024) })
   globalThis.localStorage = storage
   try {
     await cheapBackupFingerprint(storage) // 先热缓存/记忆库

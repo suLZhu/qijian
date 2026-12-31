@@ -1,39 +1,5 @@
 /* ── 全面屏侧边栏：百宝箱与历史聊天默认藏在左侧，只露一条贴边细把手 ──────
    顶栏 / 状态栏不再放常驻按钮；点把手或左滑边缘才滑出抽屉。 */
-.shell .mobile-menu-toggle.sidebar-edge-handle{position:fixed;left:0;right:auto;top:38%;transform:translateY(-50%);width:16px;height:74px;padding:0;margin:0;border:0;border-radius:0 12px 12px 0;background:var(--accent-soft,#e8deed);color:var(--accent,#725d81);box-shadow:1px 2px 9px #251a2b1a;opacity:.6;z-index:26;display:grid;place-items:center;font-size:13px;line-height:1;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.shell .mobile-menu-toggle.sidebar-edge-handle span{font-size:14px;line-height:1}
-.shell .mobile-menu-toggle.sidebar-edge-handle.moved{left:0;right:auto;opacity:0;pointer-events:none}
-.shell .sidebar-scrim{position:fixed;inset:0;z-index:29;border:0;background:var(--scrim);display:block}
-@media(min-width:701px){.shell .mobile-menu-toggle.sidebar-edge-handle{display:none}}
-@media(max-width:700px){
-  .shell .app-sidebar{width:min(292px,84vw);padding:max(20px,calc(var(--app-safe-top) + 14px)) 14px max(14px,calc(var(--app-safe-bottom) + 10px));z-index:30;visibility:hidden;pointer-events:none;transition:transform .22s ease,visibility 0s linear .22s}
-  .shell .app-sidebar.sidebar-open{visibility:visible;pointer-events:auto;transition:transform .22s ease,visibility 0s}
-}
-.shell .sidebar-brand{padding:0 4px 14px;gap:9px}
-.shell .sidebar-logo{width:34px;height:34px;border-radius:2px;font-size:16px}
-.shell .sidebar-brand b{font-size:13px}
-.shell .sidebar-brand small{font-size:8.5px;letter-spacing:1px}
-.shell .sidebar-close{margin-left:auto;border:0;background-color:transparent;font-size:20px;color:inherit;line-height:1;padding:4px 6px}
-.shell .sidebar-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:0 2px 8px}
-.shell .sidebar-section{margin:0 0 14px;padding:10px 9px;border:1px solid var(--line,#e8e2ee);border-radius:2px;background:var(--card,#fff)}
-.shell .sidebar-section-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}
-.shell .sidebar-section-head b{font-size:12px;font-weight:600}
-.shell .sidebar-section-head small{font-size:9px;color:var(--muted,#988b9d);max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.shell .sidebar-conv-list{display:grid;gap:3px}
-.shell .sidebar-conv-row{display:flex;align-items:center;gap:2px;min-width:0;border-radius:2px;padding:1px 2px;background-color:transparent}
-.shell .sidebar-conv-row.active{background-color:transparent}
-.shell .sidebar-conv-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;border:0;background-color:transparent;color:inherit;font-size:11.5px;padding:7px 6px;border-radius:2px}
-.shell .sidebar-conv-row.active .sidebar-conv-name{font-weight:600}
-.shell .sidebar-conv-input{flex:1;min-width:0;width:100%;box-sizing:border-box;font-size:11.5px;padding:6px;border:1px solid var(--accent,#8d6da5);border-radius:2px;background-color:transparent;color:inherit}
-.shell .sidebar-conv-edit,.shell .sidebar-conv-del{flex:0 0 22px;width:22px;height:26px;padding:0;border:0;background-color:transparent;color:var(--muted,#988b9d);font-size:13px;line-height:1}
-.shell .sidebar-conv-del:hover{color:#c0554c}
-.shell .sidebar-conv-new{width:100%;margin-top:8px;padding:8px 10px;border:1px dashed var(--line,#e2d9e5);border-radius:2px;background-color:transparent;color:var(--accent,#725d81);font-size:11.5px;text-align:left}
-.shell .sidebar-links{display:grid;gap:2px}
-.shell .sidebar-link{padding:7px 6px;gap:9px;border-radius:2px}
-.shell .sidebar-link-icon{width:28px;height:28px;border-radius:2px;font-size:14px}
-.shell .sidebar-link b{font-size:11.5px}
-.shell .sidebar-link small{font-size:9px}
-.shell .sidebar-footer{padding:10px 6px 0;font-size:9px}
 /* 全面屏顶栏三等分：左留白 / 助手名 / ＋与切换，标题始终居中 */
 .shell .fullscreen-chat .chat-header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;column-gap:4px;padding-top:max(8px,calc(var(--app-safe-top) + 6px))}
 .shell .fullscreen-chat .chat-header-spacer{display:block;min-width:0}

@@ -6,7 +6,7 @@ import { writeChatNote, CHAT_NOTEBOOK_KEY } from '../src/chatNotebook.mjs'
 import { startGeneration, ACTIVE_GENERATION_KEY } from '../src/generationRecovery.mjs'
 import { createChatDraftStore, CHAT_DRAFTS_KEY } from '../src/chatDrafts.mjs'
 import { saveNotificationPrefs, NOTIFICATION_PREFS_KEY } from '../src/notificationPreferences.mjs'
-import { writeAutoSnapshotState, AUTO_SNAPSHOT_STATE_KEY } from '../src/autoSnapshot.mjs'
+import { writeBackupPlanState, BACKUP_PLAN_STATE_KEY } from '../src/backupPlan.mjs'
 import { memoryTablesFingerprint } from '../src/backupService.mjs'
 const mem=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)}}
 test('当前恢复自己的 journal 并非残留：记事本/草稿/生成/通知/快照不得拼代，恢复自身 bypass 仍可用',()=>{
@@ -16,8 +16,8 @@ test('当前恢复自己的 journal 并非残留：记事本/草稿/生成/通�
   draft.set('a','旧页文字');assert.equal(s.getItem(CHAT_DRAFTS_KEY),null)
   assert.equal(startGeneration(s,{messageId:'old'}),false)
   saveNotificationPrefs({enabled:false},s);assert.equal(s.getItem(NOTIFICATION_PREFS_KEY),null)
-  assert.equal(writeAutoSnapshotState(s,{test:true}),false)
-  assert.equal(s.getItem(AUTO_SNAPSHOT_STATE_KEY),null)
+  assert.equal(writeBackupPlanState(s,{enabled:false}),false)
+  assert.equal(s.getItem(BACKUP_PLAN_STATE_KEY),null)
   assert.equal(s.getItem(ACTIVE_GENERATION_KEY),null)
   assert.doesNotThrow(()=>assertNoLeftoverRestoreJournal(s,'恢复自身',{restoreBypass:true}))
  }finally{clearRestoreJournal(s,id,{completed:true});release()}
@@ -33,7 +33,7 @@ test('恢复成功释放活跃闸到刷新之间，旧页面写者仍不得覆�
   assert.throws(()=>writeChatNote(s,{text:'旧便签'},()=> 'old'),e=>e.code==='RESTORE_COMMITTED_AWAITING_RELOAD')
   draft.set('a','旧草稿');assert.equal(JSON.parse(s.getItem(CHAT_DRAFTS_KEY)).a,'恢复的新草稿')
   assert.equal(startGeneration(s,{messageId:'old'}),false)
-  assert.equal(writeAutoSnapshotState(s,{test:true}),false)
+  assert.equal(writeBackupPlanState(s,{enabled:false}),false)
   assert.equal(JSON.parse(s.getItem(CHAT_NOTEBOOK_KEY))[0].id,'new')
  }finally{clearRestoreCommittedForTests()}
 })
@@ -55,9 +55,9 @@ test('本地工具策略端点读写真数组，拒绝策略跨重读保留，�
   const save=(person,tool,mode)=>localHandle('/api/agent/policies',{method:'PUT',body:JSON.stringify({person,tool,mode})})
   const read=person=>localHandle('/api/agent/policies?person='+person,{method:'GET'})
   assert.equal((await save('a','fixture_tool','deny')).status,200)
-  assert.equal((await save('b','fixture_tool','ask')).status,200)
+  assert.equal((await save('b','fixture_tool','ask')).status,400,'假 ask 模式已删')
   assert.deepEqual(await (await read('a')).json(),{policies:[{tool:'fixture_tool',mode:'deny'}]})
-  assert.deepEqual(await (await read('b')).json(),{policies:[{tool:'fixture_tool',mode:'ask'}]})
+  assert.deepEqual(await (await read('b')).json(),{policies:[]})
   const key='ai-home.local.policies';s.setItem(key,'[{"person":"a","tool":"fixture_tool","mode":"invalid"}]')
   assert.equal((await read('a')).ok,false)
   assert.equal((await save('a','fixture_tool','auto')).ok,false)

@@ -28,14 +28,13 @@ test('makePending 产出合法 item，附件保留 dataUrl', () => {
   assert.equal(item.attachments[0].dataUrl, 'data:image/png;base64,AAA')
 })
 
-test('setPending 单 scope 仅 1 条：新内容覆盖旧内容', () => {
+test('setPending 一 scope 一队：连发排队不覆盖不拒绝', () => {
   const first = makePending('第一句', [], { ...A, id: 'p1', now: 1 })
   const second = makePending('第二句', [], { ...A, id: 'p2', now: 2 })
   const store = setPending(setPending({}, first), second)
   const key = pendingScopeKey('a', 'c1')
-  assert.equal(Object.keys(store).length, 1, '一个 scope 至多一条')
-  assert.equal(store[key].text, '第二句', '新内容覆盖旧内容')
-  assert.equal(store[key].id, 'p2')
+  assert.deepEqual(store[key].map(item => item.text), ['第一句', '第二句'])
+  assert.deepEqual(store[key].map(item => item.id), ['p1', 'p2'])
 })
 
 test('跨会话/跨助手不串：A 的 pending 不影响 B', () => {
@@ -43,8 +42,8 @@ test('跨会话/跨助手不串：A 的 pending 不影响 B', () => {
   const bItem = makePending('B 的话', [], { ...B, id: 'pb', now: 1 })
   const store = setPending(setPending({}, aItem), bItem)
   assert.equal(Object.keys(store).length, 2)
-  assert.equal(store[pendingScopeKey('a', 'c1')].text, 'A 的话')
-  assert.equal(store[pendingScopeKey('b', 'c1')].text, 'B 的话')
+  assert.equal(store[pendingScopeKey('a', 'c1')][0].text, 'A 的话')
+  assert.equal(store[pendingScopeKey('b', 'c1')][0].text, 'B 的话')
 })
 
 test('clearPending 移除指定 scope', () => {
@@ -56,13 +55,13 @@ test('clearPending 移除指定 scope', () => {
   assert.deepEqual(clearPending(store, 'x', 'y'), store)
 })
 
-test('patchPendingText 改文字、状态回 pending、updatedAt 刷新', () => {
+test('patchPendingText 改文字、状态保留、updatedAt 刷新', () => {
   const item = makePending('原话', [], { ...A, id: 'p1', now: 1 })
   const store = setPending({}, item)
   const patched = patchPendingText(store, 'a', 'c1', '改后的话')
-  assert.equal(patched[pendingScopeKey('a', 'c1')].text, '改后的话')
-  assert.equal(patched[pendingScopeKey('a', 'c1')].status, 'pending')
-  assert.ok(patched[pendingScopeKey('a', 'c1')].updatedAt >= 1)
+  assert.equal(patched[pendingScopeKey('a', 'c1')][0].text, '改后的话')
+  assert.equal(patched[pendingScopeKey('a', 'c1')][0].status, 'pending')
+  assert.ok(patched[pendingScopeKey('a', 'c1')][0].updatedAt >= 1)
   // 不存在时原样返回
   assert.deepEqual(patchPendingText(store, 'x', 'y', 'z'), store)
 })
@@ -71,7 +70,7 @@ test('markNeedsReview 把 pending 标记为需用户确认', () => {
   const item = makePending('hi', [], { ...A, id: 'p1', now: 1 })
   const store = setPending({}, item)
   const reviewed = markNeedsReview(store, 'a', 'c1')
-  assert.equal(reviewed[pendingScopeKey('a', 'c1')].status, 'needs_review')
+  assert.equal(reviewed[pendingScopeKey('a', 'c1')][0].status, 'needs_review')
   assert.deepEqual(markNeedsReview(store, 'x', 'y'), store)
 })
 
@@ -79,8 +78,8 @@ test('编辑等待确认的消息后仍需手动确认', () => {
   const item = makePending('原话', [], { ...A, id: 'p1', now: 1 })
   const review = markNeedsReview(setPending({}, item), 'a', 'c1')
   const edited = patchPendingText(review, 'a', 'c1', '新内容')
-  assert.equal(edited[pendingScopeKey('a', 'c1')].status, 'needs_review')
-  assert.equal(edited[pendingScopeKey('a', 'c1')].text, '新内容')
+  assert.equal(edited[pendingScopeKey('a', 'c1')][0].status, 'needs_review')
+  assert.equal(edited[pendingScopeKey('a', 'c1')][0].text, '新内容')
 })
 
 test('recoverPending 校验非法数据，绝不静默接受', () => {
@@ -112,8 +111,8 @@ test('save/load 往返：刷新后 pending 不丢，且经 recover 规范化', (
   const loaded = loadPendingSends(storage)
   assert.equal(Object.keys(loaded).length, 1)
   const key = pendingScopeKey('a', 'c1')
-  assert.equal(loaded[key].text, '待发的话')
-  assert.equal(loaded[key].attachments[0].dataUrl, 'data:img')
+  assert.equal(loaded[key][0].text, '待发的话')
+  assert.equal(loaded[key][0].attachments[0].dataUrl, 'data:img')
 })
 
 test('load 容忍损坏的 JSON 与非法条目（不崩溃、跳过脏数据）', () => {
@@ -127,7 +126,7 @@ test('两端协同：生成成功后 pending 自动补发（逻辑层）—— �
   const item = makePending('下一轮', [], { ...A, id: 'p1', now: 1 })
   let store = setPending({}, item)
   const key = pendingScopeKey('a', 'c1')
-  assert.equal(store[key].status, 'pending', '生成中：仍在等待补发')
+  assert.equal(store[key][0].status, 'pending', '生成中：仍在等待补发')
   // 模拟 send() 返回 ok → 出队
   store = clearPending(store, 'a', 'c1')
   assert.equal(store[key], undefined, '成功后 pending 已清空，绝不再发第二次')
@@ -139,16 +138,31 @@ test('两端协同：生成报错 pending 保留为 needs_review，不自动发'
   // 模拟 send() 返回 fail → 标记 needs_review
   store = markNeedsReview(store, 'a', 'c1')
   const key = pendingScopeKey('a', 'c1')
-  assert.equal(store[key].status, 'needs_review', '报错后保留，等待用户确认')
+  assert.equal(store[key][0].status, 'needs_review', '报错后保留，等待用户确认')
 })
 
 
-test('用户消息持久化后移除对应待发送，失败前和其他会话不误删', async () => {
+test('存量清理只认真回复：气泡上屏不算已接，失败占位不算已答', async () => {
   const {clearAcceptedPending} = await import('../src/pendingSend.mjs')
   const item = makePending('下一条', [], {...A, id:'sent', now:1})
   const waiting = markNeedsReview(setPending({}, item), 'a', 'c1')
   const wrong = {a:[{id:'c2',messages:[{id:'pending-user-sent',role:'user',content:'下一条'}]}]}
   assert.equal(clearAcceptedPending(waiting, wrong), waiting)
-  const saved = {a:[{id:'c1',messages:[{id:'pending-user-sent',role:'user',content:'下一条'}]}]}
-  assert.deepEqual(clearAcceptedPending(waiting,saved), {})
+  // 迁移补气泡后还没被接：等待确认保留，不静默丢
+  const bubbleOnly = {a:[{id:'c1',messages:[{id:'pending-user-sent',role:'user',content:'下一条'}]}]}
+  assert.equal(clearAcceptedPending(waiting,bubbleOnly), waiting)
+  // 旧 flush 失败留下的失败占位：仍保留等待确认
+  const failed = {a:[{id:'c1',messages:[
+    {id:'pending-user-sent',role:'user',content:'下一条'},
+    {id:'r1',role:'assistant',content:'（回复未完成，可点继续生成或重新生成。）'}]}]}
+  assert.equal(clearAcceptedPending(waiting,failed), waiting)
+  const partial = {a:[{id:'c1',messages:[
+    {id:'pending-user-sent',role:'user',content:'下一条'},
+    {id:'r1',role:'assistant',content:'说了一半',incomplete:true}]}]}
+  assert.equal(clearAcceptedPending(waiting,partial), waiting)
+  // 真被接住并回复过：清掉，不重发、不堵队头
+  const answered = {a:[{id:'c1',messages:[
+    {id:'pending-user-sent',role:'user',content:'下一条'},
+    {id:'r1',role:'assistant',content:'接住了'}]}]}
+  assert.deepEqual(clearAcceptedPending(waiting,answered), {})
 })

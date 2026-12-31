@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
+import {recordFailure} from './useFailureNotice'
 import {IconClose,IconMic,IconStop} from './icons'
 import './ComposerVoiceRecorder.css'
 
@@ -33,7 +34,7 @@ export function ComposerVoiceRecorder({onClose,onSend,onTranscribe,onUse,sending
     const abandon=()=>{disposed=true;if(capture?.state==='recording')capture.stop();release()}
     const hidden=()=>{
       if(!document.hidden||disposed||capture?.state==='inactive')return
-      abandon();setPhase('error');setNotice('切到后台，录音已取消')
+      abandon();setPhase('error');setNotice(recordFailure('切到后台，录音已取消','录音'))
     }
     document.addEventListener('visibilitychange',hidden)
     void (async()=>{
@@ -42,19 +43,19 @@ export function ComposerVoiceRecorder({onClose,onSend,onTranscribe,onUse,sending
         if(disposed)return
         if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined')throw new Error('当前环境不支持麦克风录音')
         input=await navigator.mediaDevices.getUserMedia({audio:true})
-        if(disposed||document.hidden){release();if(!disposed){setPhase('error');setNotice('切到后台，录音已取消')}return}
+        if(disposed||document.hidden){release();if(!disposed){setPhase('error');setNotice(recordFailure('切到后台，录音已取消','录音'))}return}
         const r=new MediaRecorder(input)
         capture=r;recorder.current=r
         const chunks:Blob[]=[]
         r.ondataavailable=event=>{if(!disposed&&event.data.size)chunks.push(event.data)}
-        r.onerror=()=>{if(disposed)return;abandon();setPhase('error');setNotice('录音失败，请重试')}
+        r.onerror=()=>{if(disposed)return;abandon();setPhase('error');setNotice(recordFailure('录音失败，请重试','录音'))}
         r.onstop=()=>{
           release()
           if(disposed)return
           const type=r.mimeType||chunks[0]?.type||'audio/webm'
           const ext=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':type.includes('wav')?'wav':'webm'
           const recorded=new File(chunks,'语音消息.'+ext,{type})
-          if(!recorded.size){setPhase('error');setNotice('录音太短，请重试');return}
+          if(!recorded.size){setPhase('error');setNotice(recordFailure('录音太短，请重试','录音'));return}
           setFile(recorded);setPhase('ready')
         }
         r.start(1000);setPhase('recording')
@@ -62,7 +63,7 @@ export function ComposerVoiceRecorder({onClose,onSend,onTranscribe,onUse,sending
       }catch(error){
         release()
         if(disposed)return
-        setPhase('error');setNotice(error instanceof DOMException&&error.name==='NotAllowedError'?'麦克风权限未授予':error instanceof Error?error.message:'无法使用麦克风')
+        setPhase('error');setNotice(recordFailure(error instanceof DOMException&&error.name==='NotAllowedError'?'麦克风权限未授予':error instanceof Error?error.message:'无法使用麦克风','录音'))
       }
     })()
     return ()=>{
@@ -77,7 +78,7 @@ export function ComposerVoiceRecorder({onClose,onSend,onTranscribe,onUse,sending
   },[stopSignal,phase])
   async function submit(kind:'send'|'text'){
     if(!file||operation.current||kind==='send'&&sending)return
-    if(kind==='text'&&!onTranscribe){setNotice('当前未配置语音转文字');return}
+    if(kind==='text'&&!onTranscribe){setNotice(recordFailure('当前未配置语音转文字','录音'));return}
     const controller=new AbortController();operation.current=controller;setBusy(kind);setNotice('')
     try{
       if(kind==='text'){
@@ -85,8 +86,8 @@ export function ComposerVoiceRecorder({onClose,onSend,onTranscribe,onUse,sending
         if(!text)throw new Error('没有识别到文字')
         if(live.current&&!controller.signal.aborted)onUse(text)
       }else if(await onSend?.(file)){if(live.current)onClose()}
-      else if(live.current)setNotice('语音未发送，请重试')
-    }catch(error){if(live.current&&!controller.signal.aborted)setNotice(error instanceof Error?error.message:'操作失败，请重试')}
+      else if(live.current)setNotice(recordFailure('语音未发送，请重试','录音'))
+    }catch(error){if(live.current&&!controller.signal.aborted)setNotice(recordFailure(error instanceof Error?error.message:'操作失败，请重试','录音'))}
     finally{if(operation.current===controller)operation.current=null;if(live.current)setBusy(null)}
   }
   return <div className="qj-compose-recorder" role="group" aria-label="录制语音消息">

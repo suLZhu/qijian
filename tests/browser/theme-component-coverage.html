@@ -38,7 +38,7 @@ try{
  check(cs(importer).height==='32px','导入按钮不是 212 的 32px：'+cs(importer).height)
  const rail=q('.qj-range-track'), marks=q('.qj-range-marks')
  check(rail.getBoundingClientRect().width>150&&rail.getBoundingClientRect().height>0&&cs(rail).backgroundColor!=='rgba(0, 0, 0, 0)'&&marks.children.length===17,'默认轨道或刻度不可见')
- const slider=q('input[aria-label="字体大小"]')
+ const slider=q('input[aria-label="全 app 字号"]')
  const sliderValue=slider.value==='120'?'135':'120'
  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(slider,sliderValue)
  slider.dispatchEvent(new Event('input',{bubbles:true}))

@@ -1,9 +1,9 @@
 import type {CSSProperties} from 'react'
 
-// 226：头像框美术随主题走——花笺/夜白内置在主包，蜡笔/噗叽/晴空的框
+// 头像框美术随主题走——只有花笺内置，其他主题的框
 // 在各自主题包的 avatarFrames 里，导入后才有。机制（按人选框、圆/方）
 // 是共用的，留主包。
-export type AvatarFrameTheme='flower'|'night'|Record<string,string>
+export type AvatarFrameTheme='flower'|Record<string,string>
 type FramePerson='guwei'|'yan'|'shuo'
 const art=import.meta.glob<string>('./assets/avatar-frames/*.svg',{eager:true,query:'?url',import:'default'})
 
@@ -11,7 +11,6 @@ export function avatarFrameThemeForPack(pack?:{id?:string;avatarFrames?:Record<s
   if(pack?.avatarFrames&&Object.keys(pack.avatarFrames).length)return pack.avatarFrames
   switch(pack?.id){
     case undefined: case '': return 'flower'
-    case 'qijian-night-white': return 'night'
     default: return undefined // do not add art to imported themes without frames
   }
 }

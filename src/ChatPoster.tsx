@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import {recordFailure} from './useFailureNotice'
 import './ChatPoster.css'
 import {IconClose} from './icons'
 import {useDialogLayer} from './useDialogLayer'
@@ -484,7 +485,7 @@ export function ChatPoster({messages,assistantName,userName,assistantAvatar,user
   useLayoutEffect(()=>{
     const el=canvas.current,ctx=el?.getContext('2d');if(!el||!ctx)return
     folioRender.current=null
-    if(rows.length>160||rows.reduce((n,row)=>n+row.parts.reduce((m,p)=>m+('text' in p?p.text.length:0),0),0)>24000){setReady(false);setNotice('选中的内容太长，请减少消息后重试。');el.width=1;el.height=1;return}
+    if(rows.length>160||rows.reduce((n,row)=>n+row.parts.reduce((m,p)=>m+('text' in p?p.text.length:0),0),0)>24000){setReady(false);setNotice(recordFailure('选中的内容太长，请减少消息后重试。','聊天海报'));el.width=1;el.height=1;return}
     if(paperBitmap?.index!==background||!paperBitmap.image){setReady(false);el.width=1;el.height=1;return}
     const image=paperBitmap.image,style=paper.folio,pages=layoutFolio(ctx,rows,bitmaps,paper,image)
     const index=Math.min(pageIndex,pages.length-1)
@@ -496,7 +497,7 @@ export function ChatPoster({messages,assistantName,userName,assistantAvatar,user
     folioRender.current=render;render(el,index)
     setReady(true)
     const missed=rows.reduce((sum,row)=>sum+row.parts.filter(part=>'src' in part&&!bitmaps.has(part.src)).length,0)
-    setNotice(!loading&&missed?missed+' 张图片或表情没加载到，暂用名称代替。':'')
+    setNotice(!loading&&missed?recordFailure(missed+' 张图片或表情没加载到，暂用名称代替。','聊天海报'):'')
   },[rows,background,bitmaps,paper,paperBitmap,loading,pageIndex])
   async function save(){
     const el=canvas.current;if(!ready||!el||el.width<2)return
@@ -505,7 +506,7 @@ export function ChatPoster({messages,assistantName,userName,assistantAvatar,user
       const native=(globalThis as any).AiHomeSystem
       if(native){if(typeof native.saveImageToGallery!=='function')throw Error('当前 APK 不支持保存相册，请更新后重试');const result=JSON.parse(native.saveImageToGallery(name,data.slice(data.indexOf(',')+1)));if(!result.ok)throw Error(result.error||'保存失败');setNotice('已保存到相册')}
       else{const a=document.createElement('a');a.href=data;a.download=name;a.click();setNotice('图片已开始下载')}
-    }catch(error){setNotice(error instanceof Error?error.message:'保存失败')}
+    }catch(error){setNotice(recordFailure(error instanceof Error?error.message:'保存失败','聊天海报'))}
   }
   async function saveEveryPage(){
     const render=folioRender.current
@@ -524,7 +525,7 @@ export function ChatPoster({messages,assistantName,userName,assistantAvatar,user
         await new Promise(resolve=>setTimeout(resolve,0))
       }
       setNotice('已保存 '+done+' 张到相册')
-    }catch(error){setNotice('已保存 '+done+'/'+pageCount+' 张，'+(error instanceof Error?error.message:'保存失败'))}
+    }catch(error){setNotice(recordFailure('已保存 '+done+'/'+pageCount+' 张，'+(error instanceof Error?error.message:'保存失败'),'聊天海报'))}
     finally{tmp.width=tmp.height=1;setSavingAll(false)}
   }
   return <div className="qj-poster-overlay assistant-theme-scope" style={theme} onClick={event=>{if(event.target===event.currentTarget)onClose()}}>

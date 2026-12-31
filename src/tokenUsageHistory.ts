@@ -1,14 +1,15 @@
 import type { TurnTokens } from './chatTurnTokens'
 
 export const RECENT_TOKEN_LIMIT=5
-type ReportedTokens={promptTokens?:number;completionTokens?:number;cachedTokens?:number;cacheReadTokens?:number;reasoningTokens?:number;model?:string;rounds?:unknown[]}
+type ReportedTokens={promptTokens?:number;completionTokens?:number;cachedTokens?:number;cacheReadTokens?:number;reasoningTokens?:number;model?:string;vendorId?:string;vendor?:string;site?:string;subscription?:boolean;rounds?:unknown[]}
 export type TokenMessage={
   id?:string;role:string;at?:string;taskRunId?:string;content?:string
-  usage?:ReportedTokens&{at?:string};turnTokens?:TurnTokens;reportedTurnTokens?:ReportedTokens
+  usage?:ReportedTokens&{at?:string;elapsedMs?:number;reasoningMs?:number};turnTokens?:TurnTokens;reportedTurnTokens?:ReportedTokens
 }
 type Source={assistantId:string;conversationId:string;messages:readonly TokenMessage[]}
 export type TokenUsageRecord={
   key:string;assistantId:string;at:string;time:number;total?:number;parts?:TurnTokens;model?:string
+  channelKey?:string;subscription?:boolean
   promptTokens?:number;completionTokens?:number
   // cachedTokens/reasoningTokens 为 undefined 表示接口未返回（界面显示 --），
   // 与真实返回 0 区分；费用计算时未返回按 0 算并在界面标注。
@@ -60,8 +61,11 @@ export function collectTokenUsage(sources:readonly Source[]):TokenUsageRecord[]{
         valid(usage?.cacheReadTokens)?usage.cacheReadTokens:-1)
       const cachedPicked=pickReported(cachedPrimary>=0?cachedPrimary:undefined,cachedLegacy>=0?cachedLegacy:undefined)
       const reasoningTokens=pickReported(reported?.reasoningTokens,usage?.reasoningTokens)
+      const firstRound=(Array.isArray(usage?.rounds)?usage.rounds.find(r=>r&&typeof r==='object'):undefined) as ReportedTokens|undefined
       const record:TokenUsageRecord={key,assistantId,at:date,time:date?Date.parse(date):-Infinity,total,parts:turnTokens,
         model:typeof usage?.model==='string'&&usage.model.trim()?usage.model.trim():undefined,
+        channelKey:typeof (firstRound?.vendorId||usage?.vendorId)==='string'?(firstRound?.vendorId||usage?.vendorId):undefined,
+        subscription:firstRound?.subscription===true||usage?.subscription===true,
         promptTokens,completionTokens,
         cachedTokens:promptTokens===undefined||cachedPicked===undefined?undefined:Math.min(promptTokens,cachedPicked),
         reasoningTokens,
@@ -89,4 +93,21 @@ export function tokenUsageParts(parts:TurnTokens|undefined):readonly {label:stri
     {label:'记忆与环境（估算）',value:memoryEnv},
     {label:'本轮输入（估算）',value:num(parts?.user)},
   ]
+}
+
+// 最近 N 条只扫每会话尾部（修42）：消息按时间追加，从尾往前凑够
+// 每源 N 条就停，不再全库扫描两遍。
+export function collectRecentTokenUsage(sources:readonly Source[],limit=RECENT_TOKEN_LIMIT):TokenUsageRecord[]{
+  const tails=sources.map(source=>{
+    const messages=source.messages
+    let taken=0
+    let start=messages.length
+    while(start>0&&taken<limit*4){
+      start--
+      const m=messages[start]
+      if(m?.role==='assistant'&&!m.taskRunId&&(m.usage||m.turnTokens))taken++
+    }
+    return {...source,messages:messages.slice(start)}
+  })
+  return collectTokenUsage(tails).slice(0,limit)
 }

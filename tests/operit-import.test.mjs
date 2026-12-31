@@ -1,10 +1,9 @@
 import {strict as assert} from 'node:assert'
 import {test} from 'node:test'
-import {IDBFactory} from 'fake-indexeddb'
 import {appendOperitChats, importOperitMemories, operitDialogueText, parseOperitExport, protectOperitChats} from '../src/operitImport.mjs'
-import {openMemoryDatabase, memoryTransaction} from '../src/memoryDatabase.mjs'
+import {readCoreState} from '../src/memoryCoreStore.mjs'
+const memStorage=()=>{const m=new Map();return{getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),key:i=>[...m.keys()][i]??null,get length(){return m.size}}}
 import {isPrivateMemory} from '../src/memoryPrivacy.mjs'
-import {hasUnresolvedMemoryWork} from '../src/memoryWorkState.mjs'
 
 const time = 1796677200000
 const chat = (chats, version=2) => JSON.stringify({archiveType:'operit_chat_archive', formatVersion:version, exportedAt:time, chats})
@@ -52,7 +51,7 @@ test('chat imports append only, dedupe by per-assistant source ID and never over
   assert.equal(appendOperitChats(result.conversations,'b',input).added,2)
 })
 
-test('memory import preserves dates and tags, is assistant-scoped, active after confirmation and never overwrites',async () => {
+test('memory import 写 core：保日期/L3、按助手隔离、重导不翻倍不覆盖',() => {
   const parsed = parseOperitExport(memory([
     item('one','标题','旧内容',{tagNames:['待跟进','L3_intimate'],folderPath:'/手稿',embedding:[0,1],source:'ai_created'}),
     item('two','链接','file',{contentType:'application/blob'}),
@@ -61,23 +60,16 @@ test('memory import preserves dates and tags, is assistant-scoped, active after 
   assert.equal(parsed.kind,'memories')
   assert.equal(parsed.links,1)
   assert.equal(parsed.skip,2)
-  const db = await openMemoryDatabase(new IDBFactory())
-  assert.deepEqual(await importOperitMemories('a',parsed.memories,db),{added:1,skipped:0})
-  assert.deepEqual(await importOperitMemories('a',[{...parsed.memories[0],content:'禁止覆盖'}],db),{added:0,skipped:1})
-  assert.deepEqual(await importOperitMemories('a',[{...parsed.memories[0],id:'same-content'}],db),{added:0,skipped:1})
-  assert.deepEqual(await memoryTransaction('b',undefined,db),[])
-  assert.deepEqual(await importOperitMemories('b',parsed.memories,db),{added:1,skipped:0})
-  const [stored] = await memoryTransaction('a',undefined,db)
-  assert.equal(stored.content,'旧内容')
-  assert.equal(stored.assistantId,'a')
-  assert.equal(stored.category,'/手稿')
-  assert.equal(stored.lifecycle,'active')
+  const storage=memStorage()
+  assert.deepEqual(importOperitMemories('a',parsed.memories,storage),{added:1,skipped:0})
+  assert.deepEqual(importOperitMemories('a',[{...parsed.memories[0],content:'禁止覆盖'}],storage),{added:0,skipped:1})
+  assert.equal(readCoreState('b',storage).records.length,0)
+  assert.deepEqual(importOperitMemories('b',parsed.memories,storage),{added:1,skipped:0})
+  const [stored] = readCoreState('a',storage).records
+  assert.match(stored.text,/旧内容/)
+  assert.equal(stored.level,'L3')
+  assert.equal(stored.state,'current')
   assert.equal(stored.createdAt,new Date(time).toISOString())
-  assert.equal(stored.updatedAt,new Date(time+4000).toISOString())
-  assert.equal(stored.embedding,undefined)
-  assert.ok(isPrivateMemory(stored))
-  assert.ok(hasUnresolvedMemoryWork(stored))
-  db.close()
 })
 
 test('rejects unsupported archives, snapshots, model config and corrupt JSON',()=>{
@@ -126,34 +118,13 @@ test('Operit 早期 text 字段视为普通文本',()=>{
   assert.equal(result.skip,0)
 })
 
-test('reimport enables the exact legacy Operit candidate without reviving rejected or retired records',async()=>{
-  const parsed=parseOperitExport(memory([
-    item('legacy-pending','旧候选','这是应该直接生效的旧条目',{tagNames:['L3_intimate']}),
-    item('retired','退役','这条已经被纠错'),
-    item('rejected','拒绝','这条确认不要'),
-    item('mismatch','不重写','导出的值不同'),
-  ]))
-  const [legacy,retired,rejected,mismatch]=parsed.memories
-  const db=await openMemoryDatabase(new IDBFactory())
-  try{
-    await importOperitMemories('a',parsed.memories,db)
-    await memoryTransaction('a',(rows,store)=>{
-      for(const row of rows)store.put({...row,lifecycle:row.id===rejected.id?'rejected':'candidate',
-        ...(row.id===retired.id?{factState:'retracted'}:{}),
-        ...(row.id===mismatch.id?{content:'后来本机改过的版本'}:{})})
-    },db)
-    assert.deepEqual(await importOperitMemories('a',parsed.memories,db),{added:0,activated:1,skipped:3})
-    const rows=await memoryTransaction('a',undefined,db)
-    const get=id=>rows.find(row=>row.id===id)
-    assert.equal(get(legacy.id).lifecycle,'active')
-    assert.equal(get(legacy.id).occurredAt,legacy.occurredAt)
-    assert.ok(isPrivateMemory(get(legacy.id)))
-    assert.equal(get(retired.id).factState,'retracted')
-    assert.equal(get(retired.id).lifecycle,'candidate')
-    assert.equal(get(rejected.id).lifecycle,'rejected')
-    assert.equal(get(mismatch.id).content,'后来本机改过的版本')
-    assert.equal(get(mismatch.id).lifecycle,'candidate')
-    assert.deepEqual(await memoryTransaction('b',undefined,db),[])
-    assert.deepEqual(await importOperitMemories('a',parsed.memories,db),{added:0,skipped:4})
-  }finally{db.close()}
+test('reimport 不复活已销毁/已拒绝的 Operit 条目',()=>{
+  const parsed=parseOperitExport(memory([item('gone','已销毁','这条销毁过')]))
+  const storage=memStorage()
+  importOperitMemories('a',parsed.memories,storage)
+  const state=readCoreState('a',storage)
+  state.records=[];state.tombstones=[{legacyId:parsed.memories[0].id,prints:[]}]
+  storage.setItem('ai-home.memoryCore.a',JSON.stringify(state))
+  assert.deepEqual(importOperitMemories('a',parsed.memories,storage),{added:0,skipped:1})
+  assert.equal(readCoreState('a',storage).records.length,0)
 })

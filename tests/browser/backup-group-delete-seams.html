@@ -1,0 +1,73 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {openGroup} from './openSettings.js'
+import {localHandle} from '/src/localBackend.mjs'
+import {saveLargeChats,saveGroupChat,currentGroupChat} from '/src/largeChatStore.mjs'
+import {saveCircleQueue,loadCircleQueue} from '/src/circleQueue.mjs'
+import {buildBackupPayload} from '/src/backupService.mjs'
+
+const A='assistant-yanweixi',B='assistant-yanshuo'
+const people=[{id:A,name:'助手甲'},{id:B,name:'助手乙'}],groupKey=JSON.stringify([A,B].sort())
+const q=s=>document.querySelector(s),wait=t=>new Promise(r=>setTimeout(r,t))
+const check=(ok,msg)=>{if(!ok)throw Error(msg)}
+const until=async(fn,msg)=>{for(let i=0;i<250;i++){const value=await fn();if(value)return value;await wait(25)}throw Error(msg+' '+(q('.qj-circle-chat-error')?.textContent||''))}
+const root=createRoot(q('#app'))
+const originalPut=IDBObjectStore.prototype.put
+const path=id=>'/api/attachments/'+id
+const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv9sAAAAASUVORK5CYII='
+const upload=async()=>{
+ const r=await localHandle('/api/attachments',{method:'POST',body:JSON.stringify({name:'图.png',mime:'image/png',data:png})})
+ check(r.status===201,'附件真实落盘失败')
+ return (await r.json()).id
+}
+const deleteViaMenu=async id=>{
+ const row=await until(()=>q('[data-message-id="'+id+'"]'),'未找到群聊消息 '+id)
+ row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+ ;(await until(()=>q('.qj-circle-chat .qj-bubble-menu [aria-label="删除"]'),'真实删除菜单未出现')).click()
+ const confirm=await until(()=>[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent.trim()==='删除'),'缺少删除二次确认')
+ confirm.click()
+}
+try{
+ localStorage.setItem('ai-home.assistants',JSON.stringify(people))
+ const shared=await upload(),exclusive=await upload(),orphan=await upload()
+ const at=new Date().toISOString()
+ await saveLargeChats({[A]:[{id:'chat-private',title:'共享引用',messages:[{id:'priv1',role:'user',content:'私聊图',attachments:[{type:'image/png',name:'旧网址图',preview:path(shared)}]}],updatedAt:at}]},{[A]:'chat-private'})
+ await saveGroupChat({id:'circle:'+groupKey,legacyGroupKey:groupKey,memberIds:[A,B],messages:[
+  {id:'shared-row',authorId:null,authorName:'顾惟',at,text:'群聊共享图',imageId:shared},
+  {id:'exclusive-row',authorId:null,authorName:'顾惟',at,text:'群聊独占图',attachments:[{type:'image/png',name:'独占图',size:20,assetId:exclusive}]},
+ ]})
+ saveCircleQueue(localStorage,groupKey,[{id:'queue-1',userMessageId:'exclusive-row',targetIds:[A],status:'needs_review',createdAt:Date.now()}])
+ root.render(React.createElement(App))
+ await openGroup()
+ await until(()=>q('[data-message-id="exclusive-row"]'),'群聊未读取真实持久数据')
+ let injected=0
+ IDBObjectStore.prototype.put=function(value,key){
+  if(typeof key==='string'&&key.startsWith('group.')&&value?.format==='qijian-chat-chunks-v3'&&value.streams[0]?.length===1){
+   injected++;throw Error('synthetic write failure')
+  }
+  return originalPut.apply(this,arguments)
+ }
+ await deleteViaMenu('exclusive-row')
+ await until(()=>injected>0&&q('.qj-circle-chat-error')?.textContent.includes('未能保存')&&q('[data-message-id="exclusive-row"]'),'写失败后消息没有恢复到原画面')
+ check(currentGroupChat().messages.some(m=>m.id==='exclusive-row'),'写失败却删除了原消息')
+ check(loadCircleQueue(localStorage,groupKey).some(j=>j.id==='queue-1'),'写失败提前撤掉任务')
+ check((await localHandle(path(exclusive))).status===200,'写失败提前删了字节')
+ IDBObjectStore.prototype.put=originalPut
+ await deleteViaMenu('exclusive-row')
+ await until(async()=>!currentGroupChat().messages.some(m=>m.id==='exclusive-row')&&(await localHandle(path(exclusive))).status===404,'成功删除未同步落盘和清理字节')
+ check(!loadCircleQueue(localStorage,groupKey).some(j=>j.id==='queue-1'),'成功删除仍有孤儿任务')
+ await deleteViaMenu('shared-row')
+ await until(()=>!currentGroupChat().messages.some(m=>m.id==='shared-row'),'共享群聊消息没有删掉')
+ await wait(160)
+ check((await localHandle(path(shared))).status===200,'删群聊图把私聊仍在引用的旧 URL 弄坏了')
+ check((await localHandle(path(orphan))).status===200,'未明确删除的历史孤儿被清理')
+ const backup=await buildBackupPayload('full',[A,B],{localMode:true})
+ check(JSON.stringify(backup.data.indexed.attachments.map(row=>row.id))===JSON.stringify([shared]),'瘦包应只备仍有聊天引用的图，不备历史孤儿')
+ q('#result').textContent='PASS group delete failure/queue rollback; successful cleanup; shared ref retained; scoped backup'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{IDBObjectStore.prototype.put=originalPut;root.unmount()}
+</script></body></html>

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { setCheckpoint, peekCheckpoint, ackCheckpoint, failCheckpoint, sentinelEvent, readLife, ideaDue, recordProactiveSent } from '../src/autonomyLife.mjs'
+import { peekCheckpoint, ackCheckpoint, failCheckpoint, sentinelEvent, readLife, ideaDue, recordProactiveSent, setAlarmPaused, LIFE_STORAGE_PREFIX } from '../src/autonomyLife.mjs'
 import { circleMentionFollowUps } from '../src/circleReplyModes.mjs'
 import { subscriptionNeedsRefresh, refreshSubscriptionToken } from '../src/subscriptionRefresh.mjs'
 import { saveThemePacks } from '../src/themePack.mjs'
@@ -10,7 +10,7 @@ const mem = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null
 
 test('闹钟检查点失败不丢失，成功才确认', () => {
   const s = mem(), now = 1_000_000
-  setCheckpoint('a', { wakeInMinutes: 1, reason: '查岗' }, now, s)
+  s.setItem(LIFE_STORAGE_PREFIX+'a', JSON.stringify({ ...readLife('a', s), checkpoint: { goal: '查岗', state: '', stopCondition: '', wakeAt: now + 60_000, reason: '查岗', setAt: now, pausedMs: 0, failures: 0 } }))
   const due = peekCheckpoint('a', now + 61_000, s)
   assert.ok(due)
   const retried = failCheckpoint('a', due, now + 61_000, s)
@@ -66,17 +66,16 @@ test('后台底座原生件齐全', () => {
   assert.ok(store.includes('setExactAndAllowWhileIdle'))
 })
 
-test('哨兵到期推进不反复唤醒；面板取消哨兵真停', async () => {
-  const { cancelAlarm, listAlarms, setSentinelCheck } = await import('../src/autonomyLife.mjs')
+test('哨兵到期推进不反复唤醒；面板暂停哨兵真停、恢复继续', () => {
   const s = mem(), t0 = 2_000_000
   sentinelEvent('a', { type: 'goodnight' }, t0, s)
   const dueAt = readLife('a', s).sentinel.nextCheckAt
   sentinelEvent('a', { type: 'check-due' }, dueAt + 1000, s)
   assert.ok(readLife('a', s).sentinel.nextCheckAt > dueAt + 1000)
-  assert.equal(cancelAlarm('a', 'sentinel', 'sentinel', s), true)
+  assert.equal(setAlarmPaused('a', 'sentinel', 'sentinel', true, dueAt + 2000, s), true)
   assert.equal(readLife('a', s).sentinel.state, 'daily')
-  assert.equal(listAlarms('a', t0, s).some(r => r.kind === 'sentinel'), false)
-  setSentinelCheck('a', 5, t0, s)
+  assert.equal(readLife('a', s).sentinel.nextCheckAt, 0)
+  assert.equal(setAlarmPaused('a', 'sentinel', 'sentinel', false, dueAt + 3000, s), true)
   assert.equal(readLife('a', s).sentinel.state, 'watching')
 })
 
@@ -92,10 +91,15 @@ test('锁屏唤醒兜底：FGS 被拒不崩、进程已死通知留驻、过期 
   assert.ok(store.includes('remove("nextAt")'), '无未来条目清过期 nextAt')
 })
 
-test('后台唤醒不拉界面：服务只通知+轻推 JS，到期任务后台静默跑', () => {
+test('后台唤醒不抢屏：页面在只轻推 JS；被杀且保活开才无头拉起立刻退后台', () => {
   const service = readFileSync(new URL('../android/app/src/main/java/com/sulzhu/aihome/AutonomyWakeService.java', import.meta.url), 'utf8')
   assert.ok(!/startActivity\(open\)/.test(service), '唤醒服务不得 startActivity 拉前台')
-  assert.ok(service.includes('nudgeAutonomyWake'))
+  assert.ok(service.includes('beginAutonomyWake'))
+  // 无头拉起双闸：页面不在 + 保活两道闸都开；拉起带 headless 标记
+  assert.ok(service.includes('!pagePresent && KeepAliveStore.desired(this)'))
+  assert.ok(service.includes('autonomyWakeHeadless'))
+  const main = readFileSync(new URL('../android/app/src/main/java/com/sulzhu/aihome/MainActivity.java', import.meta.url), 'utf8')
+  assert.ok(main.includes('moveTaskToBack(true)'), '无头拉起立刻退后台不抢屏')
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
   assert.ok(app.includes('qijian-autonomy-wake'))
   assert.ok(app.includes('backgroundLifeWakeRef'))

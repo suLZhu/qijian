@@ -2,7 +2,7 @@
 // 单独一个 localStorage key，整包都不进云端快照（线路里可能有内联 API Key）。
 // 所有变更都是纯函数，App.tsx 只需要持有一个 state 和一次持久化。
 
-import { logicalModelId, normalizeRoutes, blankRoute, setPrimaryRoute, ROUTES_STORAGE_KEY, MAX_ROUTES_PER_MODEL } from './modelRoutes.mjs'
+import { logicalModelId, normalizeRoutes, ROUTES_STORAGE_KEY, buildAggregatePlan, aggregateNodeIssues } from './modelRoutes.mjs'
 
 const str = (v) => String(v ?? '').trim()
 const cleanMap = (raw) => {
@@ -82,52 +82,6 @@ export function setFixedRoute(state, person, routeId) {
   return { ...s, fixed,aggregate,direct }
 }
 
-export function addRoute(state, logicalId, patch = {}, id = '') {
-  const s = normalizeRouteState(state)
-  const key = str(logicalId)
-  if (!key) return s
-  const existing = s.routes.filter((r) => r.logicalId === key)
-  if (existing.length >= MAX_ROUTES_PER_MODEL) return s
-  const route = blankRoute(key, {
-    ...patch,
-    // 第一条线路自动成为主线路，用户之后再手动改。
-    primary: existing.length === 0,
-    createdAt: str(patch.createdAt) || new Date().toISOString(),
-  }, id)
-  return { ...s, routes: [...s.routes, route] }
-}
-
-export function updateRoute(state, routeId, patch) {
-  const s = normalizeRouteState(state)
-  return { ...s, routes: normalizeRoutes(s.routes.map((r) => r.id === routeId ? { ...r, ...patch } : r)) }
-}
-
-export function removeRoute(state, routeId) {
-  const s = normalizeRouteState(state)
-  const routes = s.routes.filter((r) => r.id !== routeId)
-  // 删掉主线路时把同模型的下一条顶上来，避免出现「没有主线路」的悬空状态。
-  const removed = s.routes.find((r) => r.id === routeId)
-  if (removed?.primary) {
-    const next = routes.find((r) => r.logicalId === removed.logicalId)
-    if (next) return { ...s, routes: setPrimaryRoute(routes, removed.logicalId, next.id) }
-  }
-  return { ...s, routes }
-}
-
-export function primaryRoute(state, logicalId, routeId) {
-  const s = normalizeRouteState(state)
-  return { ...s, routes: setPrimaryRoute(s.routes, logicalId, routeId) }
-}
-
-// 导出 / 诊断用：绝不带出内联 Key。
-export function exportRouteState(state) {
-  const s = normalizeRouteState(state)
-  return {
-    ...s,
-    routes: s.routes.map((r) => { const c = { ...r }; delete c.apiKey; return c }),
-  }
-}
-
 export { ROUTES_STORAGE_KEY }
 
 // Named aggregate lines are opt-in, scoped to a selected logical model, and
@@ -191,3 +145,207 @@ export function selectDirectModel(state,person){
   return key?{...s,direct:{...s.direct,[key]:'1'}}:s
 }
 export function isDirectModel(state,person){return normalizeRouteState(state).direct[str(person)]==='1'}
+
+// 存量「单模型多线路」迁进聚合（删1 + 复扫 P1-1/2）：
+// - 聚合已满 12 个时整组不迁、旧线路原样保留、明说未迁原因，
+//   助手绑定不动，不报假成功、不把新聚合塞进去被上限截掉。
+// - 线路带 vendorId 又带内联 Key/独立地址：内联 Key 落进供应商
+//   （已有同值 Key 就引用它），地址与供应商不同就另建一家承接
+//   这条线路的供应商（隐藏/用途/停用照抄原家），配置不丢。
+// - 隐藏、功能专用、模型隐藏/未勾选都是顾惟亲手设的，迁移绝不
+//   偷改：节点照迁，迁完用不了的在 issues 里明说哪家什么原因，
+//   助手切到聚合后发送也会明说，不悄悄切到别处烧钱。
+// - 停用的线路迁成停用节点，不悄悄启用。模型目录里根本没有的
+//   手填模型补一条勾选目录（没有既有选择可偷改）。
+// 返回 unmigrated（保留原线路的组+原因）与 issues（已迁但暂时
+// 用不了的节点+原因），调用方必须明示给顾惟。
+const normEndpoint = (value) => String(value || '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '')
+function routeEndpointOf(route) {
+  const base = String(route.baseUrl || '').trim()
+  if (base) return { endpoint: normEndpoint(base), apiPath: route.apiPath || '' }
+  const chat = String(route.chatUrl || '').trim()
+  if (!chat) return { endpoint: '', apiPath: route.apiPath || '' }
+  try {
+    const url = new URL(chat)
+    if (/\/chat\/completions$/i.test(url.pathname))
+      return { endpoint: url.origin + url.pathname.replace(/\/chat\/completions$/i, ''), apiPath: route.apiPath || '' }
+    return { endpoint: url.origin, apiPath: route.apiPath || url.pathname }
+  } catch { return { endpoint: normEndpoint(chat), apiPath: route.apiPath || '' } }
+}
+export function migrateLegacyRoutes(state, vendors, makeId, subscriptions = []) {
+  const s = normalizeRouteState(state)
+  const inputVendors = Array.isArray(vendors) ? vendors : []
+  if (!s.routes.length) return { state: s, vendors: inputVendors, migrated: 0, groups: [], unmigrated: [], issues: [] }
+  const idOf = typeof makeId === 'function' ? makeId : () => Math.random().toString(36).slice(2, 10)
+  let nextVendors = [...inputVendors]
+  let vendorsChanged = false
+  const byLogical = new Map()
+  for (const route of s.routes) {
+    if (!byLogical.has(route.logicalId)) byLogical.set(route.logicalId, [])
+    byLogical.get(route.logicalId).push(route)
+  }
+  const aggregates = [...s.aggregates]
+  const migratedIds = new Set()
+  const groups = []
+  const unmigrated = []
+  const issues = []
+  const usedNames = new Set(aggregates.map(g => g.name.toLowerCase()))
+  const putVendor = (vendor) => {
+    const at = nextVendors.findIndex(v => v.id === vendor.id)
+    if (at >= 0) nextVendors[at] = vendor; else nextVendors.push(vendor)
+    vendorsChanged = true
+    return vendor
+  }
+  // 模型目录补齐：已有条目原样保留（隐藏/未勾选不偷改），
+  // 没有条目才补一条勾选的。返回可能更新过的 vendor。
+  const ensureModelEntry = (vendor, model) => {
+    if ((vendor.models || []).some(m => m.id === model)) return vendor
+    return putVendor({ ...vendor, models: [...(vendor.models || []),
+      { id: model, name: model, selected: true, source: '', hidden: false }] })
+  }
+  for (const [logicalId, routes] of byLogical) {
+    const ordered = routes.map((r, i) => ({ r, i }))
+      .sort((a, b) => Number(b.r.primary) - Number(a.r.primary) || a.r.priority - b.r.priority || a.i - b.i)
+      .map(x => x.r)
+    if (aggregates.length >= MAX_AGGREGATE_GROUPS) {
+      unmigrated.push({ logicalId, routeIds: ordered.map(r => r.id),
+        reason: '聚合线路已满 ' + MAX_AGGREGATE_GROUPS + ' 个，这组旧线路没迁、原样保留，删掉一个聚合后下次打开会自动再迁' })
+      continue
+    }
+    const nodes = []
+    const skipped = []
+    for (const route of ordered) {
+      if (nodes.length >= MAX_AGGREGATE_NODES) { skipped.push(route); continue }
+      const { endpoint, apiPath } = routeEndpointOf(route)
+      const byId = nextVendors.find(v => v.id === route.vendorId)
+      const byKey = nextVendors.find(v => route.keyId && v.keys?.some(k => k.id === route.keyId))
+      // 无引用线路内联 Key 与现存供应商同值（P1-10）：它就是那家
+      // 的线路，迁移按那家承接——隐藏/功能专用/停用照抄，不另建
+      // 一家可见供应商把顾惟的隐藏选择偷改掉，内联凭据不丢。
+      const byInlineKey = !route.vendorId && !route.keyId && String(route.apiKey || '').trim()
+        ? nextVendors.find(v => v.keys?.some(k => String(k?.value || '').trim() === String(route.apiKey).trim()))
+        : undefined
+      if ((route.vendorId && !byId) || (route.keyId && !byKey)) {
+        skipped.push(route)
+        unmigrated.push({ logicalId, routeIds: [route.id],
+          reason: '线路「' + route.label + '」引用的供应商或 Key 已不存在，保留原配置但禁止发送' })
+        continue
+      }
+      let vendor = byId || byKey || byInlineKey
+      // 线路自带的 Key 值：内联的，或 keyId 指向别家的那把。
+      const carriedKeyValue = String(route.apiKey || '').trim()
+        || (byKey && byId && byKey.id !== byId.id
+          ? String(byKey.keys.find(k => k.id === route.keyId)?.value || '') : '')
+      const endpointDiffers = !!vendor && !!endpoint && /^https?:\/\//i.test(endpoint)
+        && normEndpoint(endpoint) !== normEndpoint(vendor.endpoint)
+      const apiPathDiffers = !!vendor && !!apiPath
+        && String(apiPath).replace(/^\//, '') !== String(vendor.apiPath || '').replace(/^\//, '')
+      if (vendor && (endpointDiffers || apiPathDiffers)
+          && (vendor.subscription || vendor.subscriptionChannel || vendor.subscriptionAccountId)) {
+        skipped.push(route)
+        unmigrated.push({ logicalId, routeIds: [route.id],
+          reason: '线路「' + route.label + '」的地址与订阅供应商不一致，没迁、原样保留' })
+        continue
+      }
+      let nodeKeyId = ''
+      if (!vendor || endpointDiffers || apiPathDiffers) {
+        // 独立地址/内联 Key 落成一家供应商承接；原家存在时隐藏/
+        // 用途/停用照抄，不借迁移偷改。Key 只在本机，不外发。
+        const targetEndpoint = normEndpoint(endpoint || vendor?.endpoint || '')
+        if (!/^https?:\/\//i.test(targetEndpoint)) { skipped.push(route); continue }
+        const copiedKeys = []
+        if (carriedKeyValue) {
+          copiedKeys.push({ id: 'key-' + idOf(), label: '旧线路 Key', value: carriedKeyValue, role: 'primary' })
+        } else if (vendor) {
+          for (const k of vendor.keys || []) {
+            if (!k.value) continue
+            const copy = { id: 'key-' + idOf(), label: k.label || 'Key', value: k.value, role: k.role || 'backup' }
+            copiedKeys.push(copy)
+            if (route.keyId && k.id === route.keyId) nodeKeyId = copy.id
+          }
+        }
+        if (carriedKeyValue) nodeKeyId = copiedKeys[0].id
+        const entry = vendor ? (vendor.models || []).find(m => m.id === route.model) : null
+        vendor = putVendor({
+          id: 'custom-' + idOf(),
+          name: route.label || (vendor ? vendor.name + ' · 旧线路' : '旧线路供应商'),
+          endpoint: targetEndpoint,
+          apiPath: apiPath || '', modelsPath: vendor?.modelsPath || '', builtin: false,
+          enabled: vendor ? vendor.enabled !== false : true,
+          hidden: vendor?.hidden === true,
+          usage: vendor?.usage === 'function' ? 'function' : 'chat',
+          group: vendor?.group || '', avatar: vendor?.avatar || '',
+          providerType: vendor?.providerType || 'openai',
+          apiProtocol: vendor?.apiProtocol || 'openai',
+          responseApi: vendor?.responseApi === true, promptCacheKey: vendor?.promptCacheKey === true,
+          keys: copiedKeys,
+          models: entry ? [{ ...entry }] : [],
+          modelOverrides: vendor?.modelOverrides?.[route.model]
+            ? { [route.model]: vendor.modelOverrides[route.model] } : {},
+        })
+      } else {
+        // 引用现有供应商：内联/外来 Key 落进这家，不丢；节点指它。
+        if (carriedKeyValue) {
+          const existing = (vendor.keys || []).find(k => k.value === carriedKeyValue)
+          if (existing) nodeKeyId = existing.id
+          else {
+            const added = { id: 'key-' + idOf(), label: '旧线路 Key', value: carriedKeyValue, role: 'backup' }
+            vendor = putVendor({ ...vendor, keys: [...(vendor.keys || []), added] })
+            nodeKeyId = added.id
+          }
+        } else if (route.keyId && vendor.keys?.some(k => k.id === route.keyId)) {
+          nodeKeyId = route.keyId
+        }
+      }
+      vendor = ensureModelEntry(vendor, route.model)
+      migratedIds.add(route.id)
+      nodes.push({
+        id: 'node-' + idOf(), vendorId: vendor.id, keyId: nodeKeyId,
+        enabled: route.enabled !== false,
+        models: { [AGGREGATE_CHAIN_TARGET]: route.model },
+      })
+    }
+    if (skipped.length) {
+      const overflow = skipped.filter(r => !unmigrated.some(u => u.routeIds.includes(r.id)))
+      if (overflow.length) unmigrated.push({ logicalId, routeIds: overflow.map(r => r.id),
+        reason: nodes.length >= MAX_AGGREGATE_NODES
+          ? '聚合节点已满 ' + MAX_AGGREGATE_NODES + ' 个，多出的旧线路没迁、原样保留'
+          : '地址无效，这条旧线路没迁、原样保留' })
+    }
+    if (!nodes.length) continue
+    let name = '旧线路 · ' + logicalId
+    let suffix = 2
+    while (usedNames.has(name.toLowerCase())) name = '旧线路 · ' + logicalId + ' ' + suffix++
+    usedNames.add(name.toLowerCase())
+    const group = { id: 'agg-' + idOf(), name, chain: true, logicalIds: [AGGREGATE_CHAIN_TARGET], nodes, cooldownMs: DEFAULT_ROUTE_COOLDOWN_MS }
+    aggregates.push(group)
+    groups.push({ logicalId, group })
+    // 迁完能不能用当场验：不能用的明说原因（隐藏/功能专用/未勾选
+    // 都不偷改），助手切过去后发送也会明说同一原因。
+    if (!buildAggregatePlan(group, AGGREGATE_CHAIN_TARGET, nextVendors, subscriptions).length) {
+      const reasons = aggregateNodeIssues(group, AGGREGATE_CHAIN_TARGET, nextVendors, subscriptions)
+        .map(row => row.label + '：' + row.reason)
+      issues.push({ logicalId, groupName: name, reasons })
+    }
+  }
+  const kept = s.routes.filter(route => !migratedIds.has(route.id))
+  const active = { ...s.active }, aggregate = { ...s.aggregate }, fixed = { ...s.fixed }, direct = { ...s.direct }
+  for (const [person, logicalId] of Object.entries(active)) {
+    const hit = groups.find(g => g.logicalId === logicalId)
+    if (!hit || direct[person] === '1' || aggregate[person]) continue
+    active[person] = AGGREGATE_CHAIN_TARGET
+    aggregate[person] = hit.group.id
+    delete fixed[person]
+  }
+  for (const person of Object.keys(fixed)) {
+    if (!kept.some(r => r.id === fixed[person])) delete fixed[person]
+  }
+  const nextState = normalizeRouteState({ ...s, aggregates, aggregate, active, fixed, direct, routes: kept })
+  return {
+    state: nextState,
+    vendors: vendorsChanged ? nextVendors : inputVendors,
+    migrated: s.routes.length - kept.length,
+    groups: groups.map(g => g.group),
+    unmigrated, issues,
+  }
+}

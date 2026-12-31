@@ -6,7 +6,7 @@
 import { insertMigratedWorkflow, legacyWorkflowSourceId, workflowDailyNextAt, LIFE_WORKFLOW_CAPACITY } from './autonomyLife.mjs'
 import { WORKFLOW_STORAGE_KEY, WORKFLOW_EVENT } from './workflows.mjs'
 import { readHeavyLocal, writeHeavyLocal } from './idbStateStore.mjs'
-import { ordinaryRestoreWriteError } from './restoreWriteGate.mjs'
+import {centralSet,centralWriteError} from './centralWriteGate.mjs'
 
 export const WORKFLOW_RETIRED_NOTE = '旧版工作流数据保留，可一键转成现在的工作流卡。'
 
@@ -26,8 +26,7 @@ export function workflowInstruction(workflow) {
 const UNIT_MS = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 }
 const UNIT_LABEL = { minutes: '分钟', hours: '小时', days: '天' }
 
-// 迁移计划：daily→daily 工作流；interval/silence→once 工作流
-// （到点唤醒，做完助手自己用 life_workflow_update 定下一次）；
+// 迁移计划：daily→daily、interval→interval、silence→silence 一等触发；
 // manual/停用明确跳过不迁。sourceId 是唯一源 ID，重复迁移靠它幂等。
 export function planWorkflowMigration(workflows, now = Date.now()) {
   return (Array.isArray(workflows) ? workflows : []).map(w => {
@@ -49,13 +48,15 @@ export function planWorkflowMigration(workflows, now = Date.now()) {
         time: t.time, days: Array.isArray(t.days) ? t.days : [], nextWakeAt }
     }
     if (t.type === 'interval' && UNIT_MS[t.unit] && t.amount > 0)
-      return { ...base, kind: 'workflow', trigger: { type: 'once', time: '', days: [] },
+      return { ...base, kind: 'workflow',
+        trigger: { type: 'interval', time: '', days: [], intervalMinutes: Math.max(5, Math.round(t.amount * UNIT_MS[t.unit] / 60000)) },
         nextWakeAt: now + t.amount * UNIT_MS[t.unit],
-        reason: `旧工作流「${base.name}」已直迁为工作流；做完后用 life_workflow_update 给这条工作流定下一次（间隔约 ${t.amount} ${UNIT_LABEL[t.unit]}），或用 set_alarm 定一次性唤醒。` }
+        reason: `旧工作流「${base.name}」已直迁为间隔触发工作流（约 ${t.amount} ${UNIT_LABEL[t.unit]}一次）。` }
     if (t.type === 'silence' && t.hours > 0)
-      return { ...base, kind: 'workflow', trigger: { type: 'once', time: '', days: [] },
+      return { ...base, kind: 'workflow',
+        trigger: { type: 'silence', time: '', days: [], silenceMinutes: Math.max(5, Math.round(t.hours * 60)) },
         nextWakeAt: now + t.hours * UNIT_MS.hours,
-        reason: `旧工作流「${base.name}」已直迁为工作流；醒来先看他多久没说话，没必要就安静并定下一次。` }
+        reason: `旧工作流「${base.name}」已直迁为沉默触发工作流（用户 ${t.hours} 小时没说话后醒）。` }
     return { ...base, kind: 'skip-manual' }
   })
 }
@@ -71,7 +72,7 @@ function readOldRows(storage) {
 // 回读到 enabled:false 才算停用成功。失败返回 false 明示，
 // 调用方不许报已迁完（重复迁移会按 already 重试停用）。
 async function disableOldWorkflow(storage, workflowId, now) {
-  if (!storage || ordinaryRestoreWriteError(storage)) return false
+  if (!storage || centralWriteError(storage)) return false
   try {
     const heavy = storage === globalThis.localStorage
     const rows = readOldRows(storage)
@@ -79,7 +80,7 @@ async function disableOldWorkflow(storage, workflowId, now) {
     const next = rows.map(row => row && row.id === workflowId
       ? { ...row, enabled: false, migratedAt: now, migratedTo: 'life-workflow' } : row)
     if (heavy) await writeHeavyLocal(WORKFLOW_STORAGE_KEY, JSON.stringify(next), storage)
-    else storage.setItem(WORKFLOW_STORAGE_KEY, JSON.stringify(next))
+    else centralSet(storage,WORKFLOW_STORAGE_KEY, JSON.stringify(next))
     const confirmed = readOldRows(storage).find(row => row && row.id === workflowId)
     if (!confirmed || confirmed.enabled !== false) return false
     globalThis.window?.dispatchEvent(new CustomEvent(WORKFLOW_EVENT, { detail: { migrated: [workflowId] } }))
@@ -130,6 +131,3 @@ export async function migrateWorkflowsToLifeWorkflows(workflows, { now = Date.no
   return { plan, migrated, already, unmigrated,
     skipped: plan.filter(p => p.kind.startsWith('skip')) }
 }
-
-// 旧名保留兼容调用方，语义已是直迁 life.workflows，不再经闹钟中转。
-export const migrateWorkflowsToAlarms = migrateWorkflowsToLifeWorkflows

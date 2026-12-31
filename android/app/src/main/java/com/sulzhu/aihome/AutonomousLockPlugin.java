@@ -188,6 +188,7 @@ public class AutonomousLockPlugin extends Plugin {
             AutonomousAppLock.setPlayProfile(getContext(), call.getString("assistantId",""), call.getString("name",""),
                 call.getString("avatar",""), call.getString("face",""), call.getString("emotion",""));
             if (call.getData().has("playEnabled")) AutonomousAppLock.setPlayEnabled(getContext(), Boolean.TRUE.equals(call.getBoolean("playEnabled", false)));
+            if (call.getData().has("callName")) AutonomousAppLock.setCallName(getContext(), call.getString("callName",""));
             finish(call, supported(), 0L);
         });
     }

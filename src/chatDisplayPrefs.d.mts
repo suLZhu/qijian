@@ -13,10 +13,7 @@ export type ChatDisplayPrefs = {
   avatarShape: 'circle' | 'square'
   assistantAvatar: boolean
   userAvatar: boolean
-  assistantName: boolean
-  userName: boolean
   time: boolean
-  timePos: 'above' | 'below'
   token: boolean
   showReasoning: boolean
   autoTranslateReasoning: boolean

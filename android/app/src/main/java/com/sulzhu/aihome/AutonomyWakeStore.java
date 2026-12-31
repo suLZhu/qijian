@@ -129,6 +129,14 @@ final class AutonomyWakeStore {
     static synchronized boolean rearm(Context c) {
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return false;
+        // 总开关真关（原生闸写过且为关）闹钟全撤，条目保留待恢复，
+        // 开机/Worker 重排不许把关掉的唤醒挂回来。没写过（升级前
+        // 存量）不拿默认 false 当真关，照常重排。
+        if (KeepAliveStore.masterKnown(c) && !KeepAliveStore.masterOn(c)) {
+            am.cancel(pending(c));
+            prefs(c).edit().remove("nextAt").apply();
+            return false;
+        }
         long now = System.currentTimeMillis(), earliest = 0;
         try {
             JSONArray entries = new JSONArray(prefs(c).getString("entries", "[]"));
@@ -168,6 +176,13 @@ final class AutonomyWakeStore {
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         if (am != null) am.cancel(pending(c));
         prefs(c).edit().putString("entries", "[]").remove("nextAt").apply();
+    }
+
+    /** 只撤闹钟、保留条目：总开关关时用，恢复时 rearm/JS 重排挂回。 */
+    static synchronized void cancelAlarmOnly(Context c) {
+        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        if (am != null) am.cancel(pending(c));
+        prefs(c).edit().remove("nextAt").apply();
     }
 
     static long nextAt(Context c) { return prefs(c).getLong("nextAt", 0); }

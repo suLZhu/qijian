@@ -2,6 +2,8 @@
 // 聊天窗口只负责按名称分组勾选当前助手用哪个。纯函数、无 React 依赖，可直接单测。
 // 安全边界：vendors 里的 API Key 只存本机，不写进云端快照；勾选出来的模型清单
 // 会同步进 modelProfiles（随快照同步），因为它不含凭证。
+import { normalizeModelSpec } from './modelSpecs.mjs'
+import { normalizeBalanceConfig, isLoopbackEndpoint } from './relayMonitor.mjs'
 
 // 常见 OpenAI 兼容服务商。只预置「名称 + 接口地址」，模型一律由用户按自己填的
 // 网址实时拉取或手动添加，不再塞任何写死的默认模型（用户明确要求别出现别的默认模型）。
@@ -97,62 +99,6 @@ export function modelListUrl(vendor) {
   return joinEndpoint(base, suffix)
 }
 
-// 把 /models 返回的模型 ID 按「大厂 / 大系列」折叠：GPT、Claude、DeepSeek… 各自一组，
-// 不再把 sonnet/opus、R1/V3.2/V4 这种版本差异拆成一条一个类。
-// 纯函数，便于单测；组内保持上游返回顺序，组按固定系列顺序排列，未知系列统一进「其他」。
-// 大系列识别：只看名字里有没有品牌标记（CLAUDE / GPT / GEMINI…），
-// 前面粘的「反重力」「按次」这类前缀一律不参与判断；中文品牌名也认。
-// 太短、容易误伤的别名（yi / phi / o1-o9）单独加边界保护。
-import { normalizeModelSpec } from './modelSpecs.mjs'
-import { normalizeBalanceConfig, isLoopbackEndpoint } from './relayMonitor.mjs'
-
-const familyRule = (id, label, words) => ({ id, label, re: new RegExp(words) })
-const MODEL_FAMILIES = [
-  familyRule('gpt', 'GPT', 'gpt|chatgpt|codex|davinci|(?:^|[^a-z0-9])o[1-9](?![0-9])'),
-  familyRule('claude', 'Claude', 'claude|sonnet|opus|haiku'),
-  familyRule('deepseek', 'DeepSeek', 'deepseek|深度求索'),
-  familyRule('gemini', 'Gemini', 'gemini|gemma|palm'),
-  familyRule('grok', 'Grok', 'grok'),
-  familyRule('qwen', 'Qwen', 'qwen|qwq|tongyi|通义'),
-  familyRule('glm', 'GLM', 'glm|chatglm|zhipu|智谱'),
-  familyRule('kimi', 'Kimi', 'kimi|moonshot|月之暗面'),
-  familyRule('llama', 'Llama', 'llama'),
-  familyRule('mistral', 'Mistral', 'mistral|mixtral|codestral|pixtral|magistral'),
-  familyRule('doubao', '豆包', 'doubao|豆包'),
-  familyRule('ernie', '文心', 'ernie|文心'),
-  familyRule('hunyuan', '混元', 'hunyuan|混元'),
-  familyRule('yi', 'Yi', '(?:^|[^a-z])yi(?:[^a-z]|$)'),
-  familyRule('command', 'Command', 'command'),
-  familyRule('phi', 'Phi', '(?:^|[^a-z])phi(?:[^a-z]|$)'),
-  familyRule('nova', 'Nova', 'nova'),
-  familyRule('jamba', 'Jamba', 'jamba'),
-]
-const FAMILY_ORDER = new Map(MODEL_FAMILIES.map((f, i) => [f.id, i]))
-
-function familyOf(id) {
-  const lower = id.toLowerCase()
-  const known = MODEL_FAMILIES.find(f => f.re.test(lower))
-  if (known) return known
-  // 认不出大厂的（Aeon 3.0 / Agnes 2.5 / Big Pickle…）：按名字里的第一个词自成一组，
-  // 既不硬塞「其他」，也不会一条一个类。
-  const token = id.split(/[\s/_.-]+/).filter(Boolean)[0] || id
-  return { id: 'name:' + token.toLowerCase(), label: token.charAt(0).toUpperCase() + token.slice(1) }
-}
-
-export function groupModels(ids) {
-  const groups = new Map()
-  for (const raw of Array.isArray(ids) ? ids : []) {
-    const id = str(raw)
-    if (!id) continue
-    const family = familyOf(id)
-    if (!groups.has(family.id)) groups.set(family.id, { id: family.id, label: family.label, models: [] })
-    groups.get(family.id).models.push(id)
-  }
-  // 已知大厂按固定顺序在前；认不出的按名字分组，保持首次出现顺序排在后面。
-  const rank = (g) => FAMILY_ORDER.has(g.id) ? FAMILY_ORDER.get(g.id) : MODEL_FAMILIES.length + 1
-  return [...groups.values()].sort((a, b) => rank(a) - rank(b))
-}
-
 // 多 KEY 的角色：备用优先于主号（用户要「先用备用再用主号」）。
 // 旧数据没有 role 时按备注名推断，再按位置兜底：第一把主号、其余备用。
 function normalizeRole(raw, label, index) {
@@ -234,8 +180,12 @@ export function normalizeVendors(raw) {
   const seen = new Set()
   return input.filter(v => v && typeof v === 'object' && typeof v.id === 'string' && v.id && !seen.has(v.id) && seen.add(v.id)).map(v => {
     const preset = presets.get(v.id)
-    const providerType=normalizeProviderType(v.providerType)
-    const gateway=providerType==='antigravity'
+    // 协议只认 apiProtocol 一份（并14）：providerType/responseApi 都是
+    // 由它派生的兼容字段，存量三份打架时以 apiProtocol 为准；
+    // antigravity 是网关标记，单独保留。
+    const gateway=normalizeProviderType(v.providerType)==='antigravity'
+    const apiProtocol=gateway?'openai':['openai','responses','anthropic','gemini'].includes(v.apiProtocol)?v.apiProtocol:v.responseApi===true?'responses':'openai'
+    const providerType=gateway?'antigravity':apiProtocol==='anthropic'?'claude':apiProtocol==='gemini'?'google':'openai'
     const endpoint=typeof v.endpoint==='string'?str(v.endpoint):(preset?.endpoint||'')
     return {
       id: v.id,
@@ -245,7 +195,7 @@ export function normalizeVendors(raw) {
       builtin: !!preset, enabled: v.enabled !== false, hidden: v.hidden === true,
       usage: v.usage === 'function' ? 'function' : 'chat',
       group: str(v.group), avatar: str(v.avatar) || preset?.avatar || '',
-      providerType, apiProtocol: gateway?'openai': ['openai','responses','anthropic','gemini'].includes(v.apiProtocol) ? v.apiProtocol : v.responseApi === true ? 'responses' : 'openai', responseApi: !gateway && v.responseApi === true,
+      providerType, apiProtocol, responseApi: apiProtocol==='responses',
       promptCacheKey: v.promptCacheKey === true,
       subscription: !gateway&&!!v.subscription, subscriptionChannel: gateway?'':str(v.subscriptionChannel),
       subscriptionAccountId: gateway?'':str(v.subscriptionAccountId),
@@ -257,10 +207,59 @@ export function normalizeVendors(raw) {
   })
 }
 
-// Keep the catalog intact: this restriction is for chat discovery, not feature configuration.
+// 聊天可用口径全线一致（并9/10）：停用、功能专用、隐藏的供应商
+// 不进聊天选模型/模型池/聚合，发送侧也真拦；目录本身保留不删。
 export function vendorAllowsChat(vendor) {
-  return vendor?.enabled !== false && vendor?.usage !== 'function'
+  return vendor?.enabled !== false && vendor?.usage !== 'function' && vendor?.hidden !== true
 }
+// 功能侧（生图/语音/听觉/后台便宜模型）可用：功能专用可以，
+// 但停用和隐藏全线排除（拍板6：隐藏就是哪儿都不用）。
+export function vendorAllowsFunction(vendor) {
+  return !!vendor && vendor.enabled !== false && vendor.hidden !== true
+}
+// 某个模型在某家是否真可用：目录里有、已勾选、没隐藏。聚合取消
+// 勾选真拦（并11）与隐藏排除都走这一处；目录里根本没有 = 模型已
+// 被删，与取消勾选同口径真拦（复扫 P1-4，此前查不到当可用、删了
+// 照样发，和 aggregateNodeIssues 的口径打架）。
+export function vendorModelUsable(vendor, modelId) {
+  const models=Array.isArray(vendor?.models)?vendor.models:[]
+  const model=models.find(m=>m?.id===modelId)
+  if(!model) return false
+  return model.selected===true && model.hidden!==true
+}
+// 聊天发送侧阻断原因（复扫 P1-3）：存量 profile 指向功能专用/隐藏/
+// 停用供应商或隐藏/取消勾选/已删模型时，私聊/群聊/游戏/翻译/后台
+// 全查这一处，明说原因真拦，不照发。pausedSelection 是顾惟把模型
+// 移出可选目录但已绑助手继续用的既定口径，不拦。
+export function chatModelBlockReason(vendor, modelId) {
+  if (!vendor) return '模型所属供应商已被删除'
+  const name = '「' + (vendor.name || vendor.id) + '」'
+  if (vendor.hidden === true) return name + '已隐藏，不参与聊天'
+  if (vendor.enabled === false) return name + '已停用，不参与聊天'
+  if (vendor.usage === 'function') return name + '是功能专用，不参与聊天'
+  const model = (Array.isArray(vendor.models) ? vendor.models : []).find(m => m?.id === modelId)
+  if (!model) return '模型「' + modelId + '」已从' + name + '删除'
+  if (model.hidden === true) return '模型「' + modelId + '」已隐藏'
+  if (model.selected !== true && model.pausedSelection !== true) return '模型「' + modelId + '」已取消勾选'
+  return ''
+}
+// 开机校正模型池（复扫 P1-3）：存量 profile 里供应商还在、但已切
+// 功能专用/隐藏/停用，或模型已隐藏/取消勾选/被删的，移出池子，
+// 不让同步回来的旧 profile 继续照发。供应商整个不在本机（换机
+// 只恢复了快照、供应商还没配回来）时保留 profile 不丢配置，
+// 发送侧 chatModelBlockReason 会明说。手动预设原样保留。
+export function reconcileVendorProfiles(vendors, profiles) {
+  const list = Array.isArray(vendors) ? vendors : []
+  return (Array.isArray(profiles) ? profiles : []).filter(p => {
+    if (!p || typeof p.id !== 'string') return false
+    if (!p.id.startsWith('vendor:')) return true
+    const vendor = list.find(v => v?.id === p.vendorId)
+      || list.find(v => p.id.startsWith('vendor:' + v.id + ':'))
+    if (!vendor) return true
+    return !chatModelBlockReason(vendor, p.model)
+  })
+}
+export const KEY_ORDER_NOTE='多把 Key 按「备用先用、主号兜底」排队，失败自动换下一把；聊天/聚合/生图/语音/听觉/拉模型/试连通都是这个顺序。'
 
 export function vendorModelProfileId(vendorId, modelId) {
   return 'vendor:' + vendorId + ':' + modelId
@@ -274,15 +273,15 @@ export function syncVendorProfiles(vendors, profiles) {
   const previous = new Map(existing.filter(p => p && typeof p.id === 'string').map(p => [p.id, p]))
   const picked = []
   for (const v of Array.isArray(vendors) ? vendors : []) {
-    if (!v || v.enabled === false) continue
+    if (!vendorAllowsChat(v)) continue
     for (const m of Array.isArray(v.models) ? v.models : []) {
-      if (!m || !m.selected) continue
+      if (!m || !m.selected || m.hidden) continue
       const id = vendorModelProfileId(v.id, m.id)
       const old = previous.get(id)
       picked.push({
         ...(old || {}),
         id,
-        name: str(m.name) || m.id,
+        name: str(v.modelOverrides?.[m.id]?.displayName) || str(m.name) || m.id,
         endpoint: str(v.endpoint),
         model: m.id,
         vendor: str(v.name) || v.id,
@@ -299,7 +298,7 @@ export function syncVendorProfiles(vendors, profiles) {
 export function allVendorKeys(vendors) {
   const out = []
   for (const v of Array.isArray(vendors) ? vendors : []) {
-    if (!v || v.enabled === false) continue
+    if (!v || v.enabled === false || v.hidden === true) continue
     for (const k of orderedKeys(normalizeKeys(v.keys))) {
       const value=v.providerType==='antigravity'?normalizeAntigravityToken(k?.value):k?.value
       if (!k || !value) continue
@@ -307,13 +306,6 @@ export function allVendorKeys(vendors) {
     }
   }
   return out
-}
-
-// 聊天请求用哪个 Key：助手绑定了某个供应商 Key 就优先用它，否则回退旧的按助手 Key。
-export function resolveVendorKey(vendors, keyId) {
-  if (!keyId) return ''
-  const found = allVendorKeys(vendors).find((k) => k.id === keyId)
-  return found ? found.value : ''
 }
 
 // 一次请求的 Key 候选队列：默认「备用优先、主号兜底」，服务端按顺序自动换下一把。
@@ -375,7 +367,27 @@ export function readKeyCandidates(body) {
   return single ? [single] : []
 }
 
-// 自定义供应商 / 自定义模型的空白模板。
-export function blankVendor(name = '', endpoint = '') {
-  return { id: 'custom-' + Math.random().toString(36).slice(2, 10), name, endpoint, apiPath: '', modelsPath: '', builtin: false, enabled: true, usage: 'chat', group: '', avatar: '', providerType: 'openai', apiProtocol: 'openai', responseApi: false, promptCacheKey: false, keys: [], models: [], modelOverrides: {}, balance: normalizeBalanceConfig(null, true) }
+// 新增/详情保存同一套校验（修36）：名称、地址必填且是 http(s)，
+// 同名同地址不重复建；公网 http 带 Key 给警告（界面确认后才放行），
+// 没填 Key 也明示（可先建后填，但拉模型/聊天用不了）。
+export function validateVendorDraft({ name='', endpoint='', key='', vendors=[], excludeId='' }={}) {
+  const errors=[], warnings=[]
+  const cleanName=str(name), cleanEndpoint=str(endpoint).replace(/\/+$/,'')
+  if(!cleanName)errors.push('请填写供应商名称。')
+  let url=null
+  if(!cleanEndpoint)errors.push('请填写 API Base URL。')
+  else{
+    try{url=new URL(cleanEndpoint)}catch{errors.push('请输入以 http:// 或 https:// 开头的有效地址。')}
+    if(url&&!['http:','https:'].includes(url.protocol))errors.push('请输入以 http:// 或 https:// 开头的有效地址。')
+  }
+  const others=(Array.isArray(vendors)?vendors:[]).filter(v=>v&&v.id!==excludeId)
+  if(cleanName&&others.some(v=>str(v.name).toLowerCase()===cleanName.toLowerCase()
+    &&str(v.endpoint).replace(/\/+$/,'').toLowerCase()===cleanEndpoint.toLowerCase()))
+    errors.push('已经有一家同名同地址的供应商，不用重复添加。')
+  else if(cleanName&&others.some(v=>str(v.name).toLowerCase()===cleanName.toLowerCase()))
+    warnings.push('已有同名供应商，列表里会分不清是哪家。')
+  if(url&&url.protocol==='http:'&&str(key)&&!localGatewayHost(url.hostname))
+    warnings.push('这是公网 http 地址，API Key 会明文发出去。确认这家只能用 http 再继续。')
+  if(!str(key))warnings.push('还没填 API Key：可以先建，但拉模型和聊天要用得先填。')
+  return { errors, warnings, name:cleanName, endpoint:cleanEndpoint }
 }

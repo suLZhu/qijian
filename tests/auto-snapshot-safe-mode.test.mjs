@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { attachBackupManifest, verifyBackupManifest, canonicalJson } from '../src/backupManifest.mjs'
-import { snapshotTierFromName, readAutoSnapshotState } from '../src/autoSnapshot.mjs'
+import { snapshotTierFromName } from '../src/autoSnapshot.mjs'
+import { readBackupPlanState } from '../src/backupPlan.mjs'
 import { savePreRestoreBackup } from '../src/backupService.mjs'
 import { enterSafeMode, exitSafeMode, markBootOk, recordBootAttempt, recordCrash, lastCrash, safeModeState, loadErrorLog, recordError, clearErrorLog, formatErrorEntry, recordUserNotice } from '../src/safeMode.mjs'
 import { makeBackupEnvelope, parseBackup } from '../src/backups.mjs'
@@ -39,23 +40,29 @@ test('旧自动快照文件名与状态仍可解析（历史展示/旧开关）'
   assert.equal(snapshotTierFromName('栖间-自动快照-recent-2026-12-15-120000.json'), 'recent')
   assert.equal(snapshotTierFromName('栖间-整体-2026-12-15-120000.json'), '')
   const storage = memoryStorage({ 'qijian.autoSnapshot.v1': JSON.stringify({ enabled: false, last: { recent: 123 } }) })
-  assert.deepEqual(readAutoSnapshotState(storage), { enabled: false, last: { recent: 123 }, lastError: null })
+  assert.equal(readBackupPlanState(storage).enabled, false, '旧开关关着升级后仍关')
 })
 
 test('恢复前保险：写入读回校验，写失败抛错中止恢复', async () => {
-  const payload = await attachBackupManifest(makeBackupEnvelope('full', {}, {}))
+  const payload = await attachBackupManifest(makeBackupEnvelope('full', { 'ai-home.conversations': '{}' }, {}))
+  payload.data.slim = 1; payload.data.roster = { assistants: [] }; payload.data.albums = { rows: [], assets: [] }
+  payload.data.dreaming = {}; payload.data.emotionStates = {}; payload.data.indexed = { attachments: [] }
   const store = new Map()
   const name = await savePreRestoreBackup(['a'], {
     available: () => true,
     build: async () => payload,
+    list: () => [...store.keys()].map(name => ({ name, size: 1, modifiedAt: 1 })),
+    pool: { list: () => [], ensureNomedia: () => ({ ok: true }), save: () => ({ ok: true }), read: () => ({ ok: false }), remove: () => true },
     save: (n, content) => { store.set(n, content); return { ok: true, name: n } },
     read: n => ({ ok: true, content: store.get(n) }),
   })
   assert.match(name, /恢复前保险/)
-  assert.equal(parseBackup(store.get(name)).kind, 'full')
+  assert.match(store.get(name), /"slim":1/)
   await assert.rejects(() => savePreRestoreBackup(['a'], {
     available: () => true,
     build: async () => payload,
+    list: () => [],
+    pool: { list: () => [], ensureNomedia: () => ({ ok: true }), save: () => ({ ok: true }), read: () => ({ ok: false }), remove: () => true },
     save: () => ({ ok: false, error: '磁盘满' }),
     read: () => null,
   }), /已取消恢复/)
