@@ -3,7 +3,7 @@ import {FishRoundStatus} from './GameHouse'
 import {fishRoundToken,recordFishMessage} from './fishpond.mjs'
 import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
 import {circleConversationId,readCircleRows} from './circleHistory.mjs'
-import {currentGroupChat,largeChatGroupWarmupError,saveGroupChat,GROUP_CHAT_EVENT,frozenGroupCount,hasFrozenGroupMessage,readFrozenGroupPage} from './largeChatStore.mjs'
+import {currentGroupChat,groupChatHydrated,largeChatGroupWarmupError,saveGroupChat,GROUP_CHAT_EVENT,frozenGroupCount,hasFrozenGroupMessage,readFrozenGroupPage,warmupLargeChats} from './largeChatStore.mjs'
 import {messageVersionCount,messageVersionIndex,switchMessageVersion,withNewMessageVersion} from './messageVersions.mjs'
 import {MessageBubbleMenu,type BubbleMenuItem} from './MessageBubbleMenu'
 import {IconCopy,IconEdit,IconFile,IconList,IconQuote,IconRefresh,IconStar,IconStop,IconTrash} from './icons'
@@ -35,7 +35,7 @@ import {stickerAttachment} from './imageStickers'
 import {persistChatMedia,readChatAttachment} from './chatAttachment'
 import {circleAttachments,type CircleAttachment} from './circleAttachments.mjs'
 import {assetIdsOfMessages} from './attachmentRefs.mjs'
-import {loadCircleQueue,saveCircleQueue,enqueueCircleJob,recoverCircleQueue,takeCircleBatch,patchCircleJobs,removeCircleJobs,type CircleQueueJob} from './circleQueue.mjs'
+import {loadCircleQueue,saveCircleQueue,enqueueCircleJob,recoverCircleQueue,takeCircleBatch,patchCircleJobs,removeCircleJobs,persistCircleBatchForDispatch,type CircleQueueJob} from './circleQueue.mjs'
 import {CONTINUOUS_BATCH_MS} from './pendingSend.mjs'
 import {createStreamPainter} from './chatStream.mjs'
 import {MessageReasoning} from './MessageReasoning'
@@ -91,8 +91,8 @@ function chatTime(at:string){
   return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
 }
 
-export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=true,userAvatar,userName,reply,showToolCalls=true,showReasoning=true,showReasoningDuration=true,autoTranslateReasoning=false,onTranslateReasoning,streamOutput=true,chatOpen,jumpRequest,onJumpConsumed,onBack,onOpenSearch,onCloseSearch,transcribe,libraryStickerSources,worldbookStickerSources}:{
-  assistants:Member[];avatarFrameTheme?:AvatarFrameTheme;avatarFrameRound?:boolean;userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;showReasoning?:boolean;showReasoningDuration?:boolean;autoTranslateReasoning?:boolean;onTranslateReasoning?:(text:string)=>Promise<string>;streamOutput?:boolean;chatOpen:boolean;jumpRequest?:{id:string;nonce:number}|null;onJumpConsumed?:()=>void;onBack:()=>void;onOpenSearch?:()=>void;onCloseSearch?:()=>void
+export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=true,userAvatar,userName,reply,showToolCalls=true,showReasoning=true,showReasoningDuration=true,autoTranslateReasoning=false,onTranslateReasoning,streamOutput=true,chatOpen,queueReady=true,jumpRequest,onJumpConsumed,onBack,onOpenSearch,onCloseSearch,transcribe,libraryStickerSources,worldbookStickerSources}:{
+  assistants:Member[];avatarFrameTheme?:AvatarFrameTheme;avatarFrameRound?:boolean;userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;showReasoning?:boolean;showReasoningDuration?:boolean;autoTranslateReasoning?:boolean;onTranslateReasoning?:(text:string)=>Promise<string>;streamOutput?:boolean;chatOpen:boolean;queueReady?:boolean;jumpRequest?:{id:string;nonce:number}|null;onJumpConsumed?:()=>void;onBack:()=>void;onOpenSearch?:()=>void;onCloseSearch?:()=>void
   libraryStickerSources?:ReadonlySet<string>;worldbookStickerSources?:ReadonlyMap<string,ReadonlySet<string>>
   transcribe?:(file:File,signal:AbortSignal)=>Promise<string>
 }){
@@ -119,8 +119,8 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     catch{return circleReplyPrefs(null,members)}
   })
   const prefsRef=useRef(prefs);prefsRef.current=prefs
-  const [history,setHistory]=useState<CircleMessage[]>(()=>chatOpen
-    ?(readCircleRows(members).rows as CircleMessage[]).filter(row=>row&&typeof row.id==='string'&&isMessage(row)):[])
+  const [history,setHistory]=useState<CircleMessage[]>(()=>
+    (readCircleRows(members).rows as CircleMessage[]).filter(row=>row&&typeof row.id==='string'&&isMessage(row)))
   const historyRef=useRef(history);historyRef.current=history
   // 群聊落盘是异步 IDB 写：跟踪最近一次落盘结果，排队任务的
   // 落盘/撤下都等它确认，避免「任务已落盘、消息没落盘」恢复时
@@ -150,14 +150,20 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   }
   // 查岗趣味行等旁路追加进专库后，打开着的群聊同步新行。
   useEffect(()=>{
-    if(!chatOpen)return
+    // 常驻挂载（审计3衍生）：群页没打开时旁路追加/专库水合也同步，
+    // 打开时看到的是真实历史，队列恢复不靠打开群页才触发。
     const onGroup=()=>{
       const rows=currentGroupChat()?.messages as CircleMessage[]|undefined
-      if(rows&&rows!==historyRef.current){historyRef.current=rows;setHistory(rows)}
+      if(rows&&rows!==historyRef.current){
+        const byId=new Map(rows.map(row=>[row.id,row]))
+        for(const row of historyRef.current)if(!byId.has(row.id))byId.set(row.id,row)
+        const merged=[...byId.values()]
+        historyRef.current=merged;setHistory(merged)
+      }
     }
     window.addEventListener(GROUP_CHAT_EVENT,onGroup)
     return ()=>window.removeEventListener(GROUP_CHAT_EVENT,onGroup)
-  },[chatOpen])
+  },[])
   function savePrefs(next:typeof prefs){
     setPrefs(next);prefsRef.current=next
     if(centralWriteError(localStorage)){
@@ -521,11 +527,18 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
   useEffect(()=>()=>request.current?.abort(),[])
   useLayoutEffect(()=>observeComposerSize(field.current),[chatOpen,groupDraft,tray,mentionOpen])
   useEffect(()=>{
-    if(!chatOpen){
-      request.current?.abort();fileRead.current?.abort();setTray(null);setGroupError('')
-      return
+    // 切走群页不中止生成（与私聊同口径）：常驻队列继续整批接住，
+    // 只有组件真卸载才中止。隐藏只收托盘/附件读取。
+    if(!chatOpen){fileRead.current?.abort();setTray(null);return}
+    const rows=(readCircleRows(members).rows as CircleMessage[])
+      .filter(row=>row&&typeof row.id==='string'&&isMessage(row))
+    if(rows.length){
+      const byId=new Map(rows.map(row=>[row.id,row]))
+      for(const row of historyRef.current)if(!byId.has(row.id))byId.set(row.id,row)
+      const merged=[...byId.values()]
+      if(merged.length!==historyRef.current.length){historyRef.current=merged;setHistory(merged)}
     }
-    return ()=>{request.current?.abort();fileRead.current?.abort()}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   },[chatOpen,groupKey])
   function dismissTray(restoreFocus=false){
     setTray(null)
@@ -734,14 +747,19 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       aborted:controller.signal.aborted,
     }
   }
-  function persistQueue(jobs:CircleQueueJob[],durable=true){
+  const queueStorageKey=()=>currentGroupChat()?.legacyGroupKey||legacyGroupKey
+  function applyQueue(jobs:CircleQueueJob[]){
     queueRef.current=jobs;setQueueJobs(jobs)
     // 只认马上会自动接的 pending；等待确认等他拍板，不堵自主生活。
     ;(globalThis as any).__qijianCircleQueued=jobs.some(job=>job.status==='needs_review')
       ?0:jobs.filter(job=>job.status==='pending').length
-    if(!durable)return
-    try{saveCircleQueue(localStorage,legacyGroupKey,jobs)}
-    catch{setGroupError('排队任务未能落盘，刷新后可能丢失；当前回复不受影响。');recordUserNotice('群聊排队任务未能落盘，刷新后可能丢失。','连续发送')}
+  }
+  // 返回是否真落盘（审计4）：dispatch 前必须查，失败不假装成功。
+  function persistQueue(jobs:CircleQueueJob[],durable=true):boolean{
+    applyQueue(jobs)
+    if(!durable)return true
+    try{saveCircleQueue(localStorage,queueStorageKey(),jobs);return true}
+    catch{setGroupError('排队任务未能落盘，已保留为等待确认；清理空间后整批发送或撤回。');recordUserNotice('群聊排队任务未能落盘，已保留为等待确认。','连续发送');return false}
   }
   const batchTimer=useRef<number|null>(null)
   useEffect(()=>()=>{if(batchTimer.current)window.clearTimeout(batchTimer.current)},[])
@@ -750,32 +768,53 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     batchTimer.current=window.setTimeout(()=>{batchTimer.current=null;pumpQueue()},delay)
   }
   function pumpQueue(){
-    if(groupRunning.current||request.current)return
+    if(groupRunning.current||request.current||!queueRecovered.current)return
     const batch=takeCircleBatch(queueRef.current)
     // 等待确认批次堵住后面不跳序；没任务就收忙态。
     if(!batch.jobs.length){setBusy(false);return}
     groupRunning.current=true;setBusy(true)
     ;(globalThis as any).__qijianCircleBusy=((globalThis as any).__qijianCircleBusy||0)+1
     const batchIds=batch.jobs.map(job=>job.id)
-    persistQueue(patchCircleJobs(queueRef.current,batchIds,'running'))
     void (async()=>{
       let outcome={remainingTargetIds:batch.targetIds,aborted:false}
-      try{outcome=await runGroupTurn(batch)}
-      finally{
-        const persisted=await groupPersistRef.current
-        if(persisted&&!outcome.remainingTargetIds.length){
-          persistQueue(removeCircleJobs(queueRef.current,batchIds))
-        }else{
-          // 失败/停止/落盘未确认：整批等待确认，只留没接住的助手，
-          // 已成功那位重试不重复接；不静默丢、不自动重发。
-          const remaining=persisted&&outcome.remainingTargetIds.length
-            ?outcome.remainingTargetIds:batch.targetIds
-          persistQueue(queueRef.current.map(job=>batchIds.includes(job.id)
-            ?{...job,status:'needs_review' as const,targetIds:remaining}:job))
+      let dispatched=false
+      try{
+        // 持久确认成功才 dispatch（审计4）：用户消息历史先落盘、
+        // 队列 running 再落盘，任一失败整批转等待确认不向上游发，
+        // 防重启自动重发重复收费/工具副作用。
+        if(!await groupPersistRef.current){
+          outcome={remainingTargetIds:batch.targetIds,aborted:false}
+          persistQueue(patchCircleJobs(queueRef.current,batchIds,'needs_review'))
+          setGroupError('群聊记录未能落盘，本轮未发送，已保留为等待确认；清理空间后整批发送。')
+          return
         }
-        groupRunning.current=false
+        const gate=persistCircleBatchForDispatch(localStorage,queueStorageKey(),queueRef.current,batchIds)
+        applyQueue(gate.jobs)
+        if(!gate.ok){
+          setGroupError('排队任务未能落盘，本轮未发送，已保留为等待确认；清理空间后整批发送。')
+          recordUserNotice('群聊排队任务未能落盘，本轮未发送，已保留为等待确认。','连续发送')
+          return
+        }
+        dispatched=true
+        outcome=await runGroupTurn(batch)
+      }
+      finally{
+        if(dispatched){
+          const persisted=await groupPersistRef.current
+          if(persisted&&!outcome.remainingTargetIds.length){
+            persistQueue(removeCircleJobs(queueRef.current,batchIds))
+          }else{
+            // 失败/停止/落盘未确认：整批等待确认，只留没接住的助手，
+            // 已成功那位重试不重复接；不静默丢、不自动重发。
+            const remaining=persisted&&outcome.remainingTargetIds.length
+              ?outcome.remainingTargetIds:batch.targetIds
+            persistQueue(queueRef.current.map(job=>batchIds.includes(job.id)
+              ?{...job,status:'needs_review' as const,targetIds:remaining}:job))
+          }
+        }
+        groupRunning.current=false;setBusy(false)
         ;(globalThis as any).__qijianCircleBusy=Math.max(0,((globalThis as any).__qijianCircleBusy||1)-1)
-        pumpQueue()
+        if(dispatched)pumpQueue()
       }
     })()
   }
@@ -784,7 +823,8 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     // 同步进内存队列（气泡立刻标已排队、攒批计时从发送时刻算）：
     // 等消息落盘才入队会让落盘慢时连发被拆成两轮。落盘队列等
     // 用户消息落盘确认后再写，消息没落盘时任务不冒充可恢复
-    // （恢复会因找不到消息丢弃），内存里照常整批回复。
+    // （恢复会因找不到消息丢弃）；pump dispatch 前再查历史落盘，
+    // 没落盘整批等待确认不向上游发（审计4）。
     const jobs=enqueueCircleJob(queueRef.current,{
       id:userMessage.id,userMessageId:userMessage.id,
       targetIds:delivery.targets.map(target=>target.id),
@@ -798,17 +838,42 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     if(groupRunning.current||request.current)pumpQueue()
     else schedulePump()
   }
-  // 恢复：pending 续跑，running 转待确认防重发，用户消息已删的丢弃。
-  // 历史还没从 IDB 合并回来时先等，不拿空历史误判任务作废。
+  // 恢复（审计3衍生）：常驻挂载不靠打开群页；等专库真水合后按
+  // 真实群历史裁决——空历史真空时孤儿清理，不再提前退出永久挂
+  // 着堵自主；未水合不拿空读误判；损坏隔离转等待确认不自动发。
   useEffect(()=>{
-    if(!chatOpen||queueRecovered.current)return
-    if(queueRef.current.length&&!history.length)return
-    queueRecovered.current=true
-    const recovered=recoverCircleQueue(loadCircleQueue(localStorage,legacyGroupKey),history)
-    persistQueue(recovered.jobs)
-    pumpQueue()
+    if(!queueReady||queueRecovered.current)return
+    let cancelled=false
+    void (async()=>{
+      try{await warmupLargeChats()}catch{/* 群损坏走下方隔离口径 */}
+      if(cancelled||queueRecovered.current)return
+      if(largeChatGroupWarmupError()||!groupChatHydrated()){
+        queueRecovered.current=true
+        const error=largeChatGroupWarmupError()
+        setGroupError(error instanceof Error?error.message:'群聊记录未能读取，排队任务已保留为等待确认。')
+        persistQueue(queueRef.current.map(job=>job.status==='needs_review'?job:{...job,status:'needs_review' as const}))
+        return
+      }
+      const rows=(readCircleRows(members).rows as CircleMessage[])
+        .filter(row=>row&&typeof row.id==='string'&&isMessage(row))
+      const byId=new Map(rows.map(row=>[row.id,row]))
+      for(const row of historyRef.current)if(!byId.has(row.id))byId.set(row.id,row)
+      const mergedRows=[...byId.values()]
+      historyRef.current=mergedRows;setHistory(mergedRows)
+      // 双键合并：水合前按成员键、水合后按 legacy 键存的任务都认，
+      // 内存里刚入队的也认，同 id 内存较新胜，不丢不重复。
+      const jobsById=new Map<string,CircleQueueJob>()
+      for(const key of [...new Set([groupKey,queueStorageKey()])])
+        for(const job of loadCircleQueue(localStorage,key))jobsById.set(job.id,job)
+      for(const job of queueRef.current)jobsById.set(job.id,job)
+      const recovered=recoverCircleQueue([...jobsById.values()],mergedRows)
+      queueRecovered.current=true
+      persistQueue(recovered.jobs)
+      pumpQueue()
+    })()
+    return ()=>{cancelled=true}
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[chatOpen,history,groupKey])
+  },[queueReady,groupKey])
   // 群聊卡片点选：已选状态记到原消息（随群聊记录落盘/备份），
   // 所选文本以用户发言（authorId=null）进同一发送队列，归属正确。
   function chooseGroupTaglet(row:CircleMessage,blockKey:string,resolution:TagletResolution,sendText:string){
@@ -836,6 +901,8 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     if(fishRoundId&&!delivery.targets.length)recordFishMessage({roundId:fishRoundId,conversationId:toolConversationId,assistantId:members[0].id,messageId:userMessage.id,role:'user',text:userMessage.text})
     enqueueGroupTurn(userMessage,delivery,fishRoundId)
   }
+  // 常驻挂载只跑队列，群页没打开不渲染 DOM（审计3衍生）。
+  if(!chatOpen)return null
   return <section className="qj-circle-chat" aria-label="聊天室">
     {messageEdit&&<MessageEditDialog key={messageEdit.id} initialText={messageEdit.text} onCancel={()=>setMessageEdit(null)}
       onSave={text=>{

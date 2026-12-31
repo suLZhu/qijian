@@ -33,6 +33,10 @@ let lastGeneration=0, lastGroupGeneration=0
 let lastWarmupError=null,lastGroupWarmupError=null
 export function largeChatWarmupError(){return lastWarmupError}
 export function largeChatGroupWarmupError(){return lastGroupWarmupError}
+// 群历史真实水合（审计3衍生）：预热完成且无损坏隔离时，空历史
+// 才是真空；未水合/损坏时空读不作裁决依据（队列孤儿不误删、
+// 也不拿空历史提前退出恢复）。
+export function groupChatHydrated(){return groupLoaded&&!lastGroupWarmupError}
 export function __resetLargeChatForTests(){
   dbPromise=undefined;warming=undefined;cache=undefined;cacheSlot=undefined
   chunks.reset()

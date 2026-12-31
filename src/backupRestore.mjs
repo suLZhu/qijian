@@ -1,5 +1,5 @@
 import {mergeConversationMaps,restoreConversationLists,pickActiveConversationIds,pickActiveMessagesFromSnapshot} from './cloudRecovery.mjs'
-import {applyLargeChatRestore,isChatQuota,largeChatEnabled,readChatStorage,readCompleteLargeChats,CHAT_CONVERSATIONS,CHAT_MESSAGES,CHAT_ACTIVE} from './largeChatStore.mjs'
+import {applyLargeChatRestore,isChatQuota,largeChatEnabled,readChatStorage,readCompleteLargeChats,readCompleteGroupChat,CHAT_CONVERSATIONS,CHAT_MESSAGES,CHAT_ACTIVE} from './largeChatStore.mjs'
 import {applyIdbRestore,heavyLocalEntries,idbStateWarmed,isHeavyLocalKey,purgeStateHeavyFields,readHeavyLocal,readLocalStateSync,removeHeavyLocal,warmupIdbState,writeHeavyLocal} from './idbStateStore.mjs'
 import { mergeAssistantChatRestore } from './backupAssistant.mjs'
 import { restoreDreamData } from './dreamStore.mjs'
@@ -17,6 +17,8 @@ import { isCorruptBackupKey, preserveCorruptRawDetailed } from './corruptBackup.
 import { recordUserNotice } from './safeMode.mjs'
 import { slimCategoryOfKey, SLIM_SNAPSHOT_FIELDS, mergeBackupPolicyValues, isBackupBoundaryMergeKey, mergeBackupBoundaryValue, isSettingsSmallKey, mergeSettingsSmallValue } from './backupSlim.mjs'
 import { mergeTokenLedgerValues } from './tokenLedger.mjs'
+import { PENDING_STORAGE_KEY, loadPendingSends, setPending, reconcilePendingAfterRestore } from './pendingSend.mjs'
+import { CIRCLE_QUEUE_KEY, loadCircleQueue, reconcileCircleQueueAfterRestore } from './circleQueue.mjs'
 import { mergeMediaUsageRows } from './usageLedger.mjs'
 
 const SNAPSHOT_KEY = 'ai-home.local.state'
@@ -633,6 +635,82 @@ async function executeBackupRestoreInner({storage, local, applyIndexed, syncServ
   // 当前 core/身份卡损坏等警告已进诊断（recordUserNotice），
   // 这里再明示一遍不静默覆盖。
   for (const warning of transformed.report.warnings || []) console.warn('[backup] ' + warning)
+
+  // ── 待发送队列与恢复同步（审计高风险3）──
+  // 瘦包不带队列键，此前恢复后旧私/群 pending 原样残留，重启即
+  // 自动发送已回滚内容。现在恢复范围内事务化对账：对账结果写进
+  // restored 同走 journal/previous 回滚捕获，失败回滚队列原样；
+  // 范围外（只恢复记忆/另一位助手）队列原样不动，不无条件全清。
+  // 保留的一律隔离 needs_review，恢复后不自动发送未确认内容；
+  // replace/按助手替换下气泡不在恢复后会话里的孤儿清理。
+  {
+    const GROUP_CHAT_PREFIX = 'ai-home.companionCircle.chat.v1.'
+    const incomingSnapshot = parseObject(local[SNAPSHOT_KEY]) || {}
+    const privateInScope = !!chatAssistant || replace
+      || Object.hasOwn(local, CHAT_CONVERSATIONS) || Object.hasOwn(local, CHAT_MESSAGES)
+      || incomingSnapshot.conversations !== undefined || incomingSnapshot.messages !== undefined
+      || Object.hasOwn(local, PENDING_STORAGE_KEY)
+    const storageKeys = []
+    try { for (let i = 0; i < (storage?.length || 0); i++) storageKeys.push(storage.key(i)) } catch { /* 枚举失败只认恢复集内键 */ }
+    const groupQueueKeys = [...new Set([...storageKeys, ...Object.keys(local), ...Object.keys(restored)]
+      .filter(key => typeof key === 'string' && key.startsWith(CIRCLE_QUEUE_KEY + '.')))]
+    const groupInScope = key => {
+      const suffix = key.slice(CIRCLE_QUEUE_KEY.length + 1)
+      if (replace) return true
+      if (Object.hasOwn(local, key)) return true
+      if (!Object.hasOwn(local, GROUP_CHAT_PREFIX + suffix)) return false
+      if (!chatAssistant) return true
+      try { const members = JSON.parse(suffix); return Array.isArray(members) && members.includes(chatAssistant) }
+      catch { return false }
+    }
+    let isolatedCount = 0, droppedCount = 0
+    if (privateInScope) {
+      // 本机队列 ∪ 备份内队列（旧整包可能带），同 id 本机较新胜。
+      const incomingQueue = typeof local[PENDING_STORAGE_KEY] === 'string'
+        ? loadPendingSends({ getItem: () => local[PENDING_STORAGE_KEY] }) : {}
+      let union = incomingQueue
+      for (const queue of Object.values(loadPendingSends(storage)))
+        for (const item of queue) union = setPending(union, item)
+      const finalConversations = parseObject(restored[CHAT_CONVERSATIONS])
+        || parseObject(restored[SNAPSHOT_KEY])?.conversations || {}
+      const reconciled = reconcilePendingAfterRestore(union, {
+        conversations: finalConversations,
+        strict: replace || !!chatAssistant,
+        assistants: chatAssistant ? [chatAssistant] : null,
+      })
+      restored[PENDING_STORAGE_KEY] = JSON.stringify(reconciled.store)
+      isolatedCount += reconciled.isolated; droppedCount += reconciled.dropped
+    }
+    for (const key of groupQueueKeys) {
+      if (!groupInScope(key)) continue
+      const suffix = key.slice(CIRCLE_QUEUE_KEY.length + 1)
+      const parseRows = raw => { try { const rows = JSON.parse(raw || '[]'); return Array.isArray(rows) ? rows : [] } catch { return [] } }
+      const incomingRows = parseRows(restored[GROUP_CHAT_PREFIX + suffix])
+      let currentRows = parseRows(storage?.getItem(GROUP_CHAT_PREFIX + suffix))
+      if (!currentRows.length && storage === globalThis.localStorage) {
+        // 群记录在聊天专库时 legacy 键已清：读专库完整行作本机侧，
+        // 读不到不拿空当真空裁决 merge 孤儿（replace 只认备份行）。
+        try {
+          const group = await readCompleteGroupChat()
+          if (group && (group.legacyGroupKey === suffix || !group.legacyGroupKey))
+            currentRows = group.messages || []
+        } catch { /* 专库损坏由恢复主链明示，这里不误删队列 */ }
+      }
+      const finalRows = replace ? incomingRows
+        : [...new Map([...incomingRows, ...currentRows].map(row => [row?.id, row])).values()]
+      const incomingJobs = typeof local[key] === 'string'
+        ? loadCircleQueue({ getItem: () => local[key] }, suffix) : []
+      const byId = new Map(incomingJobs.map(job => [job.id, job]))
+      for (const job of loadCircleQueue(storage, suffix)) byId.set(job.id, job)
+      const reconciled = reconcileCircleQueueAfterRestore([...byId.values()], finalRows)
+      restored[key] = JSON.stringify(reconciled.jobs)
+      isolatedCount += reconciled.isolated; droppedCount += reconciled.dropped
+    }
+    if (isolatedCount || droppedCount)
+      recordUserNotice('备份恢复后待发送队列已对账：' + isolatedCount
+        + ' 条隔离为等待确认（不会自动发送，请在聊天里确认或撤回）'
+        + (droppedCount ? '，' + droppedCount + ' 条已随恢复回滚清理' : ''), '备份恢复')
+  }
   // replace：当前有、备份里没有的整体备份键要删（凭证/诊断/备份计划
   // 状态不在 wholeBackupKey 内，不动）。重镜像键连 IDB 缓存一起删，
   // 旧值捕获供回滚。

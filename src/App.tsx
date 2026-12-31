@@ -10,7 +10,7 @@ import { acknowledgeNotionAuth,cancelNotionAuth,notionAvailable,notionStatus,sta
 import { acknowledgeGmailAuth,cancelGmailAuth,gmailAvailable,gmailStatus,startGmailAuth } from './gmailMcp.mjs'
 import { douyinAuthorizeUrl,douyinStatus,exchangeDouyinCode } from './douyinMcp.mjs'
 import {workflowConversation} from './workflowChatReply.mjs'
-import {currentLargeChats, largeChatEnabled, largeChatPending, saveLargeChats, noteActiveConversationIds, readChatStorage, reserveChatMarker, stripChatSnapshot,GROUP_CHAT_EVENT,CHAT_ARCHIVE_EVENT,freezeDueChatHistory,readCompleteLargeChats,readFrozenRecall,hasFrozenChatMessage,hasFrozenGroupMessage,hasFrozenWorkflowReceipt,purgeChatPreviousGenerations} from './largeChatStore.mjs'
+import {currentLargeChats, groupChatHydrated, largeChatGroupWarmupError, largeChatEnabled, largeChatPending, saveLargeChats, noteActiveConversationIds, readChatStorage, reserveChatMarker, stripChatSnapshot,GROUP_CHAT_EVENT,CHAT_ARCHIVE_EVENT,freezeDueChatHistory,readCompleteLargeChats,readFrozenRecall,hasFrozenChatMessage,hasFrozenGroupMessage,hasFrozenWorkflowReceipt,purgeChatPreviousGenerations} from './largeChatStore.mjs'
 import {isHeavyLocalKey, markStateReadDelivered, clearColdReadMarkers, readHeavyLocal, writeHeavyLocal,idbStateWarmed} from './idbStateStore.mjs'
 import {centralSet,centralRemove,tryCentralSet} from './centralWriteGate.mjs'
 import {isRestoreCommittedAwaitingReload,isRestoreWriteGateActive,leftoverRestoreJournal} from './restoreWriteGate.mjs'
@@ -168,7 +168,7 @@ import {mergeStreamUsageSnapshot, summarizeUsageRounds} from './streamTokenUsage
 import { registerLocalAgentExecutor, reportLocalAgentUsage, recoverInterruptedLocalAgentRuns, type LocalAgentResult } from './localAgentRuns.mjs'
 import { decideTaskConsumption, parseTaskEnvelope } from './taskResult.mjs'
 // 连续发送队列：纯函数状态机 + 本机持久化（连发气泡先上屏，整批一轮接住）。
-import { pendingScopeKey, pendingQueue, pendingBubbleId, makePending, setPending, clearPending, patchPendingText, markNeedsReview, takePendingBatch, settlePendingBatch, composePendingBatchText, CONTINUOUS_BATCH_MS, clearAcceptedPending, loadPendingSends, savePendingSends, type PendingItem, type PendingStore } from './pendingSend.mjs'
+import { pendingScopeKey, pendingQueue, pendingBubbleId, makePending, setPending, clearPending, patchPendingText, markNeedsReview, takePendingBatch, settlePendingBatch, composePendingBatchText, CONTINUOUS_BATCH_MS, clearAcceptedPending, loadPendingSends, savePendingSends, pendingBatchPrivacyIntent, persistPendingBatchForDispatch, type PendingItem, type PendingStore, type PendingIntentSource } from './pendingSend.mjs'
 import { getChatDraft, removeChatDraft, setChatDraft, setChatDraftIf } from './chatDrafts.mjs'
 // 模型输出清洗：隐藏 <system_warning> 系统注入、移除 DSML/function_calls 协议标签。
 // SSE 逐块到达，标签可能被拆到多个 chunk，必须用有状态的流式清洗器（见 messageCleanup.mjs）。
@@ -1125,16 +1125,20 @@ export default function App() {
   const [pendingSends, setPendingSends] = useState<PendingStore>(() => loadPendingSends(localStorage))
   const pendingSendsRef = useRef(pendingSends)
   useEffect(() => { pendingSendsRef.current = pendingSends })
-  function commitPending(next: PendingStore) {
+  // 返回是否真落盘（审计4）：dispatch/删除等不可逆动作必须查
+  // 返回值，落盘失败不能假装成功继续。内存队列照常更新（气泡
+  // 可见、可确认重试），失败明示横幅+诊断。
+  function commitPending(next: PendingStore): boolean {
+    let persisted = true
     try { savePendingSends(localStorage, next) } catch (error) {
-      // 队列落盘失败明示（横幅+诊断），内存队列仍可用、气泡已在
-      // 聊天记录里；不只记诊断让他刷新后才发现整批没了。
-      const message='排队消息未能落盘，刷新后可能需要重新确认：'+(error instanceof Error?error.message:String(error))
+      persisted = false
+      const message='排队消息未能落盘，已保留为等待确认，请清理空间后整批发送或撤回：'+(error instanceof Error?error.message:String(error))
       recordUserNotice(message,'连续发送')
       setChatError(message)
     }
     pendingSendsRef.current = next
     setPendingSends(next)
+    return persisted
   }
   // 页面/房间/聊天之间切换时记住各自的窗口滚动位置，返回不再弹回顶部。
   const navScrollRef=useRef<Record<string,number>>({})
@@ -2401,7 +2405,7 @@ export default function App() {
     }
   }
 
-  async function sendTurn(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[]; continuePrefix?: string }; quote?: ChatQuote | null; pendingId?: string; batchTexts?: string[]; batchIds?: string[]; pendingBatch?: PendingItem[]; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; trial?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string; surfaceQueries?: string[]; shouldContinue?: () => boolean } } = {}): Promise<'ok'|'fail'|'noop'> {
+  async function sendTurn(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[]; continuePrefix?: string }; quote?: ChatQuote | null; pendingId?: string; batchTexts?: string[]; batchIds?: string[]; pendingBatch?: PendingItem[]; privacyIntent?: 'L3_intimate'; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; trial?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string; surfaceQueries?: string[]; shouldContinue?: () => boolean } } = {}): Promise<'ok'|'fail'|'noop'> {
     const text = textInput.trim()
     const target = options.assistantId ?? person
     // agent 回合默认不写对话（结果由调用方另行投递）；定时任务/试运行显式
@@ -2493,7 +2497,11 @@ export default function App() {
     const currentMemoryScope=()=>chatOpenRef.current&&target===personRef.current&&sendConversationId===activeConversationIdsRef.current[target]&&!document.hidden
     const directMemoryTurn=currentMemoryScope()&&!options.agent&&!options.onAnswer&&!options.pendingId&&!options.regenerate&&!options.existingUserMessageId&&(options.insertUser!==false||!!options.batchIds?.length)
     const privacyContext=createMemoryRecallContext({assistantId:target,conversationId:sendConversationId,history,text,kind:directMemoryTurn?'direct':'background'})
-    const privateTurn=allowsPrivateRecall(privacyContext,target,sendConversationId)
+    // 私密意图绑定（审计2）：入队/重生点击那一刻已授权的私密回合
+    // 只认绑定值，退后台/切窗不降级（外部工具仍摘、气泡仍标 L3）；
+    // 没绑定的回合才按当下前台确切会话判定，非直接来源不扩大。
+    const boundPrivateIntent=options.privacyIntent||pendingBatchPrivacyIntent(options.pendingBatch)
+    const privateTurn=!!boundPrivateIntent||allowsPrivateRecall(privacyContext,target,sendConversationId)
     const privateMark=privateTurn?{privacyLevel:'L3_intimate' as const}:{}
     const recallSafeHistory=privateTurn?history:history.filter(m=>!isPrivateMemory(m))
     const card = characters[target] || {...blankCard(target),name:displayName(target)}
@@ -3249,7 +3257,7 @@ export default function App() {
             endpoint:activeChatUrl||activeModel.endpoint,subscription:!!subscriptionProtocol},
         })
         const chatProxy=async()=>{
-          if(privateTurn&&!currentMemoryScope())throw Error('已离开当前会话，本轮未发送私密记忆。')
+          if(privateTurn&&!boundPrivateIntent&&!currentMemoryScope())throw Error('已离开当前会话，本轮未发送私密记忆。')
           if(aggregate&&!routeConfig.length){
             aggregateResult=aggregateUnavailableText(aggregate,logicalId,vendors,subscriptions)
             setLastRouteInfo(aggregateResult)
@@ -4152,7 +4160,7 @@ export default function App() {
       }
       // 快捷回复走连续发送队列：生成中排队整批接住，空闲攒批触发，
       // 不丢字、不抢答、不打断正在说的一轮。
-      if(!enqueuePendingFor(person,conversationId,text,[],null,{preserveDraft:true}))
+      if(!enqueuePendingFor(person,conversationId,text,[],null,{preserveDraft:true,intentSource:'quick-reply'}))
         setChatDraft(pendingScopeKey(person,conversationId),text)
     }
     window.addEventListener('aihome:quick-reply',onQuickReply)
@@ -4200,7 +4208,7 @@ export default function App() {
       if(mode!=='send'||!text.trim()||text.length>4000)return {ok:false}
       if(busy||pendingQueue(pendingSendsRef.current,owner,id).length){
         // 生成中/排队中：进连续发送队列整批接住，不打断、不抢答。
-        return {ok:!!enqueuePendingFor(owner,id,text,[],null,{preserveDraft:true}),busy}
+        return {ok:!!enqueuePendingFor(owner,id,text,[],null,{preserveDraft:true,intentSource:'mini-chat'}),busy}
       }
       let accepted=false
       void sendRef.current(text,[],{assistantId:owner,conversationId:id,preserveDraft:true,desktopMiniChat:true,onUserAccepted:()=>{accepted=true}}).catch(()=>{})
@@ -4348,15 +4356,42 @@ export default function App() {
       void flushPending(assistantId, conversationId, false)
     }, delay))
   }
+  // 私密意图入队绑定（审计2）：只有前台、确切会话里用户亲手发的
+  // direct 消息能在入队那一刻授权私密回合；快捷回复/小窗/语音
+  // 来源永不授权，事后切回前台也不扩大。判定用入队时真实历史
+  // （含已排队气泡的邀请），绑定值随队列落盘，flush 只认绑定。
+  function boundPrivacyIntentFor(target: string, convId: string, text: string,
+    source: PendingIntentSource): { privacyIntent?: 'L3_intimate'; intentSource: PendingIntentSource } {
+    if (source !== 'direct') return { intentSource: source }
+    if (!chatOpenRef.current || target !== personRef.current
+      || convId !== activeConversationIdsRef.current[target] || document.hidden)
+      return { intentSource: source }
+    const history = (conversationsRef.current[target] || [])
+      .find(c => c.id === convId)?.messages || []
+    const ctx = createMemoryRecallContext({ assistantId: target, conversationId: convId, history, text, kind: 'direct' })
+    return allowsPrivateRecall(ctx, target, convId)
+      ? { privacyIntent: 'L3_intimate', intentSource: source }
+      : { intentSource: source }
+  }
   function insertPendingBubble(item: PendingItem) {
     const bubbleId = pendingBubbleId(item)
     const existing=(conversationsRef.current[item.assistantId]||[])
-      .find(c=>c.id===item.conversationId)?.messages?.some(m=>m.id===bubbleId)
-    if (existing) return
+      .find(c=>c.id===item.conversationId)?.messages?.find(m=>m.id===bubbleId)
+    if (existing) {
+      // 气泡先上屏（语音条）而意图后绑定：补 L3 标记，不降级。
+      if (item.privacyIntent && existing.privacyLevel !== 'L3_intimate') {
+        updateActiveConversationMessages(item.assistantId as Person, prev =>
+          prev.map(m => m.id === bubbleId ? { ...m, privacyLevel: 'L3_intimate' as const } : m),
+          item.conversationId)
+        markConversationDirty()
+      }
+      return
+    }
     updateActiveConversationMessages(item.assistantId as Person, prev =>
       prev.some(m => m.id === bubbleId) ? prev : [...prev, {
         id: bubbleId, at: new Date(item.createdAt).toISOString(), role: 'user' as const,
         content: item.text,
+        ...(item.privacyIntent ? { privacyLevel: item.privacyIntent } : {}),
         ...(item.quote ? { quote: item.quote } : {}),
         attachments: (item.attachments as MessageAttachment[]).map(a => ({ ...a, preview: a.preview || a.dataUrl, dataUrl: undefined })),
       }], item.conversationId)
@@ -4364,18 +4399,26 @@ export default function App() {
   }
   function enqueuePendingFor(target: string, convId: string, text: string,
     attachments: MessageAttachment[], quote?: ChatQuote | null,
-    opts: { preserveDraft?: boolean; bubbleId?: string } = {}): PendingItem | null {
+    opts: { preserveDraft?: boolean; bubbleId?: string; intentSource?: PendingIntentSource } = {}): PendingItem | null {
     if (!target || !convId) return null
     if (!text.trim() && !attachments.length) return null
+    const intent = boundPrivacyIntentFor(target, convId, text, opts.intentSource || 'direct')
     const item = makePending(text, attachments, {
       assistantId: target, conversationId: convId, quote,
-      bubbleId: opts.bubbleId, bubbleShown: true,
+      bubbleId: opts.bubbleId, bubbleShown: true, ...intent,
     })
     // 入队即登记晚安/别查：不等整批触发才进哨兵状态机。
     sentinelEventFromUserText(target, text)
     // 先落队列再上气泡：崩在中间时 flush 会补气泡；反过来气泡在、
-    // 队列不在才是真丢（上屏了却永远没人接）。
-    commitPending(setPending(pendingSendsRef.current, item))
+    // 队列不在才是真丢（上屏了却永远没人接）。落盘失败不自动
+    // 触发（审计4）：转等待确认可见，用户清理空间后整批确认。
+    if (!commitPending(setPending(pendingSendsRef.current, item))) {
+      const reviewed = markNeedsReview(pendingSendsRef.current, target, convId, [item.id])
+      pendingSendsRef.current = reviewed; setPendingSends(reviewed)
+      insertPendingBubble(item)
+      if (!opts.preserveDraft) setChatDraft(pendingScopeKey(target, convId), '')
+      return item
+    }
     insertPendingBubble(item)
     if (!opts.preserveDraft) setChatDraft(pendingScopeKey(target, convId), '')
     // 生成中不计时，说完由 finally 整批接住；空闲攒批，停手后整批触发。
@@ -4401,7 +4444,15 @@ export default function App() {
     const removed = (id ? queue.filter(row => row.id === id) : queue)
       .filter(row => !flushingBatchIds.has(row.id))
     if (!removed.length) return
-    commitPending(clearPending(pendingSendsRef.current, target, convId, removed.map(row => row.id)))
+    if (!commitPending(clearPending(pendingSendsRef.current, target, convId, removed.map(row => row.id)))) {
+      // 撤回没落盘：存储里队列还在，气泡不能先撤下假装撤回成功；
+      // 内存转等待确认不自动发，清理空间后再撤回。
+      const restoredStore = { ...pendingSendsRef.current,
+        [pendingScopeKey(target, convId)]: queue }
+      const reviewed = markNeedsReview(restoredStore, target, convId, removed.map(row => row.id))
+      pendingSendsRef.current = reviewed; setPendingSends(reviewed)
+      return
+    }
     const bubbleIds = new Set(removed.map(row => pendingBubbleId(row)))
     updateActiveConversationMessages(target, prev =>
       prev.filter(m => !(m.id && bubbleIds.has(m.id))), convId)
@@ -4434,10 +4485,19 @@ export default function App() {
     flushLockRef.current.add(key)
     const batchIds = batch.map(item => item.id)
     setFlushingBatchIds(old=>new Set([...old,...batchIds]))
-    // 先标等待确认再发：进程中断后无法确定上游是否已处理，只能由
-    // 用户确认重试，绝不自动重发整批（防重复回复/记账/工具副作用）。
-    commitPending(markNeedsReview(pendingSendsRef.current, assistantId, conversationId, batchIds))
     try {
+      // 持久确认成功才 dispatch（审计4）：先标等待确认并落盘，
+      // 落盘失败绝不向上游发——否则存储仍 pending，重启自动重发
+      // 重复收费/工具副作用。失败整批内存转等待确认可见可恢复。
+      const gate = persistPendingBatchForDispatch(
+        localStorage, pendingSendsRef.current, assistantId, conversationId, batchIds)
+      pendingSendsRef.current = gate.store; setPendingSends(gate.store)
+      if (!gate.ok) {
+        const message = '排队消息未能落盘，本轮未发送，已保留为等待确认；清理空间后点整批发送：'
+          + (gate.error instanceof Error ? gate.error.message : String(gate.error))
+        recordUserNotice(message, '连续发送'); setChatError(message, key)
+        return
+      }
       // 气泡补齐（旧存量/崩在入队中间）：按批序补上屏，不重复插入。
       for (const item of batch) insertPendingBubble(item)
       const text = composePendingBatchText(batch, item => withQuoteContext(
@@ -4456,7 +4516,16 @@ export default function App() {
           batchIds.includes(item.id) ? { ...item, status: 'pending' as const } : item) })
       } else {
         // 成功只清这一批（生成期间新连发的进下一批）；失败整批待确认。
-        commitPending(settlePendingBatch(pendingSendsRef.current, assistantId, conversationId, batchIds, outcome === 'ok'))
+        const settled = settlePendingBatch(pendingSendsRef.current, assistantId, conversationId, batchIds, outcome === 'ok')
+        if (!commitPending(settled) && outcome === 'ok') {
+          // 回复已完成但清队没落盘：存储里仍是等待确认，重启会
+          // 再显示。内存也保留等待确认并明示勿重复发送，先撤回。
+          const reviewed = markNeedsReview(
+            { ...pendingSendsRef.current, [key]: [...batch, ...pendingQueue(pendingSendsRef.current, assistantId, conversationId)] },
+            assistantId, conversationId, batchIds)
+          pendingSendsRef.current = reviewed; setPendingSends(reviewed)
+          recordUserNotice('回复已完成，但排队状态未能落盘；这批仍显示等待确认，请勿整批重发，清理空间后撤回即可。', '连续发送')
+        }
         if (outcome !== 'ok')
           recordUserNotice('连发批次未成功，已保留为等待确认，可整批重试或撤回，不会自动重发。', '连续发送')
       }
@@ -4479,10 +4548,22 @@ export default function App() {
     if (authStatus !== 'signedIn') return
     const resume = () => {
       for (const queue of Object.values(pendingSendsRef.current)) {
+        const head = queue[0]
+        if (!head) continue
+        // 真实会话校验（审计3衍生）：水合完成（cloudReady）后会话
+        // 已不存在的孤儿队列隔离等待确认，不补气泡、不自动发送、
+        // 不堵自主；未水合时不拿空读误判孤儿。
+        if (cloudReady && !(conversationsRef.current[head.assistantId] || [])
+          .some(c => c.id === head.conversationId)) {
+          if (queue.some(item => item.status === 'pending')) {
+            commitPending(markNeedsReview(pendingSendsRef.current, head.assistantId, head.conversationId))
+            recordUserNotice('有一批排队消息对应的会话已不存在，已隔离为等待确认，不会自动发送。', '连续发送')
+          }
+          continue
+        }
         // 旧待发送存量迁移：没上过屏的那条补成排队气泡（等待确认的
         // 也明示在气泡上），不丢、不藏回输入框上方条。
         for (const item of queue) insertPendingBubble(item)
-        const head = queue[0]
         if (head?.status === 'pending')
           schedulePendingFlush(head.assistantId, head.conversationId, CONTINUOUS_BATCH_MS)
       }
@@ -4740,7 +4821,10 @@ export default function App() {
     // 连发排队中也算正聊天：自主/追问/工作流不插队、不重复接同一批。
     // 只认马上会自动接的 pending 队头；等待确认是等他拍板，可能挂
     // 很久，不能把自主生活无限堵死（他不在聊天）。
-    if(Object.values(pendingSendsRef.current).some(queue=>queue[0]?.status==='pending'))return true
+    // 孤儿 pending（会话已不存在）不堵自主（审计3衍生）：按真实
+    // 会话校验，恢复/删除残留队列不把自主生活无限堵死。
+    if(Object.values(pendingSendsRef.current).some(queue=>queue[0]?.status==='pending'
+      &&(conversationsRef.current[queue[0].assistantId]||[]).some(c=>c.id===queue[0].conversationId)))return true
     if((globalThis as any).__qijianCircleQueued>0)return true
     // 群聊页没打开时落盘队列也要算正聊天（5秒缓存扫键，不每 tick 全扫）。
     const nowMs=Date.now()
@@ -4749,13 +4833,20 @@ export default function App() {
       try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i)
         if(!key?.startsWith('ai-home.companionCircle.queue.v1.'))continue
         const rows=JSON.parse(localStorage.getItem(key)||'[]')
-        if(Array.isArray(rows)&&rows.some((row:any)=>row?.status==='pending')
-          &&!rows.some((row:any)=>row?.status==='needs_review')){
+        if(!Array.isArray(rows)||rows.some((row:any)=>row?.status==='needs_review'))continue
+        const pendingRows=rows.filter((row:any)=>row?.status==='pending')
+        if(!pendingRows.length)continue
+        // 孤儿群任务不堵自主（审计3衍生）：群历史真水合后按真实
+        // 群消息校验；未水合保守算正聊天，损坏隔离不无限堵自主。
+        if(largeChatGroupWarmupError())continue
+        if(!groupChatHydrated()){circleQueuedScanRef.current.queued=true;break}
+        const groupRows=readCircleRows(assistantsRef.current).rows
+        if(pendingRows.some((row:any)=>groupRows.some((msg:any)=>msg?.id===row?.userMessageId))){
           circleQueuedScanRef.current.queued=true;break}}}catch{}
     }
     if(circleQueuedScanRef.current.queued)return true
-    const composer=document.querySelector<HTMLTextAreaElement>('.qj-compose-input')
-    return !!composer?.value.trim()
+    return [...document.querySelectorAll<HTMLTextAreaElement>('.qj-compose-input')]
+      .some(composer=>!!composer.value.trim())
   }
   const groupLastUserAt=()=>{
     try{
@@ -6261,9 +6352,17 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     // 正在被接住的批次不可编辑（编辑框先开、批次后接的竞态也拦）：
     // 模型已拿到旧文，改气泡只会让记录与实际发送对不上。
     if(queued&&flushingBatchIds.has(queued.id))return false
-    updateActiveConversationMessages(target, prev => prev.map(m => m.id === messageId ? withNewMessageVersion(m,{content:text}) : m), convId)
-    // 排队气泡编辑同步队列正文，整批接住时用改后的话。
-    if(queued)commitPending(patchPendingText(pendingSendsRef.current,target,convId,text,queued.id))
+    // 排队气泡编辑按编辑那一刻重绑私密意图（审计2）：改成私密
+    // 话题升私密、改回日常降普通，气泡标记与队列绑定同步。
+    const intent=queued?boundPrivacyIntentFor(target,convId,text,'direct'):null
+    updateActiveConversationMessages(target, prev => prev.map(m => {
+      if(m.id!==messageId)return m
+      const next=withNewMessageVersion(m,{content:text})
+      if(intent){if(intent.privacyIntent)next.privacyLevel=intent.privacyIntent;else delete next.privacyLevel}
+      return next
+    }), convId)
+    if(queued)commitPending(patchPendingText(pendingSendsRef.current,target,convId,text,queued.id,
+      intent?{privacyIntent:intent.privacyIntent||null,intentSource:intent.intentSource}:null))
     markConversationDirty()
     return true
   }
@@ -6279,8 +6378,15 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     }),convId)
     // 排队气泡切版本同步队列正文，整批接住的是气泡上这一版。
     const queued=pendingQueue(pendingSendsRef.current,target,convId).find(item=>pendingBubbleId(item)===messageId)
-    if(queued&&switchedText!==undefined&&!flushingBatchIds.has(queued.id))
-      commitPending(patchPendingText(pendingSendsRef.current,target,convId,switchedText,queued.id))
+    if(queued&&switchedText!==undefined&&!flushingBatchIds.has(queued.id)){
+      const intent=boundPrivacyIntentFor(target,convId,switchedText,'direct')
+      commitPending(patchPendingText(pendingSendsRef.current,target,convId,switchedText,queued.id,
+        {privacyIntent:intent.privacyIntent||null,intentSource:intent.intentSource}))
+      updateActiveConversationMessages(target,prev=>prev.map(m=>{
+        if(m.id!==messageId)return m
+        const next={...m};if(intent.privacyIntent)next.privacyLevel=intent.privacyIntent;else delete next.privacyLevel;return next
+      }),convId)
+    }
     markConversationDirty()
   }
   // 多选批量删除：一次性中止在途请求，同时过滤当前会话的视图与持久化——
@@ -6326,10 +6432,24 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     const nextList=(conversationsRef.current[target]||[]).map(c=>c.id===convId
       ?{...c,messages:(c.messages||[]).filter(m=>{if(m.id&&idSet.has(m.id)){for(const id of assetIdsOfMessages([m]))removed.add(id);return false}return true})}:c)
     const next={...conversationsRef.current,[target]:nextList}
+    const queuedRemovedItems=pendingQueue(pendingSendsRef.current,target,convId)
+      .filter(item=>idSet.has(pendingBubbleId(item)))
+    const queuedRemoved=queuedRemovedItems.map(item=>item.id)
+    // 删除顺序（审计4）：先把待删排队项隔离等待确认并落盘（失败
+    // 整删中止，待发与气泡原样），再落盘删消息，最后清队列；
+    // 任一步持久失败都不抢先丢待发、不自动复活发送。
+    if(queuedRemoved.length
+      &&!commitPending(markNeedsReview(pendingSendsRef.current,target,convId,queuedRemoved)))return
     if(!await persistConversationsNow(next,activeConversationIdsRef.current))return
-    const queuedRemoved=pendingQueue(pendingSendsRef.current,target,convId)
-      .filter(item=>idSet.has(pendingBubbleId(item))).map(item=>item.id)
-    if(queuedRemoved.length)commitPending(clearPending(pendingSendsRef.current,target,convId,queuedRemoved))
+    if(queuedRemoved.length&&!commitPending(clearPending(pendingSendsRef.current,target,convId,queuedRemoved))){
+      // 消息已删落盘、清队没落盘：存储里是等待确认，重启隔离
+      // 待审可见撤回，不自动发；内存同样保留等待确认。
+      const queue=pendingQueue(pendingSendsRef.current,target,convId)
+      const reviewed={...pendingSendsRef.current,[pendingScopeKey(target,convId)]:
+        [...queuedRemovedItems.map(item=>({...item,status:'needs_review' as const})),...queue]
+          .filter((item,index,rows)=>rows.findIndex(row=>row.id===item.id)===index)}
+      pendingSendsRef.current=reviewed;setPendingSends(reviewed)
+    }
     setConversations(next)
     setMessages(old=>({...old,[target]:(old[target]||[]).filter(m=>!(m.id&&idSet.has(m.id)))}))
     markConversationDirty()
@@ -6355,8 +6475,12 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     if(!text)return 'fail'
     const attachments=(original.attachments||[]).map(a=>({...a,dataUrl:a.dataUrl||(a.type?.startsWith('image/')&&a.preview?.startsWith('data:')?a.preview:undefined)}))
     editMessage(messageId,text)
+    // 编辑重发私密绑定（审计2）：原消息/原回复带 L3 或新文在
+    // 前台确切会话判定私密 → 整轮私密，切窗不降级带外部工具。
+    const privacyIntent=(original.privacyLevel==='L3_intimate'||last?.privacyLevel==='L3_intimate')
+      ?'L3_intimate' as const:boundPrivacyIntentFor(target,convId,text,'direct').privacyIntent
     regenLockRef.current=true
-    try{return await send(text,attachments,{conversationId:convId,historyEndIndex:index,insertUser:false,preserveDraft:true,clearRetryDraft:true,quote:original.quote||null,...(index===list.length-2?{regenerate:{replaceId:last.id!,originalContent:last.content,originalUsage:last.usage,originalAttachments:last.attachments}}:{})})}
+    try{return await send(text,attachments,{conversationId:convId,historyEndIndex:index,insertUser:false,preserveDraft:true,clearRetryDraft:true,quote:original.quote||null,privacyIntent,...(index===list.length-2?{regenerate:{replaceId:last.id!,originalContent:last.content,originalUsage:last.usage,originalAttachments:last.attachments}}:{})})}
     finally{regenLockRef.current=false}
   }
   // 附件引用安全：删除后扫描全局（全部助手会话 + 视图镜像 + 连续发送队列），
@@ -6375,6 +6499,12 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     // 持久化副本里图片 dataUrl 已剥离：会话内的 data: 预览（贴纸等）重新接回，刷新过的死链自动跳过。
     const attachments = ((ctx.userMessage.attachments||[]) as MessageAttachment[]).map(a=>({...a,dataUrl:a.dataUrl||(a.type&&a.type.startsWith('image/')&&typeof a.preview==='string'&&a.preview.startsWith('data:')?a.preview:undefined)}))
     if (!ctx.userMessage.content.trim() && !attachments.length) { setChatError('这条回复对应的原消息没有可重发的内容。'); return 'fail' }
+    // 重生私密绑定（审计2）：原用户/原回复带 L3 标记即私密回合，
+    // 或原话在前台确切会话重新判定私密；切后台/切窗不降级。
+    const privacyIntent=((ctx.userMessage as ChatMessage).privacyLevel==='L3_intimate'
+      ||(ctx.original as ChatMessage).privacyLevel==='L3_intimate')
+      ?'L3_intimate' as const
+      :boundPrivacyIntentFor(target,convId,ctx.userMessage.content,'direct').privacyIntent
     regenLockRef.current = true
     try {
       return await send(ctx.userMessage.content, attachments, {
@@ -6383,6 +6513,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
         insertUser: false,
         clearRetryDraft: true,
         quote: ctx.userMessage.quote || null,
+        privacyIntent,
         regenerate: { replaceId: messageId, originalContent: ctx.original.content, originalUsage: ctx.original.usage as TokenUsage|undefined, originalAttachments: ctx.original.attachments as MessageAttachment[]|undefined },
       })
     } finally { regenLockRef.current = false }
@@ -6398,6 +6529,11 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     const index = list.findIndex(m=>m.id===messageId&&m.role==='assistant')
     if (index<0 || index!==list.length-1 || !list[index].content.trim()) return 'fail'
     const original = list[index]
+    // 继续生成私密绑定（审计2）：原回复或其前一条用户消息带 L3
+    // 即私密续写，历史含私密原文时外部工具仍摘、切窗不降级。
+    const priorUser=[...list.slice(0,index)].reverse().find(m=>m.role==='user')
+    const privacyIntent=(original.privacyLevel==='L3_intimate'||priorUser?.privacyLevel==='L3_intimate')
+      ?'L3_intimate' as const:undefined
     regenLockRef.current = true
     try {
       return await send('请从你上一条回复中断的地方继续写下去，不要重复已经写过的内容，也不要道歉或解释中断。', [], {
@@ -6405,6 +6541,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
         historyEndIndex: index+1,
         insertUser: false,
         preserveDraft: true,
+        privacyIntent,
         regenerate: { replaceId: messageId, originalContent: original.content,
           originalUsage: original.usage as TokenUsage|undefined,
           originalAttachments: original.attachments as MessageAttachment[]|undefined,
@@ -6489,17 +6626,11 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
           removedRows=(complete?.conversations[owner]?.find(c=>c.id===id)?.messages||removedRows) as ChatMessage[]
         }
       }catch(error){setChatError('原文未完整读取，未删除会话：'+String((error as Error).message||error));return}
-      commitPending(clearPending(pendingSendsRef.current, owner, id))
-      // 删窗孤儿键一并清：草稿真删键、置顶移除并广播界面同步。
-      removeChatDraft(scope)
-      try{
-        const pinsRaw=JSON.parse(localStorage.getItem('ai-home.drawer.conversationPins')||'{}')
-        if(pinsRaw&&typeof pinsRaw==='object'&&Array.isArray(pinsRaw[owner])&&pinsRaw[owner].includes(id)){
-          pinsRaw[owner]=pinsRaw[owner].filter((pin:string)=>pin!==id)
-          safeLocalSet('ai-home.drawer.conversationPins',JSON.stringify(pinsRaw))
-          window.dispatchEvent(new CustomEvent('qijian:conversation-pins',{detail:{owner,id}}))
-        }
-      }catch{/* 置顶清理失败不挡删窗，下次读侧过滤孤儿 */}
+      // 删除顺序（审计4）：先隔离待发等待确认并落盘（失败整删
+      // 中止），再落盘删会话，最后清队列/草稿/置顶；持久失败
+      // 不抢先丢待发，重启也不会自动发送已删会话的排队内容。
+      if(pendingQueue(pendingSendsRef.current,owner,id).length
+        &&!commitPending(markNeedsReview(pendingSendsRef.current,owner,id)))return
       const list=conversationsRef.current[owner]||[]
       const remaining=list.filter(c=>c.id!==id)
       const fallback=remaining.find(c=>!c.archived)||{id:crypto.randomUUID(),title:'新对话',messages:[],updatedAt:new Date().toISOString()}
@@ -6510,6 +6641,22 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
       // 先落盘删会话，再释放附件字节（共享附件仍被引用则保留）：
       // 已删照片不再进备份，被杀也不会复活成破图。
       if(!await persistConversationsNow(nextAll,nextActiveIds))return
+      if(!commitPending(clearPending(pendingSendsRef.current, owner, id))){
+        // 会话已删、清队没落盘：存储里等待确认，重启按孤儿隔离
+        // 不自动发；内存保留等待确认不假装已清。
+        const reviewed=markNeedsReview(loadPendingSends(localStorage),owner,id)
+        pendingSendsRef.current=reviewed;setPendingSends(reviewed)
+      }
+      // 删窗孤儿键一并清：草稿真删键、置顶移除并广播界面同步。
+      removeChatDraft(scope)
+      try{
+        const pinsRaw=JSON.parse(localStorage.getItem('ai-home.drawer.conversationPins')||'{}')
+        if(pinsRaw&&typeof pinsRaw==='object'&&Array.isArray(pinsRaw[owner])&&pinsRaw[owner].includes(id)){
+          pinsRaw[owner]=pinsRaw[owner].filter((pin:string)=>pin!==id)
+          safeLocalSet('ai-home.drawer.conversationPins',JSON.stringify(pinsRaw))
+          window.dispatchEvent(new CustomEvent('qijian:conversation-pins',{detail:{owner,id}}))
+        }
+      }catch{/* 置顶清理失败不挡删窗，下次读侧过滤孤儿 */}
       setConversations(nextAll)
       if(id===activeConversationIdsRef.current[owner]){
         const nextActive=next.find(c=>c.id===fallback.id)!
@@ -6673,7 +6820,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     onTagletChoose={chooseTagletCard}
     onSharePhoneWidget={sharePhoneWidget}
     onPhoneWidgetEvent={respondToPhoneWidget}
-    onCircleReply={replyInCircle} onGameReply={replyInGame}
+    onCircleReply={replyInCircle} circleQueueReady={cloudReady} onGameReply={replyInGame}
     worldbookStickerSources={worldbookStickerSources}
     onResolveCallConversation={(owner,preferred)=>resolveConversation(owner,preferred)?.id??null}
     renderSystem={target=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''} assistantId={target}/>}
@@ -6763,7 +6910,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
         // 语音条进同一连续发送队列：与文字连发同批整批接住，顺序
         // 不串、不单独轮询等待、不超时丢弃。气泡已上屏，队列认它。
         if(!enqueuePendingFor(target,id,transcript,[readyAttachment],null,
-          {preserveDraft:true,bubbleId:messageId}))
+          {preserveDraft:true,bubbleId:messageId,intentSource:'voice'}))
           setChatError('语音已保存，本次未能排进发送队列。',scope)
       }).catch(()=>{
         if(stillExists())setChatError('语音已保存，本次未能发给助手。',scope)

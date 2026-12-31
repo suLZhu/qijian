@@ -24,6 +24,21 @@ export const PENDING_VERSION = 1
 // 500ms 足够把快速连发攒成一批，单发也只是气泡先上屏、半秒后开始回，
 // 不拖沓；生成中连发不走这个计时，说完立刻整批接住。
 export const CONTINUOUS_BATCH_MS = 500
+// 私密意图绑定（审计高风险2）：私密判定在入队那一刻（前台、确切
+// 会话、用户原话）算好并随队列落盘，flush 时只认绑定值——退后台/
+// 切窗既不能把私密回合降级成带外部工具的普通回合，也不能把非
+// 直接来源（快捷回复/小窗）的消息事后扩大成私密召回。来源白名单
+// 外的值不绑定，模型/工具输出永远不能伪造意图。
+export const PENDING_PRIVACY_INTENT = 'L3_intimate'
+export const PENDING_INTENT_SOURCES = ['direct', 'quick-reply', 'mini-chat', 'voice', 'restore-review']
+export const validPrivacyIntent = value => value === PENDING_PRIVACY_INTENT ? value : undefined
+export const validIntentSource = value =>
+  PENDING_INTENT_SOURCES.includes(value) ? value : undefined
+// 整批任一绑定私密意图 → 整批私密（最严口径，不拆批扩大权限）。
+export function pendingBatchPrivacyIntent(batch) {
+  return (batch || []).some(item => validPrivacyIntent(item?.privacyIntent))
+    ? PENDING_PRIVACY_INTENT : undefined
+}
 
 /**
  * @typedef {Object} PendingItem
@@ -36,6 +51,8 @@ export const CONTINUOUS_BATCH_MS = 500
  * @property {'pending'|'needs_review'} status
  * @property {string} bubbleId  聊天记录里这条气泡的 id
  * @property {boolean} bubbleShown  气泡是否已上屏落盘（旧存量为 false）
+ * @property {'L3_intimate'} [privacyIntent] 入队时绑定的私密意图（审计2）
+ * @property {string} [intentSource] 意图来源 direct/quick-reply/mini-chat/voice/restore-review
  * @property {number} createdAt
  * @property {number} updatedAt
  */
@@ -80,7 +97,7 @@ function normalizePendingAttachment(a) {
 
 export function makePending(text, attachments = [], opts = {}) {
   const { assistantId, conversationId, id = null, now = Date.now(), quote = null,
-    bubbleId = null, bubbleShown = false } = opts
+    bubbleId = null, bubbleShown = false, privacyIntent = null, intentSource = null } = opts
   if (!assistantId || !conversationId) throw new Error('Pending requires assistantId + conversationId')
   const itemId = id || randomId(now)
   return {
@@ -92,6 +109,8 @@ export function makePending(text, attachments = [], opts = {}) {
     attachments: (attachments || []).map(normalizePendingAttachment),
     ...(normalizeQuote(quote) ? { quote: normalizeQuote(quote) } : {}),
     status: 'pending',
+    ...(validPrivacyIntent(privacyIntent) ? { privacyIntent: PENDING_PRIVACY_INTENT } : {}),
+    ...(validIntentSource(intentSource) ? { intentSource } : {}),
     bubbleId: bubbleId || ('pending-user-' + itemId),
     bubbleShown: !!bubbleShown,
     createdAt: now,
@@ -155,13 +174,23 @@ export function clearPending(store, assistantId, conversationId, ids = null) {
 
 // Patch one queued item's text (id given) or the first item (legacy callers).
 // Status is preserved: editing a needs_review batch still needs confirmation.
-export function patchPendingText(store, assistantId, conversationId, text, id = null) {
+export function patchPendingText(store, assistantId, conversationId, text, id = null, intent = null) {
   const key = pendingScopeKey(assistantId, conversationId)
   const queue = pendingQueue(store, assistantId, conversationId)
   const at = id ? queue.findIndex(item => item.id === id) : (queue.length ? 0 : -1)
   if (at < 0) return store || {}
-  return { ...(store || {}), [key]: queue.map((item, i) =>
-    i === at ? { ...item, text: String(text), updatedAt: Date.now() } : item) }
+  return { ...(store || {}), [key]: queue.map((item, i) => {
+    if (i !== at) return item
+    const next = { ...item, text: String(text), updatedAt: Date.now() }
+    // 编辑排队气泡时按编辑那一刻重新绑定意图：改成私密话题升私密，
+    // 改回日常降回普通；不传 intent（旧调用）保持原绑定不动。
+    if (intent && typeof intent === 'object') {
+      if (validPrivacyIntent(intent.privacyIntent)) next.privacyIntent = PENDING_PRIVACY_INTENT
+      else delete next.privacyIntent
+      if (validIntentSource(intent.intentSource)) next.intentSource = intent.intentSource
+    }
+    return next
+  }) }
 }
 
 // Mark queued items needs_review: ids given = only those; omitted = all
@@ -230,6 +259,8 @@ export function recoverPending(raw) {
     attachments: raw.attachments.map(normalizePendingAttachment),
     ...(normalizeQuote(raw.quote) ? { quote: normalizeQuote(raw.quote) } : {}),
     status: raw.status,
+    ...(validPrivacyIntent(raw.privacyIntent) ? { privacyIntent: PENDING_PRIVACY_INTENT } : {}),
+    ...(validIntentSource(raw.intentSource) ? { intentSource: raw.intentSource } : {}),
     bubbleId: typeof raw.bubbleId === 'string' && raw.bubbleId ? raw.bubbleId : 'pending-user-' + raw.id,
     bubbleShown: raw.bubbleShown === true,
     createdAt: raw.createdAt,
@@ -283,4 +314,76 @@ export function clearAcceptedPending(store, conversations) {
     }
   }
   return next
+}
+
+// ── 持久确认才 dispatch（审计高风险4）──
+// 整批先标 needs_review 并落盘，落盘成功才允许向上游 dispatch：
+// 进程在途被杀重启后批次是等待确认，绝不自动重发。落盘失败返回
+// ok:false 且内存批次同样转 needs_review（本会话不自动重复、气泡
+// 可见可确认重试）；存储里的旧 pending 只代表原始意图未被接住，
+// 重启续跑一次不构成已 dispatch 的重复。调用方必须查 ok。
+export function persistPendingBatchForDispatch(storage, store, assistantId, conversationId, ids) {
+  const next = markNeedsReview(store, assistantId, conversationId, ids)
+  try {
+    savePendingSends(storage, next)
+    return { ok: true, store: next, error: null }
+  } catch (error) {
+    return { ok: false, store: next, error }
+  }
+}
+
+// ── 恢复对账（审计高风险3）──
+// 恢复范围内队列与恢复后的真实会话对账：
+// - 范围外助手（assistants 给定时不在名单内）原样不动，不无条件全清；
+// - 会话在恢复后不存在 → 孤儿清理（气泡无处上屏确认，留着只会堵队）；
+// - strict（replace 回到那一天/按助手替换）：气泡不在恢复后会话里
+//   = 备份之后的内容已被回滚，清理，绝不补气泡复活进历史上下文；
+// - 非 strict（merge 并集）：本机气泡可能还没落进会话存储，保留
+//   隔离待审，恢复后补气泡可见、由用户确认或撤回；
+// - 保留的一律转 needs_review：恢复后不自动发送未确认内容；
+// - 气泡带 L3 标记而队列无意图（旧存量）→ 补绑定私密意图，确认
+//   重发也走私密口径，不因恢复降级带外部工具；
+// - 附件校验：队列附件 assetId 在气泡附件里找不到且队列自身无
+//   字节（dataUrl/textContent）→ 该附件恢复后已不存在，整条隔离
+//   待审时剔除该附件引用（正文保留），不拿死引用去 dispatch。
+// conversations: Record<assistantId, [{id, messages:[{id,role,content,privacyLevel,attachments}]}]>
+// 返回 {store, kept, dropped, isolated}。
+export function reconcilePendingAfterRestore(store, { conversations = {}, strict = false, assistants = null } = {}) {
+  const scope = assistants ? new Set(assistants) : null
+  let next = store || {}
+  let kept = 0, dropped = 0, isolated = 0
+  for (const queue of Object.values(store || {})) {
+    for (const item of (Array.isArray(queue) ? queue : [queue])) {
+      if (!item) continue
+      if (scope && !scope.has(item.assistantId)) continue
+      const conversation = (conversations?.[item.assistantId] || [])
+        .find(c => c && c.id === item.conversationId)
+      const bubble = conversation?.messages?.find(m => m && m.id === pendingBubbleId(item))
+      if (!conversation || (strict && !bubble)) {
+        next = clearPending(next, item.assistantId, item.conversationId, [item.id])
+        dropped++
+        continue
+      }
+      const bubbleAssets = new Set((bubble?.attachments || [])
+        .map(a => a?.assetId).filter(Boolean))
+      // merge 时附件池并集保留本机资产，气泡未落盘也不剔引用；
+      // strict 时资产随 replace 回滚，死引用剔除不 dispatch。
+      const attachments = strict ? (item.attachments || []).filter(a =>
+        !a?.assetId || bubbleAssets.has(a.assetId) || a.dataUrl || a.textContent)
+        : (item.attachments || [])
+      const privacyIntent = validPrivacyIntent(item.privacyIntent)
+        || (bubble && (bubble.privacyLevel === PENDING_PRIVACY_INTENT) ? PENDING_PRIVACY_INTENT : undefined)
+      const patched = {
+        ...item, status: 'needs_review', attachments,
+        ...(privacyIntent ? { privacyIntent } : {}),
+        intentSource: validIntentSource(item.intentSource) || 'restore-review',
+        updatedAt: Date.now(),
+      }
+      if (!privacyIntent) delete patched.privacyIntent
+      next = setPending(next, patched)
+      kept++
+      if (item.status !== 'needs_review') isolated++
+    }
+  }
+  return { store: next, kept, dropped, isolated }
 }

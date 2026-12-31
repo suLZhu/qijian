@@ -202,7 +202,7 @@ test('身份纠正逐条判：连发拼段不误改，真纠正落卡',()=>{
 
 test('自主/追问撞车：队列非空算正聊天，不插队不重复接',()=>{
   const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8')
-  assert.match(app,/Object\.values\(pendingSendsRef\.current\)\.some\(queue=>queue\[0\]\?\.status==='pending'\)/,'只认pending队头，等待确认不堵自主')
+  assert.match(app,/Object\.values\(pendingSendsRef\.current\)\.some\(queue=>queue\[0\]\?\.status==='pending'[\s\S]{0,200}conversationsRef\.current/,'只认真实会话的pending队头，等待确认与孤儿不堵自主')
   assert.match(app,/__qijianCircleQueued>0/)
   const circle=readFileSync(new URL('../src/CompanionCircle.tsx',import.meta.url),'utf8')
   assert.match(circle,/__qijianCircleQueued=jobs\.some\(job=>job\.status==='needs_review'\)/)
@@ -268,7 +268,7 @@ test('复扫P1：撤回等待确认后pending续触发、running守卫、群聊�
   assert.match(app,/正在被接住的排队气泡不可删/)
   assert.match(app,/排队气泡切版本同步队列正文/)
   const circle=readFileSync(new URL('../src/CompanionCircle.tsx',import.meta.url),'utf8')
-  assert.match(circle,/同步进内存队列[\s\S]{0,400}persistQueue\(jobs,false\)/,'群聊入队不等落盘，攒批不拆轮')
+  assert.match(circle,/同步进内存队列[\s\S]{0,800}persistQueue\(jobs,false\)/,'群聊入队不等落盘，攒批不拆轮')
   assert.match(circle,/撤掉堵队头[\s\S]{0,300}schedulePump\(\)/)
   assert.match(circle,/正在被接住的排队气泡不可删/)
   assert.match(circle,/__qijianCircleQueued=jobs\.some\(job=>job\.status==='needs_review'\)\s*\n?\s*\?0:/,'等待确认不堵自主')

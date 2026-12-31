@@ -105,3 +105,35 @@ export function removeCircleJobs(jobs,ids){
   const drop=new Set(ids||[])
   return jobs.filter(job=>!drop.has(job.id))
 }
+
+// ── 持久确认才 dispatch（审计高风险4，群聊同私聊口径）──
+// 整批先标 running 并落盘，成功才允许 dispatch；落盘失败返回
+// ok:false 且内存批次转 needs_review（可见、可确认重试、本会话
+// 不自动重复）。存储里的旧 pending 是原始意图，重启续跑一次
+// 不构成已 dispatch 的重复。调用方必须查 ok。
+export function persistCircleBatchForDispatch(storage, groupKey, jobs, ids) {
+  const running = patchCircleJobs(jobs, ids, 'running')
+  try {
+    saveCircleQueue(storage, groupKey, running)
+    return { ok: true, jobs: running, error: null }
+  } catch (error) {
+    return { ok: false, jobs: patchCircleJobs(jobs, ids, 'needs_review'), error }
+  }
+}
+
+// ── 恢复对账（审计高风险3）──
+// 群任务只记锚点：用户消息不在恢复后群记录里 = 已回滚/已删，
+// 清理孤儿；消息还在的一律转 needs_review 隔离待审，恢复后
+// 不自动发送未确认内容。rows 是恢复后真实群行（merge 时为
+// 本机∪备份，replace 时为备份行）。
+export function reconcileCircleQueueAfterRestore(jobs, rows) {
+  const present = new Set((Array.isArray(rows) ? rows : []).map(row => row?.id))
+  const kept = []
+  let dropped = 0, isolated = 0
+  for (const job of (Array.isArray(jobs) ? jobs : [])) {
+    if (!present.has(job.userMessageId)) { dropped++; continue }
+    if (job.status !== 'needs_review') isolated++
+    kept.push({ ...job, status: 'needs_review' })
+  }
+  return { jobs: kept, kept: kept.length, dropped, isolated }
+}

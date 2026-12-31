@@ -29,6 +29,7 @@ export function stripChatSnapshot(state:any):any
 export function saveLargeChats(conversations:Record<string,any[]>,activeConversationIds:Record<string,string>,options?:{restoreBypass?:boolean;complete?:boolean;freeze?:boolean}):Promise<{conversations:Record<string,any[]>;activeConversationIds:Record<string,string>}>
 export function largeChatWarmupError():unknown
 export function largeChatGroupWarmupError():unknown
+export function groupChatHydrated():boolean
 export function __resetLargeChatForTests():void
 export function reserveChatMarker():void
 export function applyLargeChatRestore(storage:Storage,values:Record<string,string>,allowMigration?:boolean,force?:boolean,options?:{mergeGroup?:boolean;clearMissingGroup?:boolean}):Promise<{values:Record<string,string>;privateRestored?:boolean;groupRestored?:boolean;rollback?:()=>Promise<void>}>

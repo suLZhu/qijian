@@ -123,6 +123,7 @@ type AppLayoutProps = {
   onSharePhoneWidget?:(person:string,widgetId:string)=>boolean
   onPhoneWidgetEvent?:WidgetBridge
   onCircleReply?:CircleReply
+  circleQueueReady?:boolean
   onGameReply?:GameReply
   onVoiceTurn?: (person:string,conversationId:string,file:File,signal:AbortSignal,hooks?:any)=>Promise<Blob|null>
   canVoiceCall?: (person:string)=>boolean
@@ -1110,11 +1111,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {view==='profile'&&<PaperFooterPrint slot={headerArtSlot} appearance={phoneThemeStyle}/>}
     <div className="theme-decoration-top" aria-hidden="true"/>
     <main data-dream-reader={view==='memory-space'&&memoryTab==='dream'||undefined} aria-label={settingsDetail?title:undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} {...scrolling.events}>
-      {view==='circle-chat'&&<CompanionCircle key={view+circleKey}
+      {/* 群聊常驻挂载（审计3衍生）：没打开群页队列也恢复/运行，
+          组件内部未打开时不渲染 DOM；成员变化才换实例。 */}
+      <CompanionCircle key={circleKey}
         assistants={data.assistants} avatarFrameTheme={props.avatarFrameTheme} avatarFrameRound={display.avatarShape!=='square'} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} showToolCalls={display.showToolCalls} showReasoning={display.showReasoning} showReasoningDuration={display.showReasoningDuration} autoTranslateReasoning={display.autoTranslateReasoning} onTranslateReasoning={props.onTranslateReasoning} streamOutput={display.streamOutput}
         libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources}
-        chatOpen jumpRequest={circleJump} onJumpConsumed={()=>setCircleJump(null)} onBack={handleBack} onOpenSearch={()=>openChatPanel('search')} onCloseSearch={()=>setChatPanel(current=>current==='search'?null:current)}
-        transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}
+        chatOpen={view==='circle-chat'} queueReady={props.circleQueueReady} jumpRequest={circleJump} onJumpConsumed={()=>setCircleJump(null)} onBack={handleBack} onOpenSearch={()=>openChatPanel('search')} onCloseSearch={()=>setChatPanel(current=>current==='search'?null:current)}
+        transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>
       {view==='home'&&<WindowHome
         sceneTheme={sceneTheme} scrapbook={scrapbook} radio={radio} gingerbread={gingerbread} windowArt={props.homeWindowArt} clawArt={props.clawArt} main={mainOwner} onPin={pinWindow}
         windows={homeWindows}
