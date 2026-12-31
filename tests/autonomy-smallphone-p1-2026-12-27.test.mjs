@@ -83,7 +83,7 @@ test('P1-2 暂停真停：工具前复查、追问投递复查开关、查岗别
   assert.match(app, /sentinelStopped:\(target:string\)=>readLife\(target\)\.sentinel\.stoppedByUser/)
 })
 
-test('P1-3 助手绕不过暂停：byUser 伪造剥掉、他暂停卡删不掉、连败只能他恢复', () => {
+test('P1-3 助手绕不过暂停：byUser 伪造剥掉、用户暂停卡删不掉、连败只能他恢复', () => {
   const clean = sanitizeLifeWorkflowToolArgs(
     { id: 'x', name: 'n', byUser: true, source: 'user', sourceId: 'pulse:random-wake',
       pausedByUser: false, claimToken: 't', trigger: { type: 'once', evil: 1 } }, { update: true })
@@ -95,9 +95,9 @@ test('P1-3 助手绕不过暂停：byUser 伪造剥掉、他暂停卡删不掉�
   setLifeWorkflowPaused('a', w.id, true, T, s)
   // 模拟模型伪造 byUser:true 恢复 + 删卡
   const upd = updateLifeWorkflow('a', w.id, { paused: false, byUser: true }, T + MIN, s)
-  assert.equal(upd.paused, true, '伪造 byUser 解不开他暂停')
+  assert.equal(upd.paused, true, '伪造 byUser 解不开用户暂停')
   assert.equal(upd.pausedByUserBlocked, true)
-  assert.equal(deleteLifeWorkflow('a', w.id, s), false, '他暂停的卡助手删不掉')
+  assert.equal(deleteLifeWorkflow('a', w.id, s), false, '用户暂停的卡助手删不掉')
   assert.equal(listLifeWorkflows('a', s).length, 1)
   assert.equal(deleteLifeWorkflow('a', w.id, s, { byUser: true }), true, '他本人能删')
 
@@ -112,7 +112,7 @@ test('P1-3 助手绕不过暂停：byUser 伪造剥掉、他暂停卡删不掉�
   assert.equal(deleteLifeWorkflow('a', w2.id, s2), false)
   assert.equal(setLifeWorkflowPaused('a', w2.id, false, T + 4 * MIN, s2), true)
   assert.equal(listLifeWorkflows('a', s2)[0].paused, false)
-  assert.match(app, /连败自动暂停的，只能他本人恢复/)
+  assert.match(app, /连败自动暂停的，只能用户本人恢复/)
 })
 
 test('P1-4 查岗上锁失败/决策抛错进同一失败账退避，成功清零', async () => {
@@ -313,7 +313,7 @@ test('残留P1-A pulse settled按toolCalls分流：已执行工具消费不重�
   assert.match(app, /settleCheckpointOutcome\(target,round\.checkpointRow,settledOutcome\)/)
 })
 
-test('残留P1-B 运行中他暂停工具已执行：落账待确认，恢复不整条重跑（随机卡同型）', () => {
+test('残留P1-B 运行中用户暂停工具已执行：落账待确认，恢复不整条重跑（随机卡同型）', () => {
   const s = store()
   const w = seedWorkflow(s)
   const claimed = claimLifeWorkflow('a', w.id, T + MIN, s, { requireReceipt: true })
@@ -379,14 +379,14 @@ test('残留P1-B 运行中他暂停工具已执行：落账待确认，恢复不
   assert.deepEqual(dueLifeWorkflows('a', T + 60 * MIN, s3), [])
 })
 
-test('残留P1-C 助手新建同名同步骤绕不过他暂停/连败暂停，不同内容自由', () => {
+test('残留P1-C 助手新建同名同步骤绕不过用户暂停/连败暂停，不同内容自由', () => {
   const input = { name: '逛论坛', trigger: { type: 'once' }, nextWakeInMinutes: 5,
     steps: [{ kind: 'free', text: '去逛逛' }] }
   const s = store()
   const w = createLifeWorkflow('a', input, T, s)
   setLifeWorkflowPaused('a', w.id, true, T + MIN, s)
   assert.equal(createLifeWorkflow('a', input, T + 2 * MIN, s), null, '同名同步骤新建拒绝')
-  assert.match(pausedDuplicateWorkflowProblem(listLifeWorkflows('a', s), input), /他暂停.*同步骤.*绕过暂停/)
+  assert.match(pausedDuplicateWorkflowProblem(listLifeWorkflows('a', s), input), /用户暂停.*同步骤.*绕过暂停/)
   assert.equal(listLifeWorkflows('a', s).length, 1)
   // 不同步骤 / 不同名字自由
   assert.ok(createLifeWorkflow('a', { ...input, steps: [{ kind: 'free', text: '去别处' }] }, T + 2 * MIN, s))
@@ -416,14 +416,14 @@ test('残留P1-D 助手编辑口绕不过暂停/待确认/中断：改名克隆�
   const input = { name: '逛论坛', trigger: { type: 'once' }, nextWakeInMinutes: 5,
     steps: [{ kind: 'free', text: '去逛逛' }] }
 
-  // 1) 他暂停卡：助手改名改步骤再新建原卡——改本身就拒绝，原卡不变
+  // 1) 用户暂停卡：助手改名改步骤再新建原卡——改本身就拒绝，原卡不变
   const s = store()
   const w = createLifeWorkflow('a', input, T, s)
   setLifeWorkflowPaused('a', w.id, true, T + MIN, s)
   const renamePatch = { name: '别的名字', steps: [{ kind: 'free', text: '去别处' }] }
   assert.equal(updateLifeWorkflow('a', w.id, renamePatch, T + 2 * MIN, s), null, '暂停卡改名改步骤拒绝')
   assert.match(workflowPatchProblem(listLifeWorkflows('a', s)[0], renamePatch,
-    { workflows: listLifeWorkflows('a', s) }), /他暂停.*name.*steps/)
+    { workflows: listLifeWorkflows('a', s) }), /用户暂停.*name.*steps/)
   assert.equal(updateLifeWorkflow('a', w.id, { nextWakeInMinutes: 1 }, T + 2 * MIN, s), null,
     '暂停卡预排 nextWake 拒绝')
   assert.equal(updateLifeWorkflow('a', w.id, { trigger: { type: 'interval', intervalMinutes: 5 } },
@@ -452,7 +452,7 @@ test('残留P1-D 助手编辑口绕不过暂停/待确认/中断：改名克隆�
   assert.equal(updateLifeWorkflow('a', other.id, clonePatch, T + 2 * MIN, s2), null,
     '改成暂停卡克隆拒绝')
   assert.match(workflowPatchProblem(listLifeWorkflows('a', s2).find(x => x.id === other.id),
-    clonePatch, { workflows: listLifeWorkflows('a', s2) }), /他暂停.*同步骤.*绕过暂停/)
+    clonePatch, { workflows: listLifeWorkflows('a', s2) }), /用户暂停.*同步骤.*绕过暂停/)
   const otherStill = listLifeWorkflows('a', s2).find(x => x.id === other.id)
   assert.equal(otherStill.name, '逛花园'); assert.equal(otherStill.nextWakeAt, T + 60 * MIN)
   // 不同内容自由：同名不同步骤、不同名同步骤、改名改步骤改时间都行
@@ -494,7 +494,7 @@ test('残留P1-D 助手编辑口绕不过暂停/待确认/中断：改名克隆�
   assert.ok(pendingCard.pendingToolConfirmation && !pendingCard.pausedByUser && !pendingCard.pausedByFailure,
     'pending-only 形态成立')
   assert.match(pausedDuplicateWorkflowProblem(listLifeWorkflows('a', s4), input),
-    /工具已执行待他确认.*同步骤.*绕过待确认/)
+    /工具已执行待用户确认.*同步骤.*绕过待确认/)
   assert.equal(createLifeWorkflow('a', input, T + 2 * MIN, s4), null, 'pending-only 同名同步骤新建拒绝')
   assert.ok(createLifeWorkflow('a', { ...input, steps: [{ kind: 'free', text: '换个逛法' }] },
     T + 2 * MIN, s4), '不同步骤新建自由')
@@ -503,7 +503,7 @@ test('残留P1-D 助手编辑口绕不过暂停/待确认/中断：改名克隆�
   assert.equal(updateLifeWorkflow('a', w4.id, { nextWakeInMinutes: 1 }, T + 2 * MIN, s4), null,
     '待确认卡预排拒绝')
   assert.match(workflowPatchProblem(pendingCard, { nextWakeInMinutes: 1 },
-    { workflows: listLifeWorkflows('a', s4) }), /工具已执行待他确认.*nextWake/)
+    { workflows: listLifeWorkflows('a', s4) }), /工具已执行待用户确认.*nextWake/)
   const other4 = listLifeWorkflows('a', s4).find(x => x.id !== w4.id)
   assert.equal(updateLifeWorkflow('a', other4.id, clonePatch, T + 2 * MIN, s4), null,
     '改成待确认卡克隆拒绝')

@@ -44,7 +44,7 @@ test('P1-8 append 服务端自动挂原话锚点，search 能翻，取不到如�
   assert.equal(sup.result.anchor.messageId, 'm3')
   // App 私聊/群聊执行上下文都传锚点
   assert.match(appSrc, /anchor:anchorMessageId\?\{conversationId:sendConversationId,messageId:anchorMessageId\}:null/)
-  assert.match(appSrc, /anchor:\{conversationId:binding\.conversationId,messageId:currentUser\?\.id\|\|binding\.messageId\}/)
+  assert.match(appSrc, /anchor:\{conversationId:binding\.conversationId,messageId:pickTurnAnchorId\(batchRows/)
 })
 
 test('P1-9 销毁抑制改写版原文：历史上下文与夜梦素材都过滤', () => {

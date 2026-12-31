@@ -39,7 +39,7 @@ test('总开关关全停、解锁不拦；双开关存量迁移不突然放行',
   assert.doesNotMatch(panel, /allowMessages/, '面板只有一个总开关')
 })
 
-test('随机卡：存量迁移幂等不丢开关、他暂停助手不能自恢复、助手改频率、顾惟无频率界面', () => {
+test('随机卡：存量迁移幂等不丢开关、用户暂停助手不能自恢复、助手改频率、顾惟无频率界面', () => {
   const s = store()
   configurePulse('a', { enabled: true }, s)
   const card = ensureRandomWakeCard('a', { now: T0, storage: s, legacyNextAt: T0 + 50 * MIN, legacyEnabled: true, random: () => 0 })
@@ -50,13 +50,13 @@ test('随机卡：存量迁移幂等不丢开关、他暂停助手不能自恢�
   // 助手改频率范围
   const widened = updateLifeWorkflow('a', RANDOM_WAKE_ID, { trigger: { type: 'pulse', minMinutes: 60, maxMinutes: 240 } }, T0, s)
   assert.deepEqual([widened.trigger.minMinutes, widened.trigger.maxMinutes], [60, 240])
-  // 他暂停 -> 助手不能自己恢复、ensure 不自恢复、不能删
+  // 用户暂停 -> 助手不能自己恢复、ensure 不自恢复、不能删
   assert.equal(setLifeWorkflowPaused('a', RANDOM_WAKE_ID, true, T0, s), true)
-  // 复扫 P1：随机卡只能改频率，update 解暂停直接拒绝（不绕他暂停）
+  // 复扫 P1：随机卡只能改频率，update 解暂停直接拒绝（不绕用户暂停）
   assert.equal(updateLifeWorkflow('a', RANDOM_WAKE_ID, { paused: false }, T0, s), null)
   assert.match(workflowPatchProblem(randomWakeCard('a', s), { paused: false }), /只能改频率/)
   assert.equal(randomWakeCard('a', s).paused, true)
-  assert.equal(ensureRandomWakeCard('a', { now: T0 + HOUR, storage: s, legacyEnabled: true }).paused, true, '他暂停不自恢复')
+  assert.equal(ensureRandomWakeCard('a', { now: T0 + HOUR, storage: s, legacyEnabled: true }).paused, true, '用户暂停不自恢复')
   assert.equal(deleteLifeWorkflow('a', RANDOM_WAKE_ID, s), false, '随机卡不可删，只能暂停')
   // 他恢复 -> 周期类重排未来
   assert.equal(setLifeWorkflowPaused('a', RANDOM_WAKE_ID, false, T0 + HOUR, s), true)
@@ -101,7 +101,7 @@ test('interval/silence 一等触发：到期、成功自动重排、入参钳制
   assert.equal(createLifeWorkflow('a', { name: 'x', trigger: { type: 'once' }, nextWakeInMinutes: 999999 }, T0, s), null)
 })
 
-test('熔断统一：所有 source 连败 5 次暂停；他暂停的助手不能自恢复', () => {
+test('熔断统一：所有 source 连败 5 次暂停；用户暂停的助手不能自恢复', () => {
   const s = store()
   const w = createLifeWorkflow('a', { name: '连败', trigger: { type: 'interval', intervalMinutes: 10 } }, T0, s)
   let now = T0 + 10 * MIN
@@ -112,7 +112,7 @@ test('熔断统一：所有 source 连败 5 次暂停；他暂停的助手不能
     if (i < 4) assert.equal(r.paused, false)
     else assert.equal(r.paused, true, '连败 5 次熔断暂停')
   }
-  const w2 = createLifeWorkflow('a', { name: '他暂停', trigger: { type: 'daily', time: '09:00', days: [] } }, T0, s)
+  const w2 = createLifeWorkflow('a', { name: '用户暂停', trigger: { type: 'daily', time: '09:00', days: [] } }, T0, s)
   setLifeWorkflowPaused('a', w2.id, true, T0, s)
   assert.equal(updateLifeWorkflow('a', w2.id, { paused: false }, T0, s).paused, true)
 })

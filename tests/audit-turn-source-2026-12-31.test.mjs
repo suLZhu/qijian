@@ -59,8 +59,8 @@ test('App 接线：整批排除预召回/检索，锚点/鱼塘/梦境认真实 
   // 预召回排除整批
   assert.match(app, /for\(const id of currentUserIds\)visibleIds\.add\(id\)/)
   // 跨窗与 memory_search 排除整批
-  assert.match(app, /excludeIds:new Set\(\[\.\.\.memorySourceIds,\.\.\.currentUserIds/)
-  assert.match(app, /excludeIds:new Set\(\[\.\.\.currentUserIds,userMessage\.id,assistantMessageId\]/)
+  assert.match(app, /excludeIds:new Set<string>\(\[\.\.\.memorySourceIds,\.\.\.currentUserIds/)
+  assert.match(app, /excludeIds:new Set<string>\(\[\.\.\.currentUserIds,/)
   // 群聊检索排除整批、锚点认真实行
   assert.match(app, /excludeIds:new Set\(\[\.\.\.batchIdSet,binding\.messageId\]/)
   assert.match(app, /pickTurnAnchorId\(batchRows\.map/)

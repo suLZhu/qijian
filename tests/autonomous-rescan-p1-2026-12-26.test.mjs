@@ -39,7 +39,7 @@ test('P1-1 原生唤醒服务：JS finish 立停、长回合 renew、硬上限�
   assert.match(app, /wakeAgain/, 'tick 中新唤醒不丢、不误停')
 })
 
-test('P1-2 随机卡唯一性：create/update 拒绝第二张、只能改频率、他暂停不能绕', () => {
+test('P1-2 随机卡唯一性：create/update 拒绝第二张、只能改频率、用户暂停不能绕', () => {
   const s = store()
   // 没有随机卡时也不能 create pulse（只由系统 ensure 建那一张）
   assert.match(workflowInputProblem({ name: 'x', trigger: { type: 'pulse', minMinutes: 5, maxMinutes: 9 } }), /只有一张/)
@@ -64,10 +64,10 @@ test('P1-2 随机卡唯一性：create/update 拒绝第二张、只能改频率�
   // 只给 min 时 max 保留现值，不被默认值重置
   const widened = updateLifeWorkflow('a', RANDOM_WAKE_ID, { trigger: { type: 'pulse', minMinutes: 60 } }, T0, s)
   assert.deepEqual([widened.trigger.minMinutes, widened.trigger.maxMinutes], [60, 110])
-  // 他暂停后：改频率可以但不解暂停；create 第二张/update 解暂停都绕不过
+  // 用户暂停后：改频率可以但不解暂停；create 第二张/update 解暂停都绕不过
   assert.equal(setLifeWorkflowPaused('a', RANDOM_WAKE_ID, true, T0, s), true)
   const freqWhilePaused = updateLifeWorkflow('a', RANDOM_WAKE_ID, { trigger: { minMinutes: 45, maxMinutes: 90 } }, T0, s)
-  assert.equal(freqWhilePaused.paused, true, '改频率不解他暂停')
+  assert.equal(freqWhilePaused.paused, true, '改频率不解用户暂停')
   assert.equal(createLifeWorkflow('a', { name: '绕', trigger: { type: 'pulse', minMinutes: 5, maxMinutes: 9 } }, T0, s), null)
   assert.equal(ensureRandomWakeCard('a', { now: T0 + HOUR, storage: s, legacyEnabled: true }).paused, true)
 })
@@ -83,7 +83,7 @@ test('P1-2 名额/删除口径一致 + 存量第二张 pulse 收敛', () => {
   const victim = listLifeWorkflows('a', s).find(w => w.name === '卡0')
   assert.equal(deleteLifeWorkflow('a', victim.id, s), true, '普通卡可删腾名额')
   assert.ok(createLifeWorkflow('a', { name: '补位', trigger: { type: 'interval', intervalMinutes: 600 } }, T0, s))
-  // 存量已有第二张 pulse（他暂停了其中一张）：读侧收敛一张且仍是他暂停
+  // 存量已有第二张 pulse（用户暂停了其中一张）：读侧收敛一张且仍是用户暂停
   const s2 = store()
   seedLife(s2, 'b', { workflows: [
     { id: 'random-wake', name: '没事时随机醒来看看', trigger: { type: 'pulse', minMinutes: 35, maxMinutes: 110 }, nextWakeAt: T0 + HOUR, paused: false },
@@ -92,12 +92,12 @@ test('P1-2 名额/删除口径一致 + 存量第二张 pulse 收敛', () => {
   ] })
   const rows = listLifeWorkflows('b', s2)
   assert.equal(rows.filter(w => w.trigger.type === 'pulse').length, 1, '存量第二张收敛')
-  assert.equal(rows.find(w => w.trigger.type === 'pulse').paused, true, '他暂停不被收敛绕过')
+  assert.equal(rows.find(w => w.trigger.type === 'pulse').paused, true, '用户暂停不被收敛绕过')
   assert.equal(rows.find(w => w.trigger.type === 'pulse').pausedByUser, true)
   assert.equal(dueLifeWorkflows('b', T0 + 2 * HOUR, s2).some(w => w.trigger.type === 'pulse'), false, '收敛后不跑')
 })
 
-test('P1-3 存量暂停标记：paused 按他暂停、追问 maxTimes=0 按他关锁定，面板可恢复', () => {
+test('P1-3 存量暂停标记：paused 按用户暂停、追问 maxTimes=0 按他关锁定，面板可恢复', () => {
   const s = store()
   seedLife(s, 'a', {
     workflows: [
@@ -108,8 +108,8 @@ test('P1-3 存量暂停标记：paused 按他暂停、追问 maxTimes=0 按他�
     followup: { afterMinutes: 180, maxTimes: 0, seen: {} },
   })
   const life = readLife('a', s)
-  assert.equal(life.workflows.find(w => w.id === 'w1').pausedByUser, true, '存量 paused 按他暂停')
-  assert.equal(life.workflows.find(w => w.id === 'w2').pausedByUser, false, '连败暂停不冒充他暂停')
+  assert.equal(life.workflows.find(w => w.id === 'w1').pausedByUser, true, '存量 paused 按用户暂停')
+  assert.equal(life.workflows.find(w => w.id === 'w2').pausedByUser, false, '连败暂停不冒充用户暂停')
   assert.equal(life.followup.userLocked, true, '存量 maxTimes=0 按他关锁定')
   // 助手解不开：update 解暂停被挡、ensure 不自恢复随机卡、追问不能自开
   assert.equal(updateLifeWorkflow('a', 'w1', { paused: false }, T0, s).paused, true)
@@ -125,12 +125,12 @@ test('P1-3 存量暂停标记：paused 按他暂停、追问 maxTimes=0 按他�
   assert.equal(setFollowupPrefs('a', { maxTimes: 0 }, s).maxTimes, 0)
   assert.equal(readLife('a', s).followup.userLocked, false, '新关不误锁')
   assert.equal(setFollowupPrefs('a', { maxTimes: 3 }, s).maxTimes, 3)
-  // 总开关关时建的随机卡暂停不是他暂停：开总开关自动恢复
+  // 总开关关时建的随机卡暂停不是用户暂停：开总开关自动恢复
   const s2 = store()
   const offCard = ensureRandomWakeCard('c', { now: T0, storage: s2, legacyEnabled: false, random: () => 0 })
   assert.equal(offCard.paused, true); assert.equal(offCard.pausedByUser, false)
   assert.equal(ensureRandomWakeCard('c', { now: T0 + MIN, storage: s2, legacyEnabled: true, random: () => 0 }).paused, false)
-  // 旧 routine 他暂停迁过来带归属
+  // 旧 routine 用户暂停迁过来带归属
   const s3 = store()
   seedLife(s3, 'd', { routines: [{ id: 'r1', name: '旧日常', instruction: '逛逛', time: '10:00', days: [], paused: true }] })
   migrateLegacyLifeToWorkflows('d', T0, s3)

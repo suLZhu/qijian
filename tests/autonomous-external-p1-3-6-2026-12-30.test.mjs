@@ -40,7 +40,7 @@ test('P1-3 暂停工作流微调克隆矩阵全拦：标点/空格/多一步/换
   }
   for (const [label, input] of Object.entries(variants)) {
     assert.match(pausedDuplicateWorkflowProblem(listLifeWorkflows('a', s), input),
-      /他暂停.*同步骤/, label)
+      /用户暂停.*同步骤/, label)
     assert.equal(createLifeWorkflow('a', input, T + 2 * M, s), null, label + ' 新建拒绝')
   }
   assert.equal(listLifeWorkflows('a', s).length, 1)
@@ -53,7 +53,7 @@ test('P1-3 暂停工作流微调克隆矩阵全拦：标点/空格/多一步/换
   // 预排下一次：助手改暂停卡 nextWake/trigger 拒绝
   assert.equal(updateLifeWorkflow('a', w.id, {nextWakeInMinutes: 1}, T + 3 * M, s), null)
   assert.match(workflowPatchProblem(listLifeWorkflows('a', s).find(x => x.id === w.id),
-    {nextWakeInMinutes: 1}, {workflows: listLifeWorkflows('a', s)}), /他暂停.*nextWake/)
+    {nextWakeInMinutes: 1}, {workflows: listLifeWorkflows('a', s)}), /用户暂停.*nextWake/)
   // 把另一张卡改成微调克隆也拦
   const other = listLifeWorkflows('a', s).find(x => x.name === '读书')
   assert.equal(updateLifeWorkflow('a', other.id,
