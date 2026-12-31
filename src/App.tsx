@@ -180,7 +180,7 @@ import { readVoiceRecognitionFailure, readAudioObservation, readAudioAnalysisFai
 // 消息呈现层纯函数：Token 汇总 / 工具卡分组 / reasoning 翻译判定与请求构造。
 import { buildTranslationMessages, createReasoningTimer } from './messagePresentation.mjs'
 // 消息操作：重新生成目标解析 + 历史消息 id 补齐/对齐（编辑、删除、重新生成按 id 定位）。
-import { resolveRegenerateContext, alignMessageIds } from './messageOps.mjs'
+import { resolveRegenerateContext, alignMessageIds, pickTurnAnchorId } from './messageOps.mjs'
 import { assetIdsOfMessages, collectReferencedAssetIds, releasedAssetIds } from './attachmentRefs.mjs'
 import { messageWithVision, visionPartForAttachment, historyVisionMessageIndexes, historicalMessageWithoutVision, historicalMessageWithVision, createHistoryVisionCache } from './visionAttachments.mjs'
 import { localHandle } from './localBackend.mjs'
@@ -2405,7 +2405,7 @@ export default function App() {
     }
   }
 
-  async function sendTurn(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[]; continuePrefix?: string }; quote?: ChatQuote | null; pendingId?: string; batchTexts?: string[]; batchIds?: string[]; pendingBatch?: PendingItem[]; privacyIntent?: 'L3_intimate'; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; trial?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string; surfaceQueries?: string[]; shouldContinue?: () => boolean } } = {}): Promise<'ok'|'fail'|'noop'> {
+  async function sendTurn(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; currentUserMessageIds?: string[]; attachmentSources?: {messageId:string;index:number}[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[]; continuePrefix?: string }; quote?: ChatQuote | null; pendingId?: string; batchTexts?: string[]; batchIds?: string[]; pendingBatch?: PendingItem[]; privacyIntent?: 'L3_intimate'; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; trial?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string; surfaceQueries?: string[]; shouldContinue?: () => boolean } } = {}): Promise<'ok'|'fail'|'noop'> {
     const text = textInput.trim()
     const target = options.assistantId ?? person
     // agent 回合默认不写对话（结果由调用方另行投递）；定时任务/试运行显式
@@ -2492,6 +2492,20 @@ export default function App() {
     const queuedIdSet=options.queuedIds?.length?new Set(options.queuedIds):null
     const history = (options.historyEndIndex!=null ? convHistory.slice(0,Math.max(0,options.historyEndIndex))
       :existingVoiceIndex>=0?priorHistory.slice(0,existingVoiceIndex):priorHistory).filter(m=>!(m.id&&queuedIdSet?.has(m.id)))
+    // 本轮原话的真实落盘气泡（审计高风险1）：连续批次认队列气泡
+    // pendingBubbleId、重生/编辑认原气泡，绝不另造未落盘的合成
+    // userMessage.id 当来源。预召回/聊天检索排除整批，记忆锚点、
+    // 鱼塘、梦境首条、脉冲都认这组真实 id；没有真实气泡的回合
+    // （自主任务文本）如实无锚点。
+    const batchBubbleIds=options.pendingBatch?.length
+      ?options.pendingBatch.map(item=>pendingBubbleId(item)):(options.queuedIds||[])
+    const currentUserIds=[...new Set([...(options.currentUserMessageIds||[]),...batchBubbleIds,
+      ...(options.existingUserMessageId?[options.existingUserMessageId]:[]),
+      ...(pendingUserId?[pendingUserId]:[])].filter(Boolean))]
+    const currentUserRows=options.pendingBatch?.length
+      ?options.pendingBatch.map(item=>({id:pendingBubbleId(item),text:item.text}))
+      :currentUserIds.map(id=>({id,text:convHistory.find(m=>m.id===id)?.content||''}))
+    const currentUserIdSet=new Set(currentUserIds)
     // Only a foreground, user-authored turn in the exact active 1:1 conversation
     // may open the gate. Background callers and model output cannot grant it.
     const currentMemoryScope=()=>chatOpenRef.current&&target===personRef.current&&sendConversationId===activeConversationIdsRef.current[target]&&!document.hidden
@@ -2511,7 +2525,7 @@ export default function App() {
     // 实时生成并作为独立 system 消息注入，前端不再附带任何本地上下文。
     const asksForDream = isLocalMode() && !options.agent && isDreamQuery(text)
     const userQuote=normalizeQuote(options.quote)
-    const userMessage: ChatMessage = {...privateMark,nonFactual:asksForDream || undefined,id:pendingUserId || crypto.randomUUID(),at:new Date().toISOString(),role:'user',content:options.userDisplayText??text,...(userQuote?{quote:userQuote}:{}),attachments:attachments.map(a=>({...a,preview:a.preview||a.dataUrl,dataUrl:undefined}))}
+    const userMessage: ChatMessage = {...privateMark,nonFactual:asksForDream || undefined,id:currentUserIds.at(-1) || crypto.randomUUID(),at:new Date().toISOString(),role:'user',content:options.userDisplayText??text,...(userQuote?{quote:userQuote}:{}),attachments:attachments.map(a=>({...a,preview:a.preview||a.dataUrl,dataUrl:undefined}))}
     // 工具调用事件绑定：一次 send() = 一个 runId；助手消息带 id，调用记录按 messageId 和 runId 显示在回复内。
     // 重新生成复用原回复的 id：流式回写天然落在同一条消息上（= 覆盖旧回复，不新增第二版）。
     const regen = options.regenerate || null
@@ -2535,9 +2549,11 @@ export default function App() {
     if (options.agent?.signal.aborted) abortAgent()
     // Each flattened queue attachment retains its original bubble and slot.
     // Never write the whole batch's attachments into a single user bubble.
-    const attachmentSources = options.pendingBatch?.length
+    const attachmentSources = options.attachmentSources?.length===attachments.length
+      ? options.attachmentSources
+      : options.pendingBatch?.length
       ? options.pendingBatch.flatMap(item=>item.attachments.map((_,index)=>({messageId:pendingBubbleId(item),index})))
-      : attachments.map((_,index)=>({messageId:options.existingUserMessageId||userMessage.id||'',index}))
+      : attachments.map((_,index)=>({messageId:currentUserIds.at(-1)||userMessage.id||'',index}))
     const audioSourceIds=[...new Set(attachmentSources.filter((_,i)=>attachments[i]?.type.startsWith('audio/')).map(source=>source.messageId))]
     sendAbortRef.current[sendScope] = { id: assistantMessageId, controller: abortController, audioSourceIds }
     // The display toggle never changes the provider protocol or tool parsing.
@@ -2743,7 +2759,9 @@ export default function App() {
     let hasTopicMemory=coreSurface.length>0
     // 消息历史向量（记忆向量路已整删）：查询向量只服务历史原文预检，
     // 敏感查询不外发；私密轮不外发。
-    if (text.length >= 2 && !privateTurn && !isPrivateMemory(activeMemorySession)) {
+    // 向量预查询唯一消费是下面的历史预检（自主回合不跑预检）：
+    // 自主回合不先查向量白烧供应商开销；助手自主工具不受影响。
+    if (!options.agent && text.length >= 2 && !privateTurn && !isPrivateMemory(activeMemorySession)) {
       try {
         const vectorConfig=readVectorConfig(target)
         const resolved=resolveVectorTarget({vendors,config:vectorConfig})
@@ -2770,7 +2788,7 @@ export default function App() {
           if(peek){
             const talksDream=/梦|睡觉|睡着|失眠|晚安/u.test(text)
             const firstUserTurn=!(conversationsRef.current[target]||[]).some(c=>(c.messages||[]).some(m=>
-              m.role==='user'&&m.id!==userMessage.id&&Date.parse(m.at||'')>peek.createdAt))
+              m.role==='user'&&!currentUserIdSet.has(m.id||'')&&m.id!==userMessage.id&&Date.parse(m.at||'')>peek.createdAt))
             const taken=takeDreamTrace(allowedDreams,{assistantId:target,storage:localStorage,eligible:talksDream||firstUserTurn})
             if(taken){dreamDebugContext=taken.text;dreamContext += (dreamContext?'\n':'')+taken.text}
           }
@@ -2955,8 +2973,8 @@ export default function App() {
           const allowHistorySource=(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&allowCurrentHistory({...msg,content:msg.rawContent??msg.content})
           historyIndex=backgroundHistoryIndex(target,conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),[coreState])
           const visibleIds=new Set(visibleHistory.map((m:any)=>m.id).filter(Boolean))
-          const currentId=options.existingUserMessageId||userMessage.id
-          if(currentId)visibleIds.add(currentId)
+          for(const id of currentUserIds)visibleIds.add(id)
+          if(userMessage.id)visibleIds.add(userMessage.id)
           // 详情召回已注入的原消息不再经预检重复注入（按原消息 ID 去重）；
           // 记忆召回的来源消息同样并入 excludeIds，跨层不重复。
           for(const hit of detailHits)if(hit.id)visibleIds.add(hit.id)
@@ -2978,7 +2996,7 @@ export default function App() {
         }catch{historyPre={context:'',hits:[],diagnostic:{outcome:'incomplete',semanticIncomplete:true}}}
       }
       const acrossWindow=!historyPre.context&&lookupQuery&&!detailContext&&!hasTopicMemory?await findOldChatHook(
-        conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),lookupQuery,coreState,{sessionId:sendConversationId,now:historyClock,timeZone:injection.timeZone,signal:abortController.signal,excludeIds:memorySourceIds},
+        conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),lookupQuery,coreState,{sessionId:sendConversationId,now:historyClock,timeZone:injection.timeZone,signal:abortController.signal,excludeIds:new Set<string>([...memorySourceIds,...currentUserIds,...(userMessage.id?[userMessage.id]:[]),assistantMessageId])},
       ).catch(()=>''):''
       const injectedRecallIds=new Set<string>([...memorySourceIds,...detailHits.map(hit=>hit.id),...(historyPre.hits||[]).map((hit:any)=>hit.id)].filter(Boolean))
       const dedupedOmittedHits=excludeRecallHitsById(localRecallHits,injectedRecallIds)
@@ -3877,10 +3895,12 @@ export default function App() {
               if(args?.destroy){
                 destroyConfirmed=await confirmDialog({title:'永久销毁记忆',message:'助手请求永久销毁这条记忆'+(destroyTarget?'：「'+String(destroyTarget.text).slice(0,120)+'」':'')+'。销毁后永不复活，旧备份恢复也不会带回。确认销毁吗？',danger:true,confirmLabel:'永久销毁'})
               }
-              const anchorMessageId=options.existingUserMessageId||(regen?history.findLast(m=>m.role==='user')?.id:options.insertUser===false?(options.agent?.deliverToChat?assistantMessageId:''):userMessage.id)
+              const anchorMessageId=pickTurnAnchorId(currentUserRows,String(args?.text||args?.summary||''))
+                ||(regen&&!options.currentUserMessageIds?.length?history.findLast(m=>m.role==='user')?.id||''
+                  :options.insertUser===false?(options.agent?.deliverToChat?assistantMessageId:''):userMessage.id)
               const historyResult=call.function.name==='memory_search'&&args.source==='chat'
                 ?largeChatPending()&&!largeChatEnabled()?{ok:false,error:'记忆或历史数据暂不可用，请稍后重试'}
-                :await searchHistoryInWorker(target,conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),[beforeCore],args,{timeZone:injection.timeZone,excludeIds:new Set([userMessage.id,assistantMessageId])}).catch(()=>({ok:false,error:'历史检索未完成，请稍后重试'})):undefined
+                :await searchHistoryInWorker(target,conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),[beforeCore],args,{timeZone:injection.timeZone,excludeIds:new Set<string>([...currentUserIds,...(userMessage.id?[userMessage.id]:[]),assistantMessageId])}).catch(()=>({ok:false,error:'历史检索未完成，请稍后重试'})):undefined
               const coreRun=runMemoryTool(beforeCore,call.function.name,args,{by:target,allowL3:privateTurn,destroyConfirmed,anchor:anchorMessageId?{conversationId:sendConversationId,messageId:anchorMessageId}:null,identityCard:readIdentityCard(),readHistory:()=>historyResult});if(!['memory_search','memory_session_start'].includes(call.function.name))saveCoreState(target,coreRun.state);if(coreRun.identityCard)saveIdentityCard(coreRun.identityCard)
               if(args?.destroy&&destroyConfirmed&&coreRun.result?.destroyed&&destroyTarget){
                 const propagated=await propagateDestroy(target,destroyTarget,{people:assistantsRef.current.map(a=>a.id)})
@@ -4035,7 +4055,7 @@ export default function App() {
       // sentinelEvent 在条件外无条件执行，工作流/追问/脉冲/重新
       // 生成都清未回复计数、甚至误开误停查岗。
       if(!options.agent&&!options.onAnswer&&!options.regenerate&&(answer||voiceSent||widgetSent||imageSent)&&(options.insertUser!==false||options.existingUserMessageId||options.batchIds?.length)){
-        relievePulse(target,{id:options.existingUserMessageId||userMessage.id||assistantMessageId})
+        relievePulse(target,{id:currentUserIds.at(-1)||userMessage.id||assistantMessageId})
       }
       if ((answer.trim()||voiceSent) && sendConversationId && isLocalMode() && !asksForDream && !privateTurn && !options.agent) {
         const turnOrder = Math.max(Date.now(),emotionTurnOrder.current+1)
@@ -4062,8 +4082,14 @@ export default function App() {
       genOutcome='ok'
       // 结算口径一致：用户说词与助手说词都在本轮成功提交后才结算，
       // 先判用户（他先说）再判助手；回复失败/取消时本轮继续，不先判逃走。
-      if(fishRoundId&&!abortController.signal.aborted&&userMessage.id)
-        recordFishMessage({roundId:fishRoundId,conversationId:sendConversationId,assistantId:target,messageId:userMessage.id,role:'user',text:userMessage.content})
+      if(fishRoundId&&!abortController.signal.aborted){
+        // 鱼塘按真实气泡逐条判：连发批次每条都是真原话，不拿
+        // 合成 id 把整批拼成一条假消息。
+        const fishRows=currentUserRows.length?currentUserRows
+          :(userMessage.id?[{id:userMessage.id,text:userMessage.content}]:[])
+        for(const row of fishRows)
+          recordFishMessage({roundId:fishRoundId,conversationId:sendConversationId,assistantId:target,messageId:row.id,role:'user',text:row.text})
+      }
       if((fishRoundId||fishRegenRoundId)&&!abortController.signal.aborted&&agentFinalText&&agentFinalText.trim()&&!voiceSent&&!widgetSent&&!imageSent&&!widgetReceipt&&!voiceTextFallback&&!imageAttempted)
         recordFishMessage({roundId:(fishRoundId||fishRegenRoundId)!,conversationId:sendConversationId,assistantId:target,messageId:assistantMessageId,role:'assistant',text:agentFinalText})
       return 'ok'
@@ -6057,8 +6083,8 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
             }
             const historyResult=name==='memory_search'&&args.source==='chat'
               ?circleMembers.some(m=>isCoreCorrupt(m.id))||largeChatPending()&&!largeChatEnabled()?{ok:false,error:'记忆或历史数据暂不可用，请稍后重试'}
-              :await searchHistoryInWorker('__circle_shared__',conversationsForCircle(conversationsRef.current,circleMembers),circleMembers.map(m=>readCoreState(m.id)),args,{timeZone:loadChatInjection(target).timeZone,excludeIds:new Set(currentUser?.id?[currentUser.id]:[])},circleMembers).catch(()=>({ok:false,error:'历史检索未完成，请稍后重试'})):undefined
-            const coreRun=runMemoryTool(beforeCore,name,args,{by:target,allowL3:false,destroyConfirmed,anchor:{conversationId:binding.conversationId,messageId:currentUser?.id||binding.messageId},identityCard:readIdentityCard(),readHistory:()=>historyResult});if(!['memory_search','memory_session_start'].includes(name))saveCoreState(target,coreRun.state);if(coreRun.identityCard)saveIdentityCard(coreRun.identityCard)
+              :await searchHistoryInWorker('__circle_shared__',conversationsForCircle(conversationsRef.current,circleMembers),circleMembers.map(m=>readCoreState(m.id)),args,{timeZone:loadChatInjection(target).timeZone,excludeIds:new Set([...batchIdSet,binding.messageId].filter(Boolean))},circleMembers).catch(()=>({ok:false,error:'历史检索未完成，请稍后重试'})):undefined
+            const coreRun=runMemoryTool(beforeCore,name,args,{by:target,allowL3:false,destroyConfirmed,anchor:{conversationId:binding.conversationId,messageId:pickTurnAnchorId(batchRows.map(row=>({id:row.id,text:row.text})),String(args?.text||args?.summary||''))||currentUser?.id||binding.messageId},identityCard:readIdentityCard(),readHistory:()=>historyResult});if(!['memory_search','memory_session_start'].includes(name))saveCoreState(target,coreRun.state);if(coreRun.identityCard)saveIdentityCard(coreRun.identityCard)
             if(args?.destroy&&destroyConfirmed&&coreRun.result?.destroyed&&destroyTarget){
               const propagated=await propagateDestroy(target,destroyTarget,{people:assistantsRef.current.map(a=>a.id)})
               if(propagated.failures.length){
@@ -6480,7 +6506,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     const privacyIntent=(original.privacyLevel==='L3_intimate'||last?.privacyLevel==='L3_intimate')
       ?'L3_intimate' as const:boundPrivacyIntentFor(target,convId,text,'direct').privacyIntent
     regenLockRef.current=true
-    try{return await send(text,attachments,{conversationId:convId,historyEndIndex:index,insertUser:false,preserveDraft:true,clearRetryDraft:true,quote:original.quote||null,privacyIntent,...(index===list.length-2?{regenerate:{replaceId:last.id!,originalContent:last.content,originalUsage:last.usage,originalAttachments:last.attachments}}:{})})}
+    try{return await send(text,attachments,{conversationId:convId,historyEndIndex:index,insertUser:false,currentUserMessageIds:[messageId],preserveDraft:true,clearRetryDraft:true,quote:original.quote||null,privacyIntent,...(index===list.length-2?{regenerate:{replaceId:last.id!,originalContent:last.content,originalUsage:last.usage,originalAttachments:last.attachments}}:{})})}
     finally{regenLockRef.current=false}
   }
   // 附件引用安全：删除后扫描全局（全部助手会话 + 视图镜像 + 连续发送队列），
@@ -6496,23 +6522,35 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
     const list = (conversations[target]||[]).find(c=>c.id===convId)?.messages || (convId===activeConversationIds[target]?messages[target]:[])
     const ctx = resolveRegenerateContext(list, messageId)
     if (!ctx) return 'fail'
+    // 连续批次整批重生：早期气泡的音频/文件/图片与文字一起进本轮
+    // 原生输入（此前只取末条附件，早期附件只剩历史里的转写/占位）。
     // 持久化副本里图片 dataUrl 已剥离：会话内的 data: 预览（贴纸等）重新接回，刷新过的死链自动跳过。
-    const attachments = ((ctx.userMessage.attachments||[]) as MessageAttachment[]).map(a=>({...a,dataUrl:a.dataUrl||(a.type&&a.type.startsWith('image/')&&typeof a.preview==='string'&&a.preview.startsWith('data:')?a.preview:undefined)}))
-    if (!ctx.userMessage.content.trim() && !attachments.length) { setChatError('这条回复对应的原消息没有可重发的内容。'); return 'fail' }
-    // 重生私密绑定（审计2）：原用户/原回复带 L3 标记即私密回合，
-    // 或原话在前台确切会话重新判定私密；切后台/切窗不降级。
-    const privacyIntent=((ctx.userMessage as ChatMessage).privacyLevel==='L3_intimate'
+    const batchMessages=ctx.batchMessages as ChatMessage[]
+    const attachments = batchMessages.flatMap(m=>((m.attachments||[]) as MessageAttachment[])
+      .map(a=>({...a,dataUrl:a.dataUrl||(a.type&&a.type.startsWith('image/')&&typeof a.preview==='string'&&a.preview.startsWith('data:')?a.preview:undefined)})))
+    const attachmentSources=batchMessages.flatMap(m=>(m.attachments||[])
+      .map((_,index)=>({messageId:m.id||'',index})))
+    const batchText=batchMessages.length>1
+      ?composePendingBatchText(batchMessages.map(m=>({text:m.content})),
+        (item,index)=>withQuoteContext(item.text,batchMessages[index]?.quote||null,{current:true}))
+      :ctx.userMessage.content
+    if (!batchText.trim() && !attachments.length) { setChatError('这条回复对应的原消息没有可重发的内容。'); return 'fail' }
+    // 重生私密绑定（审计2）：整批任一原气泡/原回复带 L3 标记即
+    // 私密回合，或原话在前台确切会话重新判定私密；切窗不降级。
+    const privacyIntent=(batchMessages.some(m=>m.privacyLevel==='L3_intimate')
       ||(ctx.original as ChatMessage).privacyLevel==='L3_intimate')
       ?'L3_intimate' as const
-      :boundPrivacyIntentFor(target,convId,ctx.userMessage.content,'direct').privacyIntent
+      :boundPrivacyIntentFor(target,convId,batchText,'direct').privacyIntent
     regenLockRef.current = true
     try {
-      return await send(ctx.userMessage.content, attachments, {
+      return await send(batchText, attachments, {
         conversationId: convId,
-        historyEndIndex: ctx.userIndex,
+        historyEndIndex: ctx.batchStartIndex,
         insertUser: false,
+        currentUserMessageIds: batchMessages.map(m=>m.id||'').filter(Boolean),
+        attachmentSources,
         clearRetryDraft: true,
-        quote: ctx.userMessage.quote || null,
+        quote: batchMessages.length>1?null:(ctx.userMessage.quote || null),
         privacyIntent,
         regenerate: { replaceId: messageId, originalContent: ctx.original.content, originalUsage: ctx.original.usage as TokenUsage|undefined, originalAttachments: ctx.original.attachments as MessageAttachment[]|undefined },
       })

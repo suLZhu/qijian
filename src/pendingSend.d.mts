@@ -39,7 +39,7 @@ export function patchPendingText(store: PendingStore | null | undefined, assista
 export function markNeedsReview(store: PendingStore | null | undefined, assistantId: string, conversationId: string, ids?: string[] | null): PendingStore
 export function takePendingBatch(store: PendingStore | null | undefined, assistantId: string, conversationId: string, confirmReview?: boolean): PendingItem[]
 export function settlePendingBatch(store: PendingStore | null | undefined, assistantId: string, conversationId: string, ids: string[], ok: boolean): PendingStore
-export function composePendingBatchText(items: PendingItem[], formatItem?: (item: PendingItem) => string): string
+export function composePendingBatchText<T extends { text: string }>(items: T[], formatItem?: (item: T, index: number) => string): string
 export function recoverPending(raw: unknown): PendingItem | null
 export function loadPendingSends(storage: { getItem(k: string): string | null } | null | undefined): PendingStore
 export function savePendingSends(storage: { setItem(k: string, v: string): void } | null | undefined, store: PendingStore | null | undefined): PendingStore

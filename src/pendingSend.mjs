@@ -233,7 +233,7 @@ export function settlePendingBatch(store, assistantId, conversationId, ids, ok) 
 // Multiple items keep order and per-item formatting (quote context etc. is
 // applied by the caller via formatItem), with an explicit one-reply header.
 export function composePendingBatchText(items, formatItem = item => item.text) {
-  const rows = (items || []).map(item => String(formatItem(item) ?? ''))
+  const rows = (items || []).map((item, index) => String(formatItem(item, index) ?? ''))
   if (rows.length <= 1) return rows[0] || ''
   const parts = rows.map((text, i) => '【连发 ' + (i + 1) + '/' + rows.length + '】\n' + text)
   return '（我连发了 ' + rows.length + ' 条，请把这几条一起接住，只回一轮，不要逐条重复回复，也不要只回最后一条。）\n\n'
