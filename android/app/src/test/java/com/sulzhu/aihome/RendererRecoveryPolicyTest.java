@@ -147,4 +147,39 @@ public final class RendererRecoveryPolicyTest {
         assertEquals(0, next.length);
         assertTrue(RendererRecoveryPolicy.shouldAutoRecreate(new long[0], next, healthy));
     }
+
+    @Test public void multiWindowWithoutFocusNeverReloads() {
+        // Android multi-resume: activity still RESUMED, another floating window
+        // has focus for a minute and the WebView may not answer pings.
+        long now = T0 + 60_000L;
+        assertEquals(RendererRecoveryPolicy.WatchdogAction.PAUSE,
+            RendererRecoveryPolicy.watchdogAction(false, now, now - 5000L, T0, T0));
+    }
+
+    @Test public void overdueHostTickStartsFreshProbeInsteadOfReloading() {
+        // Entire host suspended; focus callbacks can themselves arrive late.
+        long now = T0 + 60_000L;
+        assertEquals(RendererRecoveryPolicy.WatchdogAction.RESET_PROBE,
+            RendererRecoveryPolicy.watchdogAction(true, now, T0, T0, T0));
+        assertEquals(RendererRecoveryPolicy.WatchdogAction.PROBE,
+            RendererRecoveryPolicy.watchdogAction(true, now + 5000L, now, now, T0));
+    }
+
+    @Test public void actualFocusedFrozenPageStillReloads() {
+        long now = T0 + 60_000L;
+        assertEquals(RendererRecoveryPolicy.WatchdogAction.RELOAD,
+            RendererRecoveryPolicy.watchdogAction(true, now, now - 5000L, now - 25000L, T0));
+        assertEquals(RendererRecoveryPolicy.WatchdogAction.PROBE,
+            RendererRecoveryPolicy.watchdogAction(true, now, now - 5000L, now - 1000L, T0));
+    }
+
+    @Test public void loadingAndJustRegainedFocusGetFreshTime() {
+        long now = T0 + 60_000L;
+        assertEquals(RendererRecoveryPolicy.WatchdogAction.PROBE,
+            RendererRecoveryPolicy.watchdogAction(true, now, now - 5000L, now - 5000L, T0));
+        assertEquals(RendererRecoveryPolicy.WatchdogAction.PROBE,
+            RendererRecoveryPolicy.watchdogAction(true, now, now - 5000L, now - 23000L, now - 23000L));
+        assertEquals(RendererRecoveryPolicy.WatchdogAction.PROBE,
+            RendererRecoveryPolicy.watchdogAction(true, now, now - 5000L, T0, 0L));
+    }
 }

@@ -529,6 +529,7 @@ function useKeyboardViewport(){
       delete root.dataset.keyboardNative
     }
     let blurTimer: ReturnType<typeof setTimeout>|undefined
+    let applyFrame=0
     const isEditing=()=>{
       const active=document.activeElement as HTMLElement|null
       return !!active&&(active.tagName==='INPUT'||active.tagName==='TEXTAREA'||active.isContentEditable)
@@ -537,7 +538,7 @@ function useKeyboardViewport(){
       const {innerHeight,innerWidth}=window
       const vvHeight=vv?vv.height:innerHeight
       const vvOffsetTop=vv?vv.offsetTop:0
-      const nativeIme=parseFloat(getComputedStyle(root).getPropertyValue('--native-ime-bottom'))||0
+      const nativeIme=parseFloat(root.style.getPropertyValue('--native-ime-bottom')||getComputedStyle(root).getPropertyValue('--native-ime-bottom'))||0
       // Android may dispatch an old IME inset after the send button blurs the editor.
       // Do not re-open keyboard spacing while no editable element has focus.
       if(!isEditing()){
@@ -560,33 +561,43 @@ function useKeyboardViewport(){
         if(root.dataset.keyboard!=='open')root.dataset.keyboard='open'
       }else clear()
     }
+    // Focus/IME/insets/viewport can all arrive in the same frame when an
+    // Android floating window closes. Do not force layout synchronously
+    // inside the focus event before WebView hands control to the IME.
+    const scheduleApply=()=>{
+      if(!applyFrame)applyFrame=window.requestAnimationFrame(()=>{applyFrame=0;apply()})
+    }
     apply()
     if(vv){
-      vv.addEventListener('resize',apply)
-      vv.addEventListener('scroll',apply)
+      vv.addEventListener('resize',scheduleApply)
+      vv.addEventListener('scroll',scheduleApply)
     }
-    window.addEventListener('resize',apply)
+    window.addEventListener('resize',scheduleApply)
+    window.addEventListener('focus',scheduleApply)
     // 原生 inset 重分发：键盘开合 / 切后台回前台 / 页面重新聚焦 / WebView resize 后，
     // 即使 visualViewport 无变化也要重新应用键盘高度。
-    window.addEventListener('aihome:insets',apply)
+    window.addEventListener('aihome:insets',scheduleApply)
     // 发送/点按钮后输入框失焦、键盘收起：若没有可编辑元素，主动清掉键盘占位，
     // 避免「发送后输入栏停在半屏、下面一大片空白」。
     const onFocusOut=()=>{
       if(blurTimer)window.clearTimeout(blurTimer)
-      // Clear immediately, then recheck after Android's IME close animation.
-      window.requestAnimationFrame(()=>{if(!isEditing())apply()})
-      blurTimer=window.setTimeout(apply,300)
+      // Coalesce with the next viewport/inset frame, then recheck after the
+      // Android IME close animation.
+      scheduleApply()
+      blurTimer=window.setTimeout(scheduleApply,300)
     }
-    const onFocusIn=()=>{if(blurTimer)window.clearTimeout(blurTimer);apply()}
+    const onFocusIn=()=>{if(blurTimer)window.clearTimeout(blurTimer);scheduleApply()}
     document.addEventListener('focusout',onFocusOut,true)
     document.addEventListener('focusin',onFocusIn,true)
     return ()=>{
-      if(vv){vv.removeEventListener('resize',apply);vv.removeEventListener('scroll',apply)}
-      window.removeEventListener('resize',apply)
-      window.removeEventListener('aihome:insets',apply)
+      if(vv){vv.removeEventListener('resize',scheduleApply);vv.removeEventListener('scroll',scheduleApply)}
+      window.removeEventListener('resize',scheduleApply)
+      window.removeEventListener('focus',scheduleApply)
+      window.removeEventListener('aihome:insets',scheduleApply)
       document.removeEventListener('focusout',onFocusOut,true)
       document.removeEventListener('focusin',onFocusIn,true)
       if(blurTimer)window.clearTimeout(blurTimer)
+      if(applyFrame)window.cancelAnimationFrame(applyFrame)
       clear()
     }
   },[])
@@ -594,7 +605,15 @@ function useKeyboardViewport(){
 
 export default function App() {
   useKeyboardViewport()
-  useEffect(()=>{bootLog('app-mounted');void import('./safeMode.mjs').then(m=>m.markBootOk(localStorage)).catch(()=>{})},[])
+  useEffect(()=>{
+    bootLog('app-mounted')
+    try {
+      const raw=(window as Window & {AiHomeBars?:{consumeRecoveryCause?:()=>string}}).AiHomeBars?.consumeRecoveryCause?.()
+      const match=typeof raw==='string'&&/^(watchdog_timeout|renderer_crash|renderer_reclaimed):(\d+)$/.exec(raw)
+      if(match)genDebug('native_renderer_recovery',{reason:match[1],at:Number(match[2])})
+    } catch { /* older Android bridge or no diagnostic storage */ }
+    void import('./safeMode.mjs').then(m=>m.markBootOk(localStorage)).catch(()=>{})
+  },[])
   const [modelSettingsSection,setModelSettingsSection]=useState("vendor")
   const [openSubscriptionSignal,setOpenSubscriptionSignal]=useState(0)
   useEffect(()=>{

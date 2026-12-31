@@ -57,3 +57,26 @@ test('渲染恢复期onResume/onNewIntent不丢oauth/安装续装/通知目标',
   assert.match(onNewIntent,/systemBridge\.handleOpenIntent\(intent\)/)
   assert.doesNotMatch(onNewIntent,/!rendererGone/,'通知目标落偏好不依赖WebView，恢复期不得跳过')
 })
+
+test('悬浮窗失焦时暂停探活，恢复焦点时重开计时并作废旧回执',()=>{
+  const activity=source('MainActivity')
+  const focus=activity.slice(activity.indexOf('public void onWindowFocusChanged'),activity.indexOf('public void onPause()'))
+  assert.match(focus,/if \(!hasFocus\) \{ stopWatchdog\(\); return; \}/)
+  assert.match(focus,/if \(rendererGone\) scheduleRendererRecovery\(\);\s*else \{ startWatchdog\(\); injectSafeArea\(\); \}/)
+  assert.match(activity,/isRecoveryForeground\(\) \{[\s\S]*?hasWindowFocus\(\)[\s\S]*?Lifecycle\.State\.RESUMED/)
+  const watchdog=activity.slice(activity.indexOf('private void startWatchdog()'),activity.indexOf('private void onPageFrozen'))
+  assert.match(watchdog,/watchdogLastPongAt = watchdogLastTickAt = SystemClock\.elapsedRealtime\(\)/)
+  assert.match(watchdog,/RendererRecoveryPolicy\.watchdogAction\(/)
+  assert.match(watchdog,/WatchdogAction\.RESET_PROBE/)
+  assert.match(watchdog,/epoch == watchdogEpoch && isRecoveryForeground\(\)/)
+  assert.match(activity,/if \(!isRecoveryForeground\(\)\) \{ stopWatchdog\(\); return; \}/)
+})
+
+test('原生 IME inset 每帧合并最新值而非重放旧尺寸',()=>{
+  const activity=source('MainActivity')
+  const inset=activity.slice(activity.indexOf('private void injectSafeArea()'),activity.indexOf('private void setDarkBarIcons'))
+  assert.match(inset,/safeAreaDispatchQueued/)
+  assert.match(inset,/postOnAnimation\(/)
+  assert.match(inset,/getPropertyValue\(k\)!==v/)
+  assert.ok(inset.indexOf('postOnAnimation')<inset.indexOf('String js'),'IME 值须在合并派发时读取')
+})

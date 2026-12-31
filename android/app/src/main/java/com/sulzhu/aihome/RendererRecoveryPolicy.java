@@ -34,6 +34,26 @@ final class RendererRecoveryPolicy {
     /** 连环回收最多无感重建次数（含本次）；再回收就弹对话框。 */
     static final int MAX_AUTO_RECLAIM_RECREATES = 5;
 
+    // WebView 无回执探活：4 次以上连续、可见且活动的原生计时才允许
+    // 自动重载。分屏/悬浮窗场景 Activity 可以仍是 RESUMED，却已失去
+    // 焦点；主线程被系统暂停后也不能把跨暂停的时间算成 renderer 卡死。
+    static final long WATCHDOG_TICK_MS = 5000L;
+    static final long WATCHDOG_MAX_TICK_GAP_MS = 10000L;
+    static final long WATCHDOG_TIMEOUT_MS = 20000L;
+    static final long WATCHDOG_LOAD_GRACE_MS = 25000L;
+    enum WatchdogAction { PAUSE, RESET_PROBE, PROBE, RELOAD }
+
+    static WatchdogAction watchdogAction(boolean foreground, long now,
+            long lastTick, long lastPong, long pageLoaded) {
+        if (!foreground) return WatchdogAction.PAUSE;
+        if (lastTick <= 0 || now < lastTick || now - lastTick > WATCHDOG_MAX_TICK_GAP_MS)
+            return WatchdogAction.RESET_PROBE;
+        if (pageLoaded > 0 && now - pageLoaded >= WATCHDOG_LOAD_GRACE_MS
+                && lastPong > 0 && now - lastPong > WATCHDOG_TIMEOUT_MS)
+            return WatchdogAction.RELOAD;
+        return WatchdogAction.PROBE;
+    }
+
     private RendererRecoveryPolicy() { }
 
     /** 只保留窗口内的死亡时刻；未来时刻（系统时钟回拨）按窗内计。 */

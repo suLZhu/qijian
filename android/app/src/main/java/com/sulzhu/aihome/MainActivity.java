@@ -10,6 +10,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
@@ -102,9 +104,12 @@ public class MainActivity extends BridgeActivity {
     // 原生恢复框。重载前落标记，JS 重启后把嫌疑卡先暂停防再次冻死。
     private static final String WATCHDOG_RELOADS_KEY = "watchdogReloads";
     private static final String WATCHDOG_RELOADED_AT_KEY = "watchdogReloadedAt";
+    private static final String RECOVERY_CAUSE_KEY = "lastRecoveryCause";
     private final Handler watchdogHandler = new Handler(Looper.getMainLooper());
     private volatile long watchdogLastPongAt = 0L;
     private volatile long watchdogPageLoadedAt = 0L;
+    private long watchdogLastTickAt = 0L;
+    private int watchdogEpoch = 0;
     private boolean watchdogRunning = false;
     private Dialog watchdogDialog;
     private volatile boolean rendererGone = false;
@@ -161,8 +166,7 @@ public class MainActivity extends BridgeActivity {
             // 后台被回收（切应用后 OnePlus 回收渲染进程）清零，
             // 回前台无感重建，多少次都不弹恢复对话框；前台刚重建
             // 不久又被回收才累计，跨 recreate 不清零、超限进对话框。
-            boolean foreground = getLifecycle().getCurrentState()
-                .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED);
+            boolean foreground = isRecoveryForeground();
             long lastRecoveryAt = lastRendererRecoveryAt();
             persistReclaimState(RendererRecoveryPolicy.reclaimStreakNext(
                 rendererReclaimStreak(), now, foreground, lastRecoveryAt), lastRecoveryAt);
@@ -183,7 +187,7 @@ public class MainActivity extends BridgeActivity {
         rendererRecoveryHandler.post(() -> {
             rendererRecoveryScheduled = false;
             if (!rendererGone || isFinishing() || isDestroyed()
-                || !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return;
+                || !isRecoveryForeground()) return;
             if (rendererRecoveryDialog != null && rendererRecoveryDialog.isShowing()) return;
             if (RendererRecoveryPolicy.shouldAutoRecreate(rendererDeaths(),
                     rendererReclaimStreak(), System.currentTimeMillis())) {
@@ -208,32 +212,57 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
+    private boolean isRecoveryForeground() {
+        return !isFinishing() && !isDestroyed() && hasWindowFocus()
+            && getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED);
+    }
+
     private void startWatchdog() {
-        if (watchdogRunning || rendererGone) return;
+        // onResume 时 lifecycle 可能尚未派发 RESUMED，实际前台门在 tick 查。
+        if (watchdogRunning || rendererGone || !hasWindowFocus()
+                || (watchdogDialog != null && watchdogDialog.isShowing())) return;
         watchdogRunning = true;
-        watchdogLastPongAt = System.currentTimeMillis();
-        watchdogHandler.postDelayed(this::watchdogTick, 5000L);
+        watchdogEpoch++;
+        watchdogLastPongAt = watchdogLastTickAt = SystemClock.elapsedRealtime();
+        watchdogHandler.postDelayed(this::watchdogTick, RendererRecoveryPolicy.WATCHDOG_TICK_MS);
     }
     private void stopWatchdog() {
         watchdogRunning = false;
+        watchdogEpoch++; // 废弃上一焦点周期/上一页面在飞回执
         watchdogHandler.removeCallbacksAndMessages(null);
     }
     private void watchdogTick() {
         if (!watchdogRunning || rendererGone || isFinishing() || isDestroyed()) return;
-        long now = System.currentTimeMillis();
-        // 页面刚加载/重载的宽限期不判冻死（大库冷启动合法繁忙）。
-        boolean grace = watchdogPageLoadedAt == 0L || now - watchdogPageLoadedAt < 25000L;
-        if (!grace && now - watchdogLastPongAt > 20000L) {
-            onPageFrozen(now);
+        long now = SystemClock.elapsedRealtime();
+        RendererRecoveryPolicy.WatchdogAction action = RendererRecoveryPolicy.watchdogAction(
+            isRecoveryForeground(), now, watchdogLastTickAt, watchdogLastPongAt, watchdogPageLoadedAt);
+        if (action == RendererRecoveryPolicy.WatchdogAction.PAUSE) {
+            stopWatchdog();
             return;
         }
-        WebView webView = (getBridge() != null) ? getBridge().getWebView() : null;
-        if (webView != null) {
-            webView.evaluateJavascript("1", value -> watchdogLastPongAt = System.currentTimeMillis());
+        watchdogLastTickAt = now;
+        if (action == RendererRecoveryPolicy.WatchdogAction.RESET_PROBE) {
+            // Android 主线程/整个进程被系统挂起：回来重新计连续无响应时间，
+            // 不能拿挂起前的旧 pong 立即重载健康页面。
+            watchdogEpoch++;
+            watchdogLastPongAt = now;
+        } else if (action == RendererRecoveryPolicy.WatchdogAction.RELOAD) {
+            Log.w("QijianRecovery", "watchdog: continuous focused renderer timeout, ms=" + (now - watchdogLastPongAt));
+            onPageFrozen(System.currentTimeMillis());
+            return;
         }
-        watchdogHandler.postDelayed(this::watchdogTick, 5000L);
+        WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+        if (webView != null) {
+            final int epoch = watchdogEpoch;
+            webView.evaluateJavascript("1", value -> {
+                if (watchdogRunning && epoch == watchdogEpoch && isRecoveryForeground())
+                    watchdogLastPongAt = SystemClock.elapsedRealtime();
+            });
+        }
+        watchdogHandler.postDelayed(this::watchdogTick, RendererRecoveryPolicy.WATCHDOG_TICK_MS);
     }
     private void onPageFrozen(long now) {
+        if (!isRecoveryForeground()) { stopWatchdog(); return; }
         stopWatchdog();
         long[] reloads = RendererRecoveryPolicy.record(
             RendererRecoveryPolicy.decode(getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE)
@@ -241,7 +270,8 @@ public class MainActivity extends BridgeActivity {
         // 先落标记再重载：JS 重启后据此暂停嫌疑沙盒卡，防重载即再冻死。
         getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).edit()
             .putString(WATCHDOG_RELOADS_KEY, RendererRecoveryPolicy.encode(reloads))
-            .putLong(WATCHDOG_RELOADED_AT_KEY, now).commit();
+            .putLong(WATCHDOG_RELOADED_AT_KEY, now)
+            .putString(RECOVERY_CAUSE_KEY, "watchdog_timeout:" + now).commit();
         WebView webView = (getBridge() != null) ? getBridge().getWebView() : null;
         if (webView == null || rendererGone) return;
         if (RendererRecoveryPolicy.shouldAutoRecreate(reloads, now)) {
@@ -273,6 +303,15 @@ public class MainActivity extends BridgeActivity {
         getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).edit()
             .remove(WATCHDOG_RELOADED_AT_KEY).commit();
         return System.currentTimeMillis() - at < 120000L;
+    }
+
+    // 与现有渲染恢复偏好共用、只记一次类型和时间，不含聊天内容。
+    // 由页面接入现有诊断环形日志，便于区分真崩溃/系统回收/探活超时。
+    private String consumeRecoveryCause() {
+        android.content.SharedPreferences prefs = getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE);
+        String raw = prefs.getString(RECOVERY_CAUSE_KEY, "");
+        if (!raw.isEmpty()) prefs.edit().remove(RECOVERY_CAUSE_KEY).commit();
+        return raw;
     }
 
     private float appFontFactor() {
@@ -320,6 +359,7 @@ public class MainActivity extends BridgeActivity {
     private int safeBottomDp = 0;
     // 键盘高度（来自 ime inset），独立量取，不与系统栏混算。
     private int imeBottomDp = 0;
+    private boolean safeAreaDispatchQueued = false;
     // 最近一次非零值兜底：某些 ROM 在 IME 过渡帧会把 systemBars inset 暂报 0，
     // 若直接采用会把顶栏顶进状态栏、底部留白丢失；用 last-good 过滤瞬零，连开关不漂移。
     private int lastGoodTop = 0;
@@ -400,6 +440,17 @@ public class MainActivity extends BridgeActivity {
         applyFontScaleToWebView();
         if (systemBridge != null) systemBridge.onResume();
         if (oauthBridge != null) oauthBridge.restore();
+    }
+
+    // Android 多窗口可同时 RESUMED：微信小窗抢焦点时不一定 onPause。
+    // 单靠生命周期会把失焦期间的挂起误判为 WebView 卡死；重新聚焦
+    // 时另开探活周期，不继承旧计时和旧回执。
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) { stopWatchdog(); return; }
+        if (rendererGone) scheduleRendererRecovery();
+        else { startWatchdog(); injectSafeArea(); }
     }
 
     @Override
@@ -515,7 +566,8 @@ public class MainActivity extends BridgeActivity {
         getBridge().addWebViewListener(new WebViewListener() {
             @Override
             public void onPageLoaded(WebView view) {
-                watchdogPageLoadedAt = System.currentTimeMillis();
+                watchdogPageLoadedAt = SystemClock.elapsedRealtime();
+                watchdogEpoch++;
                 watchdogLastPongAt = watchdogPageLoadedAt;
                 view.post(() -> { injectSafeArea(); applyFontScaleToWebView(); });
                 // 无头拉起/冷启动时唤醒轻推可能早于 JS 监听挂好：
@@ -533,6 +585,12 @@ public class MainActivity extends BridgeActivity {
                 rendererGone = true;
                 // didCrash=false 是系统回收（后台切走被回收最常见），
                 // 不计数、无感重建；detail 缺失按真崩溃保守计数。
+                Log.w("QijianRecovery", "renderer gone: didCrash=" + (detail == null || detail.didCrash())
+                    + ", focused=" + hasWindowFocus());
+                getSharedPreferences(RENDERER_PREFS, MODE_PRIVATE).edit()
+                    .putString(RECOVERY_CAUSE_KEY,
+                        (detail == null || detail.didCrash() ? "renderer_crash:" : "renderer_reclaimed:")
+                        + System.currentTimeMillis()).commit();
                 recordRendererDeath(detail == null || detail.didCrash());
                 if (webStartupRecovery != null) webStartupRecovery.stop();
                 stopWatchdog();
@@ -545,17 +603,23 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void injectSafeArea() {
-        WebView webView = (getBridge() != null) ? getBridge().getWebView() : null;
-        if (webView == null || rendererGone) return;
-        String js = "(function(){var r=document.documentElement;if(!r)return;"
-            + "r.style.setProperty('--native-safe-top','" + safeTopDp + "px');"
-            + "r.style.setProperty('--native-safe-bottom','" + safeBottomDp + "px');"
-            + "r.style.setProperty('--native-ime-bottom','" + imeBottomDp + "px');"
-            // inset 重分发：键盘开合 / 切后台回前台 / 页面重新聚焦 / WebView resize 后，
-            // 前端监听此事件重新应用安全区与键盘高度，不依赖某一帧的 visualViewport。
-            + "try{window.dispatchEvent(new Event('aihome:insets'));}catch(e){}"
-            + "})();";
-        webView.post(() -> { if (!rendererGone) webView.evaluateJavascript(js, null); });
+        WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+        if (webView == null || rendererGone || safeAreaDispatchQueued) return;
+        // 关闭浮窗、恢复焦点、拉起 IME 时会连续重分发 insets。合并
+        // 本帧的原生回调，只投递最新三项值，不排队重放过时的键盘尺寸。
+        safeAreaDispatchQueued = true;
+        webView.postOnAnimation(() -> {
+            safeAreaDispatchQueued = false;
+            if (rendererGone || isFinishing() || isDestroyed()) return;
+            String js = "(function(){var r=document.documentElement;if(!r)return;"
+                + "var put=function(k,v){if(r.style.getPropertyValue(k)!==v)r.style.setProperty(k,v);};"
+                + "put('--native-safe-top','" + safeTopDp + "px');"
+                + "put('--native-safe-bottom','" + safeBottomDp + "px');"
+                + "put('--native-ime-bottom','" + imeBottomDp + "px');"
+                + "try{window.dispatchEvent(new Event('aihome:insets'));}catch(e){}"
+                + "})();";
+            webView.evaluateJavascript(js, null);
+        });
     }
 
     private void setDarkBarIcons(boolean darkIcons) {
@@ -598,6 +662,10 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public boolean consumeWatchdogReload() {
             return MainActivity.this.consumeWatchdogReload();
+        }
+        @JavascriptInterface
+        public String consumeRecoveryCause() {
+            return MainActivity.this.consumeRecoveryCause();
         }
     }
 

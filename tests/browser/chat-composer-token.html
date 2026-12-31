@@ -61,6 +61,30 @@ try{
    '重复键盘/视口通知使真输入框瞬间归零、改高或移动光标')
  document.documentElement.style.removeProperty('--native-safe-top')
 
+ // Simulate a floating-window focus transfer (no document visibilitychange),
+ // followed by the burst of stale/updated IME and viewport notifications.
+ const beforeFloatDraft=compose.value
+ compose.blur()
+ window.dispatchEvent(new Event('blur'))
+ await wait()
+ window.dispatchEvent(new Event('focus'))
+ compose.focus({preventScroll:true})
+ compose.setSelectionRange(18,18)
+ for(let i=0;i<100;i++){
+   document.documentElement.style.setProperty('--native-ime-bottom',i%2?'0px':'280px')
+   window.dispatchEvent(new Event('resize'))
+   window.dispatchEvent(new Event('aihome:insets'))
+ }
+ document.documentElement.style.setProperty('--native-ime-bottom','240px')
+ window.dispatchEvent(new Event('aihome:insets'))
+ await until(()=>document.documentElement.dataset.keyboardNative==='open','浮窗回焦后未应用最新键盘高度')
+ check(document.documentElement.style.getPropertyValue('--app-keyboard-height')==='240px','回焦重放过时 IME 高度')
+ check(compose.value===beforeFloatDraft&&document.activeElement===compose&&compose.selectionStart===18,'浮窗回焦丢失输入状态')
+ document.documentElement.style.removeProperty('--native-ime-bottom')
+ window.dispatchEvent(new Event('aihome:insets'))
+ compose.blur()
+ await until(()=>!document.documentElement.dataset.keyboard,'回焦后键盘关闭未恢复')
+
  q('[aria-label="放大编辑输入消息"]').click()
  const fullscreen=await until(()=>q('.qj-long-text-expanded'),'聊天输入框没有全屏编辑')
  check(fullscreen.value===compose.value&&document.activeElement===fullscreen,'打开后草稿或输入焦点丢失')
