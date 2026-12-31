@@ -4,13 +4,15 @@
 //   （编辑 / 删除 / 重新生成都按 id 定位；同一份消息在 messages 视图与
 //    conversations 持久化里必须拿到同一个 id，修改才能同时写进两边）。
 
-// 工作流/主动消息是独立记录，不应挤掉最近一轮正常对话的重新生成入口。
-function latestRegenerateContext(list) {
-  if (!Array.isArray(list)) return null
-  let idx = list.length - 1
-  while (idx >= 0 && list[idx]?.role === 'assistant' && list[idx].taskRunId) idx--
+// 重新生成入口挂在每条普通助手回复上，不只会话最末一条：
+// 后面已有新用户消息、正在生成下一轮、或工作流尾巴时，旧回复
+// 菜单里也该有入口（生成中由 UI 禁用）。工作流/主动消息是独立
+// 记录（taskRunId），自己不可重跑；用户消息和无触发原话的助手
+// 消息也不出入口。重生原位替换并保留分支版本，后续消息不动。
+function regenerateContextAt(list, idx) {
+  if (!Array.isArray(list) || idx < 0 || idx >= list.length) return null
   const target = list[idx]
-  if (!target?.id || target.role !== 'assistant') return null
+  if (!target?.id || target.role !== 'assistant' || target.taskRunId) return null
   let i = idx - 1
   while (i >= 0 && list[i] && list[i].role !== 'user') i--
   if (i < 0 || !list[i] || typeof list[i].content !== 'string') return null
@@ -51,14 +53,22 @@ export function pickTurnAnchorId(rows, memoryText = '') {
   return real[real.length - 1].id
 }
 
-export function latestRegeneratableMessageId(list) {
-  return latestRegenerateContext(list)?.original.id
+export function regeneratableMessageIds(list) {
+  if (!Array.isArray(list)) return []
+  const ids = []
+  for (let i = 0; i < list.length; i++) {
+    const ctx = regenerateContextAt(list, i)
+    if (ctx) ids.push(ctx.original.id)
+  }
+  return ids
 }
 
 export function resolveRegenerateContext(list, assistantId) {
-  const ctx = latestRegenerateContext(list)
-  return ctx && ctx.original.id === assistantId ? ctx : null
+  if (!Array.isArray(list) || !assistantId) return null
+  const idx = list.findIndex(m => m?.id === assistantId)
+  return idx >= 0 ? regenerateContextAt(list, idx) : null
 }
+
 
 // 给缺 id 的消息补稳定 id；无缺失时返回原数组引用（effect 依赖它才能收敛、不循环）。
 function patchIds(list) {

@@ -6511,7 +6511,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
   // 附件引用安全：删除后扫描全局（全部助手会话 + 视图镜像 + 连续发送队列），
   // 只对「本次被移除且已无人再引用」的图片调 DELETE，绝不误删其他消息仍在使用的文件。
 
-  // 重新生成：仅会话最新一条普通 AI 回复，后续工作流消息不参与。复用 send() 重发同一条用户输入（历史截断到该用户消息之前），
+  // 重新生成：任一条普通 AI 回复（工作流消息除外），后续消息保留不动。复用 send() 重发同一条用户输入（历史截断到该用户消息之前），
   // 原位替换旧回复；失败/空白恢复原回复；regenLock + sending 双保险防重复请求。
   const regenLockRef = useRef(false)
   async function regenerateMessage(messageId: string): Promise<'ok'|'fail'|'noop'> {

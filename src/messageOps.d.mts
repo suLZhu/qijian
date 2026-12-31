@@ -15,7 +15,7 @@ export type RegenerateContext = {
 
 type RegeneratableMessages = ReadonlyArray<{ role: string; content: string; id?: string; taskRunId?: string }> | null | undefined
 
-export function latestRegeneratableMessageId(list: RegeneratableMessages): string | undefined
+export function regeneratableMessageIds(list: RegeneratableMessages): string[]
 
 export function resolveRegenerateContext(
   list: RegeneratableMessages,

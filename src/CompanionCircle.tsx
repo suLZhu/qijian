@@ -490,9 +490,12 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       .catch(error=>recordUserNotice('群聊情绪未能保存：'+(error instanceof Error?error.message:String(error)),'存储落盘'))
   }
   async function rerunGroup(row:CircleMessage,mode:'regenerate'|'continue'){
-    if(!reply||!row.authorId||request.current||groupRunning.current||sendGesture.current||messages.at(-1)?.id!==row.id)return
+    const rowIndex=messages.findIndex(item=>item.id===row.id)
+    // 重生成挂任一条助手回复（后续消息保留、分支版本不丢）；
+    // 继续生成只续最末条未完成回复。生成中由 busy 禁用入口。
+    if(!reply||!row.authorId||request.current||groupRunning.current||sendGesture.current||rowIndex<0||(mode==='continue'&&rowIndex!==messages.length-1))return
     const member=members.find(author=>author.id===row.authorId)
-    const recent=(mode==='continue'?messages:messages.slice(0,-1)).slice(-18)
+    const recent=(mode==='continue'?messages:messages.slice(0,rowIndex)).slice(-18)
     if(!member||!recent.some(entry=>entry.authorId===null))return
     if(mode==='continue'&&!row.text.trim())return
     const controller=new AbortController()
@@ -1050,7 +1053,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
                   if(plain.trim())items.push({id:'copy',label:'复制',icon:<IconCopy size={20}/>,onClick:()=>{setMessageAction('');void writeClipboardText(actionSelectedText||plain).then(ok=>{setNotice(ok?'已复制':'没能复制，请重试');if(!ok)recordUserNotice('没能复制，请重试','短暂提示 · 群聊复制')})}})
                   if(row.text.trim()&&queuedStatus!=='running')items.push({id:'edit',label:'编辑',icon:<IconEdit size={20}/>,onClick:()=>{setMessageAction('');setMessageEdit(row)}})
                   items.push({id:'select',label:'多选',icon:<IconList size={20}/>,onClick:()=>{setMessageAction('');setSelected([row.id])}})
-                  if(reply&&row.authorId&&messages.at(-1)?.id===row.id&&messages.some(item=>item.authorId===null))
+                  if(reply&&row.authorId&&messages.slice(Math.max(0,messages.findIndex(item=>item.id===row.id)-18),messages.findIndex(item=>item.id===row.id)).some(item=>item.authorId===null))
                     items.push({id:'regenerate',label:'重生成',icon:<IconRefresh size={20}/>,disabled:busy,onClick:()=>{setMessageAction('');void rerunGroup(row,'regenerate')}})
                   if(queuedStatus==='pending'||queuedStatus==='needs_review')items.push({id:'cancel-queued',label:'撤回排队',icon:<IconTrash size={20}/>,danger:true,onClick:()=>{setMessageAction('');void removeMessages([row.id])}})
                   if(queuedStatus==='needs_review')items.push({id:'confirm-batch',label:'整批发送',icon:<IconRefresh size={20}/>,disabled:busy,onClick:()=>{setMessageAction('');persistQueue(queueRef.current.map(job=>job.status==='needs_review'?{...job,status:'pending' as const}:job));pumpQueue()}})

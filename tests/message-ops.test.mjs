@@ -1,7 +1,7 @@
 // 消息操作（修改 / 删除 / 重新生成 / id 迁移）纯函数单测
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveRegenerateContext, latestRegeneratableMessageId, alignMessageIds } from '../src/messageOps.mjs'
+import { resolveRegenerateContext, regeneratableMessageIds, alignMessageIds } from '../src/messageOps.mjs'
 
 const user = (content, id) => ({ role: 'user', content, ...(id ? { id } : {}) })
 const assistant = (content, id, extra) => ({ role: 'assistant', content, ...(id ? { id } : {}), ...(extra || {}) })
@@ -23,9 +23,20 @@ test('重新生成：定位最后一条 AI 回复及其触发用户消息', () =
   assert.equal(ctx.original.content, '再回一句')
 })
 
-test('重新生成：非最新一条 AI 回复返回 null（不支持对历史回复重新生成）', () => {
+test('重新生成：非最新一条 AI 回复也可重生成，认准它自己的触发原话', () => {
   const list = [user('第一句', 'u1'), assistant('旧回复', 'a1'), user('第二句', 'u2'), assistant('新回复', 'a2')]
-  assert.equal(resolveRegenerateContext(list, 'a1'), null)
+  const ctx = resolveRegenerateContext(list, 'a1')
+  assert.equal(ctx?.userMessage.id, 'u1')
+  assert.equal(ctx?.assistantIndex, 1)
+  assert.deepEqual(regeneratableMessageIds(list), ['a1', 'a2'])
+})
+
+test('重新生成：截图场景——后面已发新消息且下一轮生成中，上一条回复入口还在', () => {
+  const list = [user('装了新包', 'u1'), assistant('嗯？怎么了', 'a1'),
+    user('好像真的不卡了', 'u2'), user('装了新包', 'u3'),
+    assistant('', 'a2')]
+  assert.deepEqual(regeneratableMessageIds(list), ['a1', 'a2'])
+  assert.equal(resolveRegenerateContext(list, 'a1')?.userMessage.id, 'u1')
 })
 
 test('重新生成：找不到 id / 不是 AI 消息 / 缺用户消息均返回 null', () => {
@@ -44,17 +55,19 @@ test('重新生成：工作流尾部消息不挡普通回复，也不会自己�
   const list = [user('这句话', 'u1'), assistant('旧答复', 'a1'),
     assistant('工作流结果', 'w1', {taskRunId:'flow-1'}),
     assistant('主动消息', 'w2', {taskRunId:'pulse-1'})]
-  assert.equal(latestRegeneratableMessageId(list), 'a1')
+  assert.deepEqual(regeneratableMessageIds(list), ['a1'])
   assert.equal(resolveRegenerateContext(list, 'a1')?.userMessage.id, 'u1')
   assert.equal(resolveRegenerateContext(list, 'w1'), null)
   assert.equal(resolveRegenerateContext(list, 'w2'), null)
 })
 
-test('重新生成：有更新的用户消息时，不能越过它去重生成旧轮次', () => {
+test('重新生成：有更新的用户消息时旧轮次仍可重生成，工作流尾巴不挡也不自跑', () => {
   const list = [user('旧问题', 'u1'),assistant('旧回复', 'a1'),user('新问题', 'u2'),
     assistant('工作流结果', 'w1', {taskRunId:'flow-1'})]
-  assert.equal(latestRegeneratableMessageId(list), undefined)
-  assert.equal(resolveRegenerateContext(list, 'a1'), null)
+  assert.deepEqual(regeneratableMessageIds(list), ['a1'])
+  assert.equal(resolveRegenerateContext(list, 'a1')?.userMessage.id, 'u1')
+  assert.equal(resolveRegenerateContext(list, 'w1'), null)
+  assert.equal(resolveRegenerateContext(list, 'u2'), null)
 })
 
 // ── alignMessageIds ──

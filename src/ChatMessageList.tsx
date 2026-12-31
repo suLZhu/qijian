@@ -328,7 +328,7 @@ export type ChatMessageListProps = {
   selectedIds: string[]
   messageAction: { scope: string; id: string; photo?: number; selectedText?: string } | null
   shownMessageInfoId?: string | null
-  regeneratableMessageId?: string | null
+  regeneratableMessageIds?: ReadonlySet<string>
   privateConversation: boolean
   sharedWidget: { person: string; id: string } | null
   hasEditHandler: boolean
@@ -392,7 +392,7 @@ export function ChatMessageList(props: ChatMessageListProps) {
         actionOpen={props.messageAction?.scope === props.scope && props.messageAction.id === actionId}
         actionPhoto={props.messageAction?.scope === props.scope && props.messageAction.id === actionId ? props.messageAction.photo : undefined}
         showInfo={canShowInfo && props.shownMessageInfoId === actionId}
-        regeneratable={Boolean(m.id && m.id === props.regeneratableMessageId)}
+        regeneratable={Boolean(m.id && props.regeneratableMessageIds?.has(m.id) && m.id !== props.generatingMessageId)}
         sending={props.sending} queuedStatus={m.id?props.queuedStatuses?.[m.id]:undefined} generatingMessageId={props.generatingMessageId}
         privateConversation={props.privateConversation}
         sharedWidgetId={props.sharedWidget?.id ?? null}

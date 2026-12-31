@@ -8,7 +8,7 @@ import {writeClipboardText} from './nativeSystem.mjs'
 import {bootLog} from './bootLog.mjs'
 import {recordUserNotice} from './safeMode.mjs'
 import {useToolCalls} from './toolCalls'
-import {latestRegeneratableMessageId} from './messageOps.mjs'
+import {regeneratableMessageIds} from './messageOps.mjs'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './themePack.mjs'
 import {ENABLE_THEME_SKINS} from './plainBase'
@@ -567,7 +567,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     finally{setReadingFiles(false);if(imagePicker.current)imagePicker.current.value='';if(filePicker.current)filePicker.current.value='';if(cameraPicker.current)cameraPicker.current.value=''}
   }
   const actualMessages = props.messages || activeConversation?.messages || []
-  const regeneratableMessageId=useMemo(()=>latestRegeneratableMessageId(actualMessages),[actualMessages])
+  const regeneratableIds=useMemo(()=>new Set(regeneratableMessageIds(actualMessages)),[actualMessages])
   const readLetterKey=activeConversation?.id?windowSessionKey(person,activeConversation.id):''
   const openLetterStamp=view==='chat'?incomingStamp(actualMessages):''
   useEffect(()=>{
@@ -1149,7 +1149,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               :queue.slice(0,index+1).some(row=>row.status==='needs_review')?'needs_review':'pending']))}
           generatingMessageId={props.generatingMessageId} selecting={selecting} selectedIds={selected}
           messageAction={messageAction} shownMessageInfoId={shownMessageInfo?.scope===scope?shownMessageInfo.id:null}
-          regeneratableMessageId={regeneratableMessageId} privateConversation={isPrivateMemory(activeConversation)}
+          regeneratableMessageIds={regeneratableIds} privateConversation={isPrivateMemory(activeConversation)}
           sharedWidget={sharedWidget}
           hasEditHandler={Boolean(props.onEditMessage)} hasEditAndResend={Boolean(props.onEditAndResend)}
           hasDelete={Boolean(props.onDeleteMessages)} hasContinue={Boolean(props.onContinueMessage)}
