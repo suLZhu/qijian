@@ -87,7 +87,7 @@ try{
  check(action('重生成')&&action('引用')&&action('收藏')&&action('复制')&&action('编辑')&&action('多选')&&action('删除'),'群聊表情没有私聊同套气泡菜单:'+[...document.querySelectorAll('.qj-bubble-menu button')].map(b=>b.getAttribute('aria-label')).join(','))
  action('重生成').click()
  await until(()=>requests.length===5&&!q('.qj-circle-typing'),'没有向同一助手重新请求')
- await until(()=>document.querySelectorAll('.qj-circle-message img.qj-chat-sticker[alt="小狗吻手礼"]').length===1&&document.body.textContent.includes('2/2'),'重新生成重复插入消息或未落为新版本:count='+document.querySelectorAll('.qj-circle-message img.qj-chat-sticker[alt="小狗吻手礼"]').length)
+ await until(()=>document.querySelectorAll('.qj-circle-message img.qj-chat-sticker[alt="小狗吻手礼"]').length===1&&!document.body.textContent.includes('2/2'),'重新生成重复插入消息或仍有分支版本:count='+document.querySelectorAll('.qj-circle-message img.qj-chat-sticker[alt="小狗吻手礼"]').length)
  const user=[...document.querySelectorAll('.qj-circle-message.is-mine')].at(-1)
  const context=()=>user.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
  context()
