@@ -172,7 +172,7 @@ public class KeepAliveService extends Service {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setShowWhen(false)
-            .setPriority(NotificationCompat.Priority_LOW)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build();
     }
