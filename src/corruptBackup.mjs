@@ -190,7 +190,7 @@ const DEFAULT_CHAT_DISPLAY_SHELL = {
   userAvatar: true, time: true,
   token: true, showReasoning: true,
   autoTranslateReasoning: false, showReasoningDuration: true,
-  showToolCalls: true, toolRoundLimit: 10,
+  showToolCalls: true, mergeSentImages: true, toolRoundLimit: 10,
 }
 export function defaultShellValue(key, value) {
   const parsed = parseMaybeJson(value)

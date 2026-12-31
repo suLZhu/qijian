@@ -26,13 +26,14 @@ export const DEFAULT_CHAT_DISPLAY = {
   autoTranslateReasoning: false,
   showReasoningDuration: true,
   showToolCalls: true,
+  mergeSentImages: true,
   toolRoundLimit: 10,
 }
 
 export function normalizeChatDisplay(raw) {
   const d = { ...DEFAULT_CHAT_DISPLAY }
   if (!raw || typeof raw !== 'object') return d
-  for (const k of ['toolsEnabled', 'streamOutput', 'timeEnabled', 'lastChatEnabled', 'locationEnabled', 'assistantAvatar', 'userAvatar', 'time', 'token', 'showReasoning', 'autoTranslateReasoning', 'showReasoningDuration']) {
+  for (const k of ['toolsEnabled', 'streamOutput', 'timeEnabled', 'lastChatEnabled', 'locationEnabled', 'assistantAvatar', 'userAvatar', 'time', 'token', 'showReasoning', 'autoTranslateReasoning', 'showReasoningDuration', 'mergeSentImages']) {
     if (typeof raw[k] === 'boolean') d[k] = raw[k]
   }
   if (raw.toolMountMode === 'full') d.toolMountMode = 'full'

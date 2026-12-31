@@ -261,7 +261,7 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
 }
 type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure; audioObservation?:string; audioAnalysisFailure?:true }
 type TokenUsage = { rounds?: LedgerRound[]; ledgerId?: string; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; reasoningTokens?: number; elapsedMs?: number; reasoningMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
-type ChatMessage = { toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number;cachedTokens?:number;reasoningTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string; tagletChoices?: TagletResolutions; quote?: ChatQuote; incomplete?: boolean }
+type ChatMessage = { toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number;cachedTokens?:number;reasoningTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string; tagletChoices?: TagletResolutions; quote?: ChatQuote; incomplete?: boolean; imageBatchId?: string }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
 // 糖果柜收藏的真实消息解析：只在当前助手自己的私聊 + 三人群聊里找
 // （工具层隔离，另一位的私聊不进他的柜子）。按 messageId 精确找，
@@ -2534,7 +2534,7 @@ export default function App() {
     // 实时生成并作为独立 system 消息注入，前端不再附带任何本地上下文。
     const asksForDream = isLocalMode() && !options.agent && isDreamQuery(text)
     const userQuote=normalizeQuote(options.quote)
-    const userMessage: ChatMessage = {...privateMark,nonFactual:asksForDream || undefined,id:currentUserIds.at(-1) || crypto.randomUUID(),at:new Date().toISOString(),role:'user',content:options.userDisplayText??text,...(userQuote?{quote:userQuote}:{}),attachments:attachments.map(a=>({...a,preview:a.preview||a.dataUrl,dataUrl:undefined}))}
+    const userMessage: ChatMessage = {...privateMark,nonFactual:asksForDream || undefined,id:currentUserIds.at(-1) || crypto.randomUUID(),at:new Date().toISOString(),role:'user',content:options.userDisplayText??text,...(userQuote?{quote:userQuote}:{}),attachments:attachments.map(a=>({...a,preview:a.preview||a.dataUrl,dataUrl:undefined})),...(attachments.filter(a=>a.type?.startsWith('image/')&&!a.sticker).length>3?{imageBatchId:crypto.randomUUID()}:{})}
     // 工具调用事件绑定：一次 send() = 一个 runId；助手消息带 id，调用记录按 messageId 和 runId 显示在回复内。
     // 重新生成复用原回复的 id：流式回写天然落在同一条消息上（= 覆盖旧回复，不新增第二版）。
     const regen = options.regenerate || null
@@ -4420,6 +4420,7 @@ export default function App() {
         ...(item.privacyIntent ? { privacyLevel: item.privacyIntent } : {}),
         ...(item.quote ? { quote: item.quote } : {}),
         attachments: (item.attachments as MessageAttachment[]).map(a => ({ ...a, preview: a.preview || a.dataUrl, dataUrl: undefined })),
+        ...((item.attachments as MessageAttachment[]).filter(a => a.type?.startsWith('image/') && !a.sticker).length > 3 ? { imageBatchId: bubbleId } : {}),
       }], item.conversationId)
     markConversationDirty()
   }

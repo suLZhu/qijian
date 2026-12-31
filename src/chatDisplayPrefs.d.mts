@@ -19,6 +19,7 @@ export type ChatDisplayPrefs = {
   autoTranslateReasoning: boolean
   showReasoningDuration: boolean
   showToolCalls: boolean
+  mergeSentImages: boolean
   toolRoundLimit: 5 | 10 | 15 | 20 | 30
 }
 

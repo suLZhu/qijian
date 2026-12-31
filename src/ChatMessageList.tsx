@@ -10,6 +10,7 @@ import { ChatWidget } from './PhoneDesktop'
 import { VoiceMessage } from './VoiceMessage'
 import type { VoiceRecognitionFailure } from './voiceRecognitionFallback.mjs'
 import { MessageBubbleMenu, type BubbleMenuItem } from './MessageBubbleMenu'
+import { MergedImageStack } from './MergedImages'
 import { IconCopy, IconEdit, IconList, IconPhoto, IconQuote, IconRefresh, IconStar, IconTrash } from './icons'
 import type { ChatQuote } from './chatQuote.mjs'
 import { MessageReasoning } from './MessageReasoning'
@@ -47,6 +48,7 @@ export type ChatMessageView = TokenMessage & {
   historyVisionNotice?: string; attachments?: ChatAttachment[]; taskRunId?: string
   // 互动卡片已选状态，按 blockKey 记在消息上，随消息落盘/备份。
   tagletChoices?: TagletResolutions
+  imageBatchId?: string
 }
 
 export type ChatMessageActions = {
@@ -221,7 +223,14 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
   const inBubbleStickers = stickerIndexes.size > 0 && <div className="qj-bubble-stickers">
     {[...stickerIndexes].map(index => renderAttachment(files[index], index))}
   </div>
-  const externalAttachments = files.map((a, j) => stickerIndexes.has(j) ? null : renderAttachment(a, j))
+  const mergedPhotos = display.mergeSentImages && m.imageBatchId
+    ? photos.filter(index => !stickerIndexes.has(index)) : []
+  const externalAttachments = mergedPhotos.length > 3
+    ? <>{files.map((a, j) => stickerIndexes.has(j) || mergedPhotos.includes(j) ? null : renderAttachment(a, j))}
+      <MergedImageStack count={mergedPhotos.length}>
+        {mergedPhotos.map(index => renderAttachment(files[index], index))}
+      </MergedImageStack></>
+    : files.map((a, j) => stickerIndexes.has(j) ? null : renderAttachment(a, j))
   // 私聊不显示名字（一对一知道是谁）；群聊在 CompanionCircle 保留名字。
   const detailTime = props.detailTime
   const bubbleUsage = m.role === 'assistant' && display.token ? m.usage : undefined

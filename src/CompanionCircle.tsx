@@ -24,6 +24,7 @@ import {applyTagletResolution,stripTagletCards,type TagletResolution,type Taglet
 import {MessageToolTrace} from './MessageToolTrace'
 import {callsForReply,useToolCalls} from './toolCalls'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
+import {MergedImageStack} from './MergedImages'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
@@ -65,7 +66,7 @@ import {recordCircleReplyEmotion} from './emotionStore.mjs'
 const emojiOnly=/^@?\s*(?:(?:[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}|\p{Regional_Indicator})(?:[\uFE0E\uFE0F]|\p{Emoji_Modifier}|[\u{E0020}-\u{E007F}])*[\s\u200D]*)+$/u
 
 type Member={id:string;name:string;avatar?:string}
-export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;attachments?:CircleAttachment[];reasoning?:string;reasoningMs?:number;incomplete?:boolean;stickerId?:string;imageId?:string;tagletChoices?:TagletResolutions;quote?:ChatQuote}
+export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;attachments?:CircleAttachment[];reasoning?:string;reasoningMs?:number;incomplete?:boolean;stickerId?:string;imageId?:string;tagletChoices?:TagletResolutions;quote?:ChatQuote;imageBatchId?:string}
 export type CircleReplyResult={text:string;reasoning?:string;reasoningMs?:number;incomplete?:boolean;attachments?:CircleAttachment[];warnings?:string[]}
 export type CircleReply=(target:string,history:CircleMessage[],signal:AbortSignal,binding:{conversationId:string;messageId:string},options?:{onDelta?:(delta:{text:string;reasoning:string})=>void;continuePrefix?:string;batchIds?:string[]})=>Promise<CircleReplyResult>
 type DraftAttachment=CircleAttachment&{dataUrl?:string;preview?:string}
@@ -91,8 +92,8 @@ function chatTime(at:string){
   return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
 }
 
-export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=true,userAvatar,userName,reply,showToolCalls=true,showReasoning=true,showReasoningDuration=true,autoTranslateReasoning=false,onTranslateReasoning,streamOutput=true,chatOpen,queueReady=true,jumpRequest,onJumpConsumed,onBack,onOpenSearch,onCloseSearch,transcribe,libraryStickerSources,worldbookStickerSources}:{
-  assistants:Member[];avatarFrameTheme?:AvatarFrameTheme;avatarFrameRound?:boolean;userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;showReasoning?:boolean;showReasoningDuration?:boolean;autoTranslateReasoning?:boolean;onTranslateReasoning?:(text:string)=>Promise<string>;streamOutput?:boolean;chatOpen:boolean;queueReady?:boolean;jumpRequest?:{id:string;nonce:number}|null;onJumpConsumed?:()=>void;onBack:()=>void;onOpenSearch?:()=>void;onCloseSearch?:()=>void
+export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=true,userAvatar,userName,reply,showToolCalls=true,showReasoning=true,showReasoningDuration=true,autoTranslateReasoning=false,mergeSentImages=true,onTranslateReasoning,streamOutput=true,chatOpen,queueReady=true,jumpRequest,onJumpConsumed,onBack,onOpenSearch,onCloseSearch,transcribe,libraryStickerSources,worldbookStickerSources}:{
+  assistants:Member[];avatarFrameTheme?:AvatarFrameTheme;avatarFrameRound?:boolean;userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;showReasoning?:boolean;showReasoningDuration?:boolean;autoTranslateReasoning?:boolean;mergeSentImages?:boolean;onTranslateReasoning?:(text:string)=>Promise<string>;streamOutput?:boolean;chatOpen:boolean;queueReady?:boolean;jumpRequest?:{id:string;nonce:number}|null;onJumpConsumed?:()=>void;onBack:()=>void;onOpenSearch?:()=>void;onCloseSearch?:()=>void
   libraryStickerSources?:ReadonlySet<string>;worldbookStickerSources?:ReadonlyMap<string,ReadonlySet<string>>
   transcribe?:(file:File,signal:AbortSignal)=>Promise<string>
 }){
@@ -638,7 +639,8 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     }finally{sendGesture.current=false}
     const userMessage:CircleMessage={id:id(),at:iso(),authorId:null,authorName:'用户',text,
       ...(pendingQuote?{quote:pendingQuote}:{}),
-      ...(selected.length?{attachments:storedAttachments(selected)}:{})}
+      ...(selected.length?{attachments:storedAttachments(selected)}:{}),
+      ...(selected.filter(a=>a.type?.startsWith('image/')&&!a.sticker).length>3?{imageBatchId:id()}:{})}
     if(!acceptGroupUserMessage(userMessage,delivery))return
     setPendingQuote(null)
     setGroupDraft(current=>current.trim()===text?'':current)
@@ -1030,10 +1032,14 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
                 {hasBubble&&(row.authorId!==null||tools.length||voiceBars.length||fileRows.length
                   ?<div className={'qj-circle-bubble'+(tools.length?' qj-circle-tool-bubble':'')}>{bubbleContent}</div>
                   :<p data-circle-bare={bare||undefined}>{bubbleContent}</p>)}
-                {photos.map(a=><img key={a.assetId} className="qj-circle-chat-image" data-chat-photo-open="" role="button" aria-haspopup="dialog" tabIndex={0}
-                  draggable={false} src={localAttachmentUrl(chatMediaPath(a.assetId!))} alt={a.name||'聊天图片'}
-                  onClick={event=>{if(suppressPhoto.current&&event.detail!==0){suppressPhoto.current=false;return}event.currentTarget.focus({preventScroll:true});setChatPhoto({alt:a.name||'聊天图片',sources:[chatMediaPath(a.assetId!)],localOnly:true})}}
-                  onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.currentTarget.click()}}}/>)}
+                {(() => {
+                  const photoImgs=photos.map((a,photoIndex)=><img key={a.assetId} className="qj-circle-chat-image" data-chat-photo-open="" role="button" aria-haspopup="dialog" tabIndex={0}
+                    draggable={false} src={localAttachmentUrl(chatMediaPath(a.assetId!))} alt={a.name||'聊天图片'}
+                    onClick={event=>{if(suppressPhoto.current&&event.detail!==0){suppressPhoto.current=false;return}event.currentTarget.focus({preventScroll:true});setChatPhoto({alt:a.name||'聊天图片',sources:[chatMediaPath(a.assetId!)],localOnly:true,gallery:photos.map(p=>[chatMediaPath(p.assetId!)]),galleryIndex:photoIndex})}}
+                    onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.currentTarget.click()}}}/>)
+                  return mergeSentImages&&row.imageBatchId&&photos.length>3
+                    ?<MergedImageStack count={photos.length}>{photoImgs}</MergedImageStack>:photoImgs
+                })()}
                 {(queuedStatus==='pending'||queuedStatus==='needs_review')&&<small className="qj-circle-queued" role="status">{queuedStatus==='needs_review'?'等待确认':'已排队'}</small>}
                 {row.incomplete&&row.authorId&&messages.at(-1)?.id===row.id&&!busy&&
                   <div className="qj-continue-row"><button type="button" className="qj-continue-button"

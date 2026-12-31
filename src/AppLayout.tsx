@@ -493,7 +493,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(!sources.length)return
     trigger.focus({preventScroll:true})
     setMessageAction(null)
-    setChatPhoto({scope,alt:attachment.name||'聊天图片',sources,attachment,
+    const galleryPhotos=(message?.attachments||[]).filter(a=>a.type?.startsWith('image/')&&!a.sticker)
+    const gallery=galleryPhotos.length>1?galleryPhotos.map(a=>Array.from(new Set([
+      a.assetId?'/api/attachments/'+encodeURIComponent(a.assetId):'',a.dataUrl,a.preview,
+    ].filter(Boolean) as string[]))):undefined
+    const galleryIndex=gallery?Math.max(0,galleryPhotos.findIndex(a=>a===attachment||(a.assetId&&a.assetId===attachment.assetId))):undefined
+    setChatPhoto({scope,alt:attachment.name||'聊天图片',sources,attachment,gallery,galleryIndex,
       message:message||{role:'assistant',content:''},index})
   }
   // 点图片本身保存：私人相册（这位助手的）或手机相册（原生图库/下载）。
@@ -1132,7 +1137,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {/* 群聊常驻挂载（审计3衍生）：没打开群页队列也恢复/运行，
           组件内部未打开时不渲染 DOM；成员变化才换实例。 */}
       <CompanionCircle key={circleKey}
-        assistants={data.assistants} avatarFrameTheme={props.avatarFrameTheme} avatarFrameRound={display.avatarShape!=='square'} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} showToolCalls={display.showToolCalls} showReasoning={display.showReasoning} showReasoningDuration={display.showReasoningDuration} autoTranslateReasoning={display.autoTranslateReasoning} onTranslateReasoning={props.onTranslateReasoning} streamOutput={display.streamOutput}
+        assistants={data.assistants} avatarFrameTheme={props.avatarFrameTheme} avatarFrameRound={display.avatarShape!=='square'} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} showToolCalls={display.showToolCalls} showReasoning={display.showReasoning} showReasoningDuration={display.showReasoningDuration} autoTranslateReasoning={display.autoTranslateReasoning} mergeSentImages={display.mergeSentImages} onTranslateReasoning={props.onTranslateReasoning} streamOutput={display.streamOutput}
         libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources}
         chatOpen={view==='circle-chat'} queueReady={props.circleQueueReady} jumpRequest={circleJump} onJumpConsumed={()=>setCircleJump(null)} onBack={handleBack} onOpenSearch={()=>openChatPanel('search')} onCloseSearch={()=>setChatPanel(current=>current==='search'?null:current)}
         transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>

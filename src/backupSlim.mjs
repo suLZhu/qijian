@@ -514,7 +514,7 @@ export const SETTINGS_SMALL_DEFAULTS = {
     locationEnabled: false, locationLabel: '', assistantAvatar: true,
     userAvatar: true, time: true, token: true, showReasoning: true,
     autoTranslateReasoning: false, showReasoningDuration: true,
-    showToolCalls: true, toolRoundLimit: 10,
+    showToolCalls: true, mergeSentImages: true, toolRoundLimit: 10,
   },
   'qijian.notification.preferences.v1': {
     enabled: true, sound: true, vibration: true, proactive: true, autoClear: true,

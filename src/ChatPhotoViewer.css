@@ -23,3 +23,8 @@
 
 .qj-chat-photo-actions{position:absolute;inset-block-end:max(var(--space-3),var(--app-safe-bottom,0px));inset-inline:0;display:flex;justify-content:center;gap:10px}
 .qj-chat-photo-actions>button{border:0;border-radius:12px;padding:9px 18px;font:inherit;font-size:13px;color:var(--text-primary);background:var(--bg-surface);cursor:pointer}
+.qj-chat-photo-prev,.qj-chat-photo-next{position:absolute;inset-block-start:50%;transform:translateY(-50%);z-index:2;display:grid;place-items:center;inline-size:40px;block-size:40px;border-radius:var(--radius-pill);border:var(--border-width) var(--border-style) var(--border-color);background:var(--bg-surface);color:var(--text-primary)}
+.qj-chat-photo-prev{inset-inline-start:10px}
+.qj-chat-photo-next{inset-inline-end:10px}
+.qj-chat-photo-prev:disabled,.qj-chat-photo-next:disabled{opacity:.35}
+.qj-chat-photo-count{position:absolute;inset-block-end:14px;inset-inline-start:50%;transform:translateX(-50%);padding:2px 10px;border-radius:var(--radius-pill);background:var(--bg-surface);color:var(--text-secondary);font-size:12px}

@@ -73,6 +73,7 @@ export function ChatDisplaySettings({ compact = false, injection }: {
       <Option checked={prefs.showReasoning} label="显示思考过程" onChange={v=>patch('showReasoning',v)}/>
       <Option checked={prefs.showReasoningDuration} label="显示思考耗时" onChange={v=>patch('showReasoningDuration',v)}/>
       <Option checked={prefs.autoTranslateReasoning} label="自动翻译英文思考" onChange={v=>patch('autoTranslateReasoning',v)}/>
+      <Option checked={prefs.mergeSentImages} label="发送后合并展示" onChange={v=>patch('mergeSentImages',v)}/>
     </div>
     <div className="chat-display-divider" aria-hidden="true"/>
     <div className="chat-display-selects" role="group" aria-label="聊天展示下拉项">

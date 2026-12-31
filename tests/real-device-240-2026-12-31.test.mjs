@@ -215,3 +215,22 @@ test('夜梦开场不模板：提示词自然起笔，固定开场剥掉', async
   }))
   assert.match(natural.monologue, /^台阶上全是水/)
 })
+
+test('发送后合并展示：>3张同批叠卡展开，开关真生效，存量不合并', () => {
+  const prefs = src('chatDisplayPrefs.mjs')
+  assert.match(prefs, /mergeSentImages: true/)
+  assert.match(src('ChatDisplay.tsx'), /label="发送后合并展示"/)
+  const stack = src('MergedImages.tsx')
+  assert.match(stack, /展开 \{count\}/)
+  assert.match(stack, /收起/)
+  // 只认同批标记：私聊群聊都要求 imageBatchId 且 >3
+  assert.match(src('ChatMessageList.tsx'), /display\.mergeSentImages && m\.imageBatchId/)
+  assert.match(src('ChatMessageList.tsx'), /mergedPhotos\.length > 3/)
+  assert.match(src('CompanionCircle.tsx'), /mergeSentImages&&row\.imageBatchId&&photos\.length>3/)
+  // 发送时打标记
+  assert.match(src('App.tsx'), /imageBatchId:crypto\.randomUUID\(\)/)
+  assert.match(src('CompanionCircle.tsx'), /imageBatchId:id\(\)/)
+  // 大图左右滑
+  assert.match(src('ChatPhotoViewer.tsx'), /moveGallery/)
+  assert.match(src('ChatPhotoViewer.tsx'), /onTouchEnd/)
+})
