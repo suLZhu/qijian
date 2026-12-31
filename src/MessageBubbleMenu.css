@@ -1,10 +1,10 @@
 /* 微信式浮起菜单：浮在气泡上方，两行网格，主题变量走花笺/夜白同一套。
-   240 收紧：图标 16、整菜单约 216 宽，米白纸面+宋体小字，不大块头。 */
+   240 收紧：图标 16、整菜单约 224 宽，米白纸面+宋体小字，不大块头。 */
 .qj-message-content,.qj-circle-message>div{position:relative}
 .qj-bubble-menu{
   position:absolute;inset-block-end:calc(100% + 6px);inset-inline-start:0;z-index:30;
-  display:grid;grid-template-columns:repeat(4,minmax(46px,1fr));gap:1px;
-  inline-size:min(216px,72vw);padding:6px 4px;
+  display:grid;grid-template-columns:repeat(4,minmax(50px,1fr));gap:1px;
+  inline-size:min(224px,74vw);padding:6px 4px;
   background:var(--bg-surface);color:var(--text-primary);
   border:var(--border-width) var(--border-style) var(--border-color);
   border-radius:12px;box-shadow:var(--shadow-md,var(--shadow-sm));

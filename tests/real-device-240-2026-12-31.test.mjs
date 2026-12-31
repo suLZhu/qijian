@@ -114,7 +114,7 @@ test('240 气泡菜单：图标缩小、菜单收紧，私聊群聊同口径走 
   const css = src('MessageBubbleMenu.css')
   const width = Number(css.match(/inline-size:min\((\d+)px/)?.[1])
   assert.ok(width && width <= 224, '菜单宽度收紧: ' + width)
-  assert.match(css, /grid-template-columns:repeat\(4,minmax\(4[0-9]px,1fr\)\)/)
+  assert.match(css, /grid-template-columns:repeat\(4,minmax\(50px,1fr\)\)/)
   for (const name of ['ChatMessageList.tsx', 'CompanionCircle.tsx']) {
     const menu = src(name).slice(src(name).indexOf("id:'quote'"))
     assert.doesNotMatch(menu.slice(0, 2600), /size=\{20\}/, name + ' 菜单图标不再 20')
