@@ -81,9 +81,10 @@ test('2 接线：入队时判定绑定，flush 不再靠前台状态决定私密
   assert.match(app, /pendingBatch.*privacyIntent|privacyIntent.*pendingBatch/s)
   // 重生/继续/编辑重发：原用户/原回复带 L3 标记即私密回合
   assert.match(app, /regenerate[\s\S]{0,400}privacyIntent|privacyIntent[\s\S]{0,400}regenerate/)
-  // 绑定授权的私密回合切后台/切窗不被 chatProxy 前台门误杀，
-  // 未绑定的私密回合仍受前台门保护
-  assert.match(app, /privateTurn&&!boundPrivateIntent&&!currentMemoryScope\(\)/)
+  // 持久标记只保护；已组装私密召回的请求在离开当前会话后拒绝发送。
+  assert.match(app, /privateRecallAllowed&&!currentMemoryScope\(\)/)
+  assert.match(app, /const privateTurn=privacy\.protectedTurn/)
+  assert.match(app, /const privateRecallAllowed=privacy\.allowRecall/)
 })
 
 // ── 4 持久确认才 dispatch ───────────────────────────────────────

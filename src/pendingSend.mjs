@@ -1,6 +1,7 @@
 import { readStoredJsonGuarded } from './corruptBackup.mjs'
 import {centralSet} from './centralWriteGate.mjs'
 import {normalizeQuote} from './chatQuote.mjs'
+import {isPrivateMemory} from './memoryPrivacy.mjs'
 // Pure, serializable "pending send" queue — continuous sending, NOT a timed
 // defer of a single message. While the assistant is generating (or during the
 // short idle batching window) every user message is queued in order, its
@@ -24,11 +25,9 @@ export const PENDING_VERSION = 1
 // 500ms 足够把快速连发攒成一批，单发也只是气泡先上屏、半秒后开始回，
 // 不拖沓；生成中连发不走这个计时，说完立刻整批接住。
 export const CONTINUOUS_BATCH_MS = 500
-// 私密意图绑定（审计高风险2）：私密判定在入队那一刻（前台、确切
-// 会话、用户原话）算好并随队列落盘，flush 时只认绑定值——退后台/
-// 切窗既不能把私密回合降级成带外部工具的普通回合，也不能把非
-// 直接来源（快捷回复/小窗）的消息事后扩大成私密召回。来源白名单
-// 外的值不绑定，模型/工具输出永远不能伪造意图。
+// 私密保护标记（审计高风险2）：随队列落盘，退后台/切窗也不
+// 降级为外部工具可用的普通回合。该标记不是召回授权；实际召回
+// 由 memoryPrivacy 当下门控，恢复及非直接来源不可扩大。
 export const PENDING_PRIVACY_INTENT = 'L3_intimate'
 export const PENDING_INTENT_SOURCES = ['direct', 'quick-reply', 'mini-chat', 'voice', 'restore-review']
 export const validPrivacyIntent = value => value === PENDING_PRIVACY_INTENT ? value : undefined
@@ -340,11 +339,11 @@ export function persistPendingBatchForDispatch(storage, store, assistantId, conv
 // - 非 strict（merge 并集）：本机气泡可能还没落进会话存储，保留
 //   隔离待审，恢复后补气泡可见、由用户确认或撤回；
 // - 保留的一律转 needs_review：恢复后不自动发送未确认内容；
-// - 气泡带 L3 标记而队列无意图（旧存量）→ 补绑定私密意图，确认
-//   重发也走私密口径，不因恢复降级带外部工具；
-// - 附件校验：队列附件 assetId 在气泡附件里找不到且队列自身无
-//   字节（dataUrl/textContent）→ 该附件恢复后已不存在，整条隔离
-//   待审时剔除该附件引用（正文保留），不拿死引用去 dispatch。
+// - 气泡存在时，以恢复后的真实用户气泡为唯一权威：正文、附件、
+//   引用不能从更新的旧队列回填，哪怕 ID 相同。旧纯语音条正文可
+//   为空，附件 voiceTranscript 仍由原有发送路径恢复。
+// - 保留的 L3 标记只用于保护；恢复队列来源统一 restore-review，
+//   绝不能凭旧 direct 标签或恢复的旧邀请打开私密召回。
 // conversations: Record<assistantId, [{id, messages:[{id,role,content,privacyLevel,attachments}]}]>
 // 返回 {store, kept, dropped, isolated}。
 export function reconcilePendingAfterRestore(store, { conversations = {}, strict = false, assistants = null } = {}) {
@@ -358,26 +357,32 @@ export function reconcilePendingAfterRestore(store, { conversations = {}, strict
       const conversation = (conversations?.[item.assistantId] || [])
         .find(c => c && c.id === item.conversationId)
       const bubble = conversation?.messages?.find(m => m && m.id === pendingBubbleId(item))
-      if (!conversation || (strict && !bubble)) {
+      if (!conversation || (strict && !bubble) || (bubble && bubble.role !== 'user')) {
         next = clearPending(next, item.assistantId, item.conversationId, [item.id])
         dropped++
         continue
       }
-      const bubbleAssets = new Set((bubble?.attachments || [])
-        .map(a => a?.assetId).filter(Boolean))
-      // merge 时附件池并集保留本机资产，气泡未落盘也不剔引用；
-      // strict 时资产随 replace 回滚，死引用剔除不 dispatch。
-      const attachments = strict ? (item.attachments || []).filter(a =>
-        !a?.assetId || bubbleAssets.has(a.assetId) || a.dataUrl || a.textContent)
+      // 同一个 ID 在备份后可能已编辑，不能只用 ID 对账。气泡存在
+      // 就重建待审负载；merge 中尚未落盘的本机气泡才可保留原意图。
+      const text = bubble ? String(bubble.content ?? '') : item.text
+      const attachments = bubble
+        ? (Array.isArray(bubble.attachments) ? bubble.attachments : []).map(normalizePendingAttachment)
         : (item.attachments || [])
-      const privacyIntent = validPrivacyIntent(item.privacyIntent)
-        || (bubble && (bubble.privacyLevel === PENDING_PRIVACY_INTENT) ? PENDING_PRIVACY_INTENT : undefined)
+      const quote = normalizeQuote(bubble ? bubble.quote : item.quote)
+      const privacyIntent = bubble
+        ? (isPrivateMemory(bubble)||isPrivateMemory(conversation)||quote?.private
+          ||(text===item.text&&validPrivacyIntent(item.privacyIntent))
+          ? PENDING_PRIVACY_INTENT : undefined)
+        : validPrivacyIntent(item.privacyIntent)
       const patched = {
-        ...item, status: 'needs_review', attachments,
+        ...item, status: 'needs_review', text, attachments,
+        bubbleShown: !!bubble || item.bubbleShown,
         ...(privacyIntent ? { privacyIntent } : {}),
-        intentSource: validIntentSource(item.intentSource) || 'restore-review',
+        intentSource: 'restore-review',
         updatedAt: Date.now(),
       }
+      if (quote) patched.quote=quote
+      else delete patched.quote
       if (!privacyIntent) delete patched.privacyIntent
       next = setPending(next, patched)
       kept++

@@ -105,8 +105,9 @@ const trusted = new WeakSet()
 export function createMemoryRecallContext({assistantId,conversationId,history,text,kind} = {}) {
   const out = Object.freeze({assistantId,conversationId})
   const current = userText(text)
+  const fullText = typeof text === 'string' ? text : ''
   if (kind !== 'direct' || typeof assistantId !== 'string' || !assistantId ||
-      typeof conversationId !== 'string' || !conversationId || !current || OTHER.test(current) || QUOTED.test(current)) return out
+      typeof conversationId !== 'string' || !conversationId || !current || OTHER.test(fullText) || QUOTED.test(fullText)) return out
   if (positive(current)) { trusted.add(out); return out }
   if (!CONTINUE.test(current)) return out
 
@@ -140,3 +141,27 @@ export function allowsPrivateRecall(context,assistantId,conversationId) {
     (conversationId===undefined || context.conversationId === conversationId)
 }
 
+
+// One local, current-turn decision. Persisted L3 tags only protect content;
+// they never grant recall. Use raw queue items rather than the formatted
+// batch/quote wrapper; a refusal or change of topic anywhere in a batch wins.
+export function resolveTurnPrivacy({assistantId,conversationId,history,text,
+  batch,foregroundDirect=false,protectedIntent=false,userAuthored=false,
+  sessionStartedAt=0,now=Date.now()}={}) {
+  const queued=Array.isArray(batch)&&batch.length>0
+  const rawTexts=(queued?batch.map(item=>item?.text):[text])
+    .filter(value=>typeof value==='string'&&value.trim())
+  const authorAllowed=foregroundDirect&&userAuthored&&(!queued||batch.every(item=>
+    item?.intentSource==='direct'&&item.status==='pending'&&
+    Number.isFinite(item.createdAt)&&item.createdAt>=sessionStartedAt&&
+    item.createdAt<=now&&now-item.createdAt<=30*60_000))
+  const veto=rawTexts.some(value=>OTHER.test(value)||QUOTED.test(value))
+  const matches=rawTexts.some(raw=>allowsPrivateRecall(createMemoryRecallContext({
+    assistantId,conversationId,history,text:raw,kind:'direct'
+  }),assistantId,conversationId))
+  const allowRecall=!!(authorAllowed&&!veto&&matches)
+  // A private message stays protected even if a later refusal, a non-direct
+  // source or background/restart prevents recall. Never classify model text.
+  const protectedTurn=!!(protectedIntent||(userAuthored&&matches))
+  return {protectedTurn,allowRecall}
+}

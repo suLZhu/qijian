@@ -113,7 +113,7 @@ test('P1-11 L3 回合挂记忆工具且 allowL3 可达，非 L3 不召回 L3', (
   assert.equal(w.result.saved, true)
   assert.equal(w.state.records.at(-1).level, 'L3')
   // App：privateTurn 单独挂 MEMORY_TOOLS，adaptive 不摘
-  assert.match(appSrc, /privateTurn && options\.agent\?\.allowTools !== false && memoryAllowed\)\s*\n\s*openAITools\.push\(\.\.\.MEMORY_TOOLS/)
+  assert.match(appSrc, /privateTurn && privateRecallAllowed && options\.agent\?\.allowTools !== false && memoryAllowed\)\s*\n\s*openAITools\.push\(\.\.\.MEMORY_TOOLS/)
   assert.match(appSrc, /toolMountMode==='adaptive'&&!options\.onAnswer&&!privateTurn/)
 })
 

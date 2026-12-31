@@ -135,7 +135,7 @@ import { validateBackgroundOutput, validateBackgroundText, deliverValidatedBackg
 import { shouldResetStuckSend, runWithPipelineTimeout, resolveMcpToolTimeoutMs } from './chatSendState.mjs'
 import { readVectorConfig, resolveVectorTarget, vectorModelKey, embedQuery, rerankDocuments, vectorStore, sharedVectorIndexer, syncVectorIndex, messageVectorItems, runHistoryPreRetrieval, canVectorizeQuery } from './vectorRecall.mjs'
 import {chooseChatLookupQuery,findOldChatHook} from './oldChatHooks.mjs'
-import { createMemoryRecallContext, allowsPrivateRecall, isPrivateMemory } from './memoryPrivacy.mjs'
+import { createMemoryRecallContext, allowsPrivateRecall, isPrivateMemory, resolveTurnPrivacy } from './memoryPrivacy.mjs'
 import { UiDialogHost } from './UiDialogHost'
 import { SystemSetupSheet } from './SystemSetupSheet'
 import { appendOperitChats, type OperitChat } from './operitImport.mjs'
@@ -1125,6 +1125,7 @@ export default function App() {
   // 恢复，失败/停止整批转等待确认，不静默丢、不自动连环重试。
   const [pendingSends, setPendingSends] = useState<PendingStore>(() => loadPendingSends(localStorage))
   const pendingSendsRef = useRef(pendingSends)
+  const privacySessionStartedAt=useRef(Date.now())
   useEffect(() => { pendingSendsRef.current = pendingSends })
   // 返回是否真落盘（审计4）：dispatch/删除等不可逆动作必须查
   // 返回值，落盘失败不能假装成功继续。内存队列照常更新（气泡
@@ -2504,14 +2505,19 @@ export default function App() {
     // may open the gate. Background callers and model output cannot grant it.
     const currentMemoryScope=()=>chatOpenRef.current&&target===personRef.current&&sendConversationId===activeConversationIdsRef.current[target]&&!document.hidden
     const directMemoryTurn=currentMemoryScope()&&!options.agent&&!options.onAnswer&&!options.regenerate&&(options.insertUser!==false||!!options.batchIds?.length)
-    const privacyContext=createMemoryRecallContext({assistantId:target,conversationId:sendConversationId,history,text,kind:directMemoryTurn?'direct':'background'})
-    // 私密意图绑定（审计2）：入队/重生点击那一刻已授权的私密回合
-    // 只认绑定值，退后台/切窗不降级（外部工具仍摘、气泡仍标 L3）；
-    // 没绑定的回合才按当下前台确切会话判定，非直接来源不扩大。
+    // L3 标记只保护内容，绝非跨回合/跨重启的召回凭证。
     const boundPrivateIntent=options.privacyIntent||pendingBatchPrivacyIntent(options.pendingBatch)
-    const privateTurn=!!boundPrivateIntent||allowsPrivateRecall(privacyContext,target,sendConversationId)
+      ||(options.quote?.private||options.pendingBatch?.some(item=>item.quote?.private)
+        ||convHistory.some(row=>row.id&&currentUserIdSet.has(row.id)&&isPrivateMemory(row))
+        ?'L3_intimate':undefined)
+    const privacy=resolveTurnPrivacy({assistantId:target,conversationId:sendConversationId,history,
+      text, batch:options.pendingBatch, foregroundDirect:directMemoryTurn&&!options.desktopMiniChat&&!options.onUserAccepted,
+      userAuthored:!options.agent&&!options.onAnswer&&(options.insertUser!==false||!!options.pendingBatch?.length||!!options.currentUserMessageIds?.length),
+      protectedIntent:!!boundPrivateIntent,sessionStartedAt:privacySessionStartedAt.current})
+    const privateTurn=privacy.protectedTurn
+    const privateRecallAllowed=privacy.allowRecall
     const privateMark=privateTurn?{privacyLevel:'L3_intimate' as const}:{}
-    const recallSafeHistory=privateTurn?history:history.filter(m=>!isPrivateMemory(m))
+    const recallSafeHistory=privateRecallAllowed?history:history.filter(m=>!isPrivateMemory(m))
     const card = characters[target] || {...blankCard(target),name:displayName(target)}
     // 记忆检索已下沉到「气泡上屏之后」执行：此前它挡在插入前，手机访问云端
     // 一个来回好几秒，用户自己的消息都要等它——现在气泡先出现，检索在后台跑。
@@ -2688,8 +2694,8 @@ export default function App() {
     const realUserTurn=!options.agent&&!options.onAnswer&&!regen
     // 连发批次逐条判纠正，绝不拼段判（拼段是误改称呼的温床）。
     const correction=(()=>{try{if(!realUserTurn)return{card:identityCard,applied:null};let card=identityCard,applied=null;for(const rowText of (options.batchTexts?.length?options.batchTexts:[text])){const c=applyIdentityCorrection(card,rowText);card=c.card;if(c.applied)applied=c.applied}if(applied){saveIdentityCard(card);void alertDialog(applied.receipt,'身份卡纠正')}return{card,applied}}catch(error){void alertDialog('身份卡纠正未保存：'+String((error as Error)?.message||error),'身份卡纠正');return{card:identityCard,applied:null}}})()
-    const coreSurface=(()=>{try{if(!memoryAllowed)return[];const r=options.agent?.trial?{surfaced:[]}:surfaceRecords(coreState,{query:text,queries:options.agent?(options.agent.surfaceQueries||[]):null,allowL3:privateTurn});if(r.surfaced.length)saveCoreState(target,r.state);return r.surfaced}catch{return[]}})()
-    const allowTurnHistory=createCoreHistoryFilter(coreState,{historyQuery:wantsFactHistory,excludeL3Anchors:!privateTurn})
+    const coreSurface=(()=>{try{if(!memoryAllowed)return[];const r=options.agent?.trial?{surfaced:[]}:surfaceRecords(coreState,{query:text,queries:options.agent?(options.agent.surfaceQueries||[]):null,allowL3:privateRecallAllowed});if(r.surfaced.length)saveCoreState(target,r.state);return r.surfaced}catch{return[]}})()
+    const allowTurnHistory=createCoreHistoryFilter(coreState,{historyQuery:wantsFactHistory,excludeL3Anchors:!privateRecallAllowed})
     const worldHistory=recallSafeHistory.filter(allowTurnHistory)
     // 旧补充按迁移后条目算（落盘前也不双份）；自主回合扫任务文本
     // 本身（工作流写去论坛就触发论坛条目），不再传空串。
@@ -2720,7 +2726,7 @@ export default function App() {
     const dynamicCoreContext = [
       correction.applied&&('【纠正回执】'+correction.applied.receipt+'立即按新称呼，不要再犯。'),
       coreSurface.length&&('【浮现的旧事（相关才接，不相关忽略）】\n'+coreSurface.map((r:any)=>'- '+r.text).join('\n')),
-      memoryAllowed?sessionStartContext(coreState,{allowL3:privateTurn,lean:!!options.agent||history.some(m=>m.role==='user')}):'',
+      memoryAllowed?sessionStartContext(coreState,{allowL3:privateRecallAllowed,lean:!!options.agent||history.some(m=>m.role==='user')}):'',
     ].filter(Boolean).join('\n\n')
     const system = [
       '【当前扮演角色】你是 '+(card.name||target)+'。请始终保持该角色身份。',
@@ -3174,7 +3180,7 @@ export default function App() {
       // 但记忆工具照常挂，allowL3 可达（查/写/取代 L3）；非 L3 回合
       // runMemoryTool allowL3=false，L3 不召回。allow_memory_search
       // 关掉时连记忆工具也不挂（语义见 memoryAllowed）。
-      if (chatPrefs.toolsEnabled && privateTurn && options.agent?.allowTools !== false && memoryAllowed)
+      if (chatPrefs.toolsEnabled && privateTurn && privateRecallAllowed && options.agent?.allowTools !== false && memoryAllowed)
         openAITools.push(...MEMORY_TOOLS.map(t=>({type:'function',function:t})))
       if (chatPrefs.toolsEnabled && !privateTurn && options.agent?.allowTools !== false) {
         openAITools.push({type:'function',function:{name:'plan_note',description:'读/写你自己的自主生活计划便签（最长 1000 字）：operation=read 读，write 写 note。不能更改用户权限、预算或定时任务。',parameters:{type:'object',properties:{operation:{type:'string',enum:['read','write']},note:{type:'string'}},required:['operation'],additionalProperties:false}}})
@@ -3266,7 +3272,7 @@ export default function App() {
             endpoint:activeChatUrl||activeModel.endpoint,subscription:!!subscriptionProtocol},
         })
         const chatProxy=async()=>{
-          if(privateTurn&&!boundPrivateIntent&&!currentMemoryScope())throw Error('已离开当前会话，本轮未发送私密记忆。')
+          if(privateRecallAllowed&&!currentMemoryScope())throw Error('已离开当前会话，本轮未发送私密记忆。')
           if(aggregate&&!routeConfig.length){
             aggregateResult=aggregateUnavailableText(aggregate,logicalId,vendors,subscriptions)
             setLastRouteInfo(aggregateResult)
@@ -3512,6 +3518,7 @@ export default function App() {
             // 不因策略接口失败把私密回合记忆打断）；用户 deny 设置仍由
             // 挂载侧 eligibleTools 按缓存策略过滤。
             if(!loadChatDisplay().toolsEnabled)throw Error('工具总开关已关，未执行')
+            if(privateTurn&&memoryTool&&(!privateRecallAllowed||!currentMemoryScope()))throw Error('本轮没有当前私密记忆召回授权，未执行。')
             if(!(privateTurn&&memoryTool))await authorizeChatTool({ person:target, tool:route?route.name:call.function.name, serviceId:route?.id, requiredTools:bridged?.ok?TOOL_BRIDGE_NAMES:undefined, signal:abortController.signal, fetchPolicy:apiFetch })
             if(toolResultCache.has(dedupeKey)){
               toolDebugInfo.deduped=true
@@ -3892,7 +3899,8 @@ export default function App() {
               const historyResult=call.function.name==='memory_search'&&args.source==='chat'
                 ?largeChatPending()&&!largeChatEnabled()?{ok:false,error:'记忆或历史数据暂不可用，请稍后重试'}
                 :await searchHistoryInWorker(target,conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),[beforeCore],args,{timeZone:injection.timeZone,excludeIds:new Set<string>([...currentUserIds,...(userMessage.id?[userMessage.id]:[]),assistantMessageId])}).catch(()=>({ok:false,error:'历史检索未完成，请稍后重试'})):undefined
-              const coreRun=runMemoryTool(beforeCore,call.function.name,args,{by:target,allowL3:privateTurn,destroyConfirmed,anchor:anchorMessageId?{conversationId:sendConversationId,messageId:anchorMessageId}:null,identityCard:readIdentityCard(),readHistory:()=>historyResult});if(!['memory_search','memory_session_start'].includes(call.function.name))saveCoreState(target,coreRun.state);if(coreRun.identityCard)saveIdentityCard(coreRun.identityCard)
+              if(privateRecallAllowed&&!currentMemoryScope())throw Error('已离开当前会话，本轮未执行私密记忆工具。')
+              const coreRun=runMemoryTool(beforeCore,call.function.name,args,{by:target,allowL3:privateRecallAllowed,destroyConfirmed,anchor:anchorMessageId?{conversationId:sendConversationId,messageId:anchorMessageId}:null,identityCard:readIdentityCard(),readHistory:()=>historyResult});if(!['memory_search','memory_session_start'].includes(call.function.name))saveCoreState(target,coreRun.state);if(coreRun.identityCard)saveIdentityCard(coreRun.identityCard)
               if(args?.destroy&&destroyConfirmed&&coreRun.result?.destroyed&&destroyTarget){
                 const propagated=await propagateDestroy(target,destroyTarget,{people:assistantsRef.current.map(a=>a.id)})
                 if(propagated.failures.length){
@@ -4371,16 +4379,10 @@ export default function App() {
       void flushPending(assistantId, conversationId, false)
     }, delay))
   }
-  // 私密意图入队绑定（审计2）：只有前台、确切会话里用户亲手发的
-  // direct 消息能在入队那一刻授权私密回合；快捷回复/小窗/语音
-  // 来源永不授权，事后切回前台也不扩大。判定用入队时真实历史
-  // （含已排队气泡的邀请），绑定值随队列落盘，flush 只认绑定。
+  // 入队只绑定保护标记：快捷回复/语音/小窗的用户原话同样需要
+  // 隐私保护，但任何来源都不能凭这个持久值获得 L3 召回权限。
   function boundPrivacyIntentFor(target: string, convId: string, text: string,
     source: PendingIntentSource): { privacyIntent?: 'L3_intimate'; intentSource: PendingIntentSource } {
-    if (source !== 'direct') return { intentSource: source }
-    if (!chatOpenRef.current || target !== personRef.current
-      || convId !== activeConversationIdsRef.current[target] || document.hidden)
-      return { intentSource: source }
     const history = (conversationsRef.current[target] || [])
       .find(c => c.id === convId)?.messages || []
     const ctx = createMemoryRecallContext({ assistantId: target, conversationId: convId, history, text, kind: 'direct' })
@@ -4418,6 +4420,7 @@ export default function App() {
     if (!target || !convId) return null
     if (!text.trim() && !attachments.length) return null
     const intent = boundPrivacyIntentFor(target, convId, text, opts.intentSource || 'direct')
+    if(quote?.private)intent.privacyIntent='L3_intimate'
     const item = makePending(text, attachments, {
       assistantId: target, conversationId: convId, quote,
       bubbleId: opts.bubbleId, bubbleShown: true, ...intent,
