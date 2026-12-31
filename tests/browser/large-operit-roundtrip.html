@@ -73,7 +73,7 @@ try{
   await confirm()
  }else{
   check(readImported()?.messages.length===3030,'恢复记忆导致聊天丢失')
-  check(preservedMemory().some(row=>row.legacyId==='native-ys-note'&&row.state==='candidate'&&row.text.includes('候选内容')),'旧栖间记忆未迁入 core')
+  check(preservedMemory().some(row=>row.legacyId==='native-ys-note'&&row.state==='current'&&row.text.includes('候选内容')),'旧栖间记忆未自动入库')
   check(!readCoreState(a).records.some(row=>row.legacyId==='native-ys-note'),'记忆串助手')
   const exportFile=await buildBackupPayload('chat',[a,b],{assistant:{id:a,name:'甲'}})
   const exported=JSON.parse(exportFile.data.local['ai-home.conversations'])

@@ -28,7 +28,7 @@ try{
   'ai-home.conversations':{[owner]:[{id:'existing',title:'现有会话',updatedAt:new Date(t).toISOString(),messages:[{id:'u',role:'user',at:new Date(t-9*3600000).toISOString(),content:'昨晚好'}]},
     {id:'blank',title:'刚打开的空窗口',updatedAt:new Date(t).toISOString(),messages:[]}]},
   'ai-home.activeConversationIds':{[owner]:'blank'}}))save(k,v)
- save(key,{enabled:true,allowMessages:true,quietStart:'00:00',quietEnd:'00:00',scoredAt:t-60000,
+ save(key,{enabled:true,allowMessages:true,quietStart:'00:00',quietEnd:'00:00',quietConfigured:true,scoredAt:t-60000,
   drives:{missing:13,sharing:7,curiosity:4,moodSwing:18}})
  // 总开关已合一，调度只认随机醒工作流，第一轮由助手自己选择只更新状态/邀约。
  ensureRandomWakeCard(owner,{now:t-600000,legacyNextAt:t-1000})

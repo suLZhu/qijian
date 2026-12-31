@@ -52,6 +52,10 @@ export const ERROR_LOG_KEY = 'qijian.errorLog.v1'
 export const ERROR_LOG_EVENT = 'qijian:error-logged'
 const ERROR_LOG_MAX = 30
 
+// Local UI already shows these notices. Preserve diagnostic history without replaying
+// a sticker/import/form warning as a persistent global banner on every launch.
+export const globalErrorNotice = entry => !!entry?.message && !/^(提示弹窗|横幅提示|聊天报错|短暂提示)/.test(entry.source||'')
+
 export function loadErrorLog(storage) {
   const raw = readJson(storage, ERROR_LOG_KEY)
   if (!Array.isArray(raw)) return []

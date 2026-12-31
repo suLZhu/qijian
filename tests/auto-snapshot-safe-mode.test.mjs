@@ -130,3 +130,10 @@ test('35 用户可见提示统一进应用报错记录', () => {
     assert.match(log[1].message, /备份/)
   } finally { delete globalThis.localStorage }
 })
+
+test('局部表情包导入提示只留诊断，真正存储异常仍显示全局提示',async()=>{
+  const {globalErrorNotice}=await import('../src/safeMode.mjs')
+  assert.equal(globalErrorNotice({message:'已导入35张；部分GIF超限',source:'短暂提示 · 表情包'}),false)
+  assert.equal(globalErrorNotice({message:'自动备份失败',source:'备份'}),true)
+  assert.equal(globalErrorNotice({message:'断点失败',source:'unhandledrejection'}),true)
+})

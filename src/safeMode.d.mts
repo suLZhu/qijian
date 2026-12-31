@@ -11,6 +11,7 @@ export function lastCrash(storage: Storage): { message: string; stack: string; a
 export type ErrorLogEntry = { message: string; stack: string; source: string; page: string; at: number; count: number }
 export const ERROR_LOG_KEY: string
 export const ERROR_LOG_EVENT: string
+export function globalErrorNotice(entry: ErrorLogEntry | null | undefined): boolean
 export function loadErrorLog(storage: Storage): ErrorLogEntry[]
 export function recordError(storage: Storage, error: any, meta?: { source?: string; page?: string; now?: number }): ErrorLogEntry
 export function clearErrorLog(storage: Storage): void

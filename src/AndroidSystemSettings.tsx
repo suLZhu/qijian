@@ -117,7 +117,7 @@ export function AndroidSystemSettings({
       <div className="syscap-head"><b>助手文件</b></div>
       {filesSupported ? <>
         <label className="syscap-row settings-form-switch">
-          <span className="syscap-label">新建和修改文件<small>限各自文件目录；开启后读写无需逐次确认。</small></span>
+          <span className="syscap-label">新建和修改文件<small>限下载/栖间/助手文件各自目录；开启后读写无需逐次确认。</small></span>
           <input type="checkbox" aria-label="允许助手新建和修改文件" checked={filesEnabled} onChange={e=>{
             const requested=e.target.checked
             const saved=setPhoneFilesEnabled(requested)

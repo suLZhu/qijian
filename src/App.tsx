@@ -79,7 +79,7 @@ import { readWeatherContext } from './weatherContext.mjs'
 import { recordMediaUsage, requestUsageSource, usageSite, recordVoiceAttempt, httpStatusFromError, failedChatUsage, type LedgerRound } from './usageLedger.mjs'
 import { noteBackgroundBudget } from './backgroundBudget.mjs'
 import { recordTokenLedgerUsage } from './tokenLedger.mjs'
-import { ERROR_LOG_EVENT, formatErrorEntry, loadErrorLog, recordUserNotice, type ErrorLogEntry } from './safeMode.mjs'
+import { ERROR_LOG_EVENT, formatErrorEntry, globalErrorNotice, loadErrorLog, recordUserNotice, type ErrorLogEntry } from './safeMode.mjs'
 import { knownStoredShapeOk, preserveCorruptRawOk } from './corruptBackup.mjs'
 import {createChatToolMountPlan,TOOL_LOOKUP,TOOL_EXECUTE,TOOL_BRIDGE_NAMES} from './chatToolMountPlan.mjs'
 import {buildCapabilities,CAPABILITIES_TOOL} from './capabilities.mjs'
@@ -706,15 +706,15 @@ export default function App() {
     try {
       const ack = Number(localStorage.getItem('qijian.errorAck.v1')) || 0
       const latest = loadErrorLog(localStorage)[0]
-      return latest && latest.at > ack && !/^(提示弹窗|横幅提示|聊天报错)/.test(latest.source||'') ? latest : null
+      return latest && latest.at > ack && globalErrorNotice(latest) ? latest : null
     } catch { return null }
   })
   const [errorCopied, setErrorCopied] = useState(false)
   useEffect(()=>{
     const onError = (event: Event) => {
       const entry = (event as CustomEvent).detail as ErrorLogEntry
-      // 35：提示弹窗/横幅提示本身常驻可见，只记诊断不重复弹横幅。
-      if (entry?.message && !/^(提示弹窗|横幅提示|聊天报错)/.test(entry.source||'')) { setErrorNotice(entry); setErrorCopied(false) }
+      // 局部提示已显示，只记诊断，不重复弹全局横幅。
+      if (globalErrorNotice(entry)) { setErrorNotice(entry); setErrorCopied(false) }
     }
     window.addEventListener(ERROR_LOG_EVENT, onError)
     return ()=>window.removeEventListener(ERROR_LOG_EVENT, onError)
