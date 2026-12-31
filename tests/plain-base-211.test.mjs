@@ -79,7 +79,7 @@ test('213 四层间距+箭头恢复+细线外框', () => {
     assert.ok(css.includes(token), 'base 缺少 ' + token)
   assert.doesNotMatch(css, /\.qj-window-stamp\{display:none/)
   assert.doesNotMatch(read('src/UiControls.tsx'), /uiSystem\.css/)
-  assert.match(read('android/app/build.gradle'), /versionCode 237/)
+  assert.match(read('android/app/build.gradle'), /versionCode 238/)
   assert.match(read('android/app/build.gradle'), /6.87-test/)
 })
 
