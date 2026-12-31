@@ -198,3 +198,20 @@ test('240 旧画像散键：容器/键值形状抢救迁移，诊断同问题只
   assert.match(store, /noteLegacyProblemsOnce/)
   assert.match(store, /PROBLEMS_NOTED_KEY/)
 })
+
+test('夜梦开场不模板：提示词自然起笔，固定开场剥掉', async () => {
+  const { buildDreamMessages, parseDreamReply } = await import('../src/nightDream.mjs')
+  const messages = buildDreamMessages({ name: '晏未晞', material: [], day: '2026-12-31' })
+  assert.match(messages[0].content, /开头直接进梦里/)
+  assert.match(messages[0].content, /不要用「我梦见」/)
+  const reply = parseDreamReply(JSON.stringify({
+    title: '紫藤', monologue: '我梦见，梦见了紫藤花架下有人在煮茶，水汽漫过台阶。',
+    summary: '我梦见，梦见了紫藤花架下煮茶。',
+  }))
+  assert.equal(reply.monologue, '紫藤花架下有人在煮茶，水汽漫过台阶。')
+  assert.equal(reply.summary, '紫藤花架下煮茶。')
+  const natural = parseDreamReply(JSON.stringify({
+    title: '', monologue: '台阶上全是水，我光着脚往上走，茶香从门缝里飘出来。', summary: '',
+  }))
+  assert.match(natural.monologue, /^台阶上全是水/)
+})
