@@ -109,7 +109,7 @@ export function saveUserFavorite(storage,raw){
 export function removeUserFavorite(storage,id){return removeSugarCard(storage,USER_SUGAR_OWNER,id)}
 
 // 代码收藏与聊天糖纸是不同的工具，只有当前助手身份可访问自己的代码。
-export function sugarJarToolSchema(){return {type:'function',function:{name:'sugar_jar',description:'糖罐（代码收藏，不是糖果柜聊天糖纸）。保存、查看自己写的代码/HTML 源码，只存文本、不执行。operation=save 需 source 与 kind；list 只返回标题和编号，get 按 id 取源码分段。卡片带 authorId/lastEditedBy 作者标记：你用工具存的标你，他在界面新建/编辑的标 user，存量无标记不冒充。糖罐没有分享给另一位的入口。无需口令。',parameters:{type:'object',properties:{operation:{type:'string',enum:['save','list','get']},id:{type:'string'},title:{type:'string'},source:{type:'string',maxLength:40000},kind:{type:'string',enum:['code','html']},offset:{type:'integer',minimum:0}},required:['operation'],additionalProperties:false}}}}
+export function sugarJarToolSchema(){return {type:'function',function:{name:'sugar_jar',description:'糖罐（代码收藏，不是糖果柜聊天糖纸）。保存、查看自己写的代码/HTML 源码，只存文本、不执行。operation=save 需 source 与 kind；list 只返回标题和编号，get 按 id 取源码分段。卡片带 authorId/lastEditedBy 作者标记：你用工具存的标你，用户在界面新建/编辑的标 user，存量无标记不冒充。糖罐没有分享给另一位的入口。无需口令。',parameters:{type:'object',properties:{operation:{type:'string',enum:['save','list','get']},id:{type:'string'},title:{type:'string'},source:{type:'string',maxLength:40000},kind:{type:'string',enum:['code','html']},offset:{type:'integer',minimum:0}},required:['operation'],additionalProperties:false}}}}
 export function runSugarJarTool(storage,owner,args){
   if(owner===USER_SUGAR_OWNER)throw Error('这张卡不在自己的糖罐')
   if(args?.operation==='save'){

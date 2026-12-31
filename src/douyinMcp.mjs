@@ -167,12 +167,12 @@ async function freshAuth({ fetchImpl, storage, now = Date.now() } = {}) {
 export const DOUYIN_TOOLS = [
   {
     name: 'douyin_user_info',
-    description: '只读：看他抖音账号的公开信息（昵称、头像、简介等，scope user_info）。',
+    description: '只读：看用户抖音账号的公开信息（昵称、头像、简介等，scope user_info）。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'douyin_my_videos',
-    description: '只读：列他自己抖音账号发布的作品（标题、封面、发布时间等，scope video.list，需应用已申请该权限）。cursor 分页，count 每页条数。',
+    description: '只读：列用户自己抖音账号发布的作品（标题、封面、发布时间等，scope video.list，需应用已申请该权限）。cursor 分页，count 每页条数。',
     inputSchema: {
       type: 'object',
       properties: {

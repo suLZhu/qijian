@@ -29,7 +29,7 @@ export function updatePublicCalendar(transform,storage=globalThis.localStorage){
   return next
 }
 export function publicCalendarToolSchema(){
-  return {type:'function',function:{name:'public_calendar',description:'操作小手机公共客厅的小日历待办（与他看到的是同一份）。list 查看公开待办，可传 day=YYYY-MM-DD，不填则分页；add 新增（day,text 必填），set_done 按 id 勾选/取消（done 必填），delete 按 id 删除。日期只接受明确的年月日；没有私人日程或外部日历权限，不会自动定闹钟。只在成功回执后说已保存。',parameters:{type:'object',properties:{operation:{type:'string',enum:['list','add','set_done','delete']},day:{type:'string'},text:{type:'string',maxLength:120},id:{type:'string'},done:{type:'boolean'},offset:{type:'integer',minimum:0}},required:['operation'],additionalProperties:false}}}
+  return {type:'function',function:{name:'public_calendar',description:'操作小手机公共客厅的小日历待办（与用户看到的是同一份）。list 查看公开待办，可传 day=YYYY-MM-DD，不填则分页；add 新增（day,text 必填），set_done 按 id 勾选/取消（done 必填），delete 按 id 删除。日期只接受明确的年月日；没有私人日程或外部日历权限，不会自动定闹钟。只在成功回执后说已保存。',parameters:{type:'object',properties:{operation:{type:'string',enum:['list','add','set_done','delete']},day:{type:'string'},text:{type:'string',maxLength:120},id:{type:'string'},done:{type:'boolean'},offset:{type:'integer',minimum:0}},required:['operation'],additionalProperties:false}}}
 }
 export function runPublicCalendarTool(args,storage=globalThis.localStorage){
   if(args.operation==='list'){

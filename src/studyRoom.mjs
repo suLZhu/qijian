@@ -511,7 +511,7 @@ export const isStudyTool = name => STUDY_TOOL_NAMES.includes(name)
 export function studyToolSchemas() {
   return [
     def('study_room',
-      '你的书房（只属于你，另一位默认看不到；他能在界面分区查看）。日记/灵感/收藏/草稿/作品/愿望/文件夹都放这里，自己增删改整理归档，权限全开不用先问。operation=list 看自己书房+对方分享给你的单件；read 读一件（自己的或对方分享给你的，未分享的对方单件读不到）；create/update/delete 管理单件（kind: diary日记/inspiration灵感/collection收藏/draft草稿/work作品/wish愿望）；share/unshare 把单件分享给用户（shareTo=user）或对方（shareTo=peer）或取消——分享只能由你自己决定，他在界面只能看分享状态、不能替你分享给另一位；folder_create/folder_rename/folder_delete 管文件夹（删文件夹不删里面的单件）。单件带 authorId/lastEditedBy 作者标记：你在工具里写的标你，他在界面新建的标 user、改过的 lastEditedBy 标 user，存量无标记为空串。',
+      '你的书房（只属于你，另一位默认看不到；用户能在界面分区查看）。日记/灵感/收藏/草稿/作品/愿望/文件夹都放这里，自己增删改整理归档，权限全开不用先问。operation=list 看自己书房+对方分享给你的单件；read 读一件（自己的或对方分享给你的，未分享的对方单件读不到）；create/update/delete 管理单件（kind: diary日记/inspiration灵感/collection收藏/draft草稿/work作品/wish愿望）；share/unshare 把单件分享给用户（shareTo=user）或对方（shareTo=peer）或取消——分享只能由你自己决定，用户在界面只能看分享状态、不能替你分享给另一位；folder_create/folder_rename/folder_delete 管文件夹（删文件夹不删里面的单件）。单件带 authorId/lastEditedBy 作者标记：你在工具里写的标你，用户在界面新建的标 user、改过的 lastEditedBy 标 user，存量无标记为空串。',
       {
         operation: { type: 'string', enum: ['list', 'read', 'create', 'update', 'delete', 'share', 'unshare', 'folder_create', 'folder_rename', 'folder_delete'] },
         id: { type: 'string', description: '单件或文件夹 id（read/update/delete/share/folder_rename/folder_delete 时）' },
@@ -720,7 +720,7 @@ function runCoread(state, assistantId, name, args, resultCap) {
           ok: true,
           books: state.shelf.books.map(book => bookBrief(state, book)),
           note: state.shelf.books.length ? '进度各自独立；coread_read 续读你自己的进度。'
-            : '书架还空着。可以上架一本（粘贴正文），或请他在共读小屋导入 txt/epub。',
+            : '书架还空着。可以上架一本（粘贴正文），或请用户在共读小屋导入 txt/epub。',
         },
       }
     }
@@ -746,12 +746,12 @@ function runCoread(state, assistantId, name, args, resultCap) {
       const book = findBook(state, args.id)
       // 删书不连带对方：不是自己上架的不能删；别人已有进度/批注/书评
       // 时也不能删（那会把对方的阅读痕迹一起抹掉），请用户在界面下架。
-      if (book.addedBy !== assistantId) throw Error('这本书不是你上架的，不能替别人下架；想下架请让他在共读小屋操作')
+      if (book.addedBy !== assistantId) throw Error('这本书不是你上架的，不能替别人下架；想下架请让用户在共读小屋操作')
       const othersTouched =
         Object.values(state.shelf.progress).some(row => row.bookId === book.id && row.readerId !== assistantId) ||
         state.shelf.annotations.some(row => row.bookId === book.id && row.authorId !== assistantId) ||
         state.shelf.reviews.some(row => row.bookId === book.id && row.authorId !== assistantId)
-      if (othersTouched) throw Error('别人已经在读这本书（有进度/批注/书评），下架会连带删掉对方的痕迹，已拦下；请让他在共读小屋确认下架')
+      if (othersTouched) throw Error('别人已经在读这本书（有进度/批注/书评），下架会连带删掉对方的痕迹，已拦下；请让用户在共读小屋确认下架')
       state.shelf.books = state.shelf.books.filter(row => row.id !== book.id)
       state.shelf.annotations = state.shelf.annotations.filter(row => row.bookId !== book.id)
       state.shelf.reviews = state.shelf.reviews.filter(row => row.bookId !== book.id)

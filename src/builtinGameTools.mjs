@@ -5,7 +5,7 @@ export const BUILTIN_GAME_TOOL_NAMES=['builtin_game_start','builtin_game_status'
 const names={travel:'童话旅行',questions:'默契五十问',snacks:'零食铺'}
 export function builtinGameToolSchemas(){
   return [
-    {type:'function',function:{name:'builtin_game_start',description:'在小手机游戏屋真实开局：travel 童话旅行（themeId 可选）/questions 默契五十问（question 自己出题，可选）/snacks 零食铺（flavor 可选）。mode=duo 默认你和用户，mode=trio 三人。原有进行中游戏不覆盖，用 builtin_game_status 查看并让他在游戏屋继续。电子鱼塘由用户藏秘密词，不能替他开。',parameters:{type:'object',properties:{kind:{type:'string',enum:Object.keys(names)},mode:{type:'string',enum:['duo','trio']},themeId:{type:'string'},question:{type:'string',maxLength:500},flavor:{type:'string'}},required:['kind'],additionalProperties:false}}},
+    {type:'function',function:{name:'builtin_game_start',description:'在小手机游戏屋真实开局：travel 童话旅行（themeId 可选）/questions 默契五十问（question 自己出题，可选）/snacks 零食铺（flavor 可选）。mode=duo 默认你和用户，mode=trio 三人。原有进行中游戏不覆盖，用 builtin_game_status 查看并让用户在游戏屋继续。电子鱼塘由用户藏秘密词，不能替用户开。',parameters:{type:'object',properties:{kind:{type:'string',enum:Object.keys(names)},mode:{type:'string',enum:['duo','trio']},themeId:{type:'string'},question:{type:'string',maxLength:500},flavor:{type:'string'}},required:['kind'],additionalProperties:false}}},
     {type:'function',function:{name:'builtin_game_status',description:'查看你参加的游戏屋存档及进行进度（不读其他助手私人局，不读取尚未揭晓的默契答案或私人题包）。按 kind 选择游戏，省略则列三类；单类用 offset 续读；让用户在游戏屋继续原局，不重开。',parameters:{type:'object',properties:{kind:{type:'string',enum:Object.keys(names)},offset:{type:'integer',minimum:0}},additionalProperties:false}}}
   ]
 }
@@ -60,7 +60,7 @@ export function runBuiltinGameTool(name,args,{target,assistants,storage=globalTh
   if(args.mode!==undefined&&!['duo','trio'].includes(args.mode))throw Error('请选择双人 duo 或三人 trio')
   if(args.mode==='trio'&&ids.length!==2)throw Error('三人模式需要两位助手')
   const players=args.mode==='trio'?ids:[target]
-  const opened=(sessionId,extra={})=>({ok:true,kind,sessionId,players,...extra,message:names[kind]+'已开局，他在公共客厅游戏屋里接着玩'})
+  const opened=(sessionId,extra={})=>({ok:true,kind,sessionId,players,...extra,message:names[kind]+'已开局，用户在公共客厅游戏屋里接着玩'})
   if(kind==='travel'){
     const choices=[...TRAVEL_THEMES,...readTravelState(storage).themes]
     const theme=args.themeId===undefined?choices[Math.floor(Math.random()*choices.length)]:choices.find(t=>t.id===args.themeId)

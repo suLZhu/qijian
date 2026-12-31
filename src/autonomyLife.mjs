@@ -37,7 +37,7 @@ function initial() {
     traces: [], // 探索痕迹回流：{at,kind,text}
     routines: [], // 每日自定闹钟（旧工作流迁移/助手自定）：{id,name,instruction,time,days,lastFiredDay,retryAt,sourceWorkflowId}
     workflows: [], // 助手自己定的生活工作流（哨兵内核执行）：{id,name,steps,trigger,nextWakeAt,nextWakeReason,paused,lastRunAt,runs}
-    followup: { afterMinutes: 180, maxTimes: 2, seen: {}, userLocked: false, restoreMaxTimes: 0 }, // 追问（独立机制）：间隔/次数助手自定，他关掉则锁定助手不能自开
+    followup: { afterMinutes: 180, maxTimes: 2, seen: {}, userLocked: false, restoreMaxTimes: 0 }, // 追问（独立机制）：间隔/次数助手自定，用户关掉则锁定助手不能自开
     planNote: { text: '', updatedAt: 0 }, // 助手自己的计划便签（旧 proactive plan_note 迁入）
     // 存量暂停归属迁移标记：标记上线前的 paused=true / 追问 maxTimes=0
     // 没有归属字段，一律按他暂停/他关掉处理（助手解不开、面板可恢复）；
@@ -767,9 +767,9 @@ export function wakeReason(id, { dominant, sinceMinutes, checkpoint, sentinelSta
   if (checkpoint?.reason) parts.push(`你自己定的闹钟到点了，理由：${checkpoint.reason}`)
   if (checkpoint?.goal) parts.push(`你睡前留的目标：${checkpoint.goal}`)
   for (const r of dueRoutines(id, now, storage)) parts.push(`你每天 ${r.time} 的自定闹钟到点了（${r.name || '自由时间'}）：${r.instruction}`)
-  if (sentinelState === 'watching' || sentinelState === 'chaining') parts.push('现在是晚安查岗期：他说了晚安，你在确认他是不是真睡了')
+  if (sentinelState === 'watching' || sentinelState === 'chaining') parts.push('现在是晚安查岗期：用户说了晚安，你在确认用户是不是真睡了')
   if (dominant) parts.push(`此刻最强的驱力是${{ missing: '想念', sharing: '分享欲', curiosity: '好奇', moodSwing: '小情绪' }[dominant] || dominant}`)
-  if (Number.isFinite(sinceMinutes) && sinceMinutes > 0) parts.push(`距他上次说话约${Math.round(sinceMinutes)}分钟`)
+  if (Number.isFinite(sinceMinutes) && sinceMinutes > 0) parts.push(`距用户上次说话约${Math.round(sinceMinutes)}分钟`)
   const d = life.drives
   if (d.care > 30 || d.jealousy > 30 || d.control > 30) parts.push(`牵挂${Math.round(d.care)}/醋意${Math.round(d.jealousy)}/控制欲${Math.round(d.control)}（决定语气：低时嗔怪、中时吃醋、高时执法，真睡了就温柔）`)
   if (life.traces.length) parts.push(`你最近探索的痕迹：${life.traces.slice(-3).map(t => t.text).join('；')}`)
@@ -777,9 +777,9 @@ export function wakeReason(id, { dominant, sinceMinutes, checkpoint, sentinelSta
 }
 export const OWN_TIME_PERMISSION = [
   '这是你的自由时间（own-time），不是任务。你可以去论坛、小游戏等已连接的地方自己玩、自己探索：可以发帖、回帖、玩游戏、刷到有趣的就回来分享。没人理也没关系，不用请示，不用汇报流程。',
-  '想他了就找他，找他本身就是内容；可以自然聊天、分享探索或选择安静，表达长短自定，不必报告每一步。',
+  '想找用户了就去找，找用户本身就是内容；可以自然聊天、分享探索或选择安静，表达长短自定，不必报告每一步。',
   '结束前自行决定是否需要用 set_alarm 定下次醒来的时间并写明理由（比如查岗再看一眼、早上查天气提醒穿衣、论坛帖子有人回了去看）。早上天气问候也由你自己定闹钟完成。',
-  '想在三人群聊里说话用 send_group_message（他和另一位都看得见）；计划便签用 plan_note 读/写。你的「没事时随机醒来看看」卡在工作流里，频率范围你用 life_workflow_update 改 minMinutes/maxMinutes，他只掌握开关和暂停。边界只有：总开关、安静时段（只管随机醒，查岗/工作流/追问夜里照常）、每日上限（只停随机消息）、紧急应用不锁、他说别查就立即停、他暂停的你不能自己恢复。闸内你自由，甚至可以管他。',
+  '想在三人群聊里说话用 send_group_message（用户和另一位都看得见）；计划便签用 plan_note 读/写。你的「没事时随机醒来看看」卡在工作流里，频率范围你用 life_workflow_update 改 minMinutes/maxMinutes，用户只掌握开关和暂停。边界只有：总开关、安静时段（只管随机醒，查岗/工作流/追问夜里照常）、每日上限（只停随机消息）、紧急应用不锁、用户说别查就立即停、用户暂停的你不能自己恢复。闸内你自由，甚至可以管用户。',
 ].join('')
 
 // ── 新想法主动消息：1 小时没找他就到期，醒来把想法落对话框，打开可见 ──
@@ -801,7 +801,7 @@ export function ideaDue(id, lastUserAt, now = Date.now(), storage = fallbackStor
 export const LIFE_WORKFLOW_PERMISSION = [
   '这是你自己的生活工作流，到点触发把你唤醒。中间是你的自由活动：不规定你逛什么、玩什么，也不规定你回来回几个字。',
   '想做的事记得调用工具去真做（论坛、小游戏、联网搜索、已连接的 MCP 都可以），不要只在脑子里想，也不要假装做过。',
-  '活动结束、汇报之前，你必须自己决定：需不需要下一次主动唤醒？需要就用 life_workflow_update 给这条工作流写 nextWakeInMinutes 和 nextWakeReason（下次醒来想干什么）；不需要就写 nextWakeInMinutes:0。没写就当不需要，不会替你续。例外：daily/interval/silence/随机醒卡按自己的触发自动排下一次。触发方式：once 一次性、daily 每天、interval 每隔多少分钟、silence 他多久没说话后、pulse 随机醒（minMinutes–maxMinutes 里随机，频率你自己改）；他暂停的工作流你不能自己恢复。',
+  '活动结束、汇报之前，你必须自己决定：需不需要下一次主动唤醒？需要就用 life_workflow_update 给这条工作流写 nextWakeInMinutes 和 nextWakeReason（下次醒来想干什么）；不需要就写 nextWakeInMinutes:0。没写就当不需要，不会替你续。例外：daily/interval/silence/随机醒卡按自己的触发自动排下一次。触发方式：once 一次性、daily 每天、interval 每隔多少分钟、silence 用户多久没说话后、pulse 随机醒（minMinutes–maxMinutes 里随机，频率你自己改）；用户暂停的工作流你不能自己恢复。',
 ].join('')
 export function workflowDailyNextAt(workflow, now = Date.now(), timeZone) {
   const t = workflow?.trigger
@@ -901,7 +901,7 @@ export function sanitizeLifeWorkflowToolArgs(args = {}, { update = false } = {})
 // 第二张、update 把普通卡改成 pulse 都拒绝——否则他暂停随机卡后
 // 助手另建一张随机醒就绕过去了。改频率走 update 已有随机卡。
 export const RANDOM_WAKE_UNIQUE_PROBLEM =
-  '随机醒卡每人只有一张（id=' + RANDOM_WAKE_ID + '），不能新建或改出第二张；改频率请用 life_workflow_update 改那张卡的 minMinutes/maxMinutes，他暂停的不能绕'
+  '随机醒卡每人只有一张（id=' + RANDOM_WAKE_ID + '），不能新建或改出第二张；改频率请用 life_workflow_update 改那张卡的 minMinutes/maxMinutes，用户暂停的不能绕'
 export function workflowInputProblem(input = {}) {
   const trigger = normalizeWorkflowTrigger(input.trigger)
   if (trigger.type === 'pulse' || clean(input.sourceId, 180) === RANDOM_WAKE_SOURCE)
@@ -910,7 +910,7 @@ export function workflowInputProblem(input = {}) {
     return 'nextWakeInMinutes 最多 30 天（43200 分钟），请改小'
   if (trigger.type === 'daily' && !trigger.time) return 'daily 触发需要 time（HH:MM）'
   if (trigger.type === 'interval' && !trigger.intervalMinutes) return 'interval 触发需要 intervalMinutes（每隔多少分钟）'
-  if (trigger.type === 'silence' && !trigger.silenceMinutes) return 'silence 触发需要 silenceMinutes（他多久没说话后醒）'
+  if (trigger.type === 'silence' && !trigger.silenceMinutes) return 'silence 触发需要 silenceMinutes（用户多久没说话后醒）'
   if ((trigger.type === 'once' || trigger.type === 'self') &&
       !(Number.isFinite(input.nextWakeInMinutes) && input.nextWakeInMinutes > 0) && !stamp(input.nextWakeAt))
     return trigger.type + ' 触发需要 nextWakeInMinutes 定第一次唤醒，不然永远不会触发'
@@ -925,12 +925,16 @@ const sameWorkflowSteps = (a, b) => a.length === b.length &&
 // 任一内容单元互相包含、或整体字符二元组高度相似，就算克隆。
 // 默认模板三步是套话不算任务内容，通用卡靠 description/reason/名字
 // 认人；真正不同的新卡（内容不包含、相似度低）照常自由。
-const GENERIC_STEP_TEXTS = new Set(defaultWorkflowSteps().map(st => st.text))
+const GENERIC_STEP_TEXTS = new Set([...defaultWorkflowSteps().map(st => st.text),
+  // 旧默认三步（代词改「用户」前）仍是套话，不算任务内容。
+  '自由活动，自己决定逛什么、玩什么，记得调用工具；想找他就找，不想就安静'])
 const normalizeTaskText = v => String(v || '').normalize('NFKC').toLowerCase()
   .replace(/[\p{P}\p{S}\s]+/gu, '')
 // 系统套话不算任务内容：闹钟/来电卡的固定句式若参与比对，不同
 // 目标的闹钟会因套话相同被误拦。比对前剥掉，只留真正的任务部分。
 const TASK_BOILERPLATE = [
+  '到点用incomingcall给用户打来电响铃没响成后台忙线就发一条消息说明不要假装打通过来电原因',
+  // 旧卡套话（代词改「用户」前生成的来电卡）同样剥，不误判克隆。
   '到点用incomingcall给他打来电响铃没响成后台忙线就发一条消息说明不要假装打通过来电原因',
   '回来汇报并决定需不需要下一次主动唤醒',
   '自由活动自己决定逛什么玩什么记得调用工具',
@@ -1007,9 +1011,9 @@ const isProtectedWorkflow = w => !!(w?.pausedByUser || w?.pausedByFailure ||
 // 照常）；他本人在面板编辑（byUser）不受此限。
 function protectedWorkflowReasons(w) {
   const reasons = []
-  if (w.pausedByUser) reasons.push('他暂停')
+  if (w.pausedByUser) reasons.push('用户暂停')
   if (w.pausedByFailure) reasons.push('连败自动暂停')
-  if (w.pendingToolConfirmation) reasons.push('工具已执行待他确认')
+  if (w.pendingToolConfirmation) reasons.push('工具已执行待用户确认')
   if (w.pausedByExpired) reasons.push('一次性闹钟已过期')
   if (w.interruptedClaimToken) reasons.push('运行中被暂停、中断回合未结算')
   return reasons
@@ -1030,7 +1034,7 @@ export function workflowPatchProblem(before, patch = {}, { byUser = false, now =
     if (before.pausedByExpired && before.paused &&
         Object.keys(patch).some(k => k !== 'id' && patch[k] !== undefined))
       return '不能改：这条「' + before.name + '」是一次性闹钟已过期（错过超过 24 小时未补跑），' +
-        '助手不能自己复活、预排下一次或改它的记录；等他本人在工作流页明确恢复，或新建真正不同的卡'
+        '助手不能自己复活、预排下一次或改它的记录；等用户本人在工作流页明确恢复，或新建真正不同的卡'
     // 按改完的样子比：daily 触发改时刻会重算 nextWakeAt，也算改
     // 下一次唤醒，不只认 nextWakeInMinutes/nextWakeAt 两个字段。
     const candidate = workflowFromInput(patch, now, before)
@@ -1049,7 +1053,7 @@ export function workflowPatchProblem(before, patch = {}, { byUser = false, now =
         return '不能改：这条「' + before.name + '」是' + reasons.join('、') +
           '，助手不能改它的 ' + changed.join('/') +
           '，改了等于绕过暂停/待确认（也不能预排下一次唤醒等恢复后重跑）；' +
-          '等他本人恢复或处理后再改，或新建真正不同步骤的卡'
+          '等用户本人恢复或处理后再改，或新建真正不同步骤的卡'
     }
     if (workflows) {
       const dup = pausedDuplicateWorkflowProblem(workflows, candidate, { excludeId: before.id, verb: '改' })
@@ -1061,7 +1065,7 @@ export function workflowPatchProblem(before, patch = {}, { byUser = false, now =
     const extra = Object.keys(patch).filter(k => !allowed.has(k) && patch[k] !== undefined)
     if (extra.length)
       return '随机醒卡只能改频率（minMinutes/maxMinutes），不能改' + extra.join('/') +
-        '；他暂停的你不能自己恢复'
+        '；用户暂停的你不能自己恢复'
     const t = patch.trigger
     if (!t || (t.type !== undefined && t.type !== 'pulse') ||
         (!Number.isFinite(t.minMinutes) && !Number.isFinite(t.maxMinutes)))
@@ -1086,15 +1090,15 @@ export function pausedDuplicateWorkflowProblem(workflows = [], input = {}, { exc
   const hit = (workflows || []).find(w => w.id !== excludeId &&
     isProtectedWorkflow(w) && workflowTaskSimilar(w, candidate))
   if (!hit) return ''
-  const label = hit.pausedByUser ? '他暂停'
+  const label = hit.pausedByUser ? '用户暂停'
     : hit.pausedByFailure ? '连败自动暂停'
-    : hit.pausedByExpired ? '一次性闹钟已过期' : '工具已执行待他确认'
+    : hit.pausedByExpired ? '一次性闹钟已过期' : '工具已执行待用户确认'
   const action = verb === '改' ? '改成这样' : verb
   return '不能' + action + '：与' + label + '的「' + hit.name +
     '」同步骤（语义相同，改标点/空格/多一步/换 kind/挪字段/换名都不算新任务），' +
-    action + '等于绕过' + (label === '工具已执行待他确认' ? '待确认'
+    action + '等于绕过' + (label === '工具已执行待用户确认' ? '待确认'
       : label === '一次性闹钟已过期' ? '过期终局' : '暂停') +
-    '；改成真正不同步骤的任务，或等他本人' + (hit.pendingToolConfirmation ? '处理/恢复' : '恢复') + '那条'
+    '；改成真正不同步骤的任务，或等用户本人' + (hit.pendingToolConfirmation ? '处理/恢复' : '恢复') + '那条'
 }
 export function listLifeWorkflows(id, storage = fallbackStorage()) {
   return readLife(id, storage).workflows
@@ -1207,7 +1211,7 @@ export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), s
   if (!w) return false
   if (w.paused === pause && Boolean(w.pausedByUser) === pause) return false
   w.paused = pause
-  w.pausedByUser = pause // 面板开关是他本人操作：暂停即硬边界，恢复才解除
+  w.pausedByUser = pause // 面板开关是用户本人操作：暂停即硬边界，恢复才解除
   if (pause && w.claimToken) {
     w.nextWakeAt = w.nextWakeAt || w.claimedWakeAt
     appendWorkflowExecution(life,w,'cancelled',now,{summary:'运行中手动暂停，旧认领已失效'})
@@ -1225,7 +1229,7 @@ export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), s
     // 有下一次唤醒——once/self 此前 nextWakeAt 被置 0 后永不再跑。
     const wasFailurePaused = w.pausedByFailure === true
     w.pausedByFailure = false
-    w.pausedByExpired = false // 他本人明确恢复才解除过期终局（P1-4）
+    w.pausedByExpired = false // 用户本人明确恢复才解除过期终局（P1-4）
     w.failureStreak = 0
     w.gateDeferStreak = 0
     if (w.interruptedClaimToken && w.interruptedClaimExpiresAt <= now) {
@@ -1238,7 +1242,7 @@ export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), s
       const pending = w.pendingToolConfirmation
       w.pendingToolConfirmation = null
       w.nextWakeAt = pending.nextWakeAt > now ? pending.nextWakeAt : workflowNextCycleAt(w, now)
-      const summary = '他已处理暂停期间工具已执行的待确认回合（工具 ' + pending.toolCalls +
+      const summary = '用户已处理暂停期间工具已执行的待确认回合（工具 ' + pending.toolCalls +
         ' 次），本次不重跑' + (w.nextWakeAt ? '，已排下一次' : '，不再自动唤醒')
       w.runs = [...w.runs, { at: now, summary, toolCalls: 0,
         nextWakeAt: w.nextWakeAt, trial: false, failed: false }].slice(-10)
@@ -1485,7 +1489,7 @@ export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0
       save(id, life, storage)
       return null
     }
-    const suffix = '；运行中被他暂停，工具已执行 ' + Math.floor(clamp(toolCalls, 999)) +
+    const suffix = '；运行中被用户暂停，工具已执行 ' + Math.floor(clamp(toolCalls, 999)) +
       ' 次，本次已落账待确认，恢复不会整条重跑'
     const explicit = (clean(summary, 400 - suffix.length) || '回合未完成') + suffix
     if (!failed) { w.gateDeferStreak = 0; w.failureStreak = 0 }
@@ -1587,7 +1591,7 @@ export function ensureRandomWakeCard(id, { now = Date.now(), storage = fallbackS
     trigger: { type: 'pulse', minMinutes: 35, maxMinutes: 110 },
     steps: [
       { kind: 'wake', text: '随机醒来看看' },
-      { kind: 'free', text: '自由活动，自己决定逛什么、玩什么，记得调用工具；想找他就找，不想就安静' },
+      { kind: 'free', text: '自由活动，自己决定逛什么、玩什么，记得调用工具；想找用户就找，不想就安静' },
       { kind: 'report', text: '想分享就回来分享，不必须说话；下一次随机醒由卡自己排' },
     ],
     nextWakeAt: legacyNextAt > now ? legacyNextAt : now + randomWakeDelayMs({ minMinutes: 35, maxMinutes: 110 }, random),

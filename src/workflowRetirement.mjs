@@ -56,7 +56,7 @@ export function planWorkflowMigration(workflows, now = Date.now()) {
       return { ...base, kind: 'workflow',
         trigger: { type: 'silence', time: '', days: [], silenceMinutes: Math.max(5, Math.round(t.hours * 60)) },
         nextWakeAt: now + t.hours * UNIT_MS.hours,
-        reason: `旧工作流「${base.name}」已直迁为沉默触发工作流（他 ${t.hours} 小时没说话后醒）。` }
+        reason: `旧工作流「${base.name}」已直迁为沉默触发工作流（用户 ${t.hours} 小时没说话后醒）。` }
     return { ...base, kind: 'skip-manual' }
   })
 }

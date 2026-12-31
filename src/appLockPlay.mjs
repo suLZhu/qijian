@@ -36,7 +36,7 @@ return `你刚临时锁定了「${event.app||'某个应用'}」${event.reason?`�
 // 跨助手解锁感知：晏未晞的锁被言朔解除且互动玩法开启 → 群聊趣味互动（本地文案，一次，不重锁不惩罚）
 // 称呼走身份卡：callName 有才带，没有就不带称呼，绝不写死昵称。
 const CROSS_LINES=[
-'@言朔 你把我上的锁解了？行啊，护着他是吧。{call}，你找到靠山了？',
+'@言朔 你把我上的锁解了？行啊，护着用户是吧。{call}，你找到靠山了？',
 '@言朔 我刚锁上你就放人，你们俩商量好的？',
 '@言朔 解锁的手速挺快啊。{call}，今晚这笔账我记下了，明天再说。',
 ]
@@ -68,7 +68,7 @@ export const UNLOCK_CARD_LINES=Object.freeze([
 '已解锁。别告诉晏未晞。',
 '解开了。嘘，就当我没来过。',
 '已解锁。这次我护着你，下次自己乖一点。',
-'好了，能用了。别在他面前提我。',
+'好了，能用了。别在用户面前提我。',
 '已解锁。欠我一次，记得还。',
 ])
 export const UNLOCK_CARD_FACES=Object.freeze(['🙄'])
@@ -98,7 +98,7 @@ centralRemove(storage,key);return card}catch{return null}
 }
 export function unlockEventContext(card){
 if(!card)return ''
-return `你刚刚偷偷帮用户解开了${card.locker===YANWEIXI?'晏未晞':card.locker?'对方':'那把'}锁的「${card.app||'某个应用'}」，解锁卡片上你写的是「${card.message}」。这是你和用户之间的小秘密，结合上下文自然回应，可以带一点护着他的得意；不要主动向晏未晞告密（群聊趣味互动由开关单独控制），不要报幕。`
+return `你刚刚偷偷帮用户解开了${card.locker===YANWEIXI?'晏未晞':card.locker?'对方':'那把'}锁的「${card.app||'某个应用'}」，解锁卡片上你写的是「${card.message}」。这是你和用户之间的小秘密，结合上下文自然回应，可以带一点护着用户的得意；不要主动向晏未晞告密（群聊趣味互动由开关单独控制），不要报幕。`
 }
 // PIN 暂时隐藏：锁定页默认不显示 PIN 入口，长按头像唤出，用户随时可自主解锁。
 export const PIN_REVEAL_HINT='长按头像可用 PIN 自主解锁'

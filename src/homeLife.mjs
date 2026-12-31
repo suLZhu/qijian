@@ -383,7 +383,7 @@ export const isHomeTool = name => HOME_TOOL_NAMES.includes(name)
 export function homeToolSchemas() {
   return [
     def('fridge_notes',
-      '冰箱贴：小手机公共页上三人共享的留言墙（不是朋友圈/群聊）。你随时可贴——私聊/群聊/自主醒来/工作流都能贴，不用等他确认，不设配额和字数限制，贴了不弹窗不打扰他聊天，夜里也能贴。operation=list 看墙上便签（含作者/位置/追加）；post 贴一张（kind: text文字/image图片/drawing手绘/sticker贴纸；text 正文，image 图片 https 或 data:image，sticker 贴纸字；paperColor 纸色 #hex，inkColor 笔迹色（不填用你的默认笔迹色），x/y 墙上位置 0-92，width 纸宽 70-320，rotation 旋转 -45..45，pinned 固定，appearAt 定时出现 ISO 时间——到点前只有你自己看得见）；append 在某张便签上追加一句（id+text，谁的便签都能追加）；update 改自己便签的内容/纸色/大小/旋转/固定；move 挪自己便签的位置（x/y，可带 rotation/width）；remove 揭下自己便签进「已揭下」抽屉（不销毁；固定便签要 confirmPinned=true 才揭；你不能揭另一位或他的便签，只能追加）；drawer 看已揭下抽屉；repost 把抽屉里的便签重新贴回墙；trash 把抽屉里自己的便签进回收站（confirm=true，可 restore 恢复回抽屉）；purge 彻底删回收站里的（confirm=true）；search 按关键词搜便签（含抽屉）；set_ink 改自己的默认笔迹色。墙初始是空的，第一张由你们自己贴。',
+      '冰箱贴：小手机公共页上三人共享的留言墙（不是朋友圈/群聊）。你随时可贴——私聊/群聊/自主醒来/工作流都能贴，不用等用户确认，不设配额和字数限制，贴了不弹窗不打扰用户聊天，夜里也能贴。operation=list 看墙上便签（含作者/位置/追加）；post 贴一张（kind: text文字/image图片/drawing手绘/sticker贴纸；text 正文，image 图片 https 或 data:image，sticker 贴纸字；paperColor 纸色 #hex，inkColor 笔迹色（不填用你的默认笔迹色），x/y 墙上位置 0-92，width 纸宽 70-320，rotation 旋转 -45..45，pinned 固定，appearAt 定时出现 ISO 时间——到点前只有你自己看得见）；append 在某张便签上追加一句（id+text，谁的便签都能追加）；update 改自己便签的内容/纸色/大小/旋转/固定；move 挪自己便签的位置（x/y，可带 rotation/width）；remove 揭下自己便签进「已揭下」抽屉（不销毁；固定便签要 confirmPinned=true 才揭；你不能揭另一位或用户的便签，只能追加）；drawer 看已揭下抽屉；repost 把抽屉里的便签重新贴回墙；trash 把抽屉里自己的便签进回收站（confirm=true，可 restore 恢复回抽屉）；purge 彻底删回收站里的（confirm=true）；search 按关键词搜便签（含抽屉）；set_ink 改自己的默认笔迹色。墙初始是空的，第一张由你们自己贴。',
       {
         operation: { type: 'string', enum: ['list', 'post', 'append', 'update', 'move', 'remove', 'drawer', 'repost', 'search', 'set_ink', 'trash', 'restore', 'purge'] },
         id: { type: 'string', description: '便签 id' },
@@ -405,12 +405,12 @@ export function homeToolSchemas() {
         offset: { type: 'number' }, limit: { type: 'number' },
       }, ['operation']),
     def('post_office',
-      '栖间邮局：给他或另一位寄信。operation=compose 写一封进你自己的未寄出抽屉（kind: letter普通信/future未来信/postcard明信片/parcel包裹；to 收件人名字或 user=他；title/body 正文；style 信纸信封邮票火漆 {paper,envelope,stamp,wax}，样式真生效；parcel 可带 itemName/itemNote/itemImage——包裹里的东西会做成收藏柜物品，送达即转手给收件人）；update 改自己未寄出的信；seal 封存寄出（future 必须给 deliverAt 送达时间；封存后送达前谁都打不开也改不了，你自己也一样，内容就是现在写定的，不会在送达日临时生成）；list 看自己的抽屉/寄出/收到（封存未送达的只看得见信封面）；read 读一封已送达的信（收发双方可读）；mark_read 标已读（不标也没人催）；collect 把收到的明信片收进收藏柜；album 看纪念邮册（收到过的邮票）；search 搜自己的信；discard 丢弃自己未寄出的草稿。未寄出抽屉只有你自己看得见，他和另一位都看不到。到日子对方邮局图标亮小圆点，不弹窗不催已读。邮局初始是空的。',
+      '栖间邮局：给用户或另一位寄信。operation=compose 写一封进你自己的未寄出抽屉（kind: letter普通信/future未来信/postcard明信片/parcel包裹；to 收件人名字或 user=用户；title/body 正文；style 信纸信封邮票火漆 {paper,envelope,stamp,wax}，样式真生效；parcel 可带 itemName/itemNote/itemImage——包裹里的东西会做成收藏柜物品，送达即转手给收件人）；update 改自己未寄出的信；seal 封存寄出（future 必须给 deliverAt 送达时间；封存后送达前谁都打不开也改不了，你自己也一样，内容就是现在写定的，不会在送达日临时生成）；list 看自己的抽屉/寄出/收到（封存未送达的只看得见信封面）；read 读一封已送达的信（收发双方可读）；mark_read 标已读（不标也没人催）；collect 把收到的明信片收进收藏柜；album 看纪念邮册（收到过的邮票）；search 搜自己的信；discard 丢弃自己未寄出的草稿。未寄出抽屉只有你自己看得见，用户和另一位都看不到。到日子对方邮局图标亮小圆点，不弹窗不催已读。邮局初始是空的。',
       {
         operation: { type: 'string', enum: ['compose', 'update', 'seal', 'list', 'read', 'mark_read', 'collect', 'album', 'search', 'discard'] },
         id: { type: 'string', description: '信 id' },
         kind: { type: 'string', enum: LETTER_KINDS },
-        to: { type: 'string', description: '收件人：user=他，或另一位的名字/id' },
+        to: { type: 'string', description: '收件人：user=用户，或另一位的名字/id' },
         title: { type: 'string' }, body: { type: 'string', description: '信的正文（封存当时写定）' },
         image: { type: 'string', description: '明信片图 https 或 data:image' },
         style: {
@@ -460,7 +460,7 @@ function page(rows, args) {
 // 收件人/赠送对象解析：'user' 或名字/id，只认三人名单。
 function resolvePerson(raw, actorId, assistants, userName) {
   const text = trimmed(raw, 80)
-  if (!text) throw Error('需要指定对象：user（他）或另一位的名字')
+  if (!text) throw Error('需要指定对象：user（用户）或另一位的名字')
   if (text === USER_ACTOR || text === trimmed(userName, 60)) {
     return { id: USER_ACTOR, name: actorNameOf(USER_ACTOR, assistants, userName) }
   }
@@ -576,7 +576,7 @@ function runFridge(state, args, ctx) {
   if (operation === 'repost') {
     if (!noteAppeared(note, now) && note.authorId !== actorId) throw Error('找不到这张便签')
     if (!note.archivedAt) throw Error('这张便签还在墙上，不用重新贴')
-    if (note.authorId !== actorId && actorId !== USER_ACTOR) throw Error('只能重新贴回自己的便签（他的便签由他或作者贴回）')
+    if (note.authorId !== actorId && actorId !== USER_ACTOR) throw Error('只能重新贴回自己的便签（用户的便签由用户或作者贴回）')
     note.archivedAt = null
     note.removedBy = ''
     note.removedByName = ''
@@ -617,7 +617,7 @@ function runFridge(state, args, ctx) {
   if (operation === 'remove') {
     if (!noteAppeared(note, now) && !mine) throw Error('找不到这张便签')
     if (note.archivedAt) throw Error('这张便签已经揭下在抽屉里了')
-    if (!mine && actorId !== USER_ACTOR) throw Error('不能揭另一位或他的便签，只能在上面 append 追加')
+    if (!mine && actorId !== USER_ACTOR) throw Error('不能揭另一位或用户的便签，只能在上面 append 追加')
     if (note.pinned && args.confirmPinned !== true) {
       throw Error('这是固定便签，揭下要多一步确认：带 confirmPinned=true 再揭（防手滑）')
     }

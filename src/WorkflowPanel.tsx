@@ -64,8 +64,8 @@ function WorkflowList({people,scope,defaultAssistant,onTrialRun}:{people:{id:str
     const rows=listLifeWorkflows(person.id).map((w:any)=>({...w,assistantId:person.id,assistantName:person.name,kind:'workflow'}))
     const life=readLife(person.id), sen=life.sentinel
     if(lockPermissions(person.id).lock&&(sen.nextCheckAt||sen.pausedMs))rows.push({id:'sentinel',kind:'sentinel',assistantId:person.id,assistantName:person.name,
-      name:'晚安查岗',description:'他说晚安后隔一会看看睡了没，没睡就提醒，睡着了就安静。',
-      steps:[{kind:'wake',text:'他说晚安后开始'},{kind:'free',text:'看看他睡了没，没睡提醒他睡'},{kind:'report',text:'确认睡着就安静，不再打扰'}],
+      name:'晚安查岗',description:'用户说晚安后隔一会看看睡了没，没睡就提醒，睡着了就安静。',
+      steps:[{kind:'wake',text:'用户说晚安后开始'},{kind:'free',text:'看看用户睡了没，没睡提醒用户睡'},{kind:'report',text:'确认睡着就安静，不再打扰'}],
       trigger:{type:'sentinel',time:'',days:[]},nextWakeAt:sen.nextCheckAt,nextWakeReason:'下一次检查',
       paused:!!sen.pausedMs,runs:[],checks:sen.checks||0,source:'assistant',deleteAfterRun:false,createdAt:sen.goodnightAt||0,updatedAt:sen.lastCheckAt||0})
     return rows
@@ -169,7 +169,7 @@ function triggerLabel(w:any){
   if(w.trigger?.type==='sentinel')return '晚安后查岗'
   if(w.trigger?.type==='pulse')return '隔 '+(w.trigger.minMinutes||35)+'–'+(w.trigger.maxMinutes||110)+' 分钟里随机醒'
   if(w.trigger?.type==='interval')return '每隔 '+(w.trigger.intervalMinutes||0)+' 分钟'
-  if(w.trigger?.type==='silence')return '他 '+(w.trigger.silenceMinutes||0)+' 分钟没说话后'
+  if(w.trigger?.type==='silence')return '用户 '+(w.trigger.silenceMinutes||0)+' 分钟没说话后'
   if(w.trigger?.type==='daily'){
     const days=(w.trigger.days||[]).filter((d:number)=>d>=0&&d<=6)
     return (days.length?'周'+days.map((d:number)=>DAY_LABELS[d]).join('、'):'每天')+' '+(w.trigger.time||'')
@@ -282,7 +282,7 @@ function WorkflowNodeGraph({w,trial,onBack,onToggle,onTrial,onEdit,onDelete,form
 
 function WorkflowForm({form,setForm,people,saveForm}:any){
   return <form className="workflow-editor" onSubmit={saveForm}>
-    <Select label="触发方式" value={form.triggerType} options={[{value:'daily',label:'每天定时'},{value:'once',label:'一次性任务'},{value:'self',label:'自己定下一次'},{value:'interval',label:'每隔多少分钟'},{value:'silence',label:'他多久没说话后'}]} onChange={triggerType=>setForm({...form,triggerType})}/>
+    <Select label="触发方式" value={form.triggerType} options={[{value:'daily',label:'每天定时'},{value:'once',label:'一次性任务'},{value:'self',label:'自己定下一次'},{value:'interval',label:'每隔多少分钟'},{value:'silence',label:'用户多久没说话后'}]} onChange={triggerType=>setForm({...form,triggerType})}/>
     <div className="workflow-field"><span>助手</span><span>{people.find((p:any)=>p.id===form.assistantId)?.name||form.assistantId}</span></div>
     <label className="workflow-field">名称<input maxLength={80} value={form.name} placeholder="比如 逛花园" onChange={e=>setForm({...form,name:e.target.value})}/></label>
     {form.triggerType==='daily'&&<>
@@ -291,7 +291,7 @@ function WorkflowForm({form,setForm,people,saveForm}:any){
       <p className="workflow-note">不选星期就是每天。</p>
     </>}
     {(form.triggerType==='once'||form.triggerType==='self'||form.triggerType==='interval'||form.triggerType==='silence')&&<>
-      <label className="workflow-field">{form.triggerType==='interval'?'每隔多少分钟':form.triggerType==='silence'?'他多少分钟没说话后':'多少分钟后唤醒'}<input type="number" min={1} max={43200} required value={form.minutes} onChange={e=>setForm({...form,minutes:e.target.value})}/></label>
+      <label className="workflow-field">{form.triggerType==='interval'?'每隔多少分钟':form.triggerType==='silence'?'用户多少分钟没说话后':'多少分钟后唤醒'}<input type="number" min={1} max={43200} required value={form.minutes} onChange={e=>setForm({...form,minutes:e.target.value})}/></label>
       {form.triggerType==='once'&&<Check label="结束后自行删掉" checked={form.deleteAfterRun} onChange={deleteAfterRun=>setForm({...form,deleteAfterRun})}/>}
     </>}
     {<ExpandableTextarea fieldLabel="到点做什么" fieldClassName="workflow-text" required rows={2} value={form.instruction} onChange={e=>setForm({...form,instruction:e.target.value})}/>}

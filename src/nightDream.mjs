@@ -171,7 +171,7 @@ export function peekDreamTraceNote(notes, { now = Date.now(), assistantId, stora
 const dreamTraceText = note => {
   const trace = clip(note?.summary || note?.monologue, 160)
   return trace ? '【昨夜的梦痕 · 虚构梦境，不是真实经历】昨夜的梦：' + trace +
-    '。这是梦，不是发生过的事；他问起梦时可展开讲。' : ''
+    '。这是梦，不是发生过的事；用户问起梦时可展开讲。' : ''
 }
 // 取梦痕并立即消耗；eligible=false（agent/工作流/非首轮等）时不取不消耗。
 export function takeDreamTrace(notes, { now = Date.now(), assistantId, storage, eligible = true } = {}) {
