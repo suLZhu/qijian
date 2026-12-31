@@ -989,21 +989,26 @@ export function applyHomeOperation(state, name, args, ctx) {
   throw Error('未知冰箱贴/邮局/收藏柜工具')
 }
 
-// 工具执行入口：actorId 只认调用方绑定的会话身份。串行队列防两位
-// 助手同时贴便签互相覆盖；save 查返回值，不假成功。
+// 唯一写路径（审计高风险5）：UI（actor=user）、助手工具（私聊/
+// 群聊/自主）、到期结算全部进同一条串行队列，每件都在队列里
+// 「读最新 → 结算/变更 → 持久化」，绝不拿渲染快照或队列外读到的
+// 旧状态整份覆盖——此前 UI 用 loaded.state 快照直写，与助手工具
+// 并发时双方都报成功、后写者把先写者的便签整张吞掉。
+// actorId 只认调用方绑定的身份（UI 固定 user、工具绑会话助手），
+// 演员权限在 applyHomeOperation 内按 actorId 判，不因共用路径放宽。
+// save 查返回值，不假成功；队列在 save 真落盘后才放行下一件。
 let homeWriteTail = Promise.resolve()
-export function runHomeTool(name, args, options = {}) {
-  const job = homeWriteTail.then(() => runHomeToolOnce(name, args, options))
-  homeWriteTail = job.catch(() => {})
-  return job
+function enqueueHomeWrite(job) {
+  const run = homeWriteTail.then(job)
+  homeWriteTail = run.catch(() => {})
+  return run
 }
-async function runHomeToolOnce(name, args, { actorId, assistants = [], userName = '', load, save, now } = {}) {
-  if (!actorId) throw Error('冰箱贴/邮局/收藏柜工具需要当前身份')
+async function mutateHomeLifeOnce({ load, save, now }, mutate) {
   const { state, broken } = normalizeHomeLifeState(load())
   if (broken) throw Error('冰箱贴/邮局/收藏柜数据损坏，原文已保留，暂停读写以免覆盖；请在小手机里查看提示')
   const at = now instanceof Date ? now : new Date()
   const settled = settleHomeLife(state, at)
-  const outcome = applyHomeOperation(state, name, args, { actorId, assistants, userName, now: at })
+  const outcome = mutate(state, at)
   if (outcome.changed || settled) {
     let status
     try { status = await save(JSON.stringify(state)) }
@@ -1012,5 +1017,23 @@ async function runHomeToolOnce(name, args, { actorId, assistants = [], userName 
       throw Error('落盘失败，未保存：数据未落盘（' + status + '），请重试')
     }
   }
-  return outcome.result
+  return { ...outcome, settled, state }
+}
+export function runHomeTool(name, args, options = {}) {
+  return enqueueHomeWrite(async () => {
+    const { actorId, assistants = [], userName = '' } = options
+    if (!actorId) throw Error('冰箱贴/邮局/收藏柜工具需要当前身份')
+    const outcome = await mutateHomeLifeOnce(options, (state, at) =>
+      applyHomeOperation(state, name, args, { actorId, assistants, userName, now: at }))
+    return outcome.result
+  })
+}
+// 到期结算也走同一队列：与贴便签/寄信/送物品并发时按序读最新，
+// 结算结果与并发变更都保留，不互相覆盖。返回 {settled,state}，
+// 调用方据 settled 广播刷新；broken 时抛错、原文不动。
+export function runHomeSettlement(options = {}) {
+  return enqueueHomeWrite(async () => {
+    const outcome = await mutateHomeLifeOnce(options, () => ({ changed: false }))
+    return { settled: outcome.settled, state: outcome.state }
+  })
 }

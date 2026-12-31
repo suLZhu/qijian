@@ -88,3 +88,10 @@ export declare function runHomeTool(
     now?: Date
   },
 ): Promise<Record<string, unknown>>
+export declare function runHomeSettlement(
+  context: {
+    load: () => string | null
+    save: (text: string) => Promise<unknown>
+    now?: Date
+  },
+): Promise<{ settled: boolean; state: HomeLifeState }>

@@ -12,18 +12,31 @@ import {readPublicCalendar,updatePublicCalendar,PUBLIC_CALENDAR_EVENT,type Publi
 import {
   HOME_LIFE_KEY,HOME_LIFE_UPDATED,USER_ACTOR,NOTE_PAPERS,
   LETTER_KIND_LABELS,PAPER_STYLES,ENVELOPE_STYLES,STAMP_STYLES,WAX_STYLES,
-  ITEM_KIND_LABELS,applyHomeOperation,archivedNotes,inkOf,normalizeHomeLifeState,
-  postDotCount,searchHomeLife,settleHomeLife,visibleItems,visibleLetters,visibleNotes,
-  type FridgeNote,type HomeItem,type HomeLetter,type HomeLifeState,
+  ITEM_KIND_LABELS,archivedNotes,inkOf,normalizeHomeLifeState,
+  postDotCount,runHomeSettlement,runHomeTool,searchHomeLife,settleHomeLife,visibleItems,visibleLetters,visibleNotes,
+  type FridgeNote,type HomeItem,type HomeLetter,
 } from './homeLife.mjs'
 import './HomeLife.css'
 
 type Assistant={id:string;name:string}
 
 // 冰箱贴/邮局/收藏柜共用状态：重键落盘，损坏只读不覆盖，未预热只读
-// 等预热（同糖果柜口径）。界面操作与助手工具走同一 applyHomeOperation，
-// actor 固定 user：顾惟的抽屉/物品只看自己的，助手草稿与私人物品
-// 界面也看不到（功能本身的隔离，不靠自觉）。
+// 等预热（同糖果柜口径）。界面操作、助手工具与到期结算走同一条
+// 串行写路径（runHomeTool/runHomeSettlement，审计高风险5）：队列里
+// 读最新再变更落盘，绝不拿渲染快照整份覆盖并发写入。actor 固定
+// user：顾惟的抽屉/物品只看自己的，助手草稿与私人物品界面也
+// 看不到（功能本身的隔离，不靠自觉）。
+const homeLoad=()=>{
+  if(!idbStateWarmed())throw Error('冰箱贴/邮局/收藏柜数据正在加载，请稍后重试')
+  return readHeavyLocal(HOME_LIFE_KEY)
+}
+const homeSave=async(text:string)=>{
+  const status=await writeHeavyLocal(HOME_LIFE_KEY,text)
+  if(status==='skipped-unwarmed'||status==='superseded')
+    throw Error('数据未落盘（'+status+'），本次改动未保存，请重试')
+  window.dispatchEvent(new CustomEvent(HOME_LIFE_UPDATED))
+  return status
+}
 function useHomeLife(assistants:Assistant[],userName:string,source:string){
   const [loaded,setLoaded]=useState(()=>normalizeHomeLifeState(readHeavyLocal(HOME_LIFE_KEY)))
   const [warmed,setWarmed]=useState(()=>idbStateWarmed())
@@ -35,14 +48,17 @@ function useHomeLife(assistants:Assistant[],userName:string,source:string){
       const raw=readHeavyLocal(HOME_LIFE_KEY)
       const backupKey=HOME_LIFE_KEY+'.corrupt-backup'
       if(raw&&!readHeavyLocal(backupKey))void writeHeavyLocal(backupKey,raw).catch(()=>{})
-    }else if(settleHomeLife(next.state)){
-      // 到日子结算（未来信送达/包裹转手）落盘，失败明示不假装。
-      void writeHeavyLocal(HOME_LIFE_KEY,JSON.stringify(next.state)).then(status=>{
-        if(status==='skipped-unwarmed'||status==='superseded')setError('到期信件结算未落盘，请稍后重试')
-        else window.dispatchEvent(new CustomEvent(HOME_LIFE_UPDATED))
-      }).catch(e=>setError('到期信件结算未落盘：'+String((e as Error)?.message||e)))
+      setLoaded(next)
+      return
     }
+    // 显示副本先结算（到期信当场可见），落盘走串行队列读最新再
+    // 结算——显示副本绝不整份写回，防覆盖并发的助手/UI 写入。
+    const displayDue=settleHomeLife(next.state)
     setLoaded(next)
+    if(displayDue&&idbStateWarmed()){
+      void runHomeSettlement({load:homeLoad,save:homeSave})
+        .catch(e=>setError('到期信件结算未落盘：'+String((e as Error)?.message||e)))
+    }
   },[setError])
   const retry=useCallback(()=>{
     setLoadError('')
@@ -67,25 +83,19 @@ function useHomeLife(assistants:Assistant[],userName:string,source:string){
   const act=useCallback(async(name:string,args:Record<string,unknown>)=>{
     if(loaded.broken){setError('数据损坏：原文已保留，暂停改动以免覆盖');return null}
     if(!idbStateWarmed()){setError('数据正在加载，稍后再试');return null}
-    const state=JSON.parse(JSON.stringify(loaded.state)) as HomeLifeState
-    settleHomeLife(state)
     try{
-      const outcome=applyHomeOperation(state,name,args,
-        {actorId:USER_ACTOR,assistants,userName,now:new Date()})
-      if(outcome.changed){
-        const status=await writeHeavyLocal(HOME_LIFE_KEY,JSON.stringify(state))
-        if(status==='skipped-unwarmed'||status==='superseded')throw Error('未落盘（'+status+'），本次改动未保存，请重试')
-        setLoaded({state,broken:false})
-        window.dispatchEvent(new CustomEvent(HOME_LIFE_UPDATED))
-      }
+      // 与助手工具同一串行路径：队列里读最新，actor 固定 user。
+      const result=await runHomeTool(name,args,
+        {actorId:USER_ACTOR,assistants,userName,load:homeLoad,save:homeSave})
       setError('')
-      return outcome.result
+      reload()
+      return result
     }catch(e){
       setError(String((e as Error)?.message||e))
       reload()
       return null
     }
-  },[loaded,assistants,userName,reload,setError])
+  },[loaded.broken,assistants,userName,reload,setError])
   return {state:loaded.state,broken:loaded.broken,warmed,loadError,retry,error,setError,act}
 }
 
