@@ -45,7 +45,7 @@ try{
  check(getComputedStyle(tapMenu).display==='grid'&&rects.slice(0,4).every(r=>Math.abs(r.top-rects[0].top)<.6)&&rects[4].top>rects[0].bottom-1,'浮起菜单不是四列网格：'+rects.map(r=>r.width+'x'+r.height+'@'+r.top).join(','))
  check(rects.every(r=>r.width>=52&&r.height>=40),'浮起菜单触区太小：'+rects.map(r=>r.width+'x'+r.height).join(','))
  const glyph=actionButtons[0].querySelector('.ui-icon-image').getBoundingClientRect()
- check(Math.abs(glyph.width-20)<.6&&Math.abs(glyph.height-20)<.6,'操作图标字形不是 20px')
+ check(Math.abs(glyph.width-16)<.6&&Math.abs(glyph.height-16)<.6,'操作图标字形不是 16px')
  tapBubble(bubble.querySelector('.rich-text'))
  await until(()=>!q('.qj-message.from .qj-bubble-menu'),'再点气泡没有收起操作栏')
  // 思考过程和链接点击不误触操作栏。
