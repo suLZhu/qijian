@@ -71,9 +71,6 @@ export async function releaseAutonomousAppLockWithCard(assistantId,expectedPacka
     }
     return {ok,card}}catch{return {ok:false,card:null}}
 }
-export async function releaseAutonomousAppLock(assistantId,expectedPackage,args={}){
-  return (await releaseAutonomousAppLockWithCard(assistantId,expectedPackage,args)).ok
-}
 // 晚安真解锁（残留 P1）：确认睡了后系统侧解除当前自主锁，不走
 // 言朔解锁卡、不受 unlock 权限分工限制；没锁时 no-op 成功。
 export async function unlockAutonomousAppLock(assistantId){

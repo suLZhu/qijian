@@ -2406,7 +2406,7 @@ export default function App() {
     }
   }
 
-  async function sendTurn(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; currentUserMessageIds?: string[]; attachmentSources?: {messageId:string;index:number}[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[]; continuePrefix?: string }; quote?: ChatQuote | null; pendingId?: string; batchTexts?: string[]; batchIds?: string[]; pendingBatch?: PendingItem[]; privacyIntent?: 'L3_intimate'; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; trial?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string; surfaceQueries?: string[]; shouldContinue?: () => boolean } } = {}): Promise<'ok'|'fail'|'noop'> {
+  async function sendTurn(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; currentUserMessageIds?: string[]; attachmentSources?: {messageId:string;index:number}[]; insertUser?: boolean; historyEndIndex?: number; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[]; continuePrefix?: string }; quote?: ChatQuote | null; batchTexts?: string[]; batchIds?: string[]; pendingBatch?: PendingItem[]; privacyIntent?: 'L3_intimate'; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; trial?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string; surfaceQueries?: string[]; shouldContinue?: () => boolean } } = {}): Promise<'ok'|'fail'|'noop'> {
     const text = textInput.trim()
     const target = options.assistantId ?? person
     // agent 回合默认不写对话（结果由调用方另行投递）；定时任务/试运行显式
@@ -2485,14 +2485,9 @@ export default function App() {
     }
     const sendConversationId = requestedConversationId
     const convHistory = (conversationsRef.current[target]||[]).find(c=>c.id===sendConversationId)?.messages || (sendConversationId===activeConversationIds[target]?messages[target]:[])
-    const pendingUserId = options.pendingId && 'pending-user-' + options.pendingId
-    const pendingReplyId = options.pendingId && 'pending-reply-' + options.pendingId
-    const priorHistory = pendingUserId ? convHistory.filter(m => m.id !== pendingUserId && m.id !== pendingReplyId) : convHistory
-    const existingVoiceIndex=options.existingUserMessageId?priorHistory.findIndex(m=>m.id===options.existingUserMessageId):-1
-    if(options.existingUserMessageId&&existingVoiceIndex===-1)return 'noop'
     const queuedIdSet=options.queuedIds?.length?new Set(options.queuedIds):null
     const history = (options.historyEndIndex!=null ? convHistory.slice(0,Math.max(0,options.historyEndIndex))
-      :existingVoiceIndex>=0?priorHistory.slice(0,existingVoiceIndex):priorHistory).filter(m=>!(m.id&&queuedIdSet?.has(m.id)))
+      :convHistory).filter(m=>!(m.id&&queuedIdSet?.has(m.id)))
     // 本轮原话的真实落盘气泡（审计高风险1）：连续批次认队列气泡
     // pendingBubbleId、重生/编辑认原气泡，绝不另造未落盘的合成
     // userMessage.id 当来源。预召回/聊天检索排除整批，记忆锚点、
@@ -2500,9 +2495,7 @@ export default function App() {
     // （自主任务文本）如实无锚点。
     const batchBubbleIds=options.pendingBatch?.length
       ?options.pendingBatch.map(item=>pendingBubbleId(item)):(options.queuedIds||[])
-    const currentUserIds=[...new Set([...(options.currentUserMessageIds||[]),...batchBubbleIds,
-      ...(options.existingUserMessageId?[options.existingUserMessageId]:[]),
-      ...(pendingUserId?[pendingUserId]:[])].filter(Boolean))]
+    const currentUserIds=[...new Set([...(options.currentUserMessageIds||[]),...batchBubbleIds].filter(Boolean))]
     const currentUserRows=options.pendingBatch?.length
       ?options.pendingBatch.map(item=>({id:pendingBubbleId(item),text:item.text}))
       :currentUserIds.map(id=>({id,text:convHistory.find(m=>m.id===id)?.content||''}))
@@ -2510,7 +2503,7 @@ export default function App() {
     // Only a foreground, user-authored turn in the exact active 1:1 conversation
     // may open the gate. Background callers and model output cannot grant it.
     const currentMemoryScope=()=>chatOpenRef.current&&target===personRef.current&&sendConversationId===activeConversationIdsRef.current[target]&&!document.hidden
-    const directMemoryTurn=currentMemoryScope()&&!options.agent&&!options.onAnswer&&!options.pendingId&&!options.regenerate&&!options.existingUserMessageId&&(options.insertUser!==false||!!options.batchIds?.length)
+    const directMemoryTurn=currentMemoryScope()&&!options.agent&&!options.onAnswer&&!options.regenerate&&(options.insertUser!==false||!!options.batchIds?.length)
     const privacyContext=createMemoryRecallContext({assistantId:target,conversationId:sendConversationId,history,text,kind:directMemoryTurn?'direct':'background'})
     // 私密意图绑定（审计2）：入队/重生点击那一刻已授权的私密回合
     // 只认绑定值，退后台/切窗不降级（外部工具仍摘、气泡仍标 L3）；
@@ -2530,7 +2523,7 @@ export default function App() {
     // 工具调用事件绑定：一次 send() = 一个 runId；助手消息带 id，调用记录按 messageId 和 runId 显示在回复内。
     // 重新生成复用原回复的 id：流式回写天然落在同一条消息上（= 覆盖旧回复，不新增第二版）。
     const regen = options.regenerate || null
-    const assistantMessageId = regen ? regen.replaceId : pendingReplyId || options.agent?.messageId || crypto.randomUUID()
+    const assistantMessageId = regen ? regen.replaceId : options.agent?.messageId || crypto.randomUUID()
     const emotionKey=JSON.stringify([target,sendConversationId,assistantMessageId])
     pendingEmotions.current.delete(emotionKey)
     const toolRunId = options.agent?.id || crypto.randomUUID()
@@ -2606,25 +2599,22 @@ export default function App() {
     const assistantDraft:ChatMessage={...privateMark,role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId,toolRunId,toolTraceAlways:options.agent?.showToolTrace||undefined,...(options.agent?.deliverToChat?{taskRunId:options.agent.id,taskDetails:options.agent.taskDetails,contextNote:options.agent.contextNote||'定时任务'}:{})}
     updateMessages(target,prev=>regen
       ? prev.map(m=>m.id===assistantMessageId?{...ensureMessageVersions(m),...privateMark,content:regen.continuePrefix||'',incomplete:undefined,toolRunId,usage:undefined,attachments:undefined,historyVisionNotice:undefined}:m)
-      : options.existingUserMessageId
-        ? prev.flatMap(m=>m.id===options.existingUserMessageId?[m,assistantDraft]:[m])
-        : options.insertUser===false
+      : options.insertUser===false
           ? [...(privateTurn&&queuedIdSet?prev.map(m=>m.id&&queuedIdSet.has(m.id)?{...m,...privateMark}:m):prev),assistantDraft]
-          : [...(pendingUserId ? prev.filter(m => m.id !== pendingUserId && m.id !== pendingReplyId) : prev),userMessage,{...assistantDraft,nonFactual:asksForDream||undefined}],sendConversationId)
+          : [...prev,userMessage,{...assistantDraft,nonFactual:asksForDream||undefined}],sendConversationId)
     // Fishpond reads completed human/assistant posts only, never alters requests or history.
-    const fishOrdinaryTurn=!options.agent&&!options.onAnswer&&!options.regenerate&&!options.existingUserMessageId&&!options.desktopMiniChat&&(options.insertUser!==false||!!options.batchIds?.length)&&!asksForDream&&(currentMemoryScope()||!!options.pendingId||!!options.batchIds?.length)
-    const fishRoundId=fishOrdinaryTurn?fishRoundToken(sendConversationId,target,localStorage,options.pendingId?(pendingQueue(pendingSendsRef.current,target,sendConversationId).find(item=>item.id===options.pendingId)?.createdAt??0):Date.now()):null
+    const fishOrdinaryTurn=!options.agent&&!options.onAnswer&&!options.regenerate&&!options.desktopMiniChat&&(options.insertUser!==false||!!options.batchIds?.length)&&!asksForDream&&(currentMemoryScope()||!!options.batchIds?.length)
+    const fishRoundId=fishOrdinaryTurn?fishRoundToken(sendConversationId,target,localStorage,options.pendingBatch?.length?Math.min(...options.pendingBatch.map(item=>item.createdAt)):Date.now()):null
     // 重新生成的新回复同样过鱼塘判定（只判助手新文，不重判回合开始前的用户原文）。
     const fishRegenRoundId=!fishRoundId&&options.regenerate&&!options.agent&&!options.onAnswer?fishRoundToken(sendConversationId,target):null
     if(options.insertUser!==false)options.onUserAccepted?.()
     // 晚安/别查在用户消息上屏时就登记（失败回合也认晚安）：此前挂在
     // 模型成功回复后，空回复/接口失败时他说了晚安哨兵却不知道，
     // 查岗不启动或「别查了」不停。工作流/重新生成不是真实用户回合。
-    if(!options.agent&&!options.onAnswer&&!options.regenerate&&(options.insertUser!==false||options.existingUserMessageId))
+    if(!options.agent&&!options.onAnswer&&!options.regenerate&&(options.insertUser!==false||options.batchIds?.length))
       sentinelEventFromUserText(target,text)
     // 成功才落账：本地冷却 + DB lastRecalledAt 一起后移到这里，只记真进
     // 了最终请求文本的 ids；原轮 ids 存 ref 供重新生成剔除冷却。
-    const commitInjectionAccounting=()=>{} // 冷却多账已删：浮现只记 core 一本 surfaced
     const visionScope=JSON.stringify([getApiBase(),target,sendConversationId])
     if(options.insertUser!==false&&!options.agent&&!privateTurn&&attachments.some(a=>a.type.startsWith('image/'))){
       void cacheSentChatThumbnails(visionScope,attachments)
@@ -2896,7 +2886,7 @@ export default function App() {
         return current&&!isPrivateMemory(current)&&row&&!isPrivateMemory(row)&&original
           && original.assetId===attachments[i]?.assetId&&original.type===attachments[i]?.type?original:undefined
       }
-      if(attachedAudio&&!options.agent&&!options.onAnswer&&!options.regenerate&&(options.insertUser!==false||options.existingUserMessageId||options.pendingBatch?.length)&&!privateTurn&&!isPrivateMemory(activeMemorySession)){
+      if(attachedAudio&&!options.agent&&!options.onAnswer&&!options.regenerate&&(options.insertUser!==false||options.pendingBatch?.length||options.currentUserMessageIds?.length)&&!privateTurn&&!isPrivateMemory(activeMemorySession)){
         const prepared:MessageAttachment[]=[]
         for(let i=0;i<attachments.length;i++){
           abortController.signal.throwIfAborted()
@@ -3055,7 +3045,7 @@ export default function App() {
       const freshAppLockTurn=chatPrefs.toolsEnabled&&!privateTurn&&!options.agent&&!options.onAnswer&&!options.regenerate&&(options.insertUser!==false||!!options.batchIds?.length)
       const lockState=freshAppLockTurn&&autonomousAppLockAvailable()
         ?await settleWithin(readAutonomousAppLock(false),750,null):null
-      const canChatAppLock=!options.pendingId&&!options.existingUserMessageId&&canMountChatAppLock(lockState,target)
+      const canChatAppLock=!options.currentUserMessageIds?.length&&canMountChatAppLock(lockState,target)
       let triedChatLock=false
       const unlockStatus=(options.batchTexts?.length?options.batchTexts.some(row=>requestsAutonomousUnlock(row)):requestsAutonomousUnlock(textInput))?lockState:null
       const canUnlockOwnTemporary=!!(unlockStatus?.enabled&&lockPermissions(target).unlock&&unlockStatus.lockedPkg&&unlockStatus.lockedUntil>Date.now())
@@ -4032,7 +4022,7 @@ export default function App() {
           if(finalUsage)recordMediaUsage(localStorage,target,finalUsage)
           restoreRegenerate();showSendError('重新生成没有返回内容，已保留原来的回复。');return 'fail'
         }
-        if (options.pendingId || options.batchIds?.length || options.agent) throw new Error('模型没有返回可用回复，请确认后重试')
+        if (options.batchIds?.length || options.agent) throw new Error('模型没有返回可用回复，请确认后重试')
         // 空回复提示是接口状态不是助手正文：标 nonFactual 与正文隔离，
         // 下一轮不进历史重放、不入历史索引（小组件真实回执不在此列）。
         updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'（接口已响应，但没有收到文本内容。请检查模型名称、工具调用兼容性或接口的流式支持。）',usage:finalUsage,nonFactual:true,contextNote:'接口提示'}:m),sendConversationId)
@@ -4055,7 +4045,7 @@ export default function App() {
       // 真实用户回合才算 user-return/goodnight（残留 P1）：此前
       // sentinelEvent 在条件外无条件执行，工作流/追问/脉冲/重新
       // 生成都清未回复计数、甚至误开误停查岗。
-      if(!options.agent&&!options.onAnswer&&!options.regenerate&&(answer||voiceSent||widgetSent||imageSent)&&(options.insertUser!==false||options.existingUserMessageId||options.batchIds?.length)){
+      if(!options.agent&&!options.onAnswer&&!options.regenerate&&(answer||voiceSent||widgetSent||imageSent)&&(options.insertUser!==false||options.batchIds?.length)){
         relievePulse(target,{id:currentUserIds.at(-1)||userMessage.id||assistantMessageId})
       }
       if ((answer.trim()||voiceSent) && sendConversationId && isLocalMode() && !asksForDream && !privateTurn && !options.agent) {
@@ -4078,7 +4068,6 @@ export default function App() {
         safeLocalSet(albumCursor,String(Math.max(recentAlbum.through,Number(localStorage.getItem(albumCursor))||0)))
       }
       if(answer)options.onAnswer?.(answer)
-      commitInjectionAccounting()
       replyDelivered=Boolean(answer.trim()||voiceSent||widgetSent||imageSent)
       genOutcome='ok'
       // 结算口径一致：用户说词与助手说词都在本轮成功提交后才结算，
@@ -4107,8 +4096,7 @@ export default function App() {
       // If the audio was already saved, a later model-stream failure is not a failed delivery.
       // Keep the playable voice and never append mechanical failure text or retransmit it.
       if((voiceSent||imageSent)&&!stageAttachments){
-        commitInjectionAccounting()
-        updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:''}:m),sendConversationId)
+          updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:''}:m),sendConversationId)
         if(!options.agent)notifyAfterWrite({kind:'message',person:target,messageId:assistantMessageId,conversationId:sendConversationId,text:voiceSent?'语音消息':'生成了一张图片',at:Date.now()})
         replyDelivered=true
         genOutcome='ok'

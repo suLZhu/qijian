@@ -157,7 +157,6 @@ export function setPending(store, item) {
     : [...queue, item]
   return { ...(store || {}), [key]: nextQueue }
 }
-export const enqueuePendingItem = setPending
 
 // Drop queue items: ids given = only those; omitted = whole scope queue.
 export function clearPending(store, assistantId, conversationId, ids = null) {

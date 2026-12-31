@@ -1,5 +1,3 @@
-import {compactToolSchemaPreserving} from './toolSchema.mjs'
-
 // Hard context budgets shared by chat assembly.
 // These are character budgets, not token estimates: the goal is to prevent
 // unbounded prompt growth before provider-specific tokenization happens.
@@ -9,11 +7,6 @@ export function clipContextText(value, maxChars = 4000) {
   const limit = Math.max(64, Number(maxChars) || 4000)
   if (text.length <= limit) return text
   return text.slice(0, Math.max(0, limit - 18)).trimEnd() + '\n…（内容已按上下文预算截断）'
-}
-
-// 保结构压缩：嵌套 properties/required/minItems 不再被压没（见 toolSchema.mjs）。
-export function compactToolSchema(schema, maxChars = 6000) {
-  return compactToolSchemaPreserving(schema, maxChars)
 }
 
 export function takeWithinBudget(items, maxChars = 8000, perItemChars = 2000) {

@@ -157,10 +157,8 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 
 .shell .fullscreen-chat .compose-box button.compose-attach{font-size:20px!important;line-height:1!important}
 .shell .fullscreen-chat .compose-box .send-button{min-height:var(--ui-control-height,32px)!important;padding:0 14px!important}
-.shell .fullscreen-chat .compose-box .compose-icons{gap:2px;flex:0 0 auto}
 /* ── 微信式输入栏：一排小图标 + 圆形发送键（位图图标，不依赖内联 SVG） ── */
 .compose-box{position:relative}
-.shell .fullscreen-chat .compose-icons{gap:4px}
 .shell .fullscreen-chat .compose-tool-icon-glyph{display:block;width:20px;height:20px;pointer-events:none}
 .shell .fullscreen-chat .compose-box .send-button{width:40px;height:var(--ui-control-height,32px);padding:0!important;border-radius:50%!important;display:grid;place-items:center;flex:0 0 auto}
 .shell .fullscreen-chat .compose-box .send-button .send-icon{display:block;width:20px;height:20px;pointer-events:none}
@@ -179,7 +177,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell .fullscreen-chat button.compose-tool-icon{width:34px!important;height:34px!important;border-radius:2px!important}
 .shell .fullscreen-chat .compose-tool-icon-glyph{width:19px;height:19px}
 .shell .fullscreen-chat .compose-box .send-button{width:38px!important;height:var(--ui-control-height,32px)!important;min-width:38px!important;border-radius:50%!important;padding:0!important;margin-left:6px}
-.shell .fullscreen-chat .compose-box .send-button .send-icon{width:18px;height:18px}
 .shell .fullscreen-chat .compose-send{gap:0}
 
 /* 最终尺寸：40px 触摸热区 + 38px 圆形发送键，六个图标刚好排满一行不溢出 */
@@ -1062,7 +1059,6 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 /* Kelivo's provider settings hierarchy, preserving Qijian's model ownership. */
 .vendor-center .vendor-kelivo-provider-list{display:flex;flex-direction:column;gap:0;padding:0;border:0;background:var(--settings-content-bg,var(--transparent))}
 .vendor-center .vendor-kelivo-provider-row{display:flex;align-items:center;gap:calc(var(--space-3) + var(--space-1) / 2);width:100%;min-height:76px;padding:var(--space-3) calc(var(--space-3) + var(--space-1) / 2);border:0;border-bottom:var(--border-width) var(--border-style) var(--border-color);background-color:transparent;text-align:left;color:var(--text-primary)}
-.vendor-center .vendor-kelivo-provider-row:last-child{border-bottom:0}
 .vendor-center .vendor-kelivo-provider-icon{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;aspect-ratio:1/1;border-radius:50%;background-color:transparent;color:var(--accent-color);font-weight:600}
 .vendor-center .vendor-kelivo-provider-info{display:flex;flex:1;min-width:0;flex-direction:column;gap:calc(var(--space-1) * 1.25)}
 .vendor-center .vendor-kelivo-provider-info>b{font-size:var(--type-item);font-weight:500}
@@ -1319,7 +1315,6 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .vendor-hidden-models .vendor-kelivo-added-group-head b{color:var(--text-secondary)}
 
 .shell .settings-screen{padding-top:calc(var(--app-safe-top,0px) + 46px)!important}
-.shell .settings-heading{padding-top:0!important}
 
 /* 供应商主页面：顶部 tabs + 窄搜索 */
 .vendor-kelivo-list-head{display:flex;align-items:center;gap:calc(var(--space-1) * 1.5);padding:calc(var(--space-1) / 2) calc(var(--space-1) / 2) calc(var(--space-1) * 1.5)}

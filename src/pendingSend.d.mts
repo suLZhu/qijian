@@ -33,7 +33,6 @@ export function makePending(
   opts?: { assistantId?: string; conversationId?: string; id?: string | null; now?: number; quote?: ChatQuote | null; bubbleId?: string | null; bubbleShown?: boolean; privacyIntent?: string | null; intentSource?: string | null },
 ): PendingItem
 export function setPending(store: PendingStore | null | undefined, item: PendingItem): PendingStore
-export const enqueuePendingItem: typeof setPending
 export function clearPending(store: PendingStore | null | undefined, assistantId: string, conversationId: string, ids?: string[] | null): PendingStore
 export function patchPendingText(store: PendingStore | null | undefined, assistantId: string, conversationId: string, text: string, id?: string | null, intent?: { privacyIntent?: string | null; intentSource?: string | null } | null): PendingStore
 export function markNeedsReview(store: PendingStore | null | undefined, assistantId: string, conversationId: string, ids?: string[] | null): PendingStore

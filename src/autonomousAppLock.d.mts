@@ -18,7 +18,6 @@ export function syncLockPlayProfile(profile:any):Promise<boolean>
 export function consumeLockEvent():Promise<any>
 export function normalizeChatUnlockArgs(args:unknown):{message:string;emotion:string}|null
 export function releaseAutonomousAppLockWithCard(assistantId:string,expectedPackage:string,args?:{message?:string;emotion?:string}):Promise<{ok:boolean;card:any}>
-export function releaseAutonomousAppLock(assistantId:string,expectedPackage:string,args?:{message?:string;emotion?:string}):Promise<boolean>
 export function lockEnabledOwners(state:AutonomousLockStatus|null):string[]
 export function lockPackagesFor(state:AutonomousLockStatus|null,assistantId:string):string[]
 export function canMountChatAppLock(state:AutonomousLockStatus|null,assistantId:string):boolean

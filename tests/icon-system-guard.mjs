@@ -29,9 +29,30 @@ for(const path of readdirSync('src',{recursive:true}).filter(p=>/\.(tsx?|css)$/.
  assert(!/<svg\b/.test(iconSource),'Legacy icon renderer: '+path)
 }
 
-for(const path of ['src/App.css','src/minimal.css']) {
- const source=readFileSync(path,'utf8')
- assert(!/\.ui-icon-image\s*>\s*img|\.shell\s+\.ui-icon-image\s*\{|\.vendor-model-brand\s+\.ui-icon-image\s*\{/.test(source),'Legacy icon sizing override: '+path)
+// 守卫扫实际 CSS 入口图：从 src 的 ts/tsx/css 里收集被 import/@import
+// 真正加载的样式表（孤儿文件不算入口，也不靠它充数）。每个被引用
+// 的 CSS 必须存在，旧图标尺寸覆盖在任一实际入口里都不许出现。
+{
+ const referenced=new Set()
+ for(const path of readdirSync('src',{recursive:true}).filter(p=>/\.(tsx?|css)$/.test(p))){
+  const source=readFileSync('src/'+path,'utf8')
+  for(const [,ref] of source.matchAll(/(?:from\s+|import\s+|@import\s+)['"](\.{1,2}\/[^'"]+\.css)['"]/g)){
+   const dir=path.includes('/')?path.slice(0,path.lastIndexOf('/')):''
+   const parts=(dir?dir+'/':'')+ref
+   const normalized=[]
+   for(const seg of parts.split('/')){
+    if(seg==='.'||seg==='')continue
+    if(seg==='..')normalized.pop();else normalized.push(seg)
+   }
+   referenced.add('src/'+normalized.join('/'))
+  }
+ }
+ assert(referenced.size>20,'CSS entry graph suspiciously small: '+referenced.size)
+ for(const path of referenced){
+  assert(existsSync(path),'Referenced CSS missing: '+path)
+  const source=readFileSync(path,'utf8')
+  assert(!/\.ui-icon-image\s*>\s*img|\.shell\s+\.ui-icon-image\s*\{|\.vendor-model-brand\s+\.ui-icon-image\s*\{/.test(source),'Legacy icon sizing override: '+path)
+ }
 }
 
 const shared=Object.keys(JSON.parse(readFileSync('scripts/ui-icon-map.json','utf8')))

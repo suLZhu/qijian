@@ -1,32 +1,37 @@
-# 空房子框架说明（Agent 化后，4.8）
+# 栖间框架说明（formal-adjust 大修后，2026-12-31）
 
-## 本地模式（4.8 起默认）
+## 本地模式（默认，Android Capacitor + Vite）
 
-`apiFetch()`（`src/apiBase.mjs`）在没有配置服务器地址时，把 `/api/*` 直接交给浏览器内的 `src/localBackend.mjs` 应答，**不发网络请求**：
+栖间是本地优先的 companion app：数据在本机（IndexedDB 重键 +
+localStorage 轻键，经 `idbStateStore.mjs`/`centralWriteGate.mjs`
+统一写入闸），不切服务器模式。`apiFetch()`（`src/apiBase.mjs`）
+在没有配置服务器地址时把 `/api/*` 交给浏览器内的
+`src/localBackend.mjs` 应答；配置服务器地址后走云端代理，
+`src/server.mjs`（`npm start`）仍是真实入口，下文 Agent Runner
+一节描述的是服务器模式的管线。
 
-```
-/api/chat          直连上游 OpenAI 兼容接口（流式透传 + 时间注入 + 多 Key 换用）
-/api/models        直连上游模型列表
-/api/state         本地快照（localStorage，上限 4.5 MB）
-/api/memory/*      记忆检索 + 治理记录（candidate/active/archived/rejected）+ transition + PATCH
-/api/workspace/*   本机工作区
-其他 /api/*        同源服务器的等价实现或明确报错
-```
+当前主干（formal-adjust 分支，develop 冻结）：
 
-配置了服务器地址后自动回到「云端代理模式」，行为与之前一致；两种模式的数据互不影响。
-
-本地模式下记忆相关模块（连通关系见下）：
-
-- `memoryLocalOrganize.mjs`：本地规则整理，不调用模型。按「轮数 / 字数 / 天数」判断是否整理，只认「请记住」与明确偏好句式等可核对原句；积压从最旧一批排空（含归档会话），不跳过旧记录；另有静默维护（去重合并、空闲归档）。AI 提炼整理已下线，不接回；服务器模式另有手动云模型整理（确认费用、结果只进候选）。
-- 本机夜记（`localDream.mjs`）：模板生成文学夜记，不联网、不做事实整固；画像/关联为存量数据，只读展示与召回。夜记不进事实记忆、不进历史索引的事实召回。
-- `memoryModels.mjs`：向量模型槽位在用；`embedText()` 调 `/v1/embeddings`，`cosine()` 供记忆召回排序，失败退关键词。历史原文检索未做向量，靠词面/模糊/同义词。
-- `historyIndex.mjs`：本地历史倒排索引（bigram+词+同义词扩展+IDF），内存态懒构建、增量同步，覆盖同一助手全部可访问聊天（含归档窗）；私密窗/私密消息/`memoryHistoryAllowed` 不允许的内容在 sync 时即排除，删除即移除。支持关键词、模糊、时间范围、role 组合查询；命中带证据锚点（sessionId/messageId/at/role）与 inject/searchable 注入分级。
-- 自动预检：每轮结合当前消息+最近 6 轮检索，不要求回忆关键词；高相关注入 ≤5 条/约 2400 字，低相关舍弃；自然时间表达作范围过滤；有预检命中时跳过旧跨窗钩子（`oldChatHooks.mjs` 仍作兜底）。诊断记 `history_preflight`。
-- 自主检索工具：`search_history` / `read_context` / `search_by_time` 常驻挂载不靠话术，只读免确认，单轮调用与结果字数有上限（历史工具专用 cap）；`conversation_search` 保留兼容。没命中≠没发生，提示词禁止编造。
-- `repeatedMentions.mjs`：本地频次检测重复提及（≥3 次且跨窗或跨天），后台节流生成候选走现有候选通道，推给助手用 `memory_store_candidate` 判断存入或拒绝，用户也可在治理面板处理；同主题已有记录不再提议，拒绝即墓碑；私密/敏感不提议。服务器模式未接此推送（本地模式已通）。
-- Latent/外置记忆库：经 MCP 接入（如 `latent_session_start` 开场召回），`latentWindowRecall.mjs` 防同一窗口重复开场调用；外置库与本机长期记忆、历史原文检索分工互补，不混写。原文回查不依赖外置或长期记忆写入成功。
-- 上下文预算：轻量档最近 12 条+字数上限；`guardRequestBudget` 总预算 90k 字符封顶，优先裁 system 召回块并记诊断。
-- 销毁与恢复：销毁留不含正文的标记（tombstone），备份携带、恢复时优先拦截旧包带回；本地模式已通，服务器模式销毁/备份未覆盖标记。
+- 聊天：私聊/三人群聊/自主回合共用工具与记忆口径；连续发送走
+  `pendingSend.mjs` 唯一队列（气泡先上屏、整批一轮、持久确认
+  成功才 dispatch、失败整批等待确认不自动重发）；本轮原话来源
+  统一真实队列气泡 id，预召回/聊天检索排除当前整批。
+- 记忆：`memoryCore.mjs` 单一源（身份卡常驻/记录库按需/未解决
+  清单/会话线索，8 个 memory_* 工具）；旧整理/画像/中期/Latent
+  管线已整删。身份卡代词可空：未确认时提及用户用人名或「用户」，
+  不猜代词、不叫先生。私聊群聊记忆双向相通，L3/已删不召回。
+- 自主生活：只有工作流一种形态（`autonomyLife.mjs`，定时/哨兵/
+  随机醒只是触发方式不同），追问独立；总开关关全停、解锁不拦；
+  保活为常驻通知 + 精确闹钟无头拉起（无悬浮球）。
+- 公共小手机：冰箱贴/邮局/收藏柜共用 `homeLife.mjs` 一份状态，
+  UI/助手工具/到期结算走同一条串行「读最新→变更→持久化」路径，
+  演员权限按 actorId 隔离（未寄出抽屉/私人物品互不可见）。
+- 主题：骨架管几何热区、主题只装饰；内置只有花笺，夜白/噗叽/
+  蜡笔/晴空是可导入包（目录单一源 `themeCatalog.mjs`，旧包兼容）。
+- 备份：瘦包（每日聊天+记忆/每周完整，图片语音进隐藏去重池，
+  模型/世界书/MCP/主题包与全部密钥不进新包）；恢复与待发送队列
+  事务化对账，恢复后不自动发送未确认内容；旧备份永久可恢复。
+- 账：Token 累计账只增，真实/估算/币种不混，未知写未提供不填 0。
 
 ## 原则
 - 这是独立的新项目，不修改 Kelivo，也不复用 Kelivo 的用户数据。
