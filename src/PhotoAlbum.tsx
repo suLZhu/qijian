@@ -139,7 +139,7 @@ function ScopedAlbum({person}:{person:string}){
       finally{setBusy(false)}
     }}/>
     {error&&<p className="album-error" role="alert">{error}</p>}
-    <small className="album-photo-source">他的相册，你串门浏览；导入、改备注、移回收站会标明是你动的。分享给另一位只能由他自己决定，这里没有分享入口。</small>
+    <small className="album-photo-source">私人相册 · 分享由助手决定。</small>
     {selected?<section className="album-browser" ref={detail} tabIndex={-1} aria-label="浏览照片" onKeyDown={event=>{
       if((event.target as HTMLElement).closest('input,textarea'))return
       if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closePhoto()}

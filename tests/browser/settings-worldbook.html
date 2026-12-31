@@ -27,7 +27,7 @@ try{
  }
  // 元信息行保留
  const meta=[...cards[0].querySelectorAll('.worldbook-card-meta > span')].map(x=>x.textContent).join('|');
- if(meta!=='关键词|优先级 0|扫描 4|系统提示词|尾部|v1')throw Error('元信息行不对：'+meta);
+ if(meta!=='关键词|优先级 0|系统提示词|尾部|v1')throw Error('元信息行不对：'+meta);
  checkbox.click();await wait(50);
  if(checkbox.checked||q('.worldbook-entry-card').textContent.includes('设定内容'))throw Error('开关不应展开正文');
  // 旧归档条目可重新启用（清归档）也可编辑
@@ -38,6 +38,11 @@ try{
  if(!restored.enabled||restored.archivedAt)throw Error('重新启用没有恢复归档条目');
  q('[aria-label="编辑「旧锁定归档条目」"]').click();await wait(50);
  if(q('.worldbook-form-page').hidden||q('.world-content-label textarea').value!=='旧内容')throw Error('旧锁定条目不能编辑');
+ const trigger=q('.world-trigger-choices input:checked'),enabled=q('.world-switch-row input[type=checkbox]');
+ if(!trigger||!enabled)throw Error('编辑页勾选框未找到');
+ const uniform=(el)=>{const st=getComputedStyle(el,'::after');return [st.content,st.width,st.height,st.transform,st.clipPath].join('|')};
+ if(uniform(trigger)!==uniform(enabled))throw Error('启用条目与触发方式勾选框外观不一致');
+ enabled.click();await wait(30);if(enabled.checked)throw Error('启用条目点击无效');
  q('#result').textContent='PASS';root.unmount()
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

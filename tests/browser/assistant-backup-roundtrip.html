@@ -35,11 +35,11 @@ async function choose(name){
  await until(()=>selected()?.textContent.includes(name),'助手选中后未更新')
 }
 async function open(){
- await until(()=>q('.backup-center'),'未进入备份页')
+ await until(()=>q('.backup-center .backup-big-main:not(:disabled)'),'未进入备份页或目录尚未载入')
  qa('.backup-center details').find(el=>el.querySelector('summary')?.textContent.includes('分项备份')).open=true
  const list=q('.backup-files');check(list&&!list.open,'本机备份未默认折叠');list.open=true
 }
-function listed(kind){return qa('.backup-file').find(el=>el.querySelector('b').textContent.includes('-'+kind+'-'))?.querySelector('.backup-file-restore')}
+function listed(kind){return qa('.backup-file').find(el=>el.querySelector('b').textContent.includes('-'+kind+'-'))?.querySelector('.backup-file-restore:not(:disabled)')}
 try{
  if(!phase){
   localStorage.setItem('ai-home.assistants',JSON.stringify([{id:A,name:'甲助手',createdAt:now},{id:B,name:'乙助手',createdAt:now}]))

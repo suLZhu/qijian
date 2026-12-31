@@ -87,6 +87,8 @@ export function MoodPulseControls({person}:{person:string}){
       setError(kind==='battery'?'没能打开电池优化的系统设置页，请到系统设置里找栖间的电池优化。':'没能打开通知的系统设置页，请到系统设置里找栖间的通知。')
   }
   const keepAliveState=keepAlive?deriveKeepAliveState(keepAlive):null
+  const gate=autonomyGateState(pulse,{timeZone:configuredTimeZone(person)})
+  const keepAliveSummary=keepAliveState?.kind==='running'?'保活运行中':keepAliveState?.kind==='off'?'保活已关闭':keepAliveState?.kind==='master-off'?'总开关关闭，保活暂停':keepAliveState?.message
   const [phraseDeck,setPhraseDeck]=useState(()=>normalizeHomePhrases(readPulseSurface(person).phrases))
   useEffect(()=>{
     const refresh=()=>setPhraseDeck(normalizeHomePhrases(readPulseSurface(person).phrases))
@@ -119,25 +121,24 @@ export function MoodPulseControls({person}:{person:string}){
     <label className="qj-switch-row"><span className="qj-switch-row-label">自主生活总开关</span><input type="checkbox" className="ui-switch" checked={pulse.enabled} onChange={e=>configure({enabled:e.target.checked})}/></label>
     {keepAliveState&&(keepAliveState.kind!=='unavailable'||keepAlive?.android)&&<>
       <label className="qj-switch-row"><span className="qj-switch-row-label">保活（两位共用）</span><input type="checkbox" className="ui-switch" checked={keepAlive?.enabled===true} disabled={keepAliveState.kind==='unavailable'} onChange={e=>void toggleKeepAlive(e.target.checked)}/></label>
-      <p role="status">{keepAliveState.message}</p>
+      <p role="status">{keepAliveSummary}</p>
+      {keepAliveState.kind==='running'&&keepAlive?.batteryUnrestricted===false&&<p>电池优化仍可能限制后台运行。</p>}
+      {keepAliveState.kind==='running'&&keepAlive?.exactAlarm===false&&<p>未授予精确闹钟权限，唤醒可能延迟。</p>}
       {keepAliveState.kind==='permission-missing'&&<button type="button" onClick={()=>void openKeepAliveSettings('notification')}>去开通知权限</button>}
       {keepAlive?.enabled===true&&keepAlive?.batteryUnrestricted===false&&<button type="button" onClick={()=>void openKeepAliveSettings('battery')}>去看电池优化设置</button>}
     </>}
     <label className="qj-switch-row"><span className="qj-switch-row-label">追问</span><input type="checkbox" className="ui-switch" checked={followupMax>0} onChange={e=>toggleFollowup(e.target.checked)}/></label>
     <label className="qj-switch-row"><span className="qj-switch-row-label">允许应用内模拟来电</span><input type="checkbox" className="ui-switch" checked={pulse.allowCalls} onChange={e=>configure({allowCalls:e.target.checked})}/></label>
-    <p>巡检时可能调用当前助手模型，即使最后没有发消息也可能消耗 Token。</p>
-    <div className="qj-field-row"><span className="qj-field-row-label">安静时段开始</span><TimeSelect label="安静时段开始" value={pulse.quietStart} onChange={quietStart=>configure({quietStart})}/></div>
-    <div className="qj-field-row"><span className="qj-field-row-label">安静时段结束</span><TimeSelect label="安静时段结束" value={pulse.quietEnd} onChange={quietEnd=>configure({quietEnd})}/></div>
-    <label className="qj-field-row"><span className="qj-field-row-label">每日主动消息上限</span><input type="number" min={0} max={200} value={pulse.dailyMessageCap??30} onChange={e=>configure({dailyMessageCap:Number(e.target.value)})}/></label>
-    <p>边界由你划，闸内他自己定闹钟、自己探索、自己查岗。安静时段起止相同表示关掉安静时段。</p>
-    <p>只有一个总开关：关了工作流、追问、查岗、主页短语、夜梦全部暂停，保活跟着停，已上的应用锁会解除，解锁永远不拦。保活开着时通知栏常驻一条（可收起），没有悬浮窗，让栖间切后台不容易被系统杀掉、他们到点真醒；万一进程被杀，到点闹钟会拉起他干活、干完再睡，拉不起只留通知。开机和更新后按开关自己恢复服务，打开一次栖间才真保活；不想耗电在通知栏或这里关掉，服务停、到点不再拉起。安静时段只管随机醒（默认夜里 23:00–08:00 随机不醒，查岗、晚安、工作流、追问夜里照常；起止设成相同就是关掉安静时段）。今日主动消息达上限只停随机消息，工作流、追问、查岗照常（上限填 0 就是随机消息一条都不发）。{(()=>{const gate=autonomyGateState(pulse,{timeZone:configuredTimeZone(person)});return !gate.allowed?'现在被拦：'+gate.message+'。':gate.message?'现在'+gate.message+'。':'现在三条线可运行，今日已发 '+gate.usedToday+'/'+gate.cap+'。'})()}</p>
+    <div className="qj-field-row"><span className="qj-field-row-label">随机醒静音开始</span><TimeSelect label="安静时段开始" value={pulse.quietStart} onChange={quietStart=>configure({quietStart})}/></div>
+    <div className="qj-field-row"><span className="qj-field-row-label">随机醒静音结束</span><TimeSelect label="安静时段结束" value={pulse.quietEnd} onChange={quietEnd=>configure({quietEnd})}/></div>
+    <label className="qj-field-row"><span className="qj-field-row-label">每日随机消息上限</span><input type="number" min={0} max={200} value={pulse.dailyMessageCap??30} onChange={e=>configure({dailyMessageCap:Number(e.target.value)})}/></label>
+    <div className="pulse-live-status" role="status"><span>今日已发 {gate.usedToday}/{gate.cap}</span><span>{!gate.allowed?'已暂停':gate.quiet?'安静时段 · 随机暂停':gate.capReached?'已达上限 · 随机暂停':'可运行'}</span></div>
     <label className="qj-switch-row"><span className="qj-switch-row-label">自动更新主页短语</span><input type="checkbox" className="ui-switch" checked={phraseDeck.enabled} onChange={e=>setPhraseSettings({enabled:e.target.checked})}/></label>
     {phraseDeck.enabled&&<div className="pulse-phrase-settings">
       <div className="qj-field-row"><span className="qj-field-row-label">换批间隔</span>
       <SoftSelect ariaLabel="主页短语换批间隔" value={String(phraseDeck.refreshDays)}
         options={HOME_PHRASE_REFRESH_DAYS.map(days=>({value:String(days),label:'每 '+days+' 天换一批'}))}
         onChange={days=>setPhraseSettings({refreshDays:Number(days)})}/></div>
-      <p>每批 6–12 条，每两小时本地换一句，不消耗 Token。生成新一批时使用当前助手模型。</p>
     </div>}
     {error&&<p role="alert">{error}</p>}
   </div>

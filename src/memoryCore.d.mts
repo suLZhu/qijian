@@ -13,12 +13,13 @@ export declare function parseIdentityCorrection(text:string):any
 export declare function applyIdentityCorrection(card:any,text:string,opts?:any):any
 export declare function scanCorrectionSources(opts:any):any[]
 export declare function blankMemoryState():MemoryState
-export declare function normalizeMemoryState(raw:unknown):MemoryState
+export declare function normalizeMemoryState(raw:unknown,options?:{preserveLegacyCandidates?:boolean}):MemoryState
 export declare function appendRecord(state:any,opts:any):any
 export declare function supersedeRecord(state:any,id:string,opts:any):any
 export declare function correctRecord(state:any,id:string,opts:any):any
 export declare function cleanupRecord(state:any,id:string,opts?:any):any
 export declare function restoreRecord(state:any,id:string,opts?:any):any
+export declare function archiveRecord(state:MemoryState,id:string,opts?:{at?:number;restore?:boolean}):{state:MemoryState;record:any}
 export declare function unresolvedOp(state:any,opts:any):any
 export declare function threadClose(state:any,opts:any):any
 export declare function addNote(state:any,opts:any):any

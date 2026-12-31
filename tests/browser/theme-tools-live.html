@@ -3,7 +3,7 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
-import {getActivePackId,loadThemePacks,packFromZip,upsertThemePack} from '/src/themePack.mjs'
+import {getActivePackId,loadThemePacks,packFromZip,upsertThemePackDurable} from '/src/themePack.mjs'
 const A='assistant-yanweixi',B='assistant-yanshuo',people=[{id:A,name:'甲助手'},{id:B,name:'乙助手'}]
 const base=location.origin+'/theme-tools-fixture',q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms)),check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const until=async(fn,msg)=>{for(let i=0;i<300;i++){const x=fn();if(x)return x;await wait(35)}throw Error(msg+' '+(q('.qj-chat-error')?.textContent||''))}
@@ -38,7 +38,7 @@ try{
  check(receipt.skinsEnabled&&receipt.packs.some(p=>p.name==='花笺'&&p.active)&&receipt.packs.length===1,'列表遗漏内置主题')
  receipt=await use('theme_pack_apply',{name:'夜白'},'切不存在的夜白')
  check(!receipt.ok&&!getActivePackId(),'未导入夜白不应被选择')
- upsertThemePack(await packFromZip(await (await fetch('/theme-packs/dist/栖间主题-夜白.zip')).arrayBuffer()))
+ await upsertThemePackDurable(await packFromZip(await (await fetch('/theme-packs/dist/栖间主题-夜白.zip')).arrayBuffer()))
  receipt=await use('theme_pack_apply',{name:'夜白'},'切夜白')
  check(receipt.ok&&receipt.skinsEnabled&&receipt.selected==='夜白'&&!receipt.message.includes('冻结'),'夜白回执错误')
  await until(()=>getActivePackId()==='qijian-night-white'&&document.documentElement.style.getPropertyValue('--home-layout')==='night-white','夜白未实际作用')

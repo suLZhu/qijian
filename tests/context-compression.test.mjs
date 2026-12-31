@@ -1,10 +1,11 @@
 // 上下文压缩：只压早段、摘要之后的消息必须全部保留、AI 能检索原文。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import {createHistoryIndex} from '../src/historyIndex.mjs'
 import { assistantConversationText } from '../src/assistantVoiceDelivery.mjs'
 import {
   CONTEXT_LIMITS, planCompaction, buildSummaryPrompt, conversationExcerpt,
-  buildSummarySystemMessage, searchHistory, searchMessageList,
+  buildSummarySystemMessage, searchMessageList,
 } from '../src/contextCompression.mjs'
 
 const messages = (n, role = 'user', text = '一段对话') =>
@@ -65,23 +66,24 @@ test('当前聊天窗召回对空查询不返回内容', () => {
   assert.deepEqual(searchMessageList(messages(10), ''), [])
 })
 
-test('searchHistory 检索原始消息并隔离助手', () => {
+test('现行历史索引检索原始消息并按传入助手范围隔离', () => {
   const conversations = {
     'assistant-yanweixi': [
       { id: 'c1', title: '桂花茶', messages: [
-        { role: 'user', content: '周六去桂花茶店吧', at: '2026-11-14T10:00:00.000Z' },
-        { role: 'assistant', content: '好呀，三点到楼下等你', at: '2026-11-14T10:01:00.000Z' },
+        { id:'u1', role: 'user', content: '周六去桂花茶店吧', at: '2026-11-14T10:00:00.000Z' },
+        { id:'a1', role: 'assistant', content: '好呀，三点到楼下等你', at: '2026-11-14T10:01:00.000Z' },
       ] },
-      { id: 'c2', title: '新家', messages: [{ role: 'user', content: '客厅的灯换成暖色', at: '2026-11-13T10:00:00.000Z' }] },
+      { id: 'c2', title: '新家', messages: [{ id:'u2', role: 'user', content: '客厅的灯换成暖色', at: '2026-11-13T10:00:00.000Z' }] },
     ],
-    'assistant-yanshuo': [{ id: 'c3', title: '别的助手', messages: [{ role: 'user', content: '桂花茶只有我知道', at: '2026-11-14T11:00:00.000Z' }] }],
+    'assistant-yanshuo': [{ id: 'c3', title: '别的助手', messages: [{ id:'u3', role: 'user', content: '桂花茶只有我知道', at: '2026-11-14T11:00:00.000Z' }] }],
   }
-  const hits = searchHistory(conversations, 'assistant-yanweixi', '桂花茶')
+  const index=createHistoryIndex();index.sync(conversations['assistant-yanweixi'])
+  const hits=index.search('桂花茶')
   assert.equal(hits.length, 1)
   assert.equal(hits[0].conversationId, 'c1')
   assert.ok(!JSON.stringify(hits).includes('别的助手'))
-  assert.equal(searchHistory(conversations, 'assistant-yanweixi', '桂花茶', 1).length, 1)
-  assert.deepEqual(searchHistory(conversations, 'assistant-yanweixi', ''), [])
+  assert.equal(index.search('桂花茶',{limit:1}).length, 1)
+  assert.deepEqual(index.search(''), [])
 })
 
 test('摘录保留早期背景及最近进展，编辑后按现有原文重算', async () => {
@@ -123,7 +125,7 @@ test('语音台词作为助手上下文回退，不改可见正文或重复注�
 })
 
 test('聊天原文没有时间时不能拿会话更新时间冒充原文日期',()=>{
-  const hits=searchHistory({a:[{id:'c1',updatedAt:'2026-12-06T10:00:00Z',messages:[{role:'user',content:'走过花园'}]}]},'a','花园')
+  const index=createHistoryIndex();index.sync([{id:'c1',updatedAt:'2026-12-06T10:00:00Z',messages:[{id:'m',role:'user',content:'走过花园'}]}]);const hits=index.search('花园')
   assert.equal(hits[0].at,'')
 })
 

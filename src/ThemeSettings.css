@@ -3,6 +3,7 @@
 .theme-pack-block,.theme-fontctl{display:grid;gap:var(--space-1);min-width:0;padding-block:var(--space-1) var(--space-2);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
 .theme-pack-head,.theme-fontctl-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);font-size:var(--type-caption)}
 .theme-pack-head small,.theme-pack-text small,.theme-fontctl-foot small{font-size:var(--type-meta);color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.theme-fontctl-foot small{flex:1;min-inline-size:0;white-space:normal;overflow-wrap:anywhere}
 .theme-pack-list{display:grid;min-width:0;gap:var(--space-1)}
 .theme-pack-row{display:flex;align-items:center;gap:var(--space-1);min-block-size:var(--ui-row-height,44px);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
 .theme-pack-main{display:flex;align-items:center;gap:var(--space-2);flex:1;min-width:0;min-block-size:var(--ui-control-height,34px);padding:0;border:0;background-color:var(--transparent);text-align:start;color:inherit}

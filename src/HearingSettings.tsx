@@ -77,10 +77,10 @@ function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
       setCfg(value)
       setNotice('配置已保存')
     }catch(error){
-      const code=(error as {code?:string})?.code
+      const code=(error as {code?:unknown})?.code
       setNotice(recordFailure(code==='CORRUPT_OVERWRITE_BLOCKED'
         ?'已存听觉配置损坏且原文无法保留，未保存以免覆盖；请清理存储空间或从备份恢复'
-        :code?.startsWith('RESTORE_')?'备份恢复未结束，听觉配置未保存，请先完成恢复':'保存失败，请重试','听觉'))
+        :typeof code==='string'&&code.startsWith('RESTORE_')?'备份恢复未结束，听觉配置未保存，请先完成恢复':'保存失败，请重试','听觉'))
     }
   }
   async function runTest(file:File,signal:AbortSignal){
@@ -101,7 +101,7 @@ function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
     return result.text
   }
   return <form className="settings-form media-settings hearing-settings" aria-label="听觉设置" onSubmit={save}>
-    <header className="settings-form-heading"><h2>听觉设置</h2><p>语音转写与电话沿用已保存的识别配置。下方可另选原始音频理解模型；只处理你主动发送的普通私聊音频（受保护会话不额外外发）。试测使用当前填写的配置。</p></header>
+    <header className="settings-form-heading"><h2>语音转写</h2></header>
     <div className="settings-form-row"><span>供应商</span><SoftSelect ariaLabel="听觉供应商" value={selected?.id||''} disabled={testing} onChange={vendor=>{
         const configured=available.find(item=>item.id===vendor)
         const defaults=hearingProviderDefaults(configured)
@@ -121,14 +121,14 @@ function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
     <ExpandableTextarea fieldClassName="settings-form-row settings-form-stacked" fieldLabel="高频词提示" rows={2} value={cfg.prompt} maxLength={HEARING_PROMPT_MAX} onChange={e=>patch({prompt:e.target.value})} placeholder="人名、角色名等，以逗号分隔" disabled={testing}/>
     <label className="settings-form-row"><span>原始音频理解（私聊）</span><input type="checkbox" checked={cfg.audioAnalysis.enabled} disabled={testing} onChange={e=>patchAnalysis({enabled:e.target.checked})}/></label>
     {cfg.audioAnalysis.enabled&&<>
-      <p className="media-settings-notice">原音会发送给这里选定的多模态听觉模型，主聊只收到标注过的听觉观察，不是用户原话。支持原生 Gemini 或真正支持 input_audio 的兼容接口。失败才尝试已配转写线路；电话和群聊仍使用转写。上传自己的音频文件可在聊天中播放与分享；不抓取音乐站点。</p>
+      <p className="media-settings-notice">原音仅发给所选听觉模型；私密会话不额外外发。通话、群聊仍用转写。</p>
       <div className="settings-form-row"><span>音频理解供应商</span><SoftSelect ariaLabel="音频理解供应商" value={analysisVendor?.id||''} options={[{value:'',label:'请选择'},...available.filter(v=>!['anthropic','responses'].includes(v.apiProtocol||'')).map(v=>({value:v.id,label:v.name}))]} onChange={vendor=>patchAnalysis({vendor,model:''})} disabled={testing}/></div>
       <div className="settings-form-row"><span>音频理解模型</span><div className="media-model-entry">
         <input aria-label="音频理解模型" value={cfg.audioAnalysis.model} onChange={e=>patchAnalysis({model:e.target.value})} disabled={testing} placeholder="填写支持原音输入的模型"/>
         {!!analysisPresets.length&&<SoftSelect ariaLabel="音频理解模型预设" value={cfg.audioAnalysis.model} options={analysisPresets} onChange={model=>patchAnalysis({model})} disabled={testing}/>}
       </div></div>
       {analysisVendor&&<p className="media-settings-notice">请求地址：{(()=>{try{return audioAnalysisUrl(analysisVendor,cfg.audioAnalysis.model||'model').href}catch{return '地址无效'}})()}</p>}
-      <p className="media-settings-notice">启用时下方试测走原始音频理解；关闭草稿开关后可测试原有转写（不保存不改变正式配置）。</p>
+      <p className="media-settings-notice">聊天原音失败时回退转写；试测使用当前选择。</p>
     </>}
     <div className="hearing-actions-row">
     <div className="media-settings-actions"><button type="submit" disabled={testing}>保存配置</button></div>

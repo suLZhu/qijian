@@ -17,7 +17,7 @@ import { recordUserNotice } from './safeMode.mjs'
 import { centralSet } from './centralWriteGate.mjs'
 import { attachBackupManifest, verifyBackupManifest } from './backupManifest.mjs'
 import {
-  LEGACY_BACKUP_CATEGORIES, backupOccupancy, backupTextUnconfirmed, bundleIndexEntry, bundleModeFromName, bundleRestoreLabel, categoryLabel, categoryOfLocalKey,
+  LEGACY_BACKUP_CATEGORIES, backupOccupancy, bundleIndexEntry, bundleModeFromName, bundleRestoreLabel, categoryLabel, categoryOfLocalKey,
   cropSnapshotToCategory, decodeBundle, decodeBundleCategory, formatBytes, mergeCategoryPayloads, parseBundle,
   readBackupPlanState, readBundleIndex, runBackupPlan, saveVerifiedBackupFile, insuranceFiles, verifiedInsurancePrune, writeBackupPlanState, writeBundleIndex,
 } from './backupPlan.mjs'
@@ -33,7 +33,7 @@ import {
   BACKUP_DIR_LABEL, BACKUP_KINDS, backupKind, backupFileName, kindFromFileName,
   backupFutureVersion, localKeysForRestore, parseBackup, summarizeBackup,
 } from './backups.mjs'
-import { backupFilesAvailable, deleteBackupFile, deletePoolFile, listBackupFiles, listBackupFilesStrict, listPoolFiles, listPoolFilesStrict, nativePoolOps, poolFilesAvailable, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
+import { backupFilesAvailable, deleteBackupFile, deletePoolFile, listBackupFilesStrict, listPoolFilesStrict, nativePoolOps, poolFilesAvailable, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
 import { syncVendorProfiles, type Vendor } from './vendors.mjs'
 import { parseKelivoModelConfigs, kelivoConfigsToVendors, kelivoImportSummary } from './kelivoImport.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
@@ -83,7 +83,9 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   const poolCheckGeneration = useRef(0)
   const [poolCheck, setPoolCheck] = useState<any>(null)
   const [planState, setPlanState] = useState<any>(() => readBackupPlanState(localStorage))
-  const [unconfirmedNames, setUnconfirmedNames] = useState<Set<string>>(new Set())
+  const [directoryError, setDirectoryError] = useState('')
+  const [poolError, setPoolError] = useState('')
+  const [listing, setListing] = useState(() => backupFilesAvailable())
   // 残留恢复 journal 出口（rescan P1-C）：上次恢复中途被结束时
   // 普通写入被禁防拼代；这里明示状态并给「确认放弃」人工出口，
   // 错误文案说的「在备份中心确认放弃」必须真有路可走。
@@ -98,93 +100,70 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   async function refreshFiles() {
     refreshJournal()
     if (!native) return
-    const list = listBackupFiles() as BackupFile[]
-    if (!mounted.current) return
+    const generation = ++poolCheckGeneration.current
+    setPoolCheck(null)
+    setListing(true)
+    setDirectoryError('')
+    setPoolError('')
+    // Paint the page before the synchronous Android metadata bridge. Never
+    // transfer any backup body to the WebView just to show a directory.
+    await new Promise<void>(resolve => window.setTimeout(resolve, 32))
+    if (!mounted.current || generation !== poolCheckGeneration.current) return
     setPlanError(readBackupPlanState(localStorage).lastError)
     setPlanState(readBackupPlanState(localStorage))
-    if (poolFilesAvailable()) setPoolFiles(listPoolFiles())
-    const sorted = list.slice().sort((a, b) => Number(b.modifiedAt) - Number(a.modifiedAt))
-    setFiles(sorted)
-    // 无完整性清单的旧备份标「未确认」：只查列表里展示的几份非束文件，
-    // 空闲帧分片读，不堵页面；入口保留，照常能手动恢复。
-    // 只为标「未确认」不读大文件整串进 JS（212MB 级手动整体开页就
-    // 读一遍是二次峰值）；大文件恢复时走分块读照常校验。
-    const shown = sorted.slice(0, 12).filter(file => !bundleModeFromName(file.name) && (Number(file.size) || 0) <= 32 * 1024 * 1024)
-    const unconfirmed = new Set<string>()
-    let checkCursor = 0
-    const checkStep = () => {
-      if (!mounted.current) return
-      const file = shown[checkCursor++]
-      if (file) {
-        try {
-          const read = readBackupFile(file.name)
-          if (read?.ok && backupTextUnconfirmed(String(read.content || ''))) unconfirmed.add(file.name)
-        } catch { /* 读不到不标，恢复时再说 */ }
+    try {
+      const list = listBackupFilesStrict() as BackupFile[]
+      const sorted = list.slice().sort((a, b) => Number(b.modifiedAt) - Number(a.modifiedAt))
+      setFiles(sorted)
+      const names = new Set(list.map(file => file.name))
+      const index = readBundleIndex(localStorage).filter((entry: any) => names.has(entry.name))
+      for (const file of sorted) {
+        if (bundleModeFromName(file.name) && !index.some((entry: any) => entry.name === file.name)) {
+          const stamp = /(\d{4}-\d{2}-\d{2})/.exec(file.name)
+          index.push({ name: file.name, date: stamp ? stamp[1] : '', mode: bundleModeFromName(file.name), createdAt: '', categories: {}, categoriesUnknown: true })
+        }
       }
-      if (checkCursor < shown.length) {
-        const idle = (window as any).requestIdleCallback
-        if (idle) idle(checkStep, { timeout: 1000 }); else window.setTimeout(checkStep, 16)
-      } else setUnconfirmedNames(new Set(unconfirmed))
+      setBundleIndex(index.sort((a: any, b: any) => String(b.createdAt || b.date).localeCompare(String(a.createdAt || a.date))))
+    } catch (error) {
+      setDirectoryError(error instanceof Error ? error.message : '备份目录读取失败')
     }
-    if (shown.length) checkStep(); else setUnconfirmedNames(new Set())
-    // 表格索引先用已有索引立刻渲染；缺失束文件的重建要同步读整份备份
-    // （可能数 MB）再 JSON.parse，逐个在空闲帧分片做，不堵点进工具箱。
-    const names = new Set(list.map(file => file.name))
-    let index = readBundleIndex(localStorage).filter((entry: any) => names.has(entry.name))
-    index = index.sort((a: any, b: any) => String(b.createdAt || b.date).localeCompare(String(a.createdAt || a.date)))
-    if (mounted.current) setBundleIndex(index)
-    // 图片池对账（补8）：最新瘦包的池索引 vs 池里实际文件，缺图明示。
-    const poolGeneration = ++poolCheckGeneration.current
-    setPoolCheck(null)
+    // Pool metadata once; bytes and hashes are checked only by an explicit
+    // check, actual backup, or restore. A list is never evidence of integrity.
+    await new Promise<void>(resolve => window.setTimeout(resolve, 16))
+    if (!mounted.current || generation !== poolCheckGeneration.current) return
     if (poolFilesAvailable()) {
-      const pool = listPoolFiles()
-      setPoolFiles(pool)
-      const latestSlim = index.find((entry: any) => entry.slim)
-      if (latestSlim) {
-        void (async () => {
-          try {
-            const read = readBackupFile(latestSlim.name)
-            const bundle = read?.ok ? parseBundle(String(read.content || '')) : null
-            if (!bundle) return
-            const payload = mergeCategoryPayloads(await decodeBundle(bundle))
-            const check = await inspectPoolReferences(payload.data, nativePoolOps(), { includeIndex: true })
-            if (mounted.current && poolGeneration === poolCheckGeneration.current) setPoolCheck({ at: Date.now(), ...check })
-          } catch { if (mounted.current && poolGeneration === poolCheckGeneration.current) setPoolCheck(null) }
-        })()
-      }
+      try { setPoolFiles(listPoolFilesStrict()) }
+      catch (error) { setPoolError(error instanceof Error ? error.message : '图片池目录读取失败') }
     }
-    const missing = list.filter(file => bundleModeFromName(file.name)
-      && !index.some((entry: any) => entry.name === file.name))
-    if (!missing.length) { writeBundleIndex(localStorage, index); return }
-    let cursor = 0
-    const step = () => {
-      if (!mounted.current) return
-      const file = missing[cursor++]
-      if (file) {
-        try {
-          if ((Number(file.size) || 0) > 32 * 1024 * 1024) {
-            // 大束不为重建索引整串读+parse（212MB 级开页即峰值）；
-            // 先按文件名合成行，整行恢复照常读文件校验，分类格待恢复时定。
-            const stamp = /(\d{4}-\d{2}-\d{2})/.exec(file.name)
-            index.push({ name: file.name, date: stamp ? stamp[1] : '', mode: bundleModeFromName(file.name), createdAt: '', categories: {}, categoriesUnknown: true })
-          } else {
-            const read = readBackupFile(file.name)
-            const bundle = read?.ok ? parseBundle(String(read.content || '')) : null
-            if (bundle) index.push(bundleIndexEntry(file.name, bundle))
-          }
-        } catch { /* 单份坏文件跳过 */ }
+    setListing(false)
+  }
+
+  async function inspectBundle(entry: any, checkPool = false) {
+    if (busy || listing) return
+    setBusy('bundle-inspect')
+    setError('')
+    setMessage('')
+    const generation = poolCheckGeneration.current
+    try {
+      // Give the progress label a chance to paint before explicit disk work.
+      await new Promise<void>(resolve => window.setTimeout(resolve, 32))
+      if (!mounted.current || generation !== poolCheckGeneration.current) return
+      const read = readBackupFile(entry.name)
+      const bundle = read?.ok ? parseBundle(String(read.content || '')) : null
+      if (!bundle) throw new Error(read?.error || '无法读取分类备份')
+      const metadata = bundleIndexEntry(entry.name, bundle)
+      if (checkPool) {
+        const payload = mergeCategoryPayloads(await decodeBundle(bundle))
+        const check = await inspectPoolReferences(payload.data, nativePoolOps(), { includeIndex: true })
+        if (mounted.current && generation === poolCheckGeneration.current) setPoolCheck({ at: Date.now(), ...check })
       }
-      if (cursor < missing.length) {
-        const idle = (window as any).requestIdleCallback
-        if (idle) idle(step, { timeout: 1000 }); else window.setTimeout(step, 16)
-        return
+      if (mounted.current && generation === poolCheckGeneration.current) {
+        setBundleIndex(old => old.map(item => item.name === entry.name ? metadata : item))
+        setMessage(checkPool ? '图片池校验已完成' : '已读取分类信息，恢复前仍会校验备份。')
       }
-      index = index.sort((a: any, b: any) => String(b.createdAt || b.date).localeCompare(String(a.createdAt || a.date)))
-      writeBundleIndex(localStorage, index)
-      if (mounted.current) setBundleIndex([...index])
-    }
-    const idle = (window as any).requestIdleCallback
-    if (idle) idle(step, { timeout: 1000 }); else window.setTimeout(step, 16)
+    } catch (error) {
+      if (mounted.current) setError(error instanceof Error ? error.message : '检查备份失败')
+    } finally { if (mounted.current) setBusy('') }
   }
 
   useEffect(() => {
@@ -806,10 +785,12 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   }
 
   const occupancy = backupOccupancy(files, poolFiles)
-  const modeLabel = (mode: string) => mode === 'weekly' ? '每周完整' : mode === 'manual' ? '手动' : '每日文字'
+  const modeLabel = (mode: string) => mode === 'weekly' ? '每周完整' : mode === 'manual' ? '手动' : '每日变化'
   const tableCategories = LEGACY_BACKUP_CATEGORIES.filter(c =>
     c.id === 'chat' || c.id === 'memory' || bundleIndex.some((entry: any) => entry.categories?.[c.id]))
-  const verifiedAt = Number(planState?.lastVerifiedAt) || 0
+  const verifiedAt = !listing && !directoryError && files.some(file => file.name === planState?.lastVerifiedName)
+    ? Number(planState?.lastVerifiedAt) || 0 : 0
+  const latestSlim = bundleIndex.find((entry: any) => entry.slim && !entry.categoriesUnknown)
   const nextWeeklyAt = planState?.lastWeeklyAt ? Number(planState.lastWeeklyAt) + 7 * 864e5 : 0
   const legacySecretNames = legacySecretBackupNames(files)
   const insuranceCount = insuranceFiles(files).length
@@ -825,7 +806,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     return when + ' ' + date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
   })()
   const renderKinds = (kinds: typeof BACKUP_KINDS) => <>{kinds.map(kind => {
-    const locked = !!busy || (isAssistantBackupKind(kind.id) && !backupAssistant)
+    const locked = !!busy || listing || (isAssistantBackupKind(kind.id) && !backupAssistant)
     return <div className="backup-kind" key={kind.id}>
       <span className="backup-kind-text"><b>{kind.label}</b><small>{kind.desc}</small></span>
       <span className="backup-kind-actions">
@@ -855,74 +836,65 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     {/* 预览图版式（顾惟 2026-12-16）：状态卡 → 大按钮 → 自动备份卡 →
         日期×分类表格 → 旧快照/分项/Operit/云同步收成行。文字说人话。 */}
     <div className={'backup-status' + (verifiedAt ? ' ok' : '')} role="status">
-      <b>{verifiedAt ? (poolCheck && !poolCheck.complete ? '图片池存在缺失，文字备份仍保留' : '有已验证备份记录') : latestAt ? '有备份文件，未确认能恢复' : '还没有备份'}</b>
-      <small>{verifiedAt
-        ? '上次验证通过的完整备份：' + formatDate(verifiedAt)
-          + (poolCheck ? ' · 最近瘦包图片内容校验 ' + (Number(poolCheck.wanted) - Number(poolCheck.missing || 0)) + '/' + poolCheck.wanted + ' 张通过' + (poolCheck.unbound ? '，有未绑定附件' : '') : ' · 图片池当前未核验')
-          + ' · 存在 ' + BACKUP_DIR_LABEL.replace(/\/$/, '')
-        : latestAt
-          ? '最近文件：' + latestLabel + '，但没有回读验证记录，不敢说能恢复。点「备份一份」存一份并验证。'
-          : native ? '点下面「备份一份」，先存一份到 ' + BACKUP_DIR_LABEL.replace(/\/$/, '') + '。'
-          : '浏览器模式下备份会下载到设备。'}</small>
+      <b>{listing ? '正在读取目录…' : directoryError ? '备份目录未确认' : verifiedAt ? '最近已验证完整' : latestAt ? '有备份文件，未确认能恢复' : '还没有备份'}</b>
+      <small>{listing ? '只读取文件清单' : directoryError ? directoryError : verifiedAt
+        ? formatDate(verifiedAt) + ' · ' + (poolCheck ? '图片校验 ' + (Number(poolCheck.wanted) - Number(poolCheck.missing || 0)) + '/' + poolCheck.wanted + ' 张通过' + (poolCheck.unbound ? '，有未绑定附件' : '') : '图片池本次未核验')
+        : latestAt ? '最近文件：' + latestLabel : native ? BACKUP_DIR_LABEL : '浏览器下载'}</small>
+      {directoryError && <button className="backup-restore" disabled={listing || !!busy} onClick={() => void refreshFiles()}>重读目录</button>}
     </div>
     <div className="backup-big-actions">
-      <button type="button" className="backup-big backup-big-main" disabled={!!busy}
+      <button type="button" className="backup-big backup-big-main" disabled={!!busy || listing}
         onClick={() => void (native ? runManualBundle() : createBackup('full'))}>
         <b>{busy === 'snapshot' || busy === 'full' ? '备份中…' : '备份一份'}</b>
         <small>聊天文字 + 记忆，图片进图片池</small>
       </button>
       <label className={'backup-big' + (busy ? ' disabled' : '')}>
-        <b>恢复备份</b><small>从备份文件还原</small>
+        <b>恢复</b><small>从备份文件还原</small>
         <input type="file" accept="application/json,.json" aria-label="从备份文件恢复" disabled={!!busy}
           onChange={event => void restoreFromFile(event.currentTarget, '')}/>
       </label>
     </div>
+    {legacySecretNames.length > 0 && <p className="backup-hint">旧备份可能含密钥，请勿外传。</p>}
     <div className="backup-auto-card">
       <div className="backup-auto-head"><b>自动备份</b>
         <span className={planEnabled && native ? 'backup-auto-on' : 'backup-auto-off'}>
           {!native ? '浏览器模式不可用' : planEnabled ? '已开启' : '已关闭'}</span></div>
-      <p>每天存聊天文字和记忆，每周存一份完整的，图片/语音增量进「下载/栖间/图片/」去重池（不进相册）。模型/世界书/主题/设置不备，换手机重填。旧的自动备份按天数清理，恢复前先存保险。App 被杀期间到期不跑，回到前台空闲时补上。</p>
       <label className="backup-auto-toggle"><input type="checkbox" checked={planEnabled} disabled={!native}
         onChange={event => { const next = event.currentTarget.checked; if (writeBackupPlanState(localStorage, { ...readBackupPlanState(localStorage), enabled: next })) setPlanEnabled(next); else setError('自动备份开关未能保存（恢复未完成期间暂停写入，或存储空间不足）。') }} />
-        <span>按计划自动存</span></label>
-      {native && <small className="backup-auto-meta">本机共 {files.length} 份 · 占用 {formatBytes(occupancy.totalBytes)}（自动 {formatBytes(occupancy.autoBytes)} · 图片池 {occupancy.poolFiles} 张 {formatBytes(occupancy.poolBytes)}{occupancy.manualBytes ? ' · 手动 ' + formatBytes(occupancy.manualBytes) : ''}{occupancy.insuranceBytes ? ' · 恢复前保险 ' + formatBytes(occupancy.insuranceBytes) : ''}；手动/保险/图片池不会自动删）{planState?.lastDailyDate ? ' · 上次每日 ' + planState.lastDailyDate : ''}{nextWeeklyAt ? ' · 下次每周到期约 ' + formatDate(nextWeeklyAt) : ''}</small>}
-      {native && legacySecretNames.length > 0 && <p className="backup-hint">有 {legacySecretNames.length} 份旧整体/保险备份可能含供应商 Key，别发给别人；确认不用了可在下方文件列表手动删，永不自动删。</p>}
-      {native && <span className="backup-kind-actions">
-        <button type="button" className="backup-restore" disabled={!!busy} onClick={() => void cleanupInsurance()}>清理旧保险（至少留3份{insuranceCount ? '，现有' + insuranceCount + '份' : ''}）</button>
-        <button type="button" className="backup-restore" disabled={!!busy || !poolFilesAvailable()} onClick={() => void cleanupPoolOrphans()}>清理图片池没人引用的图</button>
-      </span>}
+        <span>每日变化 · 每周完整</span></label>
+      {native && planEnabled && <small className="backup-auto-meta">下次：{nextWeeklyAt ? '每日首次前台空闲；每周约 ' + formatDate(nextWeeklyAt) : '首次前台空闲完整备份'}</small>}
+      {native && !listing && !directoryError && <small className="backup-auto-meta">共 {files.length} 份 · {poolError ? '备份文件 ' + formatBytes(occupancy.totalBytes - occupancy.poolBytes) + '（图片池未确认）' : '占用 ' + formatBytes(occupancy.totalBytes)}<br/>自动 {formatBytes(occupancy.autoBytes)} · 图片池 {poolError ? '未确认' : occupancy.poolFiles + ' 张 ' + formatBytes(occupancy.poolBytes)}{occupancy.manualBytes ? ' · 手动 ' + formatBytes(occupancy.manualBytes) : ''}{occupancy.insuranceBytes ? ' · 保险 ' + formatBytes(occupancy.insuranceBytes) : ''}</small>}
       {planError && <p className="mcp-error" role="alert">最近一次自动备份失败{planError.at ? '（' + formatDate(planError.at) + '）' : ''}：{planError.message}。下次打开会重试，也可以点上面「备份一份」手动存。</p>}
     </div>
     {native && bundleIndex.length > 0 && <>
-      <p className="backup-hint">点格子里的大小，只恢复那一类。「—」是那天这类没变化，没存。每日行只有变化的文字分类，点「恢复本次变化」只覆盖这些分类、其他保持现状，不是完整恢复；每周完整/手动行聊天+记忆齐全，点「全部」才是整份恢复（图片从图片池对账，缺图会明示）。旧四类束的设置/世界书格照常可恢复。</p>
+      <p className="backup-hint">点分类恢复单项；每日仅恢复本次变化，不是完整恢复。</p>
       <div className="backup-table-wrap"><table className="backup-table" aria-label="分类备份表">
-        <thead><tr><th>日期</th>{tableCategories.map(c => <th key={c.id}>{c.label}</th>)}<th>图片池</th><th>整行</th><th aria-label="删除" /></tr></thead>
+        <thead><tr><th>日期</th>{tableCategories.map(c => <th key={c.id}>{c.label}</th>)}<th>图片池</th><th>恢复</th></tr></thead>
         <tbody>{(showAllBundles ? bundleIndex : bundleIndex.slice(0, 14)).map((entry: any) => <tr key={entry.name}>
           <td className="backup-table-date">{entry.date}<small>{modeLabel(entry.mode)}</small></td>
           {tableCategories.map(c => <td key={c.id}>{entry.categories?.[c.id]
-            ? <button type="button" className="backup-table-cell" disabled={!!busy} aria-label={'恢复 ' + entry.date + ' 的' + c.label} onClick={() => void restoreBundle(entry, c.id)}>{formatBytes(entry.categories[c.id])}</button>
-            : <span className="backup-table-empty">—</span>}</td>)}
-          <td>{entry.slim ? <span className="backup-table-empty">{entry.mediaCount || 0} 张</span> : <span className="backup-table-empty">旧包内嵌</span>}</td>
-          <td><button type="button" className="backup-table-cell backup-table-all" disabled={!!busy} aria-label={'恢复 ' + entry.date + ' ' + bundleRestoreLabel(entry.categories, entry.slim)} onClick={() => void restoreBundle(entry, '')}>{bundleRestoreLabel(entry.categories, entry.slim)}</button></td>
-          <td><button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + entry.name} onClick={() => void removeListed({ name: entry.name, size: 0, modifiedAt: 0 })}><IconTrash size={14}/></button></td>
+            ? <button type="button" className="backup-table-cell" disabled={!!busy || listing || !!directoryError} aria-label={'恢复 ' + entry.date + ' 的' + c.label} onClick={() => void restoreBundle(entry, c.id)}>{formatBytes(entry.categories[c.id])}</button>
+            : <span className="backup-table-empty">{entry.categoriesUnknown ? '?' : '—'}</span>}</td>)}
+          <td>{entry.categoriesUnknown ? <span className="backup-table-empty">待查</span> : entry.slim ? <span className="backup-table-empty">{entry.mediaCount || 0} 张</span> : <span className="backup-table-empty">旧包内嵌</span>}</td>
+          <td>{entry.categoriesUnknown ? <button type="button" className="backup-table-cell" disabled={!!busy || listing || !!directoryError} onClick={() => void inspectBundle(entry)}>读取分类</button> : null}<button type="button" className="backup-table-cell backup-table-all" disabled={!!busy || listing || !!directoryError} aria-label={'恢复 ' + entry.date + ' ' + (entry.categoriesUnknown ? '备份' : bundleRestoreLabel(entry.categories, entry.slim))} onClick={() => void restoreBundle(entry, '')}>{entry.categoriesUnknown ? '恢复' : bundleRestoreLabel(entry.categories, entry.slim)}</button></td>
         </tr>)}</tbody>
       </table></div>
       {bundleIndex.length > 14 && <button type="button" className="backup-table-more"
         onClick={() => setShowAllBundles(v => !v)}>{showAllBundles ? '收起' : '显示全部 ' + bundleIndex.length + ' 行'}<QjChevron open={showAllBundles}/></button>}
     </>}
-    {native && bundleIndex.length === 0 && <p className="backup-hint">{planEnabled ? '还没有自动备份记录，开关已开启，到期会自动存；也可以先点「备份一份」。' : '还没有自动备份记录。打开上面的开关，或先点「备份一份」。'}</p>}
+    {native && !listing && !directoryError && bundleIndex.length === 0 && <p className="backup-hint">{planEnabled ? '还没有自动备份记录，开关已开启，到期会自动存；也可以先点「备份一份」。' : '还没有自动备份记录。打开上面的开关，或先点「备份一份」。'}</p>}
     {native && <details className="backup-row backup-files">
-      {rowHead('旧快照与本机备份', files.length ? '以前的备份文件都在这 · 共 ' + files.length + ' 份' : '还没有备份文件')}
+      {rowHead('旧快照与本机备份', listing ? '读取中' : directoryError ? '目录未确认' : '共 ' + files.length + ' 份')}
       {(showAllFiles ? files : files.slice(0, 12)).map(file => <div className="backup-file" key={file.name}>
-        <span className="backup-file-text"><b>{file.name}</b><small>{formatDate(file.modifiedAt)} · {formatSize(file.size)}{unconfirmedNames.has(file.name) ? ' · 未确认（无完整性清单）' : ''}</small></span>
-        <button type="button" className="backup-file-restore" disabled={!!busy} onClick={() => void restoreListed(file)}>恢复</button>
-        <button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + file.name} onClick={() => void removeListed(file)}><IconTrash size={14}/></button>
+        <span className="backup-file-text"><b>{file.name}</b><small>{formatDate(file.modifiedAt)} · {formatSize(file.size)} · 恢复时校验</small></span>
+        <button type="button" className="backup-file-restore" disabled={!!busy || listing || !!directoryError} onClick={() => void restoreListed(file)}>恢复</button>
+        <button disabled={!!busy || listing || !!directoryError} data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + file.name} onClick={() => void removeListed(file)}><IconTrash size={14}/></button>
       </div>)}
       {files.length > 12 && <button type="button" className="backup-table-more"
         onClick={() => setShowAllFiles(v => !v)}>{showAllFiles ? '收起' : '显示全部 ' + files.length + ' 份'}<QjChevron open={showAllFiles}/></button>}
     </details>}
     <details className="backup-row">
-      {rowHead('分项备份与旧文件恢复', '聊天/记忆可新备份；模型/世界书/MCP 只恢复旧文件')}
+      {rowHead('分项备份与恢复', '聊天、记忆与旧配置')}
       <div className="backup-operit-target"><span>聊天与记忆助手</span>
         <SoftSelect ariaLabel="聊天与记忆助手" placeholder="请选择助手" value={backupAssistantId} disabled={!!busy}
           onChange={setBackupAssistantId} options={[{value:'',label:'请选择助手'},...assistants.map(assistant=>({value:assistant.id,label:assistant.name}))]}/>
@@ -970,6 +942,19 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     </details>
     {error && <p className="mcp-error" role="alert">{error}</p>}
     {message && <p className="mcp-notice" role="status">{message}</p>}
-    <p className="backup-warning">新备份不含密钥（模型/世界书/MCP/主题/设置不备，换手机重填）；旧整体/模型/保险备份可能含供应商 Key，别发给别人。</p>
+    {native && <details className="backup-row">
+      {rowHead('备份检查与清理', '按需校验图片、清理旧份')}
+      <p className="backup-hint">检查会读取备份和图片，可能耗时。未确认的恢复点不能当作已验证。</p>
+      <div className="backup-kind-actions">
+        {latestSlim && <button type="button" className="backup-restore" disabled={!!busy || listing || !!directoryError || !poolFilesAvailable()} onClick={() => void inspectBundle(latestSlim, true)}>{busy === 'bundle-inspect' ? '检查中…' : '核验最近图片池'}</button>}
+        <button type="button" className="backup-restore" disabled={!!busy || listing || !!directoryError} onClick={() => void cleanupInsurance()}>清理旧保险（{insuranceCount}份）</button>
+        <button type="button" className="backup-restore" disabled={!!busy || listing || !!directoryError || !!poolError || !poolFilesAvailable()} onClick={() => void cleanupPoolOrphans()}>清理未引用图片</button>
+      </div>
+      {poolError && <p className="mcp-error" role="alert">{poolError}</p>}
+    </details>}
+    <details className="backup-row">
+      {rowHead('备份范围与保密', legacySecretNames.length ? legacySecretNames.length + ' 份旧备份可能含密钥' : '新备份不含密钥')}
+      <p className="backup-hint">新备份含聊天、记忆、图片及语音；不含模型、世界书、MCP、主题、设置。旧整体/模型/保险备份可能含 Key，请勿外传。恢复前先存保险；手动备份、保险、图片池不会自动删除。</p>
+    </details>
   </section>
 }

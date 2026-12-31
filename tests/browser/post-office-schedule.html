@@ -1,0 +1,77 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body class="base-ui"><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
+import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
+import {warmupIdbState,readHeavyLocal,removeHeavyLocal,writeHeavyLocal} from '/src/idbStateStore.mjs'
+import {HOME_LIFE_KEY,HOME_LIFE_UPDATED,normalizeHomeLifeState,runHomeTool} from '/src/homeLife.mjs'
+import '/src/index.css'
+const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+const wait=async(fn,msg)=>{for(let i=0;i<210;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,25))}throw Error(msg)}
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const click=async(selector)=>(await wait(()=>q(selector),'找不到 '+selector)).click()
+const press=async(text,scope='body')=>(await wait(()=>all(scope+' button').find(b=>b.textContent.trim()===text),'找不到按钮 '+text)).click()
+const select=async(label,value)=>{
+ const selector='button[aria-label="'+label+'"]'
+ await click(selector)
+ const opt=await wait(()=>all('[role="listbox"][aria-label="'+label+'"] [role="option"]').find(o=>o.textContent.trim()===String(value)),'找不到 '+label+' '+value)
+ opt.click()
+ await wait(()=>!q('[role="listbox"][aria-label="'+label+'"]'),'下拉未收起')
+}
+function setInput(el,v){
+ Object.getOwnPropertyDescriptor(el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(el,v)
+ el.dispatchEvent(new Event('input',{bubbles:true}))
+}
+const letters=()=>normalizeHomeLifeState(readHeavyLocal(HOME_LIFE_KEY)).state.letters
+try{
+ await warmupIdbState();await removeHeavyLocal(HOME_LIFE_KEY)
+ createRoot(q('#app')).render(React.createElement(React.Fragment,null,React.createElement(AppLayout,{
+ assistants:[{id:'a',name:'晏未晞'},{id:'b',name:'言朔'}],appearanceStyle:themeStyle(DEFAULT_THEME),userName:'阿懒',
+ }),React.createElement(UiDialogHost)))
+ await click('.qj-bottom [data-destination="phone"]')
+ await click('button[aria-label="栖间邮局"]')
+ await press('写信')
+ await press('未来信','.qj-paper-dialog')
+ await wait(()=>q('.qj-paper-dialog [aria-label="送达时间几点"]'),'写信页缺少送达时间')
+ // 日期和时间都在写信页，同一份草稿；选择未来日期和不等于默认值的时分。
+ const day=new Date();day.setDate(day.getDate()+2)
+ await select('送达日期年',day.getFullYear())
+ await select('送达日期月',day.getMonth()+1)
+ await select('送达日期日',day.getDate())
+ await select('送达时间几点',19)
+ await select('送达时间几分','37')
+ const expected=new Date(day.getFullYear(),day.getMonth(),day.getDate(),19,37).toISOString()
+ setInput(q('.qj-paper-dialog input[aria-label="信的标题"]'),'分钟预约信')
+ setInput(q('.qj-paper-dialog textarea[aria-label="信的正文"]'),'正文已写定')
+ await new Promise(r=>setTimeout(r,60))
+ await press('放进未寄出抽屉','.qj-paper-dialog')
+ await wait(()=>!q('.qj-paper-dialog'),'写信页没有保存关闭')
+ await press('未寄出抽屉')
+ const card=await wait(()=>q('.qj-letter-card'),'抽屉无草稿')
+ check(letters()[0]?.deliverAt===expected,'预约时间没有落盘：'+JSON.stringify(letters()))
+ check(card.textContent.includes('19:37'),'草稿卡片没有显示时分')
+ card.click()
+ await wait(()=>q('.qj-paper-dialog [aria-label="送达时间几点"]'),'草稿详情缺时间')
+ check(q('.qj-paper-dialog [aria-label="送达时间几点"]').textContent.includes('19')&&q('.qj-paper-dialog [aria-label="送达时间几分"]').textContent.includes('37'),'草稿复开重置预约时间')
+ await press('封存寄出','.qj-paper-dialog')
+ await wait(()=>!q('.qj-paper-dialog'),'封存失败')
+ check(letters()[0]?.status==='sealed'&&letters()[0]?.deliverAt===expected,'封存未沿用已有时刻')
+ await press('寄出的')
+ const sent=await wait(()=>q('.qj-letter-card'),'寄出列表无信')
+ check(sent.textContent.includes('19:37'),'寄出列表未显示时分')
+ sent.click()
+ const dialog=await wait(()=>q('.qj-paper-dialog'),'没有封面')
+ check(dialog.textContent.includes('19:37')&&!dialog.textContent.includes('正文已写定'),'未到点封面显示错误')
+ await click('.qj-paper-close')
+ await press('收到的')
+ // 保持邮局页面不离开，通过同一工具入口寄一封马上到达的信。
+ const run=(args)=>runHomeTool('post_office',args,{actorId:'a',assistants:[{id:'a',name:'晏未晞'}],userName:'阿懒',load:()=>readHeavyLocal(HOME_LIFE_KEY),save:async value=>{const status=await writeHeavyLocal(HOME_LIFE_KEY,value);window.dispatchEvent(new CustomEvent(HOME_LIFE_UPDATED));return status}})
+ const due=(await run({operation:'compose',kind:'future',to:'user',title:'到点自动出现',body:'正点来信',deliverAt:new Date(Date.now()+900).toISOString()})).letter
+ await run({operation:'seal',id:due.id})
+ check(!all('.qj-letter-card').some(row=>row.textContent.includes('到点自动出现')),'尚未到点就提前显示')
+ await wait(()=>all('.qj-letter-card').some(row=>row.textContent.includes('到点自动出现')),'一直停在邮局，到点未刷新')
+ await wait(()=>letters().some(row=>row.id===due.id&&row.status==='delivered'),'到点未走原唯一保存路径')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e);console.error(e)}
+</script></body></html>

@@ -57,7 +57,7 @@ test('211 已知 bug：双关闭键/把手/时区/工作流表单/备份全部',
   assert.match(panel, /workflow-day-chip/)
   assert.match(read('src/BackupCenter.css'), /\.backup-table-all\{color:var\(--skin-accent\)/)
   assert.doesNotMatch(read('src/BackupCenter.tsx'), /自动备份开着/)
-  assert.match(read('src/WorldbookEditor.tsx'), /world-switch-row qj-switch-row[\s\S]*?className="qj-switch"/)
+  assert.match(read('src/WorldbookEditor.tsx'), /className="world-switch-row"><b>启用条目<\/b><input type="checkbox"/)
 })
 
 test('212 全白通透+紧致瘦身+装饰槽+单箭头', () => {
@@ -79,8 +79,8 @@ test('213 四层间距+箭头恢复+细线外框', () => {
     assert.ok(css.includes(token), 'base 缺少 ' + token)
   assert.doesNotMatch(css, /\.qj-window-stamp\{display:none/)
   assert.doesNotMatch(read('src/UiControls.tsx'), /uiSystem\.css/)
-  assert.match(read('android/app/build.gradle'), /versionCode 246/)
-  assert.match(read('android/app/build.gradle'), /6.95-test/)
+  assert.match(read('android/app/build.gradle'), /versionCode 247/)
+  assert.match(read('android/app/build.gradle'), /6.96-test/)
 })
 
 test('214 源码级手术:图标走IconImage/无order/无逐段气泡框', () => {

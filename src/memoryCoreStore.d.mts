@@ -24,3 +24,6 @@ export declare function isIdentityCorrupt(storage?:any):boolean
 export declare function resetCorruptCore(person:string,storage?:any):any
 
 export declare function convergeLocalMemorySnapshot(snapshot:any,storage?:any):any
+
+export function protectCoreSources(person:string,state:any,conversations?:any[],storage?:any):any
+export function readCoreForModel(person:string,conversations?:any[],storage?:any):any

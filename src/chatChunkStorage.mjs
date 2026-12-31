@@ -283,6 +283,7 @@ export function createChatChunkStorage(openDb){
     const refs=s.refs.filter(r=>r.cold), privateRefs=refs.filter(r=>r.privateIds?.length)
     if(!privateRefs.length)return false
     if(!ids.length)return true
+    if(ids.length===1)return privateRefs.some(ref=>ref.privateIds.includes(ids[0]))
     const indexed=new Map();let offset=0
     for(const ref of refs){for(let i=0;i<ref.ids.length;i++)if(ids.includes(ref.ids[i]))indexed.set(ref.ids[i],offset+i);offset+=ref.count}
     if(!indexed.size)return false

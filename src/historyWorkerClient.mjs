@@ -49,7 +49,7 @@ function projection(row){
   const workerPrivate=isPrivateMemory(row)
   return {id:row.id,role:row.role,at:row.at,content:row.content,rawContent:row.rawContent,
     nonFactual:row.nonFactual,workflowFolded:row.workflowFolded,pending:row.pending,
-    streaming:row.streaming,contextNote:row.contextNote,workerPrivate,
+    streaming:row.streaming,incomplete:row.incomplete,taskRunId:row.taskRunId,contextNote:row.contextNote,workerPrivate,
     ...(row.quote?{quote:{text:row.quote.text,private:!!row.quote.private}}:{}),
     ...(row.text!==undefined?{text:row.text,authorId:row.authorId,authorName:row.authorName}:{}),
     ...(workerPrivate?{privacyLevel:'L3_intimate'}:{})}

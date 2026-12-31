@@ -6,7 +6,7 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
-import {normalizeThemePack,setActivePack,upsertThemePack} from '/src/themePack.mjs'
+import {normalizeThemePack,setActivePack,upsertThemePackDurable} from '/src/themePack.mjs'
 import {applyAccountCatalog} from '/src/subscriptionAccountCatalog.mjs'
 import {normalizeSubscriptions} from '/src/subscriptionChannels.mjs'
 
@@ -33,7 +33,7 @@ const oldFetch=window.fetch, root=createRoot(q('#app'))
 const html=document.documentElement
 const initialStyle=html.getAttribute('style')
 try{
-  const alternate=upsertThemePack(normalizeThemePack({id:'provider-ui-test',name:'供应商样式测试',tokens:activeTokens}))
+  const alternate=await upsertThemePackDurable(normalizeThemePack({id:'provider-ui-test',name:'供应商样式测试',tokens:activeTokens}))
   setActivePack(alternate[0].id)
   localStorage.setItem('ai-home.themePrefs',JSON.stringify({theme:'night',scale:135}))
   const [account]=normalizeSubscriptions([{id:'fixture-sub',channelId:'gpt',identity:'assigned-test-long-email-prefix@example.invalid',

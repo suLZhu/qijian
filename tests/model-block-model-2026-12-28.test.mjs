@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readAuxiliarySlot, writeAuxiliarySlot, resolveAuxiliarySlot, isBackgroundAuxTrigger } from '../src/auxiliaryModel.mjs'
+import {readFileSync} from 'node:fs'
 import { specRequestExtras, applySpecExtras, sanitizeSpecHeaders, withModelSpec, inferModelSpec } from '../src/modelSpecs.mjs'
 import { syncVendorProfiles, vendorAllowsChat, vendorAllowsFunction, validateVendorDraft, allVendorKeys } from '../src/vendors.mjs'
 import { buildAggregatePlan, aggregateUnavailableText, routeRequestParams } from '../src/modelRoutes.mjs'
@@ -25,21 +25,12 @@ const memStorage = () => {
   return { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k) }
 }
 
-test('辅助便宜槽位：后台触发分类、读写、失效回退、功能专用可用', () => {
-  for (const t of ['夜梦', '自主生活 · 主页短语', '自主生活 · 追问', '自主生活 · 临时应用锁', '自主生活 · 晚安'])
-    assert.equal(isBackgroundAuxTrigger(t), true, t)
-  for (const t of ['三人群聊', '推理翻译', '游戏屋 · 童话旅行', '辅助模型'])
-    assert.equal(isBackgroundAuxTrigger(t), false, t)
-  const storage = memStorage()
-  writeAuxiliarySlot('yan', { vendorId: 'v1', model: 'cheap-1' }, storage)
-  assert.deepEqual(readAuxiliarySlot('yan', storage), { vendorId: 'v1', model: 'cheap-1' })
-  writeAuxiliarySlot('yan', null, storage)
-  assert.equal(readAuxiliarySlot('yan', storage), null)
-  const fn = vendor({ usage: 'function' })
-  assert.equal(resolveAuxiliarySlot({ vendorId: 'v1', model: 'cheap-1' }, [fn]).vendor?.id, 'v1', '功能专用正是给后台活')
-  assert.equal(resolveAuxiliarySlot({ vendorId: 'v1', model: 'cheap-1' }, [vendor({ hidden: true })]).fallback, true, '隐藏不用')
-  assert.equal(resolveAuxiliarySlot({ vendorId: 'v1', model: 'cheap-1' },
-    [vendor({ models: [{ id: 'cheap-1', selected: false }] })]).fallback, true, '取消勾选不用')
+test('后台独立模型配置退役，全部复用聊天模型与聚合路线',()=>{
+ const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8');const aux=app.slice(app.indexOf('async function requestAuxiliaryModel'),app.indexOf('async function requestInteractiveReply'))
+ const settings=readFileSync(new URL('../src/ProviderManagement.tsx',import.meta.url),'utf8')
+ assert.match(aux,/resolveModelConfig\(bindings\[target\]/)
+ assert.match(aux,/selectedAggregate\(routeState,target\)/);assert.doesNotMatch(aux,/readAuxiliarySlot|effectivePreferred|chosen/)
+ assert.doesNotMatch(settings,/AuxSlotPicker|后台便宜模型/)
 })
 
 test('规格 Headers/Body/内置工具真进请求，鉴权与核心字段拦得住', async () => {

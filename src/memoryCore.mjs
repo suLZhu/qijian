@@ -1165,7 +1165,7 @@ export function levelOfLegacy(e={},depth=0,ctx=null){
   }
   return best
 }
-const CORE_ROW_KEYS=new Set(['id','text','currentState','summary','level','anchor','anchorDetachedAtMs','anchorSetAtMs','by','state','hits','createdAt','createdAtMs','updatedAtMs','chain','legacyId','supersededBy','trashedAt','status','at','reply','applied','repliedAt','closedAt'])
+const CORE_ROW_KEYS=new Set(['id','text','currentState','summary','level','anchor','anchorDetachedAtMs','anchorSetAtMs','by','state','hits','createdAt','createdAtMs','updatedAtMs','chain','legacyId','supersededBy','trashedAt','preTrashState','status','at','reply','applied','repliedAt','closedAt'])
 const levelOfRow=r=>{
   const explicit=['L1','L2','L3'].includes(r?.level)?r.level:'L1'
   // core 自有行快路：只有已知字段时只查正文标记，不全字段深扫
@@ -1206,7 +1206,8 @@ function cachedNormalizedRow(r,kind,compute){
     ...(Array.isArray(t.chain)?{chain:t.chain.map(c=>c&&typeof c==='object'?{...c}:c)}:{}),
     ...(t.anchor&&typeof t.anchor==='object'?{anchor:{...t.anchor}}:{})}:null
 }
-export function normalizeMemoryState(rawInput){
+const isLegacyCandidate=state=>state==='candidate'||state==='pending'
+export function normalizeMemoryState(rawInput,{preserveLegacyCandidates=false}={}){
   const s=blankMemoryState()
   let raw=parseMaybeJson(rawInput)
   // 损坏抢救面：顶层数组按条目形态分拣——带正文的是记录、
@@ -1248,6 +1249,33 @@ export function normalizeMemoryState(rawInput){
   s.rejected=canonicalStringList(raw.rejected)
   s.migratedAt=typeof raw.migratedAt==='string'?raw.migratedAt:null
   s.migrationReport=raw.migrationReport&&typeof raw.migrationReport==='object'?raw.migrationReport:null
+  return preserveLegacyCandidates?s:retireLegacyCandidates(s)
+}
+// One compatibility projection, not an approval workflow. Existing explicit
+// decisions dominate stale suggestions; never create a new timestamp.
+function retireLegacyCandidates(s){
+  if(!s.records.some(r=>isLegacyCandidate(r.state)))return s
+  const ctx=tombstoneCtx(s),rejected=new Set(s.rejected)
+  const blocked=text=>!!str(text)&&(rejected.has(fingerprint(text))||isDestroyed(s,text,ctx))
+  const established=new Map(),corrected=new Set()
+  for(const r of s.records){
+    if(!isLegacyCandidate(r.state)){
+      for(const id of [r.id,r.legacyId].filter(Boolean))established.set(id,r)
+      for(const c of r.chain||[])if(c?.id)corrected.add(c.id)
+    }
+  }
+  s.records=s.records.filter(r=>{
+    if(!isLegacyCandidate(r.state))return true
+    const ids=[r.id,r.legacyId].filter(Boolean)
+    if(ids.some(id=>ctx.tombstoneLegacyIds.has(id))||blocked(r.text))return false
+    const existing=ids.map(id=>established.get(id)).find(Boolean)
+    if(existing){if(LEVEL_RANK[r.level]>LEVEL_RANK[existing.level])existing.level=r.level;return false}
+    r.state=r.retractedAt?'retracted':r.supersededBy||ids.some(id=>corrected.has(id))?'superseded':r.trashedAt?'trashed':'current'
+    if(blocked(r.summary))r.summary=r.text.slice(0,80)
+    if(blocked(r.currentState))r.currentState=''
+    r.chain=(r.chain||[]).filter(c=>!blocked(c.text))
+    return true
+  })
   return s
 }
 export const fingerprint=text=>{let h=5381;const t=str(text);for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))>>>0;return 'fp'+h.toString(36)+'_'+t.length}
@@ -1378,7 +1406,7 @@ export function detachCoreConversationSource(state,sessionId,{at=Date.now()}={})
 }
 // 助手判断后写回：正文+当下状态；销毁过的永不复活；10分钟内同文去重
 export function appendRecord(state,opts={}){
-  return appendRecordRaw(normalizeMemoryState(state),opts)
+  return appendRecordRaw(normalizeMemoryState(state),isLegacyCandidate(opts.recordState)?{...opts,recordState:'current'}:opts)
 }
 // 批量追加快路：整包只 normalize 一次，逐条 appendRecordRaw，
 // 大导入不二次方冻结（Operit 导入走这里）
@@ -1386,7 +1414,7 @@ export function appendRecordsBatch(state,optsList){
   let s=normalizeMemoryState(state);let added=0
   const ctx=tombstoneCtx(s)
   for(const opts of optsList||[]){
-    const r=appendRecordRaw(s,opts,ctx);s=r.state
+    const r=appendRecordRaw(s,isLegacyCandidate(opts?.recordState)?{...opts,recordState:'current'}:opts,ctx);s=r.state
     if(r.record&&!r.deduped){
       added++
       ctx.idIndex.set(r.record.id,r.record)
@@ -1418,23 +1446,31 @@ function appendRecordRaw(s,{text,currentState='',summary='',level='L1',anchor=nu
   return{state:s,record}
 }
 // 变迁：新替旧留链，问现在只返 current
-export function supersedeRecord(state,id,{text,currentState='',reason='',at,anchor}={}){
+export function supersedeRecord(state,id,{text,currentState,reason='',at,anchor,level}={}){
   const s=normalizeMemoryState(state);const old=s.records.find(r=>r.id===id)
   if(!old||old.state!=='current')return{state:s,record:null}
-  if(str(text)===old.text)return{state:s,record:old,unchanged:true}
+  if(str(text)===old.text){
+    const status=currentState===undefined?old.currentState:stripPrivateMarkersInText(str(currentState)).slice(0,2000)
+    const nextLevel=level==='L3'||hasPrivateLineMarker(currentState)||hasEmbeddedObjectLevel(currentState)||yamlRecordRows(currentState)?'L3':old.level
+    if(status===old.currentState&&nextLevel===old.level)return{state:s,record:old,unchanged:true}
+    old.currentState=status;old.level=nextLevel;touchRecord(old,at)
+    const a=normalizeAnchor(anchor)
+    if(a){old.anchor=a;old.anchorSetAtMs=old.updatedAtMs}
+    return{state:s,record:old}
+  }
   // 新事实锚本轮原话；本轮无锚才继承旧锚，不丢翻原话入口
-  const r=appendRecord(s,{text,currentState,level:old.level,anchor:normalizeAnchor(anchor)||old.anchor,at})
+  const r=appendRecord(s,{text,currentState,level:level==='L3'?'L3':old.level,anchor:normalizeAnchor(anchor)||old.anchor,at})
   if(!r.record)return{state:r.state,record:null,rejected:r.rejected}
   const ns=r.state;const o=ns.records.find(x=>x.id===id);o.state='superseded';o.supersededBy=r.record.id;touchRecord(o,at)
   const rec=ns.records.find(x=>x.id===r.record.id);rec.chain=[...(old.chain||[]),{id:old.id,text:old.text,reason:str(reason),at:nowIso(at)}]
   return{state:ns,record:rec}
 }
 // 撤回/更正账本
-export function correctRecord(state,id,{text='',reason='',at,anchor}={}){
-  if(str(text))return supersedeRecord(state,id,{text,reason:reason||'更正',at,anchor})
+export function correctRecord(state,id,{text='',reason='',at,anchor,level}={}){
+  if(str(text))return supersedeRecord(state,id,{text,reason:reason||'更正',at,anchor,level})
   const s=normalizeMemoryState(state);const r=s.records.find(x=>x.id===id)
   if(!r)return{state:s,record:null}
-  r.state='retracted';r.retractReason=str(reason);r.retractedAt=nowIso(at);touchRecord(r,at);return{state:s,record:r}
+  r.state='retracted';if(level==='L3')r.level='L3';r.retractReason=str(reason);r.retractedAt=nowIso(at);touchRecord(r,at);return{state:s,record:r}
 }
 // 清理：软删进回收站；destroy 永久+墓碑指纹防复活
 export function cleanupRecord(state,id,{destroy=false,reason='',at}={}){
@@ -1448,21 +1484,32 @@ export function cleanupRecord(state,id,{destroy=false,reason='',at}={}){
     delete s.surfaced[id]
     // prints scrub：同文/改述/便条/未解决/线索/链一并清，不留副本
     return{state:scrubDestroyed(s),removed:r,destroyed:true}}
-  r.state='trashed';r.trashedAt=nowIso(at);touchRecord(r,at);return{state:s,removed:r}
+  if(TERMINAL_STATES.has(r.state))return{state:s,removed:null} // 撤回/取代不能经回收站恢复为当前
+  if(r.state==='trashed')return{state:s,removed:r}
+  r.preTrashState=r.state;r.state='trashed';r.trashedAt=nowIso(at);touchRecord(r,at);return{state:s,removed:r}
 }
 // 单条记录的修改时间必须单调；同毫秒删除/恢复也不能被旧快照翻回。
 const touchRecord=(r,at)=>{r.updatedAtMs=Math.max(timeMs(at??Date.now())||0,(Number(r.updatedAtMs)||Number(r.createdAtMs)||0)+1)}
+export function archiveRecord(state,id,{at,restore=false}={}){
+  const s=normalizeMemoryState(state),r=s.records.find(x=>x.id===id)
+  if(!r||r.state!==(restore?'archived':'current'))return{state:s,record:null}
+  r.state=restore?'current':'archived';touchRecord(r,at);return{state:s,record:r}
+}
 export function restoreRecord(state,id,{at}={}){
   const s=normalizeMemoryState(state);const r=s.records.find(x=>x.id===id)
   if(!r||r.state!=='trashed')return{state:s,record:null} // 只能恢复回收站，不能翻用户撤回/取代
-  r.state='current';delete r.trashedAt;touchRecord(r,at);return{state:s,record:r}
+  // Older builds allowed terminal records into trash. Respect their surviving correction evidence.
+  const superseded=!!r.supersededBy||s.records.some(other=>other.id!==r.id&&other.chain?.some(c=>c.id===r.id))
+  r.state=r.retractedAt||r.retractReason?'retracted':superseded?'superseded':
+    ['archived','retracted','superseded'].includes(r.preTrashState)?r.preTrashState:'current'
+  delete r.preTrashState;delete r.trashedAt;touchRecord(r,at);return{state:s,record:r}
 }
 
 // ---------- 未解决清单：他自己记、自己划 ----------
 export function unresolvedOp(state,opts={}){return unresolvedOpRaw(normalizeMemoryState(state),opts)}
 function unresolvedOpRaw(s,{action,text='',id='',by='',at,level='L1'}={}){
   if(action==='add'){const body=stripPrivateMarkersInText(str(text));if(!body)throw new Error('未解决事项不能为空')
-    const dup=s.unresolved.find(u=>u.status==='open'&&u.text===body);if(dup){if(hasPrivateLineMarker(text)||yamlRecordRows(text))dup.level='L3';return{state:s,item:dup,deduped:true}}
+    const dup=s.unresolved.find(u=>u.status==='open'&&u.text===body);if(dup){if(level==='L3'||hasPrivateLineMarker(text)||yamlRecordRows(text))dup.level='L3';return{state:s,item:dup,deduped:true}}
     const item={id:newMemoryId('open'),text:body,status:'open',by:str(by),level:(hasPrivateLineMarker(text)||hasEmbeddedObjectLevel(text)||yamlRecordRows(text))?'L3':levelOfLegacy({level}),createdAt:nowIso(at)};s.unresolved.push(item);return{state:s,item}}
   if(action==='close'){const u=s.unresolved.find(x=>x.id===id||x.text===str(text));if(!u)return{state:s,item:null}
     u.status='closed';u.closedAt=nowIso(at);return{state:s,item:u}}
@@ -1481,10 +1528,10 @@ export function addNote(state,opts={}){return addNoteRaw(normalizeMemoryState(st
 function addNoteRaw(s,{text,at,level='L1'}={}){const body=stripPrivateMarkersInText(str(text));if(!body)throw new Error('便条不能为空')
   const note={id:newMemoryId('note'),text:body,status:'pending',level:(hasPrivateLineMarker(text)||hasEmbeddedObjectLevel(text)||yamlRecordRows(text))?'L3':levelOfLegacy({level}),at:nowIso(at)};s.notes.push(note);return{state:s,note}
 }
-export function replyNote(state,id,{reply,applied=false,at}={}){
+export function replyNote(state,id,{reply,applied=false,at,level}={}){
   const s=normalizeMemoryState(state);const n=s.notes.find(x=>x.id===id)
   if(!n)return{state:s,note:null}
-  n.status='replied';if(hasPrivateLineMarker(reply)||hasEmbeddedObjectLevel(reply)||yamlRecordRows(reply))n.level='L3';n.reply=stripPrivateMarkersInText(str(reply));n.applied=!!applied;n.repliedAt=nowIso(at);return{state:s,note:n}
+  n.status='replied';if(level==='L3'||hasPrivateLineMarker(reply)||hasEmbeddedObjectLevel(reply)||yamlRecordRows(reply))n.level='L3';n.reply=stripPrivateMarkersInText(str(reply));n.applied=!!applied;n.repliedAt=nowIso(at);return{state:s,note:n}
 }
 
 // ---------- 检索：一次归一化、每条正文一次分词；数字必须完整命中 ----------
@@ -1575,18 +1622,45 @@ export function surfaceRecords(state,{query='',queries=null,at,allowL3=false,vec
 // 新窗首轮与 memory_session_start 全量封顶（便条10/未解决20/最近5）；
 // 封顶余量明示条数并指路工具，不静默丢未解决与便条可见性。
 export const SESSION_CAPS={lean:{notes:3,unresolved:5,recent:2,threadChars:300},full:{notes:10,unresolved:20,recent:5,threadChars:1000}}
-export function sessionStart(state,{allowL3=false,limit,lean=false}={}){
+// Derived session clues must not reassert a withdrawn fact as current. Keep
+// originals in storage; only suppress evidence-backed conflicting summaries.
+function sessionClueFilter(state){
+  const cueGrams=value=>bigrams(searchText(value).replace(/[0-9]+/g,'').replace(/(?:用户|顾客|当时|之前|上次|现在|我们|的|是|了|在|有)/gu,'').replace(/[^\p{L}]/gu,''))
+  const stale=state.records.filter(r=>['superseded','retracted','trashed'].includes(r.state)).map(old=>({
+    anchor:normalizeAnchor(old.anchor),
+    facts:[old.text,...(str(old.currentState).length>=8?[old.currentState]:[])].map(value=>str(value)).filter(Boolean)
+      .map(text=>({text,nums:numericTokens(searchText(text)),cues:cueGrams(text)})),
+  }))
+  if(!stale.length)return ()=>true
+  return row=>{
+    const body=str(row.text),source=normalizeAnchor(row.anchor)
+    const numbers=new Set(numericTokens(searchText(body)))
+    const grams=cueGrams(body)
+    return !stale.some(({anchor,facts})=>{
+      if(anchor?.messageId&&source?.messageId&&anchor.messageId===source.messageId&&anchor.conversationId===source.conversationId)return true
+      return facts.some(({text,nums,cues})=>{
+        if((text.length>=4||searchText(text)===searchText(body))&&memoryTextMatches(text,body))return true
+        // Numeric overlap alone isn't evidence: require all exact digits plus
+        // a shared subject bigram, not a neighboring number or unrelated usage.
+        return nums.length&&exactNumbers(nums,numbers)&&Array.from(cues).some(cue=>grams.has(cue))
+      })
+    })
+  }
+}
+export function sessionStart(state,{allowL3=false,limit,lean=false,excludeRecentIds=[]}={}){
   const s=normalizeMemoryState(state)
   const caps=lean?SESSION_CAPS.lean:SESSION_CAPS.full
-  const allowed=x=>allowL3||x.level!=='L3'
+  const clueAllowed=sessionClueFilter(s)
+  const allowed=x=>(allowL3||x.level!=='L3')&&clueAllowed(x)
   const notesAll=s.notes.filter(n=>n.status==='pending'&&allowed(n))
   const unresolvedAll=s.unresolved.filter(u=>u.status==='open'&&allowed(u))
+  const omitted=new Set(excludeRecentIds)
   const recentLimit=Math.max(0,Math.min(limit??caps.recent,20))
   return{
     notes:notesAll.slice(0,caps.notes),notesTotal:notesAll.length,
     unresolved:unresolvedAll.slice(0,caps.unresolved),unresolvedTotal:unresolvedAll.length,
     thread:[...s.threads].reverse().find(allowed)||null,
-    recent:recentLimit?s.records.filter(r=>r.state==='current'&&(allowL3||r.level!=='L3')).slice(-recentLimit).reverse():[]
+    recent:recentLimit?s.records.filter(r=>r.state==='current'&&(allowL3||r.level!=='L3')&&!omitted.has(r.id)).slice(-recentLimit).reverse():[]
       .map(r=>({id:r.id,text:r.text,currentState:r.currentState,level:r.level})),
   }
 }
@@ -1919,7 +1993,7 @@ export function traitsFromLegacyProfile(value){
   return []
 }
 // ---------- 全量迁移映射（旧管线 → core 唯一源） ----------
-// lifecycle: active→current, archived→archived, candidate→candidate(待确认),
+// lifecycle: active→current, archived→archived, 旧 candidate→current（无审批）,
 // rejected→指纹清单不复活, retracted/superseded→留链状态, 未完→未解决,
 // 中期摘要→线索, 画像→便条(助手判断), 墓碑指纹并入, L3 不降级, 锚点/时间保留。
 const timeMs=v=>{const t=typeof v==='number'?v:Date.parse(v||'');return Number.isFinite(t)&&t>0?t:undefined}
@@ -2042,18 +2116,21 @@ export function migrateLegacyToCore({entries=[],summaries=[],traits=[],events=[]
     if(factState==='retracted'||lifecycle==='retracted')recordState='retracted'
     else if(factState==='superseded'||lifecycle==='superseded')recordState='superseded'
     else if(lifecycle==='archived'||e.manualArchive||e.manual_archive)recordState='archived'
-    else if(lifecycle==='candidate'||lifecycle==='pending')recordState='candidate'
     else if(lifecycle==='trashed'||e.deletedAt||e.deleted_at)recordState='trashed'
+    else if(isLegacyCandidate(lifecycle))recordState='candidate' // 仅迁移合并内部，终局归一为 current
     const level=levelOfLegacy(e)
     const existingRec=legacyId?byLegacy.get(legacyId):byText.get(normText(body))||byText.get(normText(fullText))
     if(existingRec){
       // 同文合并：等级只升不降，锚点补齐；状态时间优先、终局墓碑优先
       if(LEVEL_RANK[level]>LEVEL_RANK[existingRec.level||'L1'])existingRec.level=level
+      // 旧建议不能覆盖已经成立/撤回/归档的内容与锚点。
+      if(isLegacyCandidate(recordState)&&!isLegacyCandidate(existingRec.state)){report.skippedDuplicate++;return existingRec}
       if(!existingRec.anchor)existingRec.anchor=anchorOfLegacy(e)
       const incomingTime=timeMs(e.updatedAt||e.updated_at||e.occurredAt||e.occurred_at||e.createdAt||e.created_at)
-      existingRec.state=pickRecordState(existingRec.state,existingRec.updatedAtMs||existingRec.createdAtMs,recordState,incomingTime)
-      if(incomingTime&&(incomingTime>(existingRec.updatedAtMs||0))){
-        existingRec.updatedAtMs=incomingTime
+      const replacesCandidate=isLegacyCandidate(existingRec.state)&&!isLegacyCandidate(recordState)
+      existingRec.state=replacesCandidate?recordState:pickRecordState(existingRec.state,existingRec.updatedAtMs||existingRec.createdAtMs,recordState,incomingTime)
+      if(replacesCandidate||incomingTime&&(incomingTime>(existingRec.updatedAtMs||0))){
+        existingRec.updatedAtMs=incomingTime||existingRec.updatedAtMs
         const csRaw=parseMaybeJson(e.currentState??e.current_state);const cs=str(csRaw?.summary||csRaw||'');if(cs)existingRec.currentState=stripPrivateMarkersInText(cs)
         if(str(e.summary))existingRec.summary=stripPrivateMarkersInText(str(e.summary))
         existingRec.text=stripPrivateMarkersInText(fullText).slice(0,8000)
@@ -2170,7 +2247,7 @@ export function enforceCoreCaps(state){
 }
 // 两份 core 合并（备份恢复/云快照/跨模式）：并集+墓碑优先+L3不降级+终局状态优先
 export function mergeCoreStates(a,b){
-  const left=normalizeMemoryState(a),right=normalizeMemoryState(b)
+  const left=normalizeMemoryState(a,{preserveLegacyCandidates:true}),right=normalizeMemoryState(b,{preserveLegacyCandidates:true})
   let s={...blankMemoryState(),
     tombstones:mergeTombstones([...left.tombstones,...right.tombstones]),
     rejected:[...new Set([...left.rejected,...right.rejected])],
@@ -2180,6 +2257,12 @@ export function mergeCoreStates(a,b){
   // 合并后旧 ID 的引用/冷却移到保留 ID，不留下孤儿链。
   const slots=new Map(),idSlots=new Map(),legacySlots=new Map(),aliases=new Map()
   const combine=(old,r)=>{
+    // Explicit status/content always beats a still-unreviewed old suggestion,
+    // even if that suggestion was exported more recently.
+    if(isLegacyCandidate(old.state)!==isLegacyCandidate(r.state)){
+      const winner=isLegacyCandidate(old.state)?r:old
+      return {...winner,id:old.id,legacyId:old.legacyId||r.legacyId,level:LEVEL_RANK[r.level||'L1']>LEVEL_RANK[old.level||'L1']?r.level:old.level}
+    }
     const oldTime=old.updatedAtMs||old.createdAtMs||0,rTime=r.updatedAtMs||r.createdAtMs||0
     const newer=rTime>=oldTime?r:old
     const merged={...old,...newer,id:old.id}
@@ -2189,7 +2272,7 @@ export function mergeCoreStates(a,b){
     // 状态时间优先、终局墓碑优先；状态专属字段跟随状态胜者。
     merged.state=pickRecordState(old.state,oldTime,r.state,rTime)
     const statusRow=old.state!==r.state?(merged.state===old.state?old:r):newer
-    for(const field of ['trashedAt','supersededBy','retractedAt','retractReason']){
+    for(const field of ['trashedAt','preTrashState','supersededBy','retractedAt','retractReason']){
       if(statusRow[field]!==undefined)merged[field]=statusRow[field];else delete merged[field]
     }
     const detachedAt=Math.max(Number(old.anchorDetachedAtMs)||0,Number(r.anchorDetachedAtMs)||0)
@@ -3587,29 +3670,34 @@ export function assessLatentExport(raw){
 export const MEMORY_TOOLS=[
  {name:'memory_session_start',description:'换窗召回全量：未回便条、未解决清单、上次线索、最近记录（封顶展开，余量明示）。开场先看。',parameters:{type:'object',properties:{},additionalProperties:false}},
  {name:'memory_search',description:'检索自己的记忆（默认 source=memory；问现在只返当前，问以前带 history=true）。命中带 anchor，anchor=null 表示没有原话定位。需要查普通聊天原话时用 source=chat + query（支持时间与数字检索）；按原话锚点翻阅用 source=chat + conversationId + messageId，长原话用返回的 nextOffset 续读。找不到/不可见如实说，不冒称读到了。',parameters:{type:'object',properties:{query:{type:'string'},history:{type:'boolean'},source:{type:'string',enum:['memory','chat']},conversationId:{type:'string'},messageId:{type:'string'},offset:{type:'number'},limit:{type:'number'}},additionalProperties:false}},
- {name:'memory_append',description:'你判断值得记时自己写回：正文+当下状态。不要记评语。系统自动挂本轮原话锚点，不用你传。回便条时带 noteId，text 写回话。想提议改称呼带 proposeCallName：只是提议，用户在记忆面板确认才改，确认前仍用旧称呼，不要自己改口锁定。',parameters:{type:'object',properties:{text:{type:'string'},currentState:{type:'string'},level:{type:'string',enum:['L1','L2','L3']},noteId:{type:'string'},proposeCallName:{type:'string'}},required:['text'],additionalProperties:false}},
+ {name:'memory_append',description:'你判断值得记时自己写回：正文+当下状态。不要记评语。系统自动挂本轮原话锚点，不用你传。回便条时带 noteId，text 写回话。',parameters:{type:'object',properties:{text:{type:'string'},currentState:{type:'string'},level:{type:'string',enum:['L1','L2','L3']},noteId:{type:'string'}},required:['text'],additionalProperties:false}},
  {name:'memory_supersede',description:'事实变了：新记录取代旧的，留变迁链。系统自动挂本轮原话锚点。',parameters:{type:'object',properties:{id:{type:'string'},text:{type:'string'},currentState:{type:'string'},reason:{type:'string'}},required:['id','text'],additionalProperties:false}},
  {name:'memory_correct',description:'记错了：给 text 更正，只给 reason 撤回。系统自动挂本轮原话锚点。',parameters:{type:'object',properties:{id:{type:'string'},text:{type:'string'},reason:{type:'string'}},required:['id'],additionalProperties:false}},
  {name:'memory_cleanup',description:'清理：默认进回收站；destroy=true 永久销毁且永不复活（需用户确认）。',parameters:{type:'object',properties:{id:{type:'string'},destroy:{type:'boolean'}},required:['id'],additionalProperties:false}},
  {name:'memory_unresolved',description:'未解决清单你自己记自己划：action=add/close/list。悬着没完的事记，完了划。私密事项带 level=L3。',parameters:{type:'object',properties:{action:{type:'string',enum:['add','close','list']},text:{type:'string'},id:{type:'string'},level:{type:'string',enum:['L1','L2','L3']}},required:['action'],additionalProperties:false}},
- {name:'memory_thread_close',description:'会话收尾：记下聊到哪、什么状态，下次开场带回。私密线索带 level=L3。想提议改称呼带 proposeCallName：只是提议，用户确认才改。',parameters:{type:'object',properties:{text:{type:'string'},level:{type:'string',enum:['L1','L2','L3']},proposeCallName:{type:'string'}},required:['text'],additionalProperties:false}},
+ {name:'memory_thread_close',description:'会话收尾：记下聊到哪、什么状态，下次开场带回。私密线索带 level=L3。',parameters:{type:'object',properties:{text:{type:'string'},level:{type:'string',enum:['L1','L2','L3']}},required:['text'],additionalProperties:false}},
 ]
 // ctx: {by,allowL3,destroyConfirmed,anchor:{conversationId,messageId},
 // identityCard}。anchor 由执行上下文注入（本轮会话+用户原话），模型
 // 传的 anchor 一律不认；取不到时记录 anchor=null 且结果如实标注。
-// proposeCallName 只生成提议进身份卡 proposals，调用方负责落卡；
-// 未传 identityCard 时提议无处落，结果如实报 proposalSaved=false。
+// 旧称呼提议已退役；兼容旧请求但不修改旧身份资料。
 export function runMemoryTool(state,name,args={},ctx={}){
   const allowL3=ctx.allowL3===true // 默认不带 L3，只有明确私密回合才传 true
   const anchor=normalizeAnchor(ctx.anchor)
-  const propose=()=>{
-    const value=str(args.proposeCallName);if(!value)return{fields:{}}
-    if(!ctx.identityCard)return{fields:{proposalSaved:false,proposalNote:'本轮没有身份卡上下文，提议未保存'}}
-    const r=proposeIdentity(ctx.identityCard,'callName',value,{by:ctx.by})
-    return{identityCard:r.card,fields:{proposal:r.proposal,proposalSaved:!!r.proposal,
-      ...(r.rejected?{proposalRejected:r.rejected}:{}),
-      proposalNote:r.proposal?'已提议，用户在记忆面板确认后才改称呼；确认前仍用旧称呼':'提议未生成（与现称呼相同或已被禁用）'}}
+  // 读权限与写入密级独立：合法私密回合的产物强制 L3，不能靠模型自己填。
+  const protectedWrite=ctx.privateTurn===true||allowL3
+  const denied=()=>({state:normalizeMemoryState(state),result:{saved:false,error:'记忆不存在或本轮不可操作'}})
+  if(!allowL3&&['memory_supersede','memory_correct','memory_cleanup','memory_append','memory_unresolved'].includes(name)){
+    const source=normalizeMemoryState(state)
+    const record=source.records.find(r=>r.id===args.id)
+    if(record?.level==='L3'&&['memory_supersede','memory_correct','memory_cleanup'].includes(name))return denied()
+    if(name==='memory_append'&&args.noteId&&source.notes.some(n=>n.id===args.noteId&&n.level==='L3'))return denied()
+    if(name==='memory_unresolved'&&source.unresolved.some(u=>u.level==='L3'&&
+      (args.action==='close'&&(u.id===args.id||u.text===str(args.text))||args.action==='add'&&u.status==='open'&&u.text===stripPrivateMarkersInText(str(args.text)))))return denied()
   }
+  // Older cached model schemas may still supply this retired argument. Do not
+  // mutate archived identity data; normal memory writes remain available.
+  const retiredProposal = str(args.proposeCallName)?{proposalSaved:false,proposalNote:'称呼提议功能已停用'}:{}
   switch(name){
     case 'memory_session_start':return{state:normalizeMemoryState(state),result:sessionStartContext(state,{allowL3})}
     case 'memory_search':{
@@ -3619,17 +3707,18 @@ export function runMemoryTool(state,name,args={},ctx={}){
         return{state:s,result:{ok:false,error:'查询记忆需提供 query；查普通原话用 source=chat'}}
       return{state:s,result:rankRecords(s,[args.query],{includeHistory:!!args.history,allowL3,vectorScores:ctx.vectorScores})[0]}
     }
-    case 'memory_append':{const p=propose();let st=state
-      if(args.noteId){const r=replyNote(st,args.noteId,{reply:args.text,applied:true});return{state:r.state,...(p.identityCard?{identityCard:p.identityCard}:{}),result:{saved:!!r.note,noteReplied:!!r.note,...p.fields}}}
+    case 'memory_append':{let st=state
+      if(args.noteId){const r=replyNote(st,args.noteId,{reply:args.text,applied:true,...(protectedWrite?{level:'L3'}:{})});return{state:r.state,result:{saved:!!r.note,noteReplied:!!r.note,...retiredProposal}}}
       const {proposeCallName:_drop,anchor:_modelAnchor,...rest}=args
-      const r=appendRecord(st,{...rest,by:ctx.by,anchor})
-      return{state:r.state,...(p.identityCard?{identityCard:p.identityCard}:{}),result:r.record?{id:r.record.id,saved:true,deduped:!!r.deduped,anchor:r.record.anchor||null,...(r.record.anchor?{}:{anchorNote:'本轮取不到原话锚点，这条没有锚点'}),...p.fields}:{saved:false,rejected:r.rejected,...p.fields}}}
-    case 'memory_supersede':{const r=supersedeRecord(state,args.id,{...args,anchor});return{state:r.state,result:r.record?{id:r.record.id,saved:true,anchor:r.record.anchor||null}:{saved:false,rejected:r.rejected}}}
-    case 'memory_correct':{const r=correctRecord(state,args.id,{...args,anchor});return{state:r.state,result:{saved:!!r.record,anchor:r.record?.anchor||null}}}
+      const r=appendRecord(st,{...rest,by:ctx.by,anchor,...(protectedWrite?{level:'L3'}:{})})
+      if(r.deduped&&r.record?.level==='L3'&&!allowL3&&normalizeMemoryState(state).records.some(old=>old.id===r.record.id&&old.level==='L3'))return denied()
+      return{state:r.state,result:r.record?{id:r.record.id,saved:true,deduped:!!r.deduped,anchor:r.record.anchor||null,...(r.record.anchor?{}:{anchorNote:'本轮取不到原话锚点，这条没有锚点'}),...retiredProposal}:{saved:false,rejected:r.rejected,...retiredProposal}}}
+    case 'memory_supersede':{const r=supersedeRecord(state,args.id,{...args,anchor,...(protectedWrite?{level:'L3'}:{})});return{state:r.state,result:r.record?{id:r.record.id,saved:!r.unchanged,unchanged:!!r.unchanged,anchor:r.record.anchor||null}:{saved:false,rejected:r.rejected}}}
+    case 'memory_correct':{const r=correctRecord(state,args.id,{...args,anchor,...(protectedWrite?{level:'L3'}:{})});return{state:r.state,result:{saved:!!r.record&&!r.unchanged,unchanged:!!r.unchanged,anchor:r.record?.anchor||null}}}
     case 'memory_cleanup':{if(args.destroy&&!ctx.destroyConfirmed)return{state:normalizeMemoryState(state),result:{saved:false,needsConfirmation:true}}
       const r=cleanupRecord(state,args.id,{destroy:!!args.destroy});return{state:r.state,result:{saved:!!r.removed,destroyed:!!r.destroyed}}}
-    case 'memory_unresolved':{const r=unresolvedOp(state,{...args,by:ctx.by});const items=r.items?r.items.filter(u=>allowL3||u.level!=='L3'):null;return{state:r.state,result:items||r.item}}
-    case 'memory_thread_close':{const p=propose();const r=threadClose(state,args);return{state:r.state,...(p.identityCard?{identityCard:p.identityCard}:{}),result:{id:r.thread.id,saved:true,...p.fields}}}
+    case 'memory_unresolved':{const r=unresolvedOp(state,{...args,by:ctx.by,...(protectedWrite?{level:'L3'}:{})});const items=r.items?r.items.filter(u=>allowL3||u.level!=='L3'):null;return{state:r.state,result:items||(r.item?.level==='L3'&&!allowL3?{saved:!!r.item}:r.item)}}
+    case 'memory_thread_close':{const r=threadClose(state,{...args,...(protectedWrite?{level:'L3'}:{})});return{state:r.state,result:{id:r.thread.id,saved:true,...retiredProposal}}}
     default:throw new Error('未知记忆工具 '+name)
   }
 }

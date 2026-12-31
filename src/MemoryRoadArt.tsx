@@ -6,6 +6,7 @@ import autumnArt from './assets/memory-road/autumn.webp'
 import winterArt from './assets/memory-road/winter.webp'
 type Scene=ReturnType<typeof corridorSceneFor>
 const ART={spring:springArt,summer:summerArt,autumn:autumnArt,winter:winterArt}
+export const ROAD_TRAVEL_MS=650
 // All four plates share this road coordinate system. The landscape, path and
 // movable car are cropped together by the SVG viewport, including on tall screens.
 const ROAD='M 277 632 C 280 585 232 558 190 528 C 143 491 159 472 218 447 S 329 414 309 395 S 151 360 196 344 Q 220 333 255 329'
@@ -50,7 +51,7 @@ export const MemoryRoadArt=memo(function MemoryRoadArt({scene,progress,maxCarY,s
    let frame=0
    const start=performance.now()
    const animate=(t:number)=>{
-     const fraction=Math.min(1,(t-start)/650),eased=fraction*fraction*(3-2*fraction)
+     const fraction=Math.min(1,(t-start)/ROAD_TRAVEL_MS),eased=fraction*fraction*(3-2*fraction)
      paint(from+(goal-from)*eased)
      if(fraction<1)frame=requestAnimationFrame(animate)
    }

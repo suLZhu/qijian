@@ -27,9 +27,9 @@ export const PACK_BUBBLE_STYLES: string[]
 export function normalizeThemePack(input: unknown): ThemePack
 export function parseThemePack(text: string): ThemePack
 export function loadThemePacks(storage?: Storage): ThemePack[]
-export function saveThemePacks(list: ThemePack[], storage?: Storage): ThemePack[]
-export function upsertThemePack(pack: ThemePack, storage?: Storage): ThemePack[]
-export function removeThemePack(id: string, storage?: Storage): ThemePack[]
+export function saveThemePacks(list: ThemePack[], storage: Storage): ThemePack[]
+export function upsertThemePack(pack: ThemePack, storage: Storage): ThemePack[]
+export function removeThemePack(id: string, storage: Storage): ThemePack[]
 export function getActivePackId(storage?: Storage): string
 export function retireBuiltInThemeSelection(storage?: Storage): boolean
 export function setActivePack(id: string, storage?: Storage): void
@@ -47,3 +47,7 @@ export const SETTINGS_THEME_TAB_PAPER_SLOTS: Readonly<Record<string, string>>
 export const SETTINGS_THEME_PAPER_SLOTS: Readonly<Record<string, string>>
 export const DESIGN_TOKEN_KEYS: string[]
 export const PACK_VAR_NAMES: string[]
+
+export function hydrateThemePacks():Promise<ThemePack[]>
+export function upsertThemePackDurable(pack:ThemePack):Promise<ThemePack[]>
+export function removeThemePackDurable(id:string):Promise<ThemePack[]>

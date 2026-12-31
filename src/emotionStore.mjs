@@ -29,9 +29,8 @@ export async function saveTurnEmotion(input, db) {
   const scope = memoryScope(assistantId,partition)
   const key = [...scope,id]
   return new Promise((resolve,reject)=>{
-    const tx = db.transaction(['emotionStates','items','memoryControls'],'readwrite')
+    const tx = db.transaction(['emotionStates','memoryControls'],'readwrite')
     const store = tx.objectStore('emotionStates')
-    const items = tx.objectStore('items')
     let saved = false
     const policy = tx.objectStore('memoryControls').get([...scope,'source:'+sessionId])
     policy.onsuccess = () => {
@@ -40,12 +39,6 @@ export async function saveTurnEmotion(input, db) {
       read.onsuccess = () => {
         if (read.result?.turnOrder >= turnOrder || (input.isCurrent && !input.isCurrent())) return
         store.put({...Object.fromEntries(MEMORY_SCOPE.map((name,index)=>[name,scope[index]])),id,sessionId,assistantMessageId,turnOrder,state})
-        const related = items.index('scope').getAll(scope)
-        related.onsuccess = () => {
-          for (const item of related.result) {
-            if (item.emotionTurnId === id && !item.deletedAt) items.put({...item,emotion:state})
-          }
-        }
         saved = true
       }
     }

@@ -122,7 +122,7 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
     {editor?<form className="aggregate-editor" aria-label="编辑聚合线路" onSubmit={event=>{event.preventDefault();submit()}}>
       <label className="aggregate-name"><span>线路名称</span><input value={editor.name} maxLength={60}
         onChange={event=>setEditor({...editor,name:event.target.value,error:''})} placeholder="例如：常用线路"/></label>
-      {legacy?<p className="aggregate-note">原线路的模型映射保留不变；下面仍可改每个节点的启用、Key 和冷却。</p>:<>
+      {legacy?<p className="aggregate-note">已保留原模型映射。</p>:<>
         <div className="aggregate-head">
           <b>勾选模型 <small>{editor.members.length} / {MAX_AGGREGATE_NODES}</small></b>
           <button data-icon-action="" type="button" className="aggregate-icon" aria-label={searchOpen?'收起搜索':'搜索模型'} aria-expanded={searchOpen}
@@ -149,12 +149,12 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
             })}
           </section>)}
         </div>
-        {!!visible.length&&<small className="aggregate-note">按勾选顺序尝试，线路不可用就直接换下一条。</small>}
+        {!!visible.length&&<small className="aggregate-note">按勾选顺序尝试。</small>}
       </>}
 
       <div className="aggregate-node-controls">
         <b>节点设置</b>
-        {editor.members.length===0?<p className="aggregate-note">勾选模型后，这里可以单独停用某个节点、指定用哪把 Key。</p>:
+        {editor.members.length===0?<p className="aggregate-note">请先勾选模型。</p>:
           editor.members.map((member,index)=>{
             const vendor=vendors.find(v=>v.id===member.vendorId)
             return <div className="aggregate-node-row" key={memberKey(member)+index}>
@@ -168,7 +168,7 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
         <label className="aggregate-name"><span>失败冷却（分钟，0.25–30）</span>
           <input type="number" min={0.25} max={30} step="any" value={editor.cooldownMin}
             onChange={e=>setEditor({...editor,cooldownMin:Number(e.target.value)})}/></label>
-        <p className="aggregate-note">一家失败先换它自己的下一把 Key，全换完才换下一家；模型在思考时不算故障、不冷却。</p>
+        <p className="aggregate-note">失败先换 Key，再换线路。</p>
       </div>
       {editor.error&&<p className="aggregate-error" role="alert">{editor.error}</p>}
       <div className="aggregate-foot">

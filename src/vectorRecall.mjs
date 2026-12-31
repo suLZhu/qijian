@@ -10,7 +10,7 @@ import { readStoredJsonGuarded } from './corruptBackup.mjs'
 // - 断网/无 Key/请求失败一律降级纯关键词（historyPreflight 原样保留为关键词路）。
 // - 隐私与现行一致：私聊群聊相通；L3_intimate、已删/销毁、nonFactual、
 //   workflowFolded、含密钥类敏感文本不进向量库；删除后增量同步即清行。
-import { historyPreflight, historyTokens, parseRecallTimeRange } from './historyIndex.mjs'
+import { historyPreflight, historyTokens, parseRecallTimeRange, historyEvidenceAllowed } from './historyIndex.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { canExternalizeText, containsSensitiveExternal } from './sensitiveText.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
@@ -288,7 +288,7 @@ export function messageVectorItems({ person, conversations, allow = () => true, 
   for (const conv of Array.isArray(conversations) ? conversations : []) {
     if (!conv?.id || !Array.isArray(conv.messages) || isPrivateMemory(conv)) continue
     for (const msg of conv.messages) {
-      if (!msg?.id || !['user', 'assistant'].includes(msg.role) || msg.nonFactual || msg.workflowFolded) continue
+      if (!msg?.id || !['user', 'assistant'].includes(msg.role) || !historyEvidenceAllowed(msg)) continue
       const content = typeof msg.content === 'string' ? msg.content.trim() : ''
       if (content.length < 4 || isPrivateMemory(msg) || !allow(conv, msg) || !canVectorizeQuery(content)) continue
       items.push({
@@ -363,15 +363,21 @@ export function sharedVectorIndexer(target, store = vectorStore(), onUsage) {
 // 候选轮换清空、反复重嵌入。desired 为空且已有行时拒绝清池
 // （多半是数据没加载完，不是真删光），除非 allowEmpty 明示。
 const vectorHashCache = new Map()
-export async function syncVectorIndex({ person, desired, kinds, store = vectorStore(), indexer, maxEnqueue = 1024, authoritative = false, allowEmpty = false, preserveStale = () => false }) {
+export async function syncVectorIndex({ person, desired, kinds, store = vectorStore(), indexer, maxEnqueue = 1024, authoritative = false, allowEmpty = false, preserveStale = () => false, includeRows = false }) {
   const scope = new Set(kinds || [...new Set(desired.map(item => item.kind))])
   const existing = await store.getAll(person)
   const byKey = new Map(existing.map(row => [row.key, row]))
   const wanted = new Map(desired.map(item => [item.key, item]))
   const scopedExisting = existing.filter(row => scope.has(row.kind))
+  // 哈希缓存只是热区优化，不保留聊天全史正文；归档/删除后不再占内存。
+  if(authoritative){
+    const prefixes=[...scope].map(kind=>person+'|'+kind+'|')
+    for(const key of vectorHashCache.keys())if(prefixes.some(prefix=>key.startsWith(prefix))&&!wanted.has(key))vectorHashCache.delete(key)
+  }
   const prune = authoritative && (desired.length > 0 || allowEmpty || !scopedExisting.length)
   const stale = prune ? scopedExisting.filter(row => !wanted.has(row.key) && !preserveStale(row)).map(row => row.key) : []
   if (stale.length) await store.deleteKeys(stale)
+  const staleKeys=includeRows?new Set(stale):null
   const changed = desired.filter(item => {
     const row = byKey.get(item.key)
     if (!row || row.model !== item.model) return true
@@ -382,7 +388,7 @@ export async function syncVectorIndex({ person, desired, kinds, store = vectorSt
     return row.hash !== hash
   }).sort((a, b) => String(b.at).localeCompare(String(a.at)))
   const queued = indexer ? indexer.enqueue(changed.slice(0, maxEnqueue)) : 0
-  return { desired: desired.length, existing: existing.length, stale: stale.length, pruned: prune, changed: changed.length, queued, remaining: Math.max(0, changed.length - queued) }
+  return { desired: desired.length, existing: existing.length, stale: stale.length, pruned: prune, changed: changed.length, queued, remaining: Math.max(0, changed.length - queued), ...(includeRows?{rows:existing.filter(row=>!staleKeys.has(row.key))}:{}) }
 }
 
 // ── 语义检索（余弦；同义扩展靠向量本身，不再堆同义词表） ──
@@ -413,7 +419,7 @@ export async function runHistoryPreRetrieval({
   // 原文替代；今天/最近等当下词不硬锁（P1-12，见 parseRecallTimeRange）。
   const range = parseRecallTimeRange(query, now, timeZone)
   const inRange = at => { if (!range) return true; const t = Date.parse(at || ''); return Number.isFinite(t) && t >= range.from && t < range.to }
-  const semantic = semanticHits(messageRows, queryVector, { kind: 'message', limit: 8, model: model || undefined })
+  const semantic = semanticHits(range?messageRows.filter(row=>inRange(row.at)):messageRows, queryVector, { kind: 'message', limit: 8, excludeIds, model: model || undefined })
   const prepared = index?.prepare
     ? await index.prepare(query,recent,{now,excludeIds,timeZone},semantic.map(({row})=>({sessionId:row.sessionId,refId:row.refId})))
     : null

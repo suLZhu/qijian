@@ -3,7 +3,7 @@ import {launcherVariantForTheme} from './themeLauncher.mjs'
 import {UiRange} from './UiRange'
 import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_THEME, type ThemePrefs } from './theme'
-import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThemePack, setActivePack, upsertThemePack, applyPackVars, type ThemePack } from './themePack.mjs'
+import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThemePackDurable, setActivePack, upsertThemePackDurable, hydrateThemePacks, applyPackVars, type ThemePack } from './themePack.mjs'
 import './ThemeSettings.css'
 import {legacyExportedPack,FLOWER_THEME} from './builtinThemes'
 import { IconTrash } from './icons'
@@ -20,6 +20,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
   useEffect(()=>{
     const on=()=>{setActiveId(getActivePackId());setPacks(loadThemePacks())}
     window.addEventListener('aihome:theme-pack',on)
+    void hydrateThemePacks().then(on).catch(e=>setError(e?.message||'主题包读取失败，旧包未覆盖。'))
     return ()=>window.removeEventListener('aihome:theme-pack',on)
   },[])
 
@@ -51,7 +52,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
     try {
       const pack = /\.zip$/i.test(file.name) ? await packFromZip(await file.arrayBuffer()) : parseThemePack(await file.text())
       if(pack.id==='flower-notes'||pack.name===FLOWER_THEME.name)throw new Error('花笺是内置主题，请使用新名字。')
-      const next = upsertThemePack(pack)
+      const next = await upsertThemePackDurable(pack)
       setPacks(next)
       if(!applyPack(pack))return
       setNotice(ENABLE_THEME_SKINS?`已导入并应用「${pack.name}」`:`已导入并暂存「${pack.name}」，皮肤层恢复后生效`)
@@ -65,9 +66,11 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
   const removePack = async (id: string) => {
     const pack = packs.find(item => item.id === id)
     if (!pack || !(await confirmDialog({ title:'删除美化包', message:'删除「'+pack.name+'」？'+(activeId===id?'当前正在使用，删除后将切回花笺。':''), confirmLabel:'删除', danger:true }))) return
-    const next = removeThemePack(id)
-    setPacks(next)
-    if (activeId === id) applyPack(null)
+    try{
+      const next = await removeThemePackDurable(id)
+      setPacks(next)
+      if (activeId === id) applyPack(null)
+    }catch(e:any){setError(e?.message||'删除主题失败。')}
   }
 
   return <section className="theme-settings" aria-label="全局外观设置">
@@ -101,7 +104,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
 
     <div className="theme-fontctl">
       <UiRange label="全 app 字号" min={80} max={160} step={5} value={value.scale} onChange={scale=>update({scale})} unit="%"/>
-      <div className="theme-fontctl-foot"><button type="button" className="qj-action" onClick={() => update({ scale: 100 })}>跟随系统</button><small>100% = 系统字号；管整个 app 的文字，聊天正文另在「聊天展示」调聊天字号</small></div>
+      <div className="theme-fontctl-foot"><button type="button" className="qj-action" onClick={() => update({ scale: 100 })}>跟随系统</button><small>100% = 系统字号；聊天字号另调。</small></div>
     </div>
 
     <button type="button" className="theme-reset qj-btn-secondary qj-broken-box" onClick={() => applyPack(null,true)}>恢复默认外观</button>

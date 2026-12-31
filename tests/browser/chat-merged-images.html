@@ -1,0 +1,57 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import '/src/App.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
+import {handleBack} from '/src/backStack.mjs'
+const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],wait=ms=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,msg)=>{for(let i=0;i<250;i++){const v=fn();if(v)return v;await wait(40)}throw Error(msg)}
+const check=(v,m)=>{if(!v)throw Error(m)}
+function image(width,height,index){const c=document.createElement('canvas');c.width=width;c.height=height;const ctx=c.getContext('2d');ctx.fillStyle='#f4eee4';ctx.fillRect(0,0,width,height);ctx.fillStyle=['#b4889e','#86a3b1','#c2ac76','#92ac91'][index%4];ctx.fillRect(4,4,width-8,Math.max(12,height/8));for(let y=height*.22;y<height*.9;y+=height*.115){ctx.fillStyle='#dacfc2';ctx.fillRect(width*.08,y,width*.8,height*.045)}ctx.fillStyle='#442d23';ctx.font=Math.max(10,width/8)+'px sans-serif';ctx.fillText(String(index+1),width*.14,height*.15);return c.toDataURL('image/png')}
+const dimensions={portrait:[400,1000],landscape:[640,240],square:[300,300]}
+const messages=Object.entries(dimensions).map(([name,[w,h]],i)=>({id:name,role:i===1?'assistant':'user',content:'',imageBatchId:'batch-'+name,attachments:Array.from({length:name==='portrait'?8:4},(_,j)=>({name:name+'-'+(j+1),type:'image/png',dataUrl:image(w,h,j),preview:image(w/2,h/2,j)}))}))
+const root=createRoot(q('#app'))
+try{
+ root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'晏未晞'}],person:'a',conversations:{a:[{id:'chat',title:'叠图',messages}]},activeIds:{a:'chat'},appearanceStyle:themeStyle(DEFAULT_THEME)}))
+ ;(await until(()=>q('.qj-home-chat-entry'),'home missing')).click()
+ await until(()=>all('.qj-merged-images.is-stack').length===3,'three stack groups missing')
+ for(const [name,[w,h]] of Object.entries(dimensions)){
+  const row=q('[data-message-id="'+name+'"]'),stack=row.querySelector('.qj-merged-images'),img=stack.querySelector('img')
+  stack.scrollIntoView({block:'center'});await until(()=>img.naturalWidth===w/2,'thumbnail not loaded '+name);await wait(80)
+  const cover=img.getBoundingClientRect(),box=stack.getBoundingClientRect()
+  check(Math.abs(cover.width/cover.height-w/h)<.025,'cover ratio distorted '+name+': '+cover.width+'/'+cover.height)
+  check(box.width-cover.width<19&&box.height-cover.height<19,'big blank frame '+name+': '+box.width+'/'+cover.width)
+  check(cover.height<=Math.min(innerHeight*.4,288)+1,'cover too tall')
+  check(box.left>=0&&box.right<=innerWidth+1&&q('.qj-chat-scroll').scrollWidth<=q('.qj-chat-scroll').clientWidth+1,'horizontal overflow '+name)
+  check(stack.querySelectorAll('img').length===1&&!stack.querySelector('button')&&stack.querySelector('.qj-merged-count').textContent===(name==='portrait'?'8张':'4张'),'wrong stack layers/obscuring expand button')
+ }
+ const row=q('[data-message-id="portrait"]')
+ let stack=row.querySelector('.qj-merged-images');stack.scrollIntoView({block:'center'})
+ // Simulated real hold mouse gestures: the existing outer message detector
+ // must win, so releasing a long press does not unexpectedly expand the stack.
+ const front=stack.querySelector('img'),r=front.getBoundingClientRect(),args={bubbles:true,button:0,clientX:r.left+r.width/2,clientY:r.top+r.height/2}
+ front.dispatchEvent(new PointerEvent('pointerdown',args));await wait(570);front.dispatchEvent(new PointerEvent('pointerup',args));front.dispatchEvent(new MouseEvent('click',{...args,detail:1}))
+ check(row.querySelector('.qj-merged-images.is-stack')&&row.querySelector('[aria-label="消息操作"]'),'long press opened stack or lost original message actions')
+ // Ordinary click anywhere on stack expands (not an image preview).
+ front.dispatchEvent(new PointerEvent('pointerdown',args));front.dispatchEvent(new PointerEvent('pointerup',args));front.dispatchEvent(new MouseEvent('click',{...args,detail:1}))
+ await until(()=>row.querySelector('.qj-merged-grid'),'whole stack tap did not expand')
+ check(!q('.qj-chat-photo-view'),'stack tap opened preview instead of grid')
+ const photos=all('[data-message-id="portrait"] .qj-merged-grid img')
+ check(photos.length===8&&photos.map(e=>e.getAttribute('alt')).join('|')===Array.from({length:8},(_,i)=>'portrait-'+(i+1)).join('|'),'photo order or count changed')
+ // Show original #3, then swipe-like button movement to #4 and #5.
+ photos[2].click();const viewer=await until(()=>q('.qj-chat-photo-view'),'third photo did not open')
+ await until(()=>viewer.querySelector('img')?.naturalWidth===400,'preview used thumbnail instead of original')
+ check(viewer.querySelector('.qj-chat-photo-count').textContent==='3 / 8','gallery index wrong')
+ viewer.querySelector('[aria-label="下一张"]').click();await until(()=>viewer.querySelector('.qj-chat-photo-count').textContent==='4 / 8','next photo failed')
+ viewer.querySelector('[aria-label="下一张"]').click();await until(()=>viewer.querySelector('.qj-chat-photo-count').textContent==='5 / 8','next photo failed')
+ check(handleBack(),'back did not close full preview');await until(()=>!q('.qj-chat-photo-view'),'preview not closed')
+ row.querySelector('.qj-merged-toggle').click();await until(()=>row.querySelector('.qj-merged-images.is-stack'),'collapse missing')
+ // Keyboard activation of the whole stack; normal photo long press remains on expanded images.
+ stack=row.querySelector('.qj-merged-images');stack.focus();stack.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Enter'}));await until(()=>row.querySelector('.qj-merged-grid'),'keyboard expand missing')
+ row.querySelector('.qj-merged-toggle').click();await until(()=>row.querySelector('.qj-merged-images.is-stack'),'keyboard collapse missing')
+ row.scrollIntoView({block:'center'});await wait(100)
+ q('#result').textContent='PASS';document.body.dataset.ready='yes'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

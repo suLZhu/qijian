@@ -4,7 +4,6 @@ import { migrateLegacyRoutes, normalizeRouteState, AGGREGATE_CHAIN_TARGET, MAX_A
 import { buildAggregatePlan, aggregateUnavailableText, routeRequestParams } from '../src/modelRoutes.mjs'
 import { chatModelBlockReason, reconcileVendorProfiles, vendorModelUsable } from '../src/vendors.mjs'
 import { legacyFallbackNotice, resolveModelConfig } from '../src/resourceBindings.mjs'
-import { resolveAuxiliarySlot, auxiliaryVendorBlockReason } from '../src/auxiliaryModel.mjs'
 import { runRouteChat } from '../src/chatRouteRunner.mjs'
 import { observeRouteTrace, readRouteHealth } from '../src/routeHealth.mjs'
 import { speechModelBlockReason, hasConfiguredSpeech, synthesizeConfiguredSpeech, saveAssistantSpeechSettings } from '../src/speechProtocol.mjs'
@@ -147,19 +146,6 @@ test('P1-4 聚合模型被删与取消勾选同口径真拦；语音查隐藏/�
     /已隐藏/)
 })
 
-test('P1-5 辅助槽位没Key没地址解析即回退并给原因', () => {
-  const noKey = vendor({ keys: [] })
-  assert.match(auxiliaryVendorBlockReason(noKey), /没填 API Key/)
-  const check = resolveAuxiliarySlot({ vendorId: 'v1', model: 'm1' }, [noKey])
-  assert.equal(check.fallback, true)
-  assert.match(check.reason, /没填 API Key/)
-  const noAddr = vendor({ endpoint: '' })
-  assert.match(resolveAuxiliarySlot({ vendorId: 'v1', model: 'm1' }, [noAddr]).reason, /API 地址/)
-  assert.equal(resolveAuxiliarySlot({ vendorId: 'v1', model: 'm1' }, [vendor({ usage: 'function' })]).fallback, false,
-    '功能专用有 Key 有地址可用')
-  assert.match(resolveAuxiliarySlot({ vendorId: 'v1', model: 'gone' }, [vendor()]).reason, /已被删除/)
-})
-
 const sseResponse = (chunks) => new Response(new ReadableStream({
   start(controller) {
     const enc = new TextEncoder()
@@ -265,7 +251,7 @@ test('P1-7 引用数全、删空聚合不悬空、本地引用清理保留其余
     local: readLocalModelReferences(storage, ['yan']),
   }
   const deleteRefs = vendorReferenceList(input, 'delete').join('；')
-  for (const word of ['聊天绑定', '默认模型', '聚合线路节点', '后台便宜模型', '听觉', '语音', '生图'])
+  for (const word of ['聊天绑定', '默认模型', '聚合线路节点', '听觉', '语音', '生图'])
     assert.match(deleteRefs, new RegExp(word), '删供应商数到 ' + word)
   const fnRefs = vendorReferenceList(input, 'function').join('；')
   assert.match(fnRefs, /聊天绑定/)
@@ -275,7 +261,7 @@ test('P1-7 引用数全、删空聚合不悬空、本地引用清理保留其余
   const modelRefs = modelReferenceList(input, 'v1', 'm1').join('；')
   assert.match(modelRefs, /正在用这个模型聊天/)
   assert.match(modelRefs, /默认模型就是它/)
-  assert.match(modelRefs, /后台便宜模型/)
+  assert.doesNotMatch(modelRefs, /后台便宜模型/)
   // 聚合删空：整组移除、选中助手解除
   const state = normalizeRouteState({
     aggregates: [aggGroup(1)], aggregate: { yan: 'g1' },
@@ -294,7 +280,7 @@ test('P1-7 引用数全、删空聚合不悬空、本地引用清理保留其余
   assert.equal(speech.voice, 'nova', '音色保留不整份删')
   const hearing = JSON.parse(storage.getItem('ai-home.hearing.yan'))
   assert.equal(hearing.language, 'zh', '听觉其余设置保留')
-  assert.equal(storage.getItem('ai-home.auxiliaryModel.yan'), null, '后台槽位清掉')
+  assert.ok(storage.getItem('ai-home.auxiliaryModel.yan'), '退役配置原样保留但不再引用')
   const image = JSON.parse(storage.getItem('ai-home.media.image.yan'))
   assert.equal(image.aggregateId, '', '生图聚合引用清掉')
 })

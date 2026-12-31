@@ -1,3 +1,4 @@
+import {loadThemePacks} from './themePack.mjs'
 // 瘦身备份白名单与媒体引用（2026-12-27 备份存储块，顾惟按推荐拍板）：
 // 新备份只备聊天文字+记忆（每日文字、每周完整），图片/语音进
 // Download/栖间/图片/ 去重池，包里只留引用。模型/世界书/MCP/主题
@@ -585,6 +586,7 @@ export function mergeSettingsSmallValue(key, currentRaw, incomingRaw) {
 // 主题包写路径）；appLockPinSet 只记设过没有。
 export function countImportedThemePacks(storage) {
   try {
+    if(storage===globalThis.localStorage)return loadThemePacks(storage).length
     const raw = storage?.getItem('ai-home.themePacks')
     if (typeof raw !== 'string' || !raw) return 0
     const list = JSON.parse(raw)

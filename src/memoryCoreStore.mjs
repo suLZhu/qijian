@@ -8,6 +8,8 @@ import { centralSet, centralRemove, centralAssertNoLeftover } from './centralWri
 import { readVectorConfig, writeVectorConfig, vectorConfigKey, validVectorConfigShape } from './vectorRecall.mjs'
 import { preserveCorruptRawDetailed } from './corruptBackup.mjs'
 import { recordUserNotice } from './safeMode.mjs'
+import { hasPrivateMemoryAnchor } from './memoryPrivacy.mjs'
+import { hasFrozenPrivateSource } from './largeChatStore.mjs'
 
 export const IDENTITY_KEY = 'ai-home.identityCard'
 export const IDENTITY_MIGRATED_KEY = 'ai-home.identityMigrated'
@@ -34,7 +36,7 @@ export function validIdentityShape(value) {
 
 const cache = new Map() // key -> {raw, value}
 const corruptNoted = new Set()
-function readGuarded(storage, key, validate, normalize) {
+function readGuarded(storage, key, validate, normalize, retireCandidates=false) {
   const store = storageOf(storage)
   let raw = null
   try { raw = store?.getItem(key) } catch { raw = null }
@@ -57,6 +59,10 @@ function readGuarded(storage, key, validate, normalize) {
     return empty
   }
   const value = normalize(parsed)
+  if(retireCandidates&&parsed.records?.some(row=>row?.state==='candidate'||row?.state==='pending')){
+    try{writeGuarded(store,key,value,validate);return value}
+    catch(error){recordUserNotice('旧候选记忆已按新规则读取，但落盘未完成，原数据不会被主动清除：'+String(error?.message||error),'记忆存储')}
+  }
   cache.set(key, { raw, value })
   return value
 }
@@ -97,7 +103,31 @@ export function saveIdentityCard(card, storage) {
   writeGuarded(storage, IDENTITY_KEY, value, validIdentityShape)
   return value
 }
-export const readCoreState = (person, storage) => readGuarded(storage, coreKey(person), validCoreShape, normalizeMemoryState)
+export const readCoreState = (person, storage) => readGuarded(storage, coreKey(person), validCoreShape, normalizeMemoryState,true)
+// 修复早先未显式标 L3 的真实私密来源记忆。热区用现有原话索引，冷区
+// 只查目录中的私密 ID，不解冻原文。只升密级，不删记忆，不把授权存盘。
+export function protectCoreSources(person,state,conversations=[],storage){
+  let changed=false
+  const records=state.records.map(row=>{
+    const anchor=row.anchor
+    if(row.level==='L3'||!anchor?.conversationId||!anchor.messageId)return row
+    const privateSource=hasPrivateMemoryAnchor(anchor,conversations)
+      ||(!storage||storage===globalThis.localStorage)&&hasFrozenPrivateSource(person,row)
+    if(!privateSource)return row
+    changed=true
+    return {...row,level:'L3',updatedAtMs:Math.max(Date.now(),(Number(row.updatedAtMs)||0)+1)}
+  })
+  return changed?{...state,records}:state
+}
+export function readCoreForModel(person,conversations=[],storage){
+  const current=readCoreState(person,storage)
+  const secured=protectCoreSources(person,current,conversations,storage)
+  if(secured===current)return current
+  try{return saveCoreState(person,secured,storage)}catch(error){
+    recordUserNotice('旧私密来源记忆已在本轮拦截，但密级保存失败：'+String(error?.message||error),'记忆隐私')
+    return secured
+  }
+}
 export function saveCoreState(person, state, storage) {
   const value = enforceCoreCaps(scrubDestroyed(state))
   writeGuarded(storage, coreKey(person), value, validCoreShape)
@@ -119,7 +149,7 @@ export function convergeLocalMemorySnapshot(snapshot, storage) {
   const cores = Object.entries(map || {}).map(([person, raw]) => {
     const parsed = typeof raw === 'string' ? parseStructuredJsonText(raw) : raw
     if (!person || !validCoreShape(parsed)) throw new Error('本地快照记忆条目形状无法解析，原快照保留')
-    const normalized=normalizeMemoryState(parsed)
+    const normalized=normalizeMemoryState(parsed,{preserveLegacyCandidates:true})
     for(const field of ['records','notes','unresolved','threads'])if(parsed[field]?.length!==undefined&&normalized[field].length!==parsed[field].length)throw new Error('本地快照存在未识别记忆行，原快照保留')
     for(const tomb of parsed.tombstones||[])if(!normalizeMemoryState({tombstones:[tomb]}).tombstones.length)throw new Error('本地快照存在未识别墓碑，原快照保留')
     return [person, parsed]

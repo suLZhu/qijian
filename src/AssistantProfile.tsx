@@ -61,7 +61,7 @@ export function AssistantProfile(p: any) {
       <div className="user-settings-card">
         <div className="us-avatar-row">
           <button type="button" className="us-avatar" aria-label="更换我的头像" title="更换我的头像" onClick={()=>userFileRef.current?.click()}>{isAvatarDataUrl(userValue.avatar)?<img src={userValue.avatar} alt=""/>:<span>我</span>}</button>
-          <div className="us-avatar-text"><b>我的头像</b><small>只在这个助手的会话里显示；称呼在设置→记忆的身份卡里改</small></div>
+          <div className="us-avatar-text"><b>我的头像</b><small>只在这个助手的会话里显示</small></div>
           <button type="button" onClick={()=>userFileRef.current?.click()}>更改</button>
           {userValue.avatar&&<button type="button" onClick={()=>patchAvatar('')}>清除</button>}
         </div>

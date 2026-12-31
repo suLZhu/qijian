@@ -44,9 +44,9 @@ try{
     await until(()=>q('.qj-home')?.textContent.includes('窗边等风')&&q('.qj-home')?.textContent.includes('给花剪枝'),'主页未显示恢复的两扇状态')
     q('#result').textContent='PASS'
   }else{
-    ;(await until(()=>q('.backup-big-main'),'找不到备份一份入口')).click()
+    ;(await until(()=>q('.backup-big-main:not(:disabled)'),'找不到备份一份入口')).click()
     // 瘦包口径：手动备份是聊天+记忆束，恢复入口在日期表格整行「全部」
-    const restoreAll=await until(()=>q('.backup-table-all'),'未写入瘦包或未显示束表格')
+    const restoreAll=await until(()=>q('.backup-table-all:not(:disabled)'),'未写入瘦包或未显示束表格')
     const savedRows=JSON.parse(sessionStorage.getItem(dataKey)||'[]')
     const bundle=savedRows.map(row=>{try{return JSON.parse(row.content)}catch{return null}}).find(row=>row?.categories)
     check(bundle?.categories?.chat&&bundle?.categories?.memory,'备份一份没有写出聊天+记忆瘦包束')

@@ -194,13 +194,32 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
       {foldError}
       {priceError}
     </p>}
-    <div className="qj-usage-metrics">
-      <div><small>累计花费（实付/估算分开）</small><b>{costHeadline}{totals.unpricedRows ? ' · ' + totals.unpricedRows + ' 行未设价/算不出' : ''}</b></div>
-      <div><small>累计条数</small><b>{fmt(totals.calls)}{totals.unknown ? '（' + fmt(totals.unknown) + ' 条未上报 Token）' : ''}</b></div>
-      <div><small>累计 Token（实报）</small><b>{fmt(totals.tokens)}{totals.estimated ? ' · 估算 ' + fmt(totals.estimated) : ''}</b></div>
-      <div><small>输入 / 输出 / 缓存</small><b>{fmt(totals.prompt)} / {fmt(totals.completion)} / {fmt(totals.cached)}</b></div>
-      <div><small>缓存命中</small><b>{hitRate}</b></div>
-    </div>
+    <section className="qj-usage-metrics" aria-label="累计概览">
+      <div className="qj-usage-hero">
+        <div><small>累计 Token · 实报</small><b data-usage-metric="tokens">{fmt(totals.tokens)}</b>
+          {!!totals.estimated && <small className="qj-usage-qualifier">另有估算 {fmt(totals.estimated)}</small>}
+        </div>
+        <div><small>缓存命中率</small><b data-usage-metric="hit">{hitRate}</b></div>
+      </div>
+      <div className="qj-usage-parts" aria-label="输入 / 输出 / 缓存">
+        <div><small>输入</small><b data-usage-metric="input">{fmt(totals.prompt)}</b></div>
+        <div><small>输出</small><b data-usage-metric="output">{fmt(totals.completion)}</b></div>
+        <div><small>缓存</small><b data-usage-metric="cache">{fmt(totals.cached)}</b></div>
+      </div>
+      <div className="qj-usage-costs" aria-label="累计花费">
+        <div className="qj-usage-cost-columns">
+          <div><small>实付</small>{currencyLines.some(([,bucket])=>bucket.hasActual)
+            ? currencyLines.filter(([,bucket])=>bucket.hasActual).map(([currency,bucket])=><b key={currency}>{currency}{bucket.actual.toFixed(2)}</b>) : <b>—</b>}</div>
+          <div><small>估算</small>{currencyLines.some(([,bucket])=>bucket.hasEstimate)
+            ? currencyLines.filter(([,bucket])=>bucket.hasEstimate).map(([currency,bucket])=><b key={currency}>≈ {currency}{bucket.estimate.toFixed(2)}</b>) : <b>{currencyLines.length?'—':costHeadline}</b>}</div>
+          <div><small>累计条数</small><b data-usage-metric="calls">{fmt(totals.calls)}</b></div>
+        </div>
+        {(totals.unknown>0||totals.unpricedRows>0)&&<small className="qj-usage-qualifier">
+          {totals.unknown>0&&<span>{fmt(totals.unknown)} 条 Token 未上报</span>}
+          {totals.unpricedRows>0&&<span>{totals.unpricedRows} 条明细未设价 / 算不出</span>}
+        </small>}
+      </div>
+    </section>
 
     <div className="qj-usage-recent">
       <small>{latest ? '最近使用' : '当前配置模型'}</small>
@@ -209,46 +228,61 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
       </b>
     </div>
 
-    {background && <section className="qj-usage-source" aria-label="后台基础设施用量">
-      <h3>后台基础设施用量（今日）</h3>
-      <div className="qj-usage-details">
-        <small>夜梦/主页短语/追问判断/查岗晚安/向量/翻译等后台活：{background.calls} 次 · 实报 {fmt(background.tokens)} Token
-          {background.estimatedTokens ? ' · 估算 ' + fmt(background.estimatedTokens) : ''}
-          {background.unknownCalls ? ' · ' + background.unknownCalls + ' 条未上报' : ''}
-          {background.failedCalls ? ' · 失败 ' + background.failedCalls + ' 次' : ''}</small>
-        {background.byTrigger.map(bucket => <small key={bucket.label}>{bucket.label}：{bucket.calls} 次 · {fmt(bucket.tokens)} Token
-          {bucket.estimatedTokens ? ' · 估算 ' + fmt(bucket.estimatedTokens) : ''}
-          {bucket.unknownCalls ? ' · 未上报 ' + bucket.unknownCalls : ''}</small>)}
-        <small>每日软上限 {fmt(background.dailyTokens)} Token（只提醒不拦，工作流/随机醒不受此限）
-          {background.over ? ' · 今日已超限，诊断里有提醒' : ''}。当前上限 {fmt(readBackgroundBudget(localStorage).dailyTokens)}。</small>
-        <label className="qj-usage-field">改软上限（Token/日）
-          <span><input aria-label="后台软上限" type="number" min="1" step="10000" value={capDraft}
-            placeholder={String(background.dailyTokens)} onChange={e => setCapDraft(e.target.value)} />
-          <button type="button" onClick={saveCap}>保存</button></span>
-        </label>
+    {background && <details className="qj-usage-source qj-usage-fold" key={person+'-background'} aria-label="后台基础设施用量">
+      <summary className="qj-usage-fold-head"><span><b>后台基础设施用量（今日）</b><small>{fmt(background.calls)} 次 · {fmt(background.tokens)} Token
+        {background.over?' · 已超软上限':''}</small></span><QjChevron/></summary>
+      <div className="qj-usage-details qj-usage-background">
+        {(background.estimatedTokens>0||background.unknownCalls>0||background.failedCalls>0)&&<small className="qj-usage-qualifier">
+          {!!background.estimatedTokens&&<span>估算 {fmt(background.estimatedTokens)}</span>}
+          {!!background.unknownCalls&&<span>{fmt(background.unknownCalls)} 条未上报</span>}
+          {!!background.failedCalls&&<span>失败 {fmt(background.failedCalls)} 次</span>}
+        </small>}
+        {background.byTrigger.length ? <div className="qj-usage-background-list">
+          <div className="qj-usage-background-row qj-usage-background-label"><span>类别</span><span>次数</span><span>Token（实报）</span></div>
+          {background.byTrigger.map(bucket=><div className="qj-usage-background-row" key={bucket.label}>
+            <span>{bucket.label}</span><b>{fmt(bucket.calls)}</b><b>{fmt(bucket.tokens)}</b>
+            {(bucket.estimatedTokens>0||bucket.unknownCalls>0)&&<small>
+              {!!bucket.estimatedTokens&&'估算 '+fmt(bucket.estimatedTokens)}
+              {!!bucket.unknownCalls&&' · 未上报 '+fmt(bucket.unknownCalls)}
+            </small>}
+          </div>)}
+        </div>:<small>今日暂无后台用量记录。</small>}
+        <details className="qj-usage-budget">
+          <summary className="qj-usage-fold-head"><span><b>每日软上限</b><small>{fmt(background.dailyTokens)} Token / 日</small></span><QjChevron/></summary>
+          <div className="qj-usage-details">
+            <small>只提醒、不拦截；工作流与随机醒不受此限。{background.over?'今日已超限，诊断里有提醒。':''}当前上限 {fmt(readBackgroundBudget(localStorage).dailyTokens)}。</small>
+            <label className="qj-usage-field">改软上限（Token/日）
+              <span className="qj-usage-budget-controls"><input aria-label="后台软上限" type="number" min="1" step="10000" value={capDraft}
+                placeholder={String(background.dailyTokens)} onChange={e => setCapDraft(e.target.value)} />
+              <button type="button" onClick={saveCap}>保存</button></span>
+            </label>
+          </div>
+        </details>
       </div>
-    </section>}
+    </details>}
 
     <div className="qj-usage-models" key={person}>
+      <h3 className="qj-usage-section-title">供应商与模型明细</h3>
       {rows.length === 0 && <p className="qj-usage-note">这个助手还没有带用量记录的消息。</p>}
-      {groups.map(group => <section className="qj-usage-source" key={group.key}>
-        <h3>{group.channel}{group.subscription ? ' · 订阅' : ''}</h3>
+      {groups.map(group => <details className="qj-usage-source qj-usage-fold" key={group.key}>
+        <summary className="qj-usage-fold-head"><span><b>{group.channel}{group.subscription ? ' · 订阅' : ''}</b><small>{group.rows.length} 个模型</small></span><QjChevron/></summary>
+        <div className="qj-usage-group-models">
         {group.rows.map(row => {
           const billable = row.identified && !row.subscription
           const p = priceFor(row)
           return <details className="qj-usage-model" key={JSON.stringify([row.channelKey, row.model, row.subscription])}>
             <summary className="qj-usage-model-head">
               <b title={row.channel + ' · ' + row.model}>{row.model}</b>
-              <small>{row.calls} 条 · {fmt(row.totalTokens)} Token · 入 {fmt(row.promptTokens)} · 出 {fmt(row.completionTokens)} · 缓存 {fmt(row.cachedTokens)}
-                {(row.unknownCalls || 0) > 0 ? ' · 未上报 ' + row.unknownCalls + ' 条' : ''}
-                {(row.estimatedTokens || 0) > 0 ? ' · 估算 ' + fmt(row.estimatedTokens || 0) : ''}</small>
-              <span className="qj-usage-model-cost">{rowCostLabel(row)}</span><QjChevron />
+              <small>{fmt(row.calls)} 条 · {fmt(row.totalTokens)} Token</small>
+              <span className="qj-usage-model-cost">{rowCostLabel(row).split('（另有')[0]}</span><QjChevron />
             </summary>
             <div className="qj-usage-details">
               {row.sites.length > 0 && <small>请求站点：{row.sites.join('、')}</small>}
-              <small>输入 {fmt(row.promptTokens)} · 输出 {fmt(row.completionTokens)} · 缓存 {fmt(row.cachedTokens)}
-                {row.reasoningTokens ? ' · 思考 ' + fmt(row.reasoningTokens) : ''} Token
-                {(row.cacheUnknownCalls || 0) > 0 ? ' · 缓存未上报 ' + row.cacheUnknownCalls + ' 条' : ''}</small>
+              <div className="qj-usage-parts"><div><small>输入</small><b>{fmt(row.promptTokens)}</b></div><div><small>输出</small><b>{fmt(row.completionTokens)}</b></div><div><small>缓存</small><b>{fmt(row.cachedTokens)}</b></div></div>
+              <small>{rowCostLabel(row)}{row.reasoningTokens ? ' · 思考 ' + fmt(row.reasoningTokens) + ' Token' : ''}
+                {(row.unknownCalls || 0) > 0 ? ' · 未上报 ' + fmt(row.unknownCalls || 0) + ' 条' : ''}
+                {(row.estimatedTokens || 0) > 0 ? ' · 估算 ' + fmt(row.estimatedTokens || 0) : ''}
+                {(row.cacheUnknownCalls || 0) > 0 ? ' · 缓存未上报 ' + fmt(row.cacheUnknownCalls || 0) + ' 条' : ''}</small>
               {row.lastAt && <small>最近一条：{row.lastAt.slice(0, 16).replace('T', ' ')}</small>}
             </div>
             {billable && <div className="qj-usage-edit"><label className="qj-usage-field">计费方式
@@ -272,8 +306,9 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
               </label></div>}
           </details>
         })}
-      </section>)}
+        </div>
+      </details>)}
     </div>
-    <p className="qj-usage-note">累计账只增不减：删聊天、重新生成、恢复备份不会让它变小；不能精确合并的旧分叉账会明确标记下界；账随瘦备份走（面板令牌不进包）。订阅只统计 Token。没有记录来源的旧账保留用量，不计入金额。价格与聊天面板、中转账本共用一份。</p>
+    <details className="qj-usage-explainer"><summary>统计口径 <QjChevron/></summary><p className="qj-usage-note">订阅只计 Token。累计用量不随删除聊天减少，缺少来源的旧账不计金额。</p></details>
   </div>
 }

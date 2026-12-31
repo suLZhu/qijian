@@ -1,0 +1,71 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {readCoreState,saveCoreState,saveIdentityCard,readIdentityCard} from '/src/memoryCoreStore.mjs'
+import {appendRecord,blankMemoryState,blankIdentityCard,setIdentityField} from '/src/memoryCore.mjs'
+import {openSettings,returnToHome} from './openSettings.js'
+const q=s=>document.querySelector(s),A='assistant-yanweixi',active='audit-chat',endpoint=location.origin+'/memory-audit/v1'
+const root=createRoot(q('#app')),original=window.fetch,captures=[],errors=[]
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(fn,why){for(let i=0;i<800;i++){const x=fn();if(x)return x;await wait(30)}throw Error(why+' '+errors.join('|'))}
+const check=(v,m)=>{if(!v)throw Error(m)}
+const response=delta=>new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+const privateMarker='PURPLE-CHEST-916435',oldMarker='OLD-PRIVATE-228899',privateQuery='我想和你聊聊亲密话题，记一下紫水晶柜子试验码。',dateQuery='昨天紫杉编号写的是哪几个字？'
+try{
+ const stamp=new Date().toISOString(),yesterday=new Date(Date.now()-86400000).toISOString()
+ const rows=[{id:'y',role:'user',at:yesterday,content:'紫杉编号写的是793416'},{id:'t',role:'user',at:stamp,content:'紫杉编号写的是661002'},{id:'private-old',role:'user',at:yesterday,content:'私密试验词 '+oldMarker,privacyLevel:'L3_intimate'},...Array.from({length:20},(_,i)=>({id:'n'+i,role:i%2?'assistant':'user',at:stamp,content:'无关聊天内容'+i}))]
+ const vendor={id:'audit',name:'测试',endpoint,apiProtocol:'openai',keys:[{id:'key',value:'fixture'}],models:[{id:'mock',selected:true}]}
+ for(const [k,v] of Object.entries({assistants:[{id:A,name:'甲'}],vendors:[vendor],modelProfiles:[{id:'profile',name:'测试',vendorId:vendor.id,endpoint,model:'mock'}],bindings:{[A]:{modelProfileId:'profile'}},defaultModel:'profile',chatDisplay:{toolsEnabled:true,toolMountMode:'full',timeEnabled:true,historyMode:'lean'},activeConversationIds:{[A]:active},conversations:{[A]:[{id:active,title:'检验',updatedAt:stamp,messages:rows}]}}))localStorage.setItem('ai-home.'+k,JSON.stringify(v))
+ saveIdentityCard(setIdentityField(blankIdentityCard(),'notes','RETIRED-CARD-NO-INJECTION').card)
+ saveCoreState(A,appendRecord(blankMemoryState(),{id:'old-untagged',text:'私密试验词 '+oldMarker,level:'L1',anchor:{conversationId:active,messageId:'private-old'}}).state)
+ saveCoreState(A,appendRecord(readCoreState(A),{id:'topic',text:'紫杉编号写的是收藏柜编号',at:Date.now()-3*86400000}).state)
+ let mode='date'
+ window.fetch=async(url,init)=>{
+  if(String(url)!==endpoint+'/chat/completions')return original(url,init)
+  const body=JSON.parse(init.body)
+  if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+  captures.push({mode,body})
+  if(mode==='private'&&body.messages.at(-1).role!=='tool'){
+   if(!body.tools?.some(t=>t.function.name==='memory_append')){errors.push('私密轮 memory_append 未挂载');return response({content:'未通过'})}
+   return response({tool_calls:[{index:0,id:'append',type:'function',function:{name:'memory_append',arguments:JSON.stringify({text:'紫水晶柜子试验码 '+privateMarker,level:'L1'})}}]})
+  }
+  return response({content:'检验回复-'+mode})
+ }
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'未进首页')).click()
+ async function send(text,tag){
+  mode=tag;const input=await until(()=>q('.qj-compose-input'),'没输入框')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,text);input.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'无法发送')).click()
+  await until(()=>[...document.querySelectorAll('.qj-ai-bubble')].some(n=>n.textContent.includes('检验回复-'+tag))&&!q('[aria-label="停止生成"]'),'回复未完成-'+tag)
+  await wait(200)
+ }
+ await send(dateQuery,'date')
+ const d=captures.find(x=>x.mode==='date').body.messages.filter(m=>m.role==='system').map(m=>String(m.content)).join('\n')
+ check(!d.includes('661002')&&d.includes('793416'),'明确昨天时召回了今天或漏昨天')
+ check(d.includes('当前窗口原话'),'明确追问被相关浮现阻断原话直查')
+ check(!d.includes(oldMarker),'旧漏标私密记录进入普通请求')
+ check(readCoreState(A).records.find(r=>r.id==='old-untagged').level==='L3','旧私密锚点未升级')
+ await send(privateQuery,'private')
+ check(readCoreState(A).records.find(r=>r.text.includes(privateMarker))?.level==='L3','私密轮漏填密级仍未强制保护')
+ await send('紫水晶柜子试验码是什么？先聊工作。','public')
+ const pub=JSON.stringify(captures.find(x=>x.mode==='public').body.messages)
+ check(!pub.includes(privateMarker)&&!pub.includes(oldMarker),'普通请求泄漏私密')
+ check(!pub.includes('RETIRED-CARD-NO-INJECTION')&&readIdentityCard().fields.notes==='RETIRED-CARD-NO-INJECTION','退役身份卡仍注入或旧值丢失')
+ await returnToHome();await openSettings()
+ const cell=await until(()=>[...document.querySelectorAll('.qj-settings-cell')].find(e=>['记忆记录','记忆'].includes(e.textContent.trim())),'找不到记忆入口')
+ cell.click()
+ await until(()=>q('section[aria-label="记忆记录"]'),'未打开记忆页')
+ saveCoreState(A,appendRecord(readCoreState(A),{id:'concurrent',text:'后台新增记忆样本'}).state)
+ const fold=[...document.querySelectorAll('summary')].find(row=>row.textContent.includes('未解决清单'));if(!fold)throw Error('未解决清单入口消失');fold.click();
+ const input=await until(()=>q('input[placeholder="记一件没完的事"]'),'未解决输入未出现')
+ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'用户新写的未解决事项');input.dispatchEvent(new Event('input',{bubbles:true}));await wait(60)
+ ;[...input.closest('details').querySelectorAll('button')].find(b=>b.textContent.trim()==='记下').click()
+ await until(()=>readCoreState(A).unresolved.length,'未保存新增事项')
+ check(readCoreState(A).records.some(r=>r.id==='concurrent'),'记忆页覆盖了后台新增')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+e.stack}
+finally{root.unmount();window.fetch=original}
+</script></body></html>

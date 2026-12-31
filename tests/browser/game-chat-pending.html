@@ -1,0 +1,50 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import App from '/src/App.tsx'
+import {createRoot} from 'react-dom/client'
+import {readQuestionsState} from '/src/questionsGame.mjs'
+const a='assistant-yanweixi',endpoint='https://game-pending.fixture.invalid/v1',at=new Date().toISOString(),q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],root=createRoot(q('#app'))
+const wait=ms=>new Promise(r=>setTimeout(r,ms)),until=async(fn,msg)=>{for(let i=0;i<240;i++){const val=fn();if(val)return val;await wait(45)}throw Error(msg)}
+const check=(v,m)=>{if(!v)throw Error(m)}
+const click=async s=>(await until(()=>q(s),'missing '+s)).click()
+const clickText=async t=>(await until(()=>all('button').find(b=>!b.disabled&&b.textContent.trim()===t),'missing '+t)).click()
+const fill=(input,text)=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,text);input.dispatchEvent(new Event('input',{bubbles:true}))}
+const sse=text=>new Response('data: '+JSON.stringify({choices:[{delta:{content:text},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}})
+const original=window.fetch
+let gameStarted=false,releaseGame,normalCount=0
+try{
+ const seed={roomName:'阿懒',assistants:[{id:a,name:'甲助手',createdAt:at}],conversations:{[a]:[{id:'a-chat',title:'甲窗',updatedAt:at,messages:[]}]},activeConversationIds:{[a]:'a-chat'},modelConfig:{[a]:{endpoint,model:'mock-a'}},apiKey:{[a]:'fixture-a'},chatDisplay:{toolsEnabled:false,historyMode:'lean'}}
+ for(const [k,v] of Object.entries(seed))localStorage.setItem('ai-home.'+k,JSON.stringify(v))
+ window.fetch=async (url,init)=>{
+  if(new URL(String(url),location.href).origin===location.origin)return original(url,init)
+  check(String(url)===endpoint+'/chat/completions','unexpected external provider')
+  const raw=JSON.stringify(JSON.parse(init.body))
+  if(raw.includes('小游戏「默契问答」')){
+   gameStarted=true
+   // Gateway that ignores abort until its in-flight request returns.
+   await new Promise(r=>{releaseGame=r})
+   return new Response('game failed',{status:503})
+  }
+  check(raw.includes('REAL_PENDING_SEND'),'wrong ordinary queued content')
+  normalCount++
+  return sse('REAL_PENDING_ANSWER')
+ }
+ root.render(React.createElement(App))
+ await click('.qj-home-chat-entry[aria-label="打开甲助手的会话"]');await click('button[aria-label="打开小手机"]');await click('.mini-public-apps [aria-label="游戏屋"]');await click('.game-house-questions')
+ await clickText('自拟一题');fill(await until(()=>q('textarea[aria-label="自拟题目"]'),'no custom question'),'本题天气？');await clickText('开启问答 / 继续同一组')
+ fill(await until(()=>q('textarea[aria-label="我的独立答案"]'),'no answer box'),'HUMAN_SECRET');await clickText('封存我的答案');await clickText('请独立作答');await until(()=>gameStarted,'game did not start')
+ // Top bar route exits while gateway is still holding the game turn.
+ for(let i=0;i<4&&!q('.qj-chat');i++){await click('.qj-topbar [aria-label="返回"]');await wait(200)}
+ await until(()=>q('.qj-chat')?.dataset.conversationId==='a-chat','main chat did not open: '+document.querySelector('#app').textContent.slice(0,500))
+ fill(await until(()=>q('.qj-compose-input'),'no composer'),'REAL_PENDING_SEND')
+ await click('[aria-label="发送"]:not(:disabled)')
+ await wait(6500)
+ check(normalCount===0,'normal send started before game turn released')
+ releaseGame()
+ await until(()=>normalCount===1&&q('.qj-chat')?.textContent.includes('REAL_PENDING_ANSWER'),'real pending send remained stuck')
+ check(!readQuestionsState().sessions[0].rounds[0].assistants.length,'failed game produced a fake answer')
+ await wait(500);check(normalCount===1,'queued message duplicated')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+e.stack}finally{releaseGame?.();window.fetch=original;root.unmount()}
+</script></body></html>

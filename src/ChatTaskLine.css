@@ -13,7 +13,6 @@
 .qj-chat .qj-chat-workflow-text p { white-space:pre-wrap; margin:2px 0 6px; color:var(--text-primary,inherit); }
 
 /* Decoration is inside the existing native disclosure; it never owns the pointer. */
-.qj-chat-workflow.qj-chat-workflow-kite { width:75%; }
 .qj-chat-workflow.qj-chat-workflow-kite > summary {
   --skin-kite-ink:#65504a;
   --skin-kite-thread:#a4877c;
@@ -26,7 +25,8 @@
   background:transparent;
   color:var(--skin-kite-ink);
 }
-.qj-chat-workflow-kite .qj-task-line-visual { padding-inline:2px 0; gap:2px; }
+.qj-chat-workflow-kite .qj-task-line-visual { padding-inline:2px 0; gap:6px; }
+.qj-chat-workflow-kite .qj-task-line-caption { flex:0 1 auto; max-width:min(68%,18em); }
 .qj-chat-workflow-kite > summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 .qj-kite-thread { flex:1 1 auto; min-width:16px; height:0; pointer-events:none; display:block;
   border-top:1.5px dashed var(--skin-kite-thread); opacity:.8; }

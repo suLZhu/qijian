@@ -118,7 +118,7 @@
   position:relative;min-width:0;border-bottom:var(--border-width) var(--border-style) var(--divider-color);
 }
 .memory-record-summary{
-  box-sizing:border-box;min-block-size:var(--ui-row-height);padding:var(--space-2) var(--ui-control-height) var(--space-2) 0;
+  box-sizing:border-box;min-block-size:var(--ui-row-height);padding:var(--space-2) 0;
   display:grid;grid-template-columns:max-content minmax(0,1fr) var(--ui-control-height);
   column-gap:var(--space-2);align-items:center;cursor:pointer;list-style:none;color:var(--text-primary);line-height:1.25;
 }
@@ -257,3 +257,28 @@
 /* 221 整合自查：向量开关/Key/端点整行排，不挤两列；禁用态明显变淡 */
 body .qj-preview .memory-models .memory-vector-fields{grid-template-columns:minmax(0,1fr)}
 .memory-models .memory-auto-switch:has(input:disabled){opacity:.45}
+
+/* Core memory management: one active section, lazy disclosures and bounded
+   pages. Only this surface gets these form styles; other themed panels unchanged. */
+.memory-core-panel{font-size:var(--type-caption,14px);line-height:1.55;color:var(--text-primary);max-inline-size:100%;overflow-wrap:anywhere}
+.memory-core-panel :is(p,h3,h4,blockquote){margin:0}
+.memory-core-panel .memory-content,.memory-core-panel .memory-fold-body{display:grid;gap:var(--space-2,8px);min-inline-size:0}
+.memory-core-panel .memory-hint,.memory-core-panel small{color:var(--text-secondary);font-size:var(--type-meta,12px)}
+.memory-core-panel .memory-fold-body{padding-block:2px 12px}
+.memory-core-panel .memory-long>summary{cursor:pointer;overflow-wrap:anywhere;line-height:1.5}
+.memory-core-panel .memory-long p,.memory-core-panel blockquote{padding:6px 8px;margin-block-start:6px;background:var(--bg-surface);border-inline-start:2px solid var(--divider-color,var(--border-color))}
+.memory-core-panel :is(.memory-actions,.memory-page){display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+.memory-core-panel .memory-page{justify-content:space-between}
+.memory-core-panel label{display:flex;flex-direction:column;gap:5px;min-inline-size:0}
+.memory-core-panel label:has(>input[type=checkbox]){flex-direction:row;align-items:center;justify-content:space-between;min-block-size:42px}
+.memory-core-panel label>input[type=checkbox]{order:2;flex:none;accent-color:var(--skin-accent,var(--accent-color))}
+.memory-core-panel :is(input:not([type=checkbox]):not([type=file]),textarea,select){box-sizing:border-box;inline-size:100%;min-inline-size:0;max-inline-size:100%;min-block-size:38px;color:var(--text-primary);background:var(--bg-surface);border:1px solid var(--divider-color,var(--border-color));border-radius:var(--radius-control,5px);padding:8px;font:inherit}
+.memory-core-panel .memory-fold-body>button,.memory-core-panel .memory-actions button,.memory-core-panel .memory-content>button,.memory-core-panel p>button,.memory-core-panel .dream-panel>button{appearance:none;min-block-size:36px;padding:6px 12px;border:1px solid var(--divider-color,var(--border-color));border-radius:var(--radius-control,4px);background:var(--bg-surface);color:var(--text-primary);font:inherit;cursor:pointer;max-inline-size:100%;white-space:normal}
+.memory-core-panel button:disabled{opacity:.5;cursor:default}
+.memory-core-panel button:focus-visible,.memory-core-panel summary:focus-visible{outline:2px solid var(--focus-ring,var(--accent-color));outline-offset:2px}
+.memory-core-panel .memory-danger{color:var(--danger-color,#b74a4a)!important}
+.memory-core-panel [role=alert]{border-inline-start:2px solid var(--danger-color,#b74a4a);padding-inline-start:8px}
+.memory-core-panel .dream-panel{display:grid;gap:10px;min-width:0}
+.memory-core-panel .memory-report{display:grid;gap:4px;margin:6px 0}
+.memory-core-panel .memory-report>div{display:flex;gap:8px;justify-content:space-between}
+.memory-core-panel .memory-report dd{margin:0;text-align:end}

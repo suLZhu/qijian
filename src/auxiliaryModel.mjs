@@ -3,61 +3,8 @@ import {routeInfoFromError,readHttpErrorDetail} from './chatHttpError.mjs'
 // 为非流式辅助模型请求记录真实回包用量；诊断只保留角色与参数，不保存对话或记忆正文。
 import { summarizeRouteReport } from './routeFallback.mjs'
 import { recordMediaUsage } from './usageLedger.mjs'
-import { centralSet, centralRemove } from './centralWriteGate.mjs'
 import { noteBackgroundBudget } from './backgroundBudget.mjs'
 import { appendDiagLog, buildDiagSnapshot, loadDiagLogs, saveDiagLogs } from './requestDiag.mjs'
-
-// 整理模型槽位失效（供应商被删/停用）回退助手自己的模型，不整轮抛错
-// 让中期/画像永久停摆；回退事实由调用方明示（reason 给人话原因）。
-// 复扫 P1-5：没 Key 没地址的槽位此前可选、选了发送才报错不回退；
-// 现在解析时就查 Key+地址，选择器也用同一口径标不可用。
-export function auxiliaryVendorBlockReason(vendor) {
-  if (!vendor) return '供应商已被删除'
-  if (vendor.hidden === true) return '供应商已隐藏'
-  if (vendor.enabled === false) return '供应商已停用'
-  if (!/^https?:\/\//i.test(String(vendor.endpoint || '').trim())) return '没填有效的 API 地址'
-  const hasKey = (vendor.keys || []).some(k => String(k?.value || '').trim())
-  const subscription = !!(vendor.subscription || vendor.subscriptionChannel || vendor.subscriptionAccountId)
-  if (!hasKey && !subscription) return '没填 API Key'
-  return ''
-}
-export function resolveAuxiliarySlot(preferred, vendors) {
-  if (!preferred?.model) return { slot: undefined, vendor: undefined, fallback: false, reason: '' }
-  // 便宜槽位全线口径：停用/隐藏的供应商不用，模型被取消勾选或隐藏
-  // 也不用；功能专用供应商可以（这正是给后台活准备的）。
-  const vendor = (vendors || []).find(v => v.id === preferred.vendorId)
-  const vendorReason = auxiliaryVendorBlockReason(vendor)
-  if (vendorReason) return { slot: undefined, vendor: undefined, fallback: true, reason: vendorReason }
-  const model = vendor.models?.find(m => m?.id === preferred.model)
-  if (!model) return { slot: undefined, vendor: undefined, fallback: true, reason: '模型「' + preferred.model + '」已被删除' }
-  if (model.hidden === true) return { slot: undefined, vendor: undefined, fallback: true, reason: '模型「' + preferred.model + '」已隐藏' }
-  if (model.selected !== true) return { slot: undefined, vendor: undefined, fallback: true, reason: '模型「' + preferred.model + '」已取消勾选' }
-  return { slot: preferred, vendor, fallback: false, reason: '' }
-}
-
-// 后台便宜槽位（拍板1）：按助手存 {vendorId, model}，只存本机。
-// 夜梦/主页短语/追问判断/查岗晚安走它，聊天模型不动；没配就跟
-// 聊天模型。假的整理日预算已删，后台软上限与可见账在账侧
-// backgroundBudget（别重复造）。
-export const auxiliarySlotKey = person => 'ai-home.auxiliaryModel.' + encodeURIComponent(person || '')
-export function readAuxiliarySlot(person, storage = globalThis.localStorage) {
-  try {
-    const raw = JSON.parse(storage?.getItem(auxiliarySlotKey(person)) || 'null')
-    if (raw && typeof raw.vendorId === 'string' && raw.vendorId && typeof raw.model === 'string' && raw.model)
-      return { vendorId: raw.vendorId, model: raw.model }
-  } catch { /* 坏数据当没配 */ }
-  return null
-}
-export function writeAuxiliarySlot(person, slot, storage = globalThis.localStorage) {
-  if (!slot?.vendorId || !slot?.model) { centralRemove(storage, auxiliarySlotKey(person)); return null }
-  const clean = { vendorId: String(slot.vendorId), model: String(slot.model) }
-  centralSet(storage, auxiliarySlotKey(person), JSON.stringify(clean))
-  return clean
-}
-const BACKGROUND_AUX_TRIGGER = /夜梦|主页短语|追问|临时应用锁|查岗|晚安/
-export function isBackgroundAuxTrigger(trigger) {
-  return BACKGROUND_AUX_TRIGGER.test(String(trigger || ''))
-}
 
 export async function observeAuxiliaryRequest({ storage, person, trigger, body, request, identify }) {
   const started = Date.now()

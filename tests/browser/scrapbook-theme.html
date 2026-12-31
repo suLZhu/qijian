@@ -4,7 +4,7 @@ import React,{useState} from 'react'
 import {Capacitor} from '@capacitor/core'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
-import {normalizeThemePack,packCssVars,packFromZip,upsertThemePack,loadThemePacks,applyPackVars,themeWindowArt} from '/src/themePack.mjs'
+import {normalizeThemePack,packCssVars,packFromZip,upsertThemePackDurable,loadThemePacks,applyPackVars,themeWindowArt} from '/src/themePack.mjs'
 import {openSettings} from './openSettings.js'
 const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const wait=(ms=25)=>new Promise(r=>setTimeout(r,ms))
@@ -22,7 +22,7 @@ let opened=''
 try{
  const tokenPack=normalizeThemePack({name:'蜡笔测试',tokens:{'home-layout':'scrapbook','bubble-stitch-layout':'corners','bubble-stitch-ai':'#355e87','bubble-stitch-me':'#a34b3e'},bubble:{style:'soft',ai:'rgba(0,0,0,0)',me:'rgba(0,0,0,0)'}})
  const pack=zipParam?await packFromZip(await (await fetch(zipParam)).arrayBuffer()):tokenPack
- upsertThemePack(pack)
+ await upsertThemePackDurable(pack)
  check(loadThemePacks().some(x=>x.id===pack.id),'完整主题包未持久化')
  applyPackVars(pack)
  let setTheme

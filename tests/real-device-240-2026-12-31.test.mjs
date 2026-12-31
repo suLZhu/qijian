@@ -221,7 +221,8 @@ test('发送后合并展示：>3张同批叠卡展开，开关真生效，存量
   assert.match(prefs, /mergeSentImages: true/)
   assert.match(src('ChatDisplay.tsx'), /label="发送后合并展示"/)
   const stack = src('MergedImages.tsx')
-  assert.match(stack, /展开 \{count\}/)
+  assert.match(stack, /aria-label=\{'展开 '\+count\+' 张图片'\}/)
+  assert.match(stack, /\{count\}张/)
   assert.match(stack, /收起/)
   // 只认同批标记：私聊群聊都要求 imageBatchId 且 >3
   assert.match(src('ChatMessageList.tsx'), /display\.mergeSentImages && m\.imageBatchId/)

@@ -1,0 +1,31 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import App from '/src/App.tsx'
+import {createRoot} from 'react-dom/client'
+import {startQuestionsSession,submitQuestionsHuman,askQuestionsAssistant,revealQuestions} from '/src/questionsGame.mjs'
+import {gameChatRows} from '/src/gameChatProjection.mjs'
+const a='assistant-yanweixi',b='assistant-yanshuo',at=new Date().toISOString(),q=s=>document.querySelector(s),root=createRoot(q('#app'))
+const wait=ms=>new Promise(r=>setTimeout(r,ms)),until=async(fn,msg)=>{for(let i=0;i<240;i++){const val=fn();if(val)return val;await wait(45)}throw Error(msg)}
+const check=(v,m)=>{if(!v)throw Error(m)}
+try{
+ const make=async(question,answer)=>{const {sessionId}=startQuestionsSession({players:[a],source:'custom',question})
+  submitQuestionsHuman(sessionId,0,{text:'HUMAN_SECRET'})
+  await askQuestionsAssistant({sessionId,index:0,assistantId:a,onReply:async()=>answer,signal:new AbortController().signal})
+  const rows=gameChatRows('questions').filter(row=>row.message.id.includes(sessionId))
+  revealQuestions(sessionId,0)
+  return rows.map(row=>row.message)
+ }
+ // Simulated crash: game store committed reveal, chat persisted only invitation + sealed status.
+ const recover=await make('真实恢复题','OWN_RECOVERED')
+ await make('升级前历史题','OLD_UNCONNECTED')
+ const seed={roomName:'阿懒',assistants:[{id:a,name:'甲助手',createdAt:at},{id:b,name:'乙助手',createdAt:at}],conversations:{[a]:[{id:'a-chat',title:'甲窗',updatedAt:at,messages:recover}],[b]:[{id:'b-chat',title:'乙窗',updatedAt:at,messages:[]}]},activeConversationIds:{[a]:'a-chat',[b]:'b-chat'},chatDisplay:{toolsEnabled:false,historyMode:'lean'}}
+ for(const [k,v] of Object.entries(seed))localStorage.setItem('ai-home.'+k,JSON.stringify(v))
+ root.render(React.createElement(App));(await until(()=>q('.qj-home-chat-entry[aria-label="打开甲助手的会话"]'),'no chat home')).click()
+ await until(()=>q('.qj-chat')?.textContent.includes('OWN_RECOVERED'),'revealed answer was not repaired after boot')
+ const text=q('.qj-chat').textContent
+ check(!text.includes('OLD_UNCONNECTED')&&!text.includes('HUMAN_SECRET')&&!text.includes('已提交密封答案'),'old, human, or stale sealed answer leaked')
+ check(text.split('OWN_RECOVERED').length===2,'recovered answer duplicated')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+e.stack}finally{root.unmount()}
+</script></body></html>

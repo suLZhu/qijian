@@ -80,3 +80,28 @@
 .relay-ledger-detail{margin-top:8px;padding-top:8px;border-top:1px dashed var(--ledger-edge)}
 .relay-ledger-tabs button{min-height:36px}
 .relay-ledger-stat-row{overflow-wrap:anywhere}
+
+/* 花笺：关注余额和今日使用分开，闲置供应商收成一份可展开目录。 */
+.relay-balance-panel{gap:var(--space-1,4px)}
+.relay-balance-head{padding:2px 0 var(--space-1,4px);border-block-end:1px dashed var(--ledger-edge)}
+.relay-balance-head>b,.relay-balance-usage-group h3{font-size:var(--type-caption);font-weight:600;color:var(--text-secondary)}
+.relay-balance-row-wrap{padding:var(--space-2,8px) 0;border:0;border-block-end:1px solid var(--ledger-edge);border-radius:0;background:transparent}
+.relay-balance-row{gap:var(--space-2,8px);flex-wrap:wrap}
+.relay-ledger-site-toggle{flex:1 1 100px;min-height:var(--ui-control-height,34px)}
+.relay-balance-name{font-weight:550}
+.relay-balance-today{flex:none;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;justify-items:end;text-align:end}
+.relay-balance-amount{font-size:clamp(18px,5.2vw,24px);line-height:1.15}
+.relay-balance-usage-group{min-inline-size:0;margin-block-start:var(--space-2,8px)}
+.relay-balance-usage-group h3{margin:0;padding:var(--space-1,4px) 0;border-block-end:1px dashed var(--ledger-edge)}
+.relay-balance-usage-group h3 small{font-size:var(--type-meta);font-weight:400;margin-inline-start:var(--space-2,8px)}
+.relay-balance-history{min-width:0;border-block-end:1px dashed var(--ledger-edge);color:var(--text-secondary)}
+.relay-balance-history>summary{display:flex;align-items:center;gap:var(--space-2,8px);padding:var(--space-1,4px) 0;min-height:var(--ui-control-height,34px);font-size:var(--type-caption);cursor:pointer;list-style:none}
+.relay-balance-history>summary::-webkit-details-marker{display:none}
+.relay-balance-history>summary>span{flex:1;min-width:0}
+.relay-balance-history>summary>.qj-chevron{flex:none}
+.relay-balance-history[open]>summary>.qj-chevron{transform:rotate(180deg)}
+.relay-balance-row-compact{padding-block:2px;border-block-end:1px dashed var(--ledger-edge)}
+.relay-balance-row-compact:last-child{border-block-end:0}
+.relay-balance-row-compact .relay-balance-name{font-size:var(--type-caption);font-weight:500}
+.relay-balance-history-count{color:var(--text-secondary);font-size:var(--type-meta)}
+.relay-ledger-tabs button:disabled{opacity:.45;cursor:default}

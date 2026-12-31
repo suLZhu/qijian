@@ -104,8 +104,19 @@ test('旧库原地升级：items 原样保留供 core 迁移，情绪索引可�
       req.onsuccess=()=>resolve(req.result); req.onerror=()=>reject(req.error)
     })
     assert.deepEqual(rows,[record])
+    // 回合情绪只写现行 emotionStates，不得扫描或改写等待迁移的旧 items。
+    const transaction=db.transaction.bind(db)
+    db.transaction=(names,...args)=>{
+      assert.ok(!(typeof names==='string'?[names]:names).includes('items'),'回合情绪触碰旧记忆表')
+      return transaction(names,...args)
+    }
     await saveTurnEmotion({assistantId:'upgraded',sessionId:'s',assistantMessageId:'m',turnOrder:1,state},db)
     assert.deepEqual(await readLatestEmotion('upgraded',db,undefined,1000),state)
+    const after=await new Promise((resolve,reject)=>{
+      const req=transaction('items').objectStore('items').getAll()
+      req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)
+    })
+    assert.deepEqual(after,[record])
   } finally { db.close() }
 })
 

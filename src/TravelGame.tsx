@@ -181,7 +181,7 @@ export function TravelGame({assistants,onReply,onBack}:GameModuleProps){
         <button type="button" onClick={()=>{const result=commit(()=>finishTravel(trip.id),'旅程已保存到旅行册。');if(result)setDraft('')}}>结束旅程</button>
       </div>}
       {!onReply&&<p className="travel-error">当前版本未连接游戏回复服务，暂不能请求助手。</p>}
-      <p className="travel-privacy">只有此处主动发送才会请求所选助手；旅途对话单独保存在本机，不会自动写入日常聊天或记忆。</p>
+      <p className="travel-privacy">同行者的真实回信也会出现在聊天窗口。</p>
     </div>:<div className="travel-list">
       <h3>1 · 选择同行者</h3>
       <div className="travel-select">{members.map(a=><button type="button" key={a.id} aria-pressed={!group&&selectedOwner===a.id} onClick={()=>{setOwner(a.id);setGroup(false)}}>{a.name}</button>)}<button type="button" aria-pressed={group} disabled={members.length!==2} onClick={()=>setGroup(true)}>三人一起</button></div>

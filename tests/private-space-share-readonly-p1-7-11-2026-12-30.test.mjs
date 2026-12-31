@@ -155,7 +155,7 @@ test('P1-7 相册：savedBy/editedBy 标记、另一位隔离、分享只能助�
 
   const ui = src('PhotoAlbum.tsx')
   assert.match(ui, /editedBy:'user'/)
-  assert.match(ui, /没有分享入口/)
+  assert.match(ui, /分享由助手决定/)
   assert.match(ui, /备注\/状态最后由你改过/)
 })
 

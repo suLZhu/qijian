@@ -120,7 +120,7 @@ export function ModelSpecPage({ vendorName, modelId, spec, onSave, onReset, onCl
 
       {tab === 'advanced' && <>
         <h3 className="mep-section">供应商覆盖</h3>
-        <p className="mep-desc">这里填的 Headers / Body 会真的发到这家接口。鉴权头（Authorization 等）不能覆盖；Body 不能改模型和消息，其余字段如 temperature 会按数字/布尔自动识别。</p>
+        <p className="mep-desc">鉴权、模型与消息不能被覆盖。</p>
         <button type="button" className="mep-wide" onClick={() => patch({ headers: [...draft.headers, { key: 'x-provider-rewrite', value: '' }] })}><IconPlus className="ui-icon-inline" size={14}/> 添加供应商覆盖</button>
 
         <div className="mep-plain-row"><span>自定义 Headers</span><button data-icon-action="" type="button" className="mep-add" aria-label="添加 Header" onClick={() => patch({ headers: [...draft.headers, { key: '', value: '' }] })}><IconPlus size={14}/></button></div>
@@ -132,7 +132,7 @@ export function ModelSpecPage({ vendorName, modelId, spec, onSave, onReset, onCl
 
       {tab === 'tools' && <>
         <h3 className="mep-section">内置工具</h3>
-        <p className="mep-desc">打开后会真的随请求发给这家接口，按它的协议翻译；这家不支持的组合不会硬塞。类型/输入/输出用于生图、语音等筛选，上下文用于请求预算。</p>
+
         <div className="mep-tools-list">
           <label className="mep-tool-row"><span><b>搜索</b><small>启用联网搜索集成</small></span><input type="checkbox" checked={!!draft.builtinTools.search} onChange={e => patchTools({ search: e.target.checked })}/></label>
           <label className="mep-tool-row"><span><b>URL 上下文</b><small>启用 URL 内容处理</small></span><input type="checkbox" checked={!!draft.builtinTools.urlContext} onChange={e => patchTools({ urlContext: e.target.checked })}/></label>

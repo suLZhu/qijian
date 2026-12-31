@@ -542,11 +542,11 @@ test('无清单旧备份标「未确认」且手动恢复可走（真恢复）',
   assert.equal(backupTextUnconfirmed(legacyText), true)
   assert.equal(backupTextUnconfirmed(withManifest), false)
   assert.equal(backupTextUnconfirmed('not-json'), false)
-  // 列表标注与恢复确认文案（静态），恢复入口保留。
+  // 列表不再开页读取正文，恢复确认仍明示旧包未经校验。
   const source = await readFile(new URL('../src/BackupCenter.tsx', import.meta.url), 'utf8')
-  assert.match(source, /未确认（无完整性清单）/)
+  assert.match(source, /恢复时校验/)
   assert.match(source, /未确认（旧备份无完整性清单，未校验）/)
-  assert.match(source, /backupTextUnconfirmed/)
+  assert.doesNotMatch(source.slice(source.indexOf("async function refreshFiles"), source.indexOf("async function inspectBundle")), /readBackupFile\(|decodeBundle\(/)
   // 手动恢复真走通：无清单不等于拒绝恢复。
   const name = '栖间-整体-2026-11-01-090000.json'
   await bridge.seed(name, legacyText, Date.parse('2026-11-01T09:00:00'))

@@ -111,6 +111,6 @@ test('总开关关全停；解锁不查闸', async () => {
   assert.match(app, /const randomDueNow=!!randomCardDue&&input\.pulseDue&&!gate\.quiet&&!gate\.capReached/, '夜里随机卡不认领')
   assert.match(app, /checkpointOnly=!!dueCheckpoint&&!randomDueNow/, '纯闹钟回合夜里照常投递不被安静误拦')
   const panel = readFileSync(new URL('../src/PulseControls.tsx', import.meta.url), 'utf8')
-  assert.match(panel, /安静时段只管随机醒（默认夜里 23:00–08:00 随机不醒，查岗、晚安、工作流、追问夜里照常/)
+  assert.match(panel, /随机醒静音开始/)
   assert.doesNotMatch(panel, /免打扰时段内同样暂停/)
 })

@@ -1,24 +1,40 @@
-/* 合并叠卡：主题变量走花笺/夜白同一套，纸面边框+小字按钮。 */
-.qj-merged-images{position:relative;max-inline-size:min(16rem,72vw);margin-block:4px}
+/* One front photo and at most two paper edges; each size is constrained by
+   the cover's actual aspect ratio as well as the available chat width. */
+.qj-merged-images{position:relative;max-inline-size:min(16rem,72vw,100%);margin-block:4px;box-sizing:border-box;min-inline-size:0}
 .qj-message.mine .qj-merged-images,.qj-circle-message.is-mine .qj-merged-images{margin-inline-start:auto}
-.qj-merged-images.is-stack{padding-inline-end:10px;padding-block-end:10px}
+.qj-merged-images.is-stack{
+  --qj-stack-edge:8px;
+  inline-size:min(100%,16rem,72vw,calc(40dvh * var(--qj-stack-ratio,.65) + 16px),calc(18rem * var(--qj-stack-ratio,.65) + 16px));
+  padding-inline-end:var(--qj-stack-edge);padding-block-end:var(--qj-stack-edge);
+  isolation:isolate;cursor:pointer;touch-action:pan-y;
+}
 .qj-merged-images.is-stack::before,.qj-merged-images.is-stack::after{
-  content:"";position:absolute;inset:0;border-radius:var(--radius-control);
-  border:var(--border-width) var(--border-style) var(--border-color);
-  background:var(--bg-surface);z-index:0}
-.qj-merged-images.is-stack::before{transform:translate(5px,5px) rotate(.6deg)}
-.qj-merged-images.is-stack::after{transform:translate(10px,10px) rotate(1.2deg)}
-.qj-merged-stack-top{position:relative;z-index:1}
-.qj-merged-stack-top img{display:block;inline-size:100%;max-block-size:min(40dvh,18rem);object-fit:cover;border-radius:var(--radius-control)}
-.qj-merged-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
-.qj-merged-grid img{display:block;inline-size:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--radius-control)}
+  content:"";position:absolute;inset:0 var(--qj-stack-edge) var(--qj-stack-edge) 0;
+  border-radius:var(--radius-control);border:var(--border-width,1px) var(--border-style,solid) var(--border-color);
+  background:var(--bg-surface);z-index:-1;pointer-events:none
+}
+.qj-merged-images.is-stack::before{transform:translate(3px,3px) rotate(.3deg)}
+.qj-merged-images.is-stack::after{transform:translate(6px,6px) rotate(.5deg)}
+.qj-merged-stack-top{
+  display:block;position:relative;z-index:0;padding:3px;
+  border:var(--border-width,1px) var(--border-style,solid) var(--border-color);
+  border-radius:var(--radius-control);background:var(--bg-surface);box-sizing:border-box
+}
+.qj-merged-stack-top .qj-message-attachment{min-inline-size:0}
+.qj-merged-stack-top img{display:block;inline-size:100%;block-size:auto;max-inline-size:100%;max-block-size:min(40dvh,18rem);object-fit:contain;border-radius:calc(var(--radius-control,4px) - 2px);margin:0}
+.qj-merged-count{
+  position:absolute;z-index:1;inset-inline-end:calc(var(--qj-stack-edge) + 5px);inset-block-start:5px;
+  pointer-events:none;padding:1px 5px;line-height:1.45;font-size:11px;font-weight:600;
+  color:var(--text-primary);background:var(--bg-surface);border:var(--border-width,1px) solid var(--divider-color,var(--border-color));
+  border-radius:3px;font-variant-numeric:tabular-nums
+}
+.qj-merged-images.is-expanded{inline-size:min(100%,16rem,72vw)}
+.qj-merged-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.qj-merged-grid img{display:block;inline-size:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--radius-control);margin:0}
 .qj-merged-grid .qj-message-attachment{min-inline-size:0}
 .qj-merged-toggle{
-  position:relative;z-index:2;display:inline-flex;align-items:center;gap:2px;
-  margin-block-start:6px;padding:3px 10px;border-radius:var(--radius-pill);
-  border:var(--border-width) var(--border-style) var(--border-color);
-  background:var(--bg-surface);color:var(--text-secondary);
-  font-family:"Qijian Paper Song","Noto Serif CJK SC","Songti SC","SimSun",serif;font-size:12px}
-.qj-merged-images.is-stack .qj-merged-toggle{position:absolute;inset-inline-end:16px;inset-block-end:16px;margin:0}
-.qj-merged-toggle svg{transition:transform .18s ease}
-.qj-merged-images.is-expanded .qj-merged-toggle svg{transform:rotate(180deg)}
+  display:inline-flex;align-items:center;gap:2px;margin-block-start:6px;padding:3px 10px;
+  border-radius:var(--radius-pill);border:var(--border-width) var(--border-style) var(--border-color);
+  background:var(--bg-surface);color:var(--text-secondary);font-size:12px;cursor:pointer
+}
+.qj-merged-toggle svg{transform:rotate(180deg)}

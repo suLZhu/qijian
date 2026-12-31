@@ -74,8 +74,8 @@ export function GameHouse({assistants,conversations,activeIds,onOpenChat,message
   const catches=state?.records.filter(r=>r.result==='caught')||[]
   const moduleProps={assistants,onReply,onBack:()=>setPage('house' as const)}
   const Module=page==='travel'?TravelGame:page==='questions'?QuestionsGame:page==='snacks'?SnacksGame:null
-  if(Module)return <div className="game-house-module"><Suspense fallback={<p className="game-house-loading" role="status">正在打开小游戏…</p>}><Module {...moduleProps}/></Suspense></div>
-  return <section className="fish-house" aria-label="游戏屋">
+  if(Module)return <div key={page} className="game-house-scroll game-house-module"><Suspense fallback={<p className="game-house-loading" role="status">正在打开小游戏…</p>}><Module {...moduleProps}/></Suspense></div>
+  return <div key={page} className="game-house-scroll"><section className="fish-house" aria-label="游戏屋">
     <header className="fish-house-head"><FishArt house={page==='house'}/><div><span>小手机 · 三人游乐角</span><h2>{page==='house'?'游戏屋':page==='pond'?'电子鱼塘':'我的鱼册'}</h2><p>{page==='house'?'一起散步、猜默契、吃糖、钓鱼。':'藏好秘密，等一条鱼自己游过来。'}</p></div></header>
     {(error||readError)&&<p role="alert" className="fish-error">{error||readError}</p>}
     {!!fishStorageNotice()&&<p role="status" className="fish-note">{fishStorageNotice()}</p>}
@@ -96,5 +96,5 @@ export function GameHouse({assistants,conversations,activeIds,onOpenChat,message
     <button className="fish-primary" disabled={!state||!word.trim()||(!group&&!conv)} onClick={start}>藏好秘密，去钓鱼</button><button className="fish-secondary" onClick={()=>setImporting(v=>!v)}>导入私人鱼词包</button>
     {importing&&<div className="fish-import"><p>从本机选择 JSON 词包，或粘贴内容。格式：{"{\"浪漫\":[\"月光\"]}"}。只在本地存储，绝不放进聊天提示词。</p><div className="fish-choices"><button aria-pressed={packMode==='merge'} onClick={()=>setPackMode('merge')}>合并导入</button><button aria-pressed={packMode==='replace'} onClick={()=>setPackMode('replace')}>替换导入</button></div><input type="file" accept="application/json,.json" onChange={async e=>{const f=e.target.files?.[0];if(f){if(f.size>100000){setError('词包太大');return}try{savePack(await f.text())}catch{setError('词包文件读取失败，请重新选择')}}}}/><ExpandableTextarea aria-label="词包 JSON" maxLength={100000} value={packText} onChange={e=>setPackText(e.target.value)}/><button className="fish-secondary" onClick={()=>savePack(packText)}>保存词包</button>{!!state?.pack&&Object.keys(state.pack).length>0&&<button className="fish-secondary" onClick={clearPack}>清空私人词包</button>}</div>}
     </section>}</>}
-  </section>
+  </section></div>
 }

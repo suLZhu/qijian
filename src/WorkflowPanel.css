@@ -132,7 +132,6 @@
 
 /* 210 工作流卡片规范：断角卡、右上 24px 开关、频次微标、节点链、
    左下结果时间 / 右下成功率+下次执行、高对比新建按钮。 */
-.workflow-note-single{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .life-workflow-card{border:none;border-radius:2px;padding:14px 16px;margin-block:0 14px;background:var(--bg-surface)}
 .life-workflow-card{min-inline-size:0;overflow:hidden}
 .life-workflow-card>header{display:flex;align-items:center;gap:10px;min-inline-size:0}
@@ -194,8 +193,3 @@
 .life-status-grid{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:6px 12px;margin:8px 0;font-size:var(--type-caption);line-height:1.45}
 .life-status-grid dt{color:var(--text-secondary)}
 .life-status-grid dd{margin:0;min-width:0;overflow-wrap:anywhere}
-.life-execution-ledger ol{padding:0;margin:8px 0;list-style:none}
-.life-execution-ledger li{padding:6px 0;border-bottom:1px solid var(--skin-line-color,var(--divider-color,var(--border-color)));overflow-wrap:anywhere;font-size:var(--type-caption);line-height:1.45}
-.life-execution-ledger li small,.life-execution-ledger li strong{display:block}
-.life-execution-ledger li small{color:var(--text-secondary)}
-.life-execution-ledger li p{margin:4px 0 0}

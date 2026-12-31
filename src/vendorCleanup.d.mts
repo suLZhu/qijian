@@ -4,7 +4,6 @@ export type LocalModelReferences = {
   speech: {label:string;person?:string;config:Record<string,unknown>}[]
   image: {label:string;person?:string;config:Record<string,unknown>}[]
   hearing: Record<string,Record<string,unknown>>
-  auxSlots: Record<string,{vendorId:string;model:string}>
 }
 export type VendorReferenceInput = {
   vendor?: {id:string;keys?:{id:string}[]}

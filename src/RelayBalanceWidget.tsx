@@ -117,7 +117,14 @@ export function RelayBalanceWidget({dock=false,assistants=[],conversationsByAssi
   }
   const hasLow=Object.entries(ledger.sites||{}).some(([siteId,config])=>
     !config.lastError&&siteLow(siteId,config.lastSuccess?{remaining:config.lastSuccess.remaining,source:config.lastSuccess.source}:null))
-  const siteBalanceAllowed=(site:LedgerSite)=>site.vendors.some(v=>v.balanceEnabled)
+  const siteBalanceAllowed=(site:LedgerSite)=>site.kind==='relay'&&!site.recordOnly&&site.vendors.some(v=>v.balanceEnabled)
+  // Visibility only: use the same grouped usage records and the existing cost
+  // aggregation; never filter the authoritative call history or delete a vendor.
+  const siteCosts=useMemo(()=>new Map(sites.map(site=>[site.id,summarizeLedgerCosts(recordsBySite.get(site.id)||[])])),[sites,recordsBySite])
+  const todayCount=(site:LedgerSite)=>siteCosts.get(site.id)?.currencies.reduce((n,c)=>n+c.today.calls,0)||0
+  const monitored=sites.filter(siteBalanceAllowed)
+  const usedToday=sites.filter(site=>!siteBalanceAllowed(site)&&todayCount(site)>0)
+  const otherSites=sites.filter(site=>!siteBalanceAllowed(site)&&todayCount(site)===0)
 
   const saveConfig=useCallback((siteId:string,patch:Parameters<typeof withLedgerSiteConfig>[2])=>{
     setLedger(prev=>{
@@ -190,7 +197,7 @@ export function RelayBalanceWidget({dock=false,assistants=[],conversationsByAssi
     setVendors(fresh);setVendorsError(error)
     const freshLedger=readRelayLedger(localStorage)
     setLedger(freshLedger)
-    const list=groupLedgerSites(fresh,records).filter(site=>site.kind==='relay'&&!site.recordOnly&&(ledgerSiteConfig(freshLedger,site.id).method==='manual'||site.vendors.some(v=>v.balanceEnabled)))
+    const list=groupLedgerSites(fresh,records).filter(site=>site.kind==='relay'&&!site.recordOnly&&site.vendors.some(v=>v.balanceEnabled))
     await Promise.all(list.map(site=>querySite(site,freshLedger)))
   },[querySite,records])
 
@@ -244,8 +251,7 @@ export function RelayBalanceWidget({dock=false,assistants=[],conversationsByAssi
   const renderDetail=(site:LedgerSite)=>{
     const config=ledgerSiteConfig(ledger,site.id)
     const result=merged[site.id]
-    const siteRecords=recordsBySite.get(site.id)||[]
-    const costs=summarizeLedgerCosts(siteRecords)
+    const costs=siteCosts.get(site.id)||summarizeLedgerCosts([])
     const local=filterLedgerCalls(records,{recordIds:site.recordIds,assistantId:assistantFilter||undefined,
       model:modelFilter||undefined,from:fromDate||undefined,to:toDate||undefined,page:localPage,pageSize:10})
     const logs=siteLogs[site.id]
@@ -256,6 +262,7 @@ export function RelayBalanceWidget({dock=false,assistants=[],conversationsByAssi
         Key 剩余额度：{result.tokenQuotas.map(b=>money(b.currency,b.remaining)).join(' / ')}（这不是账户余额）。</p>}
       {result&&result.unlimitedTokenCount>0&&<p className="relay-balance-reason">
         {result.unlimitedTokenCount} 把 Key 不限额——只说明 Key 没设上限，不等于账户余额无限，账户没钱照样扣不动。</p>}
+      {config.method==='manual'&&config.manualBalance!==null&&<p className="relay-balance-reason">手动余额：{money(config.manualCurrency,config.manualBalance)}</p>}
       <div className="relay-ledger-stats">
         {costs.currencies.length===0?<span>本地暂无调用记录</span>:costs.currencies.map(c=><div key={c.currency} className="relay-ledger-stat-row">
           <span>{c.currency||'未提供币种'}</span>
@@ -274,12 +281,13 @@ export function RelayBalanceWidget({dock=false,assistants=[],conversationsByAssi
         <DateSelect label="结束日期" value={toDate} onChange={v=>{setToDate(v);setLocalPage(1)}}/>
       </div>
       <div className="relay-ledger-tabs" role="tablist" aria-label="使用记录">
-        <button type="button" role="tab" aria-selected={tab==='site'}
+        <button type="button" role="tab" aria-selected={tab==='site'} disabled={!siteBalanceAllowed(site)}
+          title={!siteBalanceAllowed(site)?'余额查询未开启，仅可看栖间调用':undefined}
           onClick={()=>{setTab('site');void loadSiteLogs(site,1)}}>站点账单</button>
         <button type="button" role="tab" aria-selected={tab==='local'}
           onClick={()=>setTab('local')}>栖间调用</button>
       </div>
-      {tab==='site'?<div className="relay-balance-logs">
+      {tab==='site'&&siteBalanceAllowed(site)?<div className="relay-balance-logs">
         {logs?.busy&&<p className="relay-balance-reason">正在读站点账单…</p>}
         {logs?.error&&<p className="relay-balance-reason">{logs.error}</p>}
         {logs&&!logs.busy&&!logs.error&&logs.rows.length===0&&<p className="relay-balance-reason">站点账单暂无记录。</p>}
@@ -348,7 +356,7 @@ export function RelayBalanceWidget({dock=false,assistants=[],conversationsByAssi
           {site.vendors.map(v=>{const c=vendorBalanceConfig(vendors.find(x=>x.id===v.vendorId)||{})
             return <p className="relay-balance-reason" key={v.vendorId}>{v.vendorName}：接口预设 {c.preset}，除数 {c.divisor}，币种 {c.currency}（在模型管理供应商配置里改）</p>})}
           <div className="relay-ledger-actions">
-            <button type="button" disabled={busyIds.has(site.id)} onClick={()=>void querySite(site)}>重试查询</button>
+            <button type="button" disabled={busyIds.has(site.id)||(!siteBalanceAllowed(site)&&config.method!=='manual')} onClick={()=>void querySite(site)}>重试查询</button>
             {site.origin&&<button type="button" onClick={()=>openInAppBrowser(site.origin,site.name)}>打开站点</button>}
           </div>
         </div>
@@ -361,7 +369,7 @@ export function RelayBalanceWidget({dock=false,assistants=[],conversationsByAssi
     </div>
   }
 
-  const renderSite=(site:LedgerSite)=>{
+  const renderSite=(site:LedgerSite,compact=false)=>{
     const config=ledgerSiteConfig(ledger,site.id)
     const result=merged[site.id]
     const busy=busyIds.has(site.id)
@@ -373,39 +381,37 @@ export function RelayBalanceWidget({dock=false,assistants=[],conversationsByAssi
       :config.lastSuccess
         ?{remaining:config.lastSuccess.remaining,currency:config.lastSuccess.currency,source:config.lastSuccess.source,stale:!!result||!!config.lastError}
         :null
-    const low=siteLow(site.id,shown)
-    const balanceOff=site.kind==='relay'&&config.method!=='manual'&&!siteBalanceAllowed(site)
-    const siteRecords=recordsBySite.get(site.id)||[]
-    const today=summarizeLedgerCosts(siteRecords).currencies
+    const monitoredSite=siteBalanceAllowed(site)
+    const low=monitoredSite&&siteLow(site.id,shown)
+    const today=(siteCosts.get(site.id)?.currencies||[]).filter(c=>c.today.calls>0)
     const expanded=expandedId===site.id
-    return <div className="relay-balance-row-wrap" key={site.id}>
+    return <div className={'relay-balance-row-wrap'+(compact?' relay-balance-row-compact':'')+(monitoredSite?' relay-balance-row-monitored':'')} key={site.id}>
       <div className="relay-balance-row">
         <button type="button" className="relay-ledger-site-toggle" aria-expanded={expanded}
-          onClick={()=>{setExpandedId(expanded?'':site.id);setLocalPage(1)}}>
+          onClick={()=>{setExpandedId(expanded?'':site.id);setTab('local');setLocalPage(1)}}>
           <span className="relay-balance-name">{site.name}
             {low&&<i className="relay-balance-low">低余额</i>}
             {site.kind==='subscription'
               ?<i className="relay-balance-source">订阅额度</i>
-              :shown?.source&&<i className="relay-balance-source">{SOURCE_LABEL[shown.source]||''}</i>}
+              :monitoredSite&&shown?.source&&<i className="relay-balance-source">{SOURCE_LABEL[shown.source]||''}</i>}
           </span>
           <QjChevron open={expanded}/>
         </button>
-        {site.kind==='subscription'
-          ?<span className="relay-balance-unknown">在模型管理看额度</span>
-          :busy&&!shown
-            ?<span className="relay-balance-unknown">查询中…</span>
-            :balanceOff
-              ?<span className="relay-balance-unknown">已关闭余额查询</span>
-              :shown
-              ?<span className={'relay-balance-amount'+(low?' is-low':'')+(shown.stale?' is-stale':'')}>
-                <small>{shown.currency}</small>{shown.remaining.toFixed(2)}{shown.stale?'（上次）':''}</span>
-              :<span className="relay-balance-unknown">{result&&result.unlimitedTokenCount>0?'Key 不限额，账户未查到':'余额未查到'}</span>}
-        <span className="relay-balance-today">
-          {today.length===0?<span>今日无调用</span>:today.map(c=><span key={c.currency}>
-            今日调用 {c.today.calls} 次{c.today.estimateCalls>0?' · '+money(c.currency,c.today.estimateCost)+' 估':c.today.unknownCalls>0?' · 估算未提供（'+c.today.unknownCalls+' 条未知）':''}</span>)}
-          <span>{busy?'查询中':config.lastError&&result?'查询失败，已保留上次':config.lastSuccess?timeOf(config.lastSuccess.at)+' 更新':METHOD_LABEL[config.method]}</span>
-        </span>
-        {site.kind==='relay'&&<button type="button" className="relay-balance-refresh" data-icon-action aria-label={'刷新 '+site.name}
+        {monitoredSite&&(busy&&!shown
+          ?<span className="relay-balance-unknown">查询中…</span>
+          :shown
+            ?<span className={'relay-balance-amount'+(low?' is-low':'')+(shown.stale?' is-stale':'')}>
+              <small>{shown.currency}</small>{shown.remaining.toFixed(2)}{shown.stale?'（上次）':''}</span>
+            :<span className="relay-balance-unknown">{result&&result.unlimitedTokenCount>0?'Key 不限额，账户未查到':'余额未查到'}</span>)}
+        {compact?<small className="relay-balance-history-count">{site.recordCount?site.recordCount.toLocaleString('zh-CN')+' 条记录':'暂无记录'}</small>:
+          <span className="relay-balance-today">
+            {today.length>0&&<span>今日 {todayCount(site).toLocaleString('zh-CN')} 次</span>}
+            {today.filter(c=>c.today.estimateCalls>0||c.today.unknownCalls>0).map(c=><span key={c.currency}>
+              {c.today.estimateCalls>0?money(c.currency,c.today.estimateCost)+' 估':''}{c.today.unknownCalls>0?(c.today.estimateCalls>0?' · ':'')+c.today.unknownCalls+' 条费用未知':''}
+            </span>)}
+            {monitoredSite&&<span>{busy?'查询中':config.lastError&&result?'查询失败，保留上次':config.lastSuccess?timeOf(config.lastSuccess.at)+' 更新':today.length===0?'今日无调用':METHOD_LABEL[config.method]}</span>}
+          </span>}
+        {monitoredSite&&<button type="button" className="relay-balance-refresh" data-icon-action aria-label={'刷新 '+site.name}
           disabled={busy} onClick={()=>void querySite(site)}><IconRefresh size={14}/></button>}
       </div>
       {expanded&&renderDetail(site)}
@@ -430,20 +436,27 @@ export function RelayBalanceWidget({dock=false,assistants=[],conversationsByAssi
     {entry}
     {open&&<PaperPanel title="中转账本" onClose={()=>setOpen(false)}>
       <div className="relay-balance-panel">
-        <div className="relay-balance-head">
-          <small>{busyIds.size?'正在查各站余额…':'点开自动查询，失败保留上次结果'}</small>
+        {!!monitored.length&&<div className="relay-balance-head">
+          <b>关注余额</b>
           <button type="button" className="relay-balance-refresh" disabled={busyIds.size>0}
             onClick={()=>void refreshAll()}>
-            <IconRefresh size={15}/>全部刷新
+            <IconRefresh size={15}/>{busyIds.size?'查询中…':'刷新余额'}
           </button>
-        </div>
+        </div>}
         {ledger.corrupt&&<p className="relay-balance-reason" role="alert">账本配置数据损坏，原文已保留备份，暂停写入以免覆盖。</p>}
         {vendorsError&&<p className="relay-balance-reason" role="alert">{vendorsError}</p>}
         {recordsState.error&&<p className="relay-balance-reason" role="alert">{recordsState.error}</p>}
         {writeError&&<p className="relay-balance-reason" role="alert">{writeError}</p>}
-        {sites.length===0
-          ?<p className="relay-balance-empty">{vendorsError||recordsState.error?'数据读不出来，暂时列不出站点（见上方提示）。':'还没有可查的中转站。在「模型管理 → 供应商」里给中转站填好 Key 后，这里会自动关联并查每家的余额。'}</p>
-          :sites.map(renderSite)}
+        {monitored.map(site=>renderSite(site))}
+        {!!usedToday.length&&<section className="relay-balance-usage-group" aria-label="今日使用">
+          <h3>今日使用 <small>仅统计调用</small></h3>
+          {usedToday.map(site=>renderSite(site))}
+        </section>}
+        {!monitored.length&&!usedToday.length&&<p className="relay-balance-empty">{vendorsError||recordsState.error?'数据读取失败，详见上方提示。':'暂无关注余额或今日调用。在供应商配置开启余额监控即可关注。'}</p>}
+        {!!otherSites.length&&<details className="relay-balance-history">
+          <summary><span>其他供应商与历史</span><small>{otherSites.length} 家</small><QjChevron/></summary>
+          {otherSites.map(site=>renderSite(site,true))}
+        </details>}
       </div>
     </PaperPanel>}
   </>

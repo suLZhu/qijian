@@ -1,7 +1,7 @@
 // 销毁传播：销毁一条记忆要清全部 core 副本、消息向量 snippet、梦记相关句；
 // 指纹留 core 墓碑，旧备份/Latent 导入回来时拦截，永不复活。
 import { vectorStore} from './vectorRecall.mjs'
-import { readCoreState, saveCoreState } from './memoryCoreStore.mjs'
+import { readCoreState, saveCoreState, protectCoreSources } from './memoryCoreStore.mjs'
 import { cleanupRecord, detachCoreConversationSource, scrubDestroyed, mergeTombstones, textMatchesDestroyedPrints, destroyedWindowHash } from './memoryCore.mjs'
 import { dreamTransaction } from './dreamStore.mjs'
 import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
@@ -219,9 +219,11 @@ export async function propagateDestroy(person, record, { storage = defaultStorag
   try {
     const store = vectorStoreImpl || vectorStore()
     for (const target of targets) {
-      const rows = await store.getAll(target).catch(() => [])
-      const keys = rows.filter(row => textMatchesDestroyed(row.snippet || row.text || '', phrases)).map(row => row.key)
-      if (keys.length) await store.deleteKeys(keys)
+      try {
+        const rows=await store.getAll(target)
+        const keys=rows.filter(row=>textMatchesDestroyed(row.snippet||row.text||'',phrases)).map(row=>row.key)
+        if(keys.length)await store.deleteKeys(keys)
+      }catch(error){failures.push(target+' vector: '+(error instanceof Error?error.message:String(error)))}
     }
   } catch (error) { failures.push('vector: ' + (error instanceof Error ? error.message : String(error))) }
   // 销毁覆盖残余整份副本：聊天专库双代旧槽 + legacyBackup/
@@ -234,20 +236,19 @@ export async function propagateDestroy(person, record, { storage = defaultStorag
 // 与删除会话调用同一权威 core 写入/回读；不走已经退役的
 // /api/memory/source。只删指向该会话的原文证据和 message 向量，
 // 与销毁独立记忆严格区分。仅在用户确认真删时调用。
-export async function detachConversationSource(person,sessionId,{storage=defaultStorage(),people,vectorStoreImpl}={}){
+export async function detachConversationSource(person,sessionId,{storage=defaultStorage(),people,vectorStoreImpl,sourceConversations=[]}={}){
   if(!person||!sessionId)throw Error('删除原话来源缺少会话标识')
   centralAssertNoLeftover(storage,'删除原话来源')
   const targets=[...new Set([person,...(people||[]),...discoverCorePersons(storage)].filter(Boolean))]
   const vectors=vectorStoreImpl||vectorStore()
   const at=Date.now(), changed=[]
-  // 收集所有目标后才写；即使其他助手保留了同一原话的引用，亦要拆锚。
-  const plans=targets.map(target=>({target,...detachCoreConversationSource(readCoreState(target,storage),sessionId,{at})}))
+  // 异步向量读取期间可能有新记忆入库。先收集向量键，再在同步写入前读最新 core。
   const keys=[]
   for(const target of targets){
     const rows=await vectors.getAll(target)
     for(const row of rows)if(row.kind==='message'&&row.sessionId===sessionId)keys.push(row.key)
   }
-  for(const plan of plans)if(plan.changed){saveCoreState(plan.target,plan.state,storage);changed.push(plan.target)}
+  for(const target of targets){const plan=detachCoreConversationSource(protectCoreSources(target,readCoreState(target,storage),sourceConversations,storage),sessionId,{at});if(plan.changed){saveCoreState(target,plan.state,storage);changed.push(target)}}
   if(keys.length)await vectors.deleteKeys([...new Set(keys)])
   return {changed,removedVectors:new Set(keys).size}
 }

@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {HOME_LIFE_KEY,normalizeHomeLifeState,applyHomeOperation,emptyHomeLifeState} from '/src/homeLife.mjs'
+import {readHeavyLocal} from '/src/idbStateStore.mjs'
+const q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms)),A='assistant-yanweixi'
+const root=createRoot(q('#app')),metrics={}
+const caption='贴纸旁的话：今夜温暖'
+const author='阿懒'
+async function until(fn,why){for(let i=0;i<300;i++){const x=fn();if(x)return x;await wait(35)}throw Error(why)}
+const byText=(selector,text)=>[...document.querySelectorAll(selector)].find(b=>b.textContent.trim()===text)
+const state=()=>normalizeHomeLifeState(readHeavyLocal(HOME_LIFE_KEY)).state
+const click=async(selector,why)=>{(await until(()=>q(selector),why)).click();await wait(60)}
+const action=async(text,selector='button')=>{(await until(()=>byText(selector,text),text+' 按钮缺失')).click();await wait(60)}
+const rowFits=row=>{
+ const boxes=[...row.querySelectorAll('.qj-home-row-actions button, i')].map(el=>({text:el.textContent,box:el.getBoundingClientRect().toJSON()}))
+ const rowBox=row.getBoundingClientRect()
+ return {rowWidth:rowBox.width,boxes:boxes.map(({text,box})=>({text,width:box.width,right:box.right,rowRight:rowBox.right})),fits:boxes.every(({box})=>box.width>0&&box.right<=rowBox.right+1&&box.left>=rowBox.left-1)}
+}
+try{
+ const assistants=[{id:A,name:'晏未晞'}],home=emptyHomeLifeState()
+ const saved=applyHomeOperation(home,'fridge_notes',{operation:'post',kind:'sticker',sticker:'📌',text:caption,pinned:true},{actorId:'user',assistants,userName:author,now:new Date()}).result.note
+ localStorage.setItem('ai-home.assistants',JSON.stringify(assistants))
+ localStorage.setItem(HOME_LIFE_KEY,JSON.stringify(home))
+ root.render(React.createElement(App))
+ await until(()=>q('.qj-home-chat-entry'),'主页未加载')
+ await click('.qj-bottom [data-destination="phone"]','小手机入口缺失')
+ if(!q('.qj-fridge-window'))await click('[data-space-tab="public"]','公共空间入口缺失')
+ const preview=await until(()=>q('.qj-fridge-window-note'),'主页没有贴纸')
+ metrics.captionVisible=preview.textContent.includes(caption)
+ await click('.qj-fridge-window','冰箱贴入口缺失')
+ const note=await until(()=>q('.qj-fridge-note'),'墙面没有贴纸')
+ note.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))
+ await action('揭下来')
+ await action('揭下','.qj-dialog-primary')
+ await until(()=>state().notes.find(n=>n.id===saved.id)?.archivedAt,'未完成揭下')
+ await until(()=>!q('.qj-fridge-note'),'揭下后墙面仍显示贴纸')
+ const drawer=await until(()=>[...document.querySelectorAll('.qj-home-head button')].find(b=>b.textContent.includes('已揭下（1）')),'已揭下计数不对')
+ drawer.click();await wait(80)
+ const row=await until(()=>q('.qj-home-row.is-static'),'抽屉没有该贴纸')
+ metrics.archivedStickerVisible=row.textContent.includes('📌')
+ metrics.archivedCaptionVisible=row.textContent.includes(caption)
+ metrics.drawer=rowFits(row)
+ await click('.qj-topbar button[aria-label="返回"]','返回小手机入口缺失')
+ await until(()=>q('.qj-fridge-window'),'未返回公共页')
+ metrics.archivedRemainsOnHome=!!q('.qj-fridge-window-note')
+ await click('.qj-fridge-window','冰箱贴入口缺失')
+ ;(await until(()=>[...document.querySelectorAll('.qj-home-head button')].find(b=>b.textContent.includes('已揭下（1）')),'回到抽屉计数不对')).click()
+ await action('贴回墙')
+ await until(()=>state().notes.find(n=>n.id===saved.id)?.archivedAt===null,'贴回未落盘')
+ await click('.qj-topbar button[aria-label="返回"]','返回小手机入口缺失')
+ await until(()=>q('.qj-fridge-window-note'),'贴回后主页未刷新')
+ metrics.repost=true
+ if(!metrics.captionVisible||!metrics.archivedStickerVisible||!metrics.archivedCaptionVisible||!metrics.drawer.fits||metrics.archivedRemainsOnHome||!metrics.repost)throw Error('冰箱贴展示/抽屉/贴回回归')
+ q('#result').textContent='PASS '+JSON.stringify(metrics)
+}catch(e){q('#result').textContent='FAIL '+e.stack+' METRICS '+JSON.stringify(metrics)}
+finally{root.unmount()}
+</script></body></html>

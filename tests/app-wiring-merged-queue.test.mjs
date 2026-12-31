@@ -19,10 +19,10 @@ test('1 工作流/own-time/试运行校验前移：生成不上屏，validate �
   assert.match(app, /failRoutines\(target,routines\.map/)
 })
 
-test('2 记忆只 core：私聊/群聊浮现、身份纠正门、夜梦排程、启动迁移接线', () => {
+test('2 记忆只 core：私聊/群聊浮现、身份卡退役、夜梦排程、启动迁移接线', () => {
   assert.match(app, /surfaceRecords\(coreState/)
-  assert.match(app, /identityCorrection\.circle/)
-  assert.match(app, /realUserTurn/)
+  assert.doesNotMatch(app, /identityCorrection\.circle/)
+  assert.doesNotMatch(app, /applyIdentityCorrection\(/)
   assert.match(app, /readDreamSchedule\(target\)/)
   assert.match(app, /migrateLegacyMemoryOnce\(assistants/)
   assert.doesNotMatch(app, /memoryRunGuard|createDeferredInjectionAccounting|shouldInjectOriginalLedger|injectionCooldownMap|circleCooldownMap/)

@@ -16,3 +16,5 @@
 .pulse-controls>label>input[type=number]{margin-inline-start:auto;inline-size:88px;min-block-size:var(--ui-control-height,32px);padding:0 10px;border:none;border-radius:2px;background-color:transparent;text-align:end}
 .pulse-controls>span{display:flex;align-items:center;justify-content:space-between;gap:12px;inline-size:100%;min-block-size:36px;margin:0;padding-block:2px;font-size:var(--type-caption)}
 .pulse-controls>p{margin:0}
+
+.pulse-live-status{display:flex;align-items:center;justify-content:space-between;gap:var(--space-1-half);color:var(--text-secondary);font-size:var(--type-caption)}

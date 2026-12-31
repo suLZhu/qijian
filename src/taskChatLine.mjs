@@ -48,6 +48,16 @@ export function isWorkflowTriggerMessage(message) {
   return /^工作流「[^」]*」触发/.test(clean(message.taskDetails))
 }
 
+// 只从任务触发元数据首行取得名字；不解析普通回复正文/运行指令，
+// 没有明确名字的存量工作流继续显示通用提示，不凭空猜任务名。
+export function workflowTriggerCaption(...details) {
+  for (const detail of details) {
+    const name = clean(detail).match(/^工作流「([^」\r\n]{1,80})」触发/u)?.[1]?.trim()
+    if (name) return '工作流 · ' + name
+  }
+  return '工作流 · 触发'
+}
+
 export function hasChatTaskLine(message) {
   // 追问是普通聊天消息，不画标记细线（存量 followup- 消息一并清掉线）。
   if (String(message?.id || '').startsWith('followup-') || String(message?.taskRunId || '').startsWith('followup-')) return false

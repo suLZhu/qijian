@@ -3,9 +3,9 @@
 import {buildTimeContext} from './timeContext.mjs'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
 import {asksForOlderChat} from './contextCompression.mjs'
-import {coreHistoryAllowed} from './memoryCore.mjs'
+import {createCoreHistoryFilter} from './memoryCore.mjs'
 import {asksExplicitRecall,stripRecallCues} from './explicitRecall.mjs'
-import {parseRecallTimeRange} from './historyIndex.mjs'
+import {parseRecallTimeRange,historyEvidenceAllowed} from './historyIndex.mjs'
 
 const MIN_AGE=86400000 // 放松：一天前的跨窗原话即可钩回
 const MAX_SCAN=30000
@@ -62,7 +62,8 @@ export async function findOldChatHook(conversations,query,coreState,{sessionId='
   const range=parseRecallTimeRange(query,now,timeZone)
   const requireOld=!explicit&&!asksForOlderChat(query)&&!retrospective.test(query)
   const deadline=performance.now()+deadlineMs
-  const known=(coreState?.records||[]).filter(row=>row.recordState==='current')
+  const known=(coreState?.records||[]).filter(row=>row.state==='current')
+  const allowHistory=createCoreHistoryFilter(coreState,{excludeL3Anchors:true})
   const sourceIds=new Set(known.flatMap(row=>[row.anchor?.messageId].filter(Boolean).map(id=>JSON.stringify([row.anchor?.sessionId,id]))))
   // Use the same scoped history protection as private chat; check only scored
   // candidates against the ledger, not every message in the conversation.
@@ -73,7 +74,7 @@ export async function findOldChatHook(conversations,query,coreState,{sessionId='
       if(scanned++>=MAX_SCAN||signal?.aborted||performance.now()>deadline)break scan
       if(scanned%220===0)await yieldToApp()
       const message=window.messages[i]
-      if(message?.role!=='user'||!message.id||excludeIds?.has(message.id)||message.nonFactual||message.taskRunId||isPrivateMemory(message)||message.attachments?.length)continue
+      if(message?.role!=='user'||!message.id||excludeIds?.has(message.id)||!historyEvidenceAllowed(message)||message.taskRunId||isPrivateMemory(message)||message.attachments?.length)continue
       const at=Date.parse(message.at||'')
       if(!Number.isFinite(at)||at>now||(range&&(at<range.from||at>=range.to))||(requireOld&&now-at<MIN_AGE)||typeof message.content!=='string')continue
       const raw=message.content.trim()
@@ -82,7 +83,7 @@ export async function findOldChatHook(conversations,query,coreState,{sessionId='
       const matched=hooks.filter(hook=>normalized.includes(hook))
       const score=matched.reduce((max,x)=>Math.max(max,x.length),0)
       if(score<(explicit?2:3)||(best&&(score<best.score||score===best.score&&at<=best.at)))continue
-      if(sourceIds.has(JSON.stringify([window.id,message.id]))||!coreHistoryAllowed(coreState,message))continue
+      if(sourceIds.has(JSON.stringify([window.id,message.id]))||!allowHistory(message))continue
       best={at,score,text:raw.slice(0,145)}
     }
   }

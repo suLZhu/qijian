@@ -236,40 +236,6 @@ export function searchMessageList(messages, query, limit = 4) {
   return hits
 }
 
-/**
- * 通用原文检索。助手调用必须经由 searchCurrentConversation 限定到当前窗口。
- * 按关键词命中数排序，同分时较新的在前。
- */
-export function searchHistory(conversations, person, query, limit = 6) {
-  const text = normRecall(query).trim()
-  if (!text) return []
-  const terms = recallTerms(text).slice(0, 8)
-  if (!terms.length) return []
-  const list = Array.isArray(conversations?.[person]) ? conversations[person] : []
-  const hits = []
-  for (const conversation of list) { // 全部窗口含归档，不设上限
-    const title = String(conversation?.title || '未命名会话')
-    for (const message of conversation?.messages || []) {
-      const content = String(message?.content || '')
-      if (!content) continue
-      const normalized = normRecall(content)
-      const score = terms.reduce((count, term) => count + (termHits(normalized, term) ? 1 : 0), 0)
-      if (!score) continue
-      hits.push({
-        id: message.id || '',
-        conversationId: conversation.id,
-        title,
-        role: message.role,
-        at: message.taskRunId || message.nonFactual ? '' : message.at || '',
-        content: historyMatchExcerpt(content,terms,query).content,
-        score,
-      })
-    }
-  }
-  hits.sort((a, b) => b.score - a.score || String(b.at).localeCompare(String(a.at)))
-  return hits.slice(0, Math.min(20, Math.max(1, Number(limit) || 6)))
-}
-
 // The model tool cannot choose another window, even if given its ID in a query.
 export function searchCurrentConversation({person,sessionId,history,query,limit}={}){
   if(!person||!sessionId||!Array.isArray(history))return []

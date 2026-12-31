@@ -35,6 +35,12 @@ function privateIndex(conversations) {
   privateIndexCache.set(conversations, index)
   return index
 }
+// 单锚点精确判定：热区缺这条原话并不代表它私密（可能已冻结）。
+export function hasPrivateMemoryAnchor(anchor,conversations){
+  if(!anchor||!Array.isArray(conversations))return false
+  const entry=privateIndex(conversations).get(anchor.conversationId||anchor.sessionId)
+  return !!(entry&&(entry.privateConv||entry.privateIds?.has(anchor.messageId)))
+}
 export function hasPrivateMemorySource(record,conversations) {
   if (!record || !Array.isArray(conversations)) return false
   const index = privateIndex(conversations)
@@ -57,27 +63,6 @@ export function hasPrivateMemorySource(record,conversations) {
   for (let i = from; i <= to; i++) if (isPrivateMemory(entry.rows[i])) return true
   return false
 }
-function hasPrivateMemorySourceLegacy(record,conversations) {
-  if (!record || !Array.isArray(conversations)) return false
-  if(Array.isArray(record.life?.points)&&record.life.points.some(point=>{
-    const from=conversations.find(row=>row?.id===point?.sessionId)
-    return from&&(isPrivateMemory(from)||from.messages?.some(m=>m?.id===point?.messageId&&isPrivateMemory(m)))
-  }))return true
-  const source = record.source
-  const sessionId = source?.sessionId || record.sourceConversationId
-  if (!sessionId) return false
-  const conversation = conversations.find(item=>item?.id===sessionId)
-  if (!conversation) return false
-  if (isPrivateMemory(conversation)) return true
-  const rows = conversation.messages
-  if (!Array.isArray(rows) || !rows.some(isPrivateMemory)) return false
-  const ids = new Set([source?.startMessageId,source?.endMessageId,
-    ...(Array.isArray(record.sourceMessageIds)?record.sourceMessageIds:[])].filter(id=>typeof id==='string'&&id))
-  const indexes = rows.flatMap((item,i)=>ids.has(item?.id)?[i]:[])
-  if (ids.size===0 || indexes.length<ids.size) return true
-  return rows.slice(indexes[0],indexes.at(-1)+1).some(isPrivateMemory)
-}
-
 export function memoryPrivacyLevel(record) {
   if (isPrivateMemory(record)) return INTIMATE_MEMORY_LEVEL
   const explicit = [record?.privacyLevel,record?.privacy_level].map(name)

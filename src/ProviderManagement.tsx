@@ -13,8 +13,7 @@ import { pushBackHandler } from './backStack.mjs'
 import { SoftSelect } from './SoftSelect'
 import { ModelChips } from './ModelChips'
 import { specForModel, withModelSpec, clearModelSpec, inferModelSpec } from './modelSpecs.mjs'
-import { syncVendorProfiles, chatRequestUrl, modelListUrl, orderedKeys, DEFAULT_API_PATH, ANTIGRAVITY_GATEWAY_URL_HINT, normalizeAntigravityBaseUrl, normalizeAntigravityToken, validateVendorDraft, KEY_ORDER_NOTE, vendorAllowsFunction, isRetryableKeyStatus, type Vendor, type VendorUsage } from './vendors.mjs'
-import { readAuxiliarySlot, writeAuxiliarySlot, resolveAuxiliarySlot, auxiliaryVendorBlockReason } from './auxiliaryModel.mjs'
+import { syncVendorProfiles, chatRequestUrl, modelListUrl, orderedKeys, DEFAULT_API_PATH, ANTIGRAVITY_GATEWAY_URL_HINT, normalizeAntigravityBaseUrl, normalizeAntigravityToken, validateVendorDraft, KEY_ORDER_NOTE, isRetryableKeyStatus, type Vendor, type VendorUsage } from './vendors.mjs'
 import { subscriptionLoginState } from './subscriptionChannels.mjs'
 import { applyVendorModelSelection, changeModelSelection, summarizeModelSelection, visibleVendorModelIds } from './vendorModelSelection.mjs'
 import { BALANCE_PRESETS, balancePreset, vendorBalanceConfig, type BalanceConfig } from './relayMonitor.mjs'
@@ -135,34 +134,6 @@ function BalanceSettings({vendor,onChange}:{vendor:Vendor;onChange:(balance:Bala
 
 export type SubscriptionRow={id:string;channelId:string;label:string;identity?:string;loggedIn:boolean;mergedInto?:string;vendorId?:string;tokenExpiresAt?:string;refreshToken?:string}
 const SUB_BRAND:Record<string,string>={gpt:'ChatGPT',grok:'Grok',claude:'Claude',gemini:'Gemini'}
-// 辅助便宜槽位（拍板1）：只管后台小活，聊天模型不动。
-function AuxSlotPicker({person,vendors}:{person:string;vendors:Vendor[]}){
-  const [slot,setSlot]=useState(()=>readAuxiliarySlot(person,localStorage))
-  useEffect(()=>{setSlot(readAuxiliarySlot(person,localStorage))},[person])
-  // 没 Key 没地址的标不可用不让选（复扫 P1-5），与发送侧解析同口径。
-  const options=vendors.filter(vendorAllowsFunction).flatMap(v=>{
-    const reason=auxiliaryVendorBlockReason(v)
-    return (v.models||[])
-      .filter(m=>m.selected&&!m.hidden)
-      .map(m=>({value:v.id+'\n'+m.id,
-        label:v.name+' · '+(m.name||m.id)+(reason?'（不可用：'+reason+'）':''),
-        disabled:!!reason}))
-  })
-  const current=slot?slot.vendorId+'\n'+slot.model:''
-  const check=slot?resolveAuxiliarySlot(slot,vendors):null
-  const invalid=!!check?.fallback
-  return <div className="vendor-aux-slot">
-    <b>后台便宜模型</b>
-    <p>夜梦、主页短语、追问判断、查岗这些后台小活走这里；聊天还是用聊天模型，不受影响。</p>
-    <SoftSelect ariaLabel="后台便宜模型" value={invalid?'':current}
-      options={[{value:'',label:'跟聊天模型（不另设）'},...options]}
-      onChange={value=>{
-        const next=value?(()=>{const i=value.indexOf('\n');return {vendorId:value.slice(0,i),model:value.slice(i+1)}})():null
-        writeAuxiliarySlot(person,next,localStorage);setSlot(next)
-      }}/>
-    {invalid&&<p className="mcp-error" role="status">原来设的后台模型已失效（{check?.reason}），暂时跟聊天模型。</p>}
-  </div>
-}
 export function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSection,subscriptions,renderSubscriptionAccount,renderSubscriptionAdd,aggregatePage,person,onUnbindVendor,vendorReferences,modelReferences,legacy,onClearLegacy}:{
   vendors:Vendor[]; setVendors:React.Dispatch<React.SetStateAction<Vendor[]>>
   setModelProfiles:React.Dispatch<React.SetStateAction<ModelProfile[]>>
@@ -338,7 +309,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       const refs=vendorReferences?.(v,'function')||[]
       if(refs.length&&!await confirmDialog({title:'切成功能专用',
         message:'「'+v.name+'」切成功能专用后不再参与聊天。这些地方正在用它聊天，确认后会一并清理：\n· '
-          +refs.join('\n· ')+'\n语音/生图/听觉/后台便宜模型不受影响。',
+          +refs.join('\n· ')+'\n语音/生图/听觉不受影响。',
         confirmLabel:'确认切换并清理'}))return
       patch(v.id,x=>({...x,usage}))
       if(refs.length)onUnbindVendor?.(v.id,'function')
@@ -596,7 +567,6 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
           <button data-icon-action="" type="button" className={'vendor-head-hide'+(showHidden?' on':'')} aria-pressed={showHidden} aria-label="显示隐藏供应商" onClick={()=>setShowHidden(v=>!v)}>{showHidden?<IconEyeOff size={16}/>:<IconEye size={16}/>}</button>
         </div>
       </div>
-      {!!person&&<AuxSlotPicker person={person} vendors={vendors}/>}
       {legacy&&(legacy.model||legacy.endpoint||legacy.hasKey||legacy.defaultModelId||legacy.keyId)&&<div className="vendor-legacy-box">
         <b>旧配置还在</b>
         <p>当前助手留着旧写法{legacy.model?'（模型 '+legacy.model+'）':''}{legacy.endpoint?'（地址 '+legacy.endpoint+'）':''}{legacy.hasKey?'（旧 Key 已保存，不显示）':''}。新绑定失效时它会偷偷兜底烧钱；不用了就清掉，之后只认供应商绑定。</p>

@@ -5,7 +5,7 @@ import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {appendRecord,blankMemoryState} from '/src/memoryCore.mjs'
 import {saveCoreState} from '/src/memoryCoreStore.mjs'
-import {packFromZip,upsertThemePack,setActivePack} from '/src/themePack.mjs'
+import {packFromZip,upsertThemePackDurable,setActivePack} from '/src/themePack.mjs'
 const q=s=>document.querySelector(s),root=createRoot(q('#app')),a='assistant-yanweixi',b='assistant-yanshuo'
 const RealDate=Date
 let fixed=new RealDate(2026,11,30,14,30).getTime()
@@ -33,7 +33,7 @@ try{
  if(variant==='pig'||variant==='night'){
    const file=variant==='pig'?'栖间主题-噗叽抓娃娃.zip':'栖间主题-夜白.zip'
    const pack=await packFromZip(await (await oldFetch('/theme-packs/dist/'+file)).arrayBuffer())
-   upsertThemePack(pack);setActivePack(pack.id)
+   await upsertThemePackDurable(pack);setActivePack(pack.id)
  }
  root.render(React.createElement(App))
  ;(await until(()=>q('.qj-bottom [data-destination=phone]'),'小手机入口未出现')).click()

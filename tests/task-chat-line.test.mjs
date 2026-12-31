@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { checkpointTaskDetails, hasChatTaskLine, isWorkflowTriggerMessage, routineTaskDetails, trialTaskDetails } from '../src/taskChatLine.mjs'
+import { checkpointTaskDetails, hasChatTaskLine, isWorkflowTriggerMessage, routineTaskDetails, trialTaskDetails, workflowTriggerCaption } from '../src/taskChatLine.mjs'
 
 test('每日定时细线条写清时间、任务名与内容', () => {
   const text = routineTaskDetails([{ time: '10:00', name: '逛论坛', instruction: '去论坛看看，发帖回帖都行' }])
@@ -49,7 +49,7 @@ test('接线：own-time/试运行回复真进对话并带细线条，闹钟投�
   const layout = readFileSync(new URL('../src/ChatMessageList.tsx', import.meta.url), 'utf8')
   assert.match(layout, /hasChatTaskLine\(m\)/)
   assert.match(layout, /kiteKey=\{isWorkflowTriggerMessage\(m\)/)
-  assert.match(layout, /caption=\{isWorkflowTriggerMessage\(m\) \? '工作流 · 触发'/)
+  assert.match(layout, /caption=\{m\.contextNote\?\.startsWith\('游戏屋 · '\)\?m\.contextNote:isWorkflowTriggerMessage\(m\) \? workflowTriggerCaption\(m.taskDetails\)/)
 })
 
 test('生活工作流触发判定：contextNote 是自主生活也认（清单 14 截图同款）', () => {
@@ -64,6 +64,12 @@ test('生活工作流触发判定：contextNote 是自主生活也认（清单 1
   assert.equal(isWorkflowTriggerMessage(null), false)
 })
 
+test('工作流只按明确触发元数据显示名字，历史未知名用通用提示', () => {
+  assert.equal(workflowTriggerCaption('工作流「零点提醒」触发\n· 运行说明'), '工作流 · 零点提醒')
+  assert.equal(workflowTriggerCaption(undefined, '工作流「去论坛」触发'), '工作流 · 去论坛')
+  assert.equal(workflowTriggerCaption('运行指令：工作流「不是任务名」触发'), '工作流 · 触发')
+  assert.equal(workflowTriggerCaption('旧任务指令'), '工作流 · 触发')
+})
 test('普通任务保留细线条，工作流风筝不改变 disclosure 行为且装饰不挡点击', () => {
   const css = readFileSync(new URL('../src/ChatTaskLine.css', import.meta.url), 'utf8')
   assert.match(css, /\.qj-chat-workflow \{[^}]*width:75%; margin-inline:auto; align-self:center;/)
@@ -79,11 +85,11 @@ test('普通任务保留细线条，工作流风筝不改变 disclosure 行为�
     assert.ok(readFileSync(new URL(`../theme-packs/${pack}/theme.css`, import.meta.url), 'utf8').includes(skin), pack)
   const tsx = readFileSync(new URL('../src/ChatTaskLine.tsx', import.meta.url), 'utf8')
   assert.match(tsx, /<details className=/)
-  assert.match(tsx, /<summary className="qj-no-chevron" data-no-chevron="" aria-label=\{label\} title=\{label\}/)
+  assert.match(tsx, /<summary className="qj-no-chevron" data-no-chevron="" aria-label=\{kite&&caption\?caption\+"，"\+label:label\} title=\{caption\|\|label\}/)
   assert.match(tsx, /className="qj-task-line-rule"/)
   assert.match(tsx, /className="qj-task-line-caption">\{caption\|\|label\}/)
-  // 224：工作流风筝线不要题字、不要底色块，就是虚线连风筝
-  assert.match(tsx, /kite\?<><span className="qj-kite-thread" aria-hidden="true"\/><span className="qj-kite-tail"/)
+  // 顾惟真机指出 224 去题字后只剩一条线；恢复已有 caption 到风筝分支。
+  assert.match(tsx, /kite\?<><span className="qj-task-line-caption">\{caption\|\|label\}<\/span><span className="qj-kite-thread" aria-hidden="true"\/><span className="qj-kite-tail"/)
   assert.doesNotMatch(css, /--skin-kite-bg/)
   assert.match(css, /\.qj-chat-workflow\.qj-chat-workflow-kite > summary \{[\s\S]*?background:transparent;/)
   assert.match(css, /\.qj-kite-thread \{ flex:1 1 auto;/)

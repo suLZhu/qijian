@@ -1,7 +1,7 @@
 import { Fragment, memo, useLayoutEffect, useRef, type MutableRefObject } from 'react'
 import { avatarFrameProps, type AvatarFrameTheme } from './ThemeAvatarFrames'
 import { groupWorkflowTraces } from './workflowHandoff.mjs'
-import { hasChatTaskLine, isWorkflowTriggerMessage } from './taskChatLine.mjs'
+import { hasChatTaskLine, isWorkflowTriggerMessage, workflowTriggerCaption } from './taskChatLine.mjs'
 import { callsForReply, type ToolCallRecord } from './toolCalls'
 import { ChatWaitingIndicator } from './ChatWaitingIndicator'
 import { ChatTaskLine } from './ChatTaskLine'
@@ -171,15 +171,15 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
   const workflowTrace = props.workflowTrace
   const instruction = m.taskDetails || echo?.instruction
   const taskLine = workflowTrace
-    ? <ChatTaskLine kiteKey={m.id || m.at || ''} caption="工作流 · 触发" label={workflowTrace.some(step => step.workflowFolded) ? '工作流记录' : '工作流指令'}>
+    ? <ChatTaskLine kiteKey={m.id || m.at || ''} caption={workflowTriggerCaption(...workflowTrace.map(step=>step.taskDetails))} label={workflowTrace.some(step => step.workflowFolded) ? '工作流记录' : '工作流指令'}>
       {workflowTrace.map(step => <Fragment key={step.id}>
         {!!step.taskDetails && <><small>{step.taskRunId?.endsWith(':handoff') ? '助手回执' : '运行指令'}</small><p>{step.taskDetails}</p></>}
         {step.workflowFolded && <><small>结果</small><p>{step.content}</p></>}
       </Fragment>)}
     </ChatTaskLine>
-    : echo?.instruction ? <ChatTaskLine kiteKey={m.id || m.at || ''} caption="工作流 · 触发" label="工作流指令"><small>运行指令</small><p>{instruction}</p></ChatTaskLine>
+    : echo?.instruction ? <ChatTaskLine kiteKey={m.id || m.at || ''} caption={workflowTriggerCaption(instruction)} label="工作流指令"><small>运行指令</small><p>{instruction}</p></ChatTaskLine>
     : hasChatTaskLine(m) ? <ChatTaskLine label={m.contextNote === '定时任务' ? '定时任务记录' : '任务详情'}
-        caption={isWorkflowTriggerMessage(m) ? '工作流 · 触发' : m.contextNote === '定时任务' ? '定时任务 · 触发' : '任务 · 触发'}
+        caption={m.contextNote?.startsWith('游戏屋 · ')?m.contextNote:isWorkflowTriggerMessage(m) ? workflowTriggerCaption(m.taskDetails) : m.contextNote === '定时任务' ? '定时任务 · 触发' : '任务 · 触发'}
         kiteKey={isWorkflowTriggerMessage(m) ? m.id || m.at || '' : undefined}><small>{m.contextNote || '定时任务'}</small><p>{instruction || m.contextNote || '定时任务'}</p></ChatTaskLine> : null
   const showReasoning = Boolean(display.showReasoning && m.reasoning)
   const calls = props.calls
@@ -204,15 +204,15 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
   }
   const canPreviewPhoto = (attachment: ChatAttachment) => !selecting && !isSticker(attachment)
   // Keep original attachment indexes for the long-press and photo actions.
-  const renderAttachment = (a: ChatAttachment, j: number) => <div key={j} className="qj-message-attachment">{a.type === 'application/x-qijian-widget' ? <ChatWidget person={person} id={a.widgetId || a.assetId || ''} onEvent={props.hasPhoneWidgetEvent ? actions.phoneWidgetEvent : undefined} expanded={props.sharedWidgetPersonMatches && props.sharedWidgetId === (a.widgetId || a.assetId)}/> : photoSet.has(j) ? <img loading="lazy" decoding="async" src={assetUrl(a.preview || a.dataUrl || '/api/attachments/' + encodeURIComponent(a.assetId || ''))} alt={a.name}
-  className={isSticker(a) ? 'qj-chat-sticker' : undefined} data-chat-photo={j} draggable={false} tabIndex={!selecting ? 0 : undefined}
-  role={canPreviewPhoto(a) ? 'button' : undefined} aria-haspopup={canPreviewPhoto(a) ? 'dialog' : undefined}
-  data-chat-photo-open={canPreviewPhoto(a) ? '' : undefined}
+  const renderAttachment = (a: ChatAttachment, j: number, stackCover=false) => <div key={j} className="qj-message-attachment">{a.type === 'application/x-qijian-widget' ? <ChatWidget person={person} id={a.widgetId || a.assetId || ''} onEvent={props.hasPhoneWidgetEvent ? actions.phoneWidgetEvent : undefined} expanded={props.sharedWidgetPersonMatches && props.sharedWidgetId === (a.widgetId || a.assetId)}/> : photoSet.has(j) ? <img loading="lazy" decoding="async" src={assetUrl(a.preview || a.dataUrl || '/api/attachments/' + encodeURIComponent(a.assetId || ''))} alt={a.name}
+  className={isSticker(a) ? 'qj-chat-sticker' : undefined} data-chat-photo={j} draggable={false} tabIndex={!selecting&&!stackCover ? 0 : undefined}
+  role={!stackCover&&canPreviewPhoto(a) ? 'button' : undefined} aria-haspopup={!stackCover&&canPreviewPhoto(a) ? 'dialog' : undefined}
+  data-chat-photo-open={!stackCover&&canPreviewPhoto(a) ? '' : undefined}
   onClick={e => {
-    if (canPreviewPhoto(a) && (!press.current.suppress || e.detail === 0)) actions.openChatPhoto(a, e.currentTarget, m, j)
+    if (!stackCover && canPreviewPhoto(a) && (!press.current.suppress || e.detail === 0)) actions.openChatPhoto(a, e.currentTarget, m, j)
   }}
   onKeyDown={e => {
-    if (selecting) return
+    if (selecting||stackCover) return
     if (e.key === 'ContextMenu' || e.key === 'F10' && e.shiftKey || e.key === 'Enter' && !canPreviewPhoto(a)) {
       e.preventDefault(); openMessageAction(e.currentTarget)
     } else if (canPreviewPhoto(a) && (e.key === 'Enter' || e.key === ' ')) {
@@ -227,7 +227,7 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
     ? photos.filter(index => !stickerIndexes.has(index)) : []
   const externalAttachments = mergedPhotos.length > 3
     ? <>{files.map((a, j) => stickerIndexes.has(j) || mergedPhotos.includes(j) ? null : renderAttachment(a, j))}
-      <MergedImageStack count={mergedPhotos.length}>
+      <MergedImageStack count={mergedPhotos.length} cover={renderAttachment(files[mergedPhotos[0]],mergedPhotos[0],true)} disabled={selecting} isClickSuppressed={()=>press.current.suppress}>
         {mergedPhotos.map(index => renderAttachment(files[index], index))}
       </MergedImageStack></>
     : files.map((a, j) => stickerIndexes.has(j) ? null : renderAttachment(a, j))

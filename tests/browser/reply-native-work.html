@@ -1,0 +1,45 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {Capacitor} from '@capacitor/core'
+import {configurePulse} from '/src/autonomyPulse.mjs'
+const q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(fn,why){for(let i=0;i<240;i++){const x=fn();if(x)return x;await wait(40)}throw Error(why)}
+const owner='assistant-yanweixi',peer='assistant-yanshuo',conv='one',source=location.origin+'/reply-native-fixture/v1'
+const calls=[];let masterOn=false,requests=0
+try{
+ Capacitor.PluginHeaders=[{name:'KeepAlive',methods:['configure','status'].map(name=>({name,rtype:'promise'}))},{name:'AutonomyWake',methods:['schedule','cancel','status','finishWake','renewWake'].map(name=>({name,rtype:'promise'}))}]
+ Capacitor.getPlatform=()=> 'android'
+ Capacitor.nativePromise=async(plugin,method,payload)=>{
+   calls.push({plugin,method,payload,at:Math.round(performance.now())})
+   if(plugin==='KeepAlive'){if(typeof payload?.masterOn==='boolean')masterOn=payload.masterOn;return {enabled:true,masterOn,running:masterOn,notificationsEnabled:true,uiSeen:true,batteryUnrestricted:true,exactAlarm:true,saved:true}}
+   return {scheduled:true,available:true,exactAlarm:true}
+ }
+ for(const [key,value] of Object.entries({
+  assistants:[{id:owner,name:'甲'},{id:peer,name:'乙'}],conversations:{[owner]:[{id:conv,title:'验收',messages:[]}],[peer]:[{id:'two',title:'其他',messages:[]}]},activeConversationIds:{[owner]:conv,[peer]:'two'},
+  vendors:[{id:'test',name:'测试',endpoint:source,apiProtocol:'openai',keys:[{id:'k',value:'fixture'}],models:[{id:'fixture',selected:true}]}],modelProfiles:[{id:'profile',name:'模型',vendorId:'test',model:'fixture',endpoint:source}],defaultModel:'profile',chatDisplay:{toolsEnabled:false}
+ }))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ configurePulse(owner,{enabled:true,allowMessages:true,quietStart:'00:00',quietEnd:'00:00'})
+ configurePulse(peer,{enabled:false})
+ const original=window.fetch
+ window.fetch=async(url,init)=>{const endpoint=new URL(String(url),location.href);if(endpoint.href!==source+'/chat/completions')return original(url,init);const payload=JSON.parse(init.body);if(!payload.stream)return Response.json({choices:[{message:{content:'{}'}}]});requests++;return new Response('data: '+JSON.stringify({choices:[{delta:{content:'模拟回复完成'}}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}})}
+ const {default:App}=await import('/src/App.tsx')
+ createRoot(q('#app')).render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'无法进聊天')).click()
+ const input=await until(()=>q('.qj-compose-input'),'没有输入框')
+ await until(()=>masterOn,'原生主闸未开')
+ await wait(800);calls.length=0
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'今天聊一聊');input.dispatchEvent(new Event('input',{bubbles:true}));await wait(50);q('.qj-send').click()
+ await until(()=>q('.qj-message.from')?.textContent.includes('模拟回复完成'),'未收到回复')
+ await wait(1800)
+ const reply={configure:calls.filter(c=>c.plugin==='KeepAlive'&&c.method==='configure').length,schedule:calls.filter(c=>c.plugin==='AutonomyWake'&&['schedule','cancel'].includes(c.method)).length,requests,details:calls.filter(c=>c.plugin==='AutonomyWake')}
+ if(reply.configure!==0||reply.schedule>1||reply.requests!==1)throw Error('普通回复重复触发原生操作：'+JSON.stringify(reply))
+ calls.length=0
+ configurePulse(owner,{enabled:false})
+ await until(()=>!masterOn&&calls.some(c=>c.plugin==='AutonomyWake'&&c.method==='cancel'),'关闭总闸没有写原生或撤闹钟')
+ configurePulse(owner,{enabled:true})
+ await until(()=>masterOn&&calls.some(c=>c.plugin==='AutonomyWake'&&c.method==='schedule'),'开启总闸没有写原生或恢复闹钟')
+ q('#result').textContent=JSON.stringify({reply,toggles:calls.filter(c=>c.plugin==='KeepAlive'&&c.method==='configure').map(c=>c.payload.masterOn)})
+}catch(e){q('#result').textContent='FAIL '+e.stack}
+</script></body></html>

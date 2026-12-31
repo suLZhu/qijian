@@ -10,3 +10,5 @@ export function hasPrivateMemorySource(record:unknown,conversations:readonly unk
 export function memoryPrivacyLevel(record:unknown):MemoryPrivacyLevel|undefined
 
 export function resolveTurnPrivacy(input?:{assistantId?:string;conversationId?:string;history?:readonly RecallTurn[];text?:string;batch?:readonly {text?:string;intentSource?:string;status?:string;createdAt?:number}[];foregroundDirect?:boolean;protectedIntent?:boolean;userAuthored?:boolean;sessionStartedAt?:number;now?:number}):{protectedTurn:boolean;allowRecall:boolean}
+
+export function hasPrivateMemoryAnchor(anchor:any,conversations:readonly unknown[]):boolean

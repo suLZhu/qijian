@@ -70,35 +70,19 @@ test('P1-9 销毁抑制改写版原文：历史上下文与夜梦素材都过滤
   assert.match(appSrc, /runNightDream\(\{person:target,conversations:conversations\(\),memories,memoryState:dreamCore/)
 })
 
-test('P1-10 助手提议称呼端到端：提议不改卡，用户确认才改，禁用/重复拦', () => {
-  let card = setIdentityField(blankIdentityCard(), 'callName', '先生').card
-  card = banCallName(card, '先生').card
-  const r = runMemoryTool(blankMemoryState(), 'memory_append',
-    { text: '聊到称呼，他说可以想想', proposeCallName: '阿惟' },
-    { by: 'assistant-a', identityCard: card, anchor: { conversationId: 'c', messageId: 'm' } })
-  assert.equal(r.result.proposalSaved, true)
-  assert.equal(r.identityCard.fields.callName, '') // 确认前不改
-  assert.equal(r.identityCard.proposals.filter(p => p.status === 'pending').length, 1)
-  const decided = decideProposal(r.identityCard, r.result.proposal.id, true)
-  assert.equal(decided.card.fields.callName, '阿惟')
-  // thread_close 入口同样可提议；禁用称呼提议被拒；重复提议去重
-  const r2 = runMemoryTool(blankMemoryState(), 'memory_thread_close',
-    { text: '聊到这里', proposeCallName: '先生' }, { by: 'a', identityCard: decided.card })
-  assert.equal(r2.result.proposalSaved, false)
-  assert.equal(r2.result.proposalRejected, 'banned')
-  const p1 = proposeIdentity(decided.card, 'callName', '小惟', { by: 'a' })
-  const p2 = proposeIdentity(p1.card, 'callName', '小惟', { by: 'a' })
-  assert.equal(p2.deduped, true)
-  assert.equal(p2.card.proposals.filter(p => p.status === 'pending').length, 1)
-  // 无身份卡上下文如实报未保存；capabilities 宣称对齐；App 落卡
-  const r3 = runMemoryTool(blankMemoryState(), 'memory_append',
-    { text: 'x', proposeCallName: '阿惟' }, { by: 'a' })
-  assert.equal(r3.result.proposalSaved, false)
-  const mem = buildCapabilities({ toolNames: MEMORY_TOOLS.map(t => t.name) })
-    .categories.find(c => c.id === 'memory')
-  assert.match(mem.what, /proposeCallName/)
-  assert.match(mem.what, /确认才改/)
-  assert.equal((appSrc.match(/if\(coreRun\.identityCard\)saveIdentityCard\(coreRun\.identityCard\)/g) || []).length, 2)
+test('P1-10 旧称呼提议已经退役：实际记忆仍可写、旧资料不改、工具与能力清单不再宣称',()=>{
+  const card=setIdentityField(blankIdentityCard(),'callName','原有称呼').card
+  for(const name of ['memory_append','memory_thread_close']){
+    const r=runMemoryTool(blankMemoryState(),name,{text:'真实游戏或对话记录',proposeCallName:'另一个称呼'},{by:'a',identityCard:card,anchor:{conversationId:'c',messageId:'m'}})
+    assert.equal(r.result.saved,true)
+    assert.equal(r.result.proposalSaved,false)
+    assert.equal(r.identityCard,undefined)
+    assert.equal(card.fields.callName,'原有称呼')
+  }
+  assert.doesNotMatch(JSON.stringify(MEMORY_TOOLS),/proposeCallName/)
+  const mem=buildCapabilities({toolNames:MEMORY_TOOLS.map(t=>t.name)}).categories.find(c=>c.id==='memory')
+  assert.doesNotMatch(mem.what,/proposeCallName|身份卡/)
+  assert.doesNotMatch(appSrc,/coreRun\.identityCard/)
 })
 
 test('P1-11 L3 回合挂记忆工具且 allowL3 可达，非 L3 不召回 L3', () => {
@@ -117,14 +101,14 @@ test('P1-11 L3 回合挂记忆工具且 allowL3 可达，非 L3 不召回 L3', (
   assert.match(appSrc, /toolMountMode==='adaptive'&&!options\.onAnswer&&!privateTurn/)
 })
 
-test('P1-12 allow_memory_search 关：工具+浮现+session 不进，身份卡保留', () => {
+test('P1-12 allow_memory_search 关：工具+浮现+session 不进，身份卡已退役', () => {
   assert.match(appSrc, /const memoryAllowed=options\.agent\?\.allowMemorySearch!==false/)
   assert.match(appSrc, /if\(!memoryAllowed\)return\[\];const r=options\.agent\?\.trial\?\{surfaced:\[\]\}:surfaceRecords/)
   assert.match(appSrc, /memoryAllowed\?sessionStartContext\(coreState/)
   assert.match(appSrc, /memoryAllowed\?MEMORY_TOOLS\.map/)
   assert.match(appSrc, /if\(!memoryAllowed\)throw Error\('本轮 allow_memory_search 已关/)
-  // 身份卡注入不受开关影响
-  assert.match(appSrc, /identityContext\(correction\.card\)/)
+  // 身份卡不再注入
+  assert.doesNotMatch(appSrc, /identityContext\(/)
 })
 
 test('P1-13 session 日常 lean 封顶+余量明示，新窗全量，群聊不双份', () => {
@@ -150,7 +134,7 @@ test('P1-13 session 日常 lean 封顶+余量明示，新窗全量，群聊不�
   assert.equal(sessionStart(blankMemoryState(), { limit: 0 }).recent.length, 0)
   // App：私聊首轮全量、日常 lean；群聊只有发言者简报
   assert.match(appSrc, /lean:!!options\.agent\|\|history\.some\(m=>m\.role==='user'\)/)
-  assert.match(appSrc, /if\(m\.id===target\)\{const brief=sessionStartContext\(circleCores\.get\(m\.id\),\{allowL3:false,lean:true\}\)/)
+  assert.match(appSrc, /if\(m\.id===target\)\{const brief=sessionStartContext\(circleCores\.get\(m\.id\),\{allowL3:false,lean:true,excludeRecentIds:r\.surfaced\.map\(\(row:any\)=>row\.id\)\}\)/)
 })
 
 function makeDb() {

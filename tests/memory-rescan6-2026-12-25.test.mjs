@@ -23,7 +23,7 @@ test('P0 假全量整类：Latent 导入永不自动删连接，complete 只作�
   assert.ok(confirmAt > 0 && deleteAt > confirmAt, '先确认后删连接')
   assert.doesNotMatch(panel, /if\(!complete\)\{\s*const confirmed/, 'complete 时也必须确认')
   assert.match(panel, /拼凑检索，可能不全，完整性判据只作提示/)
-  assert.match(panel, /永不自动删除/)
+  assert.match(panel, /确认前不会删除连接/)
   assert.doesNotMatch(panel, /一次性完整导入并退役/)
   const backend = readFileSync(new URL('../src/localBackend.mjs', import.meta.url), 'utf8')
   assert.match(backend, /只作提示/)

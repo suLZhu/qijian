@@ -4,7 +4,7 @@ export type MemoryRecord={id:string;title?:string;summary?:string;content?:strin
 import {corridorRecordDate,groupCorridorMemories,corridorSceneFor} from './memoryCorridor.mjs'
 import {SoftSelect} from './SoftSelect'
 import {pushBackHandler} from './backStack.mjs'
-import {MemoryRoadArt} from './MemoryRoadArt'
+import {MemoryRoadArt,ROAD_TRAVEL_MS} from './MemoryRoadArt'
 import './MemoryCorridor.css'
 
 const titleOf=(record:MemoryRecord)=>record.title||'未命名记忆'
@@ -111,21 +111,23 @@ export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(
   function selectMonth(month:string){setTravel(false);setPosition({month,day:0,page:0})}
   function updateSearch(value:string){setTravel(false);setSearch(value);setPosition({month:'',day:0,page:0})}
   function showRecord(id:string){setTravel(false);onOpen(id)}
-  // Automatic travel advances by calendar day, never by the number of notes.
-  // Opening a station pauses the trip; its original records remain individually readable.
+  // Start the first journey on the tap itself instead of looking inert for
+  // five seconds. Subsequent stops keep their full dwell; one timer per
+  // station, independent of record-array identity or unrelated parent renders.
+  const activeMonth=active?.key
+  const activeDay=day?.key
   useEffect(()=>{
-    if(!travel||!active||!day||document.hidden||searchOpen||dateOpen||noteOpen)return
-    if(atEnd){setTravel(false);return}
+    if(!travel||!activeMonth||!activeDay||document.hidden||searchOpen||dateOpen||noteOpen)return
     const timer=window.setTimeout(()=>{
-      if(document.hidden){setTravel(false);return}
-      setPosition({month:active.key,day:index+1,page:0})
-    },5000)
+      if(document.hidden||atEnd){setTravel(false);return}
+      setPosition({month:activeMonth,day:index+1,page:0})
+    },atEnd?ROAD_TRAVEL_MS:5000)
     return()=>window.clearTimeout(timer)
-  },[travel,active,day,index,atEnd,searchOpen,dateOpen,noteOpen])
+  },[travel,activeMonth,activeDay,index,atEnd,searchOpen,dateOpen,noteOpen])
   function toggleTravel(){
     if(travel){setTravel(false);return}
     if(!active||days.length<2||document.hidden)return
-    if(atEnd)setPosition({month:active.key,day:0,page:0})
+    setPosition({month:active.key,day:atEnd?0:index+1,page:0})
     setTravel(true)
   }
   const total=days.length

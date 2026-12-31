@@ -7,7 +7,7 @@ import {UiDialogHost} from '/src/UiDialogHost.tsx'
 import {readWorkflows,WORKFLOW_STORAGE_KEY} from '/src/workflows.mjs'
 import {migrateWorkflowsToLifeWorkflows} from '/src/workflowRetirement.mjs'
 import {readHeavyLocal} from '/src/idbStateStore.mjs'
-import {readLife,LIFE_STORAGE_PREFIX,migrateLegacyLifeToWorkflows,listLifeWorkflows,createLifeWorkflow,claimLifeWorkflow,finishLifeWorkflow} from '/src/autonomyLife.mjs'
+import {readLife,LIFE_STORAGE_PREFIX,migrateLegacyLifeToWorkflows,listLifeWorkflows,createLifeWorkflow,claimLifeWorkflow,finishLifeWorkflow,listLifeExecutions} from '/src/autonomyLife.mjs'
 import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
 import '/src/index.css'
 import '/src/base-ui.css'
@@ -110,13 +110,13 @@ try{
  const at=Date.now(), finished=createLifeWorkflow('a',{name:'验收一次性',trigger:{type:'once'},nextWakeInMinutes:1,deleteAfterRun:true},at)
  claimLifeWorkflow('a',finished.id,at+60000)
  finishLifeWorkflow('a',finished.id,{summary:'真实工具回执摘要',toolCalls:3},at+61000)
- await until(()=>q('.life-execution-ledger li')?.textContent.includes('验收一次性')&&q('.life-execution-ledger li')?.textContent.includes('真实工具回执摘要'),'一次性自删后账本消失')
+ await until(()=>listLifeExecutions('a').some(row=>row.name==='验收一次性'&&row.summary.includes('真实工具回执摘要')),'一次性自删后记录消失')
  if(listLifeWorkflows('a').some(w=>w.id===finished.id))throw Error('一次性仍残留活跃卡')
- await click(()=>q('.life-execution-ledger summary'),'账本无法展开')
- if(!q('.life-execution-ledger').open)throw Error('账本展开失败')
- if(document.documentElement.scrollWidth>innerWidth)throw Error('自主生活账本横向溢出')
+ if(q('.life-execution-ledger'))throw Error('执行账本页面仍显示')
+ if(document.documentElement.scrollWidth>innerWidth)throw Error('自主生活横向溢出')
  await click(()=>text('button','过滤为乙'),'缺少切到乙')
- await until(()=>q('.life-status-card')?.getAttribute('aria-label').includes('乙')&&!q('.life-execution-ledger')?.textContent.includes('真实工具回执摘要'),'账本跨助手串线')
+ await until(()=>q('.life-status-card')?.getAttribute('aria-label').includes('乙')&&!q('.life-execution-ledger'),'切换助手状态错误')
+ if(listLifeExecutions('b').some(row=>row.name==='验收一次性'))throw Error('账本跨助手串线')
  q('#result').textContent='PASS'
  root2.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}

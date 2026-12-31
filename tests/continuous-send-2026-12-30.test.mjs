@@ -188,7 +188,7 @@ test('群聊失败/停止：整批等待确认堵住后面，重启running转待
   assert.match(circle,/schedulePump\(\)/,'空闲攒批触发')
 })
 
-test('身份纠正逐条判：连发拼段不误改，真纠正落卡',()=>{
+test('身份卡退役：连发不触发任何旧资料修改',()=>{
   let card=normalizeIdentityCard(null)
   // 逐条判：日常句不误改
   for(const text of ['明早叫我起床','我叫他哥哥','等下一起吃饭']){
@@ -196,8 +196,8 @@ test('身份纠正逐条判：连发拼段不误改，真纠正落卡',()=>{
     assert.equal(c.applied,null,text)
   }
   const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8')
-  assert.match(app,/options\.batchTexts\?\.length\?options\.batchTexts:\[text\]/,'私聊逐条判')
-  assert.match(app,/for\(const row of batchRows\)/,'群聊逐条判')
+  assert.doesNotMatch(app,/applyIdentityCorrection\(/,'私聊、群聊均不再自动改身份卡')
+  assert.doesNotMatch(app,/identityCorrection\.circle/,'不再执行旧群聊纠正')
 })
 
 test('自主/追问撞车：队列非空算正聊天，不插队不重复接',()=>{

@@ -62,7 +62,7 @@ test('189 聊天展示打钩在一起下拉在一起：定位/工具挂载/时�
 
 test('182 备份页按预览重排：状态卡→大按钮→自动备份卡→表格→收行', () => {
   const center = read('src/BackupCenter.tsx')
-  const order = ['有已验证备份记录', '备份一份', '恢复备份', '自动备份', '分类备份表',
+  const order = ['最近已验证完整', '备份一份', '<b>恢复</b>', '自动备份', '分类备份表',
     '旧快照与本机备份', '分项备份', '从 Operit 导入']
   let at = -1
   for (const text of order) {

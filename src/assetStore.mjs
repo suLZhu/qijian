@@ -9,7 +9,7 @@
 //   - 成功读过之后保存才是权威（用户真清空照常生效）；
 //   - 保存前严格重读已存值，读失败明示抛错不覆盖未知状态。
 import { preserveCorruptRaw } from './corruptBackup.mjs'
-import {centralSet,centralRemove,centralAssertNoLeftover} from './centralWriteGate.mjs'
+import {centralSet,centralRemove,centralAssertNoLeftover,centralWriteError} from './centralWriteGate.mjs'
 
 const DB_NAME = 'ai-home-assets'
 const STORE = 'kv'
@@ -157,4 +157,35 @@ export async function writeStoredCustomAssets(value, { restoreBypass = false } =
   })
   loadSucceeded = true
   stampCustomAssetsFingerprint(value)
+}
+
+// Independent theme pack record in the existing asset database.
+const THEME_PACKS_KEY='themePacks'
+export async function readStoredThemePacks(){
+  const db=await openDb()
+  try{return await new Promise((resolve,reject)=>{
+    const tx=db.transaction(STORE,'readonly'),req=tx.objectStore(STORE).get(THEME_PACKS_KEY)
+    tx.oncomplete=()=>resolve(req.result??null)
+    tx.onabort=tx.onerror=()=>reject(tx.error||new Error('主题包读取失败'))
+  })}finally{db.close()}
+}
+export async function updateStoredThemePacks(update){
+  const storage=globalThis.localStorage
+  const blocked=centralWriteError(storage,'主题包保存')
+  if(blocked)throw blocked
+  const db=await openDb()
+  try{return await new Promise((resolve,reject)=>{
+    const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),req=store.get(THEME_PACKS_KEY)
+    let next
+    req.onsuccess=()=>{
+      try{
+        const blocked=centralWriteError(storage,'主题包保存')
+        if(blocked)throw blocked
+        next=update(req.result??null)
+        store.put(next,THEME_PACKS_KEY)
+      }catch(error){reject(error);tx.abort()}
+    }
+    tx.oncomplete=()=>resolve(next)
+    tx.onabort=tx.onerror=()=>reject(tx.error||new Error('主题包保存失败，未覆盖旧包'))
+  })}finally{db.close()}
 }

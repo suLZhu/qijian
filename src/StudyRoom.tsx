@@ -439,7 +439,7 @@ export function CoreadRoom({assistants,userName='我'}:{assistants:Assistant[];u
       </div>
       <StudyShelfIllustration shared/>
     </div>
-    <p className="qj-study-note">三人共同书架，各自独立进度与批注；未读到进度的公开批注与书评/笔记默认遮蔽防剧透，自己写的全可见。</p>
+    <p className="qj-study-note">共同书架 · 独立进度，防剧透。</p>
     {broken&&<p role="alert" className="qj-study-alert">书房/共读数据损坏：原文已保留，暂停改动，不会用空书架覆盖。</p>}
     {loadError?<p role="alert" className="qj-study-alert">共读数据暂时读不到（不是空书架）：{loadError}。数据还在原处，没有被覆盖。
       <button type="button" onClick={retry}>重试加载</button></p>

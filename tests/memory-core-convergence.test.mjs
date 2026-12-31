@@ -26,11 +26,11 @@ test('全量迁移大库：lifecycle映射/L3不降级/锚点时间保留/reject
     traits:[{statement:'喜欢安静',status:'confirmed',subject:'user'}],
     tombstones:[{legacyId:'dead'}]})
   assert.ok(Date.now()-t0<3000,'大库迁移不超时')
-  assert.equal(state.records.filter(r=>r.state==='current').length,3002)
+  assert.equal(state.records.filter(r=>r.state==='current').length,3003)
   const l3=state.records.find(r=>r.legacyId==='l3')
   assert.equal(l3.level,'L3');assert.equal(l3.anchor.conversationId,'c9');assert.equal(l3.anchor.messageId,'m9');assert.equal(l3.anchor.quote,'原话九')
   assert.equal(state.records.find(r=>r.legacyId==='e7').anchor.messageId,'m7')
-  assert.equal(state.records.find(r=>r.legacyId==='cand').state,'candidate')
+  assert.equal(state.records.find(r=>r.legacyId==='cand').state,'current')
   assert.equal(state.records.find(r=>r.legacyId==='arch').state,'archived')
   assert.equal(state.records.find(r=>r.legacyId==='sup').state,'superseded')
   assert.equal(state.records.find(r=>r.legacyId==='ret').state,'retracted')
@@ -192,4 +192,51 @@ test('模型与面板数字精确、全角归一、多段浮现仍隔离L3和冷
   assert.deepEqual(surfaced.surfaced.map(x=>x.id),['exact','wide'])
   assert.equal(Object.keys(s.surfaced).length,0,'不提前修改旧冷却账')
   assert.equal(C.surfaceRecords(surfaced.state,{queries:['48291','73188'],at:now}).surfaced.length,0)
+})
+
+test('旧45候选退役：原文/时间/锚点不动，已拒绝、墓碑、纠正、归档及回收不复活',()=>{
+ const raw=C.blankMemoryState()
+ const at=Date.parse('2026-01-01T00:00:00Z')
+ const candidate=(id,text,extra={})=>({id,text,state:'candidate',level:'L1',createdAtMs:at,updatedAtMs:at,anchor:{conversationId:'c',messageId:'m'+id},chain:[],...extra})
+ raw.records=Array.from({length:45},(_,i)=>candidate('cand'+i,'独立旧记录'+i,i===3?{level:'L3'}:{}))
+ raw.records.push(candidate('reject','已经拒绝不要恢复'),candidate('dead','已经销毁不要恢复'),candidate('old','旧数字七'),candidate('same','旧称呼不准覆盖',{updatedAtMs:at+10000}),candidate('arch','曾归档旧值',{updatedAtMs:at+10000}),candidate('trash','旧回收值',{updatedAtMs:at+10000}))
+ raw.rejected=[C.fingerprint('已经拒绝不要恢复')]
+ raw.tombstones=[{legacyId:'dead'}]
+ const decisions={records:[
+  {id:'new',text:'新数字八',state:'current',level:'L1',chain:[{id:'old',text:'旧数字七'}]},
+  {id:'same',text:'更正后的称呼',state:'retracted',level:'L1',createdAtMs:at,updatedAtMs:at+1},
+  {id:'arch',text:'已归档',state:'archived',level:'L1',createdAtMs:at},
+  {id:'trash',text:'已回收',state:'trashed',level:'L1',createdAtMs:at},
+ ]}
+ const merged=C.mergeCoreStates(raw,decisions)
+ assert.equal(merged.records.filter(r=>r.id.startsWith('cand')&&r.state==='current').length,45)
+ const p=merged.records.find(r=>r.id==='cand3')
+ assert.equal(p.level,'L3');assert.equal(p.createdAtMs,at);assert.equal(p.anchor.messageId,'mcand3')
+ assert.equal(merged.records.find(r=>r.id==='old').state,'superseded')
+ assert.equal(merged.records.find(r=>r.id==='same').text,'更正后的称呼')
+ assert.equal(merged.records.find(r=>r.id==='same').state,'retracted')
+ assert.equal(merged.records.find(r=>r.id==='arch').state,'archived');assert.equal(merged.records.find(r=>r.id==='trash').state,'trashed')
+ assert.ok(!merged.records.some(r=>['reject','dead'].includes(r.id)))
+ assert.ok(C.searchRecords(merged,{query:'独立旧记录3',allowL3:true}).length)
+ const storage=fakeStorage({[coreKey('candidate-retire')]:JSON.stringify(raw)})
+ const storedBefore=storage.getItem(coreKey('candidate-retire'))
+ const put=storage.setItem;storage.setItem=()=>{throw Error('fixture quota')}
+ const effective=readCoreState('candidate-retire',storage)
+ assert.equal(effective.records.filter(r=>r.state==='candidate').length,0)
+ assert.equal(storage.getItem(coreKey('candidate-retire')),storedBefore)
+ storage.setItem=put
+ saveCoreState('candidate-retire',effective,storage)
+ assert.equal(JSON.parse(storage.getItem(coreKey('candidate-retire'))).records.filter(r=>r.state==='candidate').length,0)
+})
+
+test('用户撤回/取代不得经回收站复活，归档可明确恢复',()=>{
+ let {state}=C.appendRecord(C.blankMemoryState(),{id:'retract',text:'已经撤回'})
+ state=C.correctRecord(state,'retract').state
+ assert.equal(C.cleanupRecord(state,'retract').removed,null)
+ assert.equal(C.restoreRecord(state,'retract').record,null)
+ assert.equal(C.cleanupRecord(state,'retract',{destroy:true}).state.records.length,0)
+ state=C.appendRecord(state,{id:'archive',text:'归档事项'}).state
+ state=C.archiveRecord(state,'archive').state
+ assert.equal(state.records.find(r=>r.id==='archive').state,'archived')
+ assert.equal(C.archiveRecord(state,'archive',{restore:true}).record.state,'current')
 })

@@ -1033,12 +1033,13 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
                   ?<div className={'qj-circle-bubble'+(tools.length?' qj-circle-tool-bubble':'')}>{bubbleContent}</div>
                   :<p data-circle-bare={bare||undefined}>{bubbleContent}</p>)}
                 {(() => {
-                  const photoImgs=photos.map((a,photoIndex)=><img key={a.assetId} className="qj-circle-chat-image" data-chat-photo-open="" role="button" aria-haspopup="dialog" tabIndex={0}
+                  const renderPhoto=(a:typeof photos[number],photoIndex:number,stackCover=false)=><img key={a.assetId} className="qj-circle-chat-image" data-chat-photo-open={stackCover?undefined:""} role={stackCover?undefined:"button"} aria-haspopup={stackCover?undefined:"dialog"} tabIndex={stackCover?undefined:0}
                     draggable={false} src={localAttachmentUrl(chatMediaPath(a.assetId!))} alt={a.name||'聊天图片'}
-                    onClick={event=>{if(suppressPhoto.current&&event.detail!==0){suppressPhoto.current=false;return}event.currentTarget.focus({preventScroll:true});setChatPhoto({alt:a.name||'聊天图片',sources:[chatMediaPath(a.assetId!)],localOnly:true,gallery:photos.map(p=>[chatMediaPath(p.assetId!)]),galleryIndex:photoIndex})}}
-                    onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.currentTarget.click()}}}/>)
+                    onClick={event=>{if(stackCover)return;if(suppressPhoto.current&&event.detail!==0){suppressPhoto.current=false;return}event.currentTarget.focus({preventScroll:true});setChatPhoto({alt:a.name||'聊天图片',sources:[chatMediaPath(a.assetId!)],localOnly:true,gallery:photos.map(p=>[chatMediaPath(p.assetId!)]),galleryIndex:photoIndex})}}
+                    onKeyDown={event=>{if(!stackCover&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.currentTarget.click()}}}/>
+                  const photoImgs=photos.map((a,i)=>renderPhoto(a,i))
                   return mergeSentImages&&row.imageBatchId&&photos.length>3
-                    ?<MergedImageStack count={photos.length}>{photoImgs}</MergedImageStack>:photoImgs
+                    ?<MergedImageStack count={photos.length} cover={renderPhoto(photos[0],0,true)} disabled={Boolean(selected)} isClickSuppressed={()=>suppressPhoto.current}>{photoImgs}</MergedImageStack>:photoImgs
                 })()}
                 {(queuedStatus==='pending'||queuedStatus==='needs_review')&&<small className="qj-circle-queued" role="status">{queuedStatus==='needs_review'?'等待确认':'已排队'}</small>}
                 {row.incomplete&&row.authorId&&messages.at(-1)?.id===row.id&&!busy&&

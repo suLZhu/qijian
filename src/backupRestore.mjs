@@ -119,7 +119,7 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
     }
     if (parseOk && parsed === null) return null
     const salvaged = !parseOk || !parsed || typeof parsed !== 'object' ? null
-      : kind === 'core' ? normalizeMemoryState(parsed)
+      : kind === 'core' ? normalizeMemoryState(parsed,{preserveLegacyCandidates:true})
       : kind === 'identity' ? normalizeIdentityCard(parsed)
       : isPlain(parsed) ? parsed : null
     const ok = parseOk && !doubleEncoded && validate(parsed)
@@ -207,7 +207,7 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
         for (const [person, core] of Object.entries(container)) {
           const parsedCore = typeof core === 'string' ? parseStructuredJsonText(core) : parseMaybeJson(core)
           const salvagedCore = parsedCore && typeof parsedCore === 'object'
-            ? normalizeMemoryState(parsedCore) : null
+            ? normalizeMemoryState(parsedCore,{preserveLegacyCandidates:true}) : null
           const marks = salvagedCore ? salvagedCore.tombstones.length + salvagedCore.rejected.length : 0
           containerMarks += marks
           const abnormalFields = isPlain(parsedCore) && ['records', 'tombstones', 'rejected']
@@ -226,7 +226,7 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
           const existingRaw = parseJson(restored['ai-home.memoryCore.' + person])
           if (existingRaw && typeof existingRaw === 'object') {
             restored['ai-home.memoryCore.' + person] = JSON.stringify(mergeCoreStates(
-              normalizeMemoryState(existingRaw),
+              normalizeMemoryState(existingRaw,{preserveLegacyCandidates:true}),
               { records: [], unresolved: [], threads: [], notes: [],
                 tombstones: salvagedCore.tombstones, rejected: salvagedCore.rejected, surfaced: {} }))
           } else {
@@ -316,10 +316,13 @@ export function transformLegacyRestore(storage, restoredIn, { memoryBackup, memo
   for (const person of corePersons) {
     const current = readCurrent('ai-home.memoryCore.' + person, validCurrentCore, '记忆', 'core')
     const incomingRaw = parseJson(restored['ai-home.memoryCore.' + person])
-    const incoming = incomingRaw && typeof incomingRaw === 'object' ? normalizeMemoryState(incomingRaw) : null
+    const incoming = incomingRaw && typeof incomingRaw === 'object' ? normalizeMemoryState(incomingRaw,{preserveLegacyCandidates:true}) : null
     let merged
     if (replace) {
-      merged = mergeCoreStates(incoming, null)
+      const pending=incoming?.records?.filter(row=>row.state==='candidate'||row.state==='pending')||[]
+      const ids=new Set(pending.flatMap(row=>[row.id,row.legacyId].filter(Boolean)))
+      const decisions=(current?.records||[]).filter(row=>row.state!=='candidate'&&row.state!=='pending'&&[row.id,row.legacyId].some(id=>ids.has(id)))
+      merged = mergeCoreStates(incoming, {records:decisions})
       if (current) {
         merged = mergeCoreStates(merged, { records: [], unresolved: [], threads: [], notes: [],
           tombstones: Array.isArray(current.tombstones) ? current.tombstones : [],

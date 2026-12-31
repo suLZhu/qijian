@@ -350,8 +350,8 @@ test('手动/保险紧凑序列化，束手工拼 JSON 与旧格式同构', asyn
     const source = readFileSync(new URL(file, import.meta.url), 'utf8')
     assert.doesNotMatch(source, /JSON\.stringify\(payload, null, 2\)/, file + ' 不 pretty')
   }
-  assert.match(readFileSync(new URL('../src/BackupCenter.tsx', import.meta.url), 'utf8'),
-    /32 \* 1024 \* 1024/, '开页标未确认不整读大文件')
+  const backupPage = readFileSync(new URL('../src/BackupCenter.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(backupPage.slice(backupPage.indexOf('async function refreshFiles'), backupPage.indexOf('async function inspectBundle')), /readBackupFile\(|decodeBundle\(/, '开页不读取任何备份正文')
   const bundle = parseBundle(await buildBundle({ mode: 'weekly', categories: splitFullPayload(payload()) }))
   assert.ok(bundle)
   assert.deepEqual(Object.keys(bundle.categories).sort(), ['chat', 'memory', 'settings', 'world'])

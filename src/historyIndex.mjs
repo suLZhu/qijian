@@ -5,7 +5,9 @@
 // 被过滤掉的消息不会进入索引，删除后增量同步即移除。
 import {asksExplicitRecall,asksTimeRecall,stripRecallCues,isGenericTimeAsk} from './explicitRecall.mjs'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
-import {createCoreHistoryFilter} from './memoryCore.mjs'
+import {createCoreHistoryFilter,coreHistoryEpoch} from './memoryCore.mjs'
+// 证据只认完成的真实气泡。真正的工作流对话仍可检索，系统占位不行。
+export const historyEvidenceAllowed=msg=>!!msg&&!msg.nonFactual&&!msg.workflowFolded&&!msg.pending&&!msg.streaming&&!msg.incomplete&&(!msg.contextNote||!!msg.taskRunId&&msg.contextNote!=='接口提示')
 
 const SYNONYMS=[
 ['约定','说好','答应','安排','定好'],['猫','猫咪','小猫'],['纸箱','箱子'],
@@ -307,7 +309,7 @@ continue
 }
 const convKeys=[]
 conv.messages.forEach((msg,index)=>{
-if(!msg?.id||!['user','assistant'].includes(msg.role)||msg.nonFactual||msg.workflowFolded)return
+if(!msg?.id||!['user','assistant'].includes(msg.role)||!historyEvidenceAllowed(msg))return
 const key0=keyOf(conv.id,msg.id),prior=docs.get(key0)
 if(prior&&allowEpoch!==undefined&&prior.src===msg&&prior.index===index&&prior.epoch===allowEpoch&&prior.privateConv===privateConv&&prior.title===title){seen.add(key0);convKeys.push(key0);return}
 // 工作流正常对话消息（ai/fixed/handoff）可搜；折叠工具记录 nonFactual/workflowFolded 已排除
@@ -399,9 +401,9 @@ export function searchMemoryChat(index,conversations,coreStates,args={},opts={})
   // L3 记录的锚点即使原聊天缺标，也不能靠猜测 ID 绕过私密门。
   // 原话读取维持既有历史检索边界：不跨私密原话（L3 记忆仍由 core 私密回合读取）。
   const filters=coreStates.map(state=>createCoreHistoryFilter(state,{historyQuery:args.history===true,excludeL3Anchors:true}))
-  const allowed=(conv,msg)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&!msg.pending&&!msg.streaming&&!msg.contextNote&&
+  const allowed=(conv,msg)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&historyEvidenceAllowed(msg)&&
     filters.every(filter=>filter({...msg,content:msg.rawContent??msg.content}))
-  index.sync(conversations,{allow:allowed,allowEpoch:Symbol('explicit-memory-read')})
+  index.sync(conversations,{allow:allowed,allowEpoch:coreStates.map(coreHistoryEpoch).join('|')+(args.history===true?'|history':'')})
   // 群聊工具消息的共同上限为 4100 字符；整段 JSON 必须保留读页位置。
   const fit=(key,list)=>{
     const result={ok:true,[key]:list}
@@ -418,6 +420,7 @@ export function searchMemoryChat(index,conversations,coreStates,args={},opts={})
   const conversationId=String(args.conversationId||'').trim(),messageId=String(args.messageId||'').trim()
   if(conversationId||messageId){
     if(!conversationId||!messageId)return{ok:false,error:'翻原话需要完整的 conversationId 和 messageId'}
+    if(opts.excludeIds?.has(messageId))return{ok:false,error:'该原话不在本轮可检索历史内'}
     const rows=index.readContext(conversationId,messageId,0,{offset:args.offset})
     return rows.length?fit('rows',rows):{ok:false,error:'原话已删除、不可见或没有找到；不要冒称读到了原话'}
   }

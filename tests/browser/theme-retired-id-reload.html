@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="root"></div><pre id="result">RUNNING</pre><script type="module">
+import {normalizeThemePack,upsertThemePackDurable,setActivePack,getActivePackId,retireBuiltInThemeSelection,hydrateThemePacks,saveThemePacks,loadThemePacks} from '/src/themePack.mjs'
+const id=new URL(location.href).searchParams.get('id')||'qijian-night-white'
+const phase='theme-retired-id-reload:'+id
+try{
+ if(!sessionStorage.getItem(phase)){
+  await upsertThemePackDurable(normalizeThemePack({id,name:'同 ID 用户导入包',tokens:{'bg-page':'#eeaabb'}}))
+  setActivePack(id)
+  sessionStorage.setItem(phase,'reload')
+  location.reload()
+ }else{
+  if(retireBuiltInThemeSelection()||getActivePackId()!==id)throw Error('水合前错误清除选中 ID')
+  await hydrateThemePacks()
+  if(retireBuiltInThemeSelection()||getActivePackId()!==id||!loadThemePacks().some(p=>p.id===id))throw Error('刷新后错误退休同 ID 导入包')
+  let rejected=false
+  try{saveThemePacks([],localStorage)}catch{rejected=true}
+  if(!rejected)throw Error('浏览器同步写绕过持久化接口')
+  sessionStorage.removeItem(phase)
+  document.querySelector('#result').textContent='PASS'
+ }
+}catch(e){document.querySelector('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

@@ -8,7 +8,7 @@ import {createRoot} from 'react-dom/client'
 import {Capacitor} from '@capacitor/core'
 import App from '/src/App.tsx'
 import {confirmDialog} from '/src/uiDialog'
-import {normalizeThemePack,upsertThemePack,setActivePack} from '/src/themePack.mjs'
+import {normalizeThemePack,upsertThemePackDurable,setActivePack} from '/src/themePack.mjs'
 const root=createRoot(document.querySelector('#app'))
 const q=s=>document.querySelector(s),cs=(n,p)=>getComputedStyle(typeof n==='string'?q(n):n,p)
 const check=(value,error)=>{if(!value)throw Error(error)}
@@ -88,7 +88,7 @@ try{
  check(cs(dialog,'::after').pointerEvents==='none','弹层装饰挡住按钮')
  await click('.ui-dialog-cancel');check(await pending===false,'弹层取消回调失效')
  const pack=normalizeThemePack({name:'自定义压纹测试',tokens:{'bg-page':'#123456','text-primary':'#ffffff','panel-bg':'#223344','scrim':'rgba(32, 64, 96, 0.5)','relief-image':'url("'+img+'")','relief-opacity':'0.35','utility-icon-size':'20px','relief-native':'0'},icons:{plus:'◆'}})
- upsertThemePack(pack);setActivePack(pack.id);window.dispatchEvent(new Event('aihome:theme-pack'))
+ await upsertThemePackDurable(pack);setActivePack(pack.id);window.dispatchEvent(new Event('aihome:theme-pack'))
  await new Promise(r=>setTimeout(r,300));check(palettes.at(-1)?.motif===false,'自定义包 relief-native=0 时原生压纹未关闭:'+JSON.stringify(palettes.at(-1)))
  measure(16)
  check(cs('.qj-preview','::after').backgroundImage.includes(img),'自定义主题压纹图未生效:'+cs('.qj-preview','::after').backgroundImage.slice(0,80))

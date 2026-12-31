@@ -7,7 +7,7 @@ import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {confirmDialog} from '/src/uiDialog'
 import {DEFAULT_THEME} from '/src/theme'
-import {setActivePack,upsertThemePack,normalizeThemePack} from '/src/themePack.mjs'
+import {setActivePack,upsertThemePackDurable,normalizeThemePack} from '/src/themePack.mjs'
 const q=selector=>document.querySelector(selector), list=selector=>[...document.querySelectorAll(selector)]
 const find=(selector,text)=>list(selector).find(node=>node.textContent.trim()===text)
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -43,7 +43,7 @@ try{
  if(mode==='theme'){
   localStorage.setItem('ai-home.themePrefs',JSON.stringify({...DEFAULT_THEME,theme:'night',scale:115}))
   const pack=normalizeThemePack({name:'局部覆盖验收',tokens:{'accent-color':'#ffad2e','border-color':'#347988','border-width':'2px','radius-control':'13px','ui-control-height':'38px','ui-row-height':'48px','ui-content-gutter':'10px','space-2':'9px'}})
-  upsertThemePack(pack);setActivePack(pack.id)
+  await upsertThemePackDurable(pack);setActivePack(pack.id)
  }
  if(mode==='crayon')setActivePack('qijian-crayon-childbook')
  root.render(React.createElement(App))

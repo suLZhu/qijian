@@ -1,0 +1,54 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {HOME_LIFE_KEY,normalizeHomeLifeState,applyHomeOperation,emptyHomeLifeState} from '/src/homeLife.mjs'
+import {readHeavyLocal} from '/src/idbStateStore.mjs'
+const q=s=>document.querySelector(s),qa=s=>[...document.querySelectorAll(s)],wait=ms=>new Promise(r=>setTimeout(r,ms)),A='assistant-yanweixi'
+const root=createRoot(q('#app')),metrics={}
+const caption='好好吃饭，今晚见！'
+const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv9sAAAAASUVORK5CYII='
+async function until(fn,why){for(let i=0;i<300;i++){const x=fn();if(x)return x;await wait(35)}throw Error(why)}
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const state=()=>normalizeHomeLifeState(readHeavyLocal(HOME_LIFE_KEY)).state
+const click=async(selector,why)=>{(await until(()=>q(selector),why)).click();await wait(60)}
+try{
+ const assistants=[{id:A,name:'晏未晞'}],home=emptyHomeLifeState(),ctx={actorId:'user',assistants,userName:'阿懒',now:new Date()}
+ const old=applyHomeOperation(home,'fridge_notes',{operation:'post',kind:'sticker',sticker:'📌',text:'',pinned:true},ctx).result.note
+ const withText=applyHomeOperation(home,'fridge_notes',{operation:'post',kind:'sticker',sticker:'📌',text:caption},ctx).result.note
+ const withImage=applyHomeOperation(home,'fridge_notes',{operation:'post',kind:'image',image:png,text:'图旁文字'},ctx).result.note
+ localStorage.setItem('ai-home.assistants',JSON.stringify(assistants));localStorage.setItem(HOME_LIFE_KEY,JSON.stringify(home))
+ root.render(React.createElement(App))
+ await until(()=>q('.qj-home-chat-entry'),'主页未加载')
+ await click('.qj-bottom [data-destination="phone"]','小手机入口缺失')
+ if(!q('.qj-fridge-window'))await click('[data-space-tab="public"]','公共空间入口缺失')
+ await until(()=>qa('.qj-fridge-window-note').length===3,'主页未呈现三个真实便签')
+ const cards=qa('.qj-fridge-window-note')
+ const missing=cards.find(c=>c.textContent.includes('未填写文字'))
+ const text=cards.find(c=>c.textContent.includes(caption))
+ const image=cards.find(c=>c.textContent.includes('图旁文字'))
+ check(missing&&text&&image,'正文或缺失文字未正确呈现')
+ check(!!missing.querySelector('.qj-note-sticker'),'旧图钉被删除')
+ check(parseFloat(getComputedStyle(missing.querySelector('.qj-note-sticker')).fontSize)<=16,'贴纸占据大块')
+ check(text.querySelector('.qj-note-text')===text.querySelector('.qj-note-sticker').previousElementSibling,'正文不在贴纸前')
+ check(!image.querySelector('img'),'首页加载了完整图片')
+ check(state().notes.find(n=>n.id===old.id)?.text===''&&state().notes.find(n=>n.id===old.id)?.sticker==='📌','渲染修改了原始便签')
+ await click('.qj-fridge-window','冰箱贴入口缺失')
+ const pin=await until(()=>qa('.qj-fridge-note').find(c=>c.textContent.includes('未填写文字')),'墙面旧便签缺失')
+ pin.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))
+ const input=await until(()=>q('[aria-label="改便签文字"]'),'贴纸不能补写正文')
+ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'补写的原话')
+ input.dispatchEvent(new Event('input',{bubbles:true}))
+ ;(await until(()=>qa('button').find(b=>b.textContent==='改好'),'补写按钮无')).click()
+ await until(()=>state().notes.find(n=>n.id===old.id)?.text==='补写的原话','补写未从工具通道落盘')
+ const close=await until(()=>q('.window-home-panel-close, .paper-panel-close, [aria-label="关闭"]'),'详情关闭入口缺失')
+ close.click()
+ const imageNote=await until(()=>qa('.qj-fridge-note').find(c=>c.textContent.includes('图旁文字')),'墙面图像便签缺失')
+ imageNote.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))
+ await until(()=>q('.qj-note-detail-paper img')?.getAttribute('src')===png,'详情丢失图片')
+ check(state().notes.find(n=>n.id===withImage.id)?.image===png&&state().notes.find(n=>n.id===withText.id)?.text===caption,'别的原文被影响')
+ q('#result').textContent='PASS 旧图钉不抢正文、空正文显示提示、补写落盘、图像详情完整'
+}catch(e){q('#result').textContent='FAIL '+e.stack}
+finally{root.unmount()}
+</script></body></html>

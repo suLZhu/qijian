@@ -2,7 +2,6 @@
 // 纯函数 + storage 注入，可假数据模拟：弹窗先数全影响，确认后
 // 才清理；聚合节点被删空时整组移除、选中它的助手解除选择，
 // 不悬空指着一个空聚合。
-import { readAuxiliarySlot, writeAuxiliarySlot } from './auxiliaryModel.mjs'
 import { centralSet } from './centralWriteGate.mjs'
 import { normalizeRouteState } from './routeState.mjs'
 import { routeVendorMatch } from './modelRoutes.mjs'
@@ -20,7 +19,6 @@ export function readLocalModelReferences(storage, assistantIds = []) {
   const speech = []
   const image = []
   const hearing = {}
-  const auxSlots = {}
   const globalSpeech = parse(storage, 'ai-home.media.audio')
   if (globalSpeech) speech.push({ label: '语音（全局）', config: globalSpeech })
   const globalImage = parse(storage, 'ai-home.media.image')
@@ -32,17 +30,15 @@ export function readLocalModelReferences(storage, assistantIds = []) {
     if (scopedImage) image.push({ label: '生图', person: id, config: scopedImage })
     const heard = parse(storage, 'ai-home.hearing.' + id)
     if (heard) hearing[id] = heard
-    const slot = readAuxiliarySlot(id, storage)
-    if (slot) auxSlots[id] = slot
   }
-  return { speech, image, hearing, auxSlots }
+  return { speech, image, hearing }
 }
 
 // mode='function' 只数聊天侧影响（绑定/默认/聚合节点），功能侧
 // 引用切功能专用后照常可用，不列进清理清单误导。mode='delete'
 // 数全部。input: {vendor, assistants:[{id,name}], bindings,
 // profiles, defaultModelId, aggregates, local:{speech,image,
-// hearing,auxSlots}}
+// hearing}}
 export function vendorReferenceList(input, mode = 'delete') {
   const { vendor, assistants = [], bindings = {}, profiles = [],
     defaultModelId = '', aggregates = [], routes = [], local = {} } = input || {}
@@ -77,8 +73,6 @@ export function vendorReferenceList(input, mode = 'delete') {
   if (orphanRoutes.length) refs.push('无引用旧线路 ' + orphanRoutes.length + ' 条（与这家同 Key/同地址）：'
     + orphanRoutes.map(r => r.label).join('、') + '（一并清理）')
   if (mode === 'function') return [...new Set(refs)]
-  for (const [person, slot] of Object.entries(local.auxSlots || {}))
-    if (slot?.vendorId === vendor.id) refs.push(nameOf(person) + ' 的后台便宜模型')
   for (const [person, config] of Object.entries(local.hearing || {})) {
     if (config?.vendor === vendor.id) refs.push(nameOf(person) + ' 的听觉')
     if (config?.audioAnalysis?.vendor === vendor.id) refs.push(nameOf(person) + ' 的原始音频理解')
@@ -115,9 +109,6 @@ export function modelReferenceList(input, vendorId, modelId) {
   const aggs = aggregates.filter(g => g.nodes?.some(n => n.vendorId === vendorId
     && Object.values(n.models || {}).includes(modelId)))
   if (aggs.length) refs.push('聚合线路：' + aggs.map(g => g.name).join('、') + ' 的节点映射了它')
-  for (const [person, slot] of Object.entries(local.auxSlots || {}))
-    if (slot?.vendorId === vendorId && slot?.model === modelId)
-      refs.push(nameOf(person) + ' 的后台便宜模型')
   for (const [person, config] of Object.entries(local.hearing || {})) {
     if (config?.vendor === vendorId && config?.model === modelId)
       refs.push(nameOf(person) + ' 的听觉')
@@ -188,10 +179,6 @@ export function clearVendorLocalReferences(storage, vendorId, assistantIds = [],
     cleared.push(label)
   }
   for (const id of assistantIds) {
-    if (readAuxiliarySlot(id, storage)?.vendorId === vendorId) {
-      writeAuxiliarySlot(id, null, storage)
-      cleared.push('后台便宜模型')
-    }
     patchConfig('ai-home.hearing.' + id,
       c => c.vendor === vendorId, { vendor: '', model: '' }, '听觉')
     patchConfig('ai-home.hearing.' + id,

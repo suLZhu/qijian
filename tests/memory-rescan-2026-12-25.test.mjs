@@ -80,7 +80,7 @@ test('P1-1 L3：sessionStart默认关、便条/未解决/线索带level、嵌套
   assert.equal(migrated.threads[0].level, 'L3')
   assert.doesNotMatch(C.sessionStartContext(migrated), /私密/)
   const app = src('App.tsx')
-  assert.equal((app.match(/sessionStartContext\(readCoreState\([^)]*\),\{allowL3:false,lean:true\}\)/g) || []).length, 3,
+  assert.equal((app.match(/sessionStartContext\(readCoreForModel\([^)]*\),\{allowL3:false,lean:true\}\)/g) || []).length, 3,
     '追问/查岗/晚安显式allowL3=false')
 })
 
@@ -107,7 +107,7 @@ test('P1-2 rejected/prints墓碑不复活，销毁传播清另一位改述/向�
   const app = src('App.tsx'), panel = src('MemoryPanel.tsx')
   assert.ok((app.match(/destroyConfirmed/g) || []).length >= 4, '私聊+群聊工具传destroyConfirmed')
   assert.ok((app.match(/propagateDestroy\(/g) || []).length >= 2, '工具销毁走传播')
-  assert.match(panel, /propagateDestroy\(person,record/)
+  assert.match(panel, /propagateDestroy\(person,current/)
   // 传播：另一位改述 + 向量 + 梦记
   const storage = fakeStorage()
   globalThis.localStorage = storage

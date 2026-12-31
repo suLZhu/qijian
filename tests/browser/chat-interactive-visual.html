@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
 import '/src/index.css'
 import React from 'react'
-import {packFromZip,upsertThemePack} from '/src/themePack.mjs'
+import {packFromZip,upsertThemePackDurable} from '/src/themePack.mjs'
 import App from '/src/App.tsx'
 import {createRoot} from 'react-dom/client'
 import {phoneLayoutKey} from '/src/phoneGrid.mjs'
@@ -27,7 +27,7 @@ try{
  [widgetStorageKey(a,'card-board')]:{gomokuV1:{sessionId:'fixture-card',moves:[112,113],comment:'这步走得真漂亮。'}},
  }
  for(const [key,value] of Object.entries(seed))localStorage.setItem(key,JSON.stringify(value))
- if(mode==='night'){const pack=await packFromZip(await (await fetch('/theme-packs/dist/栖间主题-夜白.zip')).arrayBuffer());upsertThemePack(pack);localStorage.setItem('ai-home.themePackActive',pack.id)}
+ if(mode==='night'){const pack=await packFromZip(await (await fetch('/theme-packs/dist/栖间主题-夜白.zip')).arrayBuffer());await upsertThemePackDurable(pack);localStorage.setItem('ai-home.themePackActive',pack.id)}
  if(mode==='plain')localStorage.setItem('ai-home.themePrefs',JSON.stringify({theme:'night',scale:115}))
  window.fetch=async(url,init)=>{
    if(new URL(String(url),location.href).origin===location.origin)return original(url,init)

@@ -1,0 +1,11 @@
+<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {ThemeSettings} from '/src/ThemeSettings.tsx'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
+import {DEFAULT_THEME} from '/src/theme.ts'
+import '/src/index.css'
+import '/src/base-ui.css'
+const root=createRoot(document.querySelector('#app'))
+root.render(React.createElement(React.Fragment,null,React.createElement(ThemeSettings,{value:DEFAULT_THEME,onChange:()=>{}}),React.createElement(UiDialogHost)))
+</script></body></html>

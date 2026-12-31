@@ -117,6 +117,13 @@ function cleanStyle(raw) {
     wax: WAX_STYLES.includes(src.wax) ? src.wax : WAX_STYLES[0],
   }
 }
+// 草稿的预约与封存后的送达同一 ISO 时刻，不另建日历或排程字段。
+function requireFutureDelivery(value, now) {
+  const deliverAt = isoOrNull(value)
+  if (!deliverAt) throw Error('未来信需要 deliverAt 送达日期和时间（ISO）')
+  if (Date.parse(deliverAt) <= now.getTime()) throw Error('送达时间要在将来')
+  return deliverAt
+}
 function cleanLetter(raw) {
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id) return null
   const status = ['draft', 'sealed', 'delivered'].includes(raw.status) ? raw.status : 'draft'
@@ -383,7 +390,7 @@ export const isHomeTool = name => HOME_TOOL_NAMES.includes(name)
 export function homeToolSchemas() {
   return [
     def('fridge_notes',
-      '冰箱贴：小手机公共页上三人共享的留言墙（不是朋友圈/群聊）。你随时可贴——私聊/群聊/自主醒来/工作流都能贴，不用等用户确认，不设配额和字数限制，贴了不弹窗不打扰用户聊天，夜里也能贴。operation=list 看墙上便签（含作者/位置/追加）；post 贴一张（kind: text文字/image图片/drawing手绘/sticker贴纸；text 正文，image 图片 https 或 data:image，sticker 贴纸字；paperColor 纸色 #hex，inkColor 笔迹色（不填用你的默认笔迹色），x/y 墙上位置 0-92，width 纸宽 70-320，rotation 旋转 -45..45，pinned 固定，appearAt 定时出现 ISO 时间——到点前只有你自己看得见）；append 在某张便签上追加一句（id+text，谁的便签都能追加）；update 改自己便签的内容/纸色/大小/旋转/固定；move 挪自己便签的位置（x/y，可带 rotation/width）；remove 揭下自己便签进「已揭下」抽屉（不销毁；固定便签要 confirmPinned=true 才揭；你不能揭另一位或用户的便签，只能追加）；drawer 看已揭下抽屉；repost 把抽屉里的便签重新贴回墙；trash 把抽屉里自己的便签进回收站（confirm=true，可 restore 恢复回抽屉）；purge 彻底删回收站里的（confirm=true）；search 按关键词搜便签（含抽屉）；set_ink 改自己的默认笔迹色。墙初始是空的，第一张由你们自己贴。',
+      '冰箱贴：小手机公共页上三人共享的留言墙（不是朋友圈/群聊）。你随时可贴——私聊/群聊/自主醒来/工作流都能贴，不用等用户确认，不设配额和字数限制，贴了不弹窗不打扰用户聊天，夜里也能贴。operation=list 看墙上便签（含作者/位置/追加）；post 贴一张（kind: text文字/image图片/drawing手绘/sticker贴纸；text 正文（给用户的话写在 text，贴纸仅装饰；纯图/贴纸可无正文），image 图片 https 或 data:image，sticker 贴纸字；paperColor 纸色 #hex，inkColor 笔迹色（不填用你的默认笔迹色），x/y 墙上位置 0-92，width 纸宽 70-320，rotation 旋转 -45..45，pinned 固定，appearAt 定时出现 ISO 时间——到点前只有你自己看得见）；append 在某张便签上追加一句（id+text，谁的便签都能追加）；update 改自己便签的内容/纸色/大小/旋转/固定；move 挪自己便签的位置（x/y，可带 rotation/width）；remove 揭下自己便签进「已揭下」抽屉（不销毁；固定便签要 confirmPinned=true 才揭；你不能揭另一位或用户的便签，只能追加）；drawer 看已揭下抽屉；repost 把抽屉里的便签重新贴回墙；trash 把抽屉里自己的便签进回收站（confirm=true，可 restore 恢复回抽屉）；purge 彻底删回收站里的（confirm=true）；search 按关键词搜便签（含抽屉）；set_ink 改自己的默认笔迹色。墙初始是空的，第一张由你们自己贴。',
       {
         operation: { type: 'string', enum: ['list', 'post', 'append', 'update', 'move', 'remove', 'drawer', 'repost', 'search', 'set_ink', 'trash', 'restore', 'purge'] },
         id: { type: 'string', description: '便签 id' },
@@ -405,7 +412,7 @@ export function homeToolSchemas() {
         offset: { type: 'number' }, limit: { type: 'number' },
       }, ['operation']),
     def('post_office',
-      '栖间邮局：给用户或另一位寄信。operation=compose 写一封进你自己的未寄出抽屉（kind: letter普通信/future未来信/postcard明信片/parcel包裹；to 收件人名字或 user=用户；title/body 正文；style 信纸信封邮票火漆 {paper,envelope,stamp,wax}，样式真生效；parcel 可带 itemName/itemNote/itemImage——包裹里的东西会做成收藏柜物品，送达即转手给收件人）；update 改自己未寄出的信；seal 封存寄出（future 必须给 deliverAt 送达时间；封存后送达前谁都打不开也改不了，你自己也一样，内容就是现在写定的，不会在送达日临时生成）；list 看自己的抽屉/寄出/收到（封存未送达的只看得见信封面）；read 读一封已送达的信（收发双方可读）；mark_read 标已读（不标也没人催）；collect 把收到的明信片收进收藏柜；album 看纪念邮册（收到过的邮票）；search 搜自己的信；discard 丢弃自己未寄出的草稿。未寄出抽屉只有你自己看得见，用户和另一位都看不到。到日子对方邮局图标亮小圆点，不弹窗不催已读。邮局初始是空的。',
+      '栖间邮局：给用户或另一位寄信。operation=compose 写一封进你自己的未寄出抽屉（kind: letter普通信/future未来信/postcard明信片/parcel包裹；to 收件人名字或 user=用户；title/body 正文；style 信纸信封邮票火漆 {paper,envelope,stamp,wax}，样式真生效；parcel 可带 itemName/itemNote/itemImage——包裹里的东西会做成收藏柜物品，送达即转手给收件人）；update 改自己未寄出的信（future 在 compose/update 可给 deliverAt 约定具体送达日期与时间）；seal 封存寄出（future 使用草稿中已定的 deliverAt 或本次指定的时间，必须在将来；封存后送达前谁都打不开也改不了，你自己也一样，内容就是现在写定的，不会在送达日临时生成）；list 看自己的抽屉/寄出/收到（封存未送达的只看得见信封面）；read 读一封已送达的信（收发双方可读）；mark_read 标已读（不标也没人催）；collect 把收到的明信片收进收藏柜；album 看纪念邮册（收到过的邮票）；search 搜自己的信；discard 丢弃自己未寄出的草稿。未寄出抽屉只有你自己看得见，用户和另一位都看不到。到日子对方邮局图标亮小圆点，不弹窗不催已读。邮局初始是空的。',
       {
         operation: { type: 'string', enum: ['compose', 'update', 'seal', 'list', 'read', 'mark_read', 'collect', 'album', 'search', 'discard'] },
         id: { type: 'string', description: '信 id' },
@@ -425,7 +432,7 @@ export function homeToolSchemas() {
         itemName: { type: 'string', description: 'parcel 包裹里物品的名字' },
         itemNote: { type: 'string', description: '包裹里物品的附言' },
         itemImage: { type: 'string' },
-        deliverAt: { type: 'string', description: 'seal future 时的送达时间 ISO' },
+        deliverAt: { type: 'string', description: '具体送达日期和时间 ISO（含时区）；future 可在 compose/update 中保存到草稿，seal 可沿用或指定新的未来时间。未封存不送达。' },
         query: { type: 'string' },
         offset: { type: 'number' }, limit: { type: 'number' },
       }, ['operation']),
@@ -712,6 +719,8 @@ function runPost(state, args, ctx) {
       toId: to.id, toName: to.name,
       title: args.title, body: args.body, image: args.image,
       style: args.style, status: 'draft',
+      deliverAt: kind === 'future' && args.deliverAt !== undefined
+        ? requireFutureDelivery(args.deliverAt, now) : null,
       writtenAt: nowIso, createdAt: nowIso, updatedAt: nowIso,
     })
     if (kind === 'parcel' && trimmed(args.itemName, 120)) {
@@ -737,7 +746,7 @@ function runPost(state, args, ctx) {
       result: {
         ok: true, letter: { ...letter },
         message: '写好了，放在你自己的未寄出抽屉里（只有你看得见）。seal 封存寄出' +
-          (kind === 'future' ? '，封存时给 deliverAt 定送达日子。' : '。'),
+          (kind === 'future' ? (letter.deliverAt ? '，已约定 ' + letter.deliverAt + ' 送达。' : '前请给 deliverAt 定具体送达时间。') : '。'),
       },
     }
   }
@@ -761,6 +770,7 @@ function runPost(state, args, ctx) {
     if (args.body !== undefined) letter.body = str(args.body)
     if (args.image !== undefined) letter.image = imageValue(args.image)
     if (args.style !== undefined) letter.style = cleanStyle({ ...letter.style, ...(args.style || {}) })
+    if (letter.kind === 'future' && args.deliverAt !== undefined) letter.deliverAt = requireFutureDelivery(args.deliverAt, now)
     if (args.to !== undefined) {
       const to = resolvePerson(args.to, actorId, assistants, userName)
       if (to.id === actorId) throw Error('不能给自己寄信')
@@ -786,9 +796,7 @@ function runPost(state, args, ctx) {
     }
     let deliverAt = nowIso
     if (letter.kind === 'future' || args.deliverAt !== undefined) {
-      deliverAt = isoOrNull(args.deliverAt)
-      if (!deliverAt) throw Error('未来信封存需要 deliverAt 送达时间（ISO）')
-      if (Date.parse(deliverAt) <= now.getTime()) throw Error('送达日子要在将来')
+      deliverAt = requireFutureDelivery(args.deliverAt === undefined ? letter.deliverAt : args.deliverAt, now)
     }
     letter.status = Date.parse(deliverAt) <= now.getTime() ? 'delivered' : 'sealed'
     letter.sealedAt = nowIso

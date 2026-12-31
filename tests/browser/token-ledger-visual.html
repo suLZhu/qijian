@@ -1,0 +1,51 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import '/src/App.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {TokenLedgerPage} from '/src/TokenLedger.tsx'
+import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
+import {openSettings} from './openSettings.js'
+import {TOKEN_LEDGER_KEY} from '/src/tokenLedger.mjs'
+import {readBackgroundBudget} from '/src/backgroundBudget.mjs'
+const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],wait=ms=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,msg)=>{for(let i=0;i<240;i++){const v=fn();if(v)return v;await wait(45)}throw Error(msg)}
+const T=(v,m)=>{if(!v)throw Error(m)}
+const a='a',b='b',today=new Date().toISOString()
+const ledgerRow=(channelKey,channel,model,calls,promptTokens,completionTokens,cachedTokens,extra={})=>({assistantId:a,channelKey,channel,model,calls,promptTokens,completionTokens,cachedTokens,reasoningTokens:0,totalTokens:promptTokens+completionTokens,lastAt:today,identified:true,subscription:false,sites:['https://relay.example.test'],...extra})
+const rows=[ledgerRow('r1','月光中转 · 账户一','gpt-5.2',4600,55174691,1000000,3100000),ledgerRow('r2','月光中转 · 账户二','gemini-flash-long-model-name',66,2000000,1000000,150000)]
+localStorage.setItem(TOKEN_LEDGER_KEY,JSON.stringify({version:1,migratedAt:today,rows:Object.fromEntries(rows.map((r,i)=>[JSON.stringify([r.assistantId,r.channelKey,r.model,r.subscription]),r])),seen:[]}))
+localStorage.setItem('ai-home.usagePricing',JSON.stringify({a:{[JSON.stringify(['r1','gpt-5.2',false])]:{mode:'perCall',price:'0',amount:'2.04',currency:'¥'},[JSON.stringify(['r2','gemini-flash-long-model-name',false])]:{mode:'perCall',price:'0.02',currency:'$'}}}))
+localStorage.setItem('ai-home.mediaUsage.a',JSON.stringify([{usage:{at:today,kind:'dream',trigger:'夜梦',promptTokens:18000,completionTokens:2000,model:'background',vendorId:'r1',ledgerId:'bg1'}},{usage:{at:today,kind:'vector',trigger:'向量',estimatedTokens:3000,model:'background',vendorId:'r1',ledgerId:'bg2'}}]))
+// Prevent synthetic media entries doubling manually seeded overview: snapshot after real fold is the oracle.
+const root=createRoot(q('#app'))
+root.render(React.createElement(AppLayout,{assistants:[{id:a,name:'晏未晞'},{id:b,name:'言朔'}],person:a,appearanceStyle:themeStyle(DEFAULT_THEME),conversations:{a:[],b:[]},renderSettings:(tab,p)=>tab==='Token 金额'?React.createElement(TokenLedgerPage,{person:p,conversations:{a:[],b:[]},models:{a:'gpt-5.2',b:'备用模型'}}):null}))
+try{
+ await openSettings();(await until(()=>all('.qj-settings-cell').find(el=>el.textContent.trim()==='Token量'),'missing settings cell')).click()
+ await until(()=>q('[data-usage-metric=tokens]')?.textContent.includes('59,'),'missing seeded total')
+ await wait(500)
+ const read=()=>JSON.parse(localStorage.getItem(TOKEN_LEDGER_KEY))
+ const sum=key=>Object.values(read().rows).filter(row=>row.assistantId===a).reduce((n,row)=>n+row[key],0)
+ const values={tokens:'totalTokens',calls:'calls',input:'promptTokens',output:'completionTokens',cache:'cachedTokens'}
+ for(const [visual,key] of Object.entries(values))T(q('[data-usage-metric='+visual+']').textContent===sum(key).toLocaleString('zh-CN'),'raw number changed '+visual)
+ T(q('[data-usage-metric=hit]').textContent===(sum('cachedTokens')/sum('promptTokens')*100).toFixed(1)+'%','hit rate changed')
+ T(q('.qj-usage-cost-columns>div:first-child').textContent.includes('¥2.04'),'real fee missing')
+ T(q('.qj-usage-cost-columns>div:nth-child(2)').textContent.includes('≈ $1.32'),'estimated fee missing')
+ T(!q('.qj-usage-fold[open],.qj-usage-budget[open],.qj-usage-explainer[open]'),'detail must collapse by default')
+ const bg=q('[aria-label="后台基础设施用量"]');bg.querySelector('summary').click();await wait(80)
+ T(bg.textContent.includes('20,000')&&bg.textContent.includes('3,000')&&bg.textContent.includes('夜梦')&&bg.textContent.includes('向量'),'background data missing')
+ bg.querySelector('.qj-usage-budget summary').click();await wait(80)
+ const input=bg.querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'450000');input.dispatchEvent(new Event('input',{bubbles:true}));await wait(80)
+ bg.querySelector('.qj-usage-budget-controls button').click();await until(()=>readBackgroundBudget(localStorage).dailyTokens===450000,'budget save failed')
+ bg.querySelector('summary').click();await wait(80)
+ const group=q('.qj-usage-models .qj-usage-fold');group.querySelector('summary').click();await wait(80)
+ const model=group.querySelector('.qj-usage-model');model.querySelector('summary').click();await wait(80)
+ T(model.textContent.includes('relay.example.test')&&model.querySelector('input'),'provider price/trace lost')
+ const main=q('.qj-main'),ledger=q('.qj-usage-ledger')
+ T(ledger.scrollWidth<=ledger.clientWidth+1&&main.scrollWidth<=main.clientWidth+1,'horizontal overflow on expanded details ledger='+ledger.scrollWidth+'/'+ledger.clientWidth+' main='+main.scrollWidth+'/'+main.clientWidth+' overflow='+[...ledger.querySelectorAll('*')].filter(el=>el.getBoundingClientRect().right>ledger.getBoundingClientRect().right+1).map(el=>el.className+' '+el.getBoundingClientRect().right).slice(0,8).join(';'))
+ group.querySelector('summary').click();await wait(80)
+ // Browser harness takes screenshot here; existing usage-assistant-totals tests empty assistant and price edits.
+ document.body.dataset.ready='yes';q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

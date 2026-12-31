@@ -1,0 +1,47 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import '/src/App.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
+import {appendCircleRow} from '/src/circleHistory.mjs'
+import {localHandle} from '/src/localBackend.mjs'
+import {openGroup} from './openSettings.js'
+import {handleBack} from '/src/backStack.mjs'
+const q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms)),until=async(fn,msg)=>{for(let i=0;i<250;i++){const v=fn();if(v)return v;await wait(40)}throw Error(msg)}
+const check=(v,m)=>{if(!v)throw Error(m)},people=[{id:'a',name:'甲'},{id:'b',name:'乙'}]
+try{
+ const attachments=[]
+ for(let i=0;i<8;i++){
+  const c=document.createElement('canvas');c.width=240;c.height=600;const ctx=c.getContext('2d');ctx.fillStyle='#a3bbcd';ctx.fillRect(0,0,240,600);ctx.fillStyle='#48372c';ctx.font='38px sans-serif';ctx.fillText(String(i+1),25,50)
+  const name='group-'+(i+1),data=c.toDataURL('image/png').split(',')[1]
+  const response=await localHandle('/api/attachments',{method:'POST',body:JSON.stringify({name,mime:'image/png',data})})
+  check(response.ok,'group local attachment save failed')
+  const saved=await response.json();attachments.push({name,type:'image/png',size:data.length,assetId:saved.id})
+ }
+ await appendCircleRow(people,{id:'group-stack',at:new Date().toISOString(),authorId:null,authorName:'我',text:'',imageBatchId:'real-group-batch',attachments})
+ createRoot(q('#app')).render(React.createElement(AppLayout,{assistants:people,person:'a',appearanceStyle:themeStyle(DEFAULT_THEME)}))
+ await openGroup()
+ const row=await until(()=>q('[data-message-id="group-stack"]'),'group row missing'),stack=await until(()=>row.querySelector('.qj-merged-images.is-stack'),'group stack missing')
+ const img=await until(()=>stack.querySelector('img')?.naturalWidth===240&&stack.querySelector('img'),'group actual photo not loaded')
+ await wait(80)
+ const r=img.getBoundingClientRect(),box=stack.getBoundingClientRect()
+ check(Math.abs(r.width/r.height-.4)<.025&&box.width-r.width<19,'group aspect ratio or paper edge wrong')
+ check(stack.querySelector('.qj-merged-count').textContent==='8张','group count wrong')
+ const args={bubbles:true,button:0,clientX:r.left+r.width/2,clientY:r.top+r.height/2}
+ img.dispatchEvent(new PointerEvent('pointerdown',args));await wait(560);img.dispatchEvent(new PointerEvent('pointerup',args));img.dispatchEvent(new MouseEvent('click',{...args,detail:1}))
+ check(row.querySelector('.qj-merged-images.is-stack')&&row.querySelector('[aria-label="消息操作"]'),'group long press lost')
+ img.dispatchEvent(new PointerEvent('pointerdown',args));img.dispatchEvent(new PointerEvent('pointerup',args));img.dispatchEvent(new MouseEvent('click',{...args,detail:1}))
+ await until(()=>row.querySelector('.qj-merged-grid'),'group stack did not expand')
+ const images=[...row.querySelectorAll('.qj-merged-grid img')]
+ check(images.length===8&&images.map(e=>e.alt).join('|')===attachments.map(a=>a.name).join('|'),'group images count/order changed')
+ images[3].click();const viewer=await until(()=>q('.qj-chat-photo-view'),'group viewer not opened')
+ await until(()=>viewer.querySelector('img')?.naturalWidth===240,'real group image not loaded')
+ check(viewer.querySelector('.qj-chat-photo-count').textContent==='4 / 8','group gallery index wrong')
+ viewer.querySelector('[aria-label="下一张"]').click();await until(()=>viewer.querySelector('.qj-chat-photo-count').textContent==='5 / 8','group next failed')
+ check(handleBack(),'group viewer back failed');await until(()=>!q('.qj-chat-photo-view'),'group viewer remained')
+ row.querySelector('.qj-merged-toggle').click();await until(()=>row.querySelector('.qj-merged-images.is-stack'),'group collapse missing')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

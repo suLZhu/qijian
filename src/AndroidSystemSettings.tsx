@@ -77,12 +77,12 @@ export function AndroidSystemSettings({
   }
 
   return <div className="syscap-panel" id="android-system-panel">
-    <p className="syscap-hint">本页大半是全局设置（两位共用）；只有应用锁勾选按顶栏当前助手分别配。</p>
+    <p className="syscap-hint">全局生效；应用锁按助手设置。</p>
     <div className="syscap-head"><b>消息通知偏好</b></div>
     <div className="syscap-list">
       {([
         ['enabled','新消息提醒','助手回复与主动消息通知'],
-        ['sound','提示声音','关了真无声（震动不受影响）；在系统通知设置里改过渠道的，以系统为准'],
+        ['sound','提示声音','关闭仅静音；以系统通知设置为准'],
         ['vibration','震动提醒','关了真不震，包括夜里；在系统通知设置里改过渠道的，以系统为准'],
         ['proactive','工作流与主动消息提醒','工作流结果与主动消息'],
         ['autoClear','查看后清除','进入对应会话时移除该会话的通知'],
@@ -117,7 +117,7 @@ export function AndroidSystemSettings({
       <div className="syscap-head"><b>助手文件</b></div>
       {filesSupported ? <>
         <label className="syscap-row settings-form-switch">
-          <span className="syscap-label">新建和修改文件<small>仅限 下载/栖间/助手文件各自目录。开启后助手读写直接生效，不逐次请求确认。</small></span>
+          <span className="syscap-label">新建和修改文件<small>限各自文件目录；开启后读写无需逐次确认。</small></span>
           <input type="checkbox" aria-label="允许助手新建和修改文件" checked={filesEnabled} onChange={e=>{
             const requested=e.target.checked
             const saved=setPhoneFilesEnabled(requested)

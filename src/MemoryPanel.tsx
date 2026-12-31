@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {useFailureNotice,recordFailure} from './useFailureNotice'
 import './MemoryPanel.css'
+import {QjChevron} from './icons'
 import { isLocalMode, apiFetch } from './apiBase.mjs'
 import { confirmDialog } from './uiDialog'
 import { ExpandableTextarea } from './ExpandableTextarea'
@@ -8,36 +9,88 @@ import { DreamPanel } from './DreamPanel'
 import { MaskedInput } from './MaskedInput'
 import { readVectorConfig, writeVectorConfig } from './vectorRecall.mjs'
 import {
-  setIdentityField, banCallName, revertIdentityField, decideProposal,
-  unresolvedOp, addNote, cleanupRecord, restoreRecord, fingerprint,
+  unresolvedOp, addNote, cleanupRecord, restoreRecord, archiveRecord, correctRecord,
   migrateLegacyToCore, parseLatentHarvest, memoryTextMatches, countLatentLanded,
 } from './memoryCore.mjs'
 import {
-  readIdentityCard, saveIdentityCard, readCoreState, saveCoreState,
-  migrateLegacyMemoryOnce, coreCorruptNotice, resetCorruptCore,
+  readCoreState, saveCoreState,
+  migrateLegacyMemoryOnce, coreCorruptNotice, resetCorruptCore, CORE_EVENT, coreKey,
 } from './memoryCoreStore.mjs'
 import { propagateDestroy } from './destroyPropagation.mjs'
 import { warmupLocalMemory } from './memoryDatabase.mjs'
 import { announceMcpBindingChange } from './useMcpSettings'
 
 // 记忆面板（新管线唯一源）：core 记录/候选/未解决/便条/线索/回收站、
-// 身份卡、旧记忆手动迁移、Latent 一次性导入、消息历史向量、夜梦。
+// 旧记忆手动迁移、Latent 一次性导入、消息历史向量、夜梦。
 // 自动整理已停：助手自己判断记录（8 个记忆工具），不再后台烧量整理。
-const FIELDS: [string,string][] = [['callName','称呼'],['name','名字'],['pronoun','代词'],['identity','身份'],['relationship','关系'],['preferences','偏好与忌讳'],['principles','相处原则'],['notes','其他']]
-const STATE_LABEL: Record<string,string> = {current:'当前',candidate:'待确认',archived:'已归档',superseded:'已被取代',retracted:'已撤回',trashed:'回收站'}
+const STATE_LABEL: Record<string,string> = {current:'当前',archived:'已归档',superseded:'已被取代',retracted:'已撤回',trashed:'回收站'}
 
+// 展开时才挂载正文，避免初次把数百条记忆/夜梦历史全部渲染。
+function MemoryFold({title,count,initial=false,children}:{title:string;count?:number;initial?:boolean;children:()=>ReactNode}){
+  const [open,setOpen]=useState(initial)
+  return <details className="memory-config-fold" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary><span className="qj-disclosure-label">{title}</span>{count!==undefined&&<small>{count} 条</small>}<QjChevron/></summary>
+    {open&&<div className="memory-fold-body">{children()}</div>}
+  </details>
+}
+// Presentation only: group current authoritative records by local calendar.
+function memoryDate(row:any){
+  const date=new Date(row.createdAtMs||row.createdAt||NaN)
+  return Number.isFinite(date.getTime())?{year:String(date.getFullYear()),month:String(date.getMonth()+1).padStart(2,'0'),day:date.getDate(),time:date.getTime()}:null
+}
+function MemoryPage({rows,render}:{rows:any[];render:(row:any)=>ReactNode}){
+  const [page,setPage]=useState(0),size=8,last=Math.max(0,Math.ceil(rows.length/size)-1),at=Math.min(page,last)
+  return <><ul className="memory-record-list">{rows.slice(at*size,at*size+size).map(render)}</ul>
+    {last>0&&<div className="memory-page memory-record-tools"><button type="button" disabled={at===0} onClick={()=>setPage(at-1)}>上一页</button><small>{at+1} / {last+1}</small><button type="button" disabled={at===last} onClick={()=>setPage(at+1)}>下一页</button></div>}
+  </>
+}
+function MemoryTimeline({rows,searching,render}:{rows:any[];searching:boolean;render:(row:any)=>ReactNode}){
+  const [overrides,setOverrides]=useState<Record<string,boolean>>({})
+  const years=new Map<string,Map<string,any[]>>()
+  for(const row of [...rows].sort((a,b)=>(memoryDate(b)?.time||0)-(memoryDate(a)?.time||0))){
+    const date=memoryDate(row),year=date?.year||'未知',month=date?.month||'未知'
+    if(!years.has(year))years.set(year,new Map())
+    const months=years.get(year)!
+    if(!months.has(month))months.set(month,[])
+    months.get(month)!.push(row)
+  }
+  function fold(key:string,label:string,count:number,initial:boolean,kind:'year'|'month',content:()=>ReactNode){
+    const open=overrides[key]??initial
+    return <section key={key} className={'memory-time-group memory-time-'+kind}>
+      <button type="button" className="memory-time-toggle" aria-expanded={open} onClick={()=>setOverrides(old=>({...old,[key]:!open}))}>
+        <span className="qj-disclosure-label">{label}</span><small>{count} 条</small><QjChevron open={open}/>
+      </button>
+      {open&&content()}
+    </section>
+  }
+  return <div className="memory-time-list" aria-label="按年月浏览记忆">
+    {[...years.entries()].map(([year,months],i)=>fold(year,year==='未知'?'时间未标注':year+'年',[...months.values()].reduce((n,r)=>n+r.length,0),searching&&rows.length<=100||i===0,'year',()=>[...months.entries()].map(([month,list],j)=>fold(year+'-'+month,month==='未知'?'日期未标注':Number(month)+'月',list.length,searching&&rows.length<=100||i===0&&j===0,'month',()=> <MemoryPage rows={list} render={render}/>))))}
+  </div>
+}
+function MemoryRecordRow({r,children}:{r:any;children:()=>ReactNode}){
+  const [expanded,setExpanded]=useState(false),date=memoryDate(r),title=String(r.summary||r.text||'记忆').replace(/\s+/g,' ')
+  return <li className="memory-record-row"><details className="memory-record-details" onToggle={e=>setExpanded(e.currentTarget.open)}>
+    <summary className="memory-record-summary">
+      <span className="memory-record-date">{date?Number(date.month)+'月'+date.day+'日':'未标注'}</span>
+      <span className="memory-record-summary-heading"><b className="memory-record-summary-text">{title}</b></span>
+      <QjChevron open={expanded} className="memory-record-caret"/>
+    </summary>
+    {expanded&&<div className="memory-record-expanded">{children()}</div>}
+  </details></li>
+}
+const MIGRATION_LABEL:Record<string,string>={records:'导入记录',archived:'已归档',candidate:'旧候选已转入',superseded:'已取代',retracted:'已撤回',rejected:'已拒绝',unresolved:'未解决事项',threads:'线索',notes:'便条',relations:'关系资料',tombstones:'销毁记录',skippedDestroyed:'跳过已销毁',skippedDuplicate:'跳过重复',latent:'Latent 导入',conflicts:'冲突',at:'迁移时间'}
+const readable=(value:any):string=>typeof value==='string'?value:typeof value==='number'?String(value):typeof value==='boolean'?(value?'是':'否'):Array.isArray(value)?value.map(readable).filter(Boolean).join('、'):value&&typeof value==='object'?Object.values(value).map(readable).filter(Boolean).join(' · '):''
 export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
   person:string
   assistants:{id:string;name:string}[]
   onJumpToSource?:(conversationId:string,messageId?:string)=>void
   onDream?:()=>Promise<unknown>
 }) {
-  const [card,setCard]=useState<any>(()=>readIdentityCard())
   const [state,setState]=useState<any>(()=>readCoreState(person))
   const [query,setQuery]=useState('')
+  const [tab,setTab]=useState<'records'|'maintenance'>('records')
   const [note,setNote]=useState('')
   const [openText,setOpenText]=useState('')
-  const [banText,setBanText]=useState('')
   const [notice,setNotice]=useState('')
   const [error,setError]=useFailureNotice('记忆')
   const [busy,setBusy]=useState('')
@@ -47,7 +100,14 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
   const local=isLocalMode()
   const corrupt=coreCorruptNotice(person)
 
-  useEffect(()=>{ setState(readCoreState(person)); setCard(readIdentityCard()); setVector(readVectorConfig(person)) },[person])
+  useEffect(()=>{
+    const refresh=()=>{setState(readCoreState(person))}
+    const changed=(event:Event)=>{const key=(event as CustomEvent).detail;if(key===coreKey(person))refresh()}
+    refresh();setVector(readVectorConfig(person))
+    window.addEventListener(CORE_EVENT,changed)
+    window.addEventListener('storage',refresh)
+    return()=>{window.removeEventListener(CORE_EVENT,changed);window.removeEventListener('storage',refresh)}
+  },[person])
   useEffect(()=>{
     if(!local)return
     let alive=true
@@ -60,34 +120,20 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
   },[local])
 
   const fail=(e:unknown)=>setError(e instanceof Error?e.message:String(e))
-  const updCard=(c:any)=>{ try{ setCard(c); saveIdentityCard(c) }catch(e){ fail(e); setCard(readIdentityCard()) } }
-  const updState=(s:any)=>{ try{ const next=saveCoreState(person,s); setState(next); return next }catch(e){ fail(e); setState(readCoreState(person)); return null } }
+  const updState=(change:(current:any)=>any)=>{ try{ const next=saveCoreState(person,change(readCoreState(person))); setState(next); return next }catch(e){ fail(e); setState(readCoreState(person)); return null } }
 
   const records=state.records.filter((r:any)=>!query.trim()||memoryTextMatches(query,[r.text,r.summary,r.currentState].filter(Boolean).join(' ')))
   const byState=(name:string)=>records.filter((r:any)=>r.state===name)
 
-  const confirmCandidate=(id:string)=>{
-    const next=JSON.parse(JSON.stringify(state))
-    const row=next.records.find((r:any)=>r.id===id)
-    if(row){ row.state='current'; row.updatedAtMs=Date.now(); next.rejected=(next.rejected||[]).filter((fp:string)=>fp!==fingerprint(row.text)) }
-    updState(next)
-  }
-  const rejectCandidate=(id:string)=>{
-    const next=JSON.parse(JSON.stringify(state))
-    const row=next.records.find((r:any)=>r.id===id)
-    if(row){
-      next.rejected=[...new Set([...(next.rejected||[]),fingerprint(row.text)])]
-      next.records=next.records.filter((r:any)=>r.id!==id)
-    }
-    updState(next)
-  }
   const destroyRecord=async(id:string)=>{
     const record=state.records.find((x:any)=>x.id===id)
     if(!record)return
     if(!await confirmDialog({title:'永久销毁',message:'永久销毁这条记忆？销毁后永不复活，旧备份恢复也不会带回；另一位记忆、消息向量与梦记里的相关内容一并清理。',danger:true,confirmLabel:'永久销毁'}))return
     setError(''); setNotice('')
     try{
-      const propagated=await propagateDestroy(person,record,{people:assistants.map(a=>a.id)})
+      const current=readCoreState(person).records.find((r:any)=>r.id===id)
+      if(JSON.stringify(current)!==JSON.stringify(record))throw Error('待销毁记忆已变化，请重新确认')
+      const propagated=await propagateDestroy(person,current,{people:assistants.map(a=>a.id)})
       setState(readCoreState(person))
       if(propagated.failures.length)fail(new Error('记忆已销毁，但传播清理部分失败：'+propagated.failures.join('；')))
       else setNotice('已永久销毁，全部副本与向量/梦记相关内容已清理。')
@@ -99,11 +145,11 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
     try{
       const result=await migrateLegacyMemoryOnce(assistants.map(a=>a.id),{openDb:()=>warmupLocalMemory()})
       setState(readCoreState(person))
-      setNotice(result.migrated?'本次记忆已完整回读校验；只清理已核验的旧源。'+(result.idbError||result.problems?.length||result.retained?'仍有旧数据保留待处理。':'')+'报告：'+JSON.stringify(result.reports):result.problems?.length?recordFailure('旧记忆存在未能解析的内容，原文仍保留。','记忆'):'没有待迁移的旧记忆（已迁移过）。')
+      setNotice(result.migrated?'本次记忆已完整回读校验；只清理已核验的旧源。'+(result.idbError||result.problems?.length||result.retained?'仍有旧数据保留待处理。':''):result.problems?.length?recordFailure('旧记忆存在未能解析的内容，原文仍保留。','记忆'):'没有待迁移的旧记忆（已迁移过）。')
     }catch(e){ fail(e) } finally{ setBusy('') }
   }
   const runCleanup=()=>{
-    const next=updState(state)
+    const next=updState(current=>current)
     if(next)setNotice('已整理归档，未按条数删除记忆：当前 '+next.records.filter((r:any)=>r.state==='current').length+' 条，回收站 '+next.records.filter((r:any)=>r.state==='trashed').length+' 条。')
   }
 
@@ -151,14 +197,14 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
           +'删除连接后未取回部分将无法再取。确认删除连接吗？取消则保留连接，可稍后重试导入。',
         danger:true,confirmLabel:'确认删除连接',cancelLabel:'保留连接'})
       if(!confirmed){
-        setNotice('Latent 已导入 '+totalImported+' 条，连接已保留（未经确认，未删除）。'+JSON.stringify(reports))
+        setNotice('Latent 已导入 '+totalImported+' 条，连接已保留（未经确认，未删除）。')
         return
       }
       const del=await apiFetch('/api/mcp/'+encodeURIComponent(latentConn.id),{method:'DELETE',credentials:'include',headers:{'Content-Type':'application/json'},body:'{}'})
       if(!del.ok)throw new Error('内容已导入，但删除 Latent 连接失败，请到 MCP 页手动移除')
       setLatentConn(null); announceMcpBindingChange()
       setState(readCoreState(person))
-      setNotice('Latent 已导入 '+totalImported+' 条，经确认删除连接'+(complete?'（判据提示可能完整，但拼凑检索可能不全）。':'（已确认放弃未取回部分）。')+JSON.stringify(reports))
+      setNotice('Latent 已导入 '+totalImported+' 条，经确认删除连接'+(complete?'（判据提示可能完整，但拼凑检索可能不全）。':'（已确认放弃未取回部分）。'))
     }catch(e){ fail(e) } finally{ setBusy('') }
   }
   const abandonLatent=async()=>{
@@ -180,12 +226,14 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
       const migrated=migrateLegacyToCore({latentRecords:parsed.records,existing:readCoreState(person)})
       const saved=saveCoreState(person,migrated.state)
       setState(readCoreState(person))
-      setNotice('文件导入完成：实际落库 '+countLatentLanded(parsed.records,saved)+'/'+parsed.records.length+' 条，冲突 '+JSON.stringify(migrated.conflicts||[]))
+      setNotice('文件导入完成：实际落库 '+countLatentLanded(parsed.records,saved)+'/'+parsed.records.length+' 条，冲突 '+(migrated.conflicts||[]).length+' 项')
     }catch(e){ fail(e) } finally{ setBusy('') }
   }
 
-  return <div className="memory-panel">
-    <p>记忆由助手自己判断记录（8 个记忆工具），没有后台自动整理。浮现够格才递、否则留空；私聊群聊相通，L3 不进群聊。</p>
+  return <div className="memory-panel memory-core-panel">
+    <nav className="qj-settings-tabs memory-tabs" role="tablist" aria-label="记忆管理分类">
+      {([['records','记忆记录'],['maintenance','配置与维护']] as const).map(([id,title])=><button key={id} type="button" role="tab" aria-selected={tab===id} className={tab===id?'active':''} onClick={()=>setTab(id)}>{title}</button>)}
+    </nav>
     {corrupt&&<p role="alert">记忆数据损坏，原文已保留，普通写入已拒绝覆盖：{corrupt}
       <button type="button" onClick={async()=>{
         if(!await confirmDialog({title:'放弃损坏原文重建',message:'损坏原文会保留在诊断备份里，但当前记忆库将从空重建。确认放弃吗？建议先从备份恢复。',danger:true,confirmLabel:'放弃并重建'}))return
@@ -193,85 +241,68 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
       }}>放弃损坏原文重建</button></p>}
     {notice&&<p role="status">{notice}</p>}
     {error&&<p role="alert">{error}</p>}
-    {state.migrationReport&&<details><summary>迁移报告</summary><pre>{JSON.stringify(state.migrationReport,null,2)}</pre></details>}
 
-    <section aria-label="身份卡"><h3>身份卡（唯一源，可改可回滚）</h3>
-      {FIELDS.map(([f,label])=><label key={f}>{label}
-        <input defaultValue={card.fields[f]} key={f+card.fields[f]}
-          onBlur={e=>{if(e.target.value!==card.fields[f])updCard(setIdentityField(card,f,e.target.value).card)}}/>
-      </label>)}
-      <p>禁用称呼：{card.bannedCallNames.length?card.bannedCallNames.join('、'):'无'}
-        <input value={banText} onChange={e=>setBanText(e.target.value)} placeholder="加一个禁用称呼"/>
-        <button type="button" onClick={()=>{if(banText.trim()){updCard(banCallName(card,banText.trim()).card);setBanText('')}}}>禁用</button>
-      </p>
-      <button type="button" onClick={()=>updCard(revertIdentityField(card,'callName').card)}>称呼回滚到上一个</button>
-      {card.migrationConflicts?.length>0&&<details open><summary>身份迁移冲突（请确认）</summary>
-        {card.migrationConflicts.map((c:any,i:number)=><p key={i}>{c.field}：{JSON.stringify(c.values||c)}</p>)}
-      </details>}
-      {card.proposals.filter((p:any)=>p.status==='pending').map((p:any)=><p key={p.id}>{assistants.find(a=>a.id===p.by)?.name||'助手'}提议把{FIELDS.find(([f])=>f===p.field)?.[1]||p.field}改为「{p.value}」（确认前仍用现值）
-        <button type="button" onClick={()=>updCard(decideProposal(card,p.id,true).card)}>确认</button>
-        <button type="button" onClick={()=>updCard(decideProposal(card,p.id,false).card)}>不用</button></p>)}
-    </section>
 
-    <section aria-label="记忆记录"><h3>记忆记录</h3>
-      <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索记忆"/>
-      {['candidate','current','archived','superseded','retracted'].map(name=>byState(name).length>0&&
-        <div key={name}><h4>{STATE_LABEL[name]}（{byState(name).length}）</h4>
-          {byState(name).slice(0,100).map((r:any)=><article key={r.id}>
-            <p>{r.text}{r.level==='L3'?'（L3 私密）':''}</p>
-            {r.currentState&&<p>当下：{r.currentState}</p>}
-            {r.anchor?.quote&&<blockquote>{r.anchor.quote}</blockquote>}
-            {r.chain?.length>0&&<details><summary>变迁链</summary>{r.chain.map((c:any,i:number)=><p key={i}>{c.text||c.currentState||JSON.stringify(c)}</p>)}</details>}
-            {name==='candidate'&&<><button type="button" onClick={()=>confirmCandidate(r.id)}>确认记下</button>
-              <button type="button" onClick={()=>rejectCandidate(r.id)}>不用记</button></>}
+    {tab==='records'&&<><section aria-label="记忆记录" className="memory-content">
+      <div className="memory-record-search"><input type="search" aria-label="搜索记忆" value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索标题、内容或关键词"/><button type="button" disabled={!query} onClick={()=>setQuery('')}>清空筛选</button></div>
+      {['current','archived','superseded','retracted','trashed'].map(name=>
+        <MemoryFold key={name+query} title={STATE_LABEL[name]} count={byState(name).length} initial={name==='current' || !!query.trim()&&byState(name).length>0}>
+          {()=> <><MemoryTimeline rows={byState(name)} searching={!!query.trim()} render={(r:any)=><MemoryRecordRow key={r.id} r={r}>{()=> <>
+            <p className="memory-record-content">{r.text}</p>{r.level==='L3'&&<small>私密记忆</small>}
+            {r.currentState&&<p className="memory-record-content">{readable(r.currentState)}</p>}
+            {r.anchor?.quote&&<details className="memory-long"><summary>原话片段</summary><blockquote>{r.anchor.quote}</blockquote></details>}
+            {r.chain?.length>0&&<details><summary>变迁链</summary>{r.chain.map((c:any,i:number)=><p key={i}>{readable(c.text||c.currentState||c)}</p>)}</details>}
+            <div className="memory-actions">
             {(r.anchor?.conversationId||r.anchor?.sessionId)&&onJumpToSource&&<button type="button" onClick={()=>onJumpToSource(r.anchor.conversationId||r.anchor.sessionId,r.anchor.messageId)}>跳回原话</button>}
-            {name!=='trashed'&&<button type="button" onClick={()=>updState(cleanupRecord(state,r.id,{}).state)}>进回收站</button>}
-          </article>)}
-        </div>)}
+            {name==='current'&&<><button type="button" onClick={()=>updState(current=>archiveRecord(current,r.id).state)}>归档</button><button type="button" onClick={async()=>{if(await confirmDialog({title:'撤回记忆',message:'撤回后不再作为当前事实使用，原记录保留作历史。',confirmLabel:'撤回'}))updState(current=>correctRecord(current,r.id,{reason:'用户撤回'}).state)}}>撤回</button></>}
+            {name==='archived'&&<button type="button" onClick={()=>updState(current=>archiveRecord(current,r.id,{restore:true}).state)}>恢复当前</button>}
+            {['current','archived'].includes(name)&&<button type="button" onClick={()=>updState(current=>cleanupRecord(current,r.id,{}).state)}>进回收站</button>}
+            {['retracted','superseded'].includes(name)&&<button className="memory-danger" type="button" onClick={()=>void destroyRecord(r.id)}>永久销毁</button>}
+            {name==='trashed'&&<><button type="button" onClick={()=>updState(current=>restoreRecord(current,r.id).state)}>恢复</button><button className="memory-danger" type="button" onClick={()=>void destroyRecord(r.id)}>永久销毁</button></>}
+            </div></>}</MemoryRecordRow>}/>{!byState(name).length&&<p className="memory-hint">暂无记录。</p>}</>}
+        </MemoryFold>)}
       {!records.length&&<p>还没有记忆记录。</p>}
     </section>
 
-    <section aria-label="未解决清单"><h3>未解决清单</h3>
+    <MemoryFold title="未解决清单">{()=> <>
       {state.unresolved.filter((u:any)=>u.status==='open').map((u:any)=><p key={u.id}>{u.text}
-        <button type="button" onClick={()=>updState(unresolvedOp(state,{action:'close',id:u.id}).state)}>划掉</button></p>)}
+        <button type="button" onClick={()=>updState(current=>unresolvedOp(current,{action:'close',id:u.id}).state)}>划掉</button></p>)}
       {!state.unresolved.some((u:any)=>u.status==='open')&&<p>没有悬着的事。</p>}
       <input value={openText} onChange={e=>setOpenText(e.target.value)} placeholder="记一件没完的事"/>
-      <button type="button" onClick={()=>{if(openText.trim()){updState(unresolvedOp(state,{action:'add',text:openText}).state);setOpenText('')}}}>记下</button>
-    </section>
+      <button type="button" onClick={()=>{if(openText.trim()){if(updState(current=>unresolvedOp(current,{action:'add',text:openText}).state))setOpenText('')}}}>记下</button>
+    </>}</MemoryFold>
 
-    <section aria-label="留便条"><h3>留便条</h3>
+    <MemoryFold title="留便条">{()=> <>
       <ExpandableTextarea value={note} onChange={e=>setNote(e.target.value)} placeholder="记错了？写便条，他判断改不改并回话"/>
-      <button type="button" onClick={()=>{if(note.trim()){updState(addNote(state,{text:note}).state);setNote('')}}}>留便条</button>
+      <button type="button" onClick={()=>{if(note.trim()){if(updState(current=>addNote(current,{text:note}).state))setNote('')}}}>留便条</button>
       {state.notes.slice(-10).map((n:any)=><p key={n.id}>{n.text}{n.reply?` —— ${n.reply}`:'（未回）'}</p>)}
-    </section>
+    </>}</MemoryFold>
 
-    {state.threads.length>0&&<section aria-label="线索"><h3>线索</h3>
+    {state.threads.length>0&&<MemoryFold title="线索" count={state.threads.length}>{()=> <>
       {state.threads.slice(-10).map((t:any)=><p key={t.id}>{t.text}</p>)}
-    </section>}
+    </>}</MemoryFold>}
 
-    <section aria-label="回收站"><h3>回收站</h3>
-      {byState('trashed').map((r:any)=><p key={r.id}>{r.text}
-        <button type="button" onClick={()=>updState(restoreRecord(state,r.id).state)}>恢复</button>
-        <button type="button" onClick={()=>void destroyRecord(r.id)}>永久销毁</button></p>)}
-      {!byState('trashed').length&&<p>回收站是空的。</p>}
-    </section>
+    </>}
 
-    <section aria-label="迁移与清理"><h3>迁移与清理</h3>
+    {tab==='maintenance'&&<section className="memory-content" aria-label="维护">
+    <MemoryFold title="迁移与清理">{()=> <>
+
+      {state.migrationReport&&<details><summary>迁移报告</summary><dl className="memory-report">{Object.entries(state.migrationReport).filter(([key])=>MIGRATION_LABEL[key]).map(([key,value])=><div key={key}><dt>{MIGRATION_LABEL[key]}</dt><dd>{readable(value)}</dd></div>)}</dl></details>}
       <button type="button" disabled={!!busy} onClick={()=>void runMigration()}>手动迁移旧记忆</button>
       <button type="button" onClick={runCleanup}>按上限归档清理</button>
       <input ref={fileRef} type="file" accept=".json,application/json" hidden aria-label="导入记忆文件"
         onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void importFile(f)}}/>
       <button type="button" disabled={!!busy} onClick={()=>fileRef.current?.click()}>从文件导入记忆（JSON）</button>
-    </section>
+    </>}</MemoryFold>
 
-    {latentConn&&<section aria-label="Latent 一次性导入"><h3>Latent 一次性导入</h3>
-      <p>检测到旧 Latent 连接。内容在云端、本机零副本：先一次性导入进新记忆库；拼凑检索可能不全，完整性判据只作提示，导入后一律经你二次确认才删连接、永不自动删除，失败/0条不删连接可重试。</p>
+    {latentConn&&<MemoryFold title="Latent 一次性导入">{()=> <>
+      <p>云端旧记忆可能无法全部取回，确认前不会删除连接。</p>
       <button type="button" disabled={!!busy} onClick={()=>void importLatent()}>{busy==='latent'?'导入中…':'一次性导入'}</button>
-      <button type="button" disabled={!!busy} onClick={()=>void abandonLatent()}>放弃内容并删除连接</button>
-    </section>}
+      <button className="memory-danger" type="button" disabled={!!busy} onClick={()=>void abandonLatent()}>放弃内容并删除连接</button>
+    </>}</MemoryFold>}
 
-    <section aria-label="消息历史向量"><h3>消息历史向量（可选）</h3>
-      <p>只辅助历史原文检索，不沾记忆浮现。开启后查询与消息文本会外发到向量服务；敏感文本不外发。</p>
+    <MemoryFold title="消息历史向量（可选）">{()=> <>
+      <p>开启后历史检索文本会发往向量服务，敏感文本除外。</p>
       <label><input type="checkbox" checked={vector.enabled}
         onChange={e=>{const next={...vector,enabled:e.target.checked};setVector(next);writeVectorConfig(person,next)}}/>开启</label>
       <label><input type="checkbox" checked={vector.rerank}
@@ -282,16 +313,15 @@ export function MemoryPanel({person,assistants,onJumpToSource,onDream}:{
       <label>端点（可空）
         <input value={vector.endpoint} onChange={e=>setVector({...vector,endpoint:e.target.value})}
           onBlur={()=>writeVectorConfig(person,vector)}/></label>
-      <label>嵌入模型（可空，默认 BAAI/bge-m3；换兼容端点时填那家的模型名，改了会重建向量）
+      <label>嵌入模型（修改会重建索引）
         <input value={vector.embedModel||''} placeholder="BAAI/bge-m3" onChange={e=>setVector({...vector,embedModel:e.target.value})}
           onBlur={()=>writeVectorConfig(person,vector)}/></label>
-      <label>重排模型（可空，默认 BAAI/bge-reranker-v2-m3）
+      <label>重排模型
         <input value={vector.rerankModel||''} placeholder="BAAI/bge-reranker-v2-m3" onChange={e=>setVector({...vector,rerankModel:e.target.value})}
           onBlur={()=>writeVectorConfig(person,vector)}/></label>
-    </section>
+    </>}</MemoryFold>
 
-    {local&&<section aria-label="夜梦回响"><h3>夜梦回响</h3>
-      <DreamPanel key={person} person={person} onRun={onDream}/>
+    {local&&<MemoryFold title="夜梦回响">{()=> <DreamPanel key={person} person={person} onRun={onDream}/>}</MemoryFold>}
     </section>}
   </div>
 }

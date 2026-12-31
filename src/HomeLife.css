@@ -31,7 +31,11 @@
   font-family:var(--theme-font-family,inherit)}
 .qj-note-paper.is-preview .qj-note-text{font-size:16px;display:-webkit-box;
   -webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
-.qj-note-sticker{font-size:44px;line-height:1.2;text-align:center}
+.qj-note-sticker{position:absolute;inset-block-start:5px;inset-inline-end:6px;font-size:15px;line-height:1.2;max-inline-size:28px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
+.qj-note-paper:has(.qj-note-sticker){padding-block-start:24px}
+.qj-note-text.is-empty{font-size:12px;opacity:.7}
+.qj-note-paper.is-preview .qj-note-text.is-empty{font-size:12px}
+.qj-note-paper.is-detail .qj-note-sticker{position:static;align-self:flex-end;max-inline-size:100%;white-space:pre-wrap;overflow-wrap:anywhere;font-size:22px}
 .qj-note-image{inline-size:100%;max-block-size:180px;object-fit:cover;border-radius:2px}
 .qj-note-appends{display:flex;flex-direction:column;gap:2px;font-size:13px;line-height:1.45}
 .qj-note-author{margin-block-start:auto;align-self:flex-end;opacity:.72;font-size:12px}
@@ -99,6 +103,13 @@
 .qj-home-row i{flex:1;min-inline-size:0;font-style:normal;overflow-wrap:anywhere;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .qj-home-row-actions{display:inline-flex;gap:6px;flex:none}
+/* 冰箱贴抽屉/回收站：日期与正文不再同两枚不可缩的按钮抢一行。
+   只调整这两类静态便签行，邮局/收藏柜列表仍沿用原布局。 */
+.qj-fridge-drawer-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.qj-fridge-drawer-row>span:first-child{min-inline-size:0;overflow-wrap:anywhere}
+.qj-fridge-drawer-row>i{min-inline-size:0;overflow-wrap:anywhere}
+.qj-fridge-drawer-row>.qj-home-row-actions{min-inline-size:0;justify-self:end;max-inline-size:100%;flex-wrap:wrap}
+
 .qj-home-form{display:grid;gap:12px;min-inline-size:0}
 .qj-home-form textarea,.qj-home-form>input,.qj-home-inline input{
   inline-size:100%;box-sizing:border-box;padding:10px 12px;
@@ -147,6 +158,36 @@
   background:#fdfaf2;border:1px solid var(--border-color);touch-action:none}
 
 /* 邮局 */
+/* 写信是 portal，脱离 .phone-space；纸签只在这个表单内生效。 */
+.qj-letter-composer{--letter-ink:var(--skin-text-primary,var(--text-primary,#5b4632));
+  --letter-accent:var(--skin-accent,var(--accent-color,#a76973));
+  --letter-line:color-mix(in srgb,var(--letter-ink) 17%,transparent);
+  --letter-paper:color-mix(in srgb,var(--letter-ink) 3%,var(--skin-bg-overlay,var(--bg-surface,#fffaf5)));
+  grid-template-columns:minmax(0,1fr)}
+body.base-ui:not(.has-pack):not(.plain-base) .qj-letter-composer{--letter-accent:#a76973}
+.qj-letter-kind-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;min-inline-size:0}
+.qj-letter-kind-row>button,.qj-letter-composer .qj-letter-schedule .qj-time-select>button{
+  appearance:none;display:grid;place-items:center;box-sizing:border-box;min-inline-size:0;
+  min-block-size:36px;padding:4px 2px;border:1px solid var(--letter-line);border-radius:8px;
+  background:var(--letter-paper);color:var(--letter-ink);font:inherit;font-size:var(--type-caption,13px);
+  line-height:1.35;text-align:center;white-space:nowrap;cursor:pointer}
+.qj-letter-kind-row>button[aria-pressed=true]{border-color:color-mix(in srgb,var(--letter-accent) 55%,transparent);
+  background:color-mix(in srgb,var(--letter-accent) 15%,var(--letter-paper));color:var(--letter-ink);font-weight:650}
+.qj-letter-composer>label,.qj-letter-composer .qj-home-style-grid>label{display:grid;gap:5px;min-inline-size:0;
+  color:var(--text-secondary);font-size:var(--type-caption,13px)}
+.qj-letter-composer .qj-home-style-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.qj-letter-composer .soft-select>button.soft-select-trigger{border:1px solid var(--letter-line)!important;
+  border-radius:8px;background:var(--letter-paper);color:var(--letter-ink)}
+.qj-letter-composer>input,.qj-letter-composer .qj-long-text-slot>textarea{min-inline-size:0;
+  border-color:var(--letter-line);border-radius:8px}
+.qj-letter-composer .qj-letter-schedule .soft-select>button.soft-select-trigger{padding:0 5px!important;gap:3px}
+.qj-letter-composer .qj-letter-schedule .qj-time-select>.soft-select{flex:1 1 3.3em;inline-size:auto;min-inline-size:3.3em}
+.qj-letter-composer .qj-letter-schedule .qj-time-select[aria-label="送达日期"]>.soft-select:first-of-type{flex-basis:4.8em;min-inline-size:4.8em}
+.qj-letter-composer .qj-letter-clock .qj-time-select{inline-size:fit-content}
+.qj-letter-composer .qj-letter-clock .soft-select{flex:none;inline-size:4em}
+.qj-letter-composer .qj-letter-schedule .qj-time-select>button{min-block-size:32px;padding-inline:5px}
+.qj-letter-kind-row>button:focus-visible,.qj-letter-composer .qj-letter-schedule .qj-time-select>button:focus-visible{
+  outline:2px solid var(--letter-accent);outline-offset:2px}
 .qj-letter-list{display:grid;gap:10px}
 .qj-letter-card{position:relative;display:flex;gap:12px;align-items:flex-start;
   inline-size:100%;text-align:start;padding:16px;box-sizing:border-box;cursor:pointer;
@@ -162,6 +203,11 @@
     0 2px 4px color-mix(in srgb,#5b4632 30%,transparent)}
 .qj-letter-meta{display:flex;flex-direction:column;gap:3px;min-inline-size:0}
 .qj-letter-meta small{opacity:.78}
+.qj-letter-schedule{display:grid;gap:6px;min-inline-size:0}
+.qj-letter-schedule .qj-time-select{flex-wrap:wrap}
+.qj-letter-clock{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.qj-letter-clock>span{color:var(--text-secondary);font-size:var(--type-caption)}
+.qj-letter-schedule .qj-time-select .soft-select{min-inline-size:3.3em}
 .qj-letter-body{padding:18px;border-radius:8px;line-height:1.8;
   border:1px solid var(--border-color);color:#5b4632}
 .qj-letter-body p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}

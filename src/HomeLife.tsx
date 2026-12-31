@@ -7,6 +7,7 @@ import {ExpandableTextarea} from './ExpandableTextarea'
 import {PaperPanel} from './WindowHome'
 import {SoftSelect} from './SoftSelect'
 import {DateSelect} from './DateSelect'
+import {TimeSelect} from './TimeSelect'
 import {circleDay} from './circleDates.mjs'
 import {readPublicCalendar,updatePublicCalendar,PUBLIC_CALENDAR_EVENT,type PublicTodo} from './publicCalendar.mjs'
 import {
@@ -80,6 +81,22 @@ function useHomeLife(assistants:Assistant[],userName:string,source:string){
     else{retry();reload()}
     return()=>window.removeEventListener(HOME_LIFE_UPDATED,reload)
   },[reload,retry])
+  // 只挂最近一封到期信的单次时钟；已有轮换/恢复/工具写入事件都会
+  // 刷新 loaded 并重排。进入前台也立即复核，后台暂停不伪称系统闹钟。
+  const nextDelivery=loaded.broken?Infinity:loaded.state.letters.reduce((next,letter)=>{
+    if(letter.status!=='sealed'||!letter.deliverAt||letter.trashedAt)return next
+    return Math.min(next,Date.parse(letter.deliverAt))
+  },Infinity)
+  useEffect(()=>{
+    if(!warmed)return
+    const resume=()=>{if(!document.hidden)reload()}
+    document.addEventListener('visibilitychange',resume)
+    // JS 定时器最大约 24 天；远期信只在达到该上限时重新核实一遍。
+    const timeout=Number.isFinite(nextDelivery)
+      ?window.setTimeout(reload,Math.min(2147483647,Math.max(0,nextDelivery-Date.now())+30))
+      :undefined
+    return()=>{document.removeEventListener('visibilitychange',resume);if(timeout!==undefined)window.clearTimeout(timeout)}
+  },[nextDelivery,loaded,warmed,reload])
   const act=useCallback(async(name:string,args:Record<string,unknown>)=>{
     if(loaded.broken){setError('数据损坏：原文已保留，暂停改动以免覆盖');return null}
     if(!idbStateWarmed()){setError('数据正在加载，稍后再试');return null}
@@ -109,18 +126,22 @@ const dateTimeLabel=(iso:string|null)=>{
     ' '+pad(date.getHours())+':'+pad(date.getMinutes())
 }
 
-function NotePaper({note,preview=false}:{note:FridgeNote;preview?:boolean}){
+// 紧凑便签只把真实正文放在主要阅读位置，媒体保留在详情。
+const noteBody=(note:FridgeNote)=>/^📌\uFE0F?$/.test(note.text.trim())?'':note.text.trim()?note.text:''
+function NotePaper({note,preview=false,detail=false}:{note:FridgeNote;preview?:boolean;detail?:boolean}){
   const style={
     background:note.paperColor,color:note.inkColor||undefined,
     transform:'rotate('+note.rotation+'deg)',
   } as CSSProperties
-  return <span className={'qj-note-paper'+(preview?' is-preview':'')} style={style}>
+  const body=noteBody(note)
+  const hasImage=(note.kind==='image'||note.kind==='drawing')&&!!note.image
+  const sticker=note.kind==='sticker'?note.sticker:note.text.trim()&&!body?note.text.trim():''
+  return <span className={'qj-note-paper'+(preview?' is-preview':'')+(detail?' is-detail':'')} style={style}>
     {note.pinned&&<span className="qj-note-pin" aria-hidden="true"/>}
-    {note.kind==='sticker'
-      ?<span className="qj-note-sticker">{note.sticker}</span>
-      :(note.kind==='image'||note.kind==='drawing')&&note.image
-        ?<img className="qj-note-image" src={note.image} alt={note.text||'便签图片'}/>
-        :<span className="qj-note-text">{note.text}</span>}
+    {body?<span className="qj-note-text">{body}</span>
+      :<span className="qj-note-text is-empty">{hasImage?'图片便签 · 未填写文字':'未填写文字'}</span>}
+    {sticker&&<span className="qj-note-sticker" aria-label={'贴纸 '+sticker}>{sticker}</span>}
+    {detail&&hasImage&&<img className="qj-note-image" src={note.image} alt={body||'便签图片'}/>}
     {!!note.appends.length&&<span className="qj-note-appends">
       {note.appends.slice(preview?-1:-4).map(row=>
         <span key={row.id} style={row.inkColor?{color:row.inkColor}:undefined}>
@@ -129,6 +150,13 @@ function NotePaper({note,preview=false}:{note:FridgeNote;preview?:boolean}){
     </span>}
     <small className="qj-note-author">{note.authorName}</small>
   </span>
+}
+
+// 搜索/已揭下/回收站同口径：正文优先，贴纸和图片仅为内容类型。
+function NoteSummary({note}:{note:FridgeNote}){
+  const media=note.kind==='sticker'?note.sticker:note.kind==='image'?'（图片便签）'
+    :note.kind==='drawing'?'（手绘便签）':note.text.trim()&&!noteBody(note)?note.text:''
+  return <i>{[noteBody(note)||'未填写文字',media].filter(Boolean).join(' ')}</i>
 }
 
 // ── 公共页上部：冰箱贴大窗口 + 一周日历带（2026-12-30 合版定稿）──
@@ -330,7 +358,7 @@ export function FridgeWall({assistants,userName}:{assistants:Assistant[];userNam
         {found.map(note=><button type="button" key={note.id} className="qj-home-row"
           onClick={()=>setSelectedId(note.id)}>
           <span><b>{note.authorName}</b><small>{note.archivedAt?'已揭下':'墙上'} · {dayLabel(note.createdAt)}</small></span>
-          <i>{note.text||note.sticker||'（图片便签）'}</i>
+          <NoteSummary note={note}/>
         </button>)}
         {!found.length&&<p className="qj-home-empty">没有找到这样的便签。</p>}
       </div>
@@ -355,10 +383,10 @@ export function FridgeWall({assistants,userName}:{assistants:Assistant[];userNam
             墙还空着。点「贴便签」贴第一张——他们两个也能随时贴，不用等你确认。</p>}
         </div>
         :<div className="qj-home-list">
-          {drawer.map(note=><div key={note.id} className="qj-home-row is-static">
+          {drawer.map(note=><div key={note.id} className="qj-home-row is-static qj-fridge-drawer-row">
             <span><b>{note.authorName}</b>
               <small>{note.removedByName?note.removedByName+' 揭下 · ':''}{dateTimeLabel(note.archivedAt)}</small></span>
-            <i>{note.text||note.sticker||'（图片便签）'}</i>
+            <NoteSummary note={note}/>
             <span className="qj-home-row-actions">
               <button type="button" className="qj-action" onClick={()=>
                 void home.act('fridge_notes',{operation:'repost',id:note.id})}>贴回墙</button>
@@ -372,9 +400,9 @@ export function FridgeWall({assistants,userName}:{assistants:Assistant[];userNam
           </div>)}
           {!drawer.length&&<p className="qj-home-empty">抽屉是空的。揭下来的便签放这里，不销毁。</p>}
           {!!trash.length&&<><h4 className="qj-home-subhead">回收站</h4>
-            {trash.map(note=><div key={note.id} className="qj-home-row is-static">
+            {trash.map(note=><div key={note.id} className="qj-home-row is-static qj-fridge-drawer-row">
               <span><b>{note.authorName}</b><small>{dateTimeLabel(note.trashedAt)}</small></span>
-              <i>{note.text||note.sticker||'（图片便签）'}</i>
+              <NoteSummary note={note}/>
               <span className="qj-home-row-actions">
                 <button type="button" className="qj-action" onClick={()=>
                   void home.act('fridge_notes',{operation:'restore',id:note.id})}>恢复</button>
@@ -433,8 +461,8 @@ function NoteComposer({assistants,home,onClose}:{
   }
   const submit=async()=>{
     const args:Record<string,unknown>={operation:'post',kind,paperColor:paper,width,rotation,pinned}
-    if(kind==='text')args.text=text
-    if(kind==='sticker'){args.sticker=sticker;args.text=text}
+    args.text=text
+    if(kind==='sticker')args.sticker=sticker
     if(kind==='image')args.image=image
     if(kind==='drawing'){
       const canvas=canvasRef.current
@@ -473,6 +501,7 @@ function NoteComposer({assistants,home,onClose}:{
         onPointerDown={event=>{drawingRef.current=true;drawPoint(event)}}
         onPointerMove={event=>{if(drawingRef.current)drawPoint(event)}}
         onPointerUp={()=>{drawingRef.current=false}}/>}
+      {(kind==='image'||kind==='drawing')&&<input aria-label="便签图片旁的话" placeholder="旁边写一句（可选）" value={text} onChange={e=>setText(e.target.value)}/>}
       <div className="qj-home-kind-row" role="group" aria-label="纸色">
         {NOTE_PAPERS.map(row=><button key={row} type="button" className="qj-paper-pick"
           aria-label={'纸色 '+row} aria-pressed={paper===row} style={{background:row}}
@@ -498,7 +527,7 @@ function NoteDetail({note,home,onClose}:{
   const mine=note.authorId===USER_ACTOR
   return <PaperPanel title={note.authorName+'的便签'} onClose={onClose}>
     <div className="qj-home-form">
-      <div className="qj-note-detail-paper"><NotePaper note={note}/></div>
+      <div className="qj-note-detail-paper"><NotePaper note={note} detail/></div>
       <small className="qj-home-note">{dateTimeLabel(note.createdAt)}
         {note.pinned?' · 已固定':''}
         {note.appearAt&&Date.parse(note.appearAt)>Date.now()
@@ -515,11 +544,11 @@ function NoteDetail({note,home,onClose}:{
           value={appendText} onChange={e=>setAppendText(e.target.value)}/>
         <button type="submit" className="qj-action" disabled={!appendText.trim()}>追加</button>
       </form>
-      {mine&&note.kind==='text'&&<form className="qj-home-inline" onSubmit={async event=>{
+      {mine&&<form className="qj-home-inline" onSubmit={async event=>{
         event.preventDefault()
         await home.act('fridge_notes',{operation:'update',id:note.id,text:editText})
       }}>
-        <input aria-label="改便签文字" value={editText} onChange={e=>setEditText(e.target.value)}/>
+        <input aria-label="改便签文字" placeholder="补写便签文字…" value={editText} onChange={e=>setEditText(e.target.value)}/>
         <button type="submit" className="qj-action">改好</button>
       </form>}
       <div className="qj-home-kind-row">
@@ -574,9 +603,10 @@ function LetterCard({letter,onOpen}:{letter:HomeLetter;onOpen:()=>void}){
     <span className="qj-letter-meta">
       <b>{letter.title||LETTER_KIND_LABELS[letter.kind]}</b>
       <small>{letter.fromName} → {letter.toName} · {LETTER_KIND_LABELS[letter.kind]}</small>
-      <small>{letter.status==='draft'?'未寄出（只有你看得见）'
-        :sealed?'已封存，'+dayLabel(letter.deliverAt)+' 送达（打不开）'
-        :'已送达 '+dayLabel(letter.deliveredAt)+(letter.readAt?'':' · 未读')}</small>
+      <small>{letter.status==='draft'
+        ?'未寄出'+(letter.deliverAt?' · 拟 '+dateTimeLabel(letter.deliverAt)+' 送达':'（只有你看得见）')
+        :sealed?'已封存，'+dateTimeLabel(letter.deliverAt)+' 送达（打不开）'
+        :'已送达 '+dateTimeLabel(letter.deliveredAt)+(letter.readAt?'':' · 未读')}</small>
     </span>
   </button>
 }
@@ -636,6 +666,26 @@ export function PostOffice({assistants,userName}:{assistants:Assistant[];userNam
   </HomeShell>
 }
 
+// 只用 deliverAt：设备本地日期/时分转换成绝对时刻。在草稿与封存之间
+// 不重置时钟；旧稿已有时刻即显示其本地时间，未改动则完整沿用原 ISO。
+function futureDelivery(day:string,time:string,original?:string|null){
+  if(!day||!time)throw Error('请先定送达日期和时间')
+  const value=day+' '+time
+  const date=new Date(day+'T'+time+':00')
+  if(!Number.isFinite(date.getTime())||dateTimeLabel(date.toISOString())!==value)
+    throw Error('送达日期或时间无效')
+  const iso=original&&dateTimeLabel(original)===value?original:date.toISOString()
+  if(Date.parse(iso)<=Date.now())throw Error('送达时间要在将来')
+  return iso
+}
+function LetterSchedule({day,time,onDay,onTime}:{day:string;time:string;onDay:(v:string)=>void;onTime:(v:string)=>void}){
+  return <div className="qj-letter-schedule">
+    <DateSelect label="送达日期" value={day} onChange={onDay}/>
+    <div className="qj-letter-clock"><span>送达时间</span>
+      <TimeSelect label="送达时间" value={time} onChange={onTime}/></div>
+    <small className="qj-home-note">{day?day+' '+time+' · 设备本地时间':'先选择送达日期 · 设备本地时间'}</small>
+  </div>
+}
 function LetterComposer({assistants,home,onClose}:{
   assistants:Assistant[];home:ReturnType<typeof useHomeLife>;onClose:()=>void
 }){
@@ -646,12 +696,15 @@ function LetterComposer({assistants,home,onClose}:{
   const [style,setStyle]=useState({paper:'素纸',envelope:'米白',stamp:'三角梅',wax:'无火漆'})
   const [itemName,setItemName]=useState('')
   const [itemNote,setItemNote]=useState('')
+  const [deliverDay,setDeliverDay]=useState('')
+  const [deliverTime,setDeliverTime]=useState('08:00')
+  const [scheduleError,setScheduleError]=useState('')
   const pick=(label:string,value:string,options:readonly string[],set:(v:string)=>void)=>
     <label>{label}<SoftSelect ariaLabel={label} value={value}
       options={options.map(row=>({value:row,label:row}))} onChange={set}/></label>
   return <PaperPanel title="写信" onClose={onClose}>
-    <div className="qj-home-form">
-      <div className="qj-home-kind-row" role="group" aria-label="信的种类">
+    <div className="qj-home-form qj-letter-composer">
+      <div className="qj-letter-kind-row" role="group" aria-label="信的种类">
         {Object.entries(LETTER_KIND_LABELS).map(([value,label])=>
           <button key={value} type="button" aria-pressed={kind===value}
             onClick={()=>setKind(value)}>{label}</button>)}
@@ -659,6 +712,9 @@ function LetterComposer({assistants,home,onClose}:{
       <label>寄给<SoftSelect ariaLabel="寄给" value={to}
         options={assistants.map(row=>({value:row.id,label:row.name}))}
         onChange={setTo}/></label>
+      {kind==='future'&&<LetterSchedule day={deliverDay} time={deliverTime}
+        onDay={v=>{setDeliverDay(v);setScheduleError('')}} onTime={v=>{setDeliverTime(v);setScheduleError('')}}/>}
+      {scheduleError&&kind==='future'&&<p role="alert" className="qj-home-alert">{scheduleError}</p>}
       <input aria-label="信的标题" placeholder="标题（可选）" value={title}
         onChange={e=>setTitle(e.target.value)}/>
       <ExpandableTextarea aria-label="信的正文" placeholder={kind==='future'
@@ -679,11 +735,17 @@ function LetterComposer({assistants,home,onClose}:{
         {pick('火漆',style.wax,WAX_STYLES,v=>setStyle({...style,wax:v}))}
       </div>
       <button type="button" className="qj-action qj-home-submit" onClick={async()=>{
+        let deliverAt:string|undefined
+        if(kind==='future'){
+          try{deliverAt=futureDelivery(deliverDay,deliverTime)}
+          catch(e){setScheduleError(String((e as Error).message));return}
+        }
         const result=await home.act('post_office',{operation:'compose',kind,to,title,body,style,
+          ...(deliverAt?{deliverAt}:{}),
           ...(kind==='parcel'&&itemName.trim()?{itemName:itemName.trim(),itemNote}:{})})
         if(result)onClose()
       }}>放进未寄出抽屉</button>
-      <small className="qj-home-note">先放抽屉，在抽屉里封存寄出；未来信封存时定送达日子。</small>
+      <small className="qj-home-note">先放抽屉，在抽屉里封存寄出。未来信按约定的日期和时间送达。</small>
     </div>
   </PaperPanel>
 }
@@ -691,7 +753,9 @@ function LetterComposer({assistants,home,onClose}:{
 function LetterDetail({letter,home,onClose}:{
   letter:HomeLetter;home:ReturnType<typeof useHomeLife>;onClose:()=>void
 }){
-  const [deliverDay,setDeliverDay]=useState('')
+  const [deliverDay,setDeliverDay]=useState(()=>dateTimeLabel(letter.deliverAt).slice(0,10))
+  const [deliverTime,setDeliverTime]=useState(()=>dateTimeLabel(letter.deliverAt).slice(11,16)||'08:00')
+  const [scheduleError,setScheduleError]=useState('')
   const mine=letter.fromId===USER_ACTOR
   return <PaperPanel title={letter.title||LETTER_KIND_LABELS[letter.kind]} onClose={onClose}>
     <div className="qj-home-form">
@@ -708,13 +772,14 @@ function LetterDetail({letter,home,onClose}:{
           <p>{letter.body||'（没有正文）'}</p>
         </div>}
       {letter.status==='draft'&&mine&&<>
-        {letter.kind==='future'&&<label>送达日子
-          <DateSelect label="" value={deliverDay} onChange={setDeliverDay}/></label>}
+        {letter.kind==='future'&&<LetterSchedule day={deliverDay} time={deliverTime}
+          onDay={v=>{setDeliverDay(v);setScheduleError('')}} onTime={v=>{setDeliverTime(v);setScheduleError('')}}/>}
+        {scheduleError&&<p role="alert" className="qj-home-alert">{scheduleError}</p>}
         <button type="button" className="qj-action qj-home-submit" onClick={async()=>{
           const args:Record<string,unknown>={operation:'seal',id:letter.id}
           if(letter.kind==='future'){
-            if(!deliverDay){home.setError('未来信先定送达日子');return}
-            args.deliverAt=new Date(deliverDay+'T08:00:00').toISOString()
+            try{args.deliverAt=futureDelivery(deliverDay,deliverTime,letter.deliverAt)}
+            catch(e){setScheduleError(String((e as Error).message));return}
           }
           if(await home.act('post_office',args))onClose()
         }}>封存寄出</button>

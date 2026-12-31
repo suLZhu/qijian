@@ -1,0 +1,24 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><main id="app" class="qj-preview" style="padding:12px;max-width:100%;box-sizing:border-box"></main><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import '/src/base-ui.css'
+import '/src/base-layout.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {MemoryPanel} from '/src/MemoryPanel.tsx'
+import {saveCoreState,readCoreState,saveIdentityCard,readIdentityCard} from '/src/memoryCoreStore.mjs'
+import {blankMemoryState,blankIdentityCard,appendRecord} from '/src/memoryCore.mjs'
+import {setApiBase} from '/src/apiBase.mjs'
+const A='assistant-yanweixi',root=createRoot(document.querySelector('#app'))
+try {
+ localStorage.clear();setApiBase('')
+ let state=blankMemoryState()
+ for(let i=0;i<62;i++)state=appendRecord(state,{id:'row'+i,level:'L1',at:Date.now()-Math.floor(i/20)*35*86400000,text:'记忆'+i+'。'+'这是一段很长的记忆记录。'.repeat(45),anchor:{conversationId:'s',messageId:'m'+i}}).state
+ state.records=state.records.map((r,i)=>({...r,state:i<45?'candidate':i<55?'current':'archived'}))
+ saveCoreState(A,state)
+ const card=blankIdentityCard();card.fields.callName='顾惟';card.migrationConflicts=[{field:'callName',kept:'顾惟',others:['小懒','阿懒']}];saveIdentityCard(card)
+ window.jump=[];window.dreams=0
+ window.memoryState=()=>readCoreState(A);window.identity=()=>readIdentityCard()
+ root.render(React.createElement(MemoryPanel,{person:A,assistants:[{id:A,name:'小晏'}],onJumpToSource:(...args)=>window.jump.push(args),onDream:async()=>{window.dreams++;return true}}))
+ document.querySelector('#result').textContent='READY'
+}catch(error){document.querySelector('#result').textContent=String(error)}
+</script></body></html>

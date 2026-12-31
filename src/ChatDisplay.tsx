@@ -60,7 +60,7 @@ export function ChatDisplaySettings({ compact = false, injection }: {
   }
   return <div className="setting-card settings-inner-card chat-display-settings">
     {!compact&&<b>聊天展示设置</b>}
-    <p className="settings-inline-note">本页大半是全局设置（两位共用）；只有下方信息注入按助手分别配。</p>
+    <p className="settings-inline-note">全局生效；信息注入按助手设置。</p>
     {/* 189 顾惟定稿：打钩的在一起两列，下拉的在一起两个一条，时区一行时间跟后 */}
     <div className="chat-display-checks" role="group" aria-label="聊天展示打钩项">
       <Option checked={prefs.assistantAvatar} label="助手头像" onChange={(v) => patch('assistantAvatar', v)}/>

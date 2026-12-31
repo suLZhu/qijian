@@ -8,16 +8,16 @@ import { transformLegacyRestore } from '../src/backupRestore.mjs'
 const memStorage = (entries = {}) => { const m = new Map(Object.entries(entries)); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), key: i => [...m.keys()][i] ?? null, get length() { return m.size } } }
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
 
-test('群聊纠正落卡+回执且同消息只应用一次；agent 回合不误触发（接线）', () => {
+test('旧卡数据无需删除，私聊和群聊均不再调用纠正（接线）', () => {
   const card = blankIdentityCard()
   const c = applyIdentityCorrection(card, '不要叫我先生，叫我小顺')
   assert.ok(c.applied, '纠正应落卡')
   assert.equal(c.card.fields.callName, '小顺')
   assert.ok(c.card.bannedCallNames.includes('先生'))
   // 接线：群聊 seenKey 防重复、私聊 realUserTurn 门
-  assert.match(app, /identityCorrection\.circle/)
-  assert.match(app, /const realUserTurn=!options\.agent&&!options\.onAnswer&&!regen/)
-  assert.match(app, /if\(!realUserTurn\)return\{card:identityCard,applied:null\}/)
+  assert.doesNotMatch(app, /identityCorrection\.circle/)
+  assert.doesNotMatch(app, /applyIdentityCorrection\(/)
+  assert.doesNotMatch(app, /identityContext\(/)
 })
 
 test('浮现留空：无关查询不递；消息向量不沾记忆浮现', () => {

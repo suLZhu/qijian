@@ -1,0 +1,51 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+const q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms)),A='assistant-yanweixi',active='workflow-line-fixture'
+const root=createRoot(q('#app')),metrics={}
+async function until(fn,why){for(let i=0;i<300;i++){const x=fn();if(x)return x;await wait(35)}throw Error(why)}
+const name='跨年零点提醒'
+const longName='这是一个很长很长很长的工作流标题用来检验窄屏省略'
+const message=(id,content,index,extra={})=>({id,role:'assistant',content,at:new Date(Date.now()-10000+index*1000).toISOString(),...extra})
+const lines=()=>[...document.querySelectorAll('.qj-chat-workflow')]
+const caption=line=>line.querySelector('.qj-task-line-caption')
+const summary=line=>line.querySelector('summary')
+const detail=line=>line.querySelector('.qj-chat-workflow-text')
+try{
+ const rows=[
+  message('normal-1','这是普通自主醒来消息',0,{taskRunId:'pulse-1',contextNote:'自主生活'}),
+  message('named-1','今天跨年到了',1,{taskRunId:'life-wf-a-1',contextNote:'自主生活',taskDetails:'工作流「'+name+'」触发\n· 记得给用户发祝福'}),
+  message('followup-a-1-reply','继续普通追问',2,{taskRunId:'followup-a-1',contextNote:'自主生活',taskDetails:'追问细节'}),
+  message('long-1','这是长任务的回复',3,{taskRunId:'life-wf-a-2',contextNote:'工作流',taskDetails:'工作流「'+longName+'」触发\n· 详细过程'}),
+  message('timed-1','这是自定闹钟的回复',4,{taskRunId:'pulse-2',contextNote:'定时任务',taskDetails:'自定闹钟到点触发。'}),
+  message('workflow-output:legacy-1','隐藏的旧节点结果',5,{taskRunId:'workflow:legacy:1',contextNote:'工作流',taskDetails:'旧版运行指令',workflowFolded:true}),
+  message('workflow-output:legacy-2','旧版运行完成',6,{taskRunId:'workflow:legacy:handoff',contextNote:'工作流',taskDetails:'旧版助手回执'}),
+ ]
+ for(const [k,v] of Object.entries({assistants:[{id:A,name:'晏未晞'}],activeConversationIds:{[A]:active},conversations:{[A]:[{id:active,title:'工作流触发线验收',updatedAt:rows.at(-1).at,messages:rows}]},chatDisplay:{toolsEnabled:true,timeEnabled:false,historyMode:'lean'}})){localStorage.setItem('ai-home.'+k,JSON.stringify(v))}
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'找不到聊天入口')).click()
+ await until(()=>lines().length>=4,'未显示4条实际任务触发线')
+ const kites=lines().filter(line=>line.classList.contains('qj-chat-workflow-kite'))
+ metrics.lineCount=lines().length
+ metrics.kiteCount=kites.length
+ metrics.labels=kites.map(line=>caption(line)?.textContent||'')
+ metrics.openCollapsed=kites.every(line=>!line.open&&getComputedStyle(detail(line)).display==='none')
+ metrics.allWithin=kites.every(line=>{
+  const label=caption(line),box=summary(line).getBoundingClientRect(),thread=line.querySelector('.qj-kite-thread'),tail=line.querySelector('.qj-kite-tail')
+  if(!label)return false
+  const kids=[label,thread,tail].map(el=>el.getBoundingClientRect())
+  return box.height<60&&kids.every(r=>r.width>0&&r.left>=box.left-1&&r.right<=box.right+1)
+ })
+ summary(kites[0]).click();await wait(50)
+ metrics.openDetails=kites[0].open&&getComputedStyle(detail(kites[0])).display!=='none'&&detail(kites[0]).textContent.includes('记得给用户发祝福')
+ summary(kites[0]).click();await wait(50)
+ metrics.closedAgain=!kites[0].open
+ const regular=lines().find(line=>!line.classList.contains('qj-chat-workflow-kite'))
+ metrics.regularCaption=caption(regular)?.textContent
+ if(metrics.lineCount!==4||metrics.kiteCount!==3||!metrics.labels.includes('工作流 · '+name)||!metrics.labels.includes('工作流 · '+longName)||!metrics.labels.includes('工作流 · 触发')||!metrics.openCollapsed||!metrics.allWithin||!metrics.openDetails||!metrics.closedAgain||metrics.regularCaption!=='定时任务 · 触发')throw Error('工作流题字/展开/普通自主消息回归')
+ q('#result').textContent='PASS '+JSON.stringify(metrics)
+}catch(e){q('#result').textContent='FAIL '+e.stack+' METRICS '+JSON.stringify(metrics)}
+finally{root.unmount()}
+</script></body></html>

@@ -38,8 +38,9 @@ try{
  check(car()===before,'同日翻页小车移动')
  q('.memory-trip-text').click();check(picked.at(-1)==='one-1','详情断线')
  await close()
- travel().click()
- await until(()=>current()==='2','自动旅行没有按天开到下一站');await wait(750)
+ const start=performance.now();travel().click()
+ await until(()=>current()==='2','自动旅行没有按天开到下一站');check(performance.now()-start<500,'首次点击仍等待五秒才出发')
+ check(travel().getAttribute('aria-pressed')==='true','终站尚在行驶却显示已停止');await wait(750)
  check(car()!==before&&travel().getAttribute('aria-pressed')==='false','终点没有停止')
  await openSign('2');check(note()==='two'&&q('button[aria-label="下一站"]').disabled,'次日记录或末站错误')
  check(handleBack(),'返回键没有关闭日记本');await until(()=>!q('.memory-trip-note-dialog'),'日记本返回失败')
@@ -96,6 +97,27 @@ try{
    q('button[aria-label=关闭日期]').click();await until(()=>!q('.memory-trip-date-dialog'),'跨年日期面板关闭失败')
    await openSign('31');check(note()==='last-year'&&q('.memory-trip-note time').textContent==='2026年12月31日','上一年日记本日期不一致');await close()
  }
+ // A longer itinerary starts immediately and advances only after the station dwell.
+ const three=[...records.filter(row=>row.id.startsWith('one-')||row.id==='two'),{id:'three',title:'第三天',occurredAt:'2026-03-03'}]
+ root.render(React.createElement(MemoryCorridor,{key:'three',records:three,onOpen:id=>picked.push(id)}))
+ await until(()=>current()==='1','三站行程未载入');await wait(100)
+ const firstTap=performance.now(),firstCar=car();travel().click()
+ await until(()=>current()==='2'&&car()!==firstCar,'点击后小车没启动')
+ const firstMs=performance.now()-firstTap
+ check(firstMs<500&&travel().getAttribute('aria-pressed')==='true','三站行程启动过迟')
+ await wait(1100);const stoppedCar=car();await wait(1000)
+ check(car()===stoppedCar&&current()==='2','到站未停留')
+ await until(()=>current()==='3','没有自动到达第三站')
+ const intervalMs=performance.now()-firstTap
+ check(intervalMs>=4700&&intervalMs<6100,'站间计时异常 '+intervalMs)
+ await wait(750);check(travel().getAttribute('aria-pressed')==='false','最后一站未结束')
+ travel().click();await until(()=>current()==='1','重播未回首站')
+ q('.memory-corridor-stage').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))
+ await until(()=>current()==='2'&&travel().getAttribute('aria-pressed')==='false','手动切站未暂停')
+ await wait(5100);check(current()==='2','手动切站后旧计时器仍在跑')
+ travel().click();await until(()=>current()==='3','再次开始未启动');root.unmount();await wait(750)
+ check(!q('.memory-corridor'),'退出未卸载旅行页面')
+ console.log('travel timing',JSON.stringify({firstMs,intervalMs}))
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

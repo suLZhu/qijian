@@ -1,3 +1,4 @@
+import { readStoredThemePacks, updateStoredThemePacks } from './assetStore.mjs'
 import { readStoredJsonGuarded } from './corruptBackup.mjs'
 import { readZip, bytesToDataUrl } from './zip.mjs'
 import { setThemeIcons } from './themeIconStore.mjs'
@@ -201,8 +202,10 @@ export function parseThemePack(text) {
   return normalizeThemePack(data)
 }
 
-let packsCacheRaw, packsCacheList
+let packsCacheRaw, packsCacheList, durablePacks=null, hydratePromise=null
+let operations=Promise.resolve()
 export function loadThemePacks(storage = globalThis.localStorage) {
+  if(storage===globalThis.localStorage && durablePacks!==null)return durablePacks
   const raw = (() => { try { return storage?.getItem(PACKS_KEY) ?? null } catch { return null } })()
   if (storage === globalThis.localStorage && raw === packsCacheRaw && packsCacheList) return packsCacheList
   // 形状/解析损坏保留原文（rescan P1-1），不再静默回空被首写抹掉。
@@ -212,7 +215,13 @@ export function loadThemePacks(storage = globalThis.localStorage) {
   return packs
 }
 
-export function saveThemePacks(list, storage = globalThis.localStorage, { explicitDelete = false } = {}) {
+// Isolated legacy-storage tests only. Browser writes must use the durable path;
+// permitting a synchronous localStorage save would fork the authoritative list.
+function assertLegacyTestStorage(storage){
+  if(!storage || storage===globalThis.localStorage)throw new Error('浏览器主题包必须通过异步持久化接口写入。')
+}
+export function saveThemePacks(list, storage, { explicitDelete = false } = {}) {
+  assertLegacyTestStorage(storage)
   const clean = (Array.isArray(list) ? list : []).map((p) => normalizeThemePack(p)).slice(0, 24)
   const rawText = JSON.stringify(clean)
   // explicitDelete（用户主动删包腾配额，rescan P2）：损坏原文保留
@@ -221,7 +230,7 @@ export function saveThemePacks(list, storage = globalThis.localStorage, { explic
     guardValue:explicitDelete && clean.length === 0 ? [{ id: '__explicit-delete__' }] : clean}) }
   catch (error) {
     if (error?.code === 'CORRUPT_OVERWRITE_BLOCKED') throw new Error('已导入主题包数据损坏且原文无法保留，已拒绝覆盖。')
-    if (error?.code?.startsWith('RESTORE_')) throw error
+    if (typeof error?.code === 'string' && error.code.startsWith('RESTORE_')) throw error
     throw new Error('主题包太大，存不下，未导入。先删几个旧包再试。')
   }
   // 回读校验，防假成功（写了但重启即丢）。32：只比对回读原文，
@@ -233,15 +242,73 @@ export function saveThemePacks(list, storage = globalThis.localStorage, { explic
   return clean
 }
 
-export function upsertThemePack(pack, storage = globalThis.localStorage) {
+export function upsertThemePack(pack, storage) {
+  assertLegacyTestStorage(storage)
   const list = loadThemePacks(storage).filter((p) => p.id !== pack.id)
   return saveThemePacks([pack, ...list], storage)
 }
 
-export function removeThemePack(id, storage = globalThis.localStorage) {
+export function removeThemePack(id, storage) {
+  assertLegacyTestStorage(storage)
   const list = loadThemePacks(storage).filter((p) => p.id !== id)
   if (getActivePackId(storage) === id) setActivePack('', storage)
   return saveThemePacks(list, storage, { explicitDelete: true })
+}
+
+// IndexedDB is authoritative only after a strict read. Legacy keys remain untouched
+// until their migration commits and an independent read verifies the exact payload.
+function strictPacks(raw){
+  if(!Array.isArray(raw))throw new Error('主题包数据损坏，已保留原数据，拒绝覆盖。')
+  return raw.map(normalizeThemePack)
+}
+function publishPacks(packs){
+  durablePacks=packs
+  globalThis.window?.dispatchEvent(new Event('aihome:theme-pack'))
+  return packs
+}
+export function hydrateThemePacks(){
+  if(hydratePromise)return hydratePromise
+  hydratePromise=(async()=>{
+    const storage=globalThis.localStorage
+    const legacy=storage.getItem(PACKS_KEY)
+    let stored=await readStoredThemePacks()
+    if(stored===null&&legacy!==null){
+      const migrated=strictPacks(JSON.parse(legacy))
+      stored=await updateStoredThemePacks(old=>old===null?migrated:strictPacks(old))
+      const verified=await readStoredThemePacks()
+      if(JSON.stringify(verified)!==JSON.stringify(stored))throw new Error('主题包迁移回读校验失败，旧包仍保留。')
+      // Only remove the exact old snapshot that has been copied, not a new write.
+      if(JSON.stringify(stored)===JSON.stringify(migrated)&&storage.getItem(PACKS_KEY)===legacy){
+        try{centralRemove(storage,PACKS_KEY)}catch{/* 已验证的副本仍在，旧源也仍在 */}
+      }
+    }
+    return publishPacks(stored===null?[]:strictPacks(stored))
+  })().catch(error=>{hydratePromise=null;throw error})
+  return hydratePromise
+}
+function modifyDurablePacks(change){
+  const operation=operations.then(async()=>{
+    await hydrateThemePacks()
+    const next=await updateStoredThemePacks(old=>change(old===null?[]:strictPacks(old)))
+    const verified=await readStoredThemePacks()
+    if(JSON.stringify(next)!==JSON.stringify(verified))throw new Error('主题包保存回读校验失败，请重新打开检查。')
+    return publishPacks(strictPacks(verified))
+  })
+  operations=operation.catch(()=>{})
+  return operation
+}
+export async function upsertThemePackDurable(pack){
+  const clean=normalizeThemePack(pack)
+  return modifyDurablePacks(old=>{
+    const next=[clean,...old.filter(p=>p.id!==clean.id)]
+    if(next.length>24)throw new Error('主题包已达24份，请先手动删除不需要的主题。')
+    return next
+  })
+}
+export async function removeThemePackDurable(id){
+  const next=await modifyDurablePacks(old=>old.filter(p=>p.id!==id))
+  if(getActivePackId()===id)setActivePack('')
+  return next
 }
 
 export function getActivePackId(storage = globalThis.localStorage) {
@@ -256,6 +323,7 @@ export function setActivePack(id, storage = globalThis.localStorage) {
 // Old built-in selections stored only their ID. Clear that reference, but
 // never remove or overwrite a real user-imported pack, even with a matching ID.
 export function retireBuiltInThemeSelection(storage = globalThis.localStorage) {
+  if(storage===globalThis.localStorage && durablePacks===null)return false
   const retiredId=getActivePackId(storage)
   if (!['qijian-gingerbread-christmas','qijian-night-white'].includes(retiredId) || loadThemePacks(storage).some(pack => pack.id === retiredId)) return false
   try{setActivePack('', storage)}catch{return false}

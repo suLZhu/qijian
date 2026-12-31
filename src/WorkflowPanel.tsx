@@ -6,7 +6,7 @@ import {SoftSelect} from './SoftSelect'
 import {TimeSelect} from './TimeSelect'
 import {confirmDialog} from './uiDialog'
 import './WorkflowPanel.css'
-import {setAlarmPaused,LIFE_EVENT,listLifeWorkflows,setLifeWorkflowPaused,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,migrateLegacyLifeToWorkflows,readLife,listLifeExecutions,proactiveGate,ensureRandomWakeCard,isRandomWakeCard,workflowInputProblem} from './autonomyLife.mjs'
+import {setAlarmPaused,LIFE_EVENT,listLifeWorkflows,setLifeWorkflowPaused,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,migrateLegacyLifeToWorkflows,readLife,proactiveGate,ensureRandomWakeCard,isRandomWakeCard,workflowInputProblem} from './autonomyLife.mjs'
 import {lockPermissions} from './appLockPlay.mjs'
 import {readPulse,PULSE_EVENT,autonomyGate,pulseNextWakeAt} from './autonomyPulse.mjs'
 import {autonomyWakeStatus,openExactAlarmSettings} from './autonomyWake.mjs'
@@ -117,25 +117,21 @@ function WorkflowList({people,scope,defaultAssistant,onTrialRun}:{people:{id:str
   return <section className="workflow-list workflow-block" aria-label="工作流">
     {targets.map(person=><LifeStatus key={person.id} person={person} wake={wake}/>)}
     <h3>工作流</h3>
-    <p className="workflow-note workflow-note-single">他们自己定的和你定的都在这里，点卡片看节点。</p>
     {unmigrated>0&&<p className="workflow-note" role="status">还有 {unmigrated} 条旧定时没迁过来（工作流满了或落盘失败），旧条目保留照常跑，删掉一条工作流后会自动再迁。</p>}
     {wake?.available&&!wake.exact&&<p className="workflow-note">精确闹钟还没授权，后台唤醒可能不准时。<button type="button" onClick={()=>void openExactAlarmSettings()}>去授权</button></p>}
     {form&&<><WorkflowForm form={form} setForm={setForm} people={people} saveForm={saveForm}/>{formError&&<p className="workflow-note" role="alert">{formError}</p>}</>}
-    {!cards.length&&!form&&<p className="workflow-note workflow-empty">现在没有任何工作流。聊起来时他们会自己定。</p>}
+    {!cards.length&&!form&&<p className="workflow-note workflow-empty">暂无工作流</p>}
     {!form&&cards.map((w:any)=><WorkflowCard key={w.assistantId+':'+w.id} w={w} onOpen={()=>setOpenKey(w.assistantId+':'+w.id)} onToggle={()=>toggle(w)}/>)}
     {!form&&<button type="button" className="qj-btn-primary workflow-create" aria-label="新建工作流" onClick={openNew}><span className="workflow-create-plus" aria-hidden="true"><QjPlusIcon size={16}/></span><span className="workflow-create-label">新建工作流</span></button>}
   </section>
 }
 
 const fmtAt=(at:number)=>at?new Date(at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—'
-const SOURCE_LABELS={workflow:'工作流',checkpoint:'闹钟',routine:'日常定时',sentinel:'哨兵',followup:'追问',pulse:'随机自主唤醒'}
-const STATUS_LABELS={created:'已创建',triggered:'已触发',delivered:'已投递',silent:'保持安静',failed:'失败',cancelled:'已取消'}
 function LifeStatus({person,wake}:{person:{id:string;name:string};wake:any}){
   const p=readPulse(person.id), life=readLife(person.id), sen=life.sentinel
   const gate=autonomyGate(person.id,{timeZone:configuredTimeZone(person.id)}), proactive=proactiveGate(person.id)
   const watching=['watching','chaining'].includes(sen.state)&&!sen.pausedMs&&!sen.stoppedByUser
-  const reason=!gate.allowed?gate.message:sen.stoppedByUser?'你已要求停止查岗':sen.pausedMs?'查岗已暂停':watching?'晚安后的检查计划仍有效':'当前没有待检查的晚安计划'
-  const ledger=[...listLifeExecutions(person.id)].reverse()
+  const reason=!gate.allowed?gate.message:sen.stoppedByUser?'你已要求停止查岗':sen.pausedMs?'查岗已暂停':watching?'晚安检查计划有效':'暂无晚安检查计划'
   return <section className="life-status-card" aria-label={person.name+'自主生活状态'}>
     <h3>{person.name} · 自主生活状态</h3>
     <dl className="life-status-grid">
@@ -147,14 +143,6 @@ function LifeStatus({person,wake}:{person:{id:string;name:string};wake:any}){
       <dt>主动消息</dt><dd>{gate.usedToday}/{gate.cap} · {!p.enabled?'总开关已关':!gate.allowed?'暂停':gate.quiet?'安静时段随机暂停':gate.capReached?'随机消息已达上限':!proactive.allowed?'未回复暂缓':'可发送'}</dd>
       <dt>精确闹钟</dt><dd>{wake==null?'检查中':!wake.available?'此环境不支持':wake.exact?'已授权':'未授权'}</dd>
     </dl>
-    <details className="workflow-receipt life-execution-ledger">
-      <summary><span className="qj-disclosure-label">执行账本（{ledger.length}/100）</span><QjChevron/></summary>
-      {!ledger.length?<p className="workflow-note">还没有新的执行记录。</p>:<ol>{ledger.map((row,index)=><li key={row.at+':'+row.id+':'+row.status+':'+index}>
-        <strong>{row.name||SOURCE_LABELS[row.source]} · {STATUS_LABELS[row.status]}{row.trial?'（试运行）':''}</strong>
-        <small>{fmtAt(row.at)}{row.toolCalls?' · 工具 '+row.toolCalls+' 次':''}{row.nextWakeAt?' · 下次 '+fmtAt(row.nextWakeAt):''}</small>
-        {row.summary&&<p>{row.summary}</p>}
-      </li>)}</ol>}
-    </details>
   </section>
 }
 function agoText(at:number){

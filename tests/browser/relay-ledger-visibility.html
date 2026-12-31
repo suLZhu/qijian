@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body class="base-ui"><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import '/src/App.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
+const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],wait=ms=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,msg)=>{for(let i=0;i<250;i++){const v=fn();if(v)return v;await wait(40)}throw Error(msg)}
+const T=(v,m)=>{if(!v)throw Error(m)},visible=e=>e?.checkVisibility({contentVisibilityAuto:true})&&e.getBoundingClientRect().height>0
+const now=new Date().toISOString(),yesterday=new Date(Date.now()-86400000).toISOString(),people=[{id:'a',name:'晏未晞'},{id:'b',name:'言朔'}]
+const vendor=(id,name,enabled,extra={})=>({id,name,endpoint:'https://'+id+'.fixture.invalid/v1',keys:[{id:'k-'+id,value:'fixture-'+id}],models:[],balance:{enabled,preset:'newapi-token',divisor:500000,currency:'¥'},...extra})
+const vendors=[vendor('mimo','小米',true),vendor('voice','ElevenLabs',false),vendor('silicon','硅基流动',false),vendor('ds','DS',false),vendor('old','空悲切',false),vendor('grok','Grok xAI',false,{subscription:true})]
+localStorage.setItem('ai-home.vendors',JSON.stringify(vendors))
+const usage=(n,id,when,model='test-model',extra={})=>({role:'assistant',usage:{ledgerId:id+n,at:when,model,vendorId:id,vendor:vendors.find(v=>v.id===id).name,site:id+'.fixture.invalid',promptTokens:20,completionTokens:4,cachedTokens:10,...extra}})
+const original=window.fetch.bind(window),requests=[]
+const media=[...Array.from({length:75},(_,i)=>usage(i,'silicon',now)),usage(0,'old',yesterday,'historical-only'),usage(0,'grok',yesterday,'old-subscription',{subscription:true})]
+const rawMedia=JSON.stringify(media);localStorage.setItem('ai-home.mediaUsage.a',rawMedia)
+window.fetch=async(url,opts)=>{
+ const u=String(url)
+ if(!u.includes('fixture.invalid'))return original(url,opts)
+ requests.push(u)
+ if(!u.includes('mimo.fixture.invalid'))throw Error('disabled supplier queried '+u)
+ const json=body=>new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json'}})
+ if(u.includes('/api/status'))return json({data:{quota_per_unit:500000}})
+ return json({data:{total_available:1500000}})
+}
+try{
+ createRoot(q('#app')).render(React.createElement(React.Fragment,null,React.createElement(AppLayout,{assistants:people,appearanceStyle:themeStyle(DEFAULT_THEME),renderWorkflow:()=>null}),React.createElement(UiDialogHost)))
+ ;(await until(()=>q('.qj-home-chat-entry'),'home missing')).click();(await until(()=>q('[aria-label="打开小手机"]'),'phone shortcut missing')).click()
+ ;(await until(()=>q('.phone-launcher-dock button[aria-label^="中转账本"]'),'ledger dock missing')).click()
+ const panel=await until(()=>q('.relay-balance-panel'),'ledger panel missing')
+ await until(()=>requests.length>0&&!q('.relay-balance-head button')?.disabled,'monitored balance did not query')
+ const currentRows=()=>all('.relay-balance-row-wrap').filter(visible)
+ T(currentRows().length===2&&currentRows().some(e=>e.textContent.includes('小米'))&&currentRows().some(e=>e.textContent.includes('硅基流动')),'wrong visible suppliers: '+currentRows().map(e=>e.textContent).join('|'))
+ T(q('.relay-balance-usage-group').textContent.includes('今日 75 次')&&!q('.relay-balance-usage-group').textContent.includes('已关闭余额查询'),'today count or function supplier incorrectly rendered')
+ T(!q('.relay-balance-history').open,'unused suppliers should be folded')
+ T(panel.scrollWidth<=panel.clientWidth+1,'default horizontal overflow')
+ q('.relay-balance-head button').click();await until(()=>!q('.relay-balance-head button').disabled,'refresh did not finish')
+ T(requests.every(url=>url.includes('mimo.fixture.invalid')),'closed supplier queried')
+ const used=q('.relay-balance-usage-group .relay-ledger-site-toggle');used.click();await until(()=>q('.relay-ledger-detail'),'usage details missing')
+ T(q('.relay-ledger-detail').textContent.includes('共 75 条')&&q('.relay-ledger-tabs [role=tab]').disabled,'active function history or closed-site guard missing')
+ used.click()
+ q('.relay-balance-history summary').click();await wait(120)
+ T(currentRows().length===6,'hidden vendors not recoverable')
+ const historyRow=currentRows().find(e=>e.textContent.includes('空悲切'))
+ historyRow.querySelector('.relay-ledger-site-toggle').click()
+ await until(()=>historyRow.textContent.includes('historical-only'),'historical record missing')
+ T(historyRow.textContent.includes('1 条记录'),'historical count missing')
+ T(historyRow.querySelector('.relay-ledger-tabs [role=tab]').disabled,'disabled site logs should be inaccessible')
+ T(panel.scrollWidth<=panel.clientWidth+1,'expanded history horizontal overflow')
+ T(localStorage.getItem('ai-home.mediaUsage.a')===rawMedia,'raw history was changed')
+ historyRow.querySelector('.relay-ledger-site-toggle').click();q('.relay-balance-history summary').click();await wait(80)
+ T(currentRows().length===2,'collapse did not restore visible default')
+ // Disabled supplier's history remains local; no network call during open/refresh/expand.
+ T(requests.every(url=>url.includes('mimo.fixture.invalid')),'closed supplier queried during history')
+ document.body.dataset.ready='yes';q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}finally{window.fetch=original}
+</script></body></html>
