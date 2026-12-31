@@ -922,14 +922,14 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       attachments:circleAttachments(row).filter(a=>a.type.startsWith('image/')&&a.assetId).map(a=>({name:a.sticker?'表情':'图片',src:localAttachmentUrl(chatMediaPath(a.assetId!)),...(a.sticker?{sticker:true}:{})})),
     }))} assistantName="聊天室" userName={userName||'我'} onClose={()=>setPosterOpen(false)}/>}
     {chatPhoto&&<ChatPhotoViewer photo={chatPhoto} onClose={()=>setChatPhoto(null)} actions={[
-      {label:'存入私人相册',onClick:()=>{
+      {label:'存入私人相册',icon:<IconPhoto size={14}/>,onClick:()=>{
         const src=chatPhoto.sources[0]
         const row=messages.find(item=>circleAttachments(item).some(a=>a.assetId&&src.includes(a.assetId)))||messages.at(-1)
         const assetId=row?circleAttachments(row).find(a=>a.assetId&&src.includes(a.assetId))?.assetId:undefined
         setChatPhoto(null)
         if(row&&assetId)setAlbumImage({src:chatMediaPath(assetId),row})
       }},
-      {label:'保存到手机相册',onClick:()=>void saveGroupPhotoToGallery()},
+      {label:'保存到手机相册',icon:<IconPhoto size={14}/>,onClick:()=>void saveGroupPhotoToGallery()},
     ]}/> }
     <header className="qj-topbar qj-circle-chat-top">
       <button type="button" className="qj-icon" data-circle-tray-button aria-label="返回" onClick={onBack}><IconBack size={18}/></button>

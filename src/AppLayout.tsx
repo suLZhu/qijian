@@ -46,7 +46,7 @@ import './ChatQuickPanels.css'
 import './Gingerbread.css'
 import './SettingsForm.css'
 import './SettingsPaper.css'
-import { IconBook, IconChevronRight, IconArrowBottom, IconClose, IconTrash, IconShare, IconWorkflow, IconGear, QjChevron, IconChat, IconEmoji, IconChart, IconPlug, IconSparkles, IconShield, IconArchive, IconActivity, IconGrid, IconInfo } from './icons'
+import { IconBook, IconChevronRight, IconArrowBottom, IconClose, IconTrash, IconShare, IconWorkflow, IconGear, QjChevron, IconChat, IconEmoji, IconChart, IconPlug, IconSparkles, IconShield, IconArchive, IconActivity, IconGrid, IconInfo, IconPhoto } from './icons'
 import { settingsGridItems, aggregateSettingTabs, assistantSettingTabs, type SettingsSection } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
@@ -1266,8 +1266,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     </main>
     {view==='chat'&&chatPhoto?.scope===scope&&<ChatPhotoViewer photo={chatPhoto} style={activeChatStyle} onClose={()=>setChatPhoto(null)}
       actions={[
-        {label:'存入私人相册',onClick:()=>{const target=chatPhoto;setChatPhoto(null);void saveChatPhoto(target.attachment,target.message,target.index)}},
-        {label:'保存到手机相册',onClick:()=>{const target=chatPhoto;setChatPhoto(null);void saveChatPhotoToGallery(target.attachment)}},
+        {label:'存入私人相册',icon:<IconPhoto size={14}/>,onClick:()=>{const target=chatPhoto;setChatPhoto(null);void saveChatPhoto(target.attachment,target.message,target.index)}},
+        {label:'保存到手机相册',icon:<IconPhoto size={14}/>,onClick:()=>{const target=chatPhoto;setChatPhoto(null);void saveChatPhotoToGallery(target.attachment)}},
       ]}/>}
     {view==='chat'&&messageEdit?.scope===scope&&actualMessages.some(message=>message.id===messageEdit.id)&&
       <MessageEditDialog key={messageEdit.id} initialText={messageEdit.text} style={activeChatStyle} busy={props.sending}

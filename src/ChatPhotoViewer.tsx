@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type CSSProperties} from 'react'
+import {useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react'
 import {assetUrl} from './apiBase.mjs'
 import {localAttachmentUrl} from './localBackend.mjs'
 import {createPortal} from 'react-dom'
@@ -11,7 +11,7 @@ import './ChatPhotoViewer.css'
 // 群聊附件字节只在本机（localOnly）走 localAttachmentUrl，与缩略图同源。
 export type ChatPhotoView = {alt:string;sources:string[];localOnly?:boolean;gallery?:string[][];galleryIndex?:number}
 
-export function ChatPhotoViewer({photo,style,onClose,actions}:{photo:ChatPhotoView;style?:CSSProperties;onClose:()=>void;actions?:Array<{label:string;onClick:()=>void}>}){
+export function ChatPhotoViewer({photo,style,onClose,actions}:{photo:ChatPhotoView;style?:CSSProperties;onClose:()=>void;actions?:Array<{label:string;icon?:ReactNode;onClick:()=>void}>}){
   const dialog=useRef<HTMLDivElement>(null)
   const [index,next]=useState(0)
   const [galleryIndex,setGalleryIndex]=useState(photo.galleryIndex||0)
@@ -43,7 +43,7 @@ export function ChatPhotoViewer({photo,style,onClose,actions}:{photo:ChatPhotoVi
           onClick={event=>{event.stopPropagation();moveGallery(1)}}><IconChevronRight size={20}/></button>
         <span className="qj-chat-photo-count" role="status">{galleryIndex+1} / {gallery.length}</span></>}
         {!!actions?.length&&<div className="qj-chat-photo-actions">{actions.map(action=>
-          <button key={action.label} type="button" onClick={event=>{event.stopPropagation();action.onClick()}}>{action.label}</button>)}</div>}
+          <button key={action.label} type="button" onClick={event=>{event.stopPropagation();action.onClick()}}>{action.icon}<span>{action.label}</span></button>)}</div>}
       </div>
     </div>,document.body)
 }

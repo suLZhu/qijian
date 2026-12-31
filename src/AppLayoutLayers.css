@@ -202,7 +202,7 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 .qj-message-attachment img[data-chat-photo] {-webkit-touch-callout:none;user-select:none}
 :is(.qj-chat-album-toast,.qj-chat-copy-toast){
   position:absolute;z-index:5;
-  inset-inline:var(--qj-pad-left) var(--qj-pad-right);inset-block-end:calc(var(--chat-composer-height,0px) + var(--ui-control-height) + var(--space-2));
+  inset-inline:var(--qj-pad-left) var(--qj-pad-right);inset-block-start:calc(var(--app-safe-top,0px) + var(--space-3));
   display:flex;align-items:center;gap:var(--space-1);inline-size:max-content;max-inline-size:calc(100% - var(--qj-pad-left) - var(--qj-pad-right));margin:0 auto;
   padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
   border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-secondary);font-size:var(--type-caption);

@@ -234,3 +234,12 @@ test('发送后合并展示：>3张同批叠卡展开，开关真生效，存量
   assert.match(src('ChatPhotoViewer.tsx'), /moveGallery/)
   assert.match(src('ChatPhotoViewer.tsx'), /onTouchEnd/)
 })
+
+test('图片查看底部按钮收紧不重叠，提示在顶部', () => {
+  const css = src('ChatPhotoViewer.css')
+  assert.match(css, /qj-chat-photo-actions>button\{[^}]*padding:5px 12px/)
+  assert.match(css, /qj-chat-photo-count\{[^}]*inset-block-start/)
+  assert.match(src('AppLayoutLayers.css'), /qj-chat-album-toast[\s\S]*?inset-block-start/)
+  assert.match(src('AppLayout.tsx'), /存入私人相册',icon:<IconPhoto/)
+  assert.match(src('CompanionCircle.tsx'), /保存到手机相册',icon:<IconPhoto/)
+})
