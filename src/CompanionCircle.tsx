@@ -899,7 +899,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
           const rowReasoning=isLiveRow?live.reasoning:row.reasoning
           const attachments=circleAttachments(row)
           const voiceBars=attachments.filter(a=>a.type.startsWith('audio/')&&a.assetId).map((a,index)=>
-            <VoiceMessage key={a.assetId||index} transcript={a.voiceTranscript}
+            <VoiceMessage key={a.assetId||index} transcript={a.voiceTranscript} transcriptAfter={row.authorId!==null}
               recognitionFailure={row.authorId===null?a.voiceRecognitionFailure as never:undefined}
               src={localAttachmentUrl(chatMediaPath(a.assetId!))}/>)
           const photos=attachments.filter(a=>a.type.startsWith('image/')&&a.assetId&&!a.sticker)

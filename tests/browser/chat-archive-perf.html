@@ -1,0 +1,55 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><body><pre id="result">RUNNING</pre><script type="module">
+import {saveLargeChats,currentLargeChats,hasFrozenChatMessage} from '/src/largeChatStore.mjs'
+import {backgroundHistoryIndex} from '/src/historyWorkerClient.mjs'
+import {blankMemoryState} from '/src/memoryCore.mjs'
+const out=document.querySelector('#result'),owner='assistant-yanweixi',sibling='assistant-yanshuo'
+const now=Date.now(),day=86400000,start=now-180*day,total=100000
+let rows=Array.from({length:total},(_,i)=>({id:'row-'+i,role:i%2?'assistant':'user',at:new Date(start+i*180*day/total).toISOString(),content:'今天继续聊普通生活，随便说过的旧记录是第'+i+'条。'}))
+const markerTime=Date.UTC(new Date(now).getUTCFullYear(),new Date(now).getUTCMonth()-1,15)
+let markerI=rows.findIndex(m=>Date.parse(m.at)>=markerTime)
+rows[markerI]={...rows[markerI],content:'上个月说过的锁柜口令是793416。'}
+rows[markerI+1]={...rows[markerI+1],content:'锁柜口令是991177（私密）',privacyLevel:'L3_intimate'}
+let metrics={}
+try{
+ let records={[owner]:[{id:'main',title:'十万条',messages:rows}],[sibling]:[{id:'other',title:'另一助手',messages:[{id:'secret',role:'user',at:rows[markerI].at,content:'锁柜口令是882211。'}]}]}
+ const realNow=Date.now.bind(Date);Date.now=()=>realNow()+10000
+ let t=performance.now()
+ try{await saveLargeChats(records,{[owner]:'main',[sibling]:'other'},{freeze:true})}finally{Date.now=realNow}
+ const allocated=Math.round(performance.now()-t)
+ records=null;rows=null
+ let hot=currentLargeChats().conversations[owner]
+ metrics={allocated,hot:hot[0].messages.length,cold:total-hot[0].messages.length}
+ const mirrored=new URLSearchParams(location.search).has('mirrored')
+ if(mirrored){
+   const row=currentLargeChats();t=performance.now()
+   await saveLargeChats(row.conversations,row.activeConversationIds)
+   metrics.mirrorSaveMs=Math.round(performance.now()-t)
+   hot=currentLargeChats().conversations[owner]
+ }
+ const query='上个月说过的锁柜口令是什么？'
+ let raced=false
+ const get=IDBObjectStore.prototype.get,tx=IDBDatabase.prototype.transaction,post=Worker.prototype.postMessage
+ let coldGets=0,readTx=0,patchCalls=0
+ IDBObjectStore.prototype.get=function(key,...args){if(String(key).includes('archive'))coldGets++;return get.call(this,key,...args)}
+ IDBDatabase.prototype.transaction=function(store,mode,...args){if(store==='snapshots'&&mode==='readonly')readTx++;return tx.call(this,store,mode,...args)}
+ Worker.prototype.postMessage=function(payload,...args){
+  if(payload.command?.op==='patch')patchCalls++
+  if(!raced&&payload.command?.op==='prepare'&&payload.command?.scope.startsWith('__frozen_history__')){
+   raced=true
+   const {conversations,activeConversationIds}=currentLargeChats()
+   const list=conversations[owner],started=performance.now()
+   saveLargeChats({...conversations,[owner]:[{...list[0],messages:[...list[0].messages,{id:'racing-append',role:'user',at:new Date(now).toISOString(),content:'普通追加'}]},...list.slice(1)]},activeConversationIds).then(()=>{metrics.appendMs=Math.round(performance.now()-started);post.call(this,payload,...args)})
+   return
+  }
+  return post.call(this,payload,...args)
+ }
+ t=performance.now()
+ const prep=await backgroundHistoryIndex(owner,hot,[blankMemoryState()]).prepare(query,[],{now,timeZone:'Asia/Shanghai',excludeIds:new Set()},[])
+ metrics.recallMs=Math.round(performance.now()-t)
+ Worker.prototype.postMessage=post;IDBObjectStore.prototype.get=get;IDBDatabase.prototype.transaction=tx
+ metrics.raced=raced;metrics.coldGets=coldGets;metrics.readTx=readTx;metrics.patchCalls=patchCalls;metrics.hits=prep.keyword.hits.map(h=>h.content)
+ if(!raced||!metrics.hits.some(content=>content.includes('793416'))||metrics.hits.some(content=>content.includes('991177')||content.includes('882211')))throw Error('并发检索未保真')
+ if(!currentLargeChats().conversations[owner][0].messages.some(m=>m.id==='racing-append')||!hasFrozenChatMessage(owner,'main','row-'+markerI))throw Error('并发原文未落盘')
+ out.textContent='PASS '+JSON.stringify(metrics)
+}catch(e){out.textContent='FAIL '+e.stack+' '+JSON.stringify(metrics)}
+</script>

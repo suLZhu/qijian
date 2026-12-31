@@ -73,6 +73,8 @@ function normalizePendingAttachment(a) {
     sticker: a && a.sticker,
     voiceTranscript: a && a.voiceTranscript,
     voiceRecognitionFailure: a && a.voiceRecognitionFailure,
+    audioObservation: a && a.audioObservation,
+    audioAnalysisFailure: a && a.audioAnalysisFailure,
   }
 }
 

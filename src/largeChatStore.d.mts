@@ -50,4 +50,5 @@ export function readFrozenRecall(owners:string[],options?:{terms?:string[];range
 
 export function hasFrozenPrivateSource(owner:string,record:unknown):boolean
 
+export function frozenRecallVersion(owners:string[]):string
 export function historyGenerationChanged():Error & {code:string}

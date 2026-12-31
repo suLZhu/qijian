@@ -33,6 +33,16 @@ final class MiniChatStickers {
 
     void load(String source, int maxSide, ImageView image, TextView fallback) {
         if (source.isEmpty() || source.length() > 180_000) return;
+        loadBounded(source,maxSide,image,fallback);
+    }
+
+    // Avatars use the profile's existing local raster budget; no remote fetch.
+    void loadAvatar(String source, int maxSide, ImageView image, android.view.View fallback) {
+        if (source.length()>400*1024 || !source.startsWith("data:image/")) return;
+        loadBounded(source,maxSide,image,fallback);
+    }
+
+    private void loadBounded(String source, int maxSide, ImageView image, android.view.View fallback) {
         worker.execute(() -> {
             if (!image.isAttachedToWindow()) return;
             try {

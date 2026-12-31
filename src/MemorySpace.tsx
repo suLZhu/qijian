@@ -35,7 +35,7 @@ function RecordCard({record,onClose}:{record:MemoryRecord;onClose:()=>void}){
     </article>
   </dialog>
 }
-function CorridorSpace({person,sceneImage}:{person:string;sceneImage?:string}){
+function CorridorSpace({person}:{person:string}){
   const [detail,setDetail]=useState<string|null>(null)
   const visible=useMemo<MemoryRecord[]>(()=>{
     try{
@@ -46,8 +46,8 @@ function CorridorSpace({person,sceneImage}:{person:string;sceneImage?:string}){
   },[person])
   const selected=visible.find(row=>row.id===detail)
   return <div className="phone-space memory-space phone-memory-space">
-    <section data-memory-scene="corridor" aria-label="记忆台阶">
-      <MemoryCorridor records={visible} onOpen={setDetail} sceneImage={sceneImage}/>
+    <section data-memory-scene="corridor" aria-label="记忆旅行">
+      <MemoryCorridor records={visible} onOpen={setDetail}/>
     </section>
     {selected&&<RecordCard key={selected.id} record={selected} onClose={()=>setDetail(null)}/>}
   </div>
@@ -61,9 +61,9 @@ function DreamSpace({person,illustrated,radio}:{person:string;illustrated:boolea
     </section>
   </div>
 }
-export function MemorySpace({person,initialTab,illustratedDream=false,radioDream=false,memorySceneImage}:{
-  person:string;initialTab:MemorySpaceTab;conversations?:unknown[];illustratedDream?:boolean;radioDream?:boolean;memorySceneImage?:string
+export function MemorySpace({person,initialTab,illustratedDream=false,radioDream=false}:{
+  person:string;initialTab:MemorySpaceTab;illustratedDream?:boolean;radioDream?:boolean
 }){
   return initialTab==='dream'?<DreamSpace key={person} person={person} illustrated={illustratedDream} radio={radioDream}/>
-    :<CorridorSpace key={person} person={person} sceneImage={memorySceneImage}/>
+    :<CorridorSpace key={person} person={person}/>
 }

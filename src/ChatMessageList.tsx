@@ -39,7 +39,7 @@ import type { WidgetBridge } from './phoneWidgetBridge.mjs'
 export type ChatAttachment = {
   name: string; type: string; size: number; preview?: string; dataUrl?: string
   textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean
-  voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure
+  voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure; audioObservation?:string; audioAnalysisFailure?:true
 }
 export type ChatMessageView = TokenMessage & {
   content: string; toolRunId?: string | null; toolTraceAlways?: boolean; reasoning?: string
@@ -157,7 +157,7 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
   }
   const isPlayableVoice = (a: ChatAttachment) => a.type?.startsWith('audio/') && Boolean(a.preview || a.dataUrl || a.assetId)
   const voiceBars = m.attachments?.filter(isPlayableVoice).map((a, j) =>
-    <VoiceMessage key={a.assetId || j} transcript={a.voiceTranscript}
+    <VoiceMessage key={a.assetId || j} transcript={a.voiceTranscript} observation={a.audioObservation} analysisFailure={a.audioAnalysisFailure} transcriptAfter={m.role==='assistant'}
       recognitionFailure={m.role === 'user' ? a.voiceRecognitionFailure : undefined}
       onConfigureHearing={m.role === 'user' ? actions.openHearingSetup : undefined}
       src={assetUrl(a.preview || a.dataUrl || '/api/attachments/' + encodeURIComponent(a.assetId || ''))}/>

@@ -241,6 +241,12 @@ export async function readFrozenGroupPage(id,options={}){
   return result
 }
 export function historyGenerationChanged(){return Object.assign(Error('聊天记录正在变化，请重试历史检索'),{code:'CHAT_HISTORY_GENERATION_CHANGED'})}
+// Not a second archive or a cache: just the logical cold directory identity.
+// It stays stable through ordinary dual-slot hot appends; deleting/replacing,
+// marking private, restoring or freezing a segment changes the identity.
+export function frozenRecallVersion(owners){
+  return JSON.stringify([cacheSlot?chunks.coldVersion(cacheSlot,owners):[],groupSlot?chunks.coldVersion(groupSlot):[]])
+}
 export async function readFrozenRecall(owners,options={}){
   const privateRow=cache,privateSlot=cacheSlot,groupRow=groupCache,circleSlot=groupSlot
   const [privateRows,groupRows]=await Promise.all([

@@ -13,6 +13,8 @@ import {
   type StudyAnnotation,type StudyBook,type StudyItem,type StudyState,
 } from './studyRoom.mjs'
 import './StudyRoom.css'
+import coreadArt from "./assets/phone-objects/coread.svg"
+import studyArt from "./assets/phone-objects/study.svg"
 
 type Assistant={id:string;name:string}
 const readerName=(assistants:Assistant[],id:string,userName='我')=>
@@ -92,13 +94,9 @@ function useStudyState(){
     warmed,loadError,retry,canWrite,mutate,notice,setNotice}
 }
 
-// CSS-drawn books and lamp: decorative only, no image payload or hit area.
-function StudyShelfIllustration(){
-  return <div className="qj-study-art" aria-hidden="true">
-    <i className="qj-study-lamp"/>
-    <span className="qj-study-art-books"><i/><i/><i/><i/></span>
-    <span className="qj-study-art-shelf"/>
-  </div>
+// One lightweight object illustration, reused from the phone icon set.
+function StudyShelfIllustration({shared=false}:{shared?:boolean}){
+  return <img className="qj-study-art" src={shared?coreadArt:studyArt} alt="" aria-hidden="true"/>
 }
 
 type ItemDraft={id:string|null;kind:string;title:string;body:string;folderId:string;tags:string}
@@ -439,7 +437,7 @@ export function CoreadRoom({assistants,userName='我'}:{assistants:Assistant[];u
         {!book&&<button className="qj-study-new" type="button" disabled={!canWrite}
           onClick={()=>setAdding(value=>!value)}><IconPlus size={15}/> 上架一本书</button>}
       </div>
-      <StudyShelfIllustration/>
+      <StudyShelfIllustration shared/>
     </div>
     <p className="qj-study-note">三人共同书架，各自独立进度与批注；未读到进度的公开批注与书评/笔记默认遮蔽防剧透，自己写的全可见。</p>
     {broken&&<p role="alert" className="qj-study-alert">书房/共读数据损坏：原文已保留，暂停改动，不会用空书架覆盖。</p>}

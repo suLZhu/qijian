@@ -15,10 +15,7 @@
   --play-accent:#986d65;--play-line:#c6b29c;--play-grid:#8c7459;
   --play-shadow:0 3px 8px #68503b16;
 }
-.qj-preview[data-home-scene-theme=night-white] :is(.chat-widget,.qj-taglet-card,.qj-taglet-pills,.fish-chat-notice,.qj-gomoku){
-  --play-paper:#111316;--play-note:#202328;--play-ink:#f4f3ee;--play-soft:#c3c6ca;
-  --play-line:#6e737c;--play-accent:#f4f3ee;--play-grid:#91949a;--play-shadow:none;
-}
+
 /* The collapsed ticket remains compact; expanded board gets the whole thread
    width after portrait and selection rail, never a screen-wide fixed width. */
 .qj-preview .qj-message:has(.chat-widget[open]){inline-size:100%;min-inline-size:0}
@@ -91,7 +88,7 @@ body.qj-base .qj-preview .qj-gomoku-bar>button,.qj-preview .qj-gomoku-bar>button
 .qj-preview .qj-gomoku-cell[data-stone=white]>.qj-gomoku-stone{
   background:radial-gradient(circle at 30% 23%,#fffdfa 0,#f4f2ed 52%,#bcbab4 100%);border-color:#827f78;
 }
-.qj-preview[data-home-scene-theme=night-white] .qj-gomoku-cell[data-stone=black]>.qj-gomoku-stone{border-color:#a8aeb9}
+
 .qj-preview .qj-gomoku-cell[data-last=true]>.qj-gomoku-stone::after{
   content:"";position:absolute;inset:31%;border:1px solid #cb9365;border-radius:50%;pointer-events:none;
 }

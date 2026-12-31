@@ -20,7 +20,7 @@ import type { ChatQuote } from './chatQuote.mjs'
 export type ComposerAttachment = {
   name: string; type: string; size: number; preview?: string; dataUrl?: string
   textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean
-  voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure
+  voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure; audioObservation?:string; audioAnalysisFailure?:true
 }
 
 export type ChatComposerProps = {

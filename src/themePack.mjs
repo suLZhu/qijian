@@ -255,10 +255,10 @@ export function setActivePack(id, storage = globalThis.localStorage) {
 
 // Old built-in selections stored only their ID. Clear that reference, but
 // never remove or overwrite a real user-imported pack, even with a matching ID.
-export function retireBuiltInGingerbreadSelection(storage = globalThis.localStorage) {
-  const retiredId = 'qijian-gingerbread-christmas'
-  if (getActivePackId(storage) !== retiredId || loadThemePacks(storage).some(pack => pack.id === retiredId)) return false
-  setActivePack('', storage)
+export function retireBuiltInThemeSelection(storage = globalThis.localStorage) {
+  const retiredId=getActivePackId(storage)
+  if (!['qijian-gingerbread-christmas','qijian-night-white'].includes(retiredId) || loadThemePacks(storage).some(pack => pack.id === retiredId)) return false
+  try{setActivePack('', storage)}catch{return false}
   return true
 }
 
@@ -440,10 +440,11 @@ const SKIN_BRIDGE_VARS={
 let baseThemeVars={}
 let appliedThemeKeys=new Set()
 const PACK_CSS_STYLE_ID='qijian-pack-css'
-// 只信任仓库发出的三套独立主题的完整 CSS 字节（含 ZIP 内图案展开的
+// 只信任仓库发出的四套独立主题的完整 CSS 字节（含 ZIP 内图案展开的
 // data URL）。主题 ID/作者可伪造，绝不能据它们放行布局规则。更新这些
 // 官方主题时用 build-theme-packs 生成包，更新摘要并通过往返测试。
 const shippedCssDigests={
+  'qijian-night-white':'4f6642e156f3e17cdd3fbca9599119171d43b05ab55bddb77a1bc78f679cce49',
   'qijian-pig-claw':'bfbb3c5fffe89fc75b9a9ac79759e0efad4bff4198ff5eb535545a6e78798dc2',
   'qijian-crayon-childbook':'706bbdf4f946f92e301117293fc2ffa7ef492e2c89ee979f6ff1fc4f7d0f7353',
   'qijian-rain-radio':'b5bb496493c816037c830dae607a9773e66acccb94a313842d78b26581c7a32f',
@@ -546,29 +547,6 @@ function applyPackFont(pack,id=FONT_STYLE_ID){
   }else if(el){el.remove()}
 }
 export function applyAssistantPackFont(pack){applyPackFont(pack,ASSISTANT_FONT_STYLE_ID)}
-
-// 224 空闲预热：内置包解包后把图标/装饰图/字体先解码进缓存，
-// 点击切换时不再首帧解码几十张 data URL 图与 MB 级字体。
-const warmedPacks=new Set()
-export function warmThemePackAssets(pack){
-  const doc=globalThis.document
-  if(!doc||!pack||warmedPacks.has(pack.id))return
-  warmedPacks.add(pack.id)
-  const urls=new Set()
-  for(const value of Object.values(pack.icons||{}))if(typeof value==='string'&&value.startsWith('data:image'))urls.add(value)
-  for(const value of Object.values(pack.tokens||{})){
-    const match=typeof value==='string'&&/url\(\s*["']?(data:image[^"')]+)["']?\s*\)/.exec(value)
-    if(match)urls.add(match[1])
-  }
-  if(pack.background?.image?.startsWith?.('data:image'))urls.add(pack.background.image)
-  for(const url of urls){const img=new Image();img.src=url;img.decode?.().catch(()=>{})}
-  if(pack.font?.src&&globalThis.FontFace&&doc.fonts){
-    try{
-      const face=new FontFace(packedFontFamily(pack),'url('+JSON.stringify(pack.font.src)+')')
-      doc.fonts.add(face);void face.load().catch(()=>{})
-    }catch{/* 预热失败不影响切换 */}
-  }
-}
 
 // ── ZIP 美化包：pack.json + 同目录资源（图片 / 字体）──
 const MIME_BY_EXT = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf' }

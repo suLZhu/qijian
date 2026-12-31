@@ -85,7 +85,7 @@ import {buildCapabilities,CAPABILITIES_TOOL} from './capabilities.mjs'
 import {TAGLET_CARD_PROMPT,applyTagletResolution,stripTagletCards,type TagletResolution,type TagletResolutions} from './tagletCards.mjs'
 import { addTurnTokens, estimateTokenText, estimateToolFollowup, estimateTurnTokens, zeroTurnTokens, type TurnTokens } from './chatTurnTokens'
 import { synthesizeConfiguredSpeech, generatedVoiceFile, readAssistantSpeechSettings, hasConfiguredSpeech } from './speechProtocol.mjs'
-import { DEFAULT_HEARING_PATH, recognizeAudio, validateHearingConfig, type HearingConfig } from './hearingProtocol.mjs'
+import { DEFAULT_HEARING_PATH, recognizeAudio, validateHearingConfig, analyzeAudio, normalizeAudioAnalysis, resolveAudioAnalysisRoute, type HearingConfig } from './hearingProtocol.mjs'
 import { realtimeTranscriptionConfig } from './hearingRealtime.mjs'
 import { splitSpeakable } from './voicePipeline.mjs'
 import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef, type FormEvent } from 'react'
@@ -97,7 +97,7 @@ import { ApiBaseSettings, WebCacheSettings } from './SettingsMaintenancePanels'
 const ThemeSettings = lazy(() => import('./ThemeSettings').then(module => ({ default: module.ThemeSettings })))
 import './ThemePage.css'
 import {syncNativeAppTheme} from './nativeAppTheme'
-import {BUILTIN_THEME_PACKS,builtInThemePack,exportedThemePack,CRAYON_THEME_ID,legacyExportedPack,FLOWER_THEME,FLOWER_THEME_ID} from './builtinThemes'
+import {exportedThemePack,CRAYON_THEME_ID,legacyExportedPack,FLOWER_THEME,FLOWER_THEME_ID} from './builtinThemes'
 import {syncThemeLauncherIcon,syncThemeFavicon} from './themeLauncher.mjs'
 import { DEFAULT_THEME,themeStyle,type ThemePrefs,type CustomAssets,EMPTY_ASSETS } from './theme'
 import { ENABLE_THEME_SKINS,plainBaseStyle } from './plainBase'
@@ -145,7 +145,7 @@ import { GUIDE_BRIEF, GUIDE_MARKDOWN } from './guide.mjs'
 import { splitGuideSections } from './guideSections.mjs'
 import { OFFICIAL_RELEASES_API, evaluateUpdate } from './appUpdate.mjs'
 import { applyWebUpdate, compareVersions, currentBundle, liveUpdateSupported, notifyAppReady, resetToBuiltin } from './liveUpdate.mjs'
-import { themeWindowArt, themePackArt, applyPackVars, warmThemePackAssets, getActivePackId, retireBuiltInGingerbreadSelection, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
+import { themeWindowArt, themePackArt, applyPackVars, getActivePackId, retireBuiltInThemeSelection, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
 type WorkspaceConfig = {
   person: string
   root: string
@@ -176,7 +176,7 @@ import { cleanupMessageText } from './messageCleanup.mjs'
 import { readChatStream, createStreamPainter } from './chatStream.mjs'
 import { circleAttachments, circleRowContextText,type CircleAttachment } from './circleAttachments.mjs'
 import { conversationTextWithVoice, cleanVoiceToolText, readVoiceTranscript } from './assistantVoiceDelivery.mjs'
-import { readVoiceRecognitionFailure, resolveUserVoiceTranscript, type VoiceRecognitionFailure } from './voiceRecognitionFallback.mjs'
+import { readVoiceRecognitionFailure, readAudioObservation, readAudioAnalysisFailure, currentAudioObservationContext, resolveUserVoiceTranscript, type VoiceRecognitionFailure } from './voiceRecognitionFallback.mjs'
 // 消息呈现层纯函数：Token 汇总 / 工具卡分组 / reasoning 翻译判定与请求构造。
 import { buildTranslationMessages, createReasoningTimer } from './messagePresentation.mjs'
 // 消息操作：重新生成目标解析 + 历史消息 id 补齐/对齐（编辑、删除、重新生成按 id 定位）。
@@ -228,7 +228,7 @@ import { channelPlan, isAutomatedNotification, notificationPayload, notification
 import { readNotificationPrefs } from './notificationPreferences.mjs'
 import { registerSystemHandlers, clearConversationNotifications, systemBridgeAvailable, syncSystemChannels, showSystemNotification, consumePendingOpen, readNativeDelivered, setGenerationForeground, nativeTextZoomAvailable, setAppTextZoom, nativeHttpStreamAvailable, openNativeWebView, openExternalUrl, writeClipboardText, appVersion, appVersionCode} from './nativeSystem.mjs'
 import { friendlyHttpError, routeInfoFromError, upstreamHint, readHttpErrorDetail } from './chatHttpError.mjs'
-import { miniChatSnapshot } from './miniChat.mjs'
+import { miniChatAvatar, miniChatSnapshot } from './miniChat.mjs'
 import { dataUrlFromBlob } from './visionAttachments.mjs'
 import { readActiveGenerations, startGeneration, finishGeneration, needsGenerationRecovery, recoverInterruptedMessages } from './generationRecovery.mjs'
 import './base-ui.css'
@@ -258,7 +258,7 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
     return [id,{...card,name:label||card.name||DEFAULT_DISPLAY_NAMES[id]||id}]
   })) as Record<Person,CharacterCard>
 }
-type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure }
+type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure; audioObservation?:string; audioAnalysisFailure?:true }
 type TokenUsage = { rounds?: LedgerRound[]; ledgerId?: string; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; reasoningTokens?: number; elapsedMs?: number; reasoningMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
 type ChatMessage = { toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number;cachedTokens?:number;reasoningTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string; tagletChoices?: TagletResolutions; quote?: ChatQuote; incomplete?: boolean; versions?: Record<string,unknown>[]; versionIndex?: number }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
@@ -414,7 +414,7 @@ const DEFAULT_MODEL_KEY = 'ai-home.defaultModel'
 const CHAT_POOL_KEY = 'ai-home.chatPool'
 function readMessages(): Record<Person,ChatMessage[]> {
   const old = read<any>('ai-home.messages', {})
-  const migrate = (xs:any[]):ChatMessage[] => xs.map(x => typeof x === 'string' ? {role:'user',content:x} : x).filter(x => x && (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string').map(x=>({...x,attachments:(x.attachments||[]).map((a:any)=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,sticker:typeof a.sticker==='boolean'?a.sticker:undefined,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a),voiceRecognitionFailure:readVoiceRecognitionFailure(a)}))}))
+  const migrate = (xs:any[]):ChatMessage[] => xs.map(x => typeof x === 'string' ? {role:'user',content:x} : x).filter(x => x && (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string').map(x=>({...x,attachments:(x.attachments||[]).map((a:any)=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,sticker:typeof a.sticker==='boolean'?a.sticker:undefined,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a),voiceRecognitionFailure:readVoiceRecognitionFailure(a),audioObservation:readAudioObservation(a),audioAnalysisFailure:readAudioAnalysisFailure(a)}))}))
   return Object.fromEntries(assistantStateIds(ASSISTANT_PEOPLE,old).map(id=>[id,migrate(Array.isArray(old?.[id])?old[id]:[])])) as Record<Person,ChatMessage[]>
 }
 
@@ -636,7 +636,7 @@ export default function App() {
   const apkUpdate=useAppUpdateStatus()
   const [themePrefs,setThemePrefs]=useState<ThemePrefs>(()=>{
     const prefs:ThemePrefs={...DEFAULT_THEME,...read<Partial<ThemePrefs>>('ai-home.themePrefs',DEFAULT_THEME)}
-    if(retireBuiltInGingerbreadSelection()){
+    if(retireBuiltInThemeSelection()){
       prefs.theme=DEFAULT_THEME.theme
       safeLocalSet('ai-home.themePrefs',JSON.stringify(prefs))
     }
@@ -795,6 +795,8 @@ export default function App() {
   const [vendors, setVendors] = useState<Vendor[]>(() => reconcileSubscriptionVendors(
     normalizeVendors(read<unknown>(VENDORS_KEY, null)),
     normalizeSubscriptions(read<unknown>(SUBSCRIPTION_STORAGE_KEY, []))))
+  const hearingVendorsRef=useRef(vendors)
+  hearingVendorsRef.current=vendors
   // 生图每次真尝试一完成就入账（补27/修46）：成功也记，后面保存
   // 失败/会话已删/中止不再漏记；订阅生图带 subscription 标记。
   const recordFailedImageAttempt=(target:string)=>(attempt:any)=>{
@@ -1177,26 +1179,9 @@ export default function App() {
   },[])
   const [activePack,setActivePack]=useState<ThemePack|null>(()=>{const id=getActivePackId();return loadThemePacks().find(p=>p.id===id)||null})
   const [themeNotice,setThemeNotice]=useState('')
-  useEffect(()=>{
-    if(!ENABLE_THEME_SKINS)return
-    // 225：逐包分片预载，只在真 idle 且 4s 没交互时解下一包，交互就让行；
-    // 旧实现启动 4s 后 idle 超时 3s 强制五包一起解 2.7MB 撞上连点。
-    let cancelled=false
-    const timer=window.setTimeout(()=>{void (async()=>{
-      const {waitForQuietIdle,yieldToMain}=await import('./perfYield.mjs')
-      for(const preset of BUILTIN_THEME_PACKS){
-        if(cancelled)return
-        if(!await waitForQuietIdle({quietMs:4000}))return
-        if(cancelled)return
-        try{warmThemePackAssets(await preset.load())}catch{/* 预载失败点开时再加载 */}
-        await yieldToMain()
-      }
-    })()},4000)
-    return ()=>{cancelled=true;window.clearTimeout(timer)}
-  },[])
   // 211 素胚模式：主题包数据与选择保留，运行时注入旁路（见 plainBase.ts）。
   const skinPack=ENABLE_THEME_SKINS?activePack:null
-  useEffect(()=>{ if(!ENABLE_THEME_SKINS){void syncThemeLauncherIcon(undefined);syncThemeFavicon(undefined,import.meta.env.BASE_URL);return} if(activePack||!builtInThemePack(getActivePackId())){void syncThemeLauncherIcon(activePack?.id);syncThemeFavicon(activePack?.id,import.meta.env.BASE_URL)} },[activePack?.id])
+  useEffect(()=>{ if(!ENABLE_THEME_SKINS){void syncThemeLauncherIcon(undefined);syncThemeFavicon(undefined,import.meta.env.BASE_URL);return} void syncThemeLauncherIcon(activePack?.id);syncThemeFavicon(activePack?.id,import.meta.env.BASE_URL) },[activePack?.id])
   useEffect(() => {
     document.body.classList.add('qj-base')
     document.body.classList.toggle('plain-base', !ENABLE_THEME_SKINS)
@@ -1215,34 +1200,22 @@ export default function App() {
     return ()=>paletteObserver.disconnect()
   },[activePack,themePrefs])
   useEffect(()=>{
-    let disposed=false
-    let revision=0
     const on=()=>{
-      const id=getActivePackId(),current=++revision
+      // Retire only stale built-in references, never a user-imported pack.
+      if(retireBuiltInThemeSelection())setThemePrefs(old=>({...old,theme:DEFAULT_THEME.theme}))
+      const id=getActivePackId()
       const imported=loadThemePacks().find(p=>p.id===id)||null
-      const builtIn=builtInThemePack(id)
-      if(!builtIn){
-        // 226 主题分解：蜡笔/噗叽/晴空资产已移出主包。正用着升级时选择
-        // 不丢，但必须明确提示导入新版主题包文件，不许静默变素胚；
-        // 旧版已装回的包（无 css）同理，token 还在、皮肤规则要靠新包。
-        const exported=exportedThemePack(id)
-        if(exported&&(!imported||legacyExportedPack(imported))){
-          setThemeNotice('「'+exported.name+'」已改成独立主题包，应用内不再内置。'
-            +(imported?'当前这份是旧版，皮肤不完整；':'')
-            +'请到 设置 → 全局主题 导入「'+exported.file+'」，导入后自动恢复这套主题。')
-        }else setThemeNotice('')
-        setActivePack(imported);return
-      }
-      setThemeNotice('')
-      void builtIn.load().then(pack=>{
-        if(!disposed&&revision===current)setActivePack(pack)
-      }).catch(()=>{
-        if(!disposed&&revision===current)setActivePack(imported)
-      })
+      const exported=exportedThemePack(id)
+      if(exported&&(!imported||legacyExportedPack(imported))){
+        setThemeNotice('「'+exported.name+'」已改成独立主题包，应用内不再内置。'
+          +(imported?'当前这份是旧版，皮肤不完整；':'')
+          +'请到 设置 → 全局主题 导入「'+exported.file+'」，导入后自动恢复这套主题。')
+      }else setThemeNotice('')
+      setActivePack(imported)
     }
     on()
     window.addEventListener('aihome:theme-pack',on)
-    return ()=>{disposed=true;window.removeEventListener('aihome:theme-pack',on)}
+    return ()=>window.removeEventListener('aihome:theme-pack',on)
   },[])
   // 云端凭证失效后自动切回本地模式的一次性横幅文案（非空即显示，可手动关闭）。
   const [fallbackNotice, setFallbackNotice] = useState('')
@@ -2267,7 +2240,7 @@ export default function App() {
   // 返回 'ok'（完整走完）| 'fail'（配置或请求失败，调用方不得自动重试）| 'noop'（有请求在跑，本次未发出）。
   // 正在进行的模型请求：删除「正在生成」的助手消息时中止它；回写全部按 id 匹配，
   //   消息删除后天然无处可写，绝不会删除后又重新出现。
-  const sendAbortRef = useRef<Record<string,{ id: string; controller: AbortController }>>({})
+  const sendAbortRef = useRef<Record<string,{ id: string; controller: AbortController; audioSourceIds?:string[] }>>({})
   // 重新生成不越重试越没记忆：原轮成功记账的注入 ids 按助手+会话+回复 id
   // 存 ref，重新生成选召回时从冷却图剔除（同一轮重试不是新一轮重复注入）。
   const dreamActive = useRef(new Set<string>())
@@ -2309,7 +2282,7 @@ export default function App() {
   function recognitionRoute(target:string){
     const cfg=read<(HearingConfig & {vendor:string})|null>('ai-home.hearing.'+target,null)
     if(!cfg||typeof cfg.vendor!=='string'||typeof cfg.model!=='string')return null
-    const vendor=vendors.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.hidden&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
+    const vendor=hearingVendorsRef.current.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.hidden&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
     if(!vendor||!cfg.model.trim()||cfg.mode==='understand'||!orderedKeys(vendor.keys).some(key=>key.value))return null
     if(vendor.models?.length&&!vendor.models.some(m=>m.id===cfg.model&&m.selected&&!m.hidden))return null
     const config={...cfg,path:typeof cfg.path==='string'&&cfg.path.trim()?cfg.path:DEFAULT_HEARING_PATH,mode:'transcribe' as const}
@@ -2319,14 +2292,14 @@ export default function App() {
   function canVoiceCall(target:string){
     return !!recognitionRoute(target)&&hasConfiguredSpeech(target,vendors)
   }
-  async function transcribeForAssistant(target:string,file:File,signal?:AbortSignal){
+  async function transcribeForAssistant(target:string,file:File,signal?:AbortSignal,canSend?:()=>boolean){
     const source=recognitionRoute(target)
     if(!source)throw Error('请先在「模型管理 → 听觉」配置该助手的语音识别。')
-    let result
-    try{result=await recognizeAudio({...source,file,signal})}
+    let result,attempted=false
+    try{result=await recognizeAudio({...source,file,signal,canSend,onAttempt:()=>{attempted=true}})}
     catch(error){
       // 识别已发出但失败也入账（补27），Token 未知不冒充 0。
-      try{recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:source.config.model,vendorId:source.vendor.id,vendor:source.vendor.name,site:usageSite(source.vendor.endpoint),
+      if(attempted)try{recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:source.config.model,vendorId:source.vendor.id,vendor:source.vendor.name,site:usageSite(source.vendor.endpoint),
         subscription:false,kind:'hearing',ok:false,failed:true})}catch{}
       throw error
     }
@@ -2334,6 +2307,60 @@ export default function App() {
       subscription:false,kind:'hearing',ok:true,promptTokens:result.usage?.prompt_tokens,completionTokens:result.usage?.completion_tokens})
     signal?.throwIfAborted()
     return result.text.trim().slice(0,2000)
+  }
+
+  function configuredAudioAnalysis(target:string){
+    const cfg=read<{audioAnalysis?:unknown}|null>('ai-home.hearing.'+target,null)
+    return normalizeAudioAnalysis(cfg?.audioAnalysis)
+  }
+  async function prepareUserAudio(target:string,attachment:MessageAttachment,signal:AbortSignal,stillExists:()=>boolean){
+    const config=configuredAudioAnalysis(target)
+    const sourceBefore=recognitionRoute(target)
+    const route=resolveAudioAnalysisRoute(hearingVendorsRef.current,config)
+    const currentConfigMatches=()=>JSON.stringify(configuredAudioAnalysis(target))===JSON.stringify(config)
+    const sameRecognition=()=>{
+      const current=recognitionRoute(target)
+      return Boolean(sourceBefore&&current&&current.vendor===sourceBefore.vendor&&JSON.stringify(current.config)===JSON.stringify(sourceBefore.config))
+    }
+    const allowed=()=>stillExists()&&currentConfigMatches()&&!signal.aborted
+    const sameAnalysis=()=>allowed()&&resolveAudioAnalysisRoute(hearingVendorsRef.current,config)?.vendor===route?.vendor
+    if(!attachment.type.startsWith('audio/')||readAudioObservation(attachment))return attachment
+    // Existing sent voice bars already have ASR or a real ASR failure receipt.
+    // Do not repeat ASR on native-disabled or previously processed files.
+    if(!config.enabled&&(readVoiceTranscript(attachment)||readVoiceRecognitionFailure(attachment)))return attachment
+    if(!config.enabled&&!recognitionRoute(target))return {...attachment,voiceRecognitionFailure:'unconfigured' as const}
+    let audioAnalysisFailure=config.enabled?true as const:undefined
+    const result={...attachment,audioAnalysisFailure}
+    let file:File
+    try{
+      if(!attachment.assetId||!allowed())throw Error('音频消息或配置已变化')
+      const response=await apiFetch('/api/attachments/'+encodeURIComponent(attachment.assetId),{signal})
+      if(!response.ok)throw Error('音频附件读取失败')
+      const blob=await response.blob();signal.throwIfAborted()
+      if(!blob.size||blob.size>12*1024*1024||!allowed())throw Error('音频附件不可用')
+      file=new File([blob],attachment.name,{type:blob.type.startsWith('audio/')?blob.type:attachment.type})
+    }catch(error){
+      signal.throwIfAborted()
+      return {...result,voiceRecognitionFailure:'failed' as const}
+    }
+    if(route&&sameAnalysis()){
+      let attempted=false
+      try{
+        if(!sameAnalysis())throw Error('音频消息或配置已变化')
+        const heard=await analyzeAudio({...route,file,signal,canSend:sameAnalysis,onAttempt:()=>{attempted=true}})
+        try{recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:route.config.model,vendorId:route.vendor.id,vendor:route.vendor.name,site:usageSite(route.vendor.endpoint),subscription:false,kind:'hearing',ok:true,promptTokens:heard.usage?.prompt_tokens,completionTokens:heard.usage?.completion_tokens})}catch{}
+        if(!sameAnalysis())return result
+        return {...attachment,audioObservation:heard.text,audioAnalysisFailure:undefined,voiceRecognitionFailure:undefined}
+      }catch(error){
+        if(attempted)try{recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:route.config.model,vendorId:route.vendor.id,vendor:route.vendor.name,site:usageSite(route.vendor.endpoint),subscription:false,kind:'hearing',ok:false,failed:true})}catch{}
+        signal.throwIfAborted()
+        recordUserNotice('原音理解失败：'+(error instanceof Error?error.message:'请检查配置'),'听觉')
+      }
+    }
+    if(!allowed())return result
+    const recognized=await resolveUserVoiceTranscript({supplied:readVoiceTranscript(attachment),canRecognize:sameRecognition(),recognize:()=>transcribeForAssistant(target,file,signal,()=>allowed()&&sameRecognition())})
+    signal.throwIfAborted()
+    return {...result,voiceTranscript:recognized.transcript||undefined,voiceRecognitionFailure:recognized.failure}
   }
 
   // send() 兜底包装：sendTurn 在 try 之前就置 busy（气泡上屏、记忆
@@ -2374,7 +2401,7 @@ export default function App() {
     }
   }
 
-  async function sendTurn(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[]; continuePrefix?: string }; quote?: ChatQuote | null; pendingId?: string; batchTexts?: string[]; batchIds?: string[]; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; trial?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string; surfaceQueries?: string[]; shouldContinue?: () => boolean } } = {}): Promise<'ok'|'fail'|'noop'> {
+  async function sendTurn(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[]; continuePrefix?: string }; quote?: ChatQuote | null; pendingId?: string; batchTexts?: string[]; batchIds?: string[]; pendingBatch?: PendingItem[]; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; trial?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string; surfaceQueries?: string[]; shouldContinue?: () => boolean } } = {}): Promise<'ok'|'fail'|'noop'> {
     const text = textInput.trim()
     const target = options.assistantId ?? person
     // agent 回合默认不写对话（结果由调用方另行投递）；定时任务/试运行显式
@@ -2498,7 +2525,13 @@ export default function App() {
     const abortAgent = () => abortController.abort(options.agent?.signal.reason)
     options.agent?.signal.addEventListener('abort', abortAgent, { once: true })
     if (options.agent?.signal.aborted) abortAgent()
-    sendAbortRef.current[sendScope] = { id: assistantMessageId, controller: abortController }
+    // Each flattened queue attachment retains its original bubble and slot.
+    // Never write the whole batch's attachments into a single user bubble.
+    const attachmentSources = options.pendingBatch?.length
+      ? options.pendingBatch.flatMap(item=>item.attachments.map((_,index)=>({messageId:pendingBubbleId(item),index})))
+      : attachments.map((_,index)=>({messageId:options.existingUserMessageId||userMessage.id||'',index}))
+    const audioSourceIds=[...new Set(attachmentSources.filter((_,i)=>attachments[i]?.type.startsWith('audio/')).map(source=>source.messageId))]
+    sendAbortRef.current[sendScope] = { id: assistantMessageId, controller: abortController, audioSourceIds }
     // The display toggle never changes the provider protocol or tool parsing.
     // Snapshot it for the turn so changing the preference mid-reply is safe.
     const showLiveReply=loadChatDisplay().streamOutput
@@ -2551,7 +2584,7 @@ export default function App() {
       : options.existingUserMessageId
         ? prev.flatMap(m=>m.id===options.existingUserMessageId?[m,assistantDraft]:[m])
         : options.insertUser===false
-          ? [...prev,assistantDraft]
+          ? [...(privateTurn&&queuedIdSet?prev.map(m=>m.id&&queuedIdSet.has(m.id)?{...m,...privateMark}:m):prev),assistantDraft]
           : [...(pendingUserId ? prev.filter(m => m.id !== pendingUserId && m.id !== pendingReplyId) : prev),userMessage,{...assistantDraft,nonFactual:asksForDream||undefined}],sendConversationId)
     // Fishpond reads completed human/assistant posts only, never alters requests or history.
     const fishOrdinaryTurn=!options.agent&&!options.onAnswer&&!options.regenerate&&!options.existingUserMessageId&&!options.desktopMiniChat&&(options.insertUser!==false||!!options.batchIds?.length)&&!asksForDream&&(currentMemoryScope()||!!options.pendingId||!!options.batchIds?.length)
@@ -2825,8 +2858,60 @@ export default function App() {
           ?{...row,historyVisionNotice:result.notice}:row),sendConversationId)
         return result.message
       }))
+      // Current user-initiated private-chat audio, including continuous-send
+      // batches. Each source is checked and updated separately, by bubble/slot.
+      const attachedAudio=attachments.some(a=>a.type.startsWith('audio/'))
+      const audioSource=(i:number)=>{
+        const source=attachmentSources[i]
+        const current=conversationsRef.current[target]?.find(c=>c.id===sendConversationId&&!c.archived)
+        const row=current?.messages?.find(m=>m.id===source?.messageId)
+        const original=row?.attachments?.[source?.index]
+        return current&&!isPrivateMemory(current)&&row&&!isPrivateMemory(row)&&original
+          && original.assetId===attachments[i]?.assetId&&original.type===attachments[i]?.type?original:undefined
+      }
+      if(attachedAudio&&!options.agent&&!options.onAnswer&&!options.regenerate&&(options.insertUser!==false||options.existingUserMessageId||options.pendingBatch?.length)&&!privateTurn&&!isPrivateMemory(activeMemorySession)){
+        const prepared:MessageAttachment[]=[]
+        for(let i=0;i<attachments.length;i++){
+          abortController.signal.throwIfAborted()
+          const a=attachments[i]
+          if(!a.type.startsWith('audio/')){prepared.push(a);continue}
+          const original=audioSource(i)
+          if(!original)throw Error('音频原消息已删除或不可访问')
+          // Manual retry of a reviewed batch may reuse the already recorded observation.
+          const heard=await prepareUserAudio(target,original,abortController.signal,()=>Boolean(audioSource(i)))
+          if(!audioSource(i))throw Error('音频原消息已删除或不可访问')
+          prepared.push(heard)
+          if(heard!==original){
+            const source=attachmentSources[i]
+            const saved={...heard,preview:heard.preview||heard.dataUrl,dataUrl:undefined}
+            updateMessages(target,items=>items.map(m=>m.id===source.messageId?{...m,attachments:m.attachments?.map((a,index)=>index===source.index&&a.assetId===saved.assetId?saved:a)}:m),sendConversationId)
+            markConversationDirty()
+          }
+        }
+        attachments=prepared
+      }
       const files=attachments.filter(a=>!a.type.startsWith('image/')&&!a.type.startsWith('audio/'))
-      const inputText=withQuoteContext(conversationTextWithVoice({role:'user',content:text,attachments}),userQuote,{current:true})+files.map(a=>a.textContent?'\n\n【文件 '+a.name+' 内容】\n'+a.textContent:'\n[附带文件：'+a.name+'；当前未提取该文件内容]').join('')
+      const latestAudioSession=conversationsRef.current[target]?.find(c=>c.id===sendConversationId)
+      const observationsAllowed=!privateTurn&&!isPrivateMemory(latestAudioSession)
+        && attachments.every((a,i)=>!a.type.startsWith('audio/')||Boolean(audioSource(i)))
+      const currentAudioText=(raw:string,items:MessageAttachment[])=>{
+        const audioContext=observationsAllowed?currentAudioObservationContext(items):''
+        const transcriptContext=items.filter(a=>!readAudioObservation(a)).map(readVoiceTranscript).filter(Boolean).filter(t=>t!==raw)
+        const plain=conversationTextWithVoice({role:'user',content:raw,attachments:items.filter(a=>!audioContext||!readAudioObservation(a))})
+        return [plain,...(raw.trim()?transcriptContext.map(t=>'[语音转写] '+t):[]),audioContext].filter(Boolean).join('\n')
+      }
+      let audioTurnText:string
+      if(options.pendingBatch?.length){
+        // Rebuild from the original texts, quotes and prepared source attachments.
+        // The pre-analysis queue text may contain a missing-transcript placeholder.
+        let offset=0
+        audioTurnText=composePendingBatchText(options.pendingBatch,item=>{
+          const items=attachments.slice(offset,offset+item.attachments.length)
+          offset+=item.attachments.length
+          return withQuoteContext(currentAudioText(item.text,items),item.quote||null,{current:true})
+        })
+      }else audioTurnText=withQuoteContext(currentAudioText(text,attachments),userQuote,{current:true})
+      const inputText=audioTurnText+files.map(a=>a.textContent?'\n\n【文件 '+a.name+' 内容】\n'+a.textContent:'\n[附带文件：'+a.name+'；当前未提取该文件内容]').join('')
       const resolved=await messageWithVision('user',inputText,attachments.filter(a=>a.type.startsWith('image/')),fetchVisionImage)
       let currentContent=resolved.content
       const inputBeforeWorld=currentContent
@@ -3605,14 +3690,13 @@ export default function App() {
               const name=call.function.name
               if(name==='theme_pack_list'){
                 const active=getActivePackId()
-                const builtin=[{id:FLOWER_THEME_ID,name:FLOWER_THEME.name,author:'栖间',accent:FLOWER_THEME.swatches[0],active:!active},...BUILTIN_THEME_PACKS.map(pk=>({id:pk.id,name:pk.name,author:'栖间',accent:pk.colors[0],active:pk.id===active}))]
-                const packs=[...builtin,...loadThemePacks().filter(pk=>!builtInThemePack(pk.id)&&pk.id!==FLOWER_THEME_ID).map(pk=>({id:pk.id,name:pk.name,author:pk.author,accent:pk.tokens.accent,active:pk.id===active}))]
+                const builtin=[{id:FLOWER_THEME_ID,name:FLOWER_THEME.name,author:'栖间',accent:FLOWER_THEME.swatches[0],active:!active}]
+                const packs=[...builtin,...loadThemePacks().filter(pk=>pk.id!==FLOWER_THEME_ID).map(pk=>({id:pk.id,name:pk.name,author:pk.author,accent:pk.tokens.accent,active:pk.id===active}))]
                 resultContent=JSON.stringify({packs,skinsEnabled:ENABLE_THEME_SKINS})
               }else if(name==='theme_pack_apply'){
                 const id=String(args.id||'').trim(),label=String(args.name||'').trim()
                 const flower=id===FLOWER_THEME_ID||(!id&&label===FLOWER_THEME.name)
-                const builtIn=BUILTIN_THEME_PACKS.find(pk=>id?pk.id===id:pk.name===label)
-                const selected=flower?null:builtIn?await builtIn.load():loadThemePacks().find(pk=>id?pk.id===id:pk.name===label)
+                const selected=flower?null:loadThemePacks().find(pk=>id?pk.id===id:pk.name===label)
                 if(!flower&&!selected)throw new Error('找不到这个美化包，先用 theme_pack_list 查看名字。')
                 setStoredActivePack(selected?.id||'')
                 if(flower)setThemePrefs(old=>({...old,theme:DEFAULT_THEME.theme}))
@@ -3623,7 +3707,7 @@ export default function App() {
                 if(!args.pack||typeof args.pack!=='object')throw new Error('缺少 pack 对象。')
                 if(args.pack.css!=null)throw new Error('助手只能使用主题变量设计，不允许通过 CSS 改写页面骨架。')
                 const pack=normalizeThemePack(args.pack)
-                if(pack.id===FLOWER_THEME_ID||builtInThemePack(pack.id)||[FLOWER_THEME.name,...BUILTIN_THEME_PACKS.map(pk=>pk.name)].includes(pack.name))throw new Error('不能覆盖内置主题，请使用新名字。')
+                if(pack.id===FLOWER_THEME_ID||pack.name===FLOWER_THEME.name)throw new Error('不能覆盖内置主题，请使用新名字。')
                 upsertThemePack(pack)
                 setStoredActivePack(pack.id)
                 window.dispatchEvent(new Event('aihome:theme-pack'))
@@ -3817,7 +3901,7 @@ export default function App() {
               return toolSchemaRevision(route!.rawSchema)
             })():undefined
             const toolData=await runWithPipelineTimeout(async pipelineSignal=>{
-              const toolResponse=await apiFetch('/api/mcp/'+route!.id+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:pipelineSignal,body:JSON.stringify({person:target,name:route!.name,arguments:args,context:'private',schemaRevision})})
+              const toolResponse=await apiFetch('/api/mcp/'+route!.id+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:pipelineSignal,body:JSON.stringify({person:target,name:route!.name,arguments:args,context:'private',schemaRevision,...(bridged?.ok?{discovery:true}:{})})})
               const data=await toolResponse.json();if(!toolResponse.ok){if(toolResponse.status===409&&schemaRevision)invalidateChatMcpCatalog(target,route!.id);throw new Error(data.error||'MCP 工具调用失败')}
               return data
             },{timeoutMs:mcpTimeoutMs,signal:abortController.signal,label:'MCP 工具「'+route!.name+'」'})
@@ -4106,7 +4190,13 @@ export default function App() {
       // A desktop popup cannot authorize protected memory or a protected chat.
       if(!conversation||conversation.archived||isPrivateMemory(conversation))return {ok:false}
       const busy=!!sendingRef.current[pendingScopeKey(owner,id)]
-      if(mode==='read')return {ok:true,busy,rows:miniChatSnapshot(conversation,miniStickerSourcesRef.current.get(owner),readSticker)}
+      if(mode==='read'){
+        // The title avatar is requested once per panel opening, not on every polling tick.
+        // Only a bounded local image belonging to this already-authorized assistant crosses the bridge.
+        const avatar=charactersRef.current[owner]?.avatar||''
+        return {ok:true,busy,rows:miniChatSnapshot(conversation,miniStickerSourcesRef.current.get(owner),readSticker),
+          ...(text==='avatar'?{avatar:miniChatAvatar(avatar)}:{})}
+      }
       if(mode!=='send'||!text.trim()||text.length>4000)return {ok:false}
       if(busy||pendingQueue(pendingSendsRef.current,owner,id).length){
         // 生成中/排队中：进连续发送队列整批接住，不打断、不抢答。
@@ -4357,7 +4447,7 @@ export default function App() {
       const outcome = await sendRef.current(text, attachments, {
         assistantId, conversationId, preserveDraft: true, insertUser: false,
         queuedIds: batch.map(item => pendingBubbleId(item)),
-        batchIds, batchTexts: batch.map(item => item.text),
+        batchIds, batchTexts: batch.map(item => item.text), pendingBatch:batch,
       })
       if (outcome === 'noop') {
         // 有别的回合抢先占了 scope：整批恢复排队，等它说完自动接住。
@@ -5971,7 +6061,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
             ?await apiFetch('/api/web/read',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:timed,
               body:JSON.stringify({url:String(args.url||''),offset:Number(args.offset)||0,limit:Number(args.limit)||6000,path:String(args.path||''),ref:String(args.ref||'')})})
             :await apiFetch('/api/mcp/'+encodeURIComponent(route!.id)+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:timed,
-              body:JSON.stringify({person:target,name:route!.name,arguments:args,context:'group',schemaRevision})})
+              body:JSON.stringify({person:target,name:route!.name,arguments:args,context:'group',schemaRevision,...(bridgeSchema?{discovery:true}:{})})})
           const data=await response.clone().json().catch(()=>null)
           if(response.status===409&&route&&schemaRevision)invalidateChatMcpCatalog(target,route.id)
           if(!response.ok)throw Error(data?.error||data?.message||friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:'群聊工具',includeHint:true}))
@@ -6230,7 +6320,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
       setChatError('正在被接住的排队消息不能删除，等这一轮回完再删。')
     if (!idSet.size) return
     const inFlight = sendAbortRef.current[pendingScopeKey(target,convId)]
-    if (inFlight && inFlight.id && idSet.has(inFlight.id)) { try { inFlight.controller.abort() } catch { /* 请求可能已结束 */ } }
+    if (inFlight && ((inFlight.id && idSet.has(inFlight.id))||inFlight.audioSourceIds?.some(id=>idSet.has(id)))) { try { inFlight.controller.abort() } catch { /* 请求可能已结束 */ } }
     const removed=new Set<string>()
     for(const m of messages[target]||[])if(m.id&&idSet.has(m.id))for(const id of assetIdsOfMessages([m]))removed.add(id)
     const nextList=(conversationsRef.current[target]||[]).map(c=>c.id===convId
@@ -6650,9 +6740,10 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
       if(!exists())throw Error('原会话已不存在')
       const messageId=crypto.randomUUID()
       const scope=pendingScopeKey(target,id)
+      const nativeAnalysis=configuredAudioAnalysis(target).enabled&&!isPrivateMemory(exists())
       const canRecognize=Boolean(recognitionRoute(target))
       const savedAttachment={...attachment,dataUrl:undefined,
-        ...(!text.trim()&&!canRecognize?{voiceRecognitionFailure:'unconfigured' as const}:{})}
+        ...(!nativeAnalysis&&!text.trim()&&!canRecognize?{voiceRecognitionFailure:'unconfigured' as const}:{})}
       const message:ChatMessage={role:'user',id:messageId,at:new Date().toISOString(),content:'',attachments:[savedAttachment]}
       const stillExists=()=>Boolean(exists()?.messages.some(m=>m.id===messageId))
       conversationsRef.current={...conversationsRef.current,[target]:(conversationsRef.current[target]||[]).map(conv=>
@@ -6661,7 +6752,7 @@ void Promise.resolve(scheduleAutonomyWake(entries)).then((ok:any)=>{
       markConversationDirty()
       // The recording is persisted once. Each voice turn waits for any previous
       // request in this same conversation without replacing its text draft/queue.
-      const recognition=resolveUserVoiceTranscript({supplied:text,canRecognize,recognize:()=>transcribeForAssistant(target,file)})
+      const recognition=nativeAnalysis?Promise.resolve({transcript:text.trim(),failure:undefined}):resolveUserVoiceTranscript({supplied:text,canRecognize,recognize:()=>transcribeForAssistant(target,file)})
       const task=(voiceTurnQueue.current.get(scope)||Promise.resolve()).catch(()=>{}).then(async()=>{
         const {transcript,failure}=await recognition
         if(!stillExists())return
@@ -6770,7 +6861,7 @@ if(section==='中转'){
       if(section==='诊断') return <><RequestDiagnostics lastRouteInfo={lastRouteInfo}/><WebCacheSettings/></>
       return null
     }}
-    renderMemorySpace={(target,tab)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} illustratedDream={skinPack?.id===CRAYON_THEME_ID} radioDream={skinPack?.tokens['--home-layout']==='radio'} memorySceneImage={themePackArt(skinPack,'memory-scene-image')} conversations={conversations[target]||[]}/>}
+    renderMemorySpace={(target,tab)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} illustratedDream={skinPack?.id===CRAYON_THEME_ID} radioDream={skinPack?.tokens['--home-layout']==='radio'}/>}
     renderProfile={target=> <AssistantProfile key={target} person={target} displayName={displayName} setAssistants={setAssistants} characters={characters} setCharacters={setCharacters} userSettings={userSettings} setUserSettings={setUserSettings}/>}
     renderBackup={()=> <BackupCenter people={assistants.map(a=>a.id)} assistants={assistants}
       onImportChats={async(target:string, incoming:OperitChat[])=>{

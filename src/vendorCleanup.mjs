@@ -79,8 +79,10 @@ export function vendorReferenceList(input, mode = 'delete') {
   if (mode === 'function') return [...new Set(refs)]
   for (const [person, slot] of Object.entries(local.auxSlots || {}))
     if (slot?.vendorId === vendor.id) refs.push(nameOf(person) + ' 的后台便宜模型')
-  for (const [person, config] of Object.entries(local.hearing || {}))
+  for (const [person, config] of Object.entries(local.hearing || {})) {
     if (config?.vendor === vendor.id) refs.push(nameOf(person) + ' 的听觉')
+    if (config?.audioAnalysis?.vendor === vendor.id) refs.push(nameOf(person) + ' 的原始音频理解')
+  }
   for (const row of local.speech || [])
     if (row.config?.source !== 'independent' && row.config?.vendor === vendor.id)
       refs.push((row.person ? nameOf(row.person) + ' 的' : '') + row.label)
@@ -116,9 +118,12 @@ export function modelReferenceList(input, vendorId, modelId) {
   for (const [person, slot] of Object.entries(local.auxSlots || {}))
     if (slot?.vendorId === vendorId && slot?.model === modelId)
       refs.push(nameOf(person) + ' 的后台便宜模型')
-  for (const [person, config] of Object.entries(local.hearing || {}))
+  for (const [person, config] of Object.entries(local.hearing || {})) {
     if (config?.vendor === vendorId && config?.model === modelId)
       refs.push(nameOf(person) + ' 的听觉')
+    if (config?.audioAnalysis?.vendor === vendorId && config?.audioAnalysis?.model === modelId)
+      refs.push(nameOf(person) + ' 的原始音频理解')
+  }
   for (const row of local.speech || [])
     if (row.config?.source !== 'independent' && row.config?.vendor === vendorId
       && row.config?.model === modelId)
@@ -189,6 +194,8 @@ export function clearVendorLocalReferences(storage, vendorId, assistantIds = [],
     }
     patchConfig('ai-home.hearing.' + id,
       c => c.vendor === vendorId, { vendor: '', model: '' }, '听觉')
+    patchConfig('ai-home.hearing.' + id,
+      c => c.audioAnalysis?.vendor === vendorId, { audioAnalysis: {enabled:false,vendor:'',model:''} }, '原始音频理解')
     patchConfig('ai-home.media.audio.' + encodeURIComponent(id),
       c => c.source !== 'independent' && c.vendor === vendorId,
       { vendor: '', model: '' }, '语音')

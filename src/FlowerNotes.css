@@ -42,7 +42,7 @@ body.base-ui .qj-preview[data-default-flower]:not([data-settings-surface=detail]
   mask-image:radial-gradient(ellipse at 58% 60%,#000 35%,rgb(0 0 0/.52) 57%,transparent 72%),linear-gradient(#000 86%,transparent);
   mask-composite:intersect;
 }
-body.base-ui .qj-preview[data-paper-screen=phone]{--qj-print-clearance:calc(var(--ui-control-height) + var(--space-6) * 3 + var(--space-2))}
+body.base-ui .qj-preview[data-paper-screen=phone]{--qj-print-width:min(70%,18rem);--qj-print-opacity:.50;--qj-print-clearance:calc(var(--ui-control-height) + var(--space-6) * 3 + var(--space-2))}
 body.base-ui .qj-preview.qj-preview-home[data-default-flower]{--qj-print-width:min(58%,15rem);--qj-print-opacity:.38}
 body.base-ui .qj-preview.qj-preview-chat[data-default-flower]{--qj-print-opacity:.46}
 body.base-ui .qj-preview[data-settings-surface=index]{--qj-print-width:min(58%,15rem);--qj-print-opacity:.48}

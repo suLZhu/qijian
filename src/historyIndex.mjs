@@ -299,8 +299,9 @@ const seen=new Set();let added=0,removed=0
 for(const conv of Array.isArray(conversations)?conversations:[]){
 if(!conv?.id||!Array.isArray(conv.messages))continue
 // 225：会话 messages 引用+epoch 没变整会话跳过（每轮发送不再全遍历）。
+const title=String(conv.title||'未命名会话'),privateConv=isPrivateMemory(conv)
 const cachedSync=convSyncCache.get(conv.messages)
-if(cachedSync&&cachedSync.epoch===allowEpoch&&cachedSync.convId===conv.id){
+if(cachedSync&&cachedSync.epoch===allowEpoch&&cachedSync.convId===conv.id&&cachedSync.privateConv===privateConv&&cachedSync.title===title){
 for(const key of cachedSync.keys)seen.add(key)
 continue
 }
@@ -308,7 +309,7 @@ const convKeys=[]
 conv.messages.forEach((msg,index)=>{
 if(!msg?.id||!['user','assistant'].includes(msg.role)||msg.nonFactual||msg.workflowFolded)return
 const key0=keyOf(conv.id,msg.id),prior=docs.get(key0)
-if(prior&&allowEpoch!==undefined&&prior.src===msg&&prior.index===index&&prior.epoch===allowEpoch){seen.add(key0);convKeys.push(key0);return}
+if(prior&&allowEpoch!==undefined&&prior.src===msg&&prior.index===index&&prior.epoch===allowEpoch&&prior.privateConv===privateConv&&prior.title===title){seen.add(key0);convKeys.push(key0);return}
 // 工作流正常对话消息（ai/fixed/handoff）可搜；折叠工具记录 nonFactual/workflowFolded 已排除
 const content=typeof msg.content==='string'?msg.content.trim():''
 if(!content||!allow(conv,msg))return
@@ -316,15 +317,15 @@ const key=keyOf(conv.id,msg.id);seen.add(key);convKeys.push(key)
 const old=docs.get(key)
 // 未变消息走字符串相等短路（引擎级比较），不再每轮逐字 JS 哈希全库；
 // 大库下每发一条的同步成本从 O(全部字符的 JS 循环) 降到引用/内存比较。
-if(old&&old.raw===content&&old.index===index&&old.role===msg.role&&old.at===(msg.at||'')){old.src=msg;old.epoch=allowEpoch;return}
+if(old&&old.raw===content&&old.index===index&&old.role===msg.role&&old.at===(msg.at||'')){old.src=msg;old.epoch=allowEpoch;old.privateConv=privateConv;old.title=title;return}
 if(old)remove(key)
 const tokens=new Set(historyTokens(content))
-const doc={key,sessionId:conv.id,title:String(conv.title||'未命名会话'),id:msg.id,index,
+const doc={key,sessionId:conv.id,title,privateConv,id:msg.id,index,
 role:msg.role,at:msg.at||'',atMs:Date.parse(msg.at||'')||0,content:content.slice(0,8000),raw:content,tokens,src:msg,epoch:allowEpoch}
 docs.set(key,doc);added++
 for(const t of tokens){let set=postings.get(t);if(!set)postings.set(t,set=new Set());set.add(key)}
 })
-convSyncCache.set(conv.messages,{epoch:allowEpoch,convId:conv.id,keys:convKeys})
+convSyncCache.set(conv.messages,{epoch:allowEpoch,convId:conv.id,privateConv,title,keys:convKeys})
 }
 if(docs.size!==seen.size)for(const key of [...docs.keys()])if(!seen.has(key)){remove(key);removed++}
 return{size:docs.size,added,removed}
@@ -353,14 +354,20 @@ if(to!=null&&doc.atMs>=to)continue
 let s=score
 const exact=(q.length>=4||isNumericTerm(q))&&exactLiteralHit(norm(doc.raw),q)
 if(exact)s+=6
-hits.push({sessionId:doc.sessionId,conversationId:doc.sessionId,title:doc.title,id:doc.id,
-role:doc.role,at:doc.at,...historyMatchExcerpt(doc.raw,[...terms.keys()].filter(t=>!GENERIC_TERMS.has(t)),q),score:Math.round(s*100)/100,
-evidence:{sessionId:doc.sessionId,messageId:doc.id,at:doc.at,role:doc.role},
+hits.push({doc,at:doc.at,score:Math.round(s*100)/100,
 matchedTerms:matched.get(key)||0,strongTerm:strongKeys.has(key),
 visibility:(s>=2&&((matched.get(key)||0)>=2||exact))||(singleStrongGate&&strongKeys.has(key)&&s>=0.6)?'inject':'searchable'})
 }
 hits.sort((a,b)=>b.score-a.score||String(b.at).localeCompare(String(a.at)))
-return hits.slice(0,Math.min(20,Math.max(1,limit)))
+// Excerpts can normalize/scan a long original many times; only the top
+// results are returned, so compute them after sorting without changing rank.
+const excerptTerms=[...terms.keys()].filter(t=>!GENERIC_TERMS.has(t))
+return hits.slice(0,Math.min(20,Math.max(1,limit))).map(({doc,at,...hit})=>({
+  sessionId:doc.sessionId,conversationId:doc.sessionId,title:doc.title,id:doc.id,role:doc.role,at,
+  ...historyMatchExcerpt(doc.raw,excerptTerms,q),score:hit.score,
+  evidence:{sessionId:doc.sessionId,messageId:doc.id,at,role:doc.role},
+  matchedTerms:hit.matchedTerms,strongTerm:hit.strongTerm,visibility:hit.visibility,
+}))
 }
 function readContext(sessionId,messageId,radius=2,{offset}={}){
 const rows=[...docs.values()].filter(d=>d.sessionId===sessionId).sort((a,b)=>a.index-b.index)

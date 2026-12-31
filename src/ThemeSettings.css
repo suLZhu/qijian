@@ -3,7 +3,7 @@
 .theme-pack-block,.theme-fontctl{display:grid;gap:var(--space-1);min-width:0;padding-block:var(--space-1) var(--space-2);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
 .theme-pack-head,.theme-fontctl-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);font-size:var(--type-caption)}
 .theme-pack-head small,.theme-pack-text small,.theme-fontctl-foot small{font-size:var(--type-meta);color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.theme-pack-list{display:grid;min-width:0}
+.theme-pack-list{display:grid;min-width:0;gap:var(--space-1)}
 .theme-pack-row{display:flex;align-items:center;gap:var(--space-1);min-block-size:var(--ui-row-height,44px);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
 .theme-pack-main{display:flex;align-items:center;gap:var(--space-2);flex:1;min-width:0;min-block-size:var(--ui-control-height,34px);padding:0;border:0;background-color:var(--transparent);text-align:start;color:inherit}
 .theme-pack-swatches{display:flex;gap:2px;flex:none}
@@ -19,12 +19,6 @@
 .theme-pack-error{color:var(--danger)}
 .theme-pack-notice{color:var(--ok)}
 
-/* These are fixed preview swatches of the bundled pack, not UI colors. */
-.theme-pack-crayon-swatches>i:nth-child(1){background:#e7edf4}
-.theme-pack-crayon-swatches>i:nth-child(2){background:#f5e8d1}
-.theme-pack-crayon-swatches>i:nth-child(3){background:#224b80}
-.theme-pack-crayon-swatches>i:nth-child(4){background:#a84c3d}
-
 /* 211 素胚模式提示行 */
 .theme-plain-notice{margin:0 0 14px;padding:10px 12px;background-color:transparent;color:var(--skin-text-secondary);font-size:var(--type-caption);border-radius:2px}
 .theme-settings .theme-reset{inline-size:100%}
@@ -36,3 +30,23 @@
 .theme-settings .theme-reset{justify-self:stretch;margin-block-start:10px}
 .theme-settings .theme-pack-row.active{background-color:transparent}
 .theme-settings .theme-pack-row.active .theme-pack-state{color:var(--text-primary);font-weight:700}
+
+/* The sole native theme is a small paper sample, not an anonymous list row. */
+body.base-ui [data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread]) .theme-pack-row.theme-pack-builtin{
+  border:var(--border-width) solid var(--qj-paper-edge);border-radius:5px 16px 7px 7px;
+  background:linear-gradient(120deg,var(--qj-paper-wash),var(--qj-paper-ground));
+  box-shadow:0 2px 6px color-mix(in srgb,var(--qj-paper-pen) 10%,transparent);position:relative;isolation:isolate;
+  margin-block:var(--space-1);
+}
+body.base-ui [data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread]) .theme-pack-row.theme-pack-builtin .theme-pack-main{
+  min-block-size:80px;padding:var(--space-3) var(--space-2);gap:var(--space-3)
+}
+body.base-ui [data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread]) .theme-pack-builtin::after{
+  content:"";position:absolute;inset:auto 5% 2px auto;width:min(42%,142px);height:40px;z-index:-1;opacity:.60;
+  pointer-events:none;background:url('./assets/flower-notes/settings-sprig.svg') right center/contain no-repeat
+}
+body.base-ui [data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread]) .theme-pack-builtin .theme-pack-swatches{display:grid;grid-template-columns:repeat(3,12px);gap:2px;transform:rotate(-5deg)}
+body.base-ui [data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread]) .theme-pack-builtin .theme-pack-swatches i{inline-size:12px;block-size:30px;border-radius:2px;border:1px solid var(--qj-paper-edge)}
+body.base-ui [data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread]) .theme-pack-builtin .theme-pack-text{gap:4px}
+body.base-ui [data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread]) .theme-pack-builtin .theme-pack-text b{font-size:var(--type-title);letter-spacing:.12em}
+body.base-ui [data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread]) .theme-pack-builtin.active .theme-pack-state{background:var(--qj-paper-shade);border-radius:var(--radius-pill);padding:5px 8px;color:var(--qj-paper-pen)}

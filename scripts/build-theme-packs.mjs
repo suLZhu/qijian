@@ -6,6 +6,7 @@ import { mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 export const THEME_PACKS = [
+  { dir: 'night', file: '栖间主题-夜白.zip' },
   { dir: 'crayon', file: '栖间主题-我的蜡笔本.zip' },
   { dir: 'pig', file: '栖间主题-噗叽抓娃娃.zip' },
   { dir: 'radio', file: '栖间主题-晴空电台.zip' },

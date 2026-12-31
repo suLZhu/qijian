@@ -1,0 +1,99 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {appendRecord,blankMemoryState} from '/src/memoryCore.mjs'
+import {saveCoreState} from '/src/memoryCoreStore.mjs'
+import {packFromZip,upsertThemePack,setActivePack} from '/src/themePack.mjs'
+const q=s=>document.querySelector(s),root=createRoot(q('#app')),a='assistant-yanweixi',b='assistant-yanshuo'
+const RealDate=Date
+let fixed=new RealDate(2026,11,30,14,30).getTime()
+window.Date=class extends RealDate {constructor(...args){super(...(args.length?args:[fixed]))}static now(){return fixed}}
+const check=(value,why)=>{if(!value)throw Error(why)}
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,why)=>{for(let i=0;i<240;i++){const v=fn();if(v)return v;await wait(25)}throw Error(why)}
+const fixedDate=(month,day)=>new RealDate(2026,month-1,day,12).getTime()
+let memory=blankMemoryState()
+for(const [id,month,day,text] of [['jan',1,4,'雪天第一次开去公园'],['mar',3,8,'看到新芽'],['jul',7,12,'夏天在湖边吹风'],['oct',10,5,'秋天的栗子'],['dec1',12,2,'第一次看见紫色小车'],['dec2',12,20,'在车里听见最喜欢的歌']]){
+ memory=appendRecord(memory,{id,text:text+'。这是一次很小的旅程，我们把当时的风景和心情都留在了明信片里。',level:'L1',at:fixedDate(month,day),summary:text,anchor:{sessionId:'a',messageId:'source-'+id,at:new RealDate(fixedDate(month,day)).toISOString(),quote:'这是原话 '+id}}).state
+}
+memory=appendRecord(memory,{id:'mar12',text:'在路边买了一束花',level:'L1',at:fixedDate(3,12)}).state
+memory=appendRecord(memory,{id:'dec1later',text:'同一天去看了一场日落',level:'L1',at:fixedDate(12,2)+3600000,summary:'同一天去看了一场日落',anchor:{sessionId:'a',messageId:'source-dec1later',at:new RealDate(fixedDate(12,2)+3600000).toISOString(),quote:'这是原话 dec1later'}}).state
+saveCoreState(a,memory)
+saveCoreState(b,appendRecord(blankMemoryState(),{id:'other',text:'其他助手私有记忆',level:'L1',at:fixedDate(12,15)}).state)
+const iso=new RealDate(fixed).toISOString()
+for(const [k,v] of Object.entries({assistants:[{id:a,name:'晏未晞',createdAt:iso},{id:b,name:'言朔',createdAt:iso}],conversations:{[a]:[{id:'a',title:'日常',messages:[],updatedAt:iso}],[b]:[{id:'b',title:'另一助手',messages:[],updatedAt:iso}]},activeConversationIds:{[a]:'a',[b]:'b'}}))localStorage.setItem('ai-home.'+k,JSON.stringify(v))
+const oldFetch=window.fetch
+window.fetch=(url,init)=>new URL(String(url),location.href).origin===location.origin?oldFetch(url,init):Promise.reject(Error('fixture blocks external requests'))
+async function openDate(){if(!q('.memory-trip-date-dialog[open]'))q('button[aria-label=选择日期]').click();await until(()=>q('.memory-trip-date-dialog[open]'),'日期面板没打开');const box=q('.memory-trip-date-dialog').getBoundingClientRect();check(box.left>=-1&&box.right<=innerWidth+1&&box.top>=0&&box.bottom<=innerHeight+1,'日期面板超出视口 '+JSON.stringify(box));}
+async function month(label,season){await openDate();q('.memory-trip-month .soft-select-trigger').click();(await until(()=>[...document.querySelectorAll('[role=option]')].find(x=>x.textContent===label),'月份选项缺失')).click();await until(()=>q('.memory-corridor-stage')?.dataset.season===season ,'季节没有切换');q('button[aria-label=关闭日期]').click();await until(()=>!q('.memory-trip-date-dialog'),'日期面板没关闭')}
+try{
+ const variant=new URLSearchParams(location.search).get('skin')
+ if(variant==='pig'||variant==='night'){
+   const file=variant==='pig'?'栖间主题-噗叽抓娃娃.zip':'栖间主题-夜白.zip'
+   const pack=await packFromZip(await (await oldFetch('/theme-packs/dist/'+file)).arrayBuffer())
+   upsertThemePack(pack);setActivePack(pack.id)
+ }
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-bottom [data-destination=phone]'),'小手机入口未出现')).click()
+ ;(await until(()=>q('[data-space-tab=public]'),'没有公共空间')).click()
+ ;(await until(()=>q('.phone-launcher-dock [aria-label="记忆回廊"]'),'没有记忆回廊入口')).click()
+ async function openSign(){const pin=await until(()=>q('.memory-road-sign[aria-current=location]'),'木牌未出现');const box=pin.querySelector('.memory-road-sign-hit').getBoundingClientRect();const hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);check(hit?.closest('.memory-road-sign')===pin,'木牌被挡住');hit.dispatchEvent(new MouseEvent('click',{bubbles:true}));await until(()=>q('.memory-trip-note-dialog[open]'),'日记本未打开')}
+ async function closeNote(){q('button[aria-label=关闭当天回忆]').click();await until(()=>!q('.memory-trip-note-dialog'),'日记本未关闭')}
+ const selected=()=>q('.memory-road-sign[aria-current=location]')
+ await until(()=>selected()?.textContent.includes('2条回忆'),'真实日期与记忆数量没有进入路牌')
+ check(q('.memory-corridor-stage').dataset.season==='winter'&&!q('.memory-corridor-stage').dataset.night&&q('.memory-road-art')&&!q('.memory-scene-plush'),'白天或季节不正确、或主题错误替换公路')
+ await wait(750)
+ const start=q('.memory-road-car').style.transform
+ await openSign()
+ check(q('.memory-trip-note').textContent.includes('第一次看见紫色小车')&&q('.memory-trip-pages')?.textContent.includes('1 / 2'),'同日多条未分成一站')
+ q('button[aria-label="下一条记忆"]').click()
+ await until(()=>q('.memory-trip-note')?.textContent.includes('同一天去看了一场日落'),'同日原记忆没有翻页')
+ await wait(750)
+ check(q('.memory-road-car').style.transform===start,'同日翻页移动了小车')
+ q('button[aria-label="下一站"]').click()
+ await until(()=>q('.memory-trip-note')?.textContent.includes('最喜欢的歌')&&q('.memory-road-car').style.transform!==start,'车和真实记忆未同步前进')
+ check(q('button[aria-label="下一站"]').disabled&&!q('button[aria-label="上一站"]').disabled,'末站未禁用')
+ q('.memory-trip-text').click()
+ await until(()=>q('dialog.phone-memory-record[open]')?.textContent.includes('这是原话 dec2'),'原文卡没有打开')
+ q('button[aria-label="关闭记忆卡片"]').click();await until(()=>!q('dialog.phone-memory-record[open]'),'详情没关闭')
+ await closeNote()
+ await month('2026年3月','spring');await openSign();check(q('.memory-trip-note').textContent.includes('新芽'),'三月内容错误')
+ check(q('button[aria-label="上一站"]').disabled,'首站状态不正确');await closeNote()
+ await openDate();q('button[aria-label="上个月"]').click();await until(()=>q('.memory-corridor-stage').dataset.month==='1','切上月失效')
+ q('button[aria-label="下个月"]').click();await until(()=>q('.memory-corridor-stage').dataset.month==='3','切下月失效');q('button[aria-label=关闭日期]').click();await until(()=>!q('.memory-trip-date-dialog'),'日期面板没关闭')
+ await month('2026年7月','summer');await openSign();check(q('.memory-trip-note').textContent.includes('湖边'),'七月内容错误');await closeNote()
+ await month('2026年10月','autumn')
+ fixed=new RealDate(2026,11,30,20).getTime()
+ document.dispatchEvent(new Event('visibilitychange'))
+ await until(()=>q('.memory-corridor-stage').dataset.night==='true','回前台没有自动切夜景')
+ check(q('.memory-trip-weather').textContent.includes('夜色'),'夜景标识缺失')
+ await month('2026年1月','winter')
+ q('button[aria-label="搜索记忆"]').click()
+ const field=await until(()=>q('input[aria-label="搜索记忆"]'),'搜索框未出现')
+ const search=value=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('input',{bubbles:true}))}
+ search('其他助手');await until(()=>q('.memory-corridor-empty')?.textContent.includes('没有找到'),'串助手记忆')
+ check(!q('.memory-road-sign'),'空状态还留有路牌')
+ search('新芽');await until(()=>selected()?.textContent.includes('3月8日'),'搜索没有找到真实记忆')
+ q('button[aria-label="清空搜索"]').click()
+ await until(()=>!field.value,'清空搜索失败')
+ q('button[aria-label="搜索记忆"]').click()
+ await until(()=>q('button[aria-label=选择日期]'),'日期选择没有恢复')
+ await month('2026年3月','spring')
+ const bounds=q('.memory-corridor').getBoundingClientRect();
+ check(getComputedStyle(q('.qj-topbar')).backgroundColor==='rgba(0, 0, 0, 0)','顶栏不是透明')
+ // Real role switching stays owned by AppTopBar; no second model or data path.
+ q('.qj-topbar button[aria-label="切换助手"]').click()
+ await until(()=>selected()?.textContent.includes('12月15日'),'助手切换未接通');await openSign();check(q('.memory-trip-note').textContent.includes('其他助手私有记忆'),'另一助手站点串台');await closeNote()
+ q('.qj-topbar button[aria-label="切换助手"]').click()
+ await until(()=>selected()?.textContent.includes('12月2日'),'切回助手失败')
+ await month('2026年3月','spring')
+ const shell=q('.qj-preview').getBoundingClientRect(),bar=q('.memory-trip-toolbar').getBoundingClientRect(),art=q('.memory-road-art').getBoundingClientRect()
+ check(Math.abs(art.top-shell.top)<=2&&Math.abs(art.bottom-shell.bottom)<=2,'场景不是全屏独立背景')
+ check(bar.bottom<=shell.bottom-10,'底栏安全间距不足');check(Array.from(q('.memory-trip-toolbar').children).every(el=>parseFloat(getComputedStyle(el).borderTopLeftRadius)>20),'底部没有统一胶囊形态')
+check(bounds.left>=0&&bounds.right<=innerWidth+1,'横向溢出')
+ if(new URLSearchParams(location.search).has('preview')){const p=new URLSearchParams(location.search);const target=p.get('month')||'3';await month('2026年'+target+'月',target==='1'||target==='12'?'winter':target==='7'?'summer':target==='10'?'autumn':'spring');fixed=new RealDate(2026,11,30,p.has('night')?20:14).getTime();document.dispatchEvent(new Event('visibilitychange'));await wait(700)}
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

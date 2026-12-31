@@ -30,11 +30,14 @@ test('7天冻结只在空闲迁移执行、双代同源保留原文、后续滚�
  assert.equal((await store.readFrozen('previous','a','conversation',{messageId:'old20',count:40})).rows[20].id,'old20')
  const result=await store.candidates('previous',{owners:['a'],terms:historyQueryTokens('48291')})
  assert.equal(result.length,1);assert.ok(result[0].messages.some(m=>m.id==='old20'));assert.ok(!result[0].messages.some(m=>m.id==='secret'))
+ const before=store.coldVersion('previous',['a'])
  const third=await store.write('current',row(3,[...hot,msg('latest',now+1)]),'previous',second)
  assert.equal(third.conversations.a[0].messages.length,3)
+ assert.deepEqual(store.coldVersion('current',['a']),before,'ordinary dual-slot append keeps cold logical revision')
  const fourth=await store.write('previous',row(4,[...third.conversations.a[0].messages]),'current',third,{freeze:true,now:now+1})
  assert.deepEqual(fourth.conversations.a[0].messages.map(m=>m.id),['new','latest'])
  const nextManifest=store.manifest('previous')
+ assert.notDeepEqual(store.coldVersion('previous',['a']),before,'new cold segment invalidates verified query rows')
  assert.deepEqual(nextManifest.streams[0].refs.filter(r=>r.cold).slice(0,3).map(r=>r.segment),manifest.streams[0].refs.filter(r=>r.cold).map(r=>r.segment))
  assert.deepEqual((await store.complete('previous')).conversations.a[0].messages.map(m=>m.id),[...cold,...hot,msg('latest',now+1)].map(m=>m.id))
  // On process restart both manifests describe their shared immutable
@@ -64,6 +67,7 @@ test('7天冻结只在空闲迁移执行、双代同源保留原文、后续滚�
  await reopened.write('current',row(6,[msg('only',now)]),'previous',fourth,{complete:true})
  const current=await reopened.decode('current',await reopened.raw('current'))
  assert.deepEqual(current.conversations.a[0].messages,[msg('only',now)])
+ assert.deepEqual(reopened.coldVersion('current',['a']),[],'full replacement invalidates removed cold evidence')
  // Previous independent generation remains recoverable, or corruption is
  // reported as failure; never promote a heat-only slice as a complete backup.
  const ref=nextManifest.streams[0].refs[0]

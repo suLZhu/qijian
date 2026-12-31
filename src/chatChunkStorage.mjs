@@ -115,27 +115,45 @@ async function getRaw(db,key){
     tx.onabort=()=>reject(tx.error||Error('聊天数据库读取失败'))
   })
 }
+// Reuse one readonly IndexedDB transaction per bounded batch instead of one
+// transaction (and scheduler wake-up) for every 64 original messages.
+// Integrity checks stay per segment; the ordered result is only returned
+// after all requests in that transaction succeed.
+function readValidatedBatch(db,batch,errorMessage){
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('snapshots','readonly'),table=tx.objectStore('snapshots'),values=[]
+    let failure
+    for(const [i,ref] of batch.entries()){
+      const req=table.get(ref.key)
+      req.onsuccess=()=>{
+        const value=req.result
+        if(!validChunk(value,ref))failure ||= Error(errorMessage)
+        else values[i]=value.messages
+      }
+    }
+    tx.oncomplete=()=>failure?reject(failure):resolve(values)
+    tx.onabort=()=>reject(tx.error||Error('聊天分片读取失败'))
+  })
+}
+function* readBatches(refs){
+  let batch=[],chars=0
+  for(const ref of refs){
+    // The checksum carries the original JSON length. Large attachment rows
+    // must not inflate a single main-thread validation task.
+    const size=Number(String(ref.sum||'').split(':')[1])||0
+    if(batch.length&&(batch.length>=16||chars+size>512000)){
+      yield batch;batch=[];chars=0
+    }
+    batch.push(ref);chars+=size
+  }
+  if(batch.length)yield batch
+}
 async function readChunkManifest(db,slot,row,{hotOnly=false}={}){
   if(!slotManifestShape(row,slot))throw Error('聊天分片目录损坏')
   const refs=refsOf(row).filter(ref=>!hotOnly||!ref.cold),chunks=new Map()
-  // Bound each clone batch; release the event loop between batches.
-  for(let i=0;i<refs.length;i+=16){
-    const batch=refs.slice(i,i+16)
-    await new Promise((resolve,reject)=>{
-      const tx=db.transaction('snapshots','readonly'),table=tx.objectStore('snapshots')
-      let failure
-      for(const ref of batch){
-        const req=table.get(ref.key)
-        req.onsuccess=()=>{
-          const value=req.result
-          if(!validChunk(value,ref))
-            failure ||= Error('聊天分片缺失或损坏')
-          else chunks.set(ref.key,value.messages)
-        }
-      }
-      tx.oncomplete=()=>failure?reject(failure):resolve()
-      tx.onabort=()=>reject(tx.error||Error('聊天分片读取失败'))
-    })
+  for(const batch of readBatches(refs)){
+    const values=await readValidatedBatch(db,batch,'聊天分片缺失或损坏')
+    for(let i=0;i<batch.length;i++)chunks.set(batch[i].key,values[i])
   }
   if(groupSlot(slot)){
     const s=row.streams[0],messages=s.refs.filter(ref=>!hotOnly||!ref.cold).flatMap(ref=>chunks.get(ref.key))
@@ -204,7 +222,7 @@ export function createChatChunkStorage(openDb){
     for(const s of m.streams){
       if(owners&&!owners.includes(s.owner))continue
       const sessionId=groupSlot(slot)?s.id:JSON.parse(s.id)[0]
-      const rows=[]
+      const rows=[],matches=[]
       for(const ref of s.refs){
         if(!ref.cold)continue
         signal?.throwIfAborted()
@@ -214,14 +232,34 @@ export function createChatChunkStorage(openDb){
         const asset=assetId&&(!ref.assetIds||ref.assetIds.includes(assetId))
         const keyword=(!range||dateHit)&&((rangeOnly||!terms.length)&&dateHit||terms.length&&bloomMayMatch(ref,terms))
         if(!all&&!anchored&&!literal&&!asset&&!keyword)continue
-        const value=await getRaw(db,ref.key)
-        if(!validChunk(value,ref))throw Error('冻结聊天包缺失或损坏')
-        rows.push(...value.messages)
-        await yieldToMain()
+        matches.push(ref)
+      }
+      for(const batch of readBatches(matches)){
+        signal?.throwIfAborted()
+        const values=await readValidatedBatch(db,batch,'冻结聊天包缺失或损坏')
+        signal?.throwIfAborted()
+        for(const messages of values)rows.push(...messages)
+        // IndexedDB transaction completion already yields the event loop;
+        // an additional timer for each segment dominates large recall time.
       }
       if(rows.length)result.push({owner:s.owner,meta:s.meta,id:sessionId,messages:rows})
     }
     return result
+  }
+  // Query-scoped reuse is allowed only when the logical, ordered frozen
+  // directory is identical. A rotation changes physical keys; segment
+  // revisions/checksums and all search-relevant metadata remain authoritative.
+  // Do not include updatedAt (ordinary hot appends), nor outer group generation.
+  function coldVersion(slot,owners){
+    const m=manifest(slot)
+    if(!isArchive(m))return []
+    return m.streams.filter(s=>!owners||owners.includes(s.owner)).flatMap(s=>{
+      const refs=s.refs.filter(r=>r.cold)
+      if(!refs.length)return []
+      const {updatedAt,...meta}=s.meta
+      if(groupSlot(slot)){delete meta.generation;delete meta.version}
+      return [{owner:s.owner,id:s.id,meta,refs:refs.map(r=>[r.segment,r.rev,r.sum,r.indexSum,r.count])}]
+    })
   }
   function coldCount(slot,owner,id){return stream(slot,owner,id)?.refs.filter(r=>r.cold).reduce((n,r)=>n+r.count,0)||0}
   function hasFrozenId(slot,owner,id,messageId){return !!stream(slot,owner,id)?.refs.some(r=>r.cold&&r.ids.includes(messageId))}
@@ -404,5 +442,5 @@ export function createChatChunkStorage(openDb){
     })
     slots.delete(slot)
   }
-  return {raw,decode,write,remove,reset,invalidate,invalidateHot,complete,manifest,readFrozen,candidates,coldCount,hasFrozenId,hasFrozenReceipt,hasFrozenPrivateSource}
+  return {raw,decode,write,remove,reset,invalidate,invalidateHot,complete,manifest,readFrozen,candidates,coldVersion,coldCount,hasFrozenId,hasFrozenReceipt,hasFrozenPrivateSource}
 }

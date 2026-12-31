@@ -11,7 +11,7 @@ export type PendingItem = {
   assistantId: string
   conversationId: string
   text: string
-  attachments: Array<{ name?: string; type?: string; size?: number; dataUrl?: string; textContent?: string; preview?: string; assetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: unknown }>
+  attachments: Array<{ name?: string; type?: string; size?: number; dataUrl?: string; textContent?: string; preview?: string; assetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: unknown; audioObservation?: string; audioAnalysisFailure?: true }>
   quote?: ChatQuote
   status: PendingStatus
   bubbleId: string

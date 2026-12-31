@@ -79,29 +79,13 @@ body.qj-base .qj-preview[data-settings-surface=index][data-default-flower]:not([
     var(--skin-settings-card);
 }
 
-body.qj-base .qj-preview[data-settings-surface=index][data-home-scene-theme=night-white] {
-  --skin-settings-ink:#fff; --skin-settings-edge:#ffffff30;
-  --skin-settings-paper:radial-gradient(circle,#ffffff22 .65px,transparent 1.2px) 0 0/5px 5px,#050506;
-  --skin-settings-mast:url('./assets/settings-grid/night-top.svg');
-  --skin-settings-foot:url('./assets/settings-grid/night-foot.svg');
-  --skin-settings-axis:linear-gradient(92deg,transparent 49.5%,#fff9 49.8% 50.1%,transparent 50.4%) 0 8%/100% 32% no-repeat,
-    linear-gradient(88deg,transparent 49.5%,#fff8 49.8% 50.1%,transparent 50.4%) 0 55%/100% 22% no-repeat,
-    linear-gradient(93deg,transparent 49.5%,#fff7 49.8% 50.1%,transparent 50.4%) 0 98%/100% 23% no-repeat;
-  --skin-settings-press:#ffffff25;
-}
+
 /* Angled comic panels are paint, not cut-out button boxes. */
-body.qj-base .qj-preview[data-settings-surface=index][data-home-scene-theme=night-white] .qj-settings-cell {
-  --skin-settings-card:url('./assets/settings-grid/night-panel.svg') center/100% 100% no-repeat;
-  --skin-settings-card-inset:2px 3px 2px 2px;
-}
-body.qj-base .qj-preview[data-settings-surface=index][data-home-scene-theme=night-white] .qj-settings-cell:nth-child(even) {--skin-settings-tilt:scaleX(-1)}
-body.qj-base .qj-preview[data-settings-surface=index][data-home-scene-theme=night-white] .qj-settings-cell:nth-child(4n+4) {--skin-settings-card-inset:4px 2px 0 4px}
-body.qj-base .qj-preview[data-settings-surface=index][data-home-scene-theme=night-white] .qj-settings-cell:is(:nth-child(1),:nth-child(5)) {
-  color:#050506; --skin-settings-card:#fff;
-  --skin-settings-card-inset:4px 4px 3px;
-  --skin-settings-clip:polygon(0 4%,100% 0,98% 99%,1% 96%);
-}
-body.qj-base .qj-preview[data-settings-surface=index][data-home-scene-theme=night-white] .qj-settings-cell:is(:nth-child(1),:nth-child(5)) .ui-icon-image {filter:brightness(0)}
-body.qj-base .qj-preview[data-settings-surface=index][data-home-scene-theme=night-white] .qj-settings-cell:active::before {box-shadow:inset 0 0 0 2px currentColor}
+
+
+
+
+
+
 @media (max-width:350px) {
   body.qj-base .qj-preview[data-settings-surface=index]:is([data-default-flower]:not([data-scrapbook],[data-radio],[data-gingerbread],[data-home-scene-theme]),[data-home-scene-theme=night-white],[data-scrapbook],[data-home-scene-theme=pig-claw],[data-radio]) .qj-settings-cell {padding-inline:8px;gap:5px}}

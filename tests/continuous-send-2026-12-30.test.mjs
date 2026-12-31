@@ -273,3 +273,12 @@ test('复扫P1：撤回等待确认后pending续触发、running守卫、群聊�
   assert.match(circle,/正在被接住的排队气泡不可删/)
   assert.match(circle,/__qijianCircleQueued=jobs\.some\(job=>job\.status==='needs_review'\)\s*\n?\s*\?0:/,'等待确认不堵自主')
 })
+
+test('原音元数据随队列保存，已落库音频不复制原始字节',()=>{
+  const storage=store()
+  const item=makePending('音频',[{name:'voice.wav',type:'audio/wav',assetId:'audio-id',dataUrl:'data:audio/wav;base64,abc',audioObservation:'独立观察',audioAnalysisFailure:true}],{...A,id:'audio'})
+  savePendingSends(storage,setPending({},item))
+  const a=pendingQueue(loadPendingSends(storage),A.assistantId,A.conversationId)[0].attachments[0]
+  assert.equal(a.assetId,'audio-id');assert.equal(a.dataUrl,undefined)
+  assert.equal(a.audioObservation,'独立观察');assert.equal(a.audioAnalysisFailure,true)
+})

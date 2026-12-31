@@ -27,3 +27,13 @@ export function groupCorridorMemories(records,query=''){
     records:rows.sort((a,b)=>b.at-a.at).map(row=>row.record),
   }))
 }
+
+// The scene follows the month being visited, while lighting follows the local
+// clock, not the date on the memory. Unknown dates use the current month.
+export function corridorSceneFor(key,now=new Date()){
+  const match=/^\d{4}-(0[1-9]|1[0-2])$/.exec(String(key||''))
+  const month=match?Number(match[1]):now.getMonth()+1
+  const seasons=['winter','winter','spring','spring','spring','summer','summer','summer','autumn','autumn','autumn','winter']
+  const hour=now.getHours()
+  return {month,season:seasons[month-1],night:hour>=18||hour<6}
+}

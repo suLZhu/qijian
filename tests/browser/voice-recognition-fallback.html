@@ -4,6 +4,7 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
+import {currentLargeChats} from '/src/largeChatStore.mjs'
 const q=s=>document.querySelector(s),A='assistant-yanweixi',B='assistant-yanshuo'
 const root=createRoot(q('#app'))
 const oldFetch=window.fetch
@@ -28,10 +29,10 @@ function draft(text){
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,text)
   input.dispatchEvent(new Event('input',{bubbles:true}))
 }
-function stored(){return JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')[B]?.find(c=>c.id==='voice-b')?.messages||[]}
+function stored(){return (currentLargeChats()?.conversations||JSON.parse(localStorage.getItem('ai-home.conversations')||'{}'))[B]?.find(c=>c.id==='voice-b')?.messages||[]}
 try{
  const now=new Date().toISOString()
- const vendor={id:'fixture',name:'语音测试台',endpoint,apiProtocol:'openai',keys:[{id:'fixture-key',value:'test-only'}],models:[{id:'fixture-model',selected:true}]}
+ const vendor={id:'fixture',name:'语音测试台',endpoint,apiProtocol:'openai',keys:[{id:'fixture-key',value:'test-only'}],models:[{id:'fixture-model',selected:true},{id:'mock-hearing',selected:true}]}
  for(const [key,value] of Object.entries({
    assistants:[{id:A,name:'甲',createdAt:now},{id:B,name:'乙',createdAt:now}],
    conversations:{[A]:[{id:'voice-a',title:'甲自己的聊天',messages:[],updatedAt:now}],[B]:[{id:'voice-b',title:'乙自己的聊天',messages:[],updatedAt:now}]},
@@ -109,7 +110,7 @@ try{
  q('.qj-voice-settings-link').click()
  await until(()=>q('.hearing-settings'),'设置快捷入口未直达听觉')
  assert(q('.qj-settings-switch-assistant')?.textContent.includes('乙'),'跳转时切错了助手')
- assert(!JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')[A]?.[0]?.messages?.length,'写进了另一助手的窗口')
+ assert(!(currentLargeChats()?.conversations||JSON.parse(localStorage.getItem('ai-home.conversations')||'{}'))[A]?.[0]?.messages?.length,'写进了另一助手的窗口')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{window.fetch=oldFetch;root.unmount()}

@@ -24,14 +24,10 @@
   padding:0;border:0;background-color:var(--transparent);box-shadow:none;touch-action:none;
   color:var(--home-muted,var(--text-secondary));
 }
-/* Use the same peony relief as the paper skin, framed down to one blossom. */
+/* Draw a full blossom at icon scale; do not crop/filter a large relief. */
 .qj-shade-flower{
-  display:block;inline-size:calc(var(--space-6) + var(--space-2));aspect-ratio:1;
-  border-radius:var(--radius-pill);pointer-events:none;
-  background:var(--home-quick-art,var(--qj-quick-flower-art,url("./assets/flower-notes/relief-peony.webp"))) 79% 70% / 173% auto no-repeat;
-  -webkit-mask-image:radial-gradient(ellipse at 52% 49%,black 46%,transparent 73%);
-  mask-image:radial-gradient(ellipse at 52% 49%,black 46%,transparent 73%);
-  filter:var(--qj-quick-flower-filter,contrast(1.17));
+  display:block;inline-size:27px;aspect-ratio:1;pointer-events:none;
+  background:var(--home-quick-art,var(--qj-quick-flower-art,url("./assets/flower-notes/quick-blossom.svg"))) center/contain no-repeat;
 }
 .qj-shade-close>.qj-shade-flower{opacity:.8}
 .qj-quick-surface button:is(.qj-shade-trigger,.qj-shade-close){

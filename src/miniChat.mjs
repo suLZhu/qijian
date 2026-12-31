@@ -1,6 +1,13 @@
+import {AVATAR_MAX_DATAURL_CHARS} from './avatarImage.mjs'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
 import {cleanupMessageText} from './messageCleanup.mjs'
 import {chatStickerSource,groupStickerParts} from './chatStickerDisplay.mjs'
+
+// Local raster only: never start arbitrary remote requests from a title avatar.
+export function miniChatAvatar(value){
+  return typeof value==='string'&&value.length<=AVATAR_MAX_DATAURL_CHARS&&
+    /^data:image\/(?:png|jpeg|webp|gif);base64,[\w+/]+={0,2}$/i.test(value)?value:''
+}
 
 // A bounded visual projection, not a chat export. Ordinary photos, files,
 // protected messages and tool metadata never cross the desktop overlay bridge.

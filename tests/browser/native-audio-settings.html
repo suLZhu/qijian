@@ -1,0 +1,62 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body class="base-ui"><div class="qj-page qj-settings-page"><div class="tool-panel" id="app"></div></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {HearingSettings} from '/src/HearingSettings.tsx'
+import {DEFAULT_THEME,themeStyle} from '/src/theme.ts'
+import '/src/index.css'
+import '/src/App.css'
+import '/src/base-ui.css'
+import '/src/SettingsForm.css'
+import '/src/MediaSpeechSettings.css'
+import {encodePcmWave} from '/src/hearingProtocol.mjs'
+const q=s=>document.querySelector(s),root=createRoot(q('#app')),oldFetch=window.fetch
+const old={vendor:'asr',model:'fixture-asr',path:'audio/transcriptions',mode:'transcribe',trigger:'保留'}
+const asr={id:'asr',name:'转写线路',endpoint:location.origin+'/asr/v1',keys:[{id:'k',value:'fake-asr'}],models:[{id:'fixture-asr',name:'ASR',selected:true}]}
+const hear={id:'hear',name:'原音线路',endpoint:location.origin+'/hear/v1beta',apiProtocol:'gemini',keys:[{id:'k',value:'fake-hear'}],models:[{id:'fixture-hear',name:'原音模型',selected:true}]}
+const disabled={...hear,id:'hidden',name:'隐藏的线路',hidden:true}
+const wave=encodePcmWave({length:16,sampleRate:16000,numberOfChannels:1,getChannelData:()=>new Float32Array(16)})
+const requests=[]
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(fn,msg){for(let i=0;i<180;i++){const v=fn();if(v)return v;await wait(20)}throw Error(msg)}
+function check(v,msg){if(!v)throw Error(msg)}
+try{
+ for(const [key,value] of Object.entries(themeStyle(DEFAULT_THEME)))document.documentElement.style.setProperty(key,value)
+ localStorage.setItem('ai-home.hearing.test',JSON.stringify(old))
+ localStorage.setItem('ai-home.hearing.other',JSON.stringify({vendor:'other',model:'other'}))
+ Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:async()=>({getTracks:()=>[{stop(){}}]})}})
+ window.MediaRecorder=class {
+  state='inactive';mimeType='audio/wav'
+  start(){this.state='recording'}
+  stop(){this.state='inactive';this.ondataavailable?.({data:new Blob([wave],{type:this.mimeType})});this.onstop?.()}
+ }
+ window.fetch=async(url,init)=>{
+  if(!String(url).startsWith(hear.endpoint))return oldFetch(url,init)
+  const body=JSON.parse(init.body);requests.push(body)
+  check(body.contents[0].parts[1].inlineData.data===btoa(String.fromCharCode(...wave)),'试测没有原始音频')
+  return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'音频理解夹具结果'}]}}]})
+ }
+ root.render(React.createElement(HearingSettings,{vendors:[asr,hear,disabled],person:'test'}))
+ const checkbox=await until(()=>q('.hearing-settings input[type=checkbox]'),'没有明确原音开关')
+ check(!checkbox.checked&&!q('[aria-label="音频理解供应商"]'),'旧配置自动开启原音')
+ checkbox.click()
+ ;(await until(()=>q('button[aria-label="音频理解供应商"]'),'没有供应商选择')).click()
+ const option=await until(()=>[...document.querySelectorAll('[role=option]')].find(x=>x.textContent.includes('原音线路')),'没有原音供应商')
+ check(![...document.querySelectorAll('[role=option]')].some(x=>x.textContent.includes('隐藏的线路')),'隐藏供应商可选')
+ option.click()
+ ;(await until(()=>q('button[aria-label="音频理解模型预设"]'),'没有模型预设')).click()
+ ;(await until(()=>[...document.querySelectorAll('[role=option]')].find(x=>x.textContent.includes('原音模型')),'没有原音模型')).click()
+ await until(()=>q('input[aria-label="音频理解模型"]')?.value==='fixture-hear','未选模型')
+ const button=await until(()=>q('.hearing-hold-to-test:not(:disabled)'),'原音试测不可用')
+ button.click()
+ await until(()=>button.textContent.includes('录音中'),'试测录音未开始')
+ button.click()
+ await until(()=>requests.length===1&&document.body.textContent.includes('音频理解夹具结果'),'原音试测没有结果')
+ q('button[type=submit]').click()
+ await until(()=>JSON.parse(localStorage.getItem('ai-home.hearing.test')).audioAnalysis?.enabled,'配置未保存')
+ const saved=JSON.parse(localStorage.getItem('ai-home.hearing.test'))
+ check(saved.vendor===old.vendor&&saved.model===old.model&&saved.trigger===old.trigger&&saved.audioAnalysis.model==='fixture-hear','原音设置覆盖 ASR 或老配置')
+ check(JSON.parse(localStorage.getItem('ai-home.hearing.other')).vendor==='other','原音设置污染别的助手')
+ check(document.documentElement.scrollWidth<=innerWidth+1,'窄屏设置横向溢出')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}finally{window.fetch=oldFetch;root.unmount()}
+</script></body></html>

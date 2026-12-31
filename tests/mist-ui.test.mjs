@@ -78,7 +78,7 @@ test('默认不再套像素黑白硬边皮肤，Mist 是开箱基础主题', () 
   const app = read('src/App.tsx')
   assert.doesNotMatch(app, /beautifyPack|pixel\.css/)
   // 225：App 只在真 idle 且无交互时逐包预载内置包（夜白），不默认套任何皮肤
-  assert.match(app, /waitForQuietIdle[\s\S]{0,300}BUILTIN_THEME_PACKS|BUILTIN_THEME_PACKS[\s\S]{0,300}waitForQuietIdle/)
+  assert.doesNotMatch(app, /BUILTIN_THEME_PACKS|warmThemePackAssets/)
   assert.match(read('src/ThemeSettings.tsx'), /loadThemePacks/ )
   assert.match(read('src/AppLayoutBase.css'), /\.qj-send\{/)
 })

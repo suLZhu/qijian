@@ -1,6 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><script type="module">
 import '/src/index.css'
 import React from 'react'
+import {packFromZip,upsertThemePack} from '/src/themePack.mjs'
 import App from '/src/App.tsx'
 import {openGroup} from './openSettings.js'
 import {circleGroupKey} from '/src/circleHistory.mjs'
@@ -32,7 +33,7 @@ const at=new Date().toISOString(), a='assistant-yanweixi',b='assistant-yanshuo',
 const seed={'ai-home.assistants':[{id:a,name:'晏未晞'},{id:b,name:'言朔'}],
 'ai-home.conversations':{[a]:[{id:cid,title:'组件外框预览',updatedAt:at,messages:[{id:'question',role:'user',content:'做一个可以互动的小组件给我看看。',at},{id:'card',role:'assistant',content:ordinary,at}]}],[b]:[{id:'other',title:'另一个会话',messages:[]}]},'ai-home.activeConversationIds':{[a]:cid,[b]:'other'}}
 for(const [key,value] of Object.entries(seed))localStorage.setItem(key,JSON.stringify(value))
-if(new URL(location.href).searchParams.get('theme')==='night')localStorage.setItem('ai-home.themePackActive','qijian-night-white')
+if(new URL(location.href).searchParams.get('theme')==='night'){const pack=await packFromZip(await (await fetch('/theme-packs/dist/栖间主题-夜白.zip')).arrayBuffer());upsertThemePack(pack);localStorage.setItem('ai-home.themePackActive',pack.id)}
 else localStorage.removeItem('ai-home.themePackActive')
 const group=new URL(location.href).searchParams.get('surface')==='group'
 if(group)localStorage.setItem('ai-home.companionCircle.chat.v1.'+circleGroupKey(seed['ai-home.assistants']),JSON.stringify([{id:'group-card',at,authorId:a,authorName:'晏未晞',text:ordinary}]))

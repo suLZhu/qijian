@@ -9,6 +9,7 @@ import {currentLargeChats} from '/src/largeChatStore.mjs'
 import {saveChatDisplay} from '/src/chatDisplayPrefs.mjs'
 import {restoreToolCalls,reportToolCallStart,reportToolCallEnd} from '/src/toolCalls.ts'
 import {loadDiagLogs} from '/src/requestDiag.mjs'
+import {MEMORY_TOOLS} from '/src/memoryCore.mjs'
 const q=s=>document.querySelector(s), A='assistant-yanweixi',B='assistant-yanshuo',active='mcp-chat'
 const root=createRoot(q('#app')),oldFetch=window.fetch
 const mode=new URLSearchParams(location.search).get('protocol')||'direct'
@@ -78,7 +79,7 @@ try{
  check((await bind(A,[one,slow])).ok&&(await bind(B,[peer])).ok,'无法保存测试绑定')
  const timestamp=new Date().toISOString()
  const direct={id:'mcp',name:'测试',endpoint,apiProtocol:'openai',keys:[{id:'key',value:'test-local-only'}],models:[{id:'mock-chat',selected:true}]}
- const nodes=['first','second'].map(id=>({id,name:'测试 '+id,endpoint:providerBase+'/'+id+'/v1',apiProtocol:'openai',keys:[{id:id+'-key',value:'test-'+id}]}))
+ const nodes=['first','second'].map(id=>({id,name:'测试 '+id,endpoint:providerBase+'/'+id+'/v1',apiProtocol:'openai',keys:[{id:id+'-key',value:'test-'+id}],models:[{id:'physical-'+id,selected:true}]}))
  const aggregateSeed=mode==='aggregate'?{routeState:{routes:[],active:{[A]:'logical'},fixed:{},aggregate:{[A]:'group'},aggregates:[
   {id:'group',name:'测试聚合',logicalIds:['logical'],cooldownMs:180000,nodes:nodes.map(node=>({id:node.id,vendorId:node.id,keyId:node.keys[0].id,models:{logical:'physical-'+node.id}}))}
  ]}}:{}
@@ -115,7 +116,8 @@ try{
  check(!JSON.stringify(normal.body).includes('fake-secret'),'凭据不应进入模型请求')
  const beforePrivate=probes.length
  const privateTurn=await send('我想和你聊聊亲密话题，也想回忆栖间。')
- check(tools(privateTurn.body).length===0&&probes.length===beforePrivate,'私密请求泄漏 MCP 或其他外部工具')
+ check(tools(privateTurn.body).every(name=>MEMORY_TOOLS.some(m=>m.name===name))&&probes.length===beforePrivate,'私密请求泄漏 MCP 或其他外部工具: '+tools(privateTurn.body).join(','))
+ check(saved().find(row=>row.content==='我想和你聊聊亲密话题，也想回忆栖间。')?.privacyLevel==='L3_intimate','连续发送气泡漏标私密，后续历史可能泄露')
  check(privateTurn.note.includes('本轮权限'),'私密请求无明确权限诊断')
  await bind(A,[one])
  saveChatDisplay({toolsEnabled:false,timeEnabled:false})
@@ -162,7 +164,7 @@ try{
  check(replyNode.querySelector('.qj-message-tool-trace'),'工具调用应默认显示，不再有开关')
  traceMode='regenerate'
  replyNode.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
- ;(await until(()=>q('[aria-label="重新生成"]'),'没有重新生成入口')).click()
+ ;(await until(()=>q('[aria-label="重生成"]'),'没有重新生成入口')).click()
  await until(()=>saved().at(-1)?.content==='已重新生成，这次没用工具。'&&!q('[aria-label="停止生成"]'),'重新生成未完成')
  check(!q('.qj-message-tool-trace')&&saved().at(-1)?.id===reply.id,'重发复用了上次工具记录，或新增了回复 trace='+!!q('.qj-message-tool-trace')+' id='+saved().at(-1)?.id+' want='+reply.id)
  if(mode==='direct'){

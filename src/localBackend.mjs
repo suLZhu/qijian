@@ -14,6 +14,9 @@ import { parseLatentHarvest, assessLatentExport, createCoreHistoryFilter } from 
 import { readCoreState, convergeLocalMemorySnapshot } from './memoryCoreStore.mjs'
 import {centralSet,centralAssertNoLeftover} from './centralWriteGate.mjs'
 import { normalizeMcpHeaders } from './mcpCredentials.mjs'
+import {deniedToolNames,isToolDenied} from './chatToolPolicy.mjs'
+import {TOOL_BRIDGE_NAMES} from './chatToolMountPlan.mjs'
+import {loadChatDisplay} from './chatDisplayPrefs.mjs'
 import { startLocalAgentRun, listLocalAgentRuns, getLocalAgentRun, cancelLocalAgentRun, subscribeLocalAgentEvents } from './localAgentRuns.mjs'
 import { createMcpConnectionPool } from './server/mcpConnectionPool.mjs'
 import { hashTextChunked } from './fingerprintHash.mjs'
@@ -1437,20 +1440,29 @@ export async function localHandle(path, init) {
         const b = await readBody(init)
         const person = String(b.person || '')
         if (!person) return json(400, { error: '必须指定人物身份' })
-        const catalog = readMcpCatalog()
-        const boundIds = readJSON(K.mcpBindings, {})[person] || []
-        const row = boundIds.includes(mcpMatch[1]) ? catalog.find(c => c.id === mcpMatch[1] && c.enabled !== false) : null
+        const poolId = mcpMatch[1]
+        // 服务绑定和启用状态始终从同一真实目录读取；模型不能指定其他助手的地址。
+        const readBoundService = () => {
+          const catalog = readMcpCatalog()
+          const boundIds = readJSON(K.mcpBindings, {})[person] || []
+          return boundIds.includes(poolId) ? catalog.find(c => c.id === poolId && c.enabled !== false && c.enabled !== 0) : null
+        }
+        const row = readBoundService()
         if (!row) return json(404, { error: '此 MCP 没有绑定到当前人物' })
         // Latent 已退役：generic tools/call fail-closed，只留一次性导入路。
         if (row.provider === 'latent')
           return json(403, { error: 'Latent 已退役，请到设置→记忆一次性导入后删除连接' })
-        const accessToken = row.token || ''
         // context 真用：场景由栖间注入（private/group），进请求头给服务
         // 区分，并覆盖工具参数里同名字段，模型不能冒充场景。
         const sceneContext = b.context === 'group' ? 'group' : 'private'
-        const accessHeaders = { ...normalizeMcpHeaders(row.headers), 'X-Qijian-Context': sceneContext, 'X-Qijian-Assistant': person }
-        const poolId = row.id
-        const tools = await mcpTools(row.url, accessToken, poolId, accessHeaders, init?.signal, row.provider)
+        const accessConfig = service => ({
+          url:service.url, token:service.token || '', provider:service.provider,
+          headers:{...normalizeMcpHeaders(service.headers), 'X-Qijian-Context':sceneContext, 'X-Qijian-Assistant':person}
+        })
+        const configVersion = config => JSON.stringify([config.url,config.token,config.headers,config.provider])
+        const config = accessConfig(row)
+        const version = configVersion(config)
+        const tools = await mcpTools(config.url,config.token,poolId,config.headers,init?.signal,config.provider)
         if (mcpMatch[2] === 'tools') {
           return json(200, { tools: tools.map((t) => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema })) })
         }
@@ -1478,12 +1490,32 @@ export async function localHandle(path, init) {
         if (toolSchema?.properties && Object.hasOwn(toolSchema.properties, 'context')) args.context = sceneContext
         delete args.poolId; delete args.ownerId
         if(verifyCurrent){const problem=verifyCurrent();if(problem)return json(400,{error:problem})}
-        // 发起写操作前最后一查 abort：已按停就不发起；已发出的请求
-        // 取消只能断开等待，外部服务可能已执行，不可撤（明示边界）。
-        if (init?.signal?.aborted) return json(499, { error: '已停止：MCP 工具调用未发起，写操作没有落到外部服务' })
-        const rawResult = await localMcpPool.use(poolId, JSON.stringify([row.url,accessToken,accessHeaders || {},row.provider]), {url:row.url,token:accessToken,headers:accessHeaders || {},provider:row.provider}, client => client.rpc('tools/call', {name, arguments: args}, init?.signal))
-        const result = rawResult
-        return json(200, { result })
+        // tools/list、revision 校验和连接池都可能异步等待。在真正发出
+        // tools/call 前重新读权威绑定/权限，而不是复用开始时的快照。
+        // 这里与前端共用权限键与总开关，且只拦尚未发出的调用。
+        const dispatchBlocked = () => {
+          // 已按停就不发起；已发出的请求取消只能断开等待，外部服务可能已执行。
+          if (init?.signal?.aborted) return json(499,{error:'已停止：MCP 工具调用未发起，写操作没有落到外部服务'})
+          const current = readBoundService()
+          if (!current) return json(404,{error:'此 MCP 没有绑定到当前人物或已停用，本轮未执行'})
+          if (configVersion(accessConfig(current)) !== version)
+            return json(409,{error:'MCP 连接配置已变，本轮未执行，请下轮重新查找'})
+          if (!loadChatDisplay().toolsEnabled) return json(403,{error:'工具总开关已关，未执行'})
+          let denied
+          try { denied = deniedToolNames(readToolPoliciesStrict().filter(policy=>policy.person===person)) }
+          catch (error) { return json(error.status||500,{error:error.message,code:error.code||''}) }
+          if (isToolDenied(denied,name,{id:poolId,name}) || (b.discovery===true&&TOOL_BRIDGE_NAMES.some(bridge=>denied.has(bridge))))
+            return json(403,{error:'工具权限策略禁止了这次调用，未执行'})
+          return null
+        }
+        const blocked = dispatchBlocked()
+        if (blocked) return blocked
+        return await localMcpPool.use(poolId,version,config,async client=>{
+          const blocked = dispatchBlocked()
+          if (blocked) return blocked
+          const result = await client.rpc('tools/call', {name, arguments: args}, init?.signal)
+          return json(200,{result})
+        })
       } catch (e) {
         if (init?.signal?.aborted) return json(499, { error: '已停止：MCP 调用已取消等待；若请求此前已发出，外部服务可能已执行，不可撤回，请到对应服务确认' })
         return json(502, { error: e.message || 'MCP 调用失败' })

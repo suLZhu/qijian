@@ -73,9 +73,9 @@ test('普通任务保留细线条，工作流风筝不改变 disclosure 行为�
   assert.match(css, /\.qj-chat-workflow:not\(\[open\]\) > \.qj-chat-workflow-text \{ display:none; \}/)
   assert.match(css, /\.qj-kite-thread \{[^}]*pointer-events:none/)
   assert.match(css, /\.qj-kite-tail \{[^}]*pointer-events:none/)
-  assert.ok(css.includes('night-white'))
+  assert.ok(!css.includes('night-white'))
   // 226：蜡笔/晴空/噗叽的风筝变体在各自主题包 CSS
-  for (const [pack, skin] of [['crayon', 'data-scrapbook'], ['radio', 'data-radio'], ['pig', 'pig-claw']])
+  for (const [pack, skin] of [['night', 'night-white'], ['crayon', 'data-scrapbook'], ['radio', 'data-radio'], ['pig', 'pig-claw']])
     assert.ok(readFileSync(new URL(`../theme-packs/${pack}/theme.css`, import.meta.url), 'utf8').includes(skin), pack)
   const tsx = readFileSync(new URL('../src/ChatTaskLine.tsx', import.meta.url), 'utf8')
   assert.match(tsx, /<details className=/)

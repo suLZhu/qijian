@@ -20,10 +20,10 @@ try{
  check(localStorage.getItem('ai-home.themePacks')===source,'自定义主题被覆盖')
  check(!q('html[data-gingerbread-theme]')&&!q('.qj-preview[data-gingerbread="true"]'),'姜饼屋外观仍生效')
  await openSettings()
- ;(await until(()=>q('[data-settings-entry="外观与主题"]'),'没有外观与聊天入口')).click()
- await until(()=>q('.qj-settings-page')?.textContent.includes('晴空电台'),'没有显示其他内置主题')
+ ;(await until(()=>Array.from(document.querySelectorAll('.qj-settings-cell span')).find(x=>x.textContent==='全局主题'),'没有全局主题入口')).click()
+ await until(()=>q('.theme-pack-builtin .theme-pack-main'),'没有显示花笺内置主题')
  const panel=q('.qj-settings-page').textContent
- check(panel.includes('我的蜡笔本')&&panel.includes('我的纸')&&!panel.includes('姜饼屋'),'主题列表不符合退役规则')
+ check(panel.includes('花笺')&&panel.includes('我的纸')&&!/姜饼屋|我的蜡笔本|晴空电台|夜白/.test(panel)&&q('.theme-pack-builtin .theme-pack-main').getAttribute('aria-pressed')==='true','主题列表不符合退役规则')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></html>

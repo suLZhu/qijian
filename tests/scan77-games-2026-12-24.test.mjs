@@ -87,11 +87,14 @@ test('P1-6 回忆/鱼册/旅行册分页渲染，不全量上 DOM',()=>{
   assert.match(src('TravelGame.tsx'),/postcards\.slice\(0,cardsShown\)/)
 })
 
-test('P1-7 三处 inline svg 改 IconImage 既有路径',()=>{
+test('P1-7 游戏装饰不再内联 SVG：游戏屋复用本地物件图，其他采用 IconImage',()=>{
   for(const file of ['GameHouse.tsx','TravelGame.tsx','SnacksGame.tsx']){
     assert.doesNotMatch(src(file),/<svg/,file)
-    assert.match(src(file),/from '\.\/icons'/,file)
   }
+  for(const file of ['TravelGame.tsx','SnacksGame.tsx'])assert.match(src(file),/from '\.\/icons'/,file)
+  const house=src('GameHouse.tsx')
+  assert.match(house,/import gameArt from '\.\/assets\/phone-objects\/game-house\.svg'/)
+  assert.match(house,/<img className="fish-house-art"[^>]*alt="" aria-hidden="true"\/>/)
 })
 
 test('P1-8 鱼塘聊天窗口改 ThemedFields，无原生 select 白框',()=>{

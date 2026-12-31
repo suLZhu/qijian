@@ -17,10 +17,8 @@ const nonIconArt={
     /<svg(?= className="dream-journal-mark" viewBox="0 0 150 100" fill="none" aria-hidden="true">)/,
     /<svg(?= className="radio-log-meter" viewBox="0 0 40 31" fill="none" aria-hidden="true">)/,
   ],
-  'MemoryCorridor.tsx': [
-    /<svg(?= className="memory-stairs-art" viewBox="0 0 324 305" aria-hidden="true">)/,
-    /(<div className="memory-stairs-traveler" style=\{pointStyle\(index-flight,steps\.length\)\} aria-hidden="true">\s*)<svg(?= viewBox="0 0 40 58">)/,
-  ],
+  // The whole road is scenic art; its interactive controls still use IconImage.
+  'MemoryRoadArt.tsx': [/<svg(?= ref=\{svg\} className="memory-road-art" viewBox="0 0 470 836" preserveAspectRatio="xMidYMid slice">)/],
 }
 for(const path of readdirSync('src',{recursive:true}).filter(p=>/\.(tsx?|css)$/.test(p))){
  const source=readFileSync('src/'+path,'utf8')

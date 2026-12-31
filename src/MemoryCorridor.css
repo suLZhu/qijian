@@ -1,100 +1,94 @@
-/* LXGW WenKai (霞鹜文楷, SIL OFL 1.1, license in assets/memory-scroll-kai-OFL.txt)
-   common-character subset for the handscroll. */
+/* Shared with CandyCabinet; LXGW WenKai subset, SIL OFL. */
 @font-face{font-family:"Qijian Scroll Kai";src:url('./assets/memory-scroll-kai.woff2') format('woff2');font-display:swap;font-weight:400}
-.memory-corridor{position:relative;margin-inline:auto;max-inline-size:29rem;padding-block-end:var(--space-3)}
-.memory-corridor-search{position:absolute;z-index:5;inset-block-start:2px;inset-inline-start:2px;display:flex;align-items:center;gap:2px}
-.memory-corridor .memory-corridor-search button{min-width:var(--ui-control-height);min-height:var(--ui-control-height);display:grid;place-items:center;background:transparent;border:0;box-shadow:none;color:#5d6a63}
-.memory-corridor-search[data-open]{inset-inline-end:2px;background:var(--skin-bg-overlay,#fff);border:1px solid var(--skin-line-color,#e3d7c4);border-radius:2px}
-.memory-corridor .memory-corridor-search input{flex:1;min-inline-size:0;min-height:var(--ui-control-height);margin:0;padding:0;border:0;background:transparent;color:#3d3830;font:inherit}
+/* Only the corridor fills the phone shell. The dream reader and all other
+   routes retain their original layout and chrome. The existing header owns
+   back and assistant switching, with no duplicate buttons or handlers. */
+body .qj-preview[data-theme-paper=memory]>.qj-main{position:absolute;inset:0;overflow:auto;padding:0;z-index:0}
+body .qj-preview[data-theme-paper=memory] .memory-scene-theme-scope,
+body .qj-preview[data-theme-paper=memory] .phone-memory-space,
+body .qj-preview[data-theme-paper=memory] [data-memory-scene=corridor]{height:100%;min-height:0;padding:0;background:none!important}
+body.base-ui .qj-preview[data-theme-paper=memory]>.qj-topbar,body .qj-preview[data-theme-paper=memory]>.qj-topbar{--qj-chrome-bg:transparent;position:relative;z-index:3;gap:3px;background:transparent!important;background-color:transparent!important;background-image:none!important;border:0!important;box-shadow:none!important;color:#594a3b;--text-primary:#594a3b;--qj-ink:#594a3b}
+body.base-ui .qj-preview[data-theme-paper=memory]:has(.memory-corridor[data-night])>.qj-topbar,body .qj-preview[data-theme-paper=memory]:has(.memory-corridor[data-night])>.qj-topbar{color:#fff4dc;--text-primary:#fff4dc;--qj-ink:#fff4dc}
+body .qj-preview[data-theme-paper=memory]>.qj-topbar .qj-top-title strong{font-family:"Qijian Scroll Kai",serif;font-size:19px;letter-spacing:.02em;color:inherit!important}
+body .qj-preview[data-theme-paper=memory]>.qj-topbar>:is(button.qj-icon,button.qj-switch-assistant){background:transparent!important;background-image:none!important;box-shadow:none!important;border:0!important;color:inherit!important;min-height:44px}
+body .qj-preview[data-theme-paper=memory]>.qj-topbar button.qj-switch-assistant{font-size:14px;font-weight:600}
+body .qj-preview[data-theme-paper=memory] :is(.qj-paper-header-print,.qj-paper-footer-print,.theme-decoration-top,.qj-deco-header,.qj-deco-bottom,.qj-deco-edge-left,.qj-deco-edge-right){display:none!important}
+.memory-corridor{--trip-ink:#594638;--trip-muted:#796958;--trip-paper:#fbf6eb;--trip-line:#a58d7040;position:relative;isolation:isolate;display:flex;flex-direction:column;box-sizing:border-box;min-height:100%;height:100%;width:100%;margin:0;padding:calc(max(var(--app-safe-top,0px),env(safe-area-inset-top,0px)) + var(--ui-row-height,44px) + var(--space-1,4px) + 6px) max(14px,env(safe-area-inset-right,0px)) calc(max(var(--app-safe-bottom,0px),env(safe-area-inset-bottom,0px)) + 12px) max(14px,env(safe-area-inset-left,0px));color:var(--trip-ink)}
+.memory-corridor-stage{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none;background:#c7d7bd;user-select:none}
+.memory-road-art{display:block;position:absolute;inset:0;width:100%;height:var(--trip-art-height,100%);pointer-events:none}
+.memory-road-car{transform-origin:0 0}
+.memory-corridor-stage::before{content:"";position:absolute;inset:0 0 auto;height:18%;z-index:1;background:linear-gradient(#fffcf1a0,transparent);pointer-events:none}
+.memory-corridor-stage[data-night]::before{background:linear-gradient(#1e304b95,transparent)}
+.memory-trip-weather{position:relative;z-index:1;align-self:flex-start;display:flex;align-items:center;gap:5px;padding:6px 10px;border:1px solid #fff9;border-radius:40px;color:#584937;background:#fdf9eeeb;font-size:12px;line-height:1.4;box-shadow:0 3px 9px #4b493021;pointer-events:none}
+.memory-corridor[data-night] .memory-trip-weather{background:#fdf7e9df;color:#624e37}
+.memory-trip-bottom{position:relative;z-index:1;display:flex;flex-direction:column;gap:10px;margin-top:auto;min-width:0}
+/* A tiny physical roadside marker; only the invisible target extends beyond the wood. */
+.memory-road-sign{cursor:pointer;pointer-events:all;outline:none}
+.memory-road-sign-hit{pointer-events:all}
+.memory-road-sign:focus-visible .memory-road-sign-hit{stroke:#876748;stroke-width:1.5;stroke-dasharray:3 2}
+.memory-trip-note-dialog{position:fixed;inset:auto 0 max(18px,env(safe-area-inset-bottom,0px));margin:0 auto;width:min(390px,calc(100% - 28px));max-width:calc(100% - 28px);max-height:72dvh;border:0;padding:8px 5px 9px;background:transparent;color:#594638;overflow:auto}
+.memory-trip-note-dialog::backdrop{background:#3c302d30}
+.memory-corridor .memory-trip-note-close{position:absolute;right:8px;top:4px;display:grid;place-items:center;min-width:36px;min-height:36px;padding:0;color:#796958!important;background:transparent!important;border:0!important;box-shadow:none!important}
+.memory-trip-note-dialog .memory-trip-note-head{padding-right:90px}
+.memory-trip-note-dialog .memory-trip-stamp{right:40px}
+.memory-trip-note-dialog .memory-trip-note{color:#594638;--trip-ink:#594638;--trip-muted:#796958;--trip-line:#a58d7040}
+.memory-trip-note{position:relative;padding:13px 13px 4px 25px;border-radius:12px;border:1px solid #ffffffa6;background:#fbf6eaed;color:var(--trip-ink);box-shadow:2px 3px 0 #f5efe4a6,4px 6px 0 #e6decc99,0 6px 16px #4d3c252e;min-width:0}
+.memory-trip-note::before{content:"";position:absolute;inset:-5px auto auto 25px;width:13px;height:20px;background:linear-gradient(100deg,#d6aea0,#bc8a78);clip-path:polygon(0 0,100% 0,100% 100%,50% 76%,0 100%);pointer-events:none;filter:drop-shadow(0 1px 1px #987f61)}
+.memory-trip-binding{position:absolute;inset:15px auto 15px 6px;width:13px;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}
+.memory-trip-binding i{position:relative;display:block;width:7px;height:7px;border-radius:50%;background:#97836b55;box-shadow:inset 0 1px 1px #76614f44}
+.memory-trip-binding i::before{content:"";position:absolute;top:2px;left:-9px;width:12px;height:3px;background:linear-gradient(#f9f4e6,#b2a48e);border-radius:9px;box-shadow:0 1px 1px #62533933}
+.memory-trip-note-head{display:flex;position:relative;align-items:center;gap:6px;min-height:35px;padding-right:53px;padding-bottom:5px;border-bottom:1px solid var(--trip-line);color:var(--trip-muted);font-size:12px}
+.memory-trip-note-head time{color:inherit!important;font-size:inherit!important}
+.memory-trip-stamp{position:absolute;right:0;top:-3px;text-align:center;line-height:1.1;border:1px dashed #b79a82;outline:1px dashed #cbb19a;outline-offset:2px;border-radius:1px;padding:4px 7px;color:#9d735e;font-family:"Qijian Scroll Kai",serif;font-size:13px;transform:rotate(4deg);pointer-events:none;background:#fdf9ee80}
+.memory-trip-stamp small{font:9px/1.1 sans-serif;letter-spacing:.08em;color:inherit!important}
+.memory-corridor .memory-trip-text{width:100%;min-height:calc(14px + 65px * var(--font-scale,1));height:calc(14px + 65px * var(--font-scale,1));padding:6px 0 8px;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:7px;color:var(--trip-ink)!important;background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;text-align:left}
+.memory-trip-text>svg,.memory-trip-text>.ui-icon-image{flex:none}
+.memory-trip-copy{display:grid;gap:3px;flex:1;min-width:0}
+.memory-trip-copy strong{font-family:"Qijian Scroll Kai",serif;font-size:calc(18px * var(--font-scale,1));font-weight:600;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:43px}
+.memory-trip-excerpt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--trip-ink);font-size:calc(13px * var(--font-scale,1));line-height:1.5;overflow-wrap:anywhere}
+.memory-trip-controls{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:2px;border-top:1px solid var(--trip-line);padding-top:1px}
+.memory-trip-controls span{font-size:11px;color:var(--trip-muted);font-variant-numeric:tabular-nums;text-align:center;white-space:nowrap}
+.memory-corridor .memory-trip-controls button{min-height:38px;min-width:0;padding:3px 0;border-radius:0!important;border:0!important;background:transparent!important;color:var(--trip-muted)!important;box-shadow:none!important;font-size:12px;white-space:nowrap}
+.memory-trip-controls button:first-child{text-align:left}
+.memory-trip-controls button:last-child{text-align:right}
+.memory-trip-controls button:disabled,.memory-month-step:disabled{opacity:.4;cursor:default}
+.memory-corridor-empty{text-align:center;margin:0;min-height:42px;display:flex;align-items:center;justify-content:center;padding:8px 12px;color:var(--trip-muted);background:#faf6e9e8;border-radius:24px}
+.memory-trip-toolbar{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.75fr) minmax(0,1.25fr);gap:7px;min-width:0}
+.memory-trip-toolbar:has(.memory-corridor-search[data-open]){grid-template-columns:minmax(0,1fr)}
+.memory-corridor-search,.memory-trip-month,.memory-corridor .memory-trip-toolbar>button{display:flex;align-items:center;min-width:0;gap:0;border:1px solid #ffffffa6;border-radius:40px;background:#faf6e9e8;box-shadow:0 3px 10px #403a2922;min-height:40px;color:var(--trip-ink)}
+.memory-corridor .memory-corridor-search button{min-height:42px;min-width:40px;padding:0 8px;display:flex;align-items:center;justify-content:center;gap:5px;color:var(--trip-ink)!important;border:0!important;background:transparent!important;box-shadow:none!important;white-space:nowrap;font-size:12px}
+.memory-corridor-search:not([data-open]) button{width:100%;min-width:0}
+body .qj-preview[data-theme-paper=memory] .memory-corridor .memory-trip-toolbar>button,.memory-corridor .memory-trip-toolbar>button{justify-content:center;gap:5px;padding:0 5px;min-height:44px;border:1px solid #ffffffa6!important;border-radius:40px!important;background:#faf6e9e8!important;box-shadow:0 3px 10px #403a2922!important;color:var(--trip-ink)!important;font-size:12px;white-space:nowrap}
+.memory-trip-toolbar>button>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.memory-trip-toolbar>button:disabled{opacity:.55}
+.memory-trip-play{display:block;flex:0 0 12px;width:12px;height:14px;background:currentColor;clip-path:polygon(8% 0,100% 50%,8% 100%)}
+.memory-trip-play[data-playing]{clip-path:none;background:linear-gradient(to right,currentColor 0 34%,transparent 34% 66%,currentColor 66% 100%)}
+.memory-trip-pages{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--trip-muted);font-size:11px;font-variant-numeric:tabular-nums}
+.memory-corridor .memory-trip-pages button{display:grid;place-items:center;min-width:44px;min-height:32px;padding:0;background:transparent!important;border:0!important;box-shadow:none!important;color:var(--trip-ink)!important}
+.memory-trip-pages button:disabled{opacity:.35}
+.memory-trip-date-dialog{position:fixed;inset:auto 0 max(14px,env(safe-area-inset-bottom,0px));margin:0 auto;box-sizing:border-box;width:min(340px,calc(100% - 28px));max-width:calc(100% - 28px);max-height:min(76dvh,520px);padding:0;border:1px solid #ffffffa6;border-radius:18px;background:#faf5e9;color:#594638;box-shadow:0 10px 35px #302f2755;overflow:auto}
+.memory-trip-date-dialog::backdrop{background:#3c302d40}
+.memory-trip-date-dialog>section{box-sizing:border-box;min-width:0;padding:16px;display:grid;gap:12px}
+.memory-trip-date-dialog header{display:flex;align-items:center;justify-content:space-between}
+.memory-trip-date-dialog header strong{font-family:"Qijian Scroll Kai",serif;font-size:18px}
+.memory-trip-date-dialog header button{display:grid;place-items:center;min-width:44px;min-height:44px;padding:0;background:transparent!important;border:0!important;box-shadow:none!important;color:#594638!important}
+.memory-trip-date-dialog .memory-trip-month{color:#594638}
+.memory-trip-days{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.memory-trip-days button{display:grid;gap:2px;min-height:48px;min-width:0;padding:4px 2px;border:1px solid #b9a48c70!important;border-radius:9px!important;background:#fffaf1!important;color:#594638!important;box-shadow:none!important;text-align:center}
+.memory-trip-days button[aria-pressed=true]{border-color:#b08871!important;background:#e9cdbb!important}
+.memory-trip-days button small{font-size:10px;color:#796958!important}
+.memory-corridor-search button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.memory-corridor .memory-corridor-search input{flex:1;min-width:0;min-height:42px;margin:0;padding:0 3px;background:transparent!important;border:none!important;color:var(--trip-ink)!important;font:inherit}
 .memory-corridor input::-webkit-search-cancel-button{display:none}
+.memory-month-select{min-width:0;flex:1;display:flex;justify-content:center}
+.memory-month-select .soft-select{max-width:100%;min-width:0}
+.memory-corridor .memory-trip-month .soft-select-trigger{min-height:42px;min-width:0;padding:0 2px;color:var(--trip-ink)!important;border:0!important;background:transparent!important;box-shadow:none!important;font-size:12px;gap:2px}
+.memory-corridor .memory-trip-month .soft-select-trigger span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.memory-corridor .memory-month-step{min-width:26px;min-height:42px;display:grid;place-items:center;padding:0;border:0!important;box-shadow:none!important;background:transparent!important;color:var(--trip-ink)!important;font-size:21px;line-height:1}
+@supports ((backdrop-filter:blur(14px)) or (-webkit-backdrop-filter:blur(14px))){
+ .memory-trip-note{background:rgba(252,248,240,.76);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 
-.memory-corridor-stage{position:relative;isolation:isolate;overflow:hidden;border-radius:2px}
-.memory-corridor-scene{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none}
-/* Soft light beam on the pavilion: indicates the way into next month. */
-.memory-pavilion-beam{position:absolute;z-index:1;left:63.5%;top:2%;width:15%;height:24%;pointer-events:none;
-  background:linear-gradient(to bottom,rgba(255,236,190,0),rgba(255,236,190,.34) 55%,rgba(255,226,160,.5));
-  clip-path:polygon(38% 0,62% 0,100% 100%,0 100%);filter:blur(5px);opacity:.55}
-.memory-pavilion-beam[data-ready]{opacity:1;animation:memory-beam-breathe 2.6s ease-in-out infinite}
-@keyframes memory-beam-breathe{50%{opacity:.62}}
-@media(prefers-reduced-motion:reduce){.memory-pavilion-beam[data-ready]{animation:none}}
-.memory-pavilion-gate{position:absolute;z-index:3;left:62%;top:6%;width:19%;height:17%;padding:0;margin:0;background:transparent;border:0;box-shadow:none}
-.memory-pavilion-gate:disabled{cursor:default}
-.memory-corridor .memory-stair-target{position:absolute;z-index:2;width:44px;height:44px;padding:0;margin:0;transform:translate(-50%,-50%);background:transparent;border:0;box-shadow:none;border-radius:50%}
-.memory-corridor .memory-stair-target::after{
-  content:"";position:absolute;left:50%;top:50%;width:9px;height:2px;border-radius:2px;
-  transform:translate(-50%,-50%) rotate(-17deg);background:#615b4cbd;box-shadow:0 .5px 1px #fbf3dfb3;opacity:.75;
 }
-.memory-corridor .memory-stair-target[data-active]::after{
-  width:8px;height:8px;border-radius:1px;transform:translate(-50%,-50%) rotate(45deg);
-  background:#ae7650;box-shadow:0 0 0 1px #f7e9cd;opacity:1;
-}
-.memory-corridor-traveler{position:absolute;z-index:2;width:13px;height:26px;transform:translate(-50%,-92%);pointer-events:none;transition:left .45s ease,top .45s ease;
-  background:radial-gradient(circle at 50% 16%,#f6efe2 0 4px,transparent 5px),linear-gradient(to bottom,transparent 22%,rgba(250,246,238,.96) 30%,rgba(238,230,216,.92));
-  clip-path:polygon(50% 0,78% 34%,96% 100%,4% 100%,22% 34%);filter:drop-shadow(0 2px 3px rgba(90,76,58,.35))}
-@media(prefers-reduced-motion:reduce){.memory-corridor-traveler{transition:none}}
-.memory-corridor-stage:focus-visible,.memory-corridor button:focus-visible{outline:2px solid var(--accent-color,#b07448);outline-offset:2px}
-
-/* A short horizontal note lets the illustrated staircase stay the focus. */
-.memory-scroll{
-  margin:10px 1px 0;padding:10px 14px 11px;border:none;border-radius:2px;
-  color:var(--text-primary);background-color:transparent;
-  font-family:"Qijian Scroll Kai","Kaiti SC",KaiTi,serif;
-}
-.memory-scroll-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-block-size:var(--ui-row-height);border-bottom:1px solid #d5c5a7}
-.memory-scroll-title{display:flex;align-items:center;gap:7px;min-width:0}
-.memory-scroll-title strong{color:#3c554c;font-size:calc(14px * var(--font-scale,1));font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.memory-scroll-title i{
-  display:grid;place-items:center;inline-size:20px;block-size:20px;flex:none;
-  border-radius:3px;background:#9b5647;color:#fff5e5;font-size:12px;line-height:1;font-style:normal;
-}
-.memory-scroll-month{flex:none;max-inline-size:54%}
-.memory-scroll .memory-scroll-month .soft-select>button.soft-select-trigger{
-  display:flex;align-items:center;justify-content:flex-end;gap:5px;min-height:36px;padding:2px 0;
-  background:transparent;border:0;box-shadow:none;color:#596351;font-family:inherit;
-  font-size:calc(12px * var(--font-scale,1));font-weight:500;line-height:1.35;
-}
-.memory-scroll .memory-scroll-month .soft-select>button.soft-select-trigger>i{color:inherit}
-.memory-corridor .memory-scroll-text{
-  display:block;inline-size:100%;padding:8px 0 6px;margin:0;text-align:start;
-  background:transparent;border:0;box-shadow:none;border-radius:2px;color:#3f443a;font:inherit;
-}
-.memory-scroll-copy{display:grid;gap:3px;min-width:0}
-.memory-scroll-copy strong{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:calc(15px * var(--font-scale,1));line-height:1.4}
-.memory-scroll-copy .memory-scroll-excerpt{
-  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
-  overflow-wrap:anywhere;color:#5b584b;font-size:calc(13px * var(--font-scale,1));line-height:1.55;text-align:start;
-}
-.memory-scroll-date{
-  display:flex;justify-content:space-between;align-items:center;gap:6px;padding-top:5px;
-  border-top:1px solid #d5c5a782;color:#68614d;
-  font-size:calc(11px * var(--font-scale,1));line-height:1.4;
-}
-.memory-corridor-empty{text-align:center;padding-block:var(--space-6);color:var(--text-secondary)}
-
-.memory-snow-toggle{position:absolute;z-index:5;inset-block-start:2px;inset-inline-end:2px;min-width:var(--ui-control-height);min-height:var(--ui-control-height);background:transparent;border:0;box-shadow:none;color:#7d8b8f;font-family:"Qijian Scroll Kai",KaiTi,serif;font-size:17px;opacity:.55}
-.memory-snow-toggle[aria-pressed=true]{opacity:1;color:#5d7d8a}
-.memory-snow{position:absolute;z-index:2;inset:0;overflow:hidden;pointer-events:none}
-.memory-snow i{position:absolute;top:-4px;border-radius:50%;background:#fff;box-shadow:0 0 4px rgba(255,255,255,.8);animation:memory-snow-fall linear infinite}
-@keyframes memory-snow-fall{to{transform:translate(-18px,110vh)}}
-@media(prefers-reduced-motion:reduce){.memory-snow{display:none}}
-
-/* 212 记忆回廊：雪字去粗黑底线/底边半截黑条；纪事卡去暖米底圆角，通透断角 */
-.memory-corridor .memory-snow-toggle{min-inline-size:var(--ui-control-height);min-block-size:var(--ui-control-height);padding:0;border:none!important;border-radius:2px;background-color:transparent!important;background-image:none!important;box-shadow:none!important;text-decoration:none!important;font-weight:400;color:var(--text-secondary);opacity:.75}
-.memory-corridor .memory-snow-toggle::after,.memory-corridor .memory-snow-toggle::before{content:none!important;background:none!important}
-.memory-corridor .memory-snow-toggle[aria-pressed=true]{color:var(--text-primary);opacity:1;font-weight:400;text-decoration:none!important}
-.memory-corridor .memory-scroll{border:none!important;border-radius:2px;background-color:transparent!important;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%)!important;background-position:top center,bottom center,left center,right center;background-size:calc(100% - 12px) 1px,calc(100% - 12px) 1px,1px calc(100% - 12px),1px calc(100% - 12px);background-repeat:no-repeat;--bc-color:var(--skin-line-color,var(--border-color));box-shadow:none;color:var(--text-primary)}
-.memory-corridor .memory-scroll-head{border-block-end:1px solid var(--skin-line-divider,var(--divider-color))}
-.memory-corridor .memory-scroll-title strong{color:var(--text-primary);font-weight:600}
-.memory-corridor .memory-scroll-title i{background-color:transparent;color:var(--text-primary);border:1px solid var(--skin-line-color,var(--border-color));border-radius:2px}
-.memory-corridor .memory-scroll .memory-scroll-month .soft-select>button.soft-select-trigger{min-block-size:var(--ui-control-height,32px);background-color:transparent!important;background-image:none!important;border:none!important;box-shadow:none!important;color:var(--text-secondary)}
-.memory-corridor .memory-scroll-text{background-color:transparent!important;background-image:none!important;border:none!important;box-shadow:none!important;color:var(--text-primary)}
-.memory-corridor .memory-scroll-copy strong{color:var(--text-primary)}
-.memory-corridor .memory-scroll-copy .memory-scroll-excerpt{color:var(--text-secondary)}
-.memory-corridor .memory-scroll-date{border-block-start:1px solid var(--skin-line-divider,var(--divider-color));color:var(--text-secondary)}
-.memory-corridor-search[data-open]{background-color:#fff;border:none;border-radius:2px;backdrop-filter:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-.memory-corridor .memory-corridor-search button{min-inline-size:var(--ui-control-height);min-block-size:var(--ui-control-height);background-color:transparent!important;background-image:none!important;border:none!important;box-shadow:none!important;color:var(--text-secondary)}
-.memory-corridor-stage{border-radius:2px}
-
-/* 226：噗叽场景图默认隐藏是共用规则（花笺/夜白不能露出），留主包；
-   显示规则在噗叽主题包 theme.css。夜白同理在 NightWhiteSkin.css。 */
-.memory-corridor .memory-scene-plush{display:none}
+.memory-corridor-stage:focus-visible,.memory-corridor button:focus-visible{outline:2px solid #927b61;outline-offset:2px}
+@media(max-width:350px){.memory-corridor{padding-inline:10px}.memory-trip-toolbar{gap:5px}.memory-corridor .memory-trip-toolbar>button{font-size:11px;gap:3px;padding-inline:3px}.memory-corridor .memory-month-step{min-width:22px}.memory-corridor .memory-trip-month .soft-select-trigger{font-size:11px}.memory-corridor .memory-corridor-search button{font-size:11px;padding-inline:4px}}
+@media(max-height:480px){.memory-trip-weather{padding-block:3px}}

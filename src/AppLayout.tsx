@@ -44,7 +44,6 @@ import './FlowerNotes.css'
 import { defaultFlower, settingsReliefPlacement } from './layout/flowerNotes'
 import './ChatQuickPanels.css'
 import './Gingerbread.css'
-import './NightWhiteSkin.css'
 import './SettingsForm.css'
 import './SettingsPaper.css'
 import { IconBook, IconChevronRight, IconArrowBottom, IconClose, IconTrash, IconShare, IconWorkflow, IconGear, QjChevron, IconChat, IconEmoji, IconChart, IconPlug, IconSparkles, IconShield, IconArchive, IconActivity, IconGrid, IconInfo } from './icons'
@@ -891,7 +890,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   // The shortcut belongs to the shell on every page. The active theme only
   // paints it; call, capture and selection still own their exclusive controls.
   const showShade=!phoneCalls.active&&!(view==='chat'&&(voiceScope===scope||selection?.scope===scope||quickPanelOpen||emojiOpen||modelOpen))
-  const tintDefaultFlower=!homeLayout&&!(props.appearanceStyle as Record<string,string>|undefined)?.['--home-quick-art']
   // 小手机页右侧索引签在 top:20% 起、3 签共 196px 高；把手保存位置若与签区
   // 重叠，本页临时把把手移到签下方（不写回保存位置，离开小手机页恢复原位，
   // 他在其他页拖过的位置不受影响）。左侧或已避开签区的位置原样保留。
@@ -910,7 +908,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   // 与 208 侧签避让同一原则）。
   const shadeDeepPage=settingsDetail||view==='profile'||view==='memory-space'||view==='album'||(view==='phone'&&!!phoneApp)
   const shadeAvoidsTopRight=shadeDeepPage&&shadePosition.x>=50&&shadePosition.y!==null&&shadePosition.y<62
-  const railStyle={'--qj-rail-x':shadePosition.x+'%',...(tintDefaultFlower?{'--qj-quick-flower-filter':'grayscale(1) sepia(1) saturate(3.1) hue-rotate(292deg) brightness(.72) contrast(1.25)'}:{}),...(shadeAvoidsTabs?{'--qj-rail-y':'calc(20% + 232px)'}:shadeAvoidsTopRight?{'--qj-rail-y':'calc(82% - 24px)'}:shadePosition.y===null?{}:{'--qj-rail-y':shadePosition.y+'%'})} as CSSProperties
+  const railStyle={'--qj-rail-x':shadePosition.x+'%',...(shadeAvoidsTabs?{'--qj-rail-y':'calc(20% + 232px)'}:shadeAvoidsTopRight?{'--qj-rail-y':'calc(82% - 24px)'}:shadePosition.y===null?{}:{'--qj-rail-y':shadePosition.y+'%'})} as CSSProperties
   const shadeChats=useMemo(()=>shadeOpen?people.flatMap(assistantId=>(data.conversations[assistantId]||[]).filter(chat=>!chat.archived)
     .map(chat=>({assistantId,id:chat.id,title:chat.title?.trim()||'未命名对话',at:conversationActivity(chat)})))
     .sort((a,b)=>(Date.parse(b.at)||0)-(Date.parse(a.at)||0)):[],[shadeOpen,people,data.conversations])

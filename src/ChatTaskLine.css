@@ -35,7 +35,3 @@
   border:1.5px solid var(--skin-kite-thread); background:var(--skin-kite-sail); border-radius:2px; }
 .qj-kite-tail::after { content:""; position:absolute; left:50%; top:100%; width:0; height:8px;
   border-left:1.5px dashed var(--skin-kite-thread); opacity:.7; }
-.qj-preview[data-home-scene-theme="night-white"] .qj-chat-workflow-kite > summary {
-  --skin-kite-ink:#fff; --skin-kite-thread:#f4f4f5;
-  --skin-kite-alt:#76767a; --skin-kite-sail:#0a0a0b; --skin-kite-dashes:13 2 4 4 22 6 1 5;
-}

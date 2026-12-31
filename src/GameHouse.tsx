@@ -7,7 +7,8 @@ import {lazy,Suspense,useEffect,useRef,useState} from 'react'
 import {FISH_EVENT,PONDS,cancelFishRound,clearFishPack,fishPendingSettlements,fishSaveError,fishStorageNotice,importFishPack,readFishState,retryFishSettlement,startFishRound,type FishState,type FishRecord} from './fishpond.mjs'
 import {SelectField} from './ThemedFields'
 import {pushBackHandler} from './backStack.mjs'
-import {IconFlower,IconMoon,IconSparkles} from './icons'
+import gameArt from './assets/phone-objects/game-house.svg'
+import pondArtImage from './assets/game-objects/pond.svg'
 import './GameHouse.css'
 
 // Keep the three minigame surfaces out of the ordinary chat startup path.
@@ -25,7 +26,7 @@ function useFishState(){
   useEffect(()=>{const update=(e:Event)=>{const result=getState();const detail=(e as CustomEvent).detail;setData({...result,error:detail?.type==='error'?detail.error:result.error})};window.addEventListener(FISH_EVENT,update);window.addEventListener('storage',update);return()=>{window.removeEventListener(FISH_EVENT,update);window.removeEventListener('storage',update)}},[])
   return data
 }
-function FishArt(){return <div className="fish-house-art" aria-hidden="true"><IconMoon size={34}/><IconSparkles size={22}/><IconFlower size={30}/></div>}
+function FishArt({house}:{house:boolean}){return <img className="fish-house-art" src={house?gameArt:pondArtImage} alt="" aria-hidden="true"/>}
 export function FishRoundStatus({conversationId}:{conversationId:string}){
   const {state,error}=useFishState()
   const [notice,setNotice]=useState<{scope:string;text:string}|null>(null),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined)
@@ -75,7 +76,7 @@ export function GameHouse({assistants,conversations,activeIds,onOpenChat,message
   const Module=page==='travel'?TravelGame:page==='questions'?QuestionsGame:page==='snacks'?SnacksGame:null
   if(Module)return <div className="game-house-module"><Suspense fallback={<p className="game-house-loading" role="status">正在打开小游戏…</p>}><Module {...moduleProps}/></Suspense></div>
   return <section className="fish-house" aria-label="游戏屋">
-    <header className="fish-house-head"><FishArt/><div><span>小手机 · 三人游乐角</span><h2>{page==='house'?'游戏屋':page==='pond'?'电子鱼塘':'我的鱼册'}</h2><p>{page==='house'?'一起散步、猜默契、吃糖、钓鱼。':'藏好秘密，等一条鱼自己游过来。'}</p></div></header>
+    <header className="fish-house-head"><FishArt house={page==='house'}/><div><span>小手机 · 三人游乐角</span><h2>{page==='house'?'游戏屋':page==='pond'?'电子鱼塘':'我的鱼册'}</h2><p>{page==='house'?'一起散步、猜默契、吃糖、钓鱼。':'藏好秘密，等一条鱼自己游过来。'}</p></div></header>
     {(error||readError)&&<p role="alert" className="fish-error">{error||readError}</p>}
     {!!fishStorageNotice()&&<p role="status" className="fish-note">{fishStorageNotice()}</p>}
     {!!fishPendingSettlements().length&&<button className="fish-secondary" onClick={()=>{try{retryFishSettlement();setError('')}catch(e){setError((e as Error).message)}}}>重试保存鱼塘结算（{fishPendingSettlements().length} 条待结算）</button>}

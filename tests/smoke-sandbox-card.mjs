@@ -2,12 +2,13 @@
 // 抛错/联网/读父 DOM 失败可见、伪造消息拒、长卡整体展开、死循环熔断。
 // 用法：CHROME_BIN=/opt/hatch/bin/hatch-chromium-sandbox node tests/smoke-sandbox-card.mjs [--shots]
 import {strict as assert} from 'node:assert'
-import {spawn} from 'node:child_process'
+import {spawn,execFileSync} from 'node:child_process'
 import {mkdirSync} from 'node:fs'
 import {setTimeout as delay} from 'node:timers/promises'
 import puppeteer from 'puppeteer-core'
 import {installSandboxProxy,isSandboxChrome,sandboxAuthorFrame} from './sandbox-proxy.mjs'
 
+execFileSync('node',['scripts/build-theme-packs.mjs','theme-packs/dist'],{stdio:'ignore'})
 const origin='http://127.0.0.1:5217'
 const vite=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5217','--strictPort'],{stdio:'inherit'})
 let browser

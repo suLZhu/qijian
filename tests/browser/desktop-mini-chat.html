@@ -15,7 +15,10 @@ try{
  const gif='R0lGODlhAQABAAAAACwAAAAAAQABAAA='
  const saved=await (await localHandle('/api/attachments',{method:'POST',body:JSON.stringify({name:'图片表情',mime:'image/gif',data:gif})})).json()
  check(saved.id,'未能写入本机测试表情')
+ const avatarA='data:image/gif;base64,'+gif
+ const avatarB='data:image/png;base64,AAAA'
  const state={
+  characters:{[a]:{name:'甲',avatar:avatarA},[b]:{name:'乙',avatar:avatarB}},
   assistants:[{id:a,name:'甲',createdAt:at},{id:b,name:'乙',createdAt:at}],
   conversations:{[a]:[{id:'main',title:'当前窗',updatedAt:at,messages:[row('visible','当前窗内容')]},
     {id:'bubble',title:'小窗',updatedAt:at,messages:[row('target','小窗原文 ![思考](思考)'),{...row('sticker',''),attachments:[
@@ -49,13 +52,16 @@ try{
  const rpc=await until(()=>window.__aihomeMiniChat,'小窗接入未启用')
  const before=await until(()=>{const s=rpc('read',a,'bubble','');return s.rows?.[1]?.stickers?.length&&s},'浮窗没有读取本机表情包')
  check(before.ok&&before.rows.length===2&&before.rows[0].text==='小窗原文'&&before.rows[0].stickers?.[0]?.alt==='思考'&&before.rows[1].stickers[0].src==='data:image/gif;base64,'+gif,'小窗未找到选定会话，或包含受保护原话')
+ check(rpc('read',a,'bubble','avatar').avatar===avatarA&&rpc('read',b,'other','avatar').avatar===avatarB,'头像没有按当前助手绑定')
+ check(!('avatar' in rpc('read',a,'bubble','')),'日常轮询重复传送头像')
+ check(!('avatar' in rpc('read',a,'protected','avatar'))&&!('avatar' in rpc('read',b,'bubble','avatar')),'头像请求绕过会话校验')
  check(!rpc('read',b,'bubble','').ok&&!rpc('read',a,'protected','').ok,'跨助手或受保护会话未拒绝')
  check(!rpc('send',b,'bubble','不能发送').ok&&!rpc('send',a,'protected','不能发送').ok,'小窗允许向越界会话发送了')
  check(rpc('send',a,'bubble','小窗新消息').ok,'后台未接受发送')
- check(!rpc('send',a,'bubble','忙时重复发送').ok,'生成中重复发送')
- const after=await until(()=>{const s=rpc('read',a,'bubble','');return s.rows?.some(x=>x.text==='小窗已收到')&&s},'小窗没有同步回复')
+ check(rpc('send',a,'bubble','忙时继续发送').ok,'小窗连续发送未入队')
+ const after=await until(()=>{const s=rpc('read',a,'bubble','');return s.rows?.filter(x=>x.text==='小窗已收到').length===2&&s},'小窗没有同步两个回合回复')
  check(after.rows.filter(x=>x.text==='小窗新消息').length===1,'消息没有写入原会话或重复写入')
- check(rpc('read',a,'main','').rows.length===1&&calls.length===1,'小窗发送污染其他会话或产生重复请求')
+ check(after.rows.filter(x=>x.text==='忙时继续发送').length===1&&rpc('read',a,'main','').rows.length===1&&calls.length===2,'小窗发送污染其他会话或产生重复请求')
  check(lifecycle.some(x=>x.action==='start'&&x.conversationId==='bubble'&&x.liveUpdate),'后台小窗回复没有接回原生生成状态')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}

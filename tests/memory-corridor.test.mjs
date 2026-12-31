@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {groupCorridorMemories} from '../src/memoryCorridor.mjs'
+import {groupCorridorMemories,corridorSceneFor} from '../src/memoryCorridor.mjs'
 
 const dated=[
   {id:'invalid',createdAt:'broken'},
@@ -23,4 +23,15 @@ test('搜索记录标题、关键词、正文和情绪；全角及多词查询�
   assert.deepEqual(groupCorridorMemories(records,'FOO 雨声 晚风 思念')[0].records.map(row=>row.id),[1])
   assert.deepEqual(groupCorridorMemories(records,'不存在'),[])
   assert.deepEqual(groupCorridorMemories([]),[])
+})
+
+test('每月场景与本地昼夜独立，未知日期沿用当前月',()=>{
+ const day=new Date(2026,11,20,12),night=new Date(2026,11,20,20)
+ assert.deepEqual(corridorSceneFor('2026-03',day),{month:3,season:'spring',night:false})
+ assert.deepEqual(corridorSceneFor('2026-07',night),{month:7,season:'summer',night:true})
+ assert.equal(corridorSceneFor('2026-10',day).season,'autumn')
+ assert.equal(corridorSceneFor('2026-01',day).season,'winter')
+ assert.deepEqual(corridorSceneFor('undated',night),{month:12,season:'winter',night:true})
+ assert.equal(corridorSceneFor('2026-02',new Date(2026,1,1,5,59)).night,true)
+ assert.equal(corridorSceneFor('2026-02',new Date(2026,1,1,6)).night,false)
 })

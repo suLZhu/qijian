@@ -1,6 +1,6 @@
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { yieldToMain } from './perfYield.mjs'
-import { readFrozenRecall,currentLargeChats,currentGroupChat,historyGenerationChanged } from './largeChatStore.mjs'
+import { readFrozenRecall,currentLargeChats,currentGroupChat,frozenRecallVersion,historyGenerationChanged } from './largeChatStore.mjs'
 import { circleConversationFor, labelledPrivateConversations,releaseCircleHistoryCache } from './circleHistory.mjs'
 import { historyQueryTokens, parseRecallTimeRange, numericTokens } from './historyIndex.mjs'
 import { asksForOlderChat } from './contextCompression.mjs'
@@ -63,7 +63,7 @@ function stateOf(scope){
   if(!state){state={synced:new Map(),tail:Promise.resolve()};scopes.set(scope,state)}
   return state
 }
-async function sync(scope,state,conversations){
+async function sync(scope,state,conversations,batch=BATCH){
   const next=new Map()
   // Group/private scopes can contain two rows with the same legacy ID;
   // use their ordered occurrence so the existing algorithm's behavior is preserved.
@@ -82,19 +82,27 @@ async function sync(scope,state,conversations){
     if(old?.messages===conv.messages && old.title===conv.title&&old.workerOwner===conv.workerOwner&&isPrivateMemory(old)===meta.workerPrivate)continue
     await rpc({scope,op:'meta',key,meta,length:conv.messages.length})
     const rows=[]
+    let chars=0
     for(let i=0;i<conv.messages.length;i++){
-      if(old?.messages[i]!==conv.messages[i])rows.push([i,projection(conv.messages[i])])
-      if(rows.length>=BATCH){await rpc({scope,op:'patch',key,rows:rows.splice(0)});await yieldToMain()}
+      if(old?.messages[i]!==conv.messages[i]){
+        const row=projection(conv.messages[i])
+        rows.push([i,row])
+        chars+=(row?.content?.length||0)+(row?.rawContent?.length||0)+(row?.text?.length||0)+(row?.quote?.text?.length||0)
+      }
+      // Each worker reply is a separate main-thread task. Retain small
+      // patches for hot input, batch cold reads more efficiently, and bound
+      // the actual string payload for long messages.
+      if(rows.length>=batch||chars>=512000){await rpc({scope,op:'patch',key,rows:rows.splice(0)});chars=0}
       else if(i>0&&i%2048===0)await yieldToMain()
     }
     if(rows.length)await rpc({scope,op:'patch',key,rows})
   }
   state.synced=next
 }
-function scoped(scope,conversations,command){
+function scoped(scope,conversations,command,batch=BATCH){
   const state=stateOf(scope)
   const job=state.tail.catch(()=>{}).then(async()=>{
-    try{await sync(scope,state,conversations);return await rpc({scope,...command})}
+    try{await sync(scope,state,conversations,batch);return await rpc({scope,...command})}
     catch(error){state.synced.clear();try{await rpc({scope,op:'reset'})}catch{};throw error}
   })
   state.tail=job
@@ -128,16 +136,27 @@ function joinConversations(cold,hot){
   }
   return result
 }
-async function transient(conversations,command){
+function transientScope(){
   const scope='__frozen_history__:'+ ++serial
-  const privateRow=currentLargeChats(),groupRow=currentGroupChat()
-  try{const result=await scoped(scope,conversations,command);if(privateRow!==currentLargeChats()||groupRow!==currentGroupChat())throw historyGenerationChanged();return result}
-  finally{
-    const state=scopes.get(scope)
-    state?.synced.clear()
-    try{if(worker)await rpc({scope,op:'reset'})}catch{}
-    scopes.delete(scope)
+  return {
+    async run(conversations,command){
+      const privateRow=currentLargeChats(),groupRow=currentGroupChat()
+      const result=await scoped(scope,conversations,command,512)
+      if(privateRow!==currentLargeChats()||groupRow!==currentGroupChat())throw historyGenerationChanged()
+      return result
+    },
+    async close(){
+      const state=scopes.get(scope)
+      if(!state)return
+      state.synced.clear()
+      try{if(worker)await rpc({scope,op:'reset'})}catch{}
+      scopes.delete(scope)
+    },
   }
+}
+async function transient(conversations,command){
+  const scope=transientScope()
+  try{return await scope.run(conversations,command)}finally{await scope.close()}
 }
 function coldIntent(text,range,now){
   return !!range&&range.from<now-7*DAY||asksForOlderChat(text)||/^\d{2,}(?:\.\d+)?$/.test(String(text).normalize('NFKC').trim())||
@@ -157,43 +176,65 @@ async function coldRows(scope,members,text,options={},refs=[],rangeOnly=false){
 // source checks. Explicit old dates bypass the hot-only shortcut. Weak cold
 // matches remain searchable; no lowering the automatic injection threshold.
 export function backgroundHistoryIndex(scope,conversations,cores,members=[]){
-  const prepare=async(text,recent,options,refs,conversations)=>{
+  const prepare=async(text,recent,options,refs,conversations,cold,runFrozen)=>{
     const args={op:'prepare',cores,text,recent,options,refs}
     const now=options.now??Date.now(),range=parseRecallTimeRange(text,now,options.timeZone)
     const direct=!!range&&range.from<now-7*DAY
     if(direct){
-      const cold=await coldRows(scope,members,text,options,refs)
-      if(cold.length){
-        const result=await transient(joinConversations(cold,conversations),args)
+      const frozen=await cold(refs)
+      if(frozen.length){
+        const result=await runFrozen(joinConversations(frozen,conversations),args)
         if(result.keyword?.hits?.length)return result
       }
-      const dateSample=await coldRows(scope,members,text,options,refs,true)
-      if(dateSample.length)return transient(joinConversations(dateSample,conversations),args)
+      const dateSample=await cold(refs,true)
+      if(dateSample.length)return runFrozen(joinConversations(dateSample,conversations),args)
     }
     const hot=await scoped(scope,conversations,args)
     const missing=(refs||[]).filter((_,i)=>!hot.current[i])
     if(!coldIntent(text,range,now)||hot.keyword?.hits?.length&&!missing.length||range&&range.from>=now-7*DAY)return hot
-    const cold=await coldRows(scope,members,text,options,missing)
-    if(!cold.length)return hot
-    const found=await transient(joinConversations(cold,conversations),args)
+    const frozen=await cold(missing)
+    if(!frozen.length)return hot
+    const found=await runFrozen(joinConversations(frozen,conversations),args)
     // A semantic old anchor may be relevant only when explicitly requested;
     // all results still use the current core filter.
     return found
   }
-  // A regular send may commit while a frozen segment is being read or its
-  // worker is still indexing. Retry the entire retrieval from a fresh
-  // committed snapshot; never retry a checksum, permission or other failure.
+  // A regular append may commit while the worker is indexing the cold
+  // query. Retry with fresh hot rows and rescore, but do not read or index
+  // the same verified frozen segments again if the cold directory is still
+  // identical. Cache and transient worker scope live ONLY in this call.
   return {prepare:async(text,recent,options,refs)=>{
-    const deadline=Date.now()+28000
-    for(let attempt=0;;attempt++){
-      const snapshot=attempt?currentLargeChats():null
-      const rows=snapshot?archiveConversations(scope,{conversations:snapshot.conversations,group:currentGroupChat()},members):conversations
-      try{return await prepare(text,recent,options,refs,rows)}
-      catch(error){
-        if(error?.code!=='CHAT_HISTORY_GENERATION_CHANGED'||attempt>=2||Date.now()>=deadline)throw error
-        await new Promise(resolve=>setTimeout(resolve,80))
-      }
+    const deadline=Date.now()+28000,transient=transientScope(),perQuery=new Map()
+    options={...options,now:options.now??Date.now()}
+    let usedCold=false
+    const owners=archiveOwners(scope,members)
+    const cold=async(anchors,rangeOnly=false)=>{
+      usedCold=true
+      const key=JSON.stringify([anchors,rangeOnly]),version=frozenRecallVersion(owners)
+      const stored=perQuery.get(key)
+      if(stored?.version===version)return stored.rows
+      const rows=await coldRows(scope,members,text,options,anchors,rangeOnly)
+      if(version!==frozenRecallVersion(owners))throw historyGenerationChanged()
+      perQuery.set(key,{version,rows})
+      return rows
     }
+    try{
+      for(let attempt=0;;attempt++){
+        usedCold=false
+        const snapshot=currentLargeChats(),groupSnapshot=currentGroupChat()
+        const rows=attempt&&snapshot?archiveConversations(scope,{conversations:snapshot.conversations,group:groupSnapshot},members):conversations
+        try{
+          const result=await prepare(text,recent,options,refs,rows,cold,transient.run)
+          if(usedCold&&(snapshot!==currentLargeChats()||groupSnapshot!==currentGroupChat()))throw historyGenerationChanged()
+          return result
+        }catch(error){
+          // Re-run only an actual generation race, never a checksum or
+          // permission failure. Changed cold identity discards old evidence.
+          if(error?.code!=='CHAT_HISTORY_GENERATION_CHANGED'||attempt>=2||Date.now()>=deadline)throw error
+          await new Promise(resolve=>setTimeout(resolve,80))
+        }
+      }
+    }finally{perQuery.clear();await transient.close()}
   }}
 }
 export const warmHistoryIndex=(scope,conversations,cores)=>scoped(scope,conversations,{op:'warm',cores})

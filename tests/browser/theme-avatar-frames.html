@@ -18,7 +18,7 @@ try {
  const mode=params.get('theme')||'flower'
  const id={crayon:'qijian-crayon-childbook',radio:'qijian-rain-radio',night:'qijian-night-white',pig:'qijian-pig-claw',other:'external-sample'}[mode]
  // 226：蜡笔/晴空/噗叽的框在主题包里，导入后才有；花笺/夜白内置
- const packFile={crayon:'栖间主题-我的蜡笔本.zip',radio:'栖间主题-晴空电台.zip',pig:'栖间主题-噗叽抓娃娃.zip'}[mode]
+ const packFile={night:'栖间主题-夜白.zip',crayon:'栖间主题-我的蜡笔本.zip',radio:'栖间主题-晴空电台.zip',pig:'栖间主题-噗叽抓娃娃.zip'}[mode]
  const pack=packFile?await packFromZip(await (await fetch('/theme-packs/dist/'+packFile)).arrayBuffer()):{id:mode==='flower'?undefined:id}
  const avatarFrameTheme=avatarFrameThemeForPack(pack)
  const mate=params.get('mate')==='shuo'?'shuo':params.has('unknown')?'unknown':'yan'

@@ -1190,7 +1190,6 @@ body.qj-base .qj-quick-surface button.qj-shade-handle{
   border:0;border-radius:0;background:transparent;
   color:var(--skin-text-secondary);box-shadow:none;
 }
-body.qj-base .qj-quick-surface .qj-shade-flower{inline-size:14px;block-size:14px}
 
 /* 工作流：新建按钮 + 号继承 accent-text；卡内行距 9、底部状态栏细分隔线 */
 body .qj-preview .workflow-create{

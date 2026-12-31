@@ -1,0 +1,101 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0"><div id="app" style="height:100dvh"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {MemoryCorridor} from '/src/MemoryCorridor.tsx'
+import {handleBack} from '/src/backStack.mjs'
+const q=s=>document.querySelector(s), wait=ms=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,why)=>{for(let i=0;i<280;i++){const value=fn();if(value)return value;await wait(25)}throw Error(why)}
+const check=(ok,why)=>{if(!ok)throw Error(why)}
+const root=createRoot(q('#app')),picked=[]
+const records=Array.from({length:10},(_,i)=>({id:'one-'+i,title:'当天记忆 '+(i+1),summary:i%2?'较长的摘要，包含许多值得回想的事情。'.repeat(12):'短短的摘要',occurredAt:'2026-03-01T'+String(i+8).padStart(2,'0')+':00:00'}))
+records.push({id:'two',title:'第二天出发',summary:'下一站',occurredAt:'2026-03-02'},{id:'unknown',title:'日期不知道'},{id:'winter',title:'去年冬天',occurredAt:'2025-12-20'})
+const current=()=>q('.memory-road-sign[aria-current=location]')?.dataset.day
+const note=()=>q('.memory-trip-note')?.dataset.recordId
+const travel=()=>q('.memory-trip-travel')
+const car=()=>q('.memory-road-car').style.transform
+const openSign=async n=>{
+ const pin=await until(()=>q('.memory-road-sign[data-day="'+n+'"]'),'路牌不存在 '+n)
+ // real hit test of the SVG's transparent click target, including its stacking.
+ const box=pin.querySelector('.memory-road-sign-hit').getBoundingClientRect()
+ const hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)
+ check(hit?.closest('.memory-road-sign')===pin,'路牌点击被遮挡')
+ hit.dispatchEvent(new MouseEvent('click',{bubbles:true}))
+ await until(()=>q('.memory-trip-note-dialog[open]'),'日记本没有展开')
+}
+const close=async()=>{q('button[aria-label="关闭当天回忆"]').click();await until(()=>!q('.memory-trip-note-dialog'),'日记本没有收起')}
+try{
+ root.render(React.createElement(MemoryCorridor,{records,onOpen:id=>picked.push(id)}))
+ await until(()=>current()==='1','没有打开第一天')
+ await wait(750)
+ check(!q('.memory-trip-note')&&q('.memory-road-sign[data-day="1"]').textContent.includes('10条回忆')&&q('.memory-road-sign[data-day="2"]').textContent.includes('1条回忆'),'没有按日展示木牌')
+ check(document.querySelectorAll('.memory-road-sign').length<=3,'同时渲染过多木牌')
+ const before=car()
+ await openSign('1');check(note()==='one-0'&&q('.memory-trip-pages').textContent.includes('1 / 10'),'十条同日读错')
+ q('button[aria-label="下一条记忆"]').click()
+ await until(()=>note()==='one-1','同日翻页失败');await wait(750)
+ check(car()===before,'同日翻页小车移动')
+ q('.memory-trip-text').click();check(picked.at(-1)==='one-1','详情断线')
+ await close()
+ travel().click()
+ await until(()=>current()==='2','自动旅行没有按天开到下一站');await wait(750)
+ check(car()!==before&&travel().getAttribute('aria-pressed')==='false','终点没有停止')
+ await openSign('2');check(note()==='two'&&q('button[aria-label="下一站"]').disabled,'次日记录或末站错误')
+ check(handleBack(),'返回键没有关闭日记本');await until(()=>!q('.memory-trip-note-dialog'),'日记本返回失败')
+ travel().click();await until(()=>current()==='1','终点重播失败')
+ Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'))
+ await until(()=>travel().getAttribute('aria-pressed')==='false','切后台仍在旅行')
+ await wait(5100)
+ Object.defineProperty(document,'hidden',{configurable:true,value:false});document.dispatchEvent(new Event('visibilitychange'))
+ check(current()==='1'&&travel().getAttribute('aria-pressed')==='false','切回前台自动续播')
+ q('button[aria-label=选择日期]').click()
+ await until(()=>q('.memory-trip-date-dialog[open]'),'日期弹窗未打开')
+ q('button[aria-label="2日，1条记忆"]').click();await until(()=>current()==='2'&&!q('.memory-trip-date-dialog'),'按日跳站失败')
+ q('button[aria-label=选择日期]').click()
+ await until(()=>q('.memory-trip-date-dialog[open]'),'日期弹窗二次打开失败')
+ check(handleBack(),'返回键没有收口日期弹窗');await until(()=>!q('.memory-trip-date-dialog'),'返回键没有关闭')
+ q('button[aria-label=选择日期]').click()
+ await until(()=>q('.memory-trip-date-dialog[open]'),'日期弹窗三次打开失败')
+ q('.memory-trip-month .soft-select-trigger').click();await until(()=>[...document.querySelectorAll('[role=option]')].some(x=>x.textContent==='日期未知'),'未知日期未保留')
+ ;[...document.querySelectorAll('[role=option]')].find(x=>x.textContent==='日期未知').click()
+ await until(()=>current()==='undated','未知日期没打开')
+ q('button[aria-label=关闭日期]').click();await until(()=>!q('.memory-trip-date-dialog'),'关闭日期失败')
+ check(travel().disabled,'单站无意义地启动旅行')
+ await openSign('undated');check(note()==='unknown','未知日期原文不通');await close()
+ const bar=q('.memory-trip-toolbar')
+ check(bar.children.length===3&&bar.getBoundingClientRect().right<=innerWidth,'底部三个入口溢出')
+ // Dense month: all 31 dates remain reachable even when only a few signs
+ // fit. Every active sign must be visible and clickable, with no overlap.
+ const dense=Array.from({length:31},(_,i)=>({id:'dense-'+i,title:'第'+(i+1)+'天',occurredAt:'2026-03-'+String(i+1).padStart(2,'0')}))
+ root.render(React.createElement(MemoryCorridor,{key:'dense',records:dense,onOpen:id=>picked.push(id)}))
+ await until(()=>current()==='1','密集月份第一站没出现')
+ for(let n=1;n<=31;n++){
+   await until(()=>current()===String(n),'密集月份日期路牌未出现 '+n)
+   const signs=[...document.querySelectorAll('.memory-road-sign')]
+   check(signs.length<=3,'密集月份绘制过多路牌')
+   const pin=q('.memory-road-sign[aria-current=location]')
+   const box=pin.querySelector('.memory-road-sign-hit').getBoundingClientRect()
+   const hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)
+   check(hit?.closest('.memory-road-sign')===pin,'密集月份当前路牌不可点击 '+n)
+   if(n<31)q('.memory-corridor-stage').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))
+ }
+ // Asia/Shanghai year boundary: 15:59 UTC is Dec31, 16:05 UTC is Jan1.
+ if(Intl.DateTimeFormat().resolvedOptions().timeZone==='Asia/Shanghai'){
+   root.render(React.createElement(MemoryCorridor,{key:'boundary',records:[
+     {id:'last-year',title:'跨年之前',occurredAt:'2026-12-31T15:59:00Z'},
+     {id:'new-year',title:'新年记忆',occurredAt:'2026-12-31T16:05:00Z'}
+   ],onOpen:id=>picked.push(id)}))
+   await until(()=>current()==='1','跨年新年日期错误')
+   check(q('.memory-road-sign[aria-current=location]').textContent.includes('1月1日'),'跨年路牌不一致')
+   await openSign('1');check(note()==='new-year'&&q('.memory-trip-note time').textContent==='2027年1月1日','跨年日记本日期不一致');await close()
+   q('button[aria-label=选择日期]').click();await until(()=>q('.memory-trip-date-dialog[open]'),'日期入口未打开')
+   q('.memory-trip-month .soft-select-trigger').click();await until(()=>[...document.querySelectorAll('[role=option]')].some(x=>x.textContent.includes('2026年12月')),'未显示上一年月份')
+   ;[...document.querySelectorAll('[role=option]')].find(x=>x.textContent.includes('2026年12月')).click()
+   await until(()=>current()==='31','上年末日期错误')
+   q('button[aria-label=关闭日期]').click();await until(()=>!q('.memory-trip-date-dialog'),'跨年日期面板关闭失败')
+   await openSign('31');check(note()==='last-year'&&q('.memory-trip-note time').textContent==='2026年12月31日','上一年日记本日期不一致');await close()
+ }
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>
