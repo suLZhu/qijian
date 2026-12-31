@@ -441,8 +441,12 @@ final class GenerationDesktopBubble {
                         avatarRequested=true;
                         renderAvatar(panelAvatar,snapshot.optString("avatar",""));
                     }
-                    sendButton.setEnabled(!busy&&!submitting);
-                    panelStage.setText(sendNotice.isEmpty()?(busy?stageText:""):sendNotice);
+                    // 忙时可继续发：JS 进连续发送队列整批接住，不打断
+                    // 当前回复（与主聊天同一发送状态机）；只有提交瞬间
+                    // 防重复点才禁用。
+                    sendButton.setEnabled(!submitting);
+                    panelStage.setText(sendNotice.isEmpty()
+                        ?(busy?"对方正在回复，可继续发，会排队一起接住":stageText):sendNotice);
                     renderHistory(snapshot.optJSONArray("rows"));
                 }
                 main.postDelayed(refresh, 900);
@@ -531,11 +535,13 @@ final class GenerationDesktopBubble {
                 JSONObject response=parse(value);
                 if(response.optBoolean("ok")){
                     if(composer.getText().toString().trim().equals(input))composer.setText("");
-                    panelStage.setText("正在发送");
+                    panelStage.setText(response.optBoolean("queued")
+                        ?"已排队，对方回完一起接住":"正在发送");
+                    sendButton.setEnabled(true);
                 }else{
-                    sendNotice=response.optBoolean("busy")?"对方正在回复，文字已保留":"未发送，文字已保留";
+                    sendNotice="未发送，文字已保留";
                     panelStage.setText(sendNotice);
-                    sendButton.setEnabled(!response.optBoolean("busy"));
+                    sendButton.setEnabled(true);
                 }
             });
         }catch(RuntimeException unavailable){

@@ -169,7 +169,9 @@ test('P1-11 能力清单与标签文案与实际主题切换一致，无冻结/�
   const cap = buildCapabilities({ toolNames: ['theme_pack_list', 'theme_pack_apply', 'theme_pack_save'] })
   const theme = cap.categories.find(row => row.id === 'theme-widget')
   assert.match(theme.what, /立即应用/)
-  assert.match(theme.what, /花笺、夜白/)
+  assert.match(theme.what, /内置只有花笺/)
+  assert.match(theme.what, /夜白、噗叽抓娃娃、我的蜡笔本、晴空电台是可导入/)
+  assert.doesNotMatch(theme.what, /内置（花笺、夜白）/)
   assert.match(theme.what, /切回花笺/)
   assert.doesNotMatch(theme.what, /冻结|暂存|未生效/)
   // 同文件同类残口：来电 daily、书房/糖罐/相册分享只读口径。
@@ -191,6 +193,6 @@ test('P1-11 能力清单与标签文案与实际主题切换一致，无冻结/�
   // 实际切换行为对账：皮肤开着、apply 立即应用、切回花笺清 active。
   assert.match(src('plainBase.ts'), /ENABLE_THEME_SKINS = true/)
   const app = src('App.tsx')
-  assert.match(app, /theme_pack_apply',description:ENABLE_THEME_SKINS\?'按名字或 id 选择已安装或内置美化包（花笺、夜白），并立即应用。'/)
+  assert.match(app, /theme_pack_apply',description:\(ENABLE_THEME_SKINS\?'按名字或 id 选择已安装或内置美化包，并立即应用。'[\s\S]{0,80}themeCatalogNote\(\)/)
   assert.match(app, /setStoredActivePack\(selected\?\.id\|\|''\)/)
 })

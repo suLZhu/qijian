@@ -1,6 +1,7 @@
 import {DEFAULT_THEME,THEMES} from './theme'
+import {BUILTIN_THEMES,IMPORTABLE_THEME_PACKS} from './themeCatalog.mjs'
 
-export const FLOWER_THEME_ID='flower-notes'
+export const FLOWER_THEME_ID=BUILTIN_THEMES[0].id
 export const FLOWER_THEME=THEMES.find(theme=>theme.id===DEFAULT_THEME.theme)!
 
 export const CRAYON_THEME_ID='qijian-crayon-childbook'
@@ -8,12 +9,8 @@ export const PIG_CLAW_THEME_ID='qijian-pig-claw'
 export const RADIO_THEME_ID='qijian-rain-radio'
 
 // 花笺是唯一内置；其余主题仅保留可选的外部导入文件。
-export const EXPORTED_THEME_PACKS=[
-  {id:'qijian-night-white',name:'夜白',hint:'荧光白线',colors:['#08080b','#19191e','#7d7c88','#f1eff4'],file:'栖间主题-夜白.zip'},
-  {id:PIG_CLAW_THEME_ID,name:'噗叽抓娃娃',hint:'毛绒娃娃 · 奶油橘',colors:['#fff6e8','#ffd6ad','#c2d2b5','#bd7052'],file:'栖间主题-噗叽抓娃娃.zip'},
-  {id:CRAYON_THEME_ID,name:'我的蜡笔本',hint:'人物手账',colors:['#e7edf4','#f5e8d1','#224b80','#a84c3d'],file:'栖间主题-我的蜡笔本.zip'},
-  {id:RADIO_THEME_ID,name:'晴空电台',hint:'雨后晴空 · 可爱像素',colors:['#F5FAFF','#9BD9F6','#CFBEFF','#E997CF'],file:'栖间主题-晴空电台.zip'},
-]
+// 目录单一源在 themeCatalog.mjs，capabilities/工具描述同源生成。
+export const EXPORTED_THEME_PACKS=IMPORTABLE_THEME_PACKS
 export const exportedThemePack=(id:string|undefined)=>EXPORTED_THEME_PACKS.find(pack=>pack.id===id)
 // 旧版已装回/正用的三套包没有 css 字段：升级后皮肤规则不在包里，
 // 必须明确提示重新导入新版包文件，不许静默变素胚。

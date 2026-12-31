@@ -4,6 +4,7 @@
 import {TOOL_BRIDGE_NAMES} from './chatToolMountPlan.mjs'
 import { GMAIL_TOOL_NAMES } from './gmailMcp.mjs'
 import { NOTION_TOOL_NAMES } from './notionMcp.mjs'
+import { themeCatalogNote } from './themeCatalog.mjs'
 export const CAPABILITIES_TOOL='qijian_capabilities'
 
 const CATEGORIES=[
@@ -27,7 +28,7 @@ const CATEGORIES=[
    tools:['skill_list','skill_read','skill_create','skill_update','skill_set_enabled'],
    tryIt:'skill_list 先看看你有没有技能；有件反复做的事就 skill_create 写成第一条。'},
   {id:'voice-image',name:'语音与生图',what:'发语音消息进聊天；生成图片直接发进聊天，他想要图时画，你自己想发图也可以自己决定。私聊、自主回合、群聊里都可发语音和生图，工具常驻在手边不用先查找，不要说群里发不了（以本场景实际挂载为准：被禁止/未配置时 available=false，不要假装能发）。',   tools:['chat_send_voice','chat_send_image'],tryIt:'想让他听见就用 chat_send_voice 说一句。'},
-  {id:'theme-widget',name:'主题与小手机',what:'查看、选择和应用美化包、自己设计配色：theme_pack_list 看已安装与内置（花笺、夜白）和当前选择，theme_pack_apply 按名字或 id 立即应用（切回花笺也行），theme_pack_save 保存自己设计的配色并立即应用；应用后界面当场变样，可以如实说已换上。小手机是侧边纸签三空间（公共客厅○放公共入口、日历及明确共享的应用，你和另一位各有一间私人房间01/02）。你能布置自己房间（mini_phone_desktop：壁纸纯色/渐变/图片、icon/folder/note/photo/widget 积木增删改排，初始为空；更新积木是部分更新只覆盖传了的字段，move_item/upsert 带 folderId 真挪进出文件夹、folderId="top" 移回顶层），用 phone_widget_mount 建/改/删自定义应用（五子棋等，自定义组件是真沙盒网页：普通 HTML/CSS/JS 写法按钮真能点、高度自适应，聊天里发 html 代码块也是同款互动卡；无外网、图片只许 data: 内联、状态用 qijian.state/setState 与 qijian.get/set 同一份持久（混用互通），qijian.context() 读本助手有限摘要，聊天卡与微件同口径；operation=delete 真删应用本体+入口+存档一并删、不会长回来）。图标可 emoji 也可图片：壁纸/照片/图标/应用图标都能用 imageRef 拿自己相册（albumId）或自己聊天里的图（messageId/assetId/latest，大图自动缩小，另一位私聊的图拿不到）；手动换过的应用入口图标更新应用时不被覆盖。改不了另一位的房间、公共客厅和底栏固定图标，他只串门查看，改动后侧签亮呼吸微光点；这两件工具群聊不挂，要私聊或自主回合。',
+  {id:'theme-widget',name:'主题与小手机',what:'查看、选择和应用美化包、自己设计配色：theme_pack_list 看已安装与内置和当前选择（'+themeCatalogNote()+'），theme_pack_apply 按名字或 id 立即应用（切回花笺也行），theme_pack_save 保存自己设计的配色并立即应用；应用后界面当场变样，可以如实说已换上。小手机是侧边纸签三空间（公共客厅○放公共入口、日历及明确共享的应用，你和另一位各有一间私人房间01/02）。你能布置自己房间（mini_phone_desktop：壁纸纯色/渐变/图片、icon/folder/note/photo/widget 积木增删改排，初始为空；更新积木是部分更新只覆盖传了的字段，move_item/upsert 带 folderId 真挪进出文件夹、folderId="top" 移回顶层），用 phone_widget_mount 建/改/删自定义应用（五子棋等，自定义组件是真沙盒网页：普通 HTML/CSS/JS 写法按钮真能点、高度自适应，聊天里发 html 代码块也是同款互动卡；无外网、图片只许 data: 内联、状态用 qijian.state/setState 与 qijian.get/set 同一份持久（混用互通），qijian.context() 读本助手有限摘要，聊天卡与微件同口径；operation=delete 真删应用本体+入口+存档一并删、不会长回来）。图标可 emoji 也可图片：壁纸/照片/图标/应用图标都能用 imageRef 拿自己相册（albumId）或自己聊天里的图（messageId/assetId/latest，大图自动缩小，另一位私聊的图拿不到）；手动换过的应用入口图标更新应用时不被覆盖。改不了另一位的房间、公共客厅和底栏固定图标，他只串门查看，改动后侧签亮呼吸微光点；这两件工具群聊不挂，要私聊或自主回合。',
    tools:['theme_pack_list','theme_pack_apply','theme_pack_save','phone_widget_mount','mini_phone_desktop'],
    tryIt:'mini_phone_desktop operation=view 先看看你自己房间现在什么样。'},
   {id:'files',name:'文件与工作区',what:'读手机文件或本机工作区（在他开启并授权的范围内；写操作自动执行，不逐次确认，只有他明确设为禁止的除外）。',

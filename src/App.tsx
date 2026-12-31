@@ -82,6 +82,7 @@ import { ERROR_LOG_EVENT, formatErrorEntry, loadErrorLog, recordUserNotice, type
 import { knownStoredShapeOk, preserveCorruptRawOk } from './corruptBackup.mjs'
 import {createChatToolMountPlan,TOOL_LOOKUP,TOOL_EXECUTE,TOOL_BRIDGE_NAMES} from './chatToolMountPlan.mjs'
 import {buildCapabilities,CAPABILITIES_TOOL} from './capabilities.mjs'
+import { themeCatalogNote } from './themeCatalog.mjs'
 import {TAGLET_CARD_PROMPT,applyTagletResolution,stripTagletCards,type TagletResolution,type TagletResolutions} from './tagletCards.mjs'
 import { addTurnTokens, estimateTokenText, estimateToolFollowup, estimateTurnTokens, zeroTurnTokens, type TurnTokens } from './chatTurnTokens'
 import { synthesizeConfiguredSpeech, generatedVoiceFile, readAssistantSpeechSettings, hasConfiguredSpeech } from './speechProtocol.mjs'
@@ -3143,8 +3144,8 @@ export default function App() {
       openAITools.push({type:'function',function:{name:CAPABILITIES_TOOL,description:'查看栖间能力清单（工具/工作流/联网/记忆/查岗等）。不知道能做什么先调它，不要说没功能。',parameters:{type:'object',properties:{category:{type:'string'}},additionalProperties:false}}})
 
       // 美化包：让助手自己设计配色并应用。
-      openAITools.push({type:'function',function:{name:'theme_pack_list',description:'列出用户已安装的美化包（名字、作者、主色）。想改主题前先看看已有的包。',parameters:{type:'object',properties:{},additionalProperties:false}}})
-      openAITools.push({type:'function',function:{name:'theme_pack_apply',description:ENABLE_THEME_SKINS?'按名字或 id 选择已安装或内置美化包（花笺、夜白），并立即应用。':'按名字或 id 暂存已安装或内置美化包，素胚模式不改变界面。',parameters:{type:'object',properties:{name:{type:'string',description:'包名'},id:{type:'string',description:'包 id（可选）'}},additionalProperties:false}}})
+      openAITools.push({type:'function',function:{name:'theme_pack_list',description:'列出已安装的美化包与内置主题（名字、作者、主色）。'+themeCatalogNote()+'。想改主题前先看看已有的包。',parameters:{type:'object',properties:{},additionalProperties:false}}})
+      openAITools.push({type:'function',function:{name:'theme_pack_apply',description:(ENABLE_THEME_SKINS?'按名字或 id 选择已安装或内置美化包，并立即应用。':'按名字或 id 暂存已安装或内置美化包，素胚模式不改变界面。')+themeCatalogNote()+'。',parameters:{type:'object',properties:{name:{type:'string',description:'包名'},id:{type:'string',description:'包 id（可选）'}},additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'theme_pack_save',description:(ENABLE_THEME_SKINS?'创建或更新一个美化包并应用。':'创建或更新一个美化包并暂存，素胚模式不改变界面。')+'pack 含 name、tokens（accent/accentSoft/surface/field/ink/muted/line）、background（color 或 image）、bubble（style/me/ai）、icons（emoji）、font（family）。颜色用 #hex 或 rgb()。',parameters:{type:'object',properties:{pack:{type:'object',description:'美化包定义',properties:{name:{type:'string'},author:{type:'string'},description:{type:'string'},tokens:{type:'object'},background:{type:'object'},bubble:{type:'object'},icons:{type:'object'},font:{type:'object'}},required:['name','tokens']}},required:['pack'],additionalProperties:false}}})
       const workspace=workspaceConfigs[target]
       if(workspace?.enabled&&!isLocalMode()){
@@ -4234,7 +4235,7 @@ export default function App() {
       if(mode!=='send'||!text.trim()||text.length>4000)return {ok:false}
       if(busy||pendingQueue(pendingSendsRef.current,owner,id).length){
         // 生成中/排队中：进连续发送队列整批接住，不打断、不抢答。
-        return {ok:!!enqueuePendingFor(owner,id,text,[],null,{preserveDraft:true,intentSource:'mini-chat'}),busy}
+        return {ok:!!enqueuePendingFor(owner,id,text,[],null,{preserveDraft:true,intentSource:'mini-chat'}),busy,queued:true}
       }
       let accepted=false
       void sendRef.current(text,[],{assistantId:owner,conversationId:id,preserveDraft:true,desktopMiniChat:true,onUserAccepted:()=>{accepted=true}}).catch(()=>{})

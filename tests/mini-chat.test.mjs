@@ -62,3 +62,13 @@ test('desktop mini chat avatar accepts only bounded local raster profile images'
     assert.equal(miniChatAvatar(value),'')
   }
 })
+
+test('小窗忙时排队口径统一：JS 进连续队列回 queued，Java 忙时不禁用发送', async () => {
+  const { readFileSync } = await import('node:fs')
+  const app = readFileSync('src/App.tsx', 'utf8')
+  assert.match(app, /enqueuePendingFor\(owner,id,text,\[\],null,\{preserveDraft:true,intentSource:'mini-chat'\}\),busy,queued:true/)
+  const java = readFileSync('android/app/src/main/java/com/sulzhu/aihome/GenerationDesktopBubble.java', 'utf8')
+  assert.match(java, /sendButton\.setEnabled\(!submitting\);/)
+  assert.doesNotMatch(java, /setEnabled\(!busy/)
+  assert.match(java, /已排队，对方回完一起接住/)
+})
