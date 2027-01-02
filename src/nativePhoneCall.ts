@@ -1,7 +1,7 @@
 import {Capacitor,registerPlugin,type PluginListenerHandle} from '@capacitor/core'
 
-type CallEvent={id:string;type:'connected'|'listening'|'muted'|'utterance'|'playing'|'error'|'ended'|'restore';value:string;turn:number}
-type CallCommand={id:string;op:'mute'|'speaker'|'finish'|'play'|'next'|'avatar';enabled?:boolean;turn?:number;data?:string}
+type CallEvent={id:string;type:'connected'|'listening'|'muted'|'utterance'|'playing'|'played'|'interrupted'|'error'|'ended'|'restore';value:string;turn:number}
+type CallCommand={id:string;op:'mute'|'speaker'|'finish'|'play'|'next'|'interrupt'|'avatar';enabled?:boolean;turn?:number;data?:string;stream?:boolean}
 export const nativePhone=registerPlugin<{
   start(options:{id:string;name:string;surface?:string;ink?:string;line?:string}):Promise<{overlay:boolean}>
   stop(options:{id:string}):Promise<void>

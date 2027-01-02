@@ -1,5 +1,8 @@
 import type { Vendor } from './vendors.mjs'
 export type HearingConfig = { model:string;path:string;mode:'transcribe'|'understand';language?:string;prompt?:string }
+export function supportsAudioUnderstanding(vendor:Vendor|undefined,model:string):boolean
+export function hearingChoice(saved:any):{vendor:string;model:string;analysis:boolean}
+export function resolveRecognitionRoute(vendors:Vendor[],raw:unknown):{vendor:Vendor;config:HearingConfig & {vendor:string}}|null
 export const DEFAULT_HEARING_PATH:string
 export const HEARING_PROMPT_MAX:number
 export function hearingModelPresets(vendor?:Vendor):{value:string;label:string}[]
@@ -14,5 +17,5 @@ export function normalizeAudioAnalysis(raw:unknown):AudioAnalysisConfig
 export function audioAnalysisUrl(vendor:Vendor,model:string):URL
 export function validateAudioAnalysis(vendor:Vendor|undefined,config:AudioAnalysisConfig):void
 export function resolveAudioAnalysisRoute(vendors:Vendor[],raw:unknown):{vendor:Vendor;config:AudioAnalysisConfig}|null
-export function analyzeAudio(options:{vendor:Vendor;config:AudioAnalysisConfig;file:File;signal?:AbortSignal;onAttempt?:()=>void;canSend?:()=>boolean;fetchImpl?:typeof fetch}):Promise<{text:string;usage:any;status:number}>
+export function analyzeAudio(options:{vendor:Vendor;config:AudioAnalysisConfig;file:File;signal?:AbortSignal;transcriptOnly?:boolean;onAttempt?:()=>void;canSend?:()=>boolean;fetchImpl?:typeof fetch}):Promise<{text:string;usage:any;status:number}>
 export function encodePcmWave(audio:Pick<AudioBuffer,'length'|'sampleRate'|'numberOfChannels'|'getChannelData'>):Uint8Array

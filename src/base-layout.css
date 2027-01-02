@@ -906,16 +906,15 @@ body.qj-base .qj-range-track{background:var(--skin-slider-track)!important}
 body.qj-base .qj-range-fill{background:var(--skin-accent)!important}
 body.qj-base .qj-range-thumb{background:var(--skin-accent)!important;border:1px solid var(--skin-accent)!important}
 
-/* details/summary 全局去原生 marker 与伪元素箭头：只留组件自带 SVG。
-   例外：聊天工作流触发线 .qj-chat-workflow>summary::before 是长细线本身，
-   不是箭头，必须保留（触发可见性要求）。 */
+/* details/summary 全局去原生 marker 与伪元素箭头：只留组件自带图形。
+   聊天工作流采用真实元素，不再依赖 summary 伪元素。 */
 body :is(.qj-preview,.qj-dialog-card,.shell) details>summary{
   list-style:none;cursor:pointer;
 }
 body :is(.qj-preview,.qj-dialog-card,.shell) details>summary::marker{content:none!important;display:none!important}
 body :is(.qj-preview,.qj-dialog-card,.shell) details>summary::-webkit-details-marker{display:none!important}
 body :is(.qj-preview,.qj-dialog-card,.shell) details>summary::after{content:none!important;display:none!important}
-body :is(.qj-preview,.qj-dialog-card,.shell) details:not(.qj-chat-workflow)>summary::before{content:none!important;display:none!important}
+body :is(.qj-preview,.qj-dialog-card,.shell) details>summary::before{content:none!important;display:none!important}
 
 /* 功能开关行朝向锁死：左标题 + 右开关（自主生活/自动备份/工具看板
    自动刷新/说明自动检查更新等旧标记 input 在前也靠 order 纠正） */
@@ -1400,7 +1399,7 @@ body.qj-base .qj-preview :is(
 ){margin-block-start:var(--ui-list-action-gap)}
 
 /* ---- 折叠箭头：summary 全局 flex，单枚 chevron 右置 ---- */
-body.qj-base :is(.qj-preview,.qj-dialog-card) details:not(.qj-model-reasoning)>summary:not(.memory-record-summary,.qj-usage-model-head){
+body.qj-base :is(.qj-preview,.qj-dialog-card) details:not(.qj-model-reasoning,.qj-chat-workflow-kite)>summary:not(.memory-record-summary,.qj-usage-model-head){
   display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;
   min-block-size:var(--ui-row-height);min-height:var(--ui-row-height);
   padding-block:6px;box-sizing:border-box;

@@ -645,7 +645,7 @@ export function sentinelEvent(id, event = {}, now = Date.now(), storage = fallba
       // 入队时已登记、flush 时又登记（缓发双登记）：查岗进行中
       // 重复晚安不重置 checks/nextCheckAt，免得检查被反复推后。
       if (['watching', 'chaining'].includes(s.state) && s.goodnightAt && now - s.goodnightAt < 30 * MIN) break
-      s.state = 'watching'; s.goodnightAt = now; s.checks = 0; s.lockedApps = []
+      s.state = 'watching'; s.goodnightAt = now; s.checks = 0; s.lastCheckAt = 0; s.lockedApps = []
       s.nextCheckAt = now + 3 * MIN; bump(20, 0, 5)
       break
     case 'stop':
@@ -655,7 +655,8 @@ export function sentinelEvent(id, event = {}, now = Date.now(), storage = fallba
       // 说了晚安却在刷勾选应用（且非紧急应用）→ 查岗；连锁间隔由驱力缩短
       if (!['watching', 'chaining'].includes(s.state) || s.stoppedByUser) break
       if (isNeverLockApp(event.label, event.pkg)) break
-      s.checks += 1; s.lastCheckAt = now; s.state = 'chaining'
+      if (!s.lastCheckAt || now - s.lastCheckAt >= 45_000) s.checks += 1
+      s.lastCheckAt = now; s.state = 'chaining'
       if (event.label && !s.lockedApps.includes(event.label)) s.lockedApps.push(event.label)
       bump(10, 15, 15)
       const base = Math.max(1, 6 - s.checks) // 5→4→3→2→1 分钟，越查越勤
@@ -665,8 +666,13 @@ export function sentinelEvent(id, event = {}, now = Date.now(), storage = fallba
       break
     }
     case 'check-due':
-      // 到点检查但没发现刷应用：推进下一次，避免 nextCheckAt 停在过去反复唤醒模型。
-      if (['watching', 'chaining'].includes(s.state)) s.nextCheckAt = now + 5 * MIN
+      // 只有原生状态真实读取成功才算检查；失败只退避，不能冒充成功。
+      if (['watching', 'chaining'].includes(s.state)) {
+        if (event.observed === true && s.nextCheckAt > 0 && s.nextCheckAt <= now) {
+          s.checks += 1; s.lastCheckAt = now
+        }
+        s.nextCheckAt = now + 5 * MIN
+      }
       else s.nextCheckAt = 0 // 非查岗态残留的过去时间戳清掉，免得永久到期空转
       break
     case 'user-return':
@@ -702,7 +708,7 @@ export function sentinelEvent(id, event = {}, now = Date.now(), storage = fallba
 }
 export function sentinelDue(id, now = Date.now(), storage = fallbackStorage()) {
   const s = readLife(id, storage).sentinel
-  return !sentinelExpired(s, now) && ['watching', 'chaining'].includes(s.state) && s.nextCheckAt > 0 && s.nextCheckAt <= now
+  return !s.stoppedByUser && !s.pausedMs && !sentinelExpired(s, now) && ['watching', 'chaining'].includes(s.state) && s.nextCheckAt > 0 && s.nextCheckAt <= now
 }
 // 双助手协调：同一时刻只许一位查岗执法，防双锁双查。
 // duty 选择按锁权限（P1-12）：能锁的人（晏未晞）优先值班，言朔

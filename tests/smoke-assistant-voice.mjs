@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
+import {toResponsesRequest} from '../src/server/subscriptionChat.mjs'
 
 const port = 4189
 const origin = 'http://127.0.0.1:'+port
@@ -98,7 +99,21 @@ try {
   assert.equal(JSON.parse(chatRequests[1].messages.find(m=>m.tool_call_id==='voice-fixture-call').content).ok,true)
   assert.deepEqual(speechRequests.map(r=>r.body),[{model:'fixture-tts',voice:'fixture-voice',input:spoken}])
   assert.equal(speechRequests[0].headers.authorization,'Bearer fixture-voice-key')
-  const waitForPersistedVoice = () => page.waitForFunction(spoken=>Object.values(JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')).flat().some(conversation=>conversation.messages.some(message=>message.role==='assistant'&&message.content===''&&message.attachments?.some(a=>a.assetId&&a.preview==='/api/attachments/'+a.assetId&&a.type==='audio/wav'&&!a.dataUrl&&a.voiceTranscript===spoken))),{},spoken)
+  const waitForPersistedVoice = () => page.waitForFunction(async spoken=>{
+    // The authoritative chat store is now the chunked IndexedDB, not the
+    // retired localStorage mirror. Read the newest committed generation.
+    if(localStorage.getItem('ai-home.chatStorage.v1')!=='indexed')return false
+    const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('qijian-local-chats',1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})
+    try{
+      const table=db.transaction('snapshots','readonly').objectStore('snapshots')
+      const get=key=>new Promise((resolve,reject)=>{const req=table.get(key);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})
+      const manifests=(await Promise.all([get('current'),get('previous')])).filter(Boolean).sort((a,b)=>b.generation-a.generation)
+      const latest=manifests[0]
+      if(!latest)return false
+      const messages=latest.streams? (await Promise.all(latest.streams.flatMap(stream=>stream.refs.filter(ref=>!ref.cold).map(ref=>get(ref.key))))).flatMap(chunk=>chunk?.messages||[]):Object.values(latest.conversations||{}).flatMap(list=>list.flatMap(c=>c.messages||[]))
+      return messages.some(message=>message.role==='assistant'&&message.content===''&&message.attachments?.some(a=>a.assetId&&a.type==='audio/wav'&&!a.dataUrl&&a.voiceTranscript===spoken))
+    }finally{db.close()}
+  },{},spoken)
   const verifyHiddenTranscript = async(index=0)=>{
     const player=(await page.$$(playerSelector))[index]
     const message=await player.evaluateHandle(el=>el.closest('.qj-message'))
@@ -131,7 +146,7 @@ try {
     })
     assert(stats.inBubble&&!stats.outsideBubble,'Voice bar is not inside the assistant bubble')
     assert(!stats.nativeControls&&stats.hidden&&stats.paused,'Native player is visible or started without a click')
-    assert(stats.height>=32&&stats.height<=40&&stats.width>=96&&stats.width<=120,'Voice bar exceeds compact dimensions: '+JSON.stringify(stats))
+    assert(stats.height>=44&&stats.height<=48&&stats.width>=160&&stats.width<=166,'Flower Notes voice bar exceeds approved frog-player dimensions: '+JSON.stringify(stats))
     await button.click()
     await page.waitForFunction(el=>!el.querySelector('audio').paused&&el.querySelector('button').getAttribute('aria-label')?.startsWith('暂停'),{},player)
     const duration = await player.$eval('audio',async audio=>{
@@ -147,8 +162,8 @@ try {
   await waitForPersistedVoice()
   await verifyHiddenTranscript()
   await verifyPlayback()
-  // Reproduce a process restart after the conversation mirror is committed but
-  // before the debounced local snapshot write has captured the new attachment.
+  // Reproduce a restart with a deliberately stale legacy snapshot. The
+  // committed dedicated chat store must remain the authoritative source.
   await page.evaluateOnNewDocument(()=>{
     const key = 'ai-home.local.state'
     const stale = JSON.parse(localStorage.getItem(key)||'{}')
@@ -180,9 +195,16 @@ try {
   await page.waitForFunction(selector=>[...document.querySelectorAll(selector)].map(a=>a.paused).join(',')==='true,false',{},listenSelector)
   assert.equal(speechRequests.length,2)
   assert(chatRequests[2].messages.some(message=>message.role==='assistant'&&message.content===spoken),'Next chat turn lost voice-only dialogue context')
+  // GPT subscription adapter receives the exact browser-generated next-turn
+  // request; voice history is text, never a stray function result or binary.
+  const nextSubscription=toResponsesRequest(chatRequests[2])
+  assert(nextSubscription.input.some(row=>row.role==='assistant'&&row.content?.some(part=>part.type==='output_text'&&part.text.includes(spoken))))
+  assert(!nextSubscription.input.some(row=>row.type==='function_call'||row.type==='function_call_output'))
+  assert(nextSubscription.input.every(row=>row.content?.length&&row.content.every(part=>typeof part.text==='string'&&part.text.length>0)))
+
   await page.type('.qj-compose-input','模拟语音供应商失败')
   await page.click('button[aria-label="发送"]')
-  await page.waitForFunction(expected=>[...document.querySelectorAll('.qj-message.from .rich-text')].some(el=>el.textContent.trim()===expected),{},fallbackSpoken)
+  await page.waitForFunction(expected=>[...document.querySelectorAll('.qj-message.from .rich-text')].some(el=>el.textContent.includes(expected)&&el.textContent.includes('语音没发成')),{},fallbackSpoken)
   assert.equal(await page.$$(playerSelector).then(rows=>rows.length),2,'Failed synthesis produced a voice bar')
   assert.equal(speechRequests.length,3)
   await page.type('.qj-compose-input','只回普通文字')

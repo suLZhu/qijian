@@ -127,7 +127,6 @@ body.qj-base .qj-preview[data-settings-surface=index][data-home-scene-theme=nigh
 body.qj-base .qj-preview[data-settings-surface=index][data-home-scene-theme=night-white] .qj-settings-cell:active::before {box-shadow:inset 0 0 0 2px currentColor}
 .qj-preview[data-home-scene-theme="night-white"] .qj-chat-workflow-kite > summary {
   --skin-kite-ink:#fff; --skin-kite-thread:#f4f4f5;
-  --skin-kite-alt:#76767a; --skin-kite-sail:#0a0a0b; --skin-kite-dashes:13 2 4 4 22 6 1 5;
 }
 .qj-preview[data-home-scene-theme=night-white] :is(.chat-widget,.qj-taglet-card,.qj-taglet-pills,.fish-chat-notice,.qj-gomoku){
   --play-paper:#111316;--play-note:#202328;--play-ink:#f4f3ee;--play-soft:#c3c6ca;

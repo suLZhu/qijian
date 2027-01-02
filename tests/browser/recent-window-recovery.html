@@ -1,0 +1,64 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {readCoreState,saveCoreState} from '/src/memoryCoreStore.mjs'
+import {appendRecord,blankMemoryState} from '/src/memoryCore.mjs'
+const q=s=>document.querySelector(s),A='assistant-yanweixi',B='assistant-yanshuo',endpoint=location.origin+'/memory-recovery/v1'
+const root=createRoot(q('#app')),original=window.fetch,captures=[]
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(fn,why){for(let i=0;i<600;i++){const x=fn();if(x)return x;await wait(30)}throw Error(why)}
+const check=(v,m)=>{if(!v)throw Error(m)}
+const at=min=>new Date(Date.now()-min*60000).toISOString()
+const pair=(prefix,text,min)=>[{id:prefix+'u',role:'user',at:at(min+1),content:text},{id:prefix+'a',role:'assistant',at:at(min),content:'好的，我把它放在书柜第二层。'}]
+const seed={assistants:[{id:A,name:'甲'},{id:B,name:'乙'}],vendors:[{id:'audit',name:'测试',endpoint,apiProtocol:'openai',keys:[{id:'key',value:'fixture'}],models:[{id:'mock',selected:true}]}],modelProfiles:[{id:'profile',name:'测试',vendorId:'audit',endpoint,model:'mock'}],bindings:{[A]:{modelProfileId:'profile'}},defaultModel:'profile',chatDisplay:{toolsEnabled:false,historyMode:'lean'},activeConversationIds:{[A]:'new',[B]:'peer'},conversations:{[A]:[{id:'new',title:'新对话',updatedAt:at(0),messages:[]},{id:'old',title:'先前聊天',archived:true,updatedAt:at(34),messages:pair('old','我们做一枚紫色铃兰书签',34)},{id:'private',title:'私密窗',privacyLevel:'L3_intimate',updatedAt:at(10),messages:pair('private','PRIVATE-FORBIDDEN-PAIR',10)}],[B]:[{id:'peer',title:'乙的窗口',updatedAt:at(1),messages:pair('peer','PEER-FORBIDDEN-PAIR',1)}]}}
+let fail=false
+try{
+ for(const [k,v] of Object.entries(seed))localStorage.setItem('ai-home.'+k,JSON.stringify(v))
+ let state=appendRecord(blankMemoryState(),{id:'fact',text:'木雕白鹭',currentState:'雕刻未完工',at:Date.now()-3*3600000}).state
+ for(let i=0;i<6;i++)state=appendRecord(state,{id:'unrelated'+i,text:'无关水果'+i,at:Date.now()-i*1000}).state
+ saveCoreState(A,state)
+ window.fetch=async(url,init)=>{
+  if(String(url)!==endpoint+'/chat/completions')return original(url,init)
+  const body=JSON.parse(init.body)
+  if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+  captures.push(body)
+  if(fail)return Response.json({error:{message:'fixture HTTP400'}},{status:400})
+  return new Response('data: '+JSON.stringify({choices:[{delta:{content:'模拟成功回复-'+captures.length}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+ }
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'没进入首页')).click()
+ const submit=async(text,count)=>{
+  const input=await until(()=>q('.qj-compose-input'),'没输入框')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,text);input.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'无法发送')).click()
+  await until(()=>captures.length===count,'未实际发请求-'+count)
+  await until(()=>!q('[aria-label="停止生成"]'),'未结束生成')
+  await wait(160)
+ }
+ const content=i=>captures[i].messages.filter(m=>m.role==='system').map(m=>String(m.content)).join('\n')
+ await submit('我回来啦',1)
+ await until(()=>[...document.querySelectorAll('.qj-ai-bubble')].some(n=>n.textContent.includes('模拟成功回复-1')),'第一条未上屏')
+ check(content(0).includes('上一窗近期话题')&&content(0).includes('紫色铃兰书签'),'新窗首轮没有带回旧话')
+ check(!content(0).includes('PRIVATE-FORBIDDEN-PAIR')&&!content(0).includes('PEER-FORBIDDEN-PAIR'),'跨窗泄漏')
+ fail=true
+ await submit('木雕白鹭',2)
+ await until(()=>q('.qj-queued-mark')?.textContent.includes('等待确认')||[...document.querySelectorAll('.qj-queued-mark')].some(n=>n.textContent.includes('等待确认')),'失败未保留等待确认')
+ check(content(1).includes('浮现的旧事')&&content(1).includes('木雕白鹭'),'本轮未浮现正式记忆')
+ check(!content(1).includes('上一窗近期话题'),'同一窗后续重复带桥')
+ check(!readCoreState(A).surfaced.fact,'失败提前记冷却')
+ fail=false
+ const pending=await until(()=>[...document.querySelectorAll('.qj-message.mine')].find(n=>n.textContent.includes('木雕白鹭')&&n.textContent.includes('等待确认')),'没有失败气泡')
+ pending.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+ ;(await until(()=>q('[aria-label="整批发送"]'),'没有重试入口')).click()
+ await until(()=>captures.length===3,'重试没请求')
+ await until(()=>readCoreState(A).surfaced.fact,'成功未记冷却')
+ check(content(2).includes('浮现的旧事')&&content(2).includes('木雕白鹭'),'失败后重试被冷却挡住')
+ await until(()=>!q('[aria-label="停止生成"]'),'重试未完成')
+ await submit('还记得木雕白鹭吗？',4)
+ check(content(3).includes('浮现的旧事')&&content(3).includes('雕刻未完工'),'明确追问被冷却挡住')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+e.stack}
+finally{root.unmount();window.fetch=original}
+</script></body></html>

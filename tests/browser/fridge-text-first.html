@@ -8,6 +8,7 @@ import {readHeavyLocal} from '/src/idbStateStore.mjs'
 const q=s=>document.querySelector(s),qa=s=>[...document.querySelectorAll(s)],wait=ms=>new Promise(r=>setTimeout(r,ms)),A='assistant-yanweixi'
 const root=createRoot(q('#app')),metrics={}
 const caption='好好吃饭，今晚见！'
+const longText='这是一张很长的便签，'+'今天的事情都写在这里。'.repeat(22)
 const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv9sAAAAASUVORK5CYII='
 async function until(fn,why){for(let i=0;i<300;i++){const x=fn();if(x)return x;await wait(35)}throw Error(why)}
 const check=(v,msg)=>{if(!v)throw Error(msg)}
@@ -17,7 +18,8 @@ try{
  const assistants=[{id:A,name:'晏未晞'}],home=emptyHomeLifeState(),ctx={actorId:'user',assistants,userName:'阿懒',now:new Date()}
  const old=applyHomeOperation(home,'fridge_notes',{operation:'post',kind:'sticker',sticker:'📌',text:'',pinned:true},ctx).result.note
  const withText=applyHomeOperation(home,'fridge_notes',{operation:'post',kind:'sticker',sticker:'📌',text:caption},ctx).result.note
- const withImage=applyHomeOperation(home,'fridge_notes',{operation:'post',kind:'image',image:png,text:'图旁文字'},ctx).result.note
+ const withImage=applyHomeOperation(home,'fridge_notes',{operation:'post',kind:'image',image:png,text:longText},ctx).result.note
+ applyHomeOperation(home,'fridge_notes',{operation:'append',id:withImage.id,text:'补充文字'.repeat(40)},ctx)
  localStorage.setItem('ai-home.assistants',JSON.stringify(assistants));localStorage.setItem(HOME_LIFE_KEY,JSON.stringify(home))
  root.render(React.createElement(App))
  await until(()=>q('.qj-home-chat-entry'),'主页未加载')
@@ -27,14 +29,24 @@ try{
  const cards=qa('.qj-fridge-window-note')
  const missing=cards.find(c=>c.textContent.includes('未填写文字'))
  const text=cards.find(c=>c.textContent.includes(caption))
- const image=cards.find(c=>c.textContent.includes('图旁文字'))
+ const image=cards.find(c=>c.textContent.includes(longText))
  check(missing&&text&&image,'正文或缺失文字未正确呈现')
  check(!!missing.querySelector('.qj-note-sticker'),'旧图钉被删除')
  check(parseFloat(getComputedStyle(missing.querySelector('.qj-note-sticker')).fontSize)<=16,'贴纸占据大块')
  check(text.querySelector('.qj-note-text')===text.querySelector('.qj-note-sticker').previousElementSibling,'正文不在贴纸前')
  check(!image.querySelector('img'),'首页加载了完整图片')
  check(state().notes.find(n=>n.id===old.id)?.text===''&&state().notes.find(n=>n.id===old.id)?.sticker==='📌','渲染修改了原始便签')
- await click('.qj-fridge-window','冰箱贴入口缺失')
+ const compact=image.querySelector('.qj-note-paper'), short=text.querySelector('.qj-note-paper')
+ check(compact.offsetHeight===short.offsetHeight,'长短纸片高度不一致')
+ check(parseFloat(getComputedStyle(compact.querySelector('.qj-note-text')).fontSize)<parseFloat(getComputedStyle(short.querySelector('.qj-note-text')).fontSize),'长文未自动缩字')
+ check(compact.querySelector('.qj-note-author').getBoundingClientRect().bottom<=compact.getBoundingClientRect().bottom+2,'署名被挤出')
+ const compactFont=parseFloat(getComputedStyle(compact.querySelector('.qj-note-text')).fontSize)
+ image.click()
+ await until(()=>q('.qj-note-detail-paper .qj-note-text')?.textContent===longText,'首页没有直达被点击的长便签详情')
+ check(parseFloat(getComputedStyle(q('.qj-note-detail-paper .qj-note-text')).fontSize)>compactFont,'详情未恢复字号')
+ await until(()=>q('.qj-note-detail-paper img')?.getAttribute('src')===png,'详情丢失图片')
+ ;(await until(()=>q('.window-home-panel-close, .paper-panel-close, [aria-label="关闭"]'),'详情关闭入口缺失')).click()
+
  const pin=await until(()=>qa('.qj-fridge-note').find(c=>c.textContent.includes('未填写文字')),'墙面旧便签缺失')
  pin.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))
  const input=await until(()=>q('[aria-label="改便签文字"]'),'贴纸不能补写正文')
@@ -44,11 +56,11 @@ try{
  await until(()=>state().notes.find(n=>n.id===old.id)?.text==='补写的原话','补写未从工具通道落盘')
  const close=await until(()=>q('.window-home-panel-close, .paper-panel-close, [aria-label="关闭"]'),'详情关闭入口缺失')
  close.click()
- const imageNote=await until(()=>qa('.qj-fridge-note').find(c=>c.textContent.includes('图旁文字')),'墙面图像便签缺失')
+ const imageNote=await until(()=>qa('.qj-fridge-note').find(c=>c.textContent.includes(longText)),'墙面图像便签缺失')
  imageNote.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))
  await until(()=>q('.qj-note-detail-paper img')?.getAttribute('src')===png,'详情丢失图片')
  check(state().notes.find(n=>n.id===withImage.id)?.image===png&&state().notes.find(n=>n.id===withText.id)?.text===caption,'别的原文被影响')
- q('#result').textContent='PASS 旧图钉不抢正文、空正文显示提示、补写落盘、图像详情完整'
+ q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+e.stack}
 finally{root.unmount()}
 </script></body></html>

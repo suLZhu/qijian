@@ -1,0 +1,17 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {SugarJar} from '/src/SugarJar'
+import {ChatHtmlPreview} from '/src/ChatHtmlPreview'
+import {saveUserFavorite} from '/src/sugarJar.mjs'
+import '/src/index.css'
+const h=React.createElement, owner='scroll-fixture'
+const long=Array.from({length:32},(_,i)=>'<p>第 '+(i+1)+' 页 · 新年快乐，愿每一段文字都能被看到。</p>').join('')
+const source='<style>html,body{height:100%;overflow:hidden}body{min-height:540px;background:#11152a;color:#fff}p{margin:18px}</style><h1>新年卡片</h1>'+long+'<button id="last" onclick="this.textContent=\'已打开\'">最后一行</button>'
+saveUserFavorite(localStorage,{kind:'html',title:'长卡片',source,authorName:'测试助手'})
+createRoot(document.querySelector('#app')).render(h('div',{className:'qj-preview phone-space',style:{width:'100%',minHeight:'100dvh',padding:12}},
+ h(SugarJar,{owner,assistants:[{id:owner,name:'测试助手'}]}),
+ h('div',{id:'ordinary'},h(ChatHtmlPreview,{source:'<p>普通短卡</p><button>真按钮</button>'})),
+ h('div',{id:'tall'},h(ChatHtmlPreview,{source:'<div style="height:3800px">高卡</div><button id="last">底部</button>'}))))
+</script></html>

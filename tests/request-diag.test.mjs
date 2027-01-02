@@ -243,3 +243,21 @@ test('summarizeMessages 对非数组输入安全返回空统计', () => {
   assert.deepEqual(summarizeMessages(null), { total: 0, roles: {} })
   assert.deepEqual(sanitizeMessages(undefined), [])
 })
+
+test('自动诊断真实参数、角色长度、路由与体积，但完全不保存正文、附件或缓存键',()=>{
+  const secret='绝不留在诊断的私密正文'
+  const body=requestBody({messages:[{role:'system',content:secret},{role:'user',content:[{type:'text',text:secret},{type:'image_url',image_url:{url:'data:image/png;base64,CANNOT_LEAK'}}]}],tools:[{type:'function',function:{name:'fixture',description:secret,parameters:{type:'object'}}}],tool_choice:'auto',prompt_cache_key:'PRIVATE_CACHE_KEY'})
+  const d=buildDiagSnapshot({structureOnly:true,requestBody:body,provider:'线路 A · responses',requestChars:440})
+  assert.equal(d.systemChars,secret.length)
+  assert.equal(d.messagesTotal,2);assert.equal(d.tools.count,1)
+  assert.deepEqual(d.params.stream_options,{include_usage:true})
+  assert.equal(d.params.tool_choice,'auto')
+  assert.equal(d.requestChars,440)
+  const raw=JSON.stringify(d)
+  for(const value of [secret,'CANNOT_LEAK','PRIVATE_CACHE_KEY'])assert.ok(!raw.includes(value))
+})
+
+test('订阅诊断用实际协议端点，而不是供应商预设的 OpenAI API 地址',()=>{
+  const s=buildDiagSnapshot({subscriptionProtocol:'codex',endpoint:'https://api.openai.com/v1',requestBody:{model:'fixture',messages:[]},structureOnly:true})
+  assert.equal(s.endpoint,'https://chatgpt.com/backend-api/codex/responses')
+})

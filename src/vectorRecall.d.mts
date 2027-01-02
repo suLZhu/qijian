@@ -12,7 +12,7 @@ export type VectorTarget = { endpoint: string; embeddingsUrl: string; rerankUrl:
 export function resolveVectorTarget(input: { vendors?: any[]; config?: Partial<VectorConfig> | null }): { target: VectorTarget | null; source: string | null; reason: string }
 export function vectorModelKey(target: VectorTarget | null): string
 export function hashText(text: unknown): string
-export type VectorUsageInfo = { ok: boolean; status: number; model: string; endpoint: string; usage?: unknown; estimatedTokens: number }
+export type VectorUsageInfo = { ok: boolean; status: number; model: string; endpoint: string; usage?: unknown; estimatedTokens: number; pausedUntil?: number }
 export function embedBatch(target: VectorTarget, texts: string[], fetchImpl?: typeof fetch, onUsage?: (info: VectorUsageInfo) => void): Promise<number[][]>
 export function embedQuery(target: VectorTarget, text: string, fetchImpl?: typeof fetch, onUsage?: (info: VectorUsageInfo) => void): Promise<number[] | null>
 export function rerankDocuments(target: VectorTarget, query: string, documents: string[], fetchImpl?: typeof fetch, onUsage?: (info: VectorUsageInfo) => void): Promise<{ index: number; score: number }[] | null>
@@ -22,9 +22,9 @@ export function createVectorStore(options?: { indexed?: IDBFactory }): VectorSto
 export function vectorStore(): VectorStore
 export type VectorItem = { key: string; person: string; kind: string; refId: string; sessionId: string; role: string; at: string; title: string; text: string; model: string }
 export function messageVectorItems(input: { person: string; conversations: any[]; allow?: (conv: any, msg: any) => boolean; model: string }): VectorItem[]
-export type VectorIndexer = { enqueue(items: VectorItem[]): number; stats: { queued: number; indexed: number; failed: number; batches: number; lastError: string }; whenIdle(): Promise<void>; pendingCount: number }
-export function createVectorIndexer(options: { target: VectorTarget; store: VectorStore; fetchImpl?: typeof fetch; batchSize?: number; minIntervalMs?: number; maxRetries?: number; sleep?: (ms: number) => Promise<void>; now?: () => number; onUsage?: (info: VectorUsageInfo, batch: unknown[]) => void }): VectorIndexer
-export function sharedVectorIndexer(target: VectorTarget, store?: VectorStore, onUsage?: (info: VectorUsageInfo, batch: unknown[]) => void): VectorIndexer
+export type VectorIndexer = { enqueue(items: VectorItem[]): number; reconcile?(person:string,kinds:Set<string>,wanted:Map<string,VectorItem>):void; stats: { queued: number; indexed: number; failed: number; batches: number; lastError: string }; whenIdle(): Promise<void>; pendingCount: number }
+export function createVectorIndexer(options: { target: VectorTarget; store: VectorStore; fetchImpl?: typeof fetch; batchSize?: number; minIntervalMs?: number; maxRetries?: number; maxPending?:number; canSubmit?:(item:VectorItem)=>boolean; sleep?: (ms: number) => Promise<void>; now?: () => number; onUsage?: (info: VectorUsageInfo, batch: unknown[]) => void }): VectorIndexer
+export function sharedVectorIndexer(target: VectorTarget, store?: VectorStore, onUsage?: (info: VectorUsageInfo, batch: unknown[]) => void, canSubmit?:(item:VectorItem)=>boolean): VectorIndexer
 export function syncVectorIndex(input: { person: string; desired: VectorItem[]; kinds?: string[]; store?: VectorStore; indexer?: VectorIndexer; maxEnqueue?: number; authoritative?: boolean; allowEmpty?: boolean; preserveStale?: (row: VectorRow) => boolean; includeRows?:boolean }): Promise<{ desired: number; existing: number; stale: number; pruned: boolean; changed: number; queued: number; remaining: number; rows?:VectorRow[] }>
 export function semanticHits(rows: VectorRow[], queryVector: number[] | null, options?: { kind?: string; limit?: number; minScore?: number; excludeIds?: Set<string>; model?: string }): { row: VectorRow; score: number }[]
 export function runHistoryPreRetrieval(input: { index: any; text: string; recent?: unknown[]; now?: number; timeZone?: string; excludeIds?: Set<string>; queryVector?: number[] | null; messageRows?: VectorRow[]; model?: string; rerank?: ((docs: string[]) => Promise<{ index: number; score: number }[] | null>) | null; budget?: number; maxSegments?: number; semanticIncomplete?: boolean }): Promise<{ context: string; hits: any[]; diagnostic: any }>

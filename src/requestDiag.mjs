@@ -1,4 +1,5 @@
 import {centralSet} from './centralWriteGate.mjs'
+import {subscriptionProtocolConfig,isSubscriptionProtocol} from './server/subscriptionChat.mjs'
 // 模型请求诊断（黑匣子）纯函数层。
 // 原则：只旁路观察，绝不修改真实请求、绝不阻断聊天、绝不记录凭证。
 // 快照来自「最终交给 fetch 的 requestBody」，不是 UI 设置值。
@@ -93,7 +94,7 @@ export function summarizeMessages(messages) {
 }
 
 // 最终实际发送的参数：只记录 requestBody 里真实存在的键，不存在即未设置（绝不伪造默认值）。
-const PARAM_KEYS = ['model', 'stream', 'temperature', 'top_p', 'max_tokens', 'max_completion_tokens', 'frequency_penalty', 'presence_penalty', 'n', 'seed', 'stop', 'reasoning_effort', 'thinking', 'response_format', 'tool_choice']
+const PARAM_KEYS = ['model', 'stream', 'stream_options', 'temperature', 'top_p', 'max_tokens', 'max_completion_tokens', 'frequency_penalty', 'presence_penalty', 'n', 'seed', 'stop', 'reasoning_effort', 'thinking', 'response_format', 'tool_choice']
 export function extractParameters(requestBody) {
   const body = requestBody && typeof requestBody === 'object' ? requestBody : {}
   const params = {}
@@ -138,6 +139,19 @@ export function buildDiagSnapshot(input) {
   const summary = summarizeMessages(messages)
   const params = extractParameters(body)
   const tools = extractTools(body)
+  const structureOnly = input.structureOnly === true
+  const observedMessages=structureOnly ? messages.map(m=>({role:String(m?.role||'unknown')})) : sanitizeMessages(messages)
+  const systemChars=messages.filter(m=>m?.role==='system'||m?.role==='developer').reduce((n,m)=>n+(typeof m.content==='string'?m.content.length:Array.isArray(m.content)?m.content.reduce((sum,p)=>sum+(p?.type==='text'&&typeof p.text==='string'?p.text.length:0),0):0),0)
+  // 自动诊断只记录结构和已知参数：不保留正文、图像、工具参数或缓存键值。
+  const safeParams=structureOnly?{
+    model:params.model,stream:params.stream,
+    ...(params.stream_options&&typeof params.stream_options==='object'?{stream_options:{include_usage:params.stream_options.include_usage===true}}:{}),
+    ...Object.fromEntries(['temperature','top_p','max_tokens','max_completion_tokens','frequency_penalty','presence_penalty','n','seed'].filter(k=>typeof params[k]==='number').map(k=>[k,params[k]])),
+    ...(typeof params.reasoning_effort==='string'?{reasoning_effort:params.reasoning_effort}:{}),
+    ...(typeof params.thinking?.type==='string'?{thinking:{type:params.thinking.type}}:{}),
+    ...(typeof params.tool_choice==='string'?{tool_choice:params.tool_choice}:{}),
+    ...(typeof params.response_format?.type==='string'?{response_format:{type:params.response_format.type}}:{}),
+  }:params
   return {
     id: 'diag-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
     at: new Date().toISOString(),
@@ -147,16 +161,17 @@ export function buildDiagSnapshot(input) {
     round: Number.isFinite(input.round) ? Number(input.round) : 1,
     provider: String(input.provider || 'openai-compatible'),
     model: body.model !== undefined ? String(body.model) : '',
-    endpoint: redactEndpoint(input.endpoint),
+    endpoint: redactEndpoint(isSubscriptionProtocol(input.subscriptionProtocol)?subscriptionProtocolConfig(input.subscriptionProtocol,'','')?.url:input.endpoint),
     stream: body.stream !== undefined ? body.stream : undefined,
     messagesTotal: summary.total,
     roles: summary.roles,
     // 保留真实顺序的消息（已脱敏）。
-    messages: sanitizeMessages(messages),
+    messages: observedMessages,
+    ...(structureOnly?{systemChars,structureOnly:true}:{}),
     // 服务端在转发前还会把时间上下文作为独立 system 消息插到最前（injectTimeContext）。
     serverInjects: [{ role: 'system', note: '时间上下文（服务端实时生成，位于 messages 最前）' }],
     tools,
-    params,
+    params:safeParams,
     requestChars: Number.isFinite(input.requestChars) ? Number(input.requestChars) : 0,
     memoryNote: input.memoryNote ? String(input.memoryNote) : '',
     mcpNote: input.mcpNote ? String(input.mcpNote) : '',
@@ -165,7 +180,7 @@ export function buildDiagSnapshot(input) {
     historyBefore: Number.isFinite(input.historyBefore) ? Number(input.historyBefore) : undefined,
     historyAfter: Number.isFinite(input.historyAfter) ? Number(input.historyAfter) : undefined,
     // 原始 payload 的脱敏副本（供 Raw JSON 折叠区）。
-    raw: redactPayload({ model: body.model, messages: body.messages, stream: body.stream, stream_options: body.stream_options, tools: body.tools, tool_choice: body.tool_choice }),
+    raw: structureOnly ? {model:body.model,messages:observedMessages,stream:body.stream,params:safeParams,toolCount:tools.count,cacheKeyPresent:typeof body.prompt_cache_key==='string'} : redactPayload({ model: body.model, messages: body.messages, stream: body.stream, stream_options: body.stream_options, tools: body.tools, tool_choice: body.tool_choice }),
   }
 }
 
@@ -223,14 +238,14 @@ export function formatDiagSummary(s) {
     'Endpoint：' + (s.endpoint || ''),
     'Stream：' + (s.stream === undefined ? '未设置' : String(s.stream)),
     '消息总数：' + (s.messagesTotal != null ? s.messagesTotal : '') + '  Role 结构：' + (roles || '无'),
-    'System/Developer 长度：' + (s.messages || []).filter(m => m && (m.role === 'system' || m.role === 'developer')).reduce((n, m) => n + (m.content ? String(m.content).length : 0), 0) + ' 字符',
+    'System/Developer 长度：' + (Number.isFinite(s.systemChars)?s.systemChars:(s.messages || []).filter(m => m && (m.role === 'system' || m.role === 'developer')).reduce((n, m) => n + (m.content ? String(m.content).length : 0), 0)) + ' 字符',
     '历史数量：' + (s.roles && (s.roles.user || 0)) + ' user / ' + (s.roles && (s.roles.assistant || 0)) + ' assistant（不含本轮输入）',
     '记忆/上下文：' + (s.memoryNote || '与 system prompt 合并注入，无法区分独立 memory 块'),
     '服务端注入：时间上下文 system 消息（位于最前）',
     'Tools：' + (Number.isFinite(s.submittedToolCount) ? s.submittedToolCount + ' 个（仅记录数量）' : s.tools && s.tools.count ? s.tools.count + ' 个（' + (s.tools.names || []).join(', ') + '）tool_choice=' + String(s.tools.toolChoice !== undefined ? s.tools.toolChoice : '未设置') : '无'),
     '参数：' + paramText,
     '历史裁剪：' + (s.historyTrimmed ? '是（裁剪前 ' + s.historyBefore + ' → 裁剪后 ' + s.historyAfter + '）' : '否/未知'),
-    '请求体大小：约 ' + omittedSize(s.requestChars || 0),
+    '请求体大小：'+(s.requestChars>0?'约 '+omittedSize(s.requestChars)+(s.structureOnly?'（本地转发前）':''):'未记录'),
   ]
   if (s.mcpNote) lines.splice(lines.length-3,0,'MCP：'+s.mcpNote)
   return lines.join('\n')

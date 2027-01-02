@@ -5,9 +5,11 @@ import {openSettings,returnToHome} from "./openSettings.js"
 import '/src/index.css'
 import React from 'react'
 import {Capacitor} from '@capacitor/core'
+import {sentinelEvent,readLife} from '/src/autonomyLife.mjs'
 import {createRoot} from 'react-dom/client'
 const q=s=>document.querySelector(s),owner='assistant-yanweixi',pkg='com.example.demo'
 const endpoint=location.origin+'/autolock-fixture/v1'
+const originalNow=Date.now;let offset=0;Date.now=()=>originalNow()+offset
 const root=createRoot(q('#app')),original=window.fetch,native={headers:Capacitor.PluginHeaders,send:Capacitor.nativePromise,platform:Capacitor.getPlatform}
 async function until(read,description){for(let i=0;i<180;i++){const value=read();if(value)return value;await new Promise(resolve=>setTimeout(resolve,40))}throw Error(typeof description==='function'?description():description)}
 const exact=(s,t)=>[...document.querySelectorAll(s)].find(e=>e.textContent.trim()===t)
@@ -168,7 +170,22 @@ try{
  await send('能不能帮我解锁')
  await until(()=>released.length===2&&toolResult?.ok,'无法提前解除试锁')
  check(trial.length===1&&!state.lockedPkg&&state.hasPin,'试锁被重复执行、未解除或影响 PIN')
+ // 到点查岗：屏幕亮但当前应用未勾选；必须真读状态、提醒，
+ // 不能只把 nextCheckAt 往后挪，也绝不能扩大锁名单。
+ await until(()=>!q('[aria-label="停止生成"]'),'上一轮未完成')
+ offset=3*60000
+ // 前面的明确「别锁」按当晚停止；此处模拟另一天重新说晚安。
+ sentinelEvent(owner,{type:'new-day'},Date.now()+86400000)
+ Object.assign(state,{interactive:true,screenOffAt:0,pkg:'com.example.ignored',label:'未授权的应用',eligible:false,lockedPkg:'',lockedUntil:0})
+ sentinelEvent(owner,{type:'goodnight'},Date.now()-4*60000)
+ window.dispatchEvent(new CustomEvent('qijian-autonomy-wake',{detail:{token:123}}))
+ await until(()=>readLife(owner).sentinel.checks===1,'到点查岗没有实际记录')
+ await until(()=>seenContext.some(c=>c.observationOnly),'没有调用实际观察决策')
+ const observed=seenContext.find(c=>c.observationOnly)
+ check(!JSON.stringify(observed).includes('未授权的应用')&&applied.length===1,'未经同意的应用泄漏或被锁')
+ await until(()=>readLife(owner).executions.some(e=>e.source==='sentinel'&&e.status==='delivered'&&e.name==='查岗提醒'),'提醒没有真实投递')
+ check(readLife(owner).sentinel.nextCheckAt>Date.now(),'未推进下一次真实检查')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)+' / '+JSON.stringify({seenContext,applied,released,errors})}
-finally{window.fetch=original;Capacitor.PluginHeaders=native.headers;Capacitor.nativePromise=native.send;Capacitor.getPlatform=native.platform;delete window.AiHomeSystem;root.unmount()}
+finally{Date.now=originalNow;window.fetch=original;Capacitor.PluginHeaders=native.headers;Capacitor.nativePromise=native.send;Capacitor.getPlatform=native.platform;delete window.AiHomeSystem;root.unmount()}
 </script></body></html>

@@ -16,22 +16,51 @@
 .qj-chat-workflow.qj-chat-workflow-kite > summary {
   --skin-kite-ink:#65504a;
   --skin-kite-thread:#a4877c;
-  --skin-kite-alt:#b9878d;
-  --skin-kite-sail:#f2e3db;
-  --skin-kite-dashes:2 2;
-  --skin-kite-stroke:1.15px;
   box-sizing:border-box;
   padding:0;
   background:transparent;
   color:var(--skin-kite-ink);
+  min-height:38px;
 }
-.qj-chat-workflow-kite .qj-task-line-visual { padding-inline:2px 0; gap:6px; }
-.qj-chat-workflow-kite .qj-task-line-caption { flex:0 1 auto; max-width:min(68%,18em); }
+.qj-chat-workflow-kite .qj-task-line-visual { padding-inline:2px 0; gap:0; }
 .qj-chat-workflow-kite > summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
-.qj-kite-thread { flex:1 1 auto; min-width:16px; height:0; pointer-events:none; display:block;
-  border-top:1.5px dashed var(--skin-kite-thread); opacity:.8; }
-.qj-kite-tail { flex:none; width:18px; height:18px; pointer-events:none; display:block; position:relative; }
-.qj-kite-tail i { position:absolute; inset:2px; display:block; transform:rotate(45deg);
-  border:1.5px solid var(--skin-kite-thread); background:var(--skin-kite-sail); border-radius:2px; }
-.qj-kite-tail::after { content:""; position:absolute; left:50%; top:100%; width:0; height:8px;
-  border-left:1.5px dashed var(--skin-kite-thread); opacity:.7; }
+/* 外置图形默认用背景图；支持 mask 的 WebView 可按导入皮肤的线色换色。 */
+.qj-kite-thread { flex:1 1 auto; min-width:16px; height:36px; pointer-events:none; display:block;
+  background:url('./assets/flower-notes/workflow-thread.svg') center / 100% 100% no-repeat; }
+@supports ((mask-image:url("")) or (-webkit-mask-image:url(""))) {
+  .qj-kite-thread {
+    background:var(--skin-kite-thread);
+    -webkit-mask:url('./assets/flower-notes/workflow-thread.svg') center / 100% 100% no-repeat;
+    mask:url('./assets/flower-notes/workflow-thread.svg') center / 100% 100% no-repeat;
+  }
+}
+.qj-kite-tail { flex:none; width:50px; height:37px; pointer-events:none; display:block;
+  object-fit:contain; border:0; background:none; }
+
+/* 展开才渲染纸笺外观：装饰只落在自己的空白区，原始轨迹可完整换行。 */
+.qj-chat-workflow-kite[open] > .qj-chat-workflow-text {
+  position:relative; isolation:isolate; margin:2px -4px 3px;
+  padding:12px 14px 5px; color:var(--text-primary,inherit);
+}
+.qj-chat-workflow-kite[open] > .qj-chat-workflow-text::before {
+  content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
+  background:var(--skin-bg-surface,#fbf4e9);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--skin-bg-surface,#fbf4e9) 90%,#fff4e7),var(--skin-bg-surface,#fbf4e9));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--skin-line-color,#d7c7b6) 65%,transparent),inset 0 0 16px #a3876920;
+  clip-path:polygon(0 2px,4% 0,8% 2px,13% 1px,17% 2px,23% 0,28% 1px,33% 0,39% 2px,45% 1px,50% 2px,56% 0,62% 1px,68% 0,74% 2px,80% 1px,86% 2px,92% 0,96% 2px,100% 1px,calc(100% - 1px) 28%,100% 49%,calc(100% - 1px) 76%,100% calc(100% - 2px),94% 100%,89% calc(100% - 2px),84% calc(100% - 1px),77% 100%,72% calc(100% - 2px),67% 100%,61% calc(100% - 1px),56% 100%,50% calc(100% - 2px),44% 100%,38% calc(100% - 1px),32% 100%,27% calc(100% - 2px),21% 100%,16% calc(100% - 1px),11% 100%,5% calc(100% - 2px),0 100%,1px 73%,0 49%,1px 25%);
+}
+.qj-chat-workflow-kite[open] > .qj-chat-workflow-text::after {
+  content:""; position:absolute; top:-8px; left:7px; width:15px; height:26px;
+  background:url('./assets/flower-notes/workflow-note-clip.svg') center / contain no-repeat;
+  pointer-events:none;
+}
+.qj-workflow-note-heading {
+  text-align:center; font-size:.96rem; line-height:1.45; font-weight:550;
+  font-family:"Qijian Paper Song","Noto Serif SC","Songti SC",serif;
+  letter-spacing:.06em; margin:0 3px 8px; padding:0 4px 6px;
+  border-bottom:1px solid color-mix(in srgb,var(--skin-line-color,#d7c7b6) 65%,transparent);
+}
+.qj-chat-workflow-kite .qj-chat-workflow-text > small { display:block; color:var(--text-secondary,inherit); }
+.qj-chat .qj-chat-workflow-kite .qj-chat-workflow-text > p { overflow-wrap:anywhere; line-height:1.5; margin:2px 0 5px; }
+.qj-workflow-note-sprig { display:block; height:22px; pointer-events:none;
+  background:url('./assets/flower-notes/workflow-note-sprig.svg') right center / auto 100% no-repeat; }

@@ -99,7 +99,8 @@ public class PhoneCallPlugin extends Plugin {
                     break;
                 case "finish": service.finishTurn(); break;
                 case "next": service.next(call.getInt("turn", -1)); break;
-                case "play": service.play(call.getString("data",""), call.getInt("turn",-1)); break;
+                case "interrupt": service.interrupt(call.getInt("turn",-1)); break;
+                case "play": service.play(call.getString("data",""), call.getInt("turn",-1), Boolean.TRUE.equals(call.getBoolean("stream"))); break;
                 case "avatar": service.avatar(call.getString("data","")); break;
                 default: call.reject("无效的通话操作。"); return;
             }

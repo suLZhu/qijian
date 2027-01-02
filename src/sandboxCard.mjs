@@ -7,7 +7,7 @@
 import {pickerBootstrap,pickerStyle} from './widgetPicker.mjs'
 
 export const SANDBOX_CHANNEL='qijian-sandbox-v2'
-// 内联整体展开的上限：超过不框内滚动，宿主裁切并给出全屏展开入口。
+// 内联整体展开的上限：超出时允许卡内滚动，并提供全屏入口。
 export const SANDBOX_MAX_INLINE_HEIGHT=3200
 const SANDBOX_MIN_HEIGHT=48
 
@@ -140,10 +140,19 @@ document.addEventListener('securitypolicyviolation',function(e){
   if(blockedCount>=4)return;blockedCount++;
   post('blocked',{message:'已拦截外部资源/联网（'+(e.violatedDirective||'csp')+'），卡片只能用内联内容与 data: 图片'});
 });
-// 高度：整体展开、无框内滚动；宿主按上报高度撑开 iframe。
+// 普通内容仍整体展开；作者写死 viewport/隐藏溢出或高度封顶时，
+// 只给实际溢出的根滚动容器恢复原生滚动，不改作者的内部控件。
 var lastHeight=0,lastHeightAt=0,heightTimer=0;
 var measure=function(){
   var body=document.body;if(!body)return;
+  var root=document.documentElement;
+  var bodyOverflow=body.scrollHeight>body.clientHeight+2;
+  var lockBody=body.classList.contains('qj-scroll-body')||/^(hidden|clip)$/.test(getComputedStyle(body).overflowY);
+  if(body.classList.contains('qj-scroll-body')!==(bodyOverflow&&lockBody))
+    body.classList.toggle('qj-scroll-body',bodyOverflow&&lockBody);
+  var rootOverflow=root.scrollHeight>root.clientHeight+2;
+  if(root.classList.contains('qj-scroll-root')!==rootOverflow)
+    root.classList.toggle('qj-scroll-root',rootOverflow);
   var cs=getComputedStyle(body);
   var h=body.getBoundingClientRect().height+(parseFloat(cs.marginTop)||0)+(parseFloat(cs.marginBottom)||0);
   if(!h||Math.abs(h-lastHeight)<=1)return;
@@ -249,7 +258,7 @@ window.addEventListener('message',function(event){
     if(m.vars['--scheme']==='dark'||m.vars['--scheme']==='light')document.documentElement.style.colorScheme=m.vars['--scheme'];
     themeVars=m.vars;schedule();return;
   }
-  if(m.kind==='mode'){document.documentElement.classList.toggle('qj-full',m.mode==='fullscreen');schedule();return;}
+  if(m.kind==='mode'){document.documentElement.classList.toggle('qj-full',m.mode==='fullscreen');document.documentElement.classList.toggle('qj-fill',m.mode==='fill');schedule();return;}
   if(m.kind==='response'){
     var item=pending.get(m.id);if(!item)return;clearTimeout(item.timer);pending.delete(m.id);
     if(m.ok)item.resolve(m.value);else item.reject(Error(m.error||'请求失败'));
@@ -320,9 +329,14 @@ document.addEventListener('DOMContentLoaded',function(){
 })();`
 }
 
+const SCROLL_FALLBACK_STYLE=`
+html.qj-full,html.qj-fill,html.qj-scroll-root{overflow-x:hidden!important;overflow-y:auto!important}
+html.qj-scroll-root{touch-action:pan-y pinch-zoom}
+html body.qj-scroll-body{overflow-x:hidden!important;overflow-y:auto!important;touch-action:pan-y pinch-zoom}
+`
+
 const BASE_STYLE=`
 html{overflow:hidden;overflow-wrap:anywhere}
-html.qj-full{overflow:auto}
 body{margin:0;padding:12px;background:var(--widget-page-background,transparent);color:var(--ink,#222);
   font:14px/1.55 var(--font-family,system-ui,sans-serif)}
 *,*::before,*::after{box-sizing:border-box}
@@ -351,7 +365,7 @@ export function buildSandboxDocument({prepared,css='',js='',token,theme={},initi
     +'<meta name="viewport" content="width=device-width,initial-scale=1">'
     +'<meta http-equiv="Content-Security-Policy" content="'+CSP+'">'
     +'<style>:root{'+themeVariables(theme)+'}'+BASE_STYLE+pickerStyle+'</style>'
-    +styles+authorCss+'</head>'
+    +styles+authorCss+'<style>'+SCROLL_FALLBACK_STYLE+'</style></head>'
     +'<body'+(prepared?.bodyClass?' class="'+escapeAttr(prepared.bodyClass)+'"':'')
     +(prepared?.bodyStyle?' style="'+escapeAttr(prepared.bodyStyle)+'"':'')+'>'
     +'<script>'+bridgeScript(token,initialState,realtime)+'</script>'

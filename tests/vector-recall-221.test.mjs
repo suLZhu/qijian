@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
 import {
-  resolveVectorTarget, normalizeVectorConfig, embedBatch, rerankDocuments,
+  resolveVectorTarget, normalizeVectorConfig, embedBatch, embedQuery, rerankDocuments,
   createVectorStore, createVectorIndexer, syncVectorIndex, messageVectorItems,
   semanticHits, runHistoryPreRetrieval, vectorModelKey,
 } from '../src/vectorRecall.mjs'
@@ -142,4 +142,89 @@ test('热区权威同步保留已冻结原话向量，只清确实无来源的�
  const out=await syncVectorIndex({person,desired:[{key:'hot',kind:'message',person,refId:'m-hot',sessionId:'c',model:'m',text:'hot'}],kinds:['message'],store,authoritative:true,preserveStale:r=>r.refId==='m-cold'})
  assert.deepEqual(deleted,['orphan'])
  assert.equal(out.stale,1)
+})
+
+test('向量在途队列去重：相同 16 条二次同步不会重复请求，编辑版只生成最新一次', async () => {
+  let resume
+  const held=new Promise(r=>resume=r),requests=[],saved=[]
+  const items=Array.from({length:16},(_,i)=>({key:'a-'+i,person:'a',model:'m',kind:'message',text:'长聊天原文 '+i}))
+  const indexer=createVectorIndexer({target,store:{putMany:async rows=>{saved.push(...rows)}},minIntervalMs:0,
+    fetchImpl:async(_,init)=>{const input=JSON.parse(init.body).input;requests.push(input);if(requests.length===1)await held;return okJson({data:input.map((_,index)=>({index,embedding:[1,2]}))})}})
+  assert.equal(indexer.enqueue(items),16)
+  assert.equal(indexer.enqueue(items),0)
+  const changed={...items[0],text:'已更正的新原文'}
+  assert.equal(indexer.enqueue([changed]),1)
+  assert.equal(indexer.enqueue([changed]),0)
+  resume();await indexer.whenIdle()
+  assert.equal(requests.flat().length,17)
+  assert.equal(saved.length,16)
+  assert.equal(saved.find(row=>row.key===changed.key).snippet,changed.text)
+})
+
+test('限制历史补索引积压，停用向量后未发批次不出门；权威同步撤下已删任务',async()=>{
+  let resume
+  const held=new Promise(r=>resume=r),requests=[],saved=[]
+  let enabled=true
+  const items=Array.from({length:100},(_,i)=>({key:'b-'+i,person:'b',model:'m',kind:'message',text:'生活记录 '+i}))
+  const indexer=createVectorIndexer({target,store:{putMany:async rows=>{saved.push(...rows)}},maxPending:64,minIntervalMs:0,canSubmit:()=>enabled,
+    fetchImpl:async(_,init)=>{const input=JSON.parse(init.body).input;requests.push(input);await held;return okJson({data:input.map((_,index)=>({index,embedding:[1,2]}))})}})
+  assert.equal(indexer.enqueue(items),64)
+  assert.equal(indexer.pendingCount,48)
+  const wanted=new Map(items.slice(16).map(row=>[row.key,row]))
+  indexer.reconcile('b',new Set(['message']),wanted)
+  enabled=false
+  resume();await indexer.whenIdle()
+  assert.equal(requests.length,1)
+  assert.equal(saved.length,0,'已撤权/删的在途结果不落盘')
+})
+
+test('参数被拒或本地落盘失败，不重发已付费向量请求',async()=>{
+  for(const failure of ['400','disk']){
+    let calls=0
+    const indexer=createVectorIndexer({target,store:{putMany:async()=>{throw Error('写盘失败')}},minIntervalMs:0,sleep:async()=>{},
+      fetchImpl:async(_,init)=>{calls++;const input=JSON.parse(init.body).input;return failure==='400'?{ok:false,status:400}:okJson({data:input.map((_,index)=>({index,embedding:[1,2]}))})}})
+    const items=Array.from({length:32},(_,i)=>({key:'c-'+i,person:'c',model:'m',kind:'message',text:'回忆数据 '+i}))
+    indexer.enqueue(items);await indexer.whenIdle()
+    assert.equal(calls,1,failure)
+    assert.equal(indexer.enqueue(items),0,'失败退避期间不重新排队')
+  }
+})
+
+test('同一坏向量线路的查询和历史索引共享冷却，390 次尝试只实际请求一次',async()=>{
+  let calls=0;const usage=[]
+  const fetchImpl=async(_,init)=>{
+    calls++
+    const input=JSON.parse(init.body).input
+    if(init.headers.Authorization==='Bearer new-key')return okJson({data:input.map((_,index)=>({index,embedding:[1,2]}))})
+    return {ok:false,status:401}
+  }
+  await assert.rejects(embedQuery(target,'历史查询',fetchImpl,info=>usage.push(info)),/401/)
+  const indexer=createVectorIndexer({target,fetchImpl,store:{putMany:async()=>{}},minIntervalMs:0,sleep:async()=>{},onUsage:info=>usage.push(info)})
+  const items=Array.from({length:64},(_,i)=>({key:'d-'+i,person:'d',kind:'message',text:'日常聊天原文 '+i,model:'m'}))
+  for(let i=0;i<389;i++){
+    if(i%2){indexer.enqueue(items);await indexer.whenIdle()}
+    else await assert.rejects(embedQuery(target,'历史查询',fetchImpl,info=>usage.push(info)),/冷却/)
+  }
+  assert.equal(calls,1)
+  assert.equal(usage.length,1,'未发出的冷却跳过不应计入费用或失败次数')
+  assert.ok(usage[0].pausedUntil>Date.now())
+  assert.deepEqual(await embedQuery({...target,apiKey:'new-key'},'历史查询',fetchImpl),[1,2])
+  assert.equal(calls,2,'换正确 Key 可立即恢复')
+})
+test('持续网络故障两次即退避，回包无效也计为失败而非成功',async()=>{
+  for(const mode of ['network','malformed']){
+    let calls=0;const usage=[]
+    const fetchImpl=async()=>{
+      calls++
+      if(mode==='network')throw Error('离线')
+      return okJson({data:[],usage:{total_tokens:3}})
+    }
+    const query=()=>embedQuery(target,'旧日回忆',fetchImpl,info=>usage.push(info))
+    for(let i=0;i<10;i++)await assert.rejects(query())
+    assert.equal(calls,2,mode)
+    assert.equal(usage.length,2)
+    assert.equal(usage.every(row=>!row.ok),true)
+    assert.ok(usage[1].pausedUntil>Date.now())
+    if(mode==='malformed')assert.equal(usage[1].usage.total_tokens,3)
+  }
 })

@@ -23,6 +23,8 @@ import android.media.AudioRecord;
 import android.media.MediaPlayer;
 import android.media.MediaDataSource;
 import android.media.MediaRecorder;
+import android.media.audiofx.AcousticEchoCanceler;
+import android.media.audiofx.NoiseSuppressor;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -81,10 +83,11 @@ public class PhoneCallService extends Service {
     private final ExecutorService capture=Executors.newSingleThreadExecutor();
     private final AudioAttributes attrs=new AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
-    private volatile boolean closed, muted, manual;
+    private volatile boolean closed, muted, manual, waiting, playingAudio;
     private volatile int captureEpoch;
-    private boolean capturing, waiting, preparing, routingOwned, focused;
-    private int turn, priorMode;
+    private boolean capturing, preparing, routingOwned, focused;
+    private volatile int turn;
+    private int priorMode;
     private boolean priorSpeaker;
     private String id="", name="栖间助手";
     private int surface, ink, border;
@@ -198,22 +201,41 @@ public class PhoneCallService extends Service {
         if (!value) listen();
         else if(!waiting && !preparing && player==null)emit("muted","");
     }
-    void finishTurn(){if(capturing && !muted)manual=true;}
+    void finishTurn(){if(capturing && !muted && !waiting)manual=true;}
     void next(int token){
-        if (waiting && !preparing && token==turn) {
-            waiting=false;main.removeCallbacks(timeout);listen();
+        if (waiting && !preparing && player==null && token==turn) {
+            waiting=false;main.removeCallbacks(timeout);
+            emit(muted?"muted":"listening","");
+            listen();
         }
     }
+    // Old reply callbacks carry the old token. Remove audio immediately and
+    // abort the actual JS/model turn, not just its UI or volume.
+    void interrupt(int token){
+        if(closed||!waiting||token!=turn)return;
+        waiting=false;preparing=false;
+        main.removeCallbacks(timeout);
+        releasePlayer();
+        emit("interrupted","");
+        emit(muted?"muted":"listening","");
+        listen();
+    }
     private void listen(){
-        if(closed || capturing || waiting || player!=null)return;
-        if(muted){emit("muted","");return;}
+        if(closed || capturing)return;
+        if(muted){if(!waiting)emit("muted","");return;}
         manual=false;
         capturing=true;
         int epoch=captureEpoch;
         capture.execute(()->record(epoch));
     }
+    private void submit(byte[] bytes,int epoch){
+        if(closed||muted||epoch!=captureEpoch||waiting)return;
+        waiting=true;turn++;
+        main.removeCallbacks(timeout);main.postDelayed(timeout,300_000);
+        emit("utterance",Base64.encodeToString(bytes,Base64.NO_WRAP));
+    }
     @SuppressLint("MissingPermission") private void record(int epoch){
-        AudioRecord mic=null;byte[] output=null;String failure=null;
+        AudioRecord mic=null;AcousticEchoCanceler echo=null;NoiseSuppressor noise=null;String failure=null;
         try{
             int min=AudioRecord.getMinBufferSize(CallAudioBuffer.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
             if(min<=0)throw new IllegalStateException();
@@ -221,6 +243,10 @@ public class PhoneCallService extends Service {
                 AudioFormat.ENCODING_PCM_16BIT,Math.max(min,3200));
             if(mic.getState()!=AudioRecord.STATE_INITIALIZED)throw new IllegalStateException();
             if(closed||muted||epoch!=captureEpoch)return;
+            // Android may already apply these effects to VOICE_COMMUNICATION.
+            // Failure to enable an optional effect must not kill the call.
+            try{if(AcousticEchoCanceler.isAvailable()){echo=AcousticEchoCanceler.create(mic.getAudioSessionId());if(echo!=null)echo.setEnabled(true);}}catch(RuntimeException ignored){}
+            try{if(NoiseSuppressor.isAvailable()){noise=NoiseSuppressor.create(mic.getAudioSessionId());if(noise!=null)noise.setEnabled(true);}}catch(RuntimeException ignored){}
             mic.startRecording();
             if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException();
             main.post(()->{
@@ -231,51 +257,76 @@ public class PhoneCallService extends Service {
                     try{getSystemService(NotificationManager.class).notify(NOTICE,notification());}catch(RuntimeException ignored){}
                     emit("connected","");
                 }
-                emit("listening","");updateOverlay();
+                if(!waiting)emit("listening","");
+                updateOverlay();
             });
             CallAudioBuffer pcm=new CallAudioBuffer();
             short[] chunk=new short[320];
+            boolean priorWaiting=waiting,bargeRequested=false,submitPending=false;
+            int seenTurn=turn;
             while(!closed && !muted && epoch==captureEpoch){
                 int n=mic.read(chunk,0,chunk.length);
                 if(n<0)throw new IllegalStateException();
+                if(n==0)continue;
                 long now=SystemClock.elapsedRealtime();
-                if(n>0)pcm.append(chunk,n,now);
-                if(manual || pcm.ready(now)){output=pcm.wav(manual,now);break;}
+                final boolean overReply=waiting;
+                final int token=turn;
+                if(overReply!=priorWaiting||token!=seenTurn){
+                    // Preserve the interruption's pre-roll and first syllables
+                    // when the main thread stops playback. Other transitions
+                    // reset evidence so a finished turn cannot echo as a new one.
+                    if(!(priorWaiting&&!overReply&&bargeRequested&&token==seenTurn))pcm.reset();
+                    priorWaiting=overReply;seenTurn=token;bargeRequested=false;submitPending=false;
+                }
+                if(overReply){
+                    pcm.appendOverReply(chunk,n,now,playingAudio);
+                    if(!bargeRequested&&pcm.heardVoice()){
+                        bargeRequested=true;main.post(()->{
+                            if(!closed&&!muted&&epoch==captureEpoch)interrupt(token);
+                        });
+                    }
+                    continue;
+                }
+                if(submitPending)continue;
+                pcm.append(chunk,n,now);
+                if(manual||pcm.ready(now)){
+                    byte[] output=pcm.wav(manual,now);manual=false;pcm.reset();
+                    if(output!=null){submitPending=true;main.post(()->submit(output,epoch));}
+                }
             }
         }catch(RuntimeException e){failure="麦克风录音失败，请检查权限或是否被其他应用占用。";}
         finally {
+            if(echo!=null)try{echo.release();}catch(RuntimeException ignored){}
+            if(noise!=null)try{noise.release();}catch(RuntimeException ignored){}
             if(mic!=null){
                 try{if(mic.getRecordingState()==AudioRecord.RECORDSTATE_RECORDING)mic.stop();}catch(RuntimeException ignored){}
                 mic.release();
             }
-            final byte[] bytes=output;final String error=failure;
+            final String error=failure;
             main.post(()->{
                 capturing=false;
                 if(closed)return;
-                if(muted){emit("muted","");return;}
+                if(muted){if(!waiting)emit("muted","");return;}
                 if(epoch!=captureEpoch){listen();return;}
                 if(error!=null){end("error",error);return;}
-                if(bytes==null){listen();return;}
-                waiting=true;turn++;
-                main.postDelayed(timeout,300_000);
-                emit("utterance",Base64.encodeToString(bytes,Base64.NO_WRAP));
+                listen();
             });
         }
     }
-    void play(String data,int token){
-        if(closed||!waiting||preparing||token!=turn)return;
+    void play(String data,int token,boolean stream){
+        if(closed||!waiting||preparing||player!=null||token!=turn)return;
         if (data.isEmpty() || data.length()>MAX_REPLY_B64){end("error","助手已回复，但语音为空或太长。");return;}
         preparing=true;
         io.execute(()->{
             try{
                 byte[] bytes=Base64.decode(data,Base64.NO_WRAP);
-                main.post(()->{if(!closed)playBytes(bytes);});
+                main.post(()->{if(!closed&&waiting&&token==turn&&preparing&&player==null)playBytes(bytes,token,stream);});
             }catch(IllegalArgumentException error){
-                main.post(()->end("error","助手已回复，但音频无法读取。"));
+                main.post(()->{if(!closed&&waiting&&token==turn&&preparing)end("error","助手已回复，但音频无法读取。");});
             }
         });
     }
-    private void playBytes(byte[] bytes){
+    private void playBytes(byte[] bytes,int token,boolean stream){
         main.removeCallbacks(timeout);
         main.postDelayed(timeout,180_000);
         try{
@@ -293,20 +344,27 @@ public class PhoneCallService extends Service {
                 @Override public void close(){}
             });
             player.setOnPreparedListener(p->{
-                if(closed||player!=p)return;
-                try{p.start();emit("playing","");}
+                if(closed||player!=p||!waiting||token!=turn)return;
+                try{playingAudio=true;p.start();emit("playing","");}
                 catch(RuntimeException e){end("error","助手已回复，但无法播放语音。");}
             });
-            player.setOnErrorListener((p,w,e)->{end("error","助手已回复，但手机无法播放该音频。");return true;});
+            player.setOnErrorListener((p,w,e)->{
+                if(!closed&&player==p&&waiting&&token==turn)end("error","助手已回复，但手机无法播放该音频。");
+                return true;
+            });
             player.setOnCompletionListener(p->{
-                if(closed||player!=p)return;
-                releasePlayer();main.removeCallbacks(timeout);waiting=false;preparing=false;listen();
+                if(closed||player!=p||!waiting||token!=turn)return;
+                releasePlayer();main.removeCallbacks(timeout);preparing=false;
+                if(stream){main.postDelayed(timeout,300_000);emit("played","");}
+                else next(token);
             });
             player.prepareAsync();
         }catch(Exception e){end("error","助手已回复，但无法播放语音。");}
     }
     private void releasePlayer(){
-        if(player!=null){player.release();player=null;}
+        playingAudio=false;
+        MediaPlayer old=player;player=null;
+        if(old!=null){try{old.release();}catch(RuntimeException ignored){}}
     }
 
     void avatar(String data){

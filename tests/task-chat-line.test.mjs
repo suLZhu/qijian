@@ -64,7 +64,7 @@ test('生活工作流触发判定：contextNote 是自主生活也认（清单 1
   assert.equal(isWorkflowTriggerMessage(null), false)
 })
 
-test('工作流只按明确触发元数据显示名字，历史未知名用通用提示', () => {
+test('工作流只按明确触发元数据生成无障碍名称，历史未知名用通用提示', () => {
   assert.equal(workflowTriggerCaption('工作流「零点提醒」触发\n· 运行说明'), '工作流 · 零点提醒')
   assert.equal(workflowTriggerCaption(undefined, '工作流「去论坛」触发'), '工作流 · 去论坛')
   assert.equal(workflowTriggerCaption('运行指令：工作流「不是任务名」触发'), '工作流 · 触发')
@@ -85,13 +85,22 @@ test('普通任务保留细线条，工作流风筝不改变 disclosure 行为�
     assert.ok(readFileSync(new URL(`../theme-packs/${pack}/theme.css`, import.meta.url), 'utf8').includes(skin), pack)
   const tsx = readFileSync(new URL('../src/ChatTaskLine.tsx', import.meta.url), 'utf8')
   assert.match(tsx, /<details className=/)
-  assert.match(tsx, /<summary className="qj-no-chevron" data-no-chevron="" aria-label=\{kite&&caption\?caption\+"，"\+label:label\} title=\{caption\|\|label\}/)
+  assert.match(tsx, /<summary className="qj-no-chevron" data-no-chevron="" aria-label=\{kite&&caption\?caption\+"，"\+label:label\} title=\{kite\?undefined:caption\|\|label\}/)
   assert.match(tsx, /className="qj-task-line-rule"/)
   assert.match(tsx, /className="qj-task-line-caption">\{caption\|\|label\}/)
-  // 顾惟真机指出 224 去题字后只剩一条线；恢复已有 caption 到风筝分支。
-  assert.match(tsx, /kite\?<><span className="qj-task-line-caption">\{caption\|\|label\}<\/span><span className="qj-kite-thread" aria-hidden="true"\/><span className="qj-kite-tail"/)
+  // 工作流分支只显示曲线图形，题字只留普通任务分支；原生 summary 保留无障碍名称。
+  assert.match(tsx, /kite\?<><span className="qj-kite-thread" aria-hidden="true"\/><img className="qj-kite-tail" src=\{kiteArt\}/)
+  assert.equal(tsx.match(/className="qj-task-line-caption"/g)?.length,1)
+  assert.match(css, /workflow-thread\.svg/)
+  const thread = readFileSync(new URL('../src/assets/flower-notes/workflow-thread.svg', import.meta.url),'utf8')
+  assert.match(thread, /C36 9 62 7 100 19/)
+  assert.match(thread, /stroke-dasharray="3.5 4.5"/)
+  assert.match(tsx, /workflow-kite\.svg\?no-inline/)
   assert.doesNotMatch(css, /--skin-kite-bg/)
   assert.match(css, /\.qj-chat-workflow\.qj-chat-workflow-kite > summary \{[\s\S]*?background:transparent;/)
   assert.match(css, /\.qj-kite-thread \{ flex:1 1 auto;/)
+  assert.match(tsx, /kite&&<div className="qj-workflow-note-heading"/)
+  assert.match(css, /\.qj-chat-workflow-kite\[open\] > \.qj-chat-workflow-text::after \{[\s\S]*?pointer-events:none;/)
+  assert.match(css, /\.qj-workflow-note-sprig \{[^}]*pointer-events:none;/)
   assert.doesNotMatch(tsx, /<svg/, '禁内联 svg（Android WebView 隐形）')
 })

@@ -31,7 +31,7 @@ export async function observeAuxiliaryRequest({ storage, person, trigger, body, 
       }
     }
     try {
-      const log = buildDiagSnapshot({assistantId:person,trigger,provider:actual.vendor,submittedToolCount:Array.isArray(body.tools)?body.tools.length:undefined,requestBody:{model:actual.model || '',stream:!!body.stream,messages:body.messages.map(m=>({role:m.role}))}})
+      const log = buildDiagSnapshot({assistantId:person,trigger,provider:actual.vendor,submittedToolCount:Array.isArray(body.tools)?body.tools.length:undefined,requestBody:{...body,model:actual.model || ''},structureOnly:true})
       log.elapsedMs = Date.now() - started
       log.outcome = response.ok ? '成功' : '失败'
       if(actual.routeTrace)log.routeTrace=actual.routeTrace
@@ -55,7 +55,7 @@ export async function observeAuxiliaryRequest({ storage, person, trigger, body, 
     // 网络失败/超时：调用已发出可能已烧，记一条未知失败（补27）。
     try { recordMediaUsage(storage, person, { at:new Date().toISOString(), model:'', kind:/整理|画像/.test(trigger||'')?'organize':/夜梦/.test(trigger||'')?'dream':'auxiliary', trigger:trigger||'', ok:false, failed:true }); noteBackgroundBudget(storage, person) } catch { /* 记账失败已进诊断 */ }
     try {
-      const log = buildDiagSnapshot({assistantId:person,trigger,requestBody:{model:'',stream:!!body.stream,messages:body.messages.map(m=>({role:m.role}))}})
+      const log = buildDiagSnapshot({assistantId:person,trigger,requestBody:{...body,model:''},structureOnly:true})
       log.elapsedMs = Date.now() - started
       log.outcome = '失败'
       log.error = '网络或响应异常'

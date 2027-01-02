@@ -24,6 +24,27 @@ public final class CallAudioBufferCheck {
         byte[] auto=buf.wav(false,23_060);
         check(auto!=null&&auto.length<manual.length,"automatic turn uploaded old silence");
         check(new CallAudioBuffer().wav(true,0)==null,"empty manual handoff generated audio");
+        // During playback, residual quiet speech/short clicks do not barge in.
+        CallAudioBuffer barge=new CallAudioBuffer();
+        short[] strong=new short[320],echo=new short[320];
+        Arrays.fill(strong,(short)3200);Arrays.fill(echo,(short)1000);
+        for(int f=0;f<100;f++)barge.appendOverReply(echo,320,f*20L,true);
+        check(!barge.heardVoice(),"speaker leak interrupted reply");
+        for(int f=100;f<105;f++)barge.appendOverReply(strong,320,f*20L,true);
+        barge.appendOverReply(quiet,320,2100,true);
+        check(!barge.heardVoice(),"short click interrupted reply");
+        for(int f=106;f<118;f++)barge.appendOverReply(strong,320,f*20L,true);
+        check(barge.heardVoice(),"sustained near speech did not interrupt");
+        for(int f=118;f<120;f++)barge.append(voice,320,f*20L);
+        for(int f=120;f<170;f++)barge.append(quiet,320,f*20L);
+        check(barge.ready(3400),"interruption did not continue into next normal utterance");
+        byte[] follow=barge.wav(false,3400);
+        ByteBuffer spoken=ByteBuffer.wrap(follow).order(ByteOrder.LITTLE_ENDIAN);
+        boolean retained=false;for(int i=44;i<follow.length;i+=2)if(spoken.getShort(i)==3200){retained=true;break;}
+        check(retained,"first interrupt syllables lost");
+        barge.reset();check(!barge.heardVoice()&&!barge.ready(10000)&&barge.wav(true,10000)==null,"old turn retained after reset");
+        for(int f=0;f<8;f++)barge.appendOverReply(voice,320,f*20L,false);
+        check(barge.heardVoice(),"user cannot correct assistant while thinking");
         System.out.println("CallAudioBuffer WAV, rolling limit, quiet/manual and automatic pause verified");
     }
 }

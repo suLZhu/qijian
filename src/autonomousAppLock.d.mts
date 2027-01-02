@@ -33,9 +33,9 @@ export type AutonomousDecision = {action:'ignore'}|{action:'remind';message:stri
 export function parseAutonomousDecision(content:unknown):AutonomousDecision|null
 export function createAutonomousLockRuntime(options:{
   readState?:()=>Promise<AutonomousLockStatus|null>;lastUserAt:(assistantId:string)=>number;
-  requestDecision:(assistantId:string,context:{app:string;idleMinutes:number;foregroundMinutes:number},signal:AbortSignal)=>Promise<unknown>;
+  requestDecision:(assistantId:string,context:{app:string;idleMinutes:number;foregroundMinutes:number;observationOnly?:boolean},signal:AbortSignal)=>Promise<unknown>;
   apply?:typeof applyAutonomousAppLock;publish?:(assistantId:string,decision:Exclude<AutonomousDecision,{action:'ignore'}>,meta?:{runId:string;pkg:string;session:string})=>void|Promise<void>;
-  clock?:()=>number;storage?:()=>Storage|undefined;sentinelWatching?:(assistantId:string)=>boolean|string;sentinelStopped?:(assistantId:string)=>boolean;onTickState?:(state:any)=>void;onForeground?:(assistantId:string,app:{label:string;pkg:string})=>void;autonomyGate?:(assistantId:string)=>{allowed:boolean;reason?:string;retryAt?:number;message?:string;messagesAllowed?:boolean};
+  clock?:()=>number;storage?:()=>Storage|undefined;sentinelWatching?:(assistantId:string)=>boolean|string;sentinelStopped?:(assistantId:string)=>boolean;onTickState?:(state:any)=>void|string[];sentinelCheckDue?:(assistantId:string)=>boolean;onForeground?:(assistantId:string,app:{label:string;pkg:string})=>void;autonomyGate?:(assistantId:string)=>{allowed:boolean;reason?:string;retryAt?:number;message?:string;messagesAllowed?:boolean};
 }):{tick:()=>Promise<void>;stop:()=>void}
 export function unlockAutonomousAppLock(assistantId:string):Promise<boolean>
 export const AUTONOMOUS_LOCK_COOLDOWN_KEY:string

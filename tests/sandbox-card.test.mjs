@@ -32,7 +32,7 @@ test('桥验 source：伪造来源/旧 token/同源冒充/畸形字段全拒',()
   assert.equal(parseSandboxMessage({source,origin:'null',data:ok},null,token),null)
 })
 
-test('高度整体展开封顶：超高走全屏不框内滚',()=>{
+test('高度整体展开封顶：超高保留滚动和全屏入口',()=>{
   assert.equal(clampInlineHeight(200),200)
   assert.equal(clampInlineHeight(10),48)
   assert.equal(clampInlineHeight(99999),SANDBOX_MAX_INLINE_HEIGHT)

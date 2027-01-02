@@ -26,7 +26,7 @@ try{
    assistants:[{id:A,name:'甲',createdAt:now},{id:B,name:'乙',createdAt:now}],
    conversations:{[A]:[{id:'a',title:'甲聊天',messages:[],updatedAt:now}],[B]:[{id:'b',title:'乙聊天',messages:[],updatedAt:now}]},
    activeConversationIds:{[A]:'a',[B]:'b'},
-   vendors:[chatVendor,hearVendor],modelProfiles:[{id:'p',name:'模拟',vendorId:'chat',endpoint,model:'fixture-chat'}],defaultModel:'p',
+   vendors:[chatVendor,hearVendor,{id:'sf',name:'硅基流动夹具',endpoint:'https://api.siliconflow.cn/v1',keys:[{id:'k',value:'sf-fixture'}],models:[{id:'text-only',selected:true}]}],modelProfiles:[{id:'p',name:'模拟',vendorId:'chat',endpoint,model:'fixture-chat'}],defaultModel:'p',
    chatDisplay:{toolsEnabled:false,timeEnabled:false}
  }))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
  localStorage.setItem('ai-home.hearing.'+A,JSON.stringify({vendor:'chat',model:'fixture-asr',mode:'transcribe',path:'audio/transcriptions',audioAnalysis:{enabled:true,vendor:'hear',model:'fixture-hear'}}))
@@ -36,6 +36,11 @@ try{
      check(new Headers(init.headers).get('x-goog-api-key')==='hear-fixture-key','听觉使用了错误 Key')
      check(body.contents[0].parts[1].inlineData.data===wav64&&body.contents[0].parts[1].inlineData.mimeType==='audio/wav','请求未带原音/格式不正确')
      return failure?Response.json({error:'夹具报错'},{status:503}):Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:content}]}}]})
+   }
+   if(String(url)==='https://api.siliconflow.cn/v1/audio/transcriptions'){
+     const form=await new Request(url,init).formData();transcriptions.push(form)
+     check(form.get('model')==='FunAudioLLM/SenseVoiceSmall','没有使用用户选中转写模型')
+     return Response.json({text:'硅基预设实际转写夹具'})
    }
    if(String(url)===endpoint+'/audio/transcriptions'){
      const form=await new Request(url,init).formData();transcriptions.push(form)
@@ -100,6 +105,9 @@ try{
  await sendAudio('乙不能复用甲的听觉',4)
  check(hearing.length===2&&transcriptions.length===1&&!JSON.stringify(requests[3]).includes(content),'跨助手使用甲的听觉或观察')
  check(latest(requests[3]).includes('无法获取语音内容'),'未配置助手没有明确降级')
+ localStorage.setItem('ai-home.hearing.'+B,JSON.stringify({vendor:'sf',model:'FunAudioLLM/SenseVoiceSmall',mode:'transcribe',path:'audio/transcriptions'}))
+ await sendAudio('官方预设不用另勾聊天模型',5)
+ check(transcriptions.length===2&&latest(requests[4]).includes('硅基预设实际转写夹具')&&!latest(requests[4]).includes('无法获取语音内容'),'保存的转写预设仍然未挂载到真实聊天')
  ;(await until(()=>q('.qj-chat-topbar [aria-label="切换助手"]'),'无法切回助手')).click()
  await until(()=>q('.qj-chat')?.dataset.conversationId==='a','未回到甲会话')
  failure=false;holdNext=true;releaseHeld=null

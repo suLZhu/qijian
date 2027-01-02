@@ -32,7 +32,7 @@ const button=(label)=>[...document.querySelectorAll('.phone-call-modal[open] but
 const noWebMic={getUserMedia(){throw Error('原生电话不应启用 Web 麦克风')}}
 Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:noWebMic})
 const root=createRoot(q('#app'))
-const turns=[]
+const turns=[];let oldHook,oldSignal,finishedFirst=false,thinkingSignal
 try{
  configurePulse('a',{enabled:true,allowCalls:true})
  const cv=document.createElement('canvas');cv.width=cv.height=96
@@ -44,9 +44,26 @@ try{
    assistants:[{id:'a',name:'晏未晞',avatar:img},{id:'b',name:'言朔'}],person,onPersonChange:setPerson,onConversationChange:(_id,owner)=>setPerson(owner),
    conversations:{a:[{id:'original',title:'聊天',messages:[]}],b:[]},activeIds:{a:'original'},
    canVoiceCall:()=>true, // 现行口径：模拟来电开关已开（上）且该助手语音/听觉线路已配
-   onVoiceTurn:async(id,conversationId,file)=>{
-     turns.push({id,conversationId,type:file.type,text:await file.text()})
-     return new Blob(['audible'],{type:'audio/mpeg'})
+   onVoiceTurn:async(id,conversationId,file,signal,hooks)=>{
+     const value=await file.text()
+     turns.push({id,conversationId,type:file.type,text:value})
+     check(hooks?.onAudio,'安卓未接入分句合成入口')
+     if(value==='quiet speaking'){
+       oldHook=hooks;oldSignal=signal
+       await hooks.onAudio(new Blob(['first'],{type:'audio/mpeg'}))
+       await hooks.onAudio(new Blob(['cancelled-second'],{type:'audio/mpeg'}))
+       await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
+       finishedFirst=true
+       return null
+     }
+     if(value==='while thinking'){
+       thinkingSignal=signal
+       await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
+       return null
+     }
+     await hooks.onAudio(new Blob(['new-first'],{type:'audio/mpeg'}))
+     await hooks.onAudio(new Blob(['new-second'],{type:'audio/mpeg'}))
+     return null
    },
   })
  }
@@ -82,7 +99,35 @@ try{
  emit('utterance',btoa('quiet speaking'),1)
  emit('utterance',btoa('duplicate'),1)
  const play=await until(()=>callBridge.requests.find(row=>row.op==='play'),'后台回复没有交给原生播放器')
- check(play.turn===1&&atob(play.data)==='audible'&&turns.length===1&&turns[0].type==='audio/wav'&&turns[0].id==='a'&&turns[0].conversationId==='original','后台轮次重放或助手串台')
+ check(play.turn===1&&play.stream&&atob(play.data)==='first'&&turns.length===1&&turns[0].type==='audio/wav'&&turns[0].id==='a'&&turns[0].conversationId==='original'&&!finishedFirst,'后台首句未早于模型结束，或轮次串台')
+ check(!callBridge.requests.some(row=>row.op==='next'&&row.turn===1),'第一句尚未播完却结束轮次')
+ emit('playing','',1)
+ emit('interrupted','',1)
+ await until(()=>oldSignal.aborted&&finishedFirst,'打断未取消实际旧模型请求')
+ await oldHook.onAudio(new Blob(['late-old'],{type:'audio/mpeg'}))
+ emit('utterance',btoa('interrupt next'),2)
+ const second=await until(()=>callBridge.requests.find(row=>row.op==='play'&&row.turn===2),'打断后新话没有接上')
+ check(atob(second.data)==='new-first','新轮未从首句播放')
+ emit('played','',1) // stale previous MediaPlayer completion
+ await wait(30)
+ check(callBridge.requests.filter(row=>row.op==='play').length===2,'旧播放回执触发新轮抢跑')
+ emit('playing','',2);emit('played','',2)
+ const secondTail=await until(()=>callBridge.requests.filter(row=>row.op==='play'&&row.turn===2)[1],'后续句未排队播放')
+ check(atob(secondTail.data)==='new-second'&&!callBridge.requests.some(row=>row.op==='next'&&row.turn===2),'后续语音顺序或结束标记错误')
+ emit('playing','',2);emit('played','',2)
+ await until(()=>callBridge.requests.some(row=>row.op==='next'&&row.turn===2),'播放全部结束后未恢复听话')
+ check(!callBridge.requests.some(row=>row.op==='play'&&['cancelled-second','late-old'].includes(atob(row.data))),'被取消语音仍然送入播放器')
+ emit('listening','',2)
+ emit('utterance',btoa('while thinking'),3)
+ await until(()=>thinkingSignal,'等待模型阶段未启动')
+ emit('interrupted','',3)
+ await until(()=>thinkingSignal.aborted,'等待模型时说话未取消旧回合')
+ emit('utterance',btoa('after thinking interruption'),4)
+ await until(()=>callBridge.requests.some(row=>row.op==='play'&&row.turn===4),'等待阶段打断之后不能继续')
+ emit('playing','',4);emit('played','',4)
+ await until(()=>callBridge.requests.filter(row=>row.op==='play'&&row.turn===4).length===2,'最后一轮语音未接续')
+ emit('playing','',4);emit('played','',4)
+ await until(()=>callBridge.requests.some(row=>row.op==='next'&&row.turn===4),'最后一轮未恢复')
  check(!callBridge.requests.some(row=>row.method==='stop'),'切后台被提前挂断')
  await until(()=>mini.querySelector('time').textContent!=='00:00','小窗计时停止')
  Object.defineProperty(document,'hidden',{configurable:true,value:false})

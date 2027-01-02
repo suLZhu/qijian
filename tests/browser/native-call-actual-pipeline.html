@@ -1,0 +1,82 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre>
+<script>
+window.androidBridge={}
+window.callBridge={requests:[],callback:null}
+window.Capacitor={PluginHeaders:[{name:'QijianPhoneCall',methods:[...['start','stop','command','overlaySettings','overlayStatus','removeListener'].map(name=>({name,rtype:'promise'})),{name:'addListener',rtype:'callback'}]},{name:'App',methods:[{name:'addListener',rtype:'callback'},...['removeListener','getLaunchUrl','exitApp'].map(name=>({name,rtype:'promise'}))]}],
+ nativeCallback(plugin,method,data,callback){if(plugin==='QijianPhoneCall')callBridge.callback=callback;return plugin+'-'+(data.eventName||'listener')},
+ async nativePromise(plugin,method,data){if(plugin!=='QijianPhoneCall')return {};callBridge.requests.push({method,...data});if(method==='start')return {overlay:true};if(method==='removeListener')callBridge.callback=null;return {}}
+}
+</script><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {configurePulse} from '/src/autonomyPulse.mjs'
+import {requestIncomingAssistantCall} from '/src/phoneCallEvents.ts'
+import {saveAssistantSpeechSettings} from '/src/speechProtocol.mjs'
+import {encodePcmWave} from '/src/hearingProtocol.mjs'
+const q=s=>document.querySelector(s),A='assistant-yanweixi',root=createRoot(q('#app')),oldFetch=window.fetch
+const endpoint=location.origin+'/fixture-chat/v1',eleven=location.origin+'/fixture-eleven/v1',asrUrl='https://api.siliconflow.cn/v1/audio/transcriptions'
+const wave=encodePcmWave({length:16000,sampleRate:16000,numberOfChannels:1,getChannelData:()=>new Float32Array(16000)}),wav64=btoa(String.fromCharCode(...wave))
+const chats=[],voices=[],asr=[];let oldOpen=false,oldAborted=false,oldController
+const sentence='第一句话先播放给你听。',second='现在是新的一次回答。',third='这句话也会正常播放。'
+const frame=text=>new TextEncoder().encode('data: '+JSON.stringify({choices:[{delta:{content:text}}]})+'\n\n')
+const sse=text=>new Response('data: '+JSON.stringify({choices:[{delta:{content:text}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+function check(ok,msg){if(!ok)throw Error(msg)}
+async function until(fn,msg){for(let i=0;i<400;i++){const value=await fn();if(value)return value;await new Promise(r=>setTimeout(r,25))}throw Error(msg+(q('.phone-live-phase')?.textContent?'：'+q('.phone-live-phase').textContent:''))}
+try{
+ const now=new Date().toISOString(),chat={id:'chat',name:'GPT fixture',endpoint,apiProtocol:'openai',keys:[{id:'k',value:'test-chat'}],models:[{id:'fixture-chat',selected:true}]},sf={id:'sf',name:'硅基流动',endpoint:'https://api.siliconflow.cn/v1',keys:[{id:'k',value:'test-sf'}],models:[{id:'other',selected:true}]}
+ for(const [k,v] of Object.entries({assistants:[{id:A,name:'晏未晞',createdAt:now}],conversations:{[A]:[{id:'a',title:'聊天',messages:[],updatedAt:now}]},activeConversationIds:{[A]:'a'},vendors:[chat,sf],modelProfiles:[{id:'p',name:'GPT fixture',vendorId:'chat',endpoint,model:'fixture-chat'}],defaultModel:'p',chatDisplay:{toolsEnabled:false,timeEnabled:false,streamOutput:true}}))localStorage.setItem('ai-home.'+k,JSON.stringify(v))
+ localStorage.setItem('ai-home.hearing.'+A,JSON.stringify({vendor:'sf',model:'FunAudioLLM/SenseVoiceSmall',mode:'transcribe',path:'audio/transcriptions'}))
+ saveAssistantSpeechSettings(A,{provider:'elevenlabs',source:'independent',endpoint:eleven,elevenLabs:{model:'eleven_v4',voiceId:'test-voice'}},{apiKey:'test-eleven'})
+ configurePulse(A,{enabled:true,allowCalls:true})
+ window.fetch=async(url,init)=>{
+   if(String(url)===asrUrl){
+     const form=await new Request(url,init).formData();asr.push(form)
+     check(form.get('model')==='FunAudioLLM/SenseVoiceSmall','ASR模型未保持')
+     return Response.json({text:asr.length===1?'我先说了一句话':'我打断之后又说了一句'})
+   }
+   if(String(url)===endpoint+'/chat/completions'){
+     const body=JSON.parse(init.body)
+     if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+     chats.push(body)
+     if(chats.length===1){
+       oldOpen=true
+       const stream=new ReadableStream({start(c){oldController=c;c.enqueue(frame(sentence))},cancel(){oldAborted=true;oldOpen=false}})
+       init.signal?.addEventListener('abort',()=>{oldAborted=true;oldOpen=false;try{oldController.error(new DOMException('aborted','AbortError'))}catch{}},{once:true})
+       return new Response(stream,{headers:{'content-type':'text/event-stream'}})
+     }
+     return sse(second+third)
+   }
+   if(String(url)===eleven+'/text-to-speech/test-voice'){
+     const body=JSON.parse(init.body);voices.push(body)
+     check(body.model_id==='eleven_v4'&&new Headers(init.headers).get('xi-api-key')==='test-eleven','ElevenLabs音色或模型被替换')
+     return new Response(wave,{headers:{'content-type':'audio/wav'}})
+   }
+   return oldFetch(url,init)
+ }
+ root.render(React.createElement(App))
+ await until(()=>q('.qj-home'),'主页未加载')
+ await until(()=>requestIncomingAssistantCall({assistantId:A}),'没有实际来电入口')
+ ;(await until(()=>[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==='接听'),'未响铃')).click()
+ const start=await until(()=>callBridge.requests.find(x=>x.method==='start'),'原生电话未启动')
+ const emit=(type,value='',turn=0)=>callBridge.callback?.({type,value,turn,id:start.id})
+ emit('connected');emit('listening')
+ emit('utterance',wav64,1)
+ const first=await until(()=>callBridge.requests.find(x=>x.op==='play'&&x.turn===1),'GPT首句没有进入ElevenLabs及原生播放')
+ check(oldOpen&&!oldAborted&&first.stream&&voices.length===1&&voices[0].text===sentence,'不是模型尚未结束的首句播放')
+ emit('playing','',1);emit('interrupted','',1);emit('listening','',1)
+ await until(()=>oldAborted,'真实聊天请求没有取消')
+ emit('utterance',wav64,2)
+ await until(()=>callBridge.requests.some(x=>x.op==='play'&&x.turn===2),'打断后第二次GPT回复没有播放')
+ check(chats.length===2&&asr.length===2&&JSON.stringify(chats[1]).includes('我打断之后又说了一句'),'打断后上下文或ASR不对')
+ emit('playing','',2);emit('played','',2)
+ await until(()=>callBridge.requests.filter(x=>x.op==='play'&&x.turn===2).length===2,'第二句ElevenLabs未接上')
+ emit('playing','',2);emit('played','',2)
+ await until(()=>callBridge.requests.some(x=>x.op==='next'&&x.turn===2),'没有完整播放后重新监听')
+ check(voices.map(x=>x.text).join('|')===[sentence,second,third].join('|'),'重复/错序TTS请求')
+ emit('ended')
+ await until(()=>!q('dialog.phone-call-modal'),'系统挂断没有关界面')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}finally{window.fetch=oldFetch;try{oldController?.close()}catch{}root.unmount()}
+</script></body></html>

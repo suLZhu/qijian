@@ -8,7 +8,7 @@ import './SandboxCard.css'
 
 // 真沙盒宿主：聊天 HTML 预览与自定义微件共用。iframe 只给 allow-scripts
 // （不透明源，碰不到聊天数据/密钥/localStorage），CSP 禁外网。高度由桥
-// 上报、整体展开无框内滚动，超高裁切+全屏入口；主题经消息下发不重载。
+// 上报、普通内容整体展开；超高或作者限定视口时允许内部滚动。
 type SandboxRequest=(op:'context'|'get'|'set',key?:string,value?:unknown)=>Promise<unknown>
 type Prepared={html:string;styles:{css:string;media:string}[];scripts:{code:string;type:string}[];links:string[];bodyClass:string;bodyStyle:string;title:string}
 
@@ -155,8 +155,9 @@ export function SandboxCard(props:SandboxCardProps){
   const visibleRef=useRef(true)
   const callbacks=useRef(props)
   callbacks.current=props
-  const fullscreenRef=useRef(fullscreen)
-  fullscreenRef.current=fullscreen
+  const mode=fullscreen?'fullscreen':fill?'fill':'inline'
+  const modeRef=useRef(mode)
+  modeRef.current=mode
 
   // 内容变化 = 新卡：重置高度/错误/熔断，旧代 token 作废。
   useEffect(()=>{setHeight(heightCache.get(armKey)||180);setCapped(false);setErrors([]);setBlocked(null);setDead(false);readyRef.current=false;beatRef.current=Date.now()},[contentKey,armKey])
@@ -187,7 +188,7 @@ export function SandboxCard(props:SandboxCardProps){
     return ()=>observer.disconnect()
   },[send])
 
-  useEffect(()=>{send({kind:'mode',mode:fullscreen?'fullscreen':'inline'})},[fullscreen,send])
+  useEffect(()=>{send({kind:'mode',mode})},[mode,send])
   useEffect(()=>{
     if(!fullscreen)return
     const onKey=(event:KeyboardEvent)=>{if(event.key==='Escape')setFullscreen(false)}
@@ -258,7 +259,7 @@ export function SandboxCard(props:SandboxCardProps){
           readyRef.current=true
           pushThemeRef.current?.()
           flushCommands()
-          send({kind:'mode',mode:fullscreenRef.current?'fullscreen':'inline'})
+          send({kind:'mode',mode:modeRef.current})
           break
         case 'heartbeat': break
         case 'height': pendingHeight=null;applyHeight(message.height);break

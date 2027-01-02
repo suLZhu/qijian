@@ -63,11 +63,12 @@ function WorkflowList({people,scope,defaultAssistant,onTrialRun}:{people:{id:str
   const cards=targets.flatMap(person=>{
     const rows=listLifeWorkflows(person.id).map((w:any)=>({...w,assistantId:person.id,assistantName:person.name,kind:'workflow'}))
     const life=readLife(person.id), sen=life.sentinel
+    const latestCheck=[...life.executions].reverse().find((row:any)=>row.source==='sentinel'&&row.name==='哨兵检查'&&row.at>=sen.goodnightAt)
     if(lockPermissions(person.id).lock&&(sen.nextCheckAt||sen.pausedMs))rows.push({id:'sentinel',kind:'sentinel',assistantId:person.id,assistantName:person.name,
       name:'晚安查岗',description:'用户说晚安后隔一会看看睡了没，没睡就提醒，睡着了就安静。',
       steps:[{kind:'wake',text:'用户说晚安后开始'},{kind:'free',text:'看看用户睡了没，没睡提醒用户睡'},{kind:'report',text:'确认睡着就安静，不再打扰'}],
       trigger:{type:'sentinel',time:'',days:[]},nextWakeAt:sen.nextCheckAt,nextWakeReason:'下一次检查',
-      paused:!!sen.pausedMs,runs:[],checks:sen.checks||0,source:'assistant',deleteAfterRun:false,createdAt:sen.goodnightAt||0,updatedAt:sen.lastCheckAt||0})
+      paused:!!sen.pausedMs,runs:[],checks:sen.checks||0,sentinelFailure:latestCheck?.status==='failed'?'手机状态读取失败，稍后重试':'',source:'assistant',deleteAfterRun:false,createdAt:sen.goodnightAt||0,updatedAt:sen.lastCheckAt||0})
     return rows
   }).sort((a:any,b:any)=>(a.paused?1:0)-(b.paused?1:0)||(a.nextWakeAt||Infinity)-(b.nextWakeAt||Infinity))
   const open=cards.find((w:any)=>w.assistantId+':'+w.id===openKey)
@@ -196,7 +197,7 @@ function WorkflowCard({w,onOpen,onToggle}:{w:any;onOpen:()=>void;onToggle:()=>vo
   // 回执正文已反馈到聊天窗口，卡片只写结果：成功只写执行成功，失败写原因。
   const resultText=w.pendingToolConfirmation?'工具已执行待确认，恢复不会整条重跑'+(w.pendingToolConfirmation.summary?'：'+w.pendingToolConfirmation.summary:'')
     :last?(last.failed?'执行失败'+(last.summary?'：'+last.summary:''):'执行成功')+' · '+agoText(last.at)
-    :w.kind==='sentinel'?(w.updatedAt?'已检查 '+(w.checks||0)+' 次 · '+agoText(w.updatedAt):'还没开始查岗')
+    :w.kind==='sentinel'?(w.sentinelFailure|| (w.updatedAt?'已检查 '+(w.checks||0)+' 次 · '+agoText(w.updatedAt):'还没开始查岗'))
     :w.paused?'已停用':'还没跑过'
   return <article className={'life-workflow-card ui-broken-box ui-broken-box--card'+(w.paused?' is-paused':'')}>
     <header>

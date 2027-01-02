@@ -24,6 +24,8 @@ export interface DiagSnapshot {
   messagesTotal: number
   roles: Record<string, number>
   messages: DiagMessage[]
+  structureOnly?: boolean
+  systemChars?: number
   serverInjects: Array<{ role: string; note: string }>
   tools: { count: number; names: string[]; toolChoice?: unknown }
   params: Record<string, unknown>
@@ -50,12 +52,14 @@ export declare function extractTools(requestBody: unknown): { count: number; nam
 export declare function redactPayload(value: unknown, depth?: number): unknown
 export declare function buildDiagSnapshot(input: {
   requestBody?: unknown
+  structureOnly?: boolean
   assistantId?: string
   conversationId?: string
   trigger?: string
   round?: number
   provider?: string
   endpoint?: string
+  subscriptionProtocol?: string
   historyTrimmed?: boolean
   historyBefore?: number
   historyAfter?: number

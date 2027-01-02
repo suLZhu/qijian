@@ -136,14 +136,19 @@ function NotePaper({note,preview=false,detail=false}:{note:FridgeNote;preview?:b
   const body=noteBody(note)
   const hasImage=(note.kind==='image'||note.kind==='drawing')&&!!note.image
   const sticker=note.kind==='sticker'?note.sticker:note.text.trim()&&!body?note.text.trim():''
+  // 紧凑纸片的高度独立于正文；长文缩字但不牺牲可读性。
+  // 换行也计入占用，避免短句分行把便签撑高。
+  const textUnits=body.length+body.split('\n').length*5+(note.appends.length?16:0)
+  const compactSize=textUnits<=14?16:textUnits<=32?14:textUnits<=60?12:10
+  if(!detail)Object.assign(style,{'--note-compact-font':compactSize+'px'})
   return <span className={'qj-note-paper'+(preview?' is-preview':'')+(detail?' is-detail':'')} style={style}>
     {note.pinned&&<span className="qj-note-pin" aria-hidden="true"/>}
     {body?<span className="qj-note-text">{body}</span>
       :<span className="qj-note-text is-empty">{hasImage?'图片便签 · 未填写文字':'未填写文字'}</span>}
     {sticker&&<span className="qj-note-sticker" aria-label={'贴纸 '+sticker}>{sticker}</span>}
     {detail&&hasImage&&<img className="qj-note-image" src={note.image} alt={body||'便签图片'}/>}
-    {!!note.appends.length&&<span className="qj-note-appends">
-      {note.appends.slice(preview?-1:-4).map(row=>
+    {!detail&&!!note.appends.length&&<span className="qj-note-appends">
+      {note.appends.slice(-1).map(row=>
         <span key={row.id} style={row.inkColor?{color:row.inkColor}:undefined}>
           {row.authorName}：{row.text}
         </span>)}
@@ -163,30 +168,31 @@ function NoteSummary({note}:{note:FridgeNote}){
 // 窗口里只放贴上去的便签纸，无大标题，右下角小标签「冰箱贴」；
 // 便签少时窗口矮、多了铺开。点窗口进整面墙。
 export function PublicHomeTop({assistants,userName,publicApps,onOpenFridge}:{
-  assistants:Assistant[];userName:string;publicApps?:ReactNode;onOpenFridge:()=>void
+  assistants:Assistant[];userName:string;publicApps?:ReactNode;onOpenFridge:(noteId?:string)=>void
 }){
   const home=useHomeLife(assistants,userName,'冰箱贴')
   const notes=home.broken?[]:visibleNotes(home.state,USER_ACTOR)
     .filter(note=>!note.appearAt||Date.parse(note.appearAt)<=Date.now())
   const shown=[...notes].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,6)
-  const height=shown.length===0?118:shown.length<=3?184:248
+  const height=shown.length===0?118:shown.length<=3?152:224
   return <div className="qj-public-home">
-    <button type="button" className="qj-fridge-window" aria-label="冰箱贴，点开整面墙"
-      style={{blockSize:height}} onClick={onOpenFridge}>
-      {shown.map((note,index)=><span key={note.id} className="qj-fridge-window-note"
+    <div className="qj-fridge-window" aria-label="冰箱贴"
+      style={{blockSize:height}} onClick={()=>onOpenFridge()}>
+      {shown.map((note,index)=><button type="button" key={note.id} className="qj-fridge-window-note"
+        aria-label={note.authorName+'的便签，展开'} onClick={event=>{event.stopPropagation();onOpenFridge(note.id)}}
         style={{
-          insetInlineStart:(shown.length>3?3+(index%4)*24.5:3+index*32.5)+'%',
-          insetBlockStart:(shown.length>3?(index<4?6:48):(index%2?14:7))+'%',
-          inlineSize:(shown.length>3?23:31)+'%',
+          insetInlineStart:(3+(index%3)*32.5)+'%',
+          insetBlockStart:(shown.length>3?(index<3?5:44):(index%2?14:7))+'%',
+          inlineSize:'31%',
           zIndex:index+1,
         } as CSSProperties}>
         <NotePaper note={note} preview/>
-      </span>)}
+      </button>)}
       {!shown.length&&<span className="qj-fridge-window-empty">
         {home.broken?'冰箱贴数据损坏，点开查看':home.warmed?'墙还空着，点进来贴第一张':'正在加载…'}
       </span>}
-      <span className="qj-fridge-window-tag">冰箱贴</span>
-    </button>
+      <button type="button" onClick={event=>{event.stopPropagation();onOpenFridge()}} className="qj-fridge-window-tag">冰箱贴</button>
+    </div>
     <WeekBand/>
     <div className="mini-public-apps">{publicApps}</div>
   </div>
@@ -293,11 +299,11 @@ function HomeShell({title,home,children,actions}:{
 }
 
 // ── 冰箱贴整面墙 ────────────────────────────────────────────────────
-export function FridgeWall({assistants,userName}:{assistants:Assistant[];userName:string}){
+export function FridgeWall({assistants,userName,initialNoteId=''}:{assistants:Assistant[];userName:string;initialNoteId?:string}){
   const home=useHomeLife(assistants,userName,'冰箱贴')
   const [view,setView]=useState<'wall'|'drawer'>('wall')
   const [query,setQuery]=useState('')
-  const [selectedId,setSelectedId]=useState('')
+  const [selectedId,setSelectedId]=useState(initialNoteId)
   const [composing,setComposing]=useState(false)
   const wallRef=useRef<HTMLDivElement>(null)
   const dragRef=useRef<{id:string;dx:number;dy:number;moved:boolean}|null>(null)

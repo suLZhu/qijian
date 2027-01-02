@@ -9,7 +9,7 @@ import {recordMediaUsage,usageSite} from './usageLedger.mjs'
 export type VoiceTurnHooks={
   transcript?:string
   timing:ReturnType<typeof createVoiceTiming>
-  onAudio:(audio:Blob)=>void
+  onAudio:(audio:Blob)=>void|Promise<void>
 }
 export type RealtimeAsrConfig={url:string;key:string;model:string;language:string;vendorId?:string;vendorName?:string;endpoint?:string}
 
@@ -118,7 +118,7 @@ export function VoiceCall({onTurn,onClose,autoStart=false,onConnected,onStopped,
               if(id!==run.current||interrupted||player.current!==playback)return
               const now=performance.now()
               if(level()>Math.max(0.09,vadThreshold(noiseFloor)*3)){if(!loudSince)loudSince=now
-                if(now-loudSince>280){interrupted=true;queue.length=0;playback.pause();abort.abort();setPhase('正在听你说话');listen();return}}
+                if(now-loudSince>280){interrupted=true;queue.length=0;playback.pause();abort.abort();frame.current=null;setPhase('正在听你说话');listen();return}}
               else loudSince=0
               frame.current=requestAnimationFrame(watch)
             }
@@ -133,7 +133,7 @@ export function VoiceCall({onTurn,onClose,autoStart=false,onConnected,onStopped,
                   ?Error('助手已回复，但系统阻止了语音播放。'):Error('助手已回复，但语音播放失败。')))
               })
             }finally{
-              if(frame.current!==null)cancelAnimationFrame(frame.current);frame.current=null
+              if(!interrupted&&id===run.current){if(frame.current!==null)cancelAnimationFrame(frame.current);frame.current=null}
               URL.revokeObjectURL(objectUrl);if(url.current===objectUrl)url.current=''
               if(player.current===playback)player.current=null
               playing=false

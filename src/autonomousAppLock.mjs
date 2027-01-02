@@ -171,7 +171,7 @@ export function parseAutonomousDecision(content,options){
 
 export function createAutonomousLockRuntime({
   readState=()=>readAutonomousAppLock(false), lastUserAt, requestDecision, apply=applyAutonomousAppLock, sentinelWatching=()=>false, sentinelStopped=null, onForeground=null, autonomyGate=null,
-  publish, clock=Date.now, storage=()=>globalThis.localStorage, onTickState=null,
+  publish, clock=Date.now, storage=()=>globalThis.localStorage, onTickState=null, sentinelCheckDue=null,
 }){
   let busy=false,closed=false,controller=null
   let lastTriedAt=-Infinity
@@ -230,20 +230,33 @@ export function createAutonomousLockRuntime({
       busy=true
       try{
         const state=await readState()
-        if(closed||!state?.assistantId)return
-        try{onTickState?.(state)}catch{}
+        if(closed)return
+        const watchingRaw=sentinelWatching(state?.assistantId||'')
+        const watcherId=typeof watchingRaw==='string'&&watchingRaw?watchingRaw:''
+        const wasDue=!!watcherId&&sentinelCheckDue?.(watcherId)===true
+        let observed=[]
+        try{observed=onTickState?.(state)||[]}catch{}
+        const checkDue=wasDue&&Array.isArray(observed)&&observed.includes(watcherId)
+        if(!state)return
         // duty 身份对齐：谁开启了规则、谁在查岗，谁做决定/记账/执法。
         // 言朔的名单不由晏未晞执法，晏未晞的名单也不记到言朔账上；
         // 查岗者没开启自己的规则时不借别人的名单，退回能锁的开启者。
         const owners=lockEnabledOwners(state)
-        const watchingRaw=sentinelWatching(state.assistantId)
-        const watcherId=typeof watchingRaw==='string'&&watchingRaw?watchingRaw:''
-        const dutyId=watcherId&&owners.includes(watcherId)?watcherId
+        const dutyId=watcherId&&(owners.includes(watcherId)||checkDue)?watcherId
           :(owners.find(id=>lockPermissions(id).lock)||owners[0]||state.assistantId)
+        if(!dutyId)return
         const watching=!!watcherId&&watcherId===dutyId
         // 查岗期节流跟连锁间隔走（越查越勤），不再被固定 5 分钟压住；日常仍 5 分钟。
         if(clock()<retryAfter||clock()-lastTriedAt<(watching?45000:5*60000))return
-        const context=autonomousLockContext(state,lastUserAt(dutyId),clock(),watching,dutyId)
+        const lockContext=autonomousLockContext(state,lastUserAt(dutyId),clock(),watching,dutyId)
+        // 查岗只观察屏幕亮灭即可；未授权的应用不读名称、不锁。
+        // 与既有锁决策共用冷却、模型、发送及取消机制。
+        const observationOnly=!!(watching&&checkDue&&state.interactive===true&&!lockContext)
+        const context=lockContext||(observationOnly?{
+          assistantId:dutyId,pkg:'sentinel-screen',session:'',lastUserAt:lastUserAt(dutyId),
+          appLabel:'手机屏幕亮着，无法确定正在使用哪个应用或是否已经睡着',
+          idleMinutes:Math.max(0,Math.floor((clock()-lastUserAt(dutyId))/60000)),foregroundMinutes:0,
+        }:null)
         if(!context||(!watching&&didDecide(context.assistantId,context.lastUserAt)))return
         // remind/ignore 冷却按助手|应用拆分：换 session（切走再
         // 切回）不重置冷却，两位助手也不共享同一冷却账；换应用
@@ -284,7 +297,7 @@ export function createAutonomousLockRuntime({
         // messagesAllowed 关且 duty 不能锁（只能提醒）时，决策结果
         // 必然被吞——决策前退避不打模型（P1-14），不再 watching 期
         // 每 45 秒打一轮模型烧量。能锁时照常决策，锁动作与消息分开。
-        if(gate&&gate.messagesAllowed===false&&!lockPermissions(dutyId).lock){lastTriedAt=clock();return}
+        if(gate&&gate.messagesAllowed===false&&(observationOnly||!lockPermissions(dutyId).lock)){lastTriedAt=clock();return}
         lastTriedAt=clock()
         const deadline=lastTriedAt+20000
         controller=new AbortController()
@@ -295,7 +308,7 @@ export function createAutonomousLockRuntime({
         try{
         // The model never gets the entire app inventory, histories, package ID, or any screen contents.
         const decision=parseAutonomousDecision(await requestDecision(dutyId,{
-          app:context.appLabel, idleMinutes:context.idleMinutes, foregroundMinutes:context.foregroundMinutes,
+          app:context.appLabel, idleMinutes:context.idleMinutes, foregroundMinutes:context.foregroundMinutes,...(observationOnly?{observationOnly:true}:{}),
         },signal))
         if(closed||signal.aborted||clock()>deadline)return
         if(!decision){
@@ -320,9 +333,9 @@ export function createAutonomousLockRuntime({
         }
         writeCooldown(cooldownKey,{ignoreStreak:0,ignoreUntil:0})
         // 真发现（remind/lock）才记 foreground 计数，尝试本身不污染。
-        if(watching)onForeground?.(dutyId,{label:context.appLabel,pkg:context.pkg})
+        if(watching&&!observationOnly)onForeground?.(dutyId,{label:context.appLabel,pkg:context.pkg})
         const current=await readState()
-        const next=autonomousLockContext(current,lastUserAt(context.assistantId),clock(),watching,dutyId)
+        const next=observationOnly?(current?.interactive===true?{...context,lastUserAt:lastUserAt(dutyId)}:null):autonomousLockContext(current,lastUserAt(context.assistantId),clock(),watching,dutyId)
         if(closed||signal.aborted||clock()>deadline||!next||next.assistantId!==context.assistantId||next.pkg!==context.pkg||
           next.session!==context.session||next.lastUserAt!==context.lastUserAt)return
         const gateNow=autonomyGate?.(dutyId)
@@ -343,7 +356,7 @@ export function createAutonomousLockRuntime({
           clearFailure();remember(context.assistantId, context.lastUserAt)
           return
         }
-        if(decision.action==='lock'&&!lockPermissions(dutyId).lock){
+        if(decision.action==='lock'&&(observationOnly||!lockPermissions(dutyId).lock)){
           // 言朔查岗只能提醒，不能借晏未晞的权限上锁；降级提醒
           // 同样受 messagesAllowed 与 remind 冷却管（此前两条都绕）。
           const prev=readCooldowns()[cooldownKey]||{}

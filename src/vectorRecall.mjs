@@ -127,6 +127,26 @@ export function hashText(text) {
 // onUsage(info)：调用一发出就回调记账（补27）——成功带接口 usage
 //（没有就带文字估算并标 estimated），失败带 status，Token 未知
 // 不冒充 0。校验/敏感词拦截在发出前，不记账。
+// 查询和索引共用同一个上游故障冷却。按实际 endpoint/model/Key 隔离，
+// 换线路/Key 不受旧故障拖累；只保留少量进程内状态，不存凭据到磁盘。
+// 同一坏配置不能在每轮查询里绕过索引器的退避。
+const embeddingHealth = new WeakMap()
+function embeddingHealthState(fetcher,target){
+  let map=embeddingHealth.get(fetcher)
+  if(!map){map=new Map();embeddingHealth.set(fetcher,map)}
+  const key=JSON.stringify([target.embeddingsUrl,target.model,target.apiKey])
+  let state=map.get(key)
+  if(!state){state={failures:0,until:0};map.set(key,state);if(map.size>24)map.delete(map.keys().next().value)}
+  return state
+}
+function noteEmbeddingFailure(state,status){
+  state.failures++
+  const terminal=status>=400&&status<500&&status!==408
+  const cooldown=terminal?(status===429?60000:300000):state.failures>=2?Math.min(300000,30000*2**Math.min(4,state.failures-2)):0
+  const previous=state.until
+  if(cooldown)state.until=Math.max(state.until,Date.now()+cooldown)
+  return state.until>previous&&previous<=Date.now()?state.until:undefined
+}
 export async function embedBatch(target, texts, fetchImpl, onUsage) {
   const input = (Array.isArray(texts) ? texts : []).map(t => String(t || '').slice(0, 900))
   if (!target?.embeddingsUrl || !target.model || !input.length || input.length > 32) throw Error('向量批次无效。')
@@ -134,6 +154,8 @@ export async function embedBatch(target, texts, fetchImpl, onUsage) {
   // 就不发，调用方降级关键词；不靠上游记得过滤。
   if (input.some(text => containsSensitiveExternal(text))) throw Error('文本含敏感词，不外发向量化。')
   const doFetch = fetchImpl || directModelFetch
+  const health=embeddingHealthState(doFetch,target)
+  if(health.until>Date.now())throw Object.assign(Error('向量线路暂时冷却，已降级本地关键词'),{vectorCooldown:true})
   const estimatedTokens = input.reduce((sum, t) => sum + estimateTokens(t), 0)
   let response
   try {
@@ -143,24 +165,35 @@ export async function embedBatch(target, texts, fetchImpl, onUsage) {
       body: JSON.stringify({ model: target.model, input }),
     })
   } catch (error) {
-    try { onUsage?.({ ok: false, status: 0, model: target.model, endpoint: target.endpoint, estimatedTokens }) } catch { /* 记账不拖垮向量 */ }
+    const pausedUntil=noteEmbeddingFailure(health,0)
+    try { onUsage?.({ ok: false, status: 0, model: target.model, endpoint: target.endpoint, estimatedTokens, pausedUntil }) } catch { /* 记账不拖垮向量 */ }
     throw error
   }
   if (!response.ok) {
-    try { onUsage?.({ ok: false, status: response.status, model: target.model, endpoint: target.endpoint, estimatedTokens }) } catch { /* ignore */ }
-    throw Error('向量请求失败（HTTP ' + response.status + '）')
+    const pausedUntil=noteEmbeddingFailure(health,response.status)
+    try { onUsage?.({ ok: false, status: response.status, model: target.model, endpoint: target.endpoint, estimatedTokens, pausedUntil }) } catch { /* ignore */ }
+    throw Object.assign(Error('向量请求失败（HTTP ' + response.status + '）'),{status:response.status})
   }
   const data = await response.json().catch(() => null)
-  try { onUsage?.({ ok: true, status: response.status, model: target.model, endpoint: target.endpoint, usage: data?.usage, estimatedTokens }) } catch { /* ignore */ }
-  const rows = data?.data
-  if (!Array.isArray(rows) || rows.length !== input.length) throw Error('向量回包不完整。')
-  const vectors = Array(input.length)
-  for (const item of rows) {
-    const i = item?.index
-    if (!Number.isInteger(i) || i < 0 || i >= vectors.length || vectors[i] || !validVector(item.embedding)) throw Error('向量回包次序无效。')
-    vectors[i] = item.embedding
+  let vectors
+  try{
+    const rows = data?.data
+    if (!Array.isArray(rows) || rows.length !== input.length) throw Error('向量回包不完整。')
+    vectors = Array(input.length)
+    for (const item of rows) {
+      const i = item?.index
+      if (!Number.isInteger(i) || i < 0 || i >= vectors.length || vectors[i] || !validVector(item.embedding)) throw Error('向量回包次序无效。')
+      vectors[i] = item.embedding
+    }
+    if (vectors.some(v => v.length !== vectors[0].length)) throw Error('向量维度不一致。')
+  }catch(error){
+    const pausedUntil=noteEmbeddingFailure(health,0)
+    // 供应商可能已计费，但结果不能建立索引：记实报用量同时标记失败。
+    try{onUsage?.({ok:false,status:response.status,model:target.model,endpoint:target.endpoint,usage:data?.usage,estimatedTokens,pausedUntil})}catch{}
+    throw error
   }
-  if (vectors.some(v => v.length !== vectors[0].length)) throw Error('向量维度不一致。')
+  health.failures=0;health.until=0
+  try { onUsage?.({ ok: true, status: response.status, model: target.model, endpoint: target.endpoint, usage: data?.usage, estimatedTokens }) } catch { /* ignore */ }
   return vectors
 }
 export async function embedQuery(target, text, fetchImpl, onUsage) {
@@ -301,28 +334,47 @@ export function messageVectorItems({ person, conversations, allow = () => true, 
   return items
 }
 // ── 后台增量索引器：分批、限速、重试；enqueue 不阻塞，失败只记 stats ──
-export function createVectorIndexer({ target, store, fetchImpl, batchSize = 16, minIntervalMs = 1000, maxRetries = 2, sleep, now = Date.now, onUsage } = {}) {
+export function createVectorIndexer({ target, store, fetchImpl, batchSize = 16, minIntervalMs = 1000, maxRetries = 2, maxPending = 1024, canSubmit = () => true, sleep, now = Date.now, onUsage } = {}) {
   const wait = sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)))
-  const pending = new Map()
+  const pending = new Map(), inFlight = new Map(), invalidated = new Set()
+  const same = (a,b) => a?.model === b?.model && a?.text === b?.text
   const stats = { queued: 0, indexed: 0, failed: 0, batches: 0, lastError: '' }
-  let running = null, lastBatchAt = 0
+  let running = null, lastBatchAt = 0, retryAfter = 0
+  const authorized = item => { try { return canSubmit(item) && !invalidated.has(item) } catch { return false } }
   async function processBatch(batch) {
     let error
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      // 开关、供应商与恢复闸每次实际发出前复查；排队不是授权。
+      const active=batch.filter(authorized)
+      if(!active.length)return
       try {
-        const vectors = await embedBatch(target, batch.map(item => item.text), fetchImpl, info => onUsage?.(info, batch))
-        const rows = batch.map((item, i) => ({
+        const vectors = await embedBatch(target, active.map(item => item.text), fetchImpl, info => onUsage?.(info, active))
+        const rows = active.flatMap((item,i) => authorized(item) && (!pending.has(item.key)||same(item,pending.get(item.key))) ? [{
           key: item.key, person: item.person, kind: item.kind, refId: item.refId,
           sessionId: item.sessionId || '', role: item.role || '', at: item.at || '',
           title: item.title || '', snippet: item.text.slice(0, 500),
           model: item.model, hash: hashText(item.text), vector: vectors[i],
           updatedAt: new Date(now()).toISOString(),
-        }))
-        await store.putMany(rows)
+        }] : [])
+        // 接口已付费成功后只重试本地落盘，不能为同一份结果再调向量接口。
+        try{if(rows.length)await store.putMany(rows)}
+        catch(cause){
+          stats.failed+=rows.length
+          stats.lastError=cause instanceof Error?cause.message:'向量落盘失败'
+          retryAfter=now()+5*60000
+          pending.clear()
+          return
+        }
         stats.indexed += rows.length
         return
       } catch (cause) {
         error = cause
+        // 参数/鉴权类拒绝不是临时故障；同一坏配置不连续重打整队。
+        if(cause?.vectorCooldown||cause?.status>=400&&cause.status<500&&cause.status!==408){
+          retryAfter=now()+5*60000
+          pending.clear()
+          break
+        }
         if (attempt < maxRetries) await wait(600 * Math.pow(2, attempt))
       }
     }
@@ -334,25 +386,40 @@ export function createVectorIndexer({ target, store, fetchImpl, batchSize = 16, 
       const gap = minIntervalMs - (now() - lastBatchAt)
       if (lastBatchAt && gap > 0) await wait(gap)
       const batch = [...pending.values()].slice(0, Math.max(1, Math.min(32, batchSize)))
-      for (const item of batch) pending.delete(item.key)
+      for (const item of batch) { pending.delete(item.key); inFlight.set(item.key,item) }
       lastBatchAt = now()
       stats.batches++
-      await processBatch(batch)
+      try{await processBatch(batch)}finally{
+        for(const item of batch){inFlight.delete(item.key);invalidated.delete(item)}
+      }
     }
   }
   function enqueue(items) {
+    if(now()<retryAfter)return 0
     let added = 0
-    for (const item of items || []) if (item?.key && !pending.has(item.key)) { pending.set(item.key, item); added++ }
+    for (const item of items || []) {
+      if(!item?.key)continue
+      const queued=pending.get(item.key), active=inFlight.get(item.key)
+      if(same(item,queued)||(!queued&&same(item,active)&&!invalidated.has(active)))continue
+      if(!queued&&pending.size+inFlight.size>=maxPending)continue
+      pending.set(item.key,item);added++
+    }
     stats.queued += added
     if (added && !running) running = loop().catch(() => {}).finally(() => { running = null })
     return added
   }
-  return { enqueue, stats, whenIdle: () => running || Promise.resolve(), get pendingCount() { return pending.size } }
+  // 权威热区同步顺手撤下已删、改写、移出权限范围的未发任务。
+  function reconcile(person,kinds,wanted){
+    for(const [key,item] of pending)if(item.person===person&&kinds.has(item.kind)&&!same(item,wanted.get(key)))pending.delete(key)
+    for(const [key,item] of inFlight)if(item.person===person&&kinds.has(item.kind)&&!same(item,wanted.get(key)))invalidated.add(item)
+  }
+  return { enqueue, reconcile, stats, whenIdle: () => running || Promise.resolve(), get pendingCount() { return pending.size } }
 }
 const indexers = new Map()
-export function sharedVectorIndexer(target, store = vectorStore(), onUsage) {
-  const key = vectorModelKey(target)
-  if (!indexers.has(key)) indexers.set(key, createVectorIndexer({ target, store, onUsage }))
+export function sharedVectorIndexer(target, store = vectorStore(), onUsage, canSubmit) {
+  // API Key 变化不复用原来的发请求闭包；Key 只在进程内比较，不进索引与日志。
+  const key = vectorModelKey(target)+'\u0000'+target.apiKey
+  if (!indexers.has(key)) indexers.set(key, createVectorIndexer({ target, store, onUsage, canSubmit, maxPending:64 }))
   return indexers.get(key)
 }
 
@@ -377,6 +444,7 @@ export async function syncVectorIndex({ person, desired, kinds, store = vectorSt
   const prune = authoritative && (desired.length > 0 || allowEmpty || !scopedExisting.length)
   const stale = prune ? scopedExisting.filter(row => !wanted.has(row.key) && !preserveStale(row)).map(row => row.key) : []
   if (stale.length) await store.deleteKeys(stale)
+  if(prune)indexer?.reconcile?.(person,scope,wanted)
   const staleKeys=includeRows?new Set(stale):null
   const changed = desired.filter(item => {
     const row = byKey.get(item.key)

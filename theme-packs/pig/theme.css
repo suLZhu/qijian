@@ -180,10 +180,8 @@
 /* ── from src/ChatTaskLine.css ── */
 .qj-preview[data-home-scene-theme="pig-claw"] .qj-chat-workflow-kite > summary {
   --skin-kite-ink:#723e43;
-  --skin-kite-thread:#b16f85; --skin-kite-alt:#aa7e35; --skin-kite-dashes:1 7; --skin-kite-stroke:1.75px;
+  --skin-kite-thread:#b16f85;
 }
-.qj-preview[data-home-scene-theme="pig-claw"] .qj-kite-tail .qj-kite-paper { display:none; }
-.qj-preview[data-home-scene-theme="pig-claw"] :is(.qj-kite-tail .qj-kite-pig,.qj-kite-stroke-alt) { display:inline; }
 
 /* ── from src/PigClawSkin.css ── */
 /* Presentation only: compose, widget ownership, call state and memory hit paths stay intact. */

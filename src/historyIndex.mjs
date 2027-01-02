@@ -7,7 +7,7 @@ import {asksExplicitRecall,asksTimeRecall,stripRecallCues,isGenericTimeAsk} from
 import {isPrivateMemory} from './memoryPrivacy.mjs'
 import {createCoreHistoryFilter,coreHistoryEpoch} from './memoryCore.mjs'
 // 证据只认完成的真实气泡。真正的工作流对话仍可检索，系统占位不行。
-export const historyEvidenceAllowed=msg=>!!msg&&!msg.nonFactual&&!msg.workflowFolded&&!msg.pending&&!msg.streaming&&!msg.incomplete&&(!msg.contextNote||!!msg.taskRunId&&msg.contextNote!=='接口提示')
+export const historyEvidenceAllowed=msg=>!!msg&&msg.content!=='（回复未完成，可点继续生成或重新生成。）'&&!msg.nonFactual&&!msg.workflowFolded&&!msg.pending&&!msg.streaming&&!msg.incomplete&&(!msg.contextNote||!!msg.taskRunId&&msg.contextNote!=='接口提示')
 
 const SYNONYMS=[
 ['约定','说好','答应','安排','定好'],['猫','猫咪','小猫'],['纸箱','箱子'],
@@ -95,6 +95,9 @@ const monthRange=(y,m)=>({from:wall(y,m,1),to:wall(y,m+1,1)})
 const bareMonthYear=m=>m>month?year-1:year
 const mondayOffset=-((new Date(Date.UTC(year,month-1,date)).getUTCDay()+6)%7)
 const patterns=[
+[/^(?:刚才|刚刚)/u,'present',0,()=>({from:now-2*3600000,to:now+1})],
+[/^半小时前/u,'present',0,()=>({from:now-60*60000,to:now-15*60000+1})],
+[/^[0-9０-９]{1,3}分钟前/u,'present',0,hit=>{const minutes=Number(hit.normalize('NFKC').replace('分钟前',''));return {from:now-(minutes+15)*60000,to:now-Math.max(0,minutes-15)*60000+1}}],
 [/^(?:昨天上午|昨儿上午|昨天早上|昨儿早上)/u,'past',0,()=>day(-1,5,12)],
 [/^昨天下午/u,'past',1,()=>day(-1,12,18)],
 [/^(?:昨天晚上|昨晚)/u,'past',1,()=>day(-1,18,24)],
@@ -176,6 +179,7 @@ const RECALL_VERB_RE=/说过|说的|说了|说到|聊过|聊的|聊了|聊到|�
 function mentionRecallContext(s,mention){
 const after=s.slice(mention.end,mention.end+14).split(/[，。！？；;]/u)[0]
 if(RECALL_VERB_RE.test(after.slice(0,11)))return true
+if(/^(?:刚才|刚刚|半小时前|[0-9０-９]+分钟前)$/u.test(mention.text)&&/继续|接着|话题|聊了什么|说了什么/.test(s))return true
 const before=s.slice(Math.max(0,mention.start-6),mention.start)
 return /(?:说说|讲讲|回顾|总结|记得)[^，。！？；;]{0,3}$/u.test(before)
 }

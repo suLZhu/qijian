@@ -1,11 +1,7 @@
 /* ── from src/ChatTaskLine.css ── */
 .qj-preview[data-radio] .qj-chat-workflow-kite > summary {
   --skin-kite-ink:#16435a; --skin-kite-thread:#326b85;
-  --skin-kite-alt:#ab498c; --skin-kite-dashes:5 3; --skin-kite-stroke:1.35px;
 }
-.qj-preview[data-radio] .qj-chat-workflow-kite .qj-kite-thread .qj-kite-path,
-.qj-preview[data-radio] .qj-kite-tail .qj-kite-paper { display:none; }
-.qj-preview[data-radio] :is(.qj-kite-tail .qj-kite-digital,.qj-kite-thread .qj-kite-pixel) { display:inline; stroke-linecap:butt; }
 
 /* ── from src/RainRadio.css ── */
 /* Sunny Sky Radio reuses the shell, page art, icon registry and existing actions.

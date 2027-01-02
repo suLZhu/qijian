@@ -90,7 +90,7 @@ const publicDreamApp=publicAppsList[3]
 const dockApps=[['album','相册',IconPhoto]] as const
 export type PhoneBuiltin=(typeof publicAppsList)[number][0]|(typeof dockApps)[number][0]
 export type PhoneSwitchInfo={owner:string;mode:'space'|'actor';inRoom:boolean}
-export type OpenPhoneApp={owner:string;id:string;title:string;builtin?:'sugar-jar'|'study'|'coread'|'candy'|'game-house'|'fridge'|'post'|'cabinet'}
+export type OpenPhoneApp={owner:string;id:string;title:string;noteId?:string;builtin?:'sugar-jar'|'study'|'coread'|'candy'|'game-house'|'fridge'|'post'|'cabinet'}
 type DesktopAssistant={id:string;name:string}
 type DesktopApp=OpenPhoneApp&{key:string;ownerName:string;item:WidgetItem}
 function listDesktopApps(assistants:DesktopAssistant[]){
@@ -686,7 +686,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,detailIc
         : selected?.builtin==='coread'?<CoreadRoom assistants={assistants} userName={userName}/>
         : selected?.builtin==='game-house'?<GameHouse assistants={assistants} conversations={fishConversations} activeIds={fishActiveIds} onOpenChat={onOpenFishChat||(()=>{})} messageExists={fishMessageExists} onReply={onGameReply}/>
         : selected?.builtin==='candy'?<CandyCabinet key={selected.owner} owner={selected.owner} assistants={assistants} onOpenChat={onOpenCandyChat} messageExists={candyMessageExists} userName={userName}/>
-        : selected?.builtin==='fridge'?<FridgeWall assistants={assistants} userName={userName||''}/>
+        : selected?.builtin==='fridge'?<FridgeWall assistants={assistants} userName={userName||''} initialNoteId={selected.noteId}/>
         : selected?.builtin==='post'?<PostOffice assistants={assistants} userName={userName||''}/>
         : selected?.builtin==='cabinet'?<CollectionCabinet assistants={assistants} userName={userName||''}/>
         : selected ? active?<div className="phone-open-widget" key={active.key}>
@@ -702,7 +702,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,detailIc
           <div ref={launcherScroll} className="phone-launcher-scroll mini-space-scroll"
             onScroll={event=>{scrollTops.current[mini.activeSpaceId]=event.currentTarget.scrollTop}}>
             <PublicHomeTop assistants={assistants} userName={userName||''} publicApps={publicApps}
-              onOpenFridge={()=>onSelect({owner:'',id:'fridge',title:'冰箱贴',builtin:'fridge'})}/>
+              onOpenFridge={noteId=>onSelect({owner:'',id:'fridge',title:'冰箱贴',builtin:'fridge',noteId})}/>
           </div>
           {publicDock}
         </> : <>

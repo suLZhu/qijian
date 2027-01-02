@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 46" fill="none">
+  <defs>
+    <g id="blossom">
+      <path d="M0-2C-5-8-12-5-10 0c1 3 5 4 7 3-4 4-2 9 2 8 4-1 4-4 3-7 3 5 9 4 10 0 0-4-3-5-7-4 5-4 3-9-1-9-3 0-4 3-4 7Z" fill="#edb9b3" stroke="#c99791" stroke-width=".6"/>
+      <circle cx="1" cy="1" r="2" fill="#f8e2bf" stroke="#c79c78" stroke-width=".5"/>
+    </g>
+  </defs>
+  <g stroke="#9c8a73" stroke-width="1.1" stroke-linecap="round">
+    <path d="M4 43C24 37 44 25 62 4M20 36C18 24 19 16 23 8M35 28C44 30 54 27 64 20M42 21C41 13 42 8 46 3"/>
+    <path d="M46 19q-3-10 5-15 3 9-5 15ZM28 30q-11-3-15-12 11-1 15 12ZM49 25q9-8 17-3-6 8-17 3ZM55 12q3-9 13-12-2 9-13 12Z" fill="#c4cbb0" stroke="#a0aa8b" stroke-width=".65"/>
+  </g>
+  <use href="#blossom" transform="translate(23 9) scale(.74)"/>
+  <use href="#blossom" transform="translate(34 22) scale(.76)"/>
+  <use href="#blossom" transform="translate(49 17) scale(.61)"/>
+  <use href="#blossom" transform="translate(61 20) scale(.55)"/>
+</svg>
