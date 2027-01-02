@@ -87,10 +87,11 @@ import { themeCatalogNote } from './themeCatalog.mjs'
 import {TAGLET_CARD_PROMPT,applyTagletResolution,stripTagletCards,type TagletResolution,type TagletResolutions} from './tagletCards.mjs'
 import { addTurnTokens, estimateTokenText, estimateToolFollowup, estimateTurnTokens, zeroTurnTokens, type TurnTokens } from './chatTurnTokens'
 import { synthesizeConfiguredSpeech, generatedVoiceFile, readAssistantSpeechSettings, hasConfiguredSpeech } from './speechProtocol.mjs'
-import { recognizeAudio, analyzeAudio, normalizeAudioAnalysis, resolveAudioAnalysisRoute, resolveRecognitionRoute } from './hearingProtocol.mjs'
+import { recognizeAudio, analyzeAudio, configuredHearingAnalysis, resolveAudioAnalysisRoute, resolveRecognitionRoute } from './hearingProtocol.mjs'
 import { realtimeTranscriptionConfig } from './hearingRealtime.mjs'
 import { splitSpeakable } from './voicePipeline.mjs'
 import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef, type FormEvent } from 'react'
+import {flushSync} from 'react-dom'
 import './App.css'
 import AppLayout from './AppLayout'
 import { LoginScreen } from './LoginScreen'
@@ -262,7 +263,7 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
 }
 type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure; audioObservation?:string; audioAnalysisFailure?:true }
 type TokenUsage = { rounds?: LedgerRound[]; ledgerId?: string; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; reasoningTokens?: number; elapsedMs?: number; reasoningMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
-type ChatMessage = { toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number;cachedTokens?:number;reasoningTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string; tagletChoices?: TagletResolutions; quote?: ChatQuote; incomplete?: boolean; imageBatchId?: string }
+type ChatMessage = { replyToUserIds?:string[]; toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number;cachedTokens?:number;reasoningTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string; tagletChoices?: TagletResolutions; quote?: ChatQuote; incomplete?: boolean; imageBatchId?: string }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
 // 糖果柜收藏的真实消息解析：只在当前助手自己的私聊 + 三人群聊里找
 // （工具层隔离，另一位的私聊不进他的柜子）。按 messageId 精确找，
@@ -751,7 +752,7 @@ export default function App() {
   const mirrorSkipNextRef = useRef(new Set<string>())
   // 镜像防抖待写表（声明提前：水合时要能取消水合前排队的空读值）。
   const mirrorPendingRef = useRef(new Map<string,unknown>())
-  useEffect(() => { conversationsRef.current = conversations }, [conversations])
+  useLayoutEffect(() => { conversationsRef.current = conversations }, [conversations])
   useEffect(()=>{
     const onArchive=(event:Event)=>{
       invalidateHistoryIndexes()
@@ -2368,8 +2369,8 @@ export default function App() {
   }
 
   function configuredAudioAnalysis(target:string){
-    const cfg=read<{audioAnalysis?:unknown}|null>('ai-home.hearing.'+target,null)
-    return normalizeAudioAnalysis(cfg?.audioAnalysis)
+    const cfg=read<unknown>('ai-home.hearing.'+target,null)
+    return configuredHearingAnalysis(hearingVendorsRef.current,cfg)
   }
   async function prepareUserAudio(target:string,attachment:MessageAttachment,signal:AbortSignal,stillExists:()=>boolean){
     const config=configuredAudioAnalysis(target)
@@ -2416,6 +2417,7 @@ export default function App() {
       }
     }
     if(!allowed())return result
+    if(config.enabled&&!route)recordUserNotice('原音理解线路不可用：请检查听觉供应商、模型勾选和 Key；仅使用已配置的转写作为备用。','听觉')
     const recognized=await resolveUserVoiceTranscript({supplied:readVoiceTranscript(attachment),canRecognize:sameRecognition(),recognize:()=>transcribeForAssistant(target,file,signal,()=>allowed()&&sameRecognition(),true)})
     signal.throwIfAborted()
     return {...result,voiceTranscript:recognized.transcript||undefined,voiceRecognitionFailure:recognized.failure}
@@ -2658,9 +2660,9 @@ export default function App() {
     // 整条流的回写目标固定为 sendConversationId（即时=发送时所在会话；缓发 flush=队列所在会话）；
     // 用户随后切换会话不会改写别的会话。flush 路径用户气泡已显示过，只补助手占位；
     // 重新生成不插用户气泡，只把旧回复清空成「正在思考……」占位再原位重写。
-    const assistantDraft:ChatMessage={...privateMark,role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId,toolRunId,toolTraceAlways:options.agent?.showToolTrace||undefined,...(options.agent?.deliverToChat?{taskRunId:options.agent.id,taskDetails:options.agent.taskDetails,contextNote:options.agent.contextNote||'定时任务'}:{})}
+    const assistantDraft:ChatMessage={...privateMark,role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId,...(!options.agent?{replyToUserIds:currentUserIds.length?currentUserIds:options.insertUser!==false&&userMessage.id?[userMessage.id]:[],incomplete:true}:{}),toolRunId,toolTraceAlways:options.agent?.showToolTrace||undefined,...(options.agent?.deliverToChat?{taskRunId:options.agent.id,taskDetails:options.agent.taskDetails,contextNote:options.agent.contextNote||'定时任务'}:{})}
     updateMessages(target,prev=>regen
-      ? prev.map(m=>m.id===assistantMessageId?{...collapseMessageVersions(m),...privateMark,content:regen.continuePrefix||'',incomplete:undefined,toolRunId,usage:undefined,attachments:undefined,historyVisionNotice:undefined}:m)
+      ? prev.map(m=>m.id===assistantMessageId?{...collapseMessageVersions(m),...privateMark,content:regen.continuePrefix||'',incomplete:true,toolRunId,usage:undefined,attachments:undefined,historyVisionNotice:undefined}:m)
       : options.insertUser===false
           ? [...(privateTurn&&queuedIdSet?prev.map(m=>m.id&&queuedIdSet.has(m.id)?{...m,...privateMark}:m):prev),assistantDraft]
           : [...prev,userMessage,{...assistantDraft,nonFactual:asksForDream||undefined}],sendConversationId)
@@ -2697,6 +2699,7 @@ export default function App() {
     })
     let nativeGenerationPhase='preparing'
     let replyDelivered=false
+    let replyCommitFailed=false
     const reportNativeGeneration=(phase:'connecting'|'thinking'|'tools'|'output')=>{
       if(!foregroundAccepted||nativeGenerationPhase===phase)return
       nativeGenerationPhase=phase
@@ -4103,9 +4106,9 @@ export default function App() {
         if (options.batchIds?.length || options.agent) throw new Error('模型没有返回可用回复，请确认后重试')
         // 空回复提示是接口状态不是助手正文：标 nonFactual 与正文隔离，
         // 下一轮不进历史重放、不入历史索引（小组件真实回执不在此列）。
-        updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'（接口已响应，但没有收到文本内容。请检查模型名称、工具调用兼容性或接口的流式支持。）',usage:finalUsage,nonFactual:true,contextNote:'接口提示'}:m),sendConversationId)
+        updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'（接口已响应，但没有收到文本内容。请检查模型名称、工具调用兼容性或接口的流式支持。）',usage:finalUsage,nonFactual:true,contextNote:'接口提示',incomplete:undefined}:m),sendConversationId)
       }
-      else if(finalUsage || turnTokens || asksForDream || voiceSent || widgetSent || imageSent || widgetReceipt || voiceTextFallback || agentFinishReason==='length') updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:voiceSent||widgetSent||imageSent||widgetReceipt||voiceTextFallback?(regen?.continuePrefix||'')+answer:m.content,incomplete:agentFinishReason==='length'?true:undefined,usage:finalUsage,turnTokens,reportedTurnTokens,nonFactual:asksForDream || undefined}:m),sendConversationId)
+      else updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:voiceSent||widgetSent||imageSent||widgetReceipt||voiceTextFallback?(regen?.continuePrefix||'')+answer:m.content,incomplete:agentFinishReason==='length'?true:undefined,usage:finalUsage,turnTokens,reportedTurnTokens,nonFactual:asksForDream || undefined}:m),sendConversationId)
       // 重生成直接覆盖原回复（240）：不留分支版本、不出 1/2 切换；
       // 失败/空白已在上面恢复原回复。存量版本字段顺手删净。
       if(regen&&answer||regen&&(voiceSent||widgetSent||imageSent))
@@ -4114,7 +4117,10 @@ export default function App() {
       // proactive/task messages. The decision layer suppresses it only while the
       // exact conversation is visibly open; background/lock-screen/other-chat gets it.
       if((answer||voiceSent||widgetSent||imageSent) && !options.agent){
-        // Do not defer the completed result behind the stream's save debounce.
+        // Stream painting is temporary. Wait for the existing chat-store transaction
+        // before completing the native generation, notifying, or advancing the queue.
+        try{await commitVisibleReply(target,sendConversationId,assistantMessageId)}
+        catch(error){replyCommitFailed=true;throw error}
         firstDirtyAtRef.current=Date.now()-CLOUD_FLUSH_MAX_MS
         notifyAfterWrite({
         kind:'message', person:target, messageId:assistantMessageId,
@@ -4171,11 +4177,22 @@ export default function App() {
       if(failedUsage){recordMediaUsage(localStorage,target,failedUsage);recordTokenLedgerUsage(localStorage,target,failedUsage)}
       if(options.agent)options.agent.onResult({ answer, usage: failedUsage, rounds: failedUsage?.rounds.length??usageRounds.length, toolCalls: agentToolCalls, finishReason:agentFinishReason, finalText:agentFinalText, attachments:stagedAttachments })
       if (streamPainter.pending) flushStreamPaint()
+      if(replyCommitFailed){
+        const message='本轮回复已生成，但聊天记录保存未确认，请先检查存储空间；不会自动重发。'
+        recordUserNotice(message,'存储落盘')
+        showSendError(message)
+        genOutcome='fail'
+        return 'fail'
+      }
       // If the audio was already saved, a later model-stream failure is not a failed delivery.
       // Keep the playable voice and never append mechanical failure text or retransmit it.
       if((voiceSent||imageSent)&&!stageAttachments){
-          updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:''}:m),sendConversationId)
-        if(!options.agent)notifyAfterWrite({kind:'message',person:target,messageId:assistantMessageId,conversationId:sendConversationId,text:voiceSent?'语音消息':'生成了一张图片',at:Date.now()})
+          updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'',incomplete:undefined}:m),sendConversationId)
+        if(!options.agent){
+          try{await commitVisibleReply(target,sendConversationId,assistantMessageId)}
+          catch{recordUserNotice('语音或图片已生成，但聊天记录保存未确认；不会自动重发。','存储落盘');showSendError('聊天记录保存未确认，请检查存储空间');genOutcome='fail';return 'fail'}
+          notifyAfterWrite({kind:'message',person:target,messageId:assistantMessageId,conversationId:sendConversationId,text:voiceSent?'语音消息':'生成了一张图片',at:Date.now()})
+        }
         replyDelivered=true
         genOutcome='ok'
         return 'ok'
@@ -4366,6 +4383,25 @@ export default function App() {
   function discardStagedAttachments(attachments:MessageAttachment[]=[]){
     for(const a of attachments)if(a.assetId)
       void apiFetch('/api/attachments/'+encodeURIComponent(a.assetId),{method:'DELETE',credentials:'include'}).catch(()=>{})
+  }
+  // 完成前同步提交最终一帧 React 状态（不另建消息库），再等待已有专库。
+  async function commitVisibleReply(target:string,conversationId:string,messageId:string){
+    flushSync(()=>updateActiveConversationMessages(target,items=>items.map(m=>m.id===messageId?{...m}:m),conversationId))
+    const convs=conversationsRef.current,ids=activeConversationIdsRef.current
+    const row=convs[target]?.find(c=>c.id===conversationId)?.messages.find(m=>m.id===messageId)
+    if(!row)throw Error('原回复已不可用')
+    const saved=await saveLargeChats(convs,ids)
+    const committed=saved.conversations[target]?.find((c:Conversation)=>c.id===conversationId)?.messages.find((m:ChatMessage)=>m.id===messageId)
+    if(!committed||committed.content!==row.content||committed.reasoning!==row.reasoning||
+      JSON.stringify(committed.attachments||[])!==JSON.stringify(row.attachments||[]))
+      throw Error('聊天专库未确认最终回复')
+    const pending=chatSavePendingRef.current
+    if(pending?.conversations===convs&&pending.activeConversationIds===ids){
+      chatSavePendingRef.current=null
+      if(chatSaveTimerRef.current!==undefined){window.clearTimeout(chatSaveTimerRef.current);chatSaveTimerRef.current=undefined}
+    }
+    const next=clearAcceptedPending(pendingSendsRef.current,saved.conversations)
+    if(next!==pendingSendsRef.current)commitPending(next)
   }
   // 同一聊天专库确认回执，不能把 React 排队写入当作成功。
   async function confirmTaskReply(target:string,conversationId:string,messageId:string){
@@ -5168,8 +5204,9 @@ export default function App() {
             '这条工作流的 id 是 '+wf.id+'。现在就去做，做完回来跟用户说，回多少字你自己定。'
           let result:any
           const runId=workflowRunId(target,claimToken)
-          const beforeUserAt=lastPulseUserAt(target)
-          const stillCurrent=()=>!signal.aborted&&listLifeWorkflows(target).some(w=>w.id===wf.id&&!w.paused&&w.claimToken===claimToken)&&proactiveGate(target).allowed&&lastPulseUserAt(target)===beforeUserAt
+          // 普通聊天不是撤销已认领的定时工作流。仍复查任务认领、暂停、
+          // 自主生活权限及投递闸，避免把已经执行的成果因用户回来而丢弃。
+          const stillCurrent=()=>!signal.aborted&&listLifeWorkflows(target).some(w=>w.id===wf.id&&!w.paused&&w.claimToken===claimToken)&&proactiveGate(target).allowed
           try{
             const taskDetails='工作流「'+wf.name+'」触发\n'+wf.steps.map((st:any)=>'· '+st.text).join('\n')
             const status=await sendRef.current(prompt,[],{assistantId:target,conversationId:conversation.id,insertUser:false,preserveDraft:true,

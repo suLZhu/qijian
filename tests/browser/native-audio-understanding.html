@@ -21,7 +21,7 @@ const fakeSse=text=>new Response('data: '+JSON.stringify({choices:[{delta:{conte
 try{
  const now=new Date().toISOString()
  const chatVendor={id:'chat',name:'聊天夹具',endpoint,apiProtocol:'openai',keys:[{id:'chatkey',value:'chat-fixture-key'}],models:[{id:'fixture-chat',selected:true},{id:'fixture-asr',selected:true}]}
- const hearVendor={id:'hear',name:'听觉夹具',endpoint:audioEndpoint,apiProtocol:'gemini',keys:[{id:'hearkey',value:'hear-fixture-key'}],models:[{id:'fixture-hear',selected:true}]}
+ const hearVendor={id:'hear',name:'听觉夹具',endpoint:audioEndpoint,apiProtocol:'gemini',keys:[{id:'hearkey',value:'hear-fixture-key'}],models:[{id:'fixture-hear',selected:true},{id:'gemini-2.5-flash',selected:true}]}
  for(const [key,value] of Object.entries({
    assistants:[{id:A,name:'甲',createdAt:now},{id:B,name:'乙',createdAt:now}],
    conversations:{[A]:[{id:'a',title:'甲聊天',messages:[],updatedAt:now}],[B]:[{id:'b',title:'乙聊天',messages:[],updatedAt:now}]},
@@ -29,9 +29,9 @@ try{
    vendors:[chatVendor,hearVendor,{id:'sf',name:'硅基流动夹具',endpoint:'https://api.siliconflow.cn/v1',keys:[{id:'k',value:'sf-fixture'}],models:[{id:'text-only',selected:true}]}],modelProfiles:[{id:'p',name:'模拟',vendorId:'chat',endpoint,model:'fixture-chat'}],defaultModel:'p',
    chatDisplay:{toolsEnabled:false,timeEnabled:false}
  }))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
- localStorage.setItem('ai-home.hearing.'+A,JSON.stringify({vendor:'chat',model:'fixture-asr',mode:'transcribe',path:'audio/transcriptions',audioAnalysis:{enabled:true,vendor:'hear',model:'fixture-hear'}}))
+ localStorage.setItem('ai-home.hearing.'+A,JSON.stringify({vendor:'hear',model:'gemini-2.5-flash',mode:'understand'}))
  window.fetch=async(url,init)=>{
-   if(String(url)===audioEndpoint+'/models/fixture-hear:generateContent'){
+   if([audioEndpoint+'/models/fixture-hear:generateContent',audioEndpoint+'/models/gemini-2.5-flash:generateContent'].includes(String(url))){
      const body=JSON.parse(init.body);hearing.push(body)
      check(new Headers(init.headers).get('x-goog-api-key')==='hear-fixture-key','听觉使用了错误 Key')
      check(body.contents[0].parts[1].inlineData.data===wav64&&body.contents[0].parts[1].inlineData.mimeType==='audio/wav','请求未带原音/格式不正确')
@@ -96,6 +96,7 @@ try{
  draft('下一轮普通文字');q('button[aria-label="发送"]').click()
  await until(()=>requests.length===2&&!q('button[aria-label="停止生成"]'),'后续普通聊天失败')
  check(!JSON.stringify(requests[1]).includes(content)&&hearing.length===1,'旧原音或观察被重复发送')
+ localStorage.setItem('ai-home.hearing.'+A,JSON.stringify({vendor:'chat',model:'fixture-asr',mode:'transcribe',path:'audio/transcriptions',audioAnalysis:{enabled:true,vendor:'hear',model:'fixture-hear'}}))
  failure=true
  await sendAudio('模拟无法理解',3)
  check(transcriptions.length===1&&latest(requests[2]).includes('原音理解失败')&&latest(requests[2]).includes('降级转写夹具'),'失败未诚实回退到 ASR')

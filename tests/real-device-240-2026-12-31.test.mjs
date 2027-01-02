@@ -244,3 +244,19 @@ test('图片查看底部按钮收紧不重叠，提示在顶部', () => {
   assert.match(src('AppLayout.tsx'), /存入私人相册',icon:<IconPhoto/)
   assert.match(src('CompanionCircle.tsx'), /保存到手机相册',icon:<IconPhoto/)
 })
+
+test('慢听觉入队时，后来的文字回复不能误对账清掉语音，真正接住才清',()=>{
+ const voice=makePending('识别语音',[],{...A,id:'voice',now:1,bubbleShown:true})
+ const text=makePending('文字',[],{...A,id:'text',now:2,bubbleShown:true})
+ const store=setPending(setPending({},voice),text)
+ const rows=[
+  {id:'pending-user-voice',role:'user',content:'识别语音'},
+  {id:'pending-user-text',role:'user',content:'文字'},
+  {id:'r-text',role:'assistant',content:'回复文字',replyToUserIds:['pending-user-text']},
+ ]
+ const left=clearAcceptedPending(store,{a:[{id:'c1',messages:rows}]})
+ assert.deepEqual(takePendingBatch(left,'a','c1').map(x=>x.id),['voice'])
+ const draft={id:'r-voice',role:'assistant',content:'正在流式生成',replyToUserIds:['pending-user-voice'],incomplete:true}
+ assert.equal(clearAcceptedPending(left,{a:[{id:'c1',messages:[...rows,draft]}]}),left)
+ assert.deepEqual(clearAcceptedPending(left,{a:[{id:'c1',messages:[...rows,{...draft,incomplete:false}]}]}),{})
+})

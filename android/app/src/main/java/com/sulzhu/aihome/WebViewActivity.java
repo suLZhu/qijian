@@ -136,10 +136,10 @@ public class WebViewActivity extends Activity {
         nav.setPadding(dp(6), 0, dp(6), dp(2));
         nav.setBackgroundColor(Color.parseColor("#FAF6EF"));
 
-        backBtn = iconButton("‹", "后退", v -> { if (webView.canGoBack()) webView.goBack(); });
-        forwardBtn = iconButton("›", "前进", v -> { if (webView.canGoForward()) webView.goForward(); });
-        TextView refresh = iconButton("⟳", "刷新", v -> webView.reload());
-        TextView home = iconButton("⌂", "回到首页", v -> webView.loadUrl(url));
+        backBtn = iconButton("‹", "后退", v -> { if (webView != null && webView.canGoBack()) webView.goBack(); });
+        forwardBtn = iconButton("›", "前进", v -> { if (webView != null && webView.canGoForward()) webView.goForward(); });
+        TextView refresh = iconButton("⟳", "刷新", v -> { if (webView != null) webView.reload(); });
+        TextView home = iconButton("⌂", "回到首页", v -> { if (webView != null) webView.loadUrl(url); });
         TextView zoomOut = iconButton("−", "缩小", v -> { if (webView != null) webView.zoomOut(); });
         TextView zoomIn = iconButton("＋", "放大", v -> { if (webView != null) webView.zoomIn(); });
         nav.addView(backBtn);
@@ -186,6 +186,18 @@ public class WebViewActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(true);
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                // A dead renderer's view cannot be reused. Handle this secondary
+                // browser too; Android can share its renderer with the main screen.
+                if (webView == view) webView = null;
+                if (view.getParent() instanceof android.view.ViewGroup)
+                    ((android.view.ViewGroup) view.getParent()).removeView(view);
+                try { view.destroy(); } catch (RuntimeException ignored) { }
+                Toast.makeText(WebViewActivity.this, "网页已停止，请重新打开", Toast.LENGTH_SHORT).show();
+                finish();
+                return true;
+            }
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String target) {
                 if (target == null) return false;
@@ -256,7 +268,7 @@ public class WebViewActivity extends Activity {
         if (!isHttp(input)) input = "https://" + input;
         if (!isHttp(input)) return;
         address.setText(input);
-        webView.loadUrl(input);
+        if (webView != null) webView.loadUrl(input);
     }
 
     private void openExternal() {

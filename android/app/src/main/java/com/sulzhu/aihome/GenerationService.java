@@ -286,6 +286,13 @@ public final class GenerationService extends Service {
         }
     }
 
+    // Android 15+ may exhaust the cumulative dataSync foreground allowance.
+    // Stop rather than let the platform terminate the app for overstaying.
+    @Override public void onTimeout(int startId, int fgsType) {
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+    }
+
     @Override public void onDestroy() {
         if (active == this) active = null;
         owners.clear();

@@ -1,4 +1,4 @@
-import {useEffect,useState,type ReactNode} from 'react'
+import {useEffect,useRef,useState,type ReactNode} from 'react'
 import {apiFetch,isLocalMode} from './apiBase.mjs'
 import {getGenDebugLog} from './generationDebug.mjs'
 import {IconRefresh,QjChevron} from './icons'
@@ -128,6 +128,67 @@ function ToolDebugSection(){
   </details>
 }
 
+// Native renderer events are already recorded by App; expose them alongside the
+// Android OS exit history, without reading trace files or requesting extra permissions.
+type ExitRow={at:number;reason:number;status:number;importance:number;pssKb:number;rssKb:number}
+type ExitSnapshot={status:'ok'|'unsupported'|'unavailable'|'loading';rows:ExitRow[]}
+const rendererLabels:Record<string,string>={watchdog_timeout:'页面长时间无响应',renderer_crash:'WebView 渲染进程崩溃',renderer_reclaimed:'WebView 渲染进程被系统回收'}
+const exitLabels:Record<number,string>={0:'系统未说明',1:'主动退出',2:'收到终止信号',3:'系统内存不足',4:'Java 崩溃',5:'原生崩溃',6:'应用无响应（ANR）',7:'启动初始化失败',8:'权限变化',9:'资源使用过多',10:'用户或系统请求结束',11:'用户停止',12:'依赖进程退出',13:'其他原因',14:'进程冻结',15:'软件包状态变化',16:'应用更新'}
+function RecoveryDiagnosticsSection(){
+  const [open,setOpen]=useState(false)
+  const [snapshot,setSnapshot]=useState<ExitSnapshot>({status:'loading',rows:[]})
+  const [copied,setCopied]=useState(false)
+  const [renderers,setRenderers]=useState<{at:number;label:string}[]>([])
+  const requestRef=useRef('')
+  const timerRef=useRef<ReturnType<typeof setTimeout>|undefined>(undefined)
+  const refresh=()=>{
+    setCopied(false)
+    setRenderers(getGenDebugLog().flatMap(entry=>{
+      const detail=entry.detail as {reason?:string;at?:number}|null
+      const label=detail?.reason&&rendererLabels[detail.reason]
+      return entry.stage==='native_renderer_recovery'&&label&&Number.isFinite(detail?.at)&&Number(detail?.at)>0&&Number(detail?.at)<=8640000000000000?[{at:Number(detail!.at),label}]:[]
+    }).reverse().slice(0,12))
+    if(timerRef.current!==undefined)clearTimeout(timerRef.current)
+    const bridge=(window as Window&{AiHomeBars?:{requestRecoveryDiagnostics?:(requestId:string)=>void}}).AiHomeBars
+    if(!bridge?.requestRecoveryDiagnostics){setSnapshot({status:'unsupported',rows:[]});return}
+    const id=crypto.randomUUID()
+    requestRef.current=id
+    setSnapshot({status:'loading',rows:[]})
+    timerRef.current=setTimeout(()=>{if(requestRef.current===id){requestRef.current='';setSnapshot({status:'unavailable',rows:[]})}},5000)
+    try{bridge.requestRecoveryDiagnostics(id)}catch{clearTimeout(timerRef.current);requestRef.current='';setSnapshot({status:'unavailable',rows:[]})}
+  }
+  useEffect(()=>{
+    const receive=(event:Event)=>{
+      const detail=(event as CustomEvent).detail
+      if(!detail||detail.requestId!==requestRef.current)return
+      requestRef.current=''
+      if(timerRef.current!==undefined)clearTimeout(timerRef.current)
+      const status=detail.status==='ok'?'ok':detail.status==='unsupported'?'unsupported':'unavailable'
+      const rows=status==='ok'&&Array.isArray(detail.rows)?detail.rows.slice(0,12).flatMap((row:ExitRow)=>{
+        if(!row||![row.at,row.reason,row.status,row.importance,row.pssKb,row.rssKb].every(Number.isFinite)||row.at<=0||row.at>8640000000000000)return []
+        return [{at:row.at,reason:row.reason,status:row.status,importance:row.importance,pssKb:row.pssKb,rssKb:row.rssKb}]
+      }):[]
+      setSnapshot({status,rows})
+    }
+    window.addEventListener('qijian:recovery-diagnostics',receive)
+    return()=>{window.removeEventListener('qijian:recovery-diagnostics',receive);if(timerRef.current!==undefined)clearTimeout(timerRef.current);requestRef.current=''}
+  },[])
+  const time=(at:number)=>compactDiagnosticTime(new Date(at).toISOString())
+  const label=(row:ExitRow)=>exitLabels[row.reason]||'系统原因 '+row.reason
+  const lines=[...renderers.map(row=>time(row.at)+' '+row.label),...snapshot.rows.map(row=>time(row.at)+' '+label(row)+'（原因码 '+row.reason+'，状态 '+row.status+'，重要性 '+row.importance+'，PSS '+row.pssKb+' KB，RSS '+row.rssKb+' KB）')]
+  return <details className="request-diagnostic-group" data-category="native-recovery" onToggle={e=>{const next=e.currentTarget.open;setOpen(next);if(next)refresh()}}>
+    <summary><span className="request-diagnostic-title">页面与进程恢复</span><QjChevron className="request-diagnostic-chevron"/></summary>
+    {open&&<div className="request-diagnostic-content">
+      <p className="request-diagnostic-note">{snapshot.status==='loading'?'读取系统退出原因…':snapshot.status==='unsupported'?'此版本不支持系统退出查询':snapshot.status==='unavailable'?'系统退出记录读取失败':snapshot.rows.length?'系统退出记录（最近 '+snapshot.rows.length+' 条）':'系统未记录进程退出'}</p>
+      {renderers.length===0&&<p className="request-diagnostic-note">暂无页面恢复记录</p>}
+      {renderers.map((row,index)=><div key={row.at+'-renderer-'+index} className="request-diagnostic-row">{time(row.at)}　{row.label}</div>)}
+      {snapshot.rows.map((row,index)=><details key={row.at+'-exit-'+index} className="request-diagnostic-row"><summary><span className="request-diagnostic-title">{label(row)}</span><time>{time(row.at)}</time><QjChevron className="request-diagnostic-chevron"/></summary><pre>{lines[renderers.length+index]}</pre></details>)}
+      <button type="button" onClick={refresh}>刷新</button>
+      {!!lines.length&&<button type="button" onClick={()=>{void navigator.clipboard?.writeText(lines.join('\n')).then(()=>setCopied(true)).catch(()=>{})}}>{copied?'已复制':'复制恢复记录'}</button>}
+    </div>}
+  </details>
+}
+
 // 31 应用报错：全局 error/unhandledrejection 统一记录，重启不丢，
 // 最近 30 条，展开看堆栈，可复制发给小满，可清空。
 function ErrorLogSection(){
@@ -216,6 +277,7 @@ export function RequestDiagnostics({lastRouteInfo}:{lastRouteInfo?:string}){
       <DiagnosticGroup key={id} id={id} title={title} count={rows[id].length} failures={rows[id].filter(row=>row.failed).length}>
         {rows[id].map(row=><DiagnosticEntry key={row.id} row={row}/>)}
       </DiagnosticGroup>)}
+    <RecoveryDiagnosticsSection/>
     <ErrorLogSection/>
     <ToolDebugSection/>
     {local&&<DiagnosticGroup id="maintenance" title="本机记忆">

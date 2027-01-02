@@ -297,6 +297,17 @@ export function pendingItemAnswered(item, messages, queuedBubbleIds) {
   const at = (messages || []).findIndex(m => m?.role === 'user' && m.id === bubbleId &&
     (item.bubbleShown || m.content === item.text.trim()))
   if (at < 0) return false
+  // A slow voice transcription can be enqueued after a later text turn is
+  // dispatched. Only the reply's actual input IDs prove that voice was answered.
+  // Explicit receipts also allow an intervening unrelated user bubble.
+  const exact=(messages||[]).slice(at+1).findLast(m=>m?.role==='assistant'&&
+    Array.isArray(m.replyToUserIds)&&m.replyToUserIds.includes(bubbleId))
+  if(exact){
+    const text=typeof exact.content==='string'?exact.content.trim():''
+    return !exact.incomplete&&!exact.taskRunId&&!exact.nonFactual&&!text.includes('（回复未完成')&&!!(text||exact.attachments?.length)
+  }
+  // Legacy messages without a receipt retain the old conservative heuristic;
+  // a new reply to another input must never be taken as proof.
   for (let i = at + 1; i < messages.length; i++) {
     const m = messages[i]
     if (!m) continue
@@ -306,6 +317,7 @@ export function pendingItemAnswered(item, messages, queuedBubbleIds) {
     }
     if (m.role !== 'assistant') continue
     if (m.taskRunId || m.nonFactual) continue
+    if (Array.isArray(m.replyToUserIds)) return false
     if (m.incomplete) return false
     const text = typeof m.content === 'string' ? m.content.trim() : ''
     if (text.includes('（回复未完成')) return false

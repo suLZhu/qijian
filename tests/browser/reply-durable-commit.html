@@ -1,0 +1,80 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {currentLargeChats,readCompleteLargeChats} from '/src/largeChatStore.mjs'
+const q=s=>document.querySelector(s)
+const wait=(ms=35)=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,why)=>{for(let i=0;i<150;i++){try{const x=await fn();if(x)return x}catch{}await wait()}throw Error(why)}
+const check=(value,why)=>{if(!value)throw Error(why)}
+const primary='assistant-yanweixi', peer='assistant-yanshuo',endpoint='https://chat-background.fixture.invalid/v1'
+// 聊天已迁 IndexedDB 专库、legacy 键被清：先等专库缓存出现回复，
+ // 再读完整代确认真落盘（缓存≠落盘，不能只看缓存）。
+const stored=async()=>(await readCompleteLargeChats())?.conversations||{}
+const cached=()=>currentLargeChats()?.conversations||{}
+const reply='字已经在后台收到了，末尾也完整。'
+const bytes=s=>btoa(String.fromCharCode(...new TextEncoder().encode(s)))
+const delta=s=>({type:'chunk',bytes:bytes('data: '+JSON.stringify({choices:[{delta:{content:s}}]})+'\n\n')})
+let hidden=false,requestId='', requests=0
+const mailbox=new Map()
+const fgs=[]
+let drains=0
+Object.defineProperty(document,'hidden',{get:()=>hidden,configurable:true})
+window.AiHomeSystem={
+ status:()=>JSON.stringify({sdk:35}),
+ generation(raw){fgs.push(JSON.parse(raw));return true},
+ modelHttp(id,policy,method,url,headers,body){
+   if(url!==endpoint+'/chat/completions')throw Error('虚拟模型地址不符 '+url)
+   if(!JSON.parse(body).stream){
+     queueMicrotask(()=>window.__aihomeHttpStream(id,{type:'error',message:'此回归不请求后台情绪标注'}));return
+   }
+   requests++;requestId=id
+ },
+ takeModelStreamEvents(id){
+   drains++
+   const pending=mailbox.get(id)||[]
+   const batch=pending.splice(0,2)
+   if(!pending.length)mailbox.delete(id)
+   return JSON.stringify(batch.map(row=>JSON.stringify(row)))
+ },
+ httpStreamCancel(id){mailbox.delete(id)},
+}
+try{
+ const seed={
+  assistants:[{id:primary,name:'甲'},{id:peer,name:'乙'}],
+  conversations:{[primary]:[{id:'a',title:'甲的会话',messages:[]}],[peer]:[{id:'b',title:'乙的会话',messages:[]}]},
+  activeConversationIds:{[primary]:'a',[peer]:'b'},
+  vendors:[{id:'bg-test',name:'测试供应商',endpoint,apiProtocol:'openai',keys:[{id:'k',value:'test-only'}],models:[{id:'fixture',selected:true}]}],
+  modelProfiles:[{id:'bg-test-profile',name:'测试模型',vendorId:'bg-test',model:'fixture',endpoint}],
+  defaultModel:'bg-test-profile',
+  chatDisplay:{toolsEnabled:false},
+ }
+ for(const [key,value] of Object.entries(seed))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ const root=createRoot(q('#app'));root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'无法进入聊天')).click()
+ const field=await until(()=>q('.qj-compose-input'),'输入框未加载')
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'请在后台写完这条回复')
+ field.dispatchEvent(new Event('input',{bubbles:true}))
+ ;(await until(()=>q('.qj-send:not(:disabled)'),'发送按钮不可用')).click()
+ await until(()=>requestId,'未请求虚拟模型')
+ check(fgs.some(item=>item.action==='start'&&item.conversationId==='a'&&item.liveUpdate===true),'用户发起的生成未为当前会话申请实时进度')
+ // Keep foreground; wait until the user bubble is already durable to isolate assistant reply.
+ await until(async()=> (await stored())[primary]?.[0]?.messages?.some(row=>row.role==='user'),'user not durable')
+ const receivedAt=performance.now()
+ mailbox.set(requestId,[{type:'start',status:200},delta('字已经在后台收到了，'),delta('末尾也完整。'),{type:'chunk',bytes:bytes('data: [DONE]\n\n')}])
+ await until(()=>fgs.some(x=>x.action==='stop'&&x.completed===true),'FGS complete missing')
+ const completeAt=performance.now()
+ const uiHas=[...document.querySelectorAll('.qj-message')].some(row=>row.textContent.includes(reply))
+ const cacheHas=cached()[primary]?.[0]?.messages.some(row=>row.content===reply)||false
+ const diskHas=(await stored())[primary]?.[0]?.messages.some(row=>row.content===reply)||false
+ const diskCheckAt=performance.now()
+ await until(async()=>(await stored())[primary]?.[0]?.messages?.some(row=>row.content===reply),'reply never persisted')
+ const savedAt=performance.now()
+ const data={uiHas,cacheHas,diskHas,completedMs:Math.round(completeAt-receivedAt),diskCheckMs:Math.round(diskCheckAt-completeAt),durableLagMs:Math.round(savedAt-completeAt)}
+ console.log('PERSISTENCE_GAP '+JSON.stringify(data))
+ check(uiHas&&cacheHas&&diskHas,'complete before durable commit '+JSON.stringify(data))
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+String(e.stack||e)}
+</script></body></html>

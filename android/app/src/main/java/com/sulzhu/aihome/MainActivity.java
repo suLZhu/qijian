@@ -667,6 +667,28 @@ public class MainActivity extends BridgeActivity {
         public String consumeRecoveryCause() {
             return MainActivity.this.consumeRecoveryCause();
         }
+        // On-demand, bounded system exit history; never query on focus/IME or startup.
+        private String recoveryDiagnosticsRequest;
+        private boolean recoveryDiagnosticsRunning;
+        @JavascriptInterface
+        public synchronized void requestRecoveryDiagnostics(String requestId) {
+            if (requestId == null || !requestId.matches("[a-zA-Z0-9_-]{1,64}")) return;
+            recoveryDiagnosticsRequest = requestId;
+            if (recoveryDiagnosticsRunning) return;
+            recoveryDiagnosticsRunning = true;
+            android.content.Context app = getApplicationContext();
+            new Thread(() -> {
+                JSONObject result = NativeExitDiagnostics.read(app);
+                synchronized (this) {
+                    try { result.put("requestId", recoveryDiagnosticsRequest); } catch (org.json.JSONException ignored) {}
+                    recoveryDiagnosticsRunning = false;
+                }
+                if (!isDestroyed() && !isFinishing()) {
+                    evalJs("window.dispatchEvent(new CustomEvent('qijian:recovery-diagnostics',{detail:"
+                        + result.toString() + "}))");
+                }
+            }, "qijian-exit-diagnostics").start();
+        }
     }
 
     private int dp(int v) {

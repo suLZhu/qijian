@@ -48,3 +48,17 @@ test('硅基流动原音按官方 audio_url 发送；同模型可用于通话转
  }
  assert.equal(calls,2)
 })
+
+test('旧版单听觉选择的已勾选原音模型无需重新保存，自动走原音而非错误 ASR',async()=>{
+ const {configuredHearingAnalysis,resolveAudioAnalysisRoute}=await import('../src/hearingProtocol.mjs')
+ for(const mode of ['understand','transcribe']){
+   const old={vendor:'sf',model:omni,mode,path:'audio/transcriptions'}
+   const analysis=configuredHearingAnalysis([vendor],old)
+   assert.deepEqual(analysis,{enabled:true,vendor:'sf',model:omni})
+   assert.equal(hearingChoice(old,[vendor]).analysis,true)
+   assert(resolveAudioAnalysisRoute([vendor],analysis))
+   assert.equal(resolveRecognitionRoute([vendor],old),null)
+   assert.equal(configuredHearingAnalysis([{...vendor,hidden:true}],old).enabled,false)
+   assert.equal(configuredHearingAnalysis([vendor],{...old,audioAnalysis:{enabled:false}}).enabled,false)
+ }
+})

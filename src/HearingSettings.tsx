@@ -21,10 +21,10 @@ function savedConfig(person:string):Record<string,unknown>{
   }catch{return {}}
 }
 
-function initialConfig(person:string){
+function initialConfig(person:string,vendors:Vendor[]){
   const saved=savedConfig(person)
   const legacyUnderstanding=saved.mode==='understand'
-  const choice=hearingChoice(saved)
+  const choice=hearingChoice(saved,vendors)
   return {
     vendor:choice.vendor,model:choice.model,
     path:!legacyUnderstanding&&typeof saved.path==='string'&&saved.path.trim()?saved.path:DEFAULT_HEARING_PATH,
@@ -39,13 +39,13 @@ export function HearingSettings({vendors,person}:{vendors:Vendor[];person:string
 
 function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
   const available=vendors.filter(v=>v.enabled!==false&&!v.hidden&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
-  const [cfg,setCfg]=useState(()=>initialConfig(person))
+  const [cfg,setCfg]=useState(()=>initialConfig(person,vendors))
   const [notice,setNotice]=useState('')
   const [testing,setTesting]=useState(false)
   const modelInputId=useId()
   const selected=available.find(v=>v.id===cfg.vendor)
   const presets=hearingModelPresets(selected)
-  const previousChoice=hearingChoice(savedConfig(person))
+  const previousChoice=hearingChoice(savedConfig(person),available)
   const useAnalysis=supportsAudioUnderstanding(selected,cfg.model.trim())||
     (previousChoice.analysis&&previousChoice.vendor===cfg.vendor&&previousChoice.model===cfg.model.trim())
   const acceptsHints=hearingProviderDefaults(selected).provider!=='siliconflow'
@@ -81,7 +81,7 @@ function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
     try{
       centralSet(localStorage,hearingKey(person),JSON.stringify(merged),
         {validate:(v:unknown)=>!!v&&typeof v==='object'&&!Array.isArray(v)})
-      setCfg(initialConfig(person))
+      setCfg(initialConfig(person,vendors))
       setNotice('配置已保存')
     }catch(error){
       const code=(error as {code?:unknown})?.code

@@ -30,6 +30,17 @@ try{
     snapshot(model,'做梦整理 · 文学梦记',3000),
     snapshot(model,'记忆整理',5000),
   ])
+  const recoveryAt=Date.now()-1200
+  let recoveryReads=0
+  window.AiHomeBars={
+    consumeRecoveryCause:()=> 'renderer_reclaimed:'+recoveryAt,
+    requestRecoveryDiagnostics:id=>{
+      recoveryReads++
+      window.dispatchEvent(new CustomEvent('qijian:recovery-diagnostics',{detail:{requestId:'wrong-request',status:'ok',rows:[{at:recoveryAt,reason:5,status:0,importance:100,pssKb:1,rssKb:1}]}}))
+      setTimeout(()=>window.dispatchEvent(new CustomEvent('qijian:recovery-diagnostics',{detail:{requestId:id,status:'ok',rows:[{at:recoveryAt,reason:6,status:0,importance:100,pssKb:100,rssKb:200,description:'private-must-not-show'},{at:recoveryAt-1000,reason:3,status:0,importance:100,pssKb:250,rssKb:300}]}})),40)
+    }
+  }
+  genDebug('native_renderer_recovery',{reason:'watchdog_timeout',at:recoveryAt-2000})
   genDebug('memory_recall',{tag:'recall-details-1'})
   genDebug('memory_recall',{tag:'recall-details-2'})
   genDebug('memory_procedure',{text:'记忆召回设定有一条潜规则'})
@@ -86,6 +97,16 @@ try{
   refresh()
   await until(()=>!notice(),'同用途同模型恢复成功后仍提示连续失败')
   if(!chat().textContent.includes('2 条失败'))throw Error('恢复成功后历史错误消失')
+  const recovery=category('native-recovery')
+  if(recoveryReads!==0||recovery.open)throw Error('未打开却查询系统退出')
+  await expand(recovery)
+  await until(()=>recovery.textContent.includes('应用无响应（ANR）'),'系统ANR未展示')
+  if(!recovery.textContent.includes('WebView 渲染进程被系统回收')||!recovery.textContent.includes('页面长时间无响应')||!recovery.textContent.includes('系统内存不足'))throw Error('恢复类型不可见')
+  if(recovery.textContent.includes('private-must-not-show')||recovery.textContent.includes('原生崩溃'))throw Error('敏感或过期请求内容进入诊断')
+  const firstExit=[...recovery.querySelectorAll('details')].find(r=>r.textContent.includes('ANR'))
+  await expand(firstExit)
+  if(!firstExit.textContent.includes('PSS 100 KB'))throw Error('资源数字没有展示')
+  if(recoveryReads!==1)throw Error('回退查询重复触发')
   if(!match('button','清理网页缓存'))throw Error('清理缓存入口丢失')
   q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}

@@ -42,8 +42,20 @@ export function supportsAudioUnderstanding(vendor,model) {
     || /(?:^|\/)qwen[23](?:\.5)?-omni(?:$|[-.])/i.test(model)
     || /^gpt-(?:4o(?:-mini)?-audio-preview|audio(?:-mini)?)(?:$|-)/i.test(model)
 }
-export function hearingChoice(saved) {
-  const analysis=normalizeAudioAnalysis(saved?.audioAnalysis)
+// Preserve an explicitly selected audio-capable model from older settings,
+// but never invent a provider/model or revive an explicitly disabled route.
+export function configuredHearingAnalysis(vendors,saved){
+  if(saved?.audioAnalysis!==undefined)return normalizeAudioAnalysis(saved.audioAnalysis)
+  const vendor=(vendors||[]).find(v=>v.id===saved?.vendor)
+  const model=typeof saved?.model==='string'?saved.model.trim():''
+  const config={enabled:true,vendor:vendor?.id||'',model}
+  if(supportsAudioUnderstanding(vendor,model)){
+    try{validateAudioAnalysis(vendor,config);return config}catch{}
+  }
+  return normalizeAudioAnalysis(null)
+}
+export function hearingChoice(saved,vendors=[]) {
+  const analysis=configuredHearingAnalysis(vendors,saved)
   if(analysis.enabled&&analysis.vendor&&analysis.model)return {vendor:analysis.vendor,model:analysis.model,analysis:true}
   return {vendor:typeof saved?.vendor==='string'?saved.vendor:'',model:saved?.mode==='understand'?'':typeof saved?.model==='string'?saved.model:'whisper-1',analysis:false}
 }
@@ -52,6 +64,7 @@ export function hearingChoice(saved) {
 export function resolveRecognitionRoute(vendors,raw) {
   if(!raw||typeof raw.vendor!=='string'||typeof raw.model!=='string'||raw.mode==='understand')return null
   const vendor=(vendors||[]).find(v=>v.id===raw.vendor)
+  if(supportsAudioUnderstanding(vendor,raw.model))return null
   const config={...raw,path:typeof raw.path==='string'&&raw.path.trim()?raw.path:DEFAULT_HEARING_PATH,mode:'transcribe'}
   try{validateHearingConfig(vendor,config);return {vendor,config}}catch{return null}
 }
@@ -86,6 +99,7 @@ export function hearingUrl(vendor,path) {
 export function validateHearingConfig(vendor,config) {
   if (!vendor || !String(config?.model || '').trim()) throw new Error('请选择识别供应商并填写模型')
   if (vendor.hidden||vendor.enabled===false||vendor.subscription||vendor.subscriptionAccountId||vendor.subscriptionChannel)throw Error('听觉供应商不可用')
+  if(supportsAudioUnderstanding(vendor,config.model))throw Error('所选模型支持原音理解，不能走转写接口')
   const entry=vendor.models?.find(m=>m.id===config.model)
   const official=hearingModelPresets(vendor).some(m=>m.value===config.model)&&!supportsAudioUnderstanding(vendor,config.model)
   if(entry?.hidden||(vendor.models?.length&&!entry?.selected&&!official))throw Error('请在供应商中勾选可用的听觉模型')
@@ -168,8 +182,8 @@ async function hearingRequest({url,options,keys,signal,fetchImpl,onAttempt,canSe
 }
 
 
-// Hearing analysis is a new, explicit opt-in. Never revive old mode:'understand'
-// configurations or switch call/ASR routes away from their saved transcription model.
+// Audio analysis requires an explicit selection; only recognized capabilities
+// on the previously selected route can be migrated by configuredHearingAnalysis.
 export const AUDIO_ANALYSIS_MAX_BYTES = 12 * 1024 * 1024
 export const AUDIO_OBSERVATION_MAX = 2000
 export function normalizeAudioAnalysis(raw) {

@@ -512,10 +512,10 @@ const PACK_CSS_STYLE_ID='qijian-pack-css'
 // data URL）。主题 ID/作者可伪造，绝不能据它们放行布局规则。更新这些
 // 官方主题时用 build-theme-packs 生成包，更新摘要并通过往返测试。
 const shippedCssDigests={
-  'qijian-night-white':'4f6642e156f3e17cdd3fbca9599119171d43b05ab55bddb77a1bc78f679cce49',
-  'qijian-pig-claw':'bfbb3c5fffe89fc75b9a9ac79759e0efad4bff4198ff5eb535545a6e78798dc2',
-  'qijian-crayon-childbook':'706bbdf4f946f92e301117293fc2ffa7ef492e2c89ee979f6ff1fc4f7d0f7353',
-  'qijian-rain-radio':'b5bb496493c816037c830dae607a9773e66acccb94a313842d78b26581c7a32f',
+  'qijian-night-white':'671a78c78c44316138d46b5ae84b502fa21ca85214560aaca7107fcdfc3047d5',
+  'qijian-pig-claw':'506f080036f0b20b5199185799efc919e03f1bea3eda4d738e1ad4bf7ef772e3',
+  'qijian-crayon-childbook':'34972541f9b7ed96806e6440170a0bc66fd75f82cf082313ec21d6f46d767653',
+  'qijian-rain-radio':'dc065579733965998f332a4e42bd41980121c4807a2394607542e97d11a178c5',
 }
 const trustedCss=new Map()
 async function verifyShippedCss(pack){
